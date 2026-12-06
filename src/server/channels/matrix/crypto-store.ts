@@ -3,13 +3,13 @@
 //
 // The Rust crypto store runs on fake-indexeddb (patched in patches/ to drop finished transactions,
 // which otherwise leak for the lifetime of the process). We snapshot every database whose name
-// starts with the store prefix into one v8-serialized file, atomically, debounced 100 ms after each
+// starts with the store prefix into one file (snapshot.ts), atomically, debounced 100 ms after each
 // readwrite transaction and before every outgoing Matrix request (see client.ts fetchFn).
 import 'fake-indexeddb/auto'
 import { IDBDatabase } from 'fake-indexeddb'
 import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { deserialize, serialize } from 'node:v8'
 import { dirname } from 'node:path'
+import { deserialize, serialize } from './snapshot'
 
 type Snapshot = {
   name: string
@@ -37,6 +37,8 @@ const complete = (tx: IDBTransaction) =>
     tx.addEventListener('abort', () => reject(tx.error || new Error('Crypto storage transaction aborted')))
   })
 
+/** stores open in this process */
+const held = new Set<string>()
 const watchers = new Map<string, () => void>()
 const closing = new Set<string>()
 
@@ -67,13 +69,14 @@ IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transac
 /**
  * Open (load) the crypto store snapshot at `path` into fake-indexeddb under `prefix`.
  * Takes `<path>.lock` (holds our PID); refuses if another live process holds it.
- * Public IndexedDB APIs only. v8 serialization preserves typed arrays and binary keys.
+ * Public IndexedDB APIs only.
  */
 export async function openCryptoStore(path: string, prefix: string) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const lock = path + '.lock'
   try {
     const f = await open(lock, 'wx', 0o600)
+    held.add(path)
     await f.writeFile(String(process.pid))
     await f.close()
   } catch (error) {
@@ -81,6 +84,11 @@ export async function openCryptoStore(path: string, prefix: string) {
     const pid = Number(await readFile(lock, 'utf8'))
     if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid Matrix crypto lock; inspect it before retrying.')
     try {
+      // an earlier process had this one's pid, or was this one before `bun --watch` started it again
+      if (pid === process.pid && !held.has(path)) {
+        await rm(lock)
+        return openCryptoStore(path, prefix)
+      }
       process.kill(pid, 0)
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ESRCH') {
@@ -211,6 +219,7 @@ export async function openCryptoStore(path: string, prefix: string) {
       }
     })
   } catch (error) {
+    held.delete(path)
     await rm(lock)
     throw error
   }
@@ -228,6 +237,7 @@ export async function openCryptoStore(path: string, prefix: string) {
         for (const db of await databases()) await request(indexedDB.deleteDatabase(db.name!))
       } finally {
         closing.delete(prefix)
+        held.delete(path)
         await rm(lock, { force: true })
       }
     },
