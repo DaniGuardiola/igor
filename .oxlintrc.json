@@ -1,0 +1,5 @@
+{
+  // control characters are in patterns because they are what is looked for
+  "rules": { "no-control-regex": "off" },
+  "ignorePatterns": ["computer/**"]
+}

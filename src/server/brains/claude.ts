@@ -818,7 +818,7 @@ export class ClaudeSession implements BrainSession {
       const models = list
         .filter((m) => m.value && m.value !== 'default')
         .map((m) => {
-          const id = m.resolvedModel && /^claude-/.test(m.resolvedModel) ? m.resolvedModel : m.value
+          const id = m.resolvedModel && m.resolvedModel.startsWith('claude-') ? m.resolvedModel : m.value
           return { id, name: modelName(id, m.displayName || m.value) }
         })
       if (models.length) this.health.models = dedupeModels(models)
@@ -832,7 +832,7 @@ export class ClaudeSession implements BrainSession {
 export function modelName(id: string, shown: string): string {
   const m = id.match(/^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?=$|[-[@])/)
   if (!m) return shown
-  const long = /\[1m\]$/.test(id) ? ' (1M context)' : ''
+  const long = id.endsWith('[1m]') ? ' (1M context)' : ''
   return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${long}`
 }
 

@@ -88,7 +88,7 @@ function normalizeAnswer(text: string) {
   return text
     .trim()
     .toLowerCase()
-    .replace(/[\u{1F3FB}-\u{1F3FF}️]/gu, '') // skin tones, emoji variation selector
+    .replace(/[\u{1F3FB}-\u{1F3FF}]|\uFE0F/gu, '') // skin tones, emoji variation selector
     .replace(/[.!\s]+$/u, '')
     .replace(/\s+/g, ' ')
 }

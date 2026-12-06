@@ -491,7 +491,7 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
     const path = c.req.query('path') ?? ''
     if (!nodes.has(path) || !path.includes('/')) return fail(c, bad("That doesn't exist anymore.", 404))
     if (isTrash(path)) {
-      for (const k of [...nodes.keys()]) if (k === path || k.startsWith(`${path}/`)) nodes.delete(k)
+      for (const k of nodes.keys()) if (k === path || k.startsWith(`${path}/`)) nodes.delete(k)
       origins.delete(path)
       return c.json({ ok: true, trashedTo: '' })
     }
@@ -520,7 +520,7 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
   app.post('/api/computer/files/trash/empty', async (c) => {
     const { root } = (await c.req.json()) as { root: FileRoot }
     const prefix = `${root}/.trash/`
-    for (const k of [...nodes.keys()]) if (k.startsWith(prefix)) nodes.delete(k)
+    for (const k of nodes.keys()) if (k.startsWith(prefix)) nodes.delete(k)
     return c.json({ ok: true })
   })
   app.get('/api/computer/files/history', (c) => {

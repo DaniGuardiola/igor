@@ -712,7 +712,7 @@ export function createConnectors(s: Services): ConnectorsService {
       if (!fields.length) throw new ConnectorInputError(`${def.name} has nothing to set here.`)
       const byKey = new Map(fields.map((f) => [f.key, f]))
       for (const k of Object.keys(input)) if (!byKey.has(k)) throw new ConnectorInputError(`${def.name} has no setting called "${k}".`)
-      const next: Record<string, string> = { ...(readValues(id) ?? {}) }
+      const next: Record<string, string> = { ...readValues(id) }
       for (const [k, v] of Object.entries(input)) {
         if (v === null || v === undefined) continue // keep what's saved
         const f = byKey.get(k)!

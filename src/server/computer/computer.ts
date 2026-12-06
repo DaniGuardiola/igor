@@ -854,7 +854,7 @@ export function createComputer(s: Services): ComputerService {
   }
 
   const CHORES_KEY = 'computer.chores'
-  const chores = (): ChoreState => ({ ...emptyChores(), ...(kvGet<ChoreState>(CHORES_KEY) ?? {}) })
+  const chores = (): ChoreState => ({ ...emptyChores(), ...kvGet<ChoreState>(CHORES_KEY) })
   const setChores = (patch: Partial<ChoreState>) => kvSet(CHORES_KEY, { ...chores(), ...patch })
   let choreRunning: Chore | null = null
   const BACKUP_DIR = path.join(paths.home, 'backups')
