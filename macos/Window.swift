@@ -26,6 +26,8 @@ final class MainWindow: NSObject {
     private var shown: Connection?
 
     override init() {
+        // what is typed stays as typed, like in a browser: curly quotes and long dashes break commands and arguments
+        UserDefaults.standard.register(defaults: ["WebAutomaticQuoteSubstitutionEnabled": false, "WebAutomaticDashSubstitutionEnabled": false])
         let config = WKWebViewConfiguration()
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
