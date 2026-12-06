@@ -9,10 +9,14 @@ const api = process.env.IGOR_API ?? 'http://127.0.0.1:7420'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      '@shared': path.resolve(import.meta.dirname, 'src/shared'),
-      '@web': path.resolve(import.meta.dirname, 'src/web'),
-    },
+    alias: [
+      { find: '@shared', replacement: path.resolve(import.meta.dirname, 'src/shared') },
+      { find: '@web', replacement: path.resolve(import.meta.dirname, 'src/web') },
+      // only languages that igor may include, instead of all of Shiki's
+      { find: /^shiki$/, replacement: path.resolve(import.meta.dirname, 'src/web/lib/shiki.ts') },
+      // GLSL, which C++ may have inside it
+      { find: /^\.\/glsl\.mjs$/, replacement: path.resolve(import.meta.dirname, 'src/web/lib/no-grammar.ts') },
+    ],
   },
   build: {
     outDir: 'dist/web',

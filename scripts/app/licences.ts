@@ -52,17 +52,17 @@ export function packageLicence(dir: string): Licence {
 const RULE = `\n\n${'-'.repeat(80)}\n\n`
 
 /** One text for the whole app; packages with the same licence text share it. */
-export function notices(packages: Licence[], programs: Licence[], goLicences: string): string {
+export function notices(packages: Licence[], programs: Licence[], libraries: string[]): string {
   const refused = packages.filter((p) => !allowed(p.license) && !ON_THEIR_TERMS.test(p.name))
   if (refused.length) throw new Error(`igor.app can't include: ${refused.map((p) => `${p.name} (${p.license || 'no licence'})`).join(', ')}`)
   const byText = new Map<string, Licence[]>()
   for (const p of packages) byText.set(p.text, [...(byText.get(p.text) ?? []), p])
   return (
     [
-      `igor is released under the MIT licence (see LICENSE). igor.app also contains other people's work, under the licences below: first the programs it brings along, then the JavaScript packages compiled into igor, then the Go libraries compiled into those programs.`,
+      `igor is released under the MIT licence (see LICENSE). igor.app also contains other people's work, under the licences below: first the programs it brings along, then the JavaScript packages compiled into igor and what its web app uses to colour code, then the Go libraries compiled into those programs, then the Rust libraries in Matrix's encryption.`,
       ...programs.map((p) => `${p.name} (${p.license})\n\n${p.text}`),
       ...[...byText.values()].map((ps) => `${ps.map((p) => `${p.name} (${p.license})`).join('\n')}\n\n${ps[0].text}`),
-      goLicences.trim(),
+      ...libraries.map((l) => l.trim()),
     ].join(RULE) + '\n'
   )
 }

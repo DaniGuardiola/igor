@@ -12,7 +12,9 @@ import path from 'node:path'
 import { build as vite } from 'vite'
 import { BUN_FLAGS } from '../../src/service/install'
 import { BUN_LICENCES, bunLicencesHeader } from './bun-licences'
+import { CRYPTO_LICENCES, cryptoLicencesHeader } from './crypto-licences'
 import { dep, deps, ROOT } from './deps'
+import { licencesOfGrammars } from './grammars'
 import { GO_LICENCES, goLicencesHeader } from './go-licences'
 import { type Licence, notices, packageDir, packageLicence } from './licences'
 
@@ -134,6 +136,7 @@ async function programs(): Promise<Licence[]> {
 async function main() {
   if (!fs.readFileSync(GO_LICENCES, 'utf8').startsWith(goLicencesHeader())) throw new Error('go-licences.txt is for other versions: run `bun scripts/app/go-licences.ts`')
   if (!fs.readFileSync(BUN_LICENCES, 'utf8').startsWith(bunLicencesHeader())) throw new Error('bun-licences.txt is for another version: run `bun scripts/app/bun-licences.ts`')
+  if (!fs.readFileSync(CRYPTO_LICENCES, 'utf8').startsWith(cryptoLicencesHeader())) throw new Error('crypto-licences.txt is for another version: run `bun scripts/app/crypto-licences.ts`')
   fs.rmSync(OUT, { recursive: true, force: true })
   fs.mkdirSync(OUT, { recursive: true })
 
@@ -152,7 +155,15 @@ async function main() {
   const packages = new Set([...used].map(packageDir).filter((d) => d !== null))
   for (const name of ['tailwindcss', '@fontsource-variable/inter', '@fontsource-variable/geist-mono', '@xterm/xterm']) packages.add(fs.realpathSync(path.join(ROOT, 'node_modules', name)))
   const licences = [...new Map([...packages].map(packageLicence).map((l) => [l.name, l])).values()].sort((a, b) => a.name.localeCompare(b.name, 'en'))
-  write('THIRD-PARTY-NOTICES', notices(licences, bundled, fs.readFileSync(GO_LICENCES, 'utf8')))
+  const grammars = await licencesOfGrammars(used)
+  write(
+    'THIRD-PARTY-NOTICES',
+    notices(
+      [...licences, ...grammars],
+      bundled,
+      [GO_LICENCES, CRYPTO_LICENCES].map((f) => fs.readFileSync(f, 'utf8')),
+    ),
+  )
 
   const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   // the build number only ever goes up, which is how an update knows it is newer

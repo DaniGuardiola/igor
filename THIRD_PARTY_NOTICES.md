@@ -37,6 +37,10 @@ Query and Router (MIT), Base UI (MIT), lucide-react (ISC), Streamdown (Apache-2.
 sonner (MIT), cmdk (MIT), clsx (MIT), class-variance-authority (Apache-2.0) and tailwind-merge
 (MIT).
 
+Code is coloured with [Shiki](https://shiki.style) (MIT). Its language grammars come from many projects with licences of
+their own: the web app has only the ones listed in `src/web/lib/shiki.ts`, none of them GPL, and the app's
+`THIRD-PARTY-NOTICES` has the licence of each.
+
 The web app also bundles the Inter and Geist Mono variable fonts through Fontsource, under the SIL
 Open Font License 1.1.
 

@@ -42,6 +42,7 @@
         "nodemailer": "10.3.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
+        "shiki": "^4.6.0",
         "sonner": "^2.0.8",
         "streamdown": "^2.8.1",
         "tailwind-merge": "^3.7.3",
@@ -61,6 +62,8 @@
         "oxfmt": "0.81.0",
         "oxlint": "^1.96.0",
         "tailwindcss": "^4.3.5",
+        "tm-grammars": "1.32.22",
+        "tm-themes": "1.12.12",
         "typescript": "^7.0.2",
         "vite": "^8.4.1",
       },
@@ -1045,6 +1048,10 @@
     "tinypool": ["tinypool@2.2.0", "", {}, "sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ=="],
 
     "tlds": ["tlds@1.261.0", "", { "bin": { "tlds": "bin.js" } }, "sha512-QXqwfEl9ddlGBaRFXIvNKK6OhipSiLXuRuLJX5DErz0o0Q0rYxulWLdFryTkV5PkdZct5iMInwYEGe/eR++1AA=="],
+
+    "tm-grammars": ["tm-grammars@1.32.22", "", {}, "sha512-VKWL+UiqlGqbGHonRbrBc0kkqDIHUUiVO/A2rBTBz5LBXKA8Fe2f34O1YiBI7ED37tTUlT3MGmLf9+0F/H4/Ww=="],
+
+    "tm-themes": ["tm-themes@1.12.12", "", {}, "sha512-okyxQlASpDOtUA40+ZT0IGQyfObGOknntHY3kujfUlD8lj3ERMObDJNRgvlc/baVMsnJVQmtAB2nE7LFGTo0qQ=="],
 
     "toidentifier": ["toidentifier@1.0.1", "", {}, "sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA=="],
 
