@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Server } from 'node:http'
+import http, { type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { localKey } from '../server/http/auth'
@@ -247,4 +247,33 @@ test('an assistant that asks first: waits for the answer, wherever it is given',
     assert.match(all.at(-1).text, yes ? /^Sent\./ : /I didn’t send it/)
     assert.equal(r.code, 0)
   }
+})
+
+test('a name with a mistake in it sends the question to nobody', async () => {
+  for (const words of [
+    ['Anna', 'a private question'],
+    ['Zoe', 'a private question'],
+    ['Anna', 'a', 'private', 'question'],
+  ]) {
+    const r = await start(['ask', ...words])
+    assert.equal(r.code, 2)
+    assert.match(r.err, new RegExp(`no assistant called ${words[0]}\\. You have: Ana, Bo\\.`))
+  }
+  for (const a of k.s.agents.list()) assert.ok(!JSON.stringify(k.s.threads.messages(a.mainThreadId, {})).includes('a private question'))
+})
+
+test("a proxy in the terminal never gets igor's key", async () => {
+  const seen: string[] = []
+  const proxy = http.createServer((req, res) => {
+    seen.push(`${req.url} ${JSON.stringify(req.headers)}`)
+    res.writeHead(502).end()
+  })
+  await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`
+  for (const name of ['http_proxy', 'HTTP_PROXY', 'all_proxy']) {
+    const r = await start(['assistants'], { env: { [name]: url, NO_PROXY: 'example.com' } })
+    assert.deepEqual([r.code, /Ana/.test(r.out)], [0, true], name)
+  }
+  assert.deepEqual(seen, [])
+  await new Promise((r) => proxy.close(r))
 })
