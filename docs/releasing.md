@@ -6,6 +6,7 @@ does the rest: tests, builds, signs, notarizes and publishes the app, and tells 
 - [Make a release](#make-a-release)
 - [If it fails](#if-it-fails)
 - [One-time setup](#one-time-setup)
+- [When the certificate expires](#when-the-certificate-expires)
 - [How it works](#how-it-works)
 - [Try it without releasing](#try-it-without-releasing)
 
@@ -47,8 +48,8 @@ gh api -X PUT repos/DaniGuardiola/igor/environments/release -F "deployment_branc
 gh api -X POST repos/DaniGuardiola/igor/environments/release/deployment-branch-policies -f name=main
 ```
 
-**2. Add the Apple secrets.** The ones igor.computer used work here too; GitHub can't show them again, so take
-them from where you keep the originals. `gh` asks for each value, so none ends up in your shell's history:
+**2. Add the Apple secrets.** GitHub can't show them again, so keep the originals. `gh` asks for each value, so none
+ends up in your shell's history:
 
 ```sh
 gh secret set APPLE_CERTIFICATE_PASSWORD --env release
@@ -92,6 +93,14 @@ gh api -X POST repos/DaniGuardiola/igor/pages -f "source[branch]=updates" -f "so
 **6. Then add igor to Homebrew**: [packaging/homebrew](../packaging/homebrew/README.md).
 
 After the second release, check on a Mac with the first one that the update arrives by itself.
+
+## When the certificate expires
+
+The Developer ID certificate that signs igor is valid until **5 January 2028**. Nothing reminds you, so put it in your
+calendar a month before. What is released by then goes on working and can still be downloaded; new versions can't be
+signed. Make a new **Developer ID Application** certificate for the same team in Apple's developer portal, set
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` and, if its name changed, `APPLE_SIGNING_IDENTITY` again (step 2
+above), and change the date here. The update key stays: it has nothing to do with Apple.
 
 ## How it works
 
