@@ -1,6 +1,7 @@
 // Proton Mail through Proton Mail Bridge (IMAP 1143 / SMTP 1025, STARTTLS with Bridge's own CA).
 // Direct imapflow + nodemailer: no subprocess, tool shapes made for agents. Reads never set the \Seen flag (BODY.PEEK). Bridge stores sent copies.
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { ImapFlow, type FetchMessageObject, type MessageAddressObject } from 'imapflow'
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
@@ -50,14 +51,19 @@ function config(): MailConfig | null {
   return { host: v.host, port: Number(v.port || 1143), smtpPort: Number(v.smtpPort || 1025), user: v.user, password: v.password, certificate: v.certificate ?? '' }
 }
 
-function imapClient(c: MailConfig) {
+export function imapClient(c: MailConfig) {
   const client = new ImapFlow({
     host: c.host,
     port: c.port,
     secure: false,
     doSTARTTLS: true,
     auth: { user: c.user, pass: c.password },
-    tls: c.certificate ? { ca: [c.certificate] } : undefined,
+    tls: {
+      ...(c.certificate ? { ca: [c.certificate] } : {}),
+      // an address has no name to ask for. imapflow says so with `false`, which Bun refuses; the certificate is
+      // checked against the address either way
+      ...(net.isIP(c.host) ? { servername: '' } : {}),
+    },
     logger: false,
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
