@@ -1,0 +1,130 @@
+# Releases igor for Mac when the version in package.json changes on main. How to release, and the
+# one-time setup: docs/releasing.md.
+#
+# Any other push that touches package.json stops after the first job. Without the secrets of the
+# "release" environment nothing is built either. Running it again is always safe: it does what is
+# missing, or nothing (scripts/app/release.ts decides, scripts/app/release-publish.sh explains the order).
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+env:
+  UPDATE_FEED: https://daniguardiola.github.io/igor/appcast.xml # installed apps look here: never change it
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Is there something to release?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version before this push
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: plan
+        run: node scripts/app/release.ts plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+
+  release:
+    name: Release
+    needs: plan
+    if: needs.plan.outputs.action != 'none'
+    runs-on: macos-26 # Apple silicon, like the app
+    timeout-minutes: 150
+    environment: release
+    permissions:
+      contents: write # the release, its tag, and the feed on the "updates" branch
+      pages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number counts commits
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Is everything set up?
+        id: setup
+        run: node scripts/app/release.ts setup
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+
+      # The steps that run other people's code (dependencies, tests) aren't given any secret or
+      # GitHub token, and nothing comes from a cache that another workflow could have written.
+      - name: Test and build
+        if: steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          node --import tsx scripts/app/build-server.ts
+          scripts/app/build-app.sh
+        env:
+          GH_TOKEN: ''
+          IGOR_UPDATE_FEED: ${{ env.UPDATE_FEED }}
+          IGOR_UPDATE_PUBLIC_KEY: ${{ steps.setup.outputs.update-key }}
+      - name: Sign, notarize and package
+        if: steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
+        run: scripts/app/release-package.sh
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      - name: Keep Apple's answers
+        if: always() && steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notarization
+          path: build/notarization/
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Fetch the published files
+        if: steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'feed'
+        run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir build/release
+
+      - name: Sign the update feed
+        if: steps.setup.outputs.ready == 'true'
+        run: node scripts/app/release.ts feed "build/release/igor-$VERSION-arm64.dmg" build/release/appcast.xml
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+      - name: Publish
+        if: steps.setup.outputs.ready == 'true'
+        run: scripts/app/release-publish.sh
