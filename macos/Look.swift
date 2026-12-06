@@ -1,0 +1,132 @@
+// The few things the app draws itself, in the web app's colors (src/web/styles.css), so the window looks
+// the same before igor answers and after.
+import AppKit
+
+extension NSColor {
+    static func themed(_ light: Int, _ dark: Int) -> NSColor {
+        func rgb(_ hex: Int) -> NSColor {
+            NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? rgb(dark) : rgb(light) }
+    }
+    static let page = themed(0xfafaf9, 0x131311)
+    static let ink = themed(0x1c1a18, 0xe9e8e5)
+    static let quietInk = themed(0x6c6863, 0x9b9893)
+    static let brand = themed(0xc56a3e, 0xe08d5d)
+    static let mark = themed(0x201f1d, 0xe9e8e5)
+}
+
+/// igor's mark: a ring with a dot (src/web/components/shell/logo.tsx), drawn on a 64-point grid.
+private func drawRing(in rect: NSRect, radius: CGFloat, width: CGFloat, dot: CGFloat, ring: NSColor, center: NSColor) {
+    let scale = rect.width / 64, middle = NSPoint(x: rect.midX, y: rect.midY)
+    let path = NSBezierPath()
+    path.appendArc(withCenter: middle, radius: radius * scale, startAngle: 0, endAngle: 360)
+    path.lineWidth = width * scale
+    ring.setStroke()
+    path.stroke()
+    center.setFill()
+    NSBezierPath(ovalIn: NSRect(x: middle.x, y: middle.y, width: 0, height: 0).insetBy(dx: -dot * scale, dy: -dot * scale)).fill()
+}
+
+final class LogoView: NSView {
+    override var intrinsicContentSize: NSSize { NSSize(width: 52, height: 52) }
+    override func draw(_ dirtyRect: NSRect) {
+        let corner = 18 * bounds.width / 64
+        NSColor.mark.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: corner, yRadius: corner).fill()
+        drawRing(in: bounds, radius: 13, width: 5, dot: 4.5, ring: .brand, center: .page)
+    }
+}
+
+let menuBarIcon: NSImage = {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+        drawRing(in: rect, radius: 22, width: 6.5, dot: 7, ring: .black, center: .black)
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "igor"
+    return image
+}()
+
+/// What covers the page while igor starts, and when it can't.
+final class CoverView: NSView {
+    private let logo = LogoView()
+    private let title = NSTextField(labelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let spinner = NSProgressIndicator()
+    private let log = NSTextView()
+    private let logBox = NSScrollView()
+    private let buttons = NSStackView()
+    private var late: DispatchWorkItem?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.textColor = .ink
+        detail.font = .systemFont(ofSize: 13.5)
+        detail.textColor = .quietInk
+        detail.alignment = .center
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        log.isEditable = false
+        log.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        log.textContainerInset = NSSize(width: 8, height: 8)
+        log.autoresizingMask = [.width]
+        logBox.documentView = log
+        logBox.hasVerticalScroller = true
+        logBox.borderType = .lineBorder
+        buttons.spacing = 10
+
+        let column = NSStackView(views: [logo, title, spinner, detail, logBox, buttons])
+        column.orientation = .vertical
+        column.spacing = 14
+        column.setCustomSpacing(20, after: logo)
+        column.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(column)
+        let logWidth = logBox.widthAnchor.constraint(equalToConstant: 640)
+        logWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            column.centerXAnchor.constraint(equalTo: centerXAnchor),
+            column.centerYAnchor.constraint(equalTo: centerYAnchor),
+            column.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
+            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
+            logWidth, logBox.heightAnchor.constraint(equalToConstant: 220),
+        ])
+        wait("Starting igor…")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor.page.cgColor }
+
+    /// Just the logo at first: most starts are over before there's anything to read. The rest already has
+    /// its place, so the logo doesn't move when it appears.
+    func wait(_ text: String, after seconds: TimeInterval = 1.5) {
+        show(title: "", detail: text, log: "", buttons: [])
+        spinner.isHidden = false
+        for view in [spinner, detail] { view.alphaValue = 0 }
+        let show = DispatchWorkItem { [self] in
+            spinner.startAnimation(nil)
+            for view in [spinner, detail] { view.animator().alphaValue = 1 }
+        }
+        late = show
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: show)
+    }
+
+    func show(title: String, detail: String, log text: String, buttons: [NSButton]) {
+        late?.cancel()
+        spinner.stopAnimation(nil)
+        spinner.isHidden = true
+        self.title.stringValue = title
+        self.title.isHidden = title.isEmpty
+        self.detail.stringValue = detail
+        self.detail.isHidden = detail.isEmpty
+        self.detail.alphaValue = 1
+        log.string = text
+        logBox.isHidden = text.isEmpty
+        log.scrollToEndOfDocument(nil)
+        self.buttons.setViews(buttons, in: .center)
+        self.buttons.isHidden = buttons.isEmpty
+    }
+}

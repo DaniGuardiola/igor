@@ -52,6 +52,8 @@ export function useSystemThemeSync() {
     const m = media()
     const onChange = () => applyTheme()
     m.addEventListener('change', onChange)
+    // it may have changed between the page's first paint (index.html) and now: the Mac app's window does that
+    onChange()
     return () => m.removeEventListener('change', onChange)
   }, [])
 }

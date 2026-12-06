@@ -332,6 +332,19 @@ igor doesn't run the tunnel itself; run `cloudflared` however you like (for exam
 launchd agent). Without a view host, the computer's screen can be shown on the Mac but not from
 outside. The step-by-step version is in the [README](../README.md#use-it-from-your-phone-optional).
 
+## The Mac app (`macos/`)
+
+A small Swift shell around the web app; every screen lives in the web app. `App.swift` is the lifecycle, the
+menus and the menu bar icon; `Window.swift` the WKWebView and what a browser would give the page (links to other
+sites, downloads, file pickers, dialogs, the microphone); `Look.swift` the cover shown until igor answers;
+`Server.swift` runs the bundled server; `Install.swift` the one-app-per-home lock and moving to Applications;
+`Updates.swift` is Sparkle, which holds an update while `GET /api/app` says igor is busy.
+
+`bash scripts/app/build-app.sh` makes `build/igor.app` (its header lists the options). With
+`IGOR_TEST_HOME=/tmp/x` it is a separate app to macOS that uses that folder and never touches login items or
+/Applications. What can be decided without a window is in `Logic.swift`, tested by `macos/tests/main.swift` as
+part of `pnpm test`.
+
 ## Running
 
 - `pnpm dev` (server with watch + Vite dev server proxying `/api` and `/mcp`).

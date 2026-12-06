@@ -904,6 +904,8 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
       return !!a && (!!a.run || a.queue.length > 0)
     },
 
+    anyRunning: () => [...actors.values()].some((a) => !!a.run || a.queue.length > 0),
+
     onOutbound(fn) {
       outboundFns.add(fn)
       return () => outboundFns.delete(fn)

@@ -1060,6 +1060,7 @@ export function createComputer(s: Services): ComputerService {
     ensureRunning,
     ensureUp,
     settingUp: () => !!ensuring && !upReached,
+    busy: () => workReason() ?? ownerBusy() ?? (ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : null),
 
     markSuspect() {
       // a harness found the computer gone: the next ensureUp checks (and starts it) instead of trusting it

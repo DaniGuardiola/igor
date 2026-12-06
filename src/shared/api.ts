@@ -124,6 +124,7 @@ export interface UploadedFile {
  * Route table (method path → request → response):
  *
  * GET    /api/setup                         → SetupState
+ * GET    /api/app                           → AppStatus        (for the Mac app: working, busy, set up)
  * GET    /api/profile                       → OwnerProfile | null
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile
  * PUT    /api/profile/timezone   { timezone: string } → { timezone: string }  (works before there's a name: first run)

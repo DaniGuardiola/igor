@@ -392,6 +392,18 @@ export interface OwnerProfile {
   matrixUserId: string | null
 }
 
+/** GET /api/app: what the Mac app around the web app needs to know */
+export interface AppStatus {
+  /** this server was started by the app, not from source */
+  app: boolean
+  /** an assistant is working right now */
+  working: boolean
+  /** why igor shouldn't be restarted right now (an update waits for this), or null */
+  busy: string | null
+  /** the first assistant is set up */
+  setUp: boolean
+}
+
 export interface SetupState {
   /** true once at least one finished (non-draft) agent exists; false sends the index to /new */
   hasAgents: boolean
