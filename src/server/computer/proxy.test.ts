@@ -6,7 +6,7 @@ import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import WebSocket, { WebSocketServer } from 'ws'
 import { settings, updateSettings } from '../config'
-import { createProxy, frameAncestors, isViewPath, originAllowed, safeSetCookie, stripAccessCookies } from './proxy'
+import { createProxy, frameAncestors, isViewPath, originAllowed, safeSetCookie, stripAccessCookies, whoAnswers } from './proxy'
 
 // fake Selkies: echoes request headers/body over HTTP, echoes WebSocket messages
 let upstream: http.Server
@@ -14,6 +14,7 @@ let wss: WebSocketServer
 let front: http.Server
 let proxy: ReturnType<typeof createProxy>
 let frontPort = 0
+const AUTH = 'Basic aWdvcjpw'
 let lastWsHeaders: http.IncomingHttpHeaders = {}
 
 // deployment settings (empty by default): the public host and the live view's own host
@@ -49,7 +50,7 @@ before(async () => {
   })
   const upPort = await listen(upstream)
 
-  proxy = createProxy({ port: upPort })
+  proxy = createProxy({ stream: () => ({ port: upPort, authorization: AUTH, origin: 'http://igor.invalid' }) })
   const app = new Hono()
   app.route('/', proxy.routes())
   app.get('/other', (c) => c.text('other'))
@@ -150,6 +151,9 @@ test('WebSocket: piped both ways, credentials stripped, closed cleanly', async (
   assert.equal(lastWsHeaders.cookie, undefined)
   assert.equal(lastWsHeaders['cf-access-jwt-assertion'], undefined)
   assert.equal(lastWsHeaders['x-igor-key'], undefined)
+  // the container knows only igor's proxy
+  assert.equal(lastWsHeaders.authorization, AUTH)
+  assert.equal(lastWsHeaders.origin, 'http://igor.invalid')
   assert.ok(proxy.openSockets() > 0)
   ws.close()
   await new Promise((r) => ws.on('close', r))
@@ -178,7 +182,7 @@ test('WebSocket: foreign origin refused', async () => {
 })
 
 test('upstream down: friendly 503 page and refused upgrade, nothing left open', async () => {
-  const dead = createProxy({ port: 1 }) // nothing listens on port 1
+  const dead = createProxy({ stream: () => ({ port: 1, authorization: AUTH, origin: 'x' }) }) // nothing listens on port 1
   const app = new Hono()
   app.route('/', dead.routes())
   const res = await app.request('http://x/computer/', { headers: { accept: 'text/html' } })
@@ -210,4 +214,41 @@ test("the client's page gets igor's touch buttons, whole and never cached", asyn
   assert.equal(res.headers.get('etag'), null)
   assert.equal(res.headers.get('cache-control'), 'no-store')
   assert.equal(res.headers.get('content-security-policy'), frameAncestors())
+})
+
+test("the password is the proxy's own: never the browser's, and never a question to it", async () => {
+  const j: any = await (await fetch(`http://127.0.0.1:${frontPort}/computer/x`, { headers: { authorization: 'Bearer mine', origin: `http://127.0.0.1:${frontPort}` } })).json()
+  assert.equal(j.headers.authorization, AUTH)
+  assert.equal(j.headers.origin, 'http://igor.invalid')
+  const wrong = http.createServer((_req, res) => res.writeHead(401, { 'www-authenticate': 'Basic' }).end())
+  const port = await listen(wrong)
+  const p = createProxy({ stream: () => ({ port, authorization: AUTH, origin: 'x' }) })
+  const res = await p.routes().request('http://x/computer/')
+  assert.equal(res.status, 503)
+  assert.equal(res.headers.get('www-authenticate'), null)
+  p.stop()
+  await new Promise((r) => wrong.close(r))
+})
+
+test("nothing is shown while igor doesn't know the screen is its own", async () => {
+  const p = createProxy({ stream: () => null })
+  assert.equal((await p.routes().request('http://x/computer/')).status, 503)
+  p.stop()
+})
+
+test("whose screen answers on the port: only the computer that has igor's password", async () => {
+  const at = async (answer: (auth: string | undefined) => number) => {
+    const srv = http.createServer((req, res) => res.writeHead(answer(req.headers.authorization)).end())
+    const port = await listen(srv)
+    const who = await whoAnswers({ port, authorization: AUTH, origin: 'x' })
+    srv.closeAllConnections()
+    await new Promise((r) => srv.close(r))
+    return who
+  }
+  assert.equal(await at((auth) => (auth === AUTH ? 200 : 401)), 'ours')
+  assert.equal(await at((auth) => (auth === 'another igor' ? 200 : 401)), 'other')
+  assert.equal(await at(() => 200), 'other', 'a web server of somebody')
+  assert.equal(await at(() => 404), 'other')
+  assert.equal(await at((auth) => (auth ? 502 : 401)), 'none', 'still starting')
+  assert.equal(await whoAnswers({ port: 1, authorization: AUTH, origin: 'x' }), 'none')
 })

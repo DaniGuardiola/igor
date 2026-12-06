@@ -3,11 +3,12 @@
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { Server } from 'node:http'
-import { VIEW_PORT } from './docker'
+import { settings } from '../config'
+import { STREAM_ORIGIN, streamAuthorization } from './docker'
 import { createProxy } from './proxy'
 
 const port = Number(process.env.PORT ?? 7499)
-const proxy = createProxy({ port: VIEW_PORT })
+const proxy = createProxy({ stream: () => ({ port: settings().computer.streamPort, authorization: streamAuthorization(), origin: STREAM_ORIGIN }) })
 const app = new Hono()
 app.get('/', (c) => c.redirect('/computer/'))
 app.route('/', proxy.routes())
@@ -16,7 +17,7 @@ const server = serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }) as unkno
 server.on('upgrade', (req, socket, head) => {
   if (!proxy.handleUpgrade(req, socket, head)) socket.destroy()
 })
-console.log(`live view proxy on http://127.0.0.1:${port}/computer/ → 127.0.0.1:${VIEW_PORT}`)
+console.log(`live view proxy on http://127.0.0.1:${port}/computer/ → 127.0.0.1:${settings().computer.streamPort}`)
 
 const stop = () => {
   proxy.stop()

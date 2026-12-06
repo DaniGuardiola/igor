@@ -81,6 +81,12 @@ test('the summary line: calm when fine, says what needs a look first', () => {
   assert.deepEqual(summarize({ state: 'stopped', detail: "Docker isn't running.", raw: null, disks: [], image: null }), { summary: "Not running · Docker isn't running.", level: 'down' })
 })
 
+test('a computer that runs with a problem says so first', () => {
+  const s = summarize({ state: 'running', detail: "Its screen can't be shown", raw: parseStatus(STATUS), disks: [], image: null })
+  assert.match(s.summary, /^Its screen can't be shown · /)
+  assert.equal(s.level, 'warn')
+})
+
 test("sessions name their assistant and thread; the owner's terminals are not listed", () => {
   const raw = parseStatus(STATUS)!
   const live = parseSessionList('claude-thr_main1-a1b2c3 120\nterm-0a0b0c0d 130\ncodex-otto-thrtask9abcd 140\nclaude-signin 150\ngarbage\n')

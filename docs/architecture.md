@@ -335,6 +335,11 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
   serves. Cookies don't separate ports, so igor also refuses requests that another origin's page makes
   (`Sec-Fetch-Site`, `Origin`) and can't be framed (`frame-ancestors 'none'`), and its cookies are
   stripped before anything reaches the container.
+- The container's own server for its screen (`computer.streamPort`, 7431) gives whoever gets in a keyboard and the files
+  shared with it, and any account or web page on the Mac can reach the port. So it wants a password that only igor has
+  (`secrets/screen-password`) and an origin no page has; the proxy adds both. igor shows nothing as the screen before
+  it has proved to be this computer's (`whoAnswers`), and takes another port when somebody else is there.
+- A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
 - MCP endpoint tokens are random per run and only valid from 127.0.0.1.
 - Connector secrets never enter the computer container.
 
@@ -441,8 +446,8 @@ person's, and never touches their login items or /Applications. What can be deci
 `Logic.swift`, tested by `macos/tests/main.swift` as part of `bun run test`.
 
 To try the background service without meeting a real igor, give it all of its own: `HOME`, a short `IGOR_HOME`
-(sockets), and in that home's `settings.json` `port`, `computer.viewPort`, `computer.colimaProfile` and
-`computer.container`; `IGOR_COMPUTER_PORT`, too. Then `igor uninstall --data --yes` cleans up.
+(sockets), and in that home's `settings.json` `port`, `computer.viewPort`, `computer.colimaProfile`,
+`computer.streamPort` and `computer.container`. Then `igor uninstall --data --yes` cleans up.
 
 ## Running
 
@@ -479,6 +484,8 @@ It is started with `IGOR_APP=1 IGOR_RESOURCES=<folder> bin/bun server/main.mjs`,
 Bun, Lima, Colima and the Docker CLI come from their projects' release files, pinned with checksums in
 `scripts/app/deps.ts`. `THIRD-PARTY-NOTICES` has the licence of every npm package whose code is in a
 bundle, of the Go libraries inside those programs (`go-licences.txt`, made by `go-licences.ts` when a
-version changes), and of what is compiled into Bun (`bun-licences.txt`, the same way). The build stops at a GNU
-licence: no GPL code goes into the app. The one LGPL part is JavaScriptCore with some of WebCore and tinycc, inside
+version changes), of what is compiled into Bun (`bun-licences.txt`, the same way) and into Matrix's encryption
+(`crypto-licences.txt`), and of every language grammar and colour theme in the web app: those come from hundreds of
+projects, some of them GPL, so igor has its own list (`src/web/lib/shiki.ts`) and `grammars.ts` checks each one that
+ended up in the app. The build stops at a GNU licence: no GPL code goes into the app. The one LGPL part is JavaScriptCore with some of WebCore and tinycc, inside
 Bun: it is Bun's own release file, and the notices link to the sources.

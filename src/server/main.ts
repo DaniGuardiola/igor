@@ -11,7 +11,7 @@ import { openDb } from './db'
 import { openInBrowser } from './http/service-api'
 import { localAddress, signInLink } from './http/sign-in-link'
 import { logger, trimLog } from './log'
-import { isTaken, settlePorts } from './ports'
+import { isTaken, separatePorts, settlePorts } from './ports'
 import { handOver, lookForUpdates, watchFiles } from './replaced'
 import type { Services } from './services'
 import { createAgents } from './agents/agents'
@@ -142,8 +142,14 @@ function background(s: Services) {
     gone() {
       log.info('igor was deleted: stopping, and turning the computer off')
       forget()
-      // without the app there is no colima to turn it off with
-      void turnOffComputer().finally(unload)
+      // first, so that nothing starts it again. Without the app there is no colima, and without igor's folder nothing
+      // that says which VM is igor's: turnOffComputer manages without either
+      void s.computer
+        .stop({ vm: true })
+        .catch((e) => log.warn('the computer did not stop', e))
+        .then(turnOffComputer)
+        .then((off) => off || log.error("the computer isn't turning off"))
+        .finally(unload)
     },
   })
 }
@@ -169,7 +175,9 @@ async function claim() {
   await hold(lockHome, () => `igor is already running on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. "${COMMAND} open" opens it.`)
   const free = async () => {
     rereadSettings()
-    return IS_SERVICE ? settlePorts() : !(await isTaken(settings().port))
+    if (IS_SERVICE) return settlePorts()
+    await separatePorts()
+    return !(await isTaken(settings().port))
   }
   await hold(free, () => `Another program uses port ${settings().port}, which is igor's. Quit that program, or choose another "port" in ${paths.settings}.`)
 }

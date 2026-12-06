@@ -17,6 +17,7 @@ import {
   colima,
   computerAbsent,
   configHash,
+  containerSecrets,
   docker,
   dockerContext,
   exec,
@@ -28,9 +29,10 @@ import {
   runArgs,
   RUNTIME_MOUNT,
   spawnExec,
+  STREAM_ORIGIN,
+  streamAuthorization,
   toolEnv,
   toolsMissing,
-  VIEW_PORT,
   volumes,
 } from './docker'
 import {
@@ -70,7 +72,8 @@ import { createTerminals } from './terminal'
 import { LOCAL_REPO, PREVIOUS_TAG } from './image'
 import { type BusyCheck, createImageManager, IMAGE_POLL_MS, rolloutDecision } from './image'
 import { imageHash, imageRepo } from './image-hash'
-import { createProxy } from './proxy'
+import { isTaken, moveStreamPort } from '../ports'
+import { createProxy, whoAnswers } from './proxy'
 import { pullThroughApi, type PullProgress } from './pull'
 import { ingestTabLists, READ_TAB_LISTS, remapByUrl, staleTabs, type TabMap } from './tabs'
 import { createTakeovers, openTakeover, takeoverFlagArgv } from './takeover'
@@ -213,7 +216,16 @@ export function createComputer(s: Services): ComputerService {
   let containerUp: Promise<void> = Promise.resolve()
   let markUp: () => void = () => {}
 
-  const proxy = createProxy({ port: VIEW_PORT, statusLine: () => phaseText() || lastError || 'Give it a moment.' })
+  /** the container's own server for its screen, on the port the container has (a new one counts once it is made again) */
+  const stream = () => ({ port: settings().computer.streamPort, authorization: streamAuthorization(), origin: STREAM_ORIGIN })
+  /** the port that answered as this computer: nothing else is ever shown as its screen */
+  let screenAt: number | null = null
+  let screenProblem: string | null = null
+  let screenMoves = 0
+  const proxy = createProxy({
+    stream: () => (screenAt === stream().port ? stream() : null),
+    statusLine: () => phaseText() || lastError || screenProblem || 'Give it a moment.',
+  })
   const container = () => settings().computer.container
 
   const changed = () => {
@@ -464,6 +476,45 @@ export function createComputer(s: Services): ComputerService {
     return { status: String(status), image: String(image), config: labels?.['igor.config'] ?? null }
   }
 
+  /** Is the screen this computer's own? `waitMs`: it may still be starting. */
+  async function screenAnswers(waitMs: number): Promise<boolean> {
+    for (const end = Date.now() + waitMs; ; await sleep(1_000)) {
+      const who = await whoAnswers(stream())
+      if (who === 'ours') {
+        if (screenAt === null || screenProblem) changed()
+        screenAt = stream().port
+        screenProblem = null
+        return true
+      }
+      if (who === 'other' || Date.now() > end || disposed) return false
+    }
+  }
+
+  /**
+   * Another program has the screen's port, or had it when the container got it: then Lima leaves the port alone and
+   * never tries again. Take another one; the container is made again with it, like with any new setting, when
+   * nobody works in it. Returns whether it did. Not again and again: then it isn't the port.
+   */
+  async function settleScreen(waitMs: number): Promise<boolean> {
+    if (await screenAnswers(waitMs)) {
+      screenMoves = 0
+      return false
+    }
+    const info = await inspectContainer()
+    if (!info || info === 'docker-down' || info.config !== configHash()) return false
+    const port = stream().port
+    if (screenMoves >= 2 || !(await moveStreamPort())) {
+      screenProblem = "The computer works, but its screen doesn't answer"
+      return false
+    }
+    screenMoves++
+    screenAt = null
+    screenProblem = "The computer's screen can't be shown yet: another program uses its port, so it moves to another one when the computer isn't in use"
+    log.warn(`port ${port} isn't the computer's screen; taking ${stream().port}`)
+    changed()
+    return true
+  }
+
   async function createContainer() {
     await shareFolders()
     phase = 'Creating the computer'
@@ -472,7 +523,12 @@ export function createComputer(s: Services): ComputerService {
     // bind sources must exist, or docker refuses the mount
     installRuntime()
     for (const b of binds()) fs.mkdirSync(b.source, { recursive: true })
-    const r = await docker(['run', ...runArgs(settings().computer.image)], { timeoutMs: 120_000 })
+    // the container before this one may have had it a moment ago
+    for (let i = 0; i < 20 && (await isTaken(stream().port)); i++) {
+      if (i === 19) await moveStreamPort()
+      else await sleep(300)
+    }
+    const r = await docker(['run', ...runArgs(settings().computer.image)], { timeoutMs: 120_000, env: containerSecrets() })
     if (r.code !== 0) throw new ComputerError(`Couldn't start the computer container: ${lastLine(r.stderr)}`)
     pruneRuntimes()
     markUp()
@@ -543,6 +599,11 @@ export function createComputer(s: Services): ComputerService {
     cdpOk = await waitForChrome(120_000)
     if (!cdpOk) throw new ComputerError('The computer is up but Chrome is not answering yet.')
     cdpFailures = 0
+    if ((await settleScreen(20_000)) && !busyReason()) {
+      await recreate('another port for its screen')
+      cdpOk = await waitForChrome(120_000)
+      await settleScreen(20_000)
+    }
   }
 
   /** run `fn` as the one start/update in progress (status shows "starting") */
@@ -602,6 +663,7 @@ export function createComputer(s: Services): ComputerService {
       changed()
       cdpOk = await waitForChrome(120_000)
       if (!cdpOk) throw new ComputerError('The computer was updated but Chrome is not answering yet.')
+      await settleScreen(20_000)
     }).catch(() => {
       ok = false
     })
@@ -786,6 +848,7 @@ export function createComputer(s: Services): ComputerService {
       if (openTakeover()) return // the owner is on the computer: don't touch tabs or Chrome
       await applyPendingUpdate()
       if (ensuring) return
+      if (screenAt !== stream().port) await settleScreen(10_000)
       await collectTabs()
       // agents work in the computer through their harnesses: that is its use (nightly restart, updates)
       if (workReason()) lastActivity = Date.now()
@@ -1146,7 +1209,7 @@ export function createComputer(s: Services): ComputerService {
       } else if (!info) value = { state: 'stopped', detail: lastError ?? "The computer hasn't been created yet.", ...base }
       else if (info.status !== 'running') value = { state: 'stopped', detail: lastError ?? `The computer is ${info.status}.`, ...base }
       else if (!cdpOk) value = { state: 'starting', detail: lastError ?? 'Chrome is starting', ...base }
-      else value = { state: 'running', detail: null, ...base }
+      else value = { state: 'running', detail: screenProblem, ...base }
       if (info !== 'docker-down') Object.assign(value, await extra(info))
       statusCache = { at: Date.now(), value }
       return value

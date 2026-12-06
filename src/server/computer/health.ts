@@ -284,6 +284,10 @@ export function summarize(o: { state: ComputerStatus['state']; detail?: string |
     head = 'Memory is nearly full'
     level = 'warn'
   } else if (img.warn) level = 'warn'
+  if (o.state === 'running' && o.detail) {
+    head = o.detail
+    level = 'warn'
+  }
   if (!o.raw && o.state === 'running') parts.push('no report yet')
   return { summary: [head, ...parts].join(' · '), level }
 }

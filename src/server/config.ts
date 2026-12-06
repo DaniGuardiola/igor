@@ -2,6 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+// Bun sends requests through the proxy of the environment (http_proxy), also those to this very machine: igor's key
+// and connectors' tokens would go to whoever runs it. A proxy has no part in what stays here.
+for (const name of ['NO_PROXY', 'no_proxy']) {
+  const others = process.env[name]
+  if (others !== '*') process.env[name] = [others, 'localhost', '127.0.0.1', '::1'].filter(Boolean).join(',')
+}
+
 /** (Bun's os.homedir() doesn't follow a HOME that is set later, which tests do) */
 export const HOME = process.env.HOME || os.homedir()
 /** Two signs of `bun test`, because a test that isn't recognized would write into the person's own igor. */
@@ -77,6 +84,11 @@ export interface Settings {
     vm: { cpus: number; memoryGiB: number; diskGiB: number }
     /** Port of the live view on this Mac (127.0.0.1): its own origin too, beside igor's */
     viewPort: number
+    /**
+     * Port on this machine where the container itself serves its screen (127.0.0.1, with a password only igor has):
+     * igor shows it to people on viewPort. igor takes another one by itself when something else has it.
+     */
+    streamPort: number
     /** Host the live view is served on through the tunnel (its own origin, so container content never runs as igor's origin) */
     viewHost: string
     /** Origin of the live view (https://<viewHost>); the web app embeds `${viewOrigin}/computer/` */
@@ -113,6 +125,7 @@ const defaults: Settings = {
     memory: '',
     vm: { cpus: 0, memoryGiB: 0, diskGiB: 0 },
     viewPort: 7430,
+    streamPort: 7431,
     viewHost: '',
     viewOrigin: '',
   },
@@ -181,5 +194,6 @@ export function readSecret(name: string): string | null {
 }
 
 export function writeSecret(name: string, value: string) {
+  fs.mkdirSync(paths.secrets, { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(paths.secrets, name), value, { mode: 0o600 })
 }

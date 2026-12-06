@@ -4,7 +4,8 @@
 // run as the API's origin. The web app embeds it in an iframe; responses may only be framed by igor (CSP
 // frame-ancestors). HTTP goes through node:http with streaming; WebSocket upgrades are piped raw over
 // TCP (protocol-agnostic, nothing buffered). Selkies runs with SUBFOLDER=/computer/, so paths are
-// forwarded unchanged. Access credentials and igor's local key never reach the container.
+// forwarded unchanged. Access credentials and igor's local key never reach the container. The container answers
+// only this proxy: it has the password (docker.ts), and an origin of its own for pages it let in.
 import http from 'node:http'
 import net from 'node:net'
 import { Readable } from 'node:stream'
@@ -115,13 +116,40 @@ function refuse(socket: Duplex, status: string) {
   setTimeout(() => socket.destroy(), 1_000).unref()
 }
 
-export function createProxy(opts: { port: number; host?: string; statusLine?: () => string }) {
-  const upstreamHost = opts.host ?? '127.0.0.1'
+/** The container's own server for the screen, as the proxy reaches it. */
+export interface Stream {
+  port: number
+  authorization: string
+  origin: string
+}
+
+/** Is the one that answers there the computer, and nobody else's? `none`: nothing answers. */
+export async function whoAnswers(s: Stream): Promise<'ours' | 'other' | 'none'> {
+  const status = (headers: http.OutgoingHttpHeaders) =>
+    new Promise<number | null>((resolve) => {
+      const req = http.get({ host: '127.0.0.1', port: s.port, path: VIEW_PREFIX, headers, agent: false, timeout: 5_000 }, (res) => {
+        res.resume()
+        resolve(res.statusCode ?? 0)
+      })
+      req.on('timeout', () => req.destroy(new Error('timeout')))
+      req.on('error', () => resolve(null))
+    })
+  const stranger = await status({})
+  if (stranger === null) return 'none'
+  // another igor's computer (another account's) says 401 as well, to this password, too
+  if (stranger !== 401) return stranger >= 502 ? 'none' : 'other'
+  const us = await status({ authorization: s.authorization })
+  return us === 200 ? 'ours' : us === null || us >= 502 ? 'none' : 'other'
+}
+
+/** `stream` is asked for each request; null = there is nothing to show (yet). */
+export function createProxy(opts: { stream: () => Stream | null; statusLine?: () => string }) {
+  const upstreamHost = '127.0.0.1'
   const agent = new http.Agent({ keepAlive: true, maxSockets: 128, keepAliveMsecs: 10_000 })
   /** upgraded (WebSocket) connections, both ends, destroyed on stop() */
   const sockets = new Set<Duplex>()
 
-  function forwardHeaders(src: Headers, remote: string | undefined): http.OutgoingHttpHeaders {
+  function forwardHeaders(src: Headers, remote: string | undefined, stream: Stream): http.OutgoingHttpHeaders {
     const out: http.OutgoingHttpHeaders = {}
     src.forEach((v, k) => {
       if (HOP_BY_HOP.has(k) || PRIVATE.has(k) || k.startsWith('x-forwarded-')) return
@@ -137,6 +165,8 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
     out['x-forwarded-host'] = src.get('x-forwarded-host') ?? host ?? ''
     out['x-forwarded-proto'] = src.get('x-forwarded-proto') ?? 'http'
     if (remote) out['x-forwarded-for'] = remote
+    if (out.origin) out.origin = stream.origin
+    out.authorization = stream.authorization
     return out
   }
 
@@ -152,9 +182,11 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
   }
 
   async function forward(req: Request, remote: string | undefined): Promise<Response> {
+    const stream = opts.stream()
+    if (!stream) return unavailable(req)
     const url = new URL(req.url)
     const method = req.method.toUpperCase()
-    const headers = forwardHeaders(req.headers, remote)
+    const headers = forwardHeaders(req.headers, remote, stream)
     // the client's page itself gets igor's touch buttons: ask for it whole and as plain text
     const page = method === 'GET' && url.pathname === VIEW_PREFIX
     if (page) for (const h of ['accept-encoding', 'if-none-match', 'if-modified-since', 'range']) delete headers[h]
@@ -168,7 +200,7 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
       }
       const preq = http.request({
         host: upstreamHost,
-        port: opts.port,
+        port: stream.port,
         method,
         path: url.pathname + url.search,
         headers,
@@ -184,6 +216,11 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
         settle(unavailable(req))
       })
       preq.on('response', (pres) => {
+        // not a question for the person: it only means this isn't the container igor knows
+        if (pres.statusCode === 401) {
+          pres.resume()
+          return settle(unavailable(req))
+        }
         const headers = new Headers()
         for (let i = 0; i < pres.rawHeaders.length; i += 2) {
           const k = pres.rawHeaders[i].toLowerCase()
@@ -244,7 +281,12 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
         return true
       }
 
-      const upstream = net.connect({ host: upstreamHost, port: opts.port })
+      const stream = opts.stream()
+      if (!stream) {
+        refuse(socket, '503 Service Unavailable')
+        return true
+      }
+      const upstream = net.connect({ host: upstreamHost, port: stream.port })
       sockets.add(socket)
       sockets.add(upstream)
       let connected = false
@@ -273,7 +315,7 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
         for (let i = 0; i < req.rawHeaders.length; i += 2) {
           const k = req.rawHeaders[i].toLowerCase()
           if (PRIVATE.has(k) || k.startsWith('x-forwarded-')) continue
-          let v = req.rawHeaders[i + 1]
+          let v = k === 'origin' ? stream.origin : req.rawHeaders[i + 1]
           if (k === 'cookie') {
             const c = stripAccessCookies(v)
             if (!c) continue
@@ -281,6 +323,7 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
           }
           headText += `${req.rawHeaders[i]}: ${v.replace(/[\r\n]/g, '')}\r\n`
         }
+        headText += `Authorization: ${stream.authorization}\r\n`
         const xf = (name: string) => req.headers[name] as string | undefined
         headText += `X-Forwarded-Host: ${xf('x-forwarded-host') ?? host ?? ''}\r\n`
         headText += `X-Forwarded-Proto: ${xf('x-forwarded-proto') ?? 'http'}\r\n`

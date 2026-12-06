@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import path from 'node:path'
 import { HOME, paths, updateSettings } from '../config'
-import { binds, BoundedText, configHash, containerShape, dockerContext, mountArg, run, runArgs, shq, toolEnv, volumes, workspaceDir } from './docker'
+import { binds, BoundedText, configHash, containerSecrets, containerShape, dockerContext, mountArg, run, runArgs, shq, toolEnv, volumes, workspaceDir } from './docker'
 
 test('BoundedText keeps head and tail and marks the cut', () => {
   const b = new BoundedText(5, 5)
@@ -43,7 +43,12 @@ test('runArgs: loopback-only port, limits, volumes, label, image last', () => {
   assert.match(j, /-e SUBFOLDER=\/computer\//)
   assert.match(j, /-e TZ=Europe\/Paris/)
   assert.match(j, /-e PUID=1000/)
-  assert.ok(!/PASSWORD/.test(j))
+  // only igor's proxy gets to the screen, and its password is on no command line
+  assert.match(j, /-e SELKIES_ENABLE_BASIC_AUTH=true/)
+  assert.match(j, /-e SELKIES_ALLOWED_ORIGINS=http:\/\/igor\.invalid/)
+  assert.match(j, /-e PASSWORD --label/)
+  assert.ok(containerSecrets().PASSWORD.length >= 32)
+  assert.ok(!j.includes(containerSecrets().PASSWORD))
   assert.ok(!/ -v /.test(j), 'no -v: --mount fails loudly when a source is missing')
   assert.equal(a[a.length - 1], 'igor-computer:abcdef123456')
   assert.equal(a[a.length - 2], `igor.config=${configHash(containerShape(12))}`)

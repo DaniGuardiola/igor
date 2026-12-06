@@ -1,27 +1,19 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { test } from 'node:test'
-import { networkProcesses, vmProcesses } from './off'
+import { limaProcesses } from './off'
 
-test("only igor's own VM is ever ended, and only while its number is still Lima's", () => {
-  const vm = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-vm-'))
-  const note = (file: string, text: string) => {
-    fs.mkdirSync(path.join(vm, '_lima', path.dirname(file)), { recursive: true })
-    fs.writeFileSync(path.join(vm, '_lima', file), text)
-  }
-  const program = (pid: number) => {
-    if (pid === 13) throw new Error('no such process')
-    return pid === 12 ? '/usr/bin/something' : '/Applications/My igor.app/limactl'
-  }
-  assert.deepEqual(vmProcesses(vm, program), [])
-  note('colima-igor/ha.pid', '11\n')
-  note('colima-igor/vz.pid', '21\n')
-  note('reused/ha.pid', '12')
-  note('dead/ha.pid', '13')
-  note('broken/ha.pid', '')
-  note('_networks/user-v2/usernet_user-v2.pid', '14')
-  assert.deepEqual(vmProcesses(vm, program), [11])
-  assert.deepEqual(networkProcesses(vm, program), [14])
+test("only igor's own VM is ever ended, also when its folder is gone", () => {
+  const ps = `
+    1 /sbin/launchd
+   11 /Applications/My igor.app/Contents/Resources/igor/bin/limactl hostagent --pidfile /h/vm/_lima/colima-igor/ha.pid --socket /h/vm/_lima/colima-igor/ha.sock colima-igor
+   12 /opt/homebrew/bin/limactl usernet -p /private/h/vm/_lima/_networks/user-v2/usernet_user-v2.pid -e /h/vm/_lima/_networks/user-v2/user-v2_ep.sock
+   13 ssh: /h/vm/_lima/colima-igor/ssh.sock [mux]
+   14 limactl hostagent --pidfile /Users/a/.colima/_lima/colima/ha.pid colima
+   15 limactl hostagent --pidfile /h2/vm/_lima/colima-igor/ha.pid colima-igor
+   16 tail -f /h/vm/_lima/colima-igor/ha.stderr.log
+   17 vim notes about limactl hostagent /h/vm/_lima/x
+   18 ssh: /Users/a/.colima/_lima/colima/ssh.sock [mux]
+`
+  assert.deepEqual(limaProcesses(ps, ['/h/vm', '/private/h/vm']), { vm: [11], rest: [12, 13] })
+  assert.deepEqual(limaProcesses(ps, ['/other/vm']), { vm: [], rest: [] })
 })

@@ -1,15 +1,13 @@
 // Low-level helpers for the computer: run docker/colima with timeouts, bounded output and a clean
 // kill, plus the exact `docker run` arguments of the computer container.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { IS_APP, paths, settings } from '../config'
+import { IS_APP, paths, readSecret, settings, writeSecret } from '../config'
 import { ownerTimezone } from '../owner'
 import { containerMemory, contextForProfile, RUNTIME_DIR, vmMemoryGiB } from './vm'
 
-/** host port the Selkies web stream is published on (127.0.0.1 only) */
-export const VIEW_PORT = Number(process.env.IGOR_COMPUTER_PORT ?? 7431)
 /** desktop user inside the container */
 export const USER = 'abc'
 export const WORKSPACE = '/config/workspace'
@@ -328,6 +326,23 @@ export function shq(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
+/**
+ * The screen's own server in the container gives whoever reaches it a keyboard and a shell, and its port on this
+ * machine is open to every account and every web page in a browser. So it only answers igor's proxy, which has this
+ * password and checks who is asking (proxy.ts).
+ */
+export const STREAM_USER = 'igor'
+/** what the proxy says it is, in the place of the page's origin it checked itself; no web page can have it */
+export const STREAM_ORIGIN = 'http://igor.invalid'
+let password: string | null = null
+export function streamPassword(): string {
+  if (password) return password
+  password = readSecret('screen-password')
+  if (!password || password.length < 32) writeSecret('screen-password', (password = randomBytes(32).toString('hex')))
+  return password
+}
+export const streamAuthorization = () => `Basic ${Buffer.from(`${STREAM_USER}:${streamPassword()}`).toString('base64')}`
+
 /** Environment variables set on the container (Selkies + linuxserver settings). */
 export function containerEnv(): Record<string, string> {
   return {
@@ -360,8 +375,16 @@ export function containerEnv(): Record<string, string> {
     NO_GAMEPAD: 'true',
     NO_WEBCAM: 'true',
     START_DOCKER: 'false',
+    SELKIES_ENABLE_BASIC_AUTH: 'true',
+    CUSTOM_USER: STREAM_USER,
+    SELKIES_ALLOWED_ORIGINS: STREAM_ORIGIN,
+    // running programs for the one who watches, which nothing here needs
+    SELKIES_COMMAND_ENABLED: 'false',
   }
 }
+
+/** The same for values that must not be on a command line: docker reads them from its own environment. */
+export const containerSecrets = () => ({ PASSWORD: streamPassword() })
 
 /** Named volumes of a computer container, derived from its name so two containers never share one. */
 export function volumes(container: string) {
@@ -431,7 +454,7 @@ export function containerShape(vmMemGiB = vmMemoryGiB()): string[] {
     '--log-opt',
     'max-file=3',
     '-p',
-    `127.0.0.1:${VIEW_PORT}:3000`,
+    `127.0.0.1:${c.streamPort}:3000`,
     '--mount',
     mountArg(['type=volume', `source=${vol.config}`, 'target=/config']),
     '--mount',
@@ -442,10 +465,15 @@ export function containerShape(vmMemGiB = vmMemoryGiB()): string[] {
   ]
   for (const b of binds()) args.push('--mount', mountArg(['type=bind', `source=${b.source}`, `target=${b.target}`, ...(b.readonly ? ['readonly'] : [])]))
   for (const [k, v] of Object.entries(containerEnv())) args.push('-e', `${k}=${v}`)
+  for (const [k, v] of Object.entries(containerSecrets())) {
+    args.push('-e', k)
+    // another value is another container
+    args.push('--label', `igor.${k.toLowerCase()}=${createHash('sha256').update(v).digest('hex').slice(0, 12)}`)
+  }
   return args
 }
 
-/** `docker run` arguments of the computer container (without the leading `run`) for `image`. */
+/** `docker run` arguments of the computer container (without the leading `run`) for `image`; docker's environment needs containerSecrets(). */
 export function runArgs(image: string, vmMemGiB?: number): string[] {
   const shape = containerShape(vmMemGiB)
   return [...shape, '--label', `igor.config=${configHash(shape)}`, image]

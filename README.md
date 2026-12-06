@@ -239,7 +239,7 @@ Extensions.
 **Port 7420 is taken.** In the background, igor takes a free one by itself. To choose it, set one in
 `~/.igor/settings.json`, such as `"port": 7421` (create the file with `{ "port": 7421 }` if it isn't there),
 and start igor again. The computer's screen uses port
-7430; to change that one, add `"viewPort": 7431` inside `"computer"`.
+7430; to change that one, add `"viewPort": 7432` inside `"computer"`.
 
 **"Docker and Colima are not installed on this Mac."** (From source.) Run `brew install colima docker`. igor looks
 for them in `/opt/homebrew/bin` and `/usr/local/bin`.
