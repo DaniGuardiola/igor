@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { nanoid } from 'nanoid'
 import { z } from 'zod'
 import type { AgentDetail, MessagesPage } from '@shared/api'
-import type { ThreadEvent } from '@shared/types'
+import type { AppStatus, ThreadEvent } from '@shared/types'
 import type { Services, SetupService } from '../services'
 import { bus } from '../bus'
 import { paths } from '../config'
@@ -188,6 +188,12 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
 
   api.get('/health', (c) => c.json({ ok: true }))
   api.get('/setup', async (c) => c.json(await setup.state()))
+  // the Mac app's menu, and whether an update can be installed now
+  api.get('/app', (c) => {
+    const working = s.conversation.anyRunning()
+    const status: AppStatus = { app: process.env.IGOR_APP === '1', working, busy: working ? 'an assistant is working' : s.computer.busy(), setUp: s.agents.list().some((a) => !a.setup) }
+    return c.json(status)
+  })
 
   // ── owner profile ──
   api.get('/profile', (c) => c.json(ownerProfile()))

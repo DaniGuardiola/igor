@@ -508,6 +508,10 @@ app.post('/__mock/run/:threadId', async (c) => {
 
 /** The owner with `about` read from shared/USER.md, which memory edits can change too. */
 const profile = (): OwnerProfile | null => (owner ? { ...owner, about: memory.get('shared/USER.md')?.content ?? '' } : null)
+app.get('/api/app', (c) => {
+  const working = [...threads.values()].some((t) => t.running)
+  return c.json({ app: false, working, busy: working ? 'an assistant is working' : null, setUp: agents.some((a) => !a.setup) })
+})
 app.get('/api/setup', (c) =>
   c.json({
     ...data.setupState(agents.some((a) => !a.setup), agents, profile(), listConnectors()),

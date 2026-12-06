@@ -224,6 +224,7 @@ export function stubComputer(): ComputerService {
       return false
     },
     async start() {},
+    busy: () => null,
     async stop() {},
   }
 }

@@ -132,6 +132,8 @@ export interface ConversationService {
   deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message
   interrupt(threadId: string): Promise<void>
   isRunning(threadId: string): boolean
+  /** is any assistant working, in any thread? */
+  anyRunning(): boolean
   onOutbound(fn: (o: Outbound) => void): () => void
   /** close all brain sessions (shutdown) */
   shutdown(): Promise<void>
@@ -235,6 +237,8 @@ export interface ComputerService {
   ensureUp(opts?: { signal?: AbortSignal; onStarting?: () => void }): Promise<void>
   /** a start is in progress and nothing can run in the computer yet (a first setup takes minutes) */
   settingUp?(): boolean
+  /** why igor shouldn't be restarted right now (an assistant or the owner is using the computer, it's being set up), or null */
+  busy(): string | null
   /** a harness found the computer gone: the next ensureUp checks it again (and starts it if needed) */
   markSuspect(): void
   tools(agent: Agent): ToolDef[]

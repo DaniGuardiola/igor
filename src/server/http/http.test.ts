@@ -461,6 +461,11 @@ test('memory files: list, read, write, delete, and no escaping the memory folder
   assert.equal((await api('GET', `/api/memory/file?path=${encodeURIComponent(p)}`)).status, 404)
 })
 
+test("the Mac app's status needs the key, and says when an assistant works", async () => {
+  assert.equal((await fetch(base + '/api/app')).status, 401)
+  assert.deepEqual((await api('GET', '/api/app')).json, { app: false, working: false, busy: null, setUp: true })
+})
+
 test('stubs for approvals, connectors, brains, computer and takeovers answer sensibly', async () => {
   assert.deepEqual((await api('GET', '/api/approvals')).json, [])
   assert.equal((await api('POST', '/api/approvals/x', { approved: true })).status, 404)
