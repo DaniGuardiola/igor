@@ -49,11 +49,11 @@ There's nothing else to install. It keeps itself up to date.
 
 ### From source
 
-Instead of the app, to change igor or on an Intel Mac. You need Node 24 or newer, pnpm, and Colima with the
-Docker CLI (igor creates and runs its own VM; you don't need Docker Desktop):
+Instead of the app, to change igor or on an Intel Mac. You need [Bun](https://bun.sh) 1.4.5 or newer, and Colima
+with the Docker CLI (igor creates and runs its own VM; you don't need Docker Desktop):
 
 ```sh
-brew install node pnpm colima docker
+brew install bun colima docker
 ```
 
 Clone it somewhere it can stay: igor runs from this folder.
@@ -61,13 +61,13 @@ Clone it somewhere it can stay: igor runs from this folder.
 ```sh
 git clone https://github.com/DaniGuardiola/igor.git
 cd igor
-pnpm install
-pnpm build
-pnpm igor start
-pnpm igor open
+bun install
+bun run build
+bun igor start
+bun igor open
 ```
 
-Where this page says `igor …`, it is `pnpm igor …` in that folder. (`pnpm start` runs igor in the terminal
+Where this page says `igor …`, it is `bun igor …` in that folder. (`bun start` runs igor in the terminal
 instead of the background.)
 
 ## First run
@@ -196,9 +196,9 @@ The app updates itself while it's open: it downloads a new version and installs 
 
 ```sh
 git pull
-pnpm install
-pnpm build
-pnpm igor restart
+bun install
+bun run build
+bun igor restart
 ```
 
 The computer updates itself: igor downloads and tests the new image in the background and switches
@@ -223,8 +223,7 @@ If you set up a tunnel, remove it with `cloudflared tunnel delete igor` and dele
 ## Troubleshooting
 
 **Something hangs or times out, at the start or later.** If you use an outbound firewall such as LuLu or
-Little Snitch, look for its prompts: igor's own programs (Node, Lima, Colima, Docker) need to reach the internet,
-and from source pnpm, too. pnpm may ask twice, because it downloads the exact version igor uses.
+Little Snitch, look for its prompts: igor's own programs (Bun, Lima, Colima, Docker) need to reach the internet.
 
 **The page asks for igor's key.** This browser wasn't let in yet: choose **Open in browser** from igor's menu bar
 icon, or run `igor open --browser`.
@@ -235,8 +234,7 @@ starts it again. The log is `~/.igor/logs/igor.log`.
 **igor doesn't start at login.** Check that it is allowed in System Settings, under General, Login Items &
 Extensions.
 
-**From source: you moved the `igor` folder, or removed the Node version it used** (nvm, fnm…). Run
-`pnpm igor start` in the folder.
+**From source: you moved the `igor` folder, or the Bun it ran on.** Run `bun igor start` in the folder.
 
 **Port 7420 is taken.** In the background, igor takes a free one by itself. To choose it, set one in
 `~/.igor/settings.json`, such as `"port": 7421` (create the file with `{ "port": 7421 }` if it isn't there),
@@ -257,24 +255,26 @@ published yet right after a change), so igor builds it: about an hour, once.
 ## Development
 
 ```sh
-pnpm install
-pnpm dev          # server (watch) + Vite on http://localhost:5173
-pnpm test         # node:test, *.test.ts next to the code
-pnpm typecheck
-pnpm lint
+bun install
+bun dev             # server (watch) + Vite on http://localhost:5173
+bun run check       # everything a pull request is checked for: the four below
+bun run test        # *.test.ts next to the code (not `bun test`, which runs them all in one process)
+bun run typecheck   # tsc
+bun run lint        # oxlint
+bun run format      # oxfmt, writes the files
 ```
 
-Run `pnpm igor open` once to give your browser the key, then use port 5173.
+Run `bun igor open` once to give your browser the key, then use port 5173.
 
-Already using igor on this Mac? Stop it first (`igor stop`). `pnpm dev` uses the same port, data and
+Already using igor on this Mac? Stop it first (`igor stop`). `bun dev` uses the same port, data and
 computer, and `IGOR_HOME` alone only changes the data folder. To work on the server without a computer or accounts, run it with a fake brain:
-`node --import tsx src/server/dev-core.ts` (port 7421, data in `~/.igor-dev-core`).
+`bun src/server/dev-core.ts` (port 7421, data in `~/.igor-dev-core`).
 
 To work on the UI without a server, computer or accounts, run the mock API and point Vite at it:
 
 ```sh
-node --import tsx src/web/dev/mock-server.ts            # mock API on :7499
-IGOR_API=http://127.0.0.1:7499 pnpm dev:web             # then open http://localhost:5173
+bun src/web/dev/mock-server.ts                    # mock API on :7499
+IGOR_API=http://127.0.0.1:7499 bun dev:web        # then open http://localhost:5173
 ```
 
 `MOCK_SCENARIO=onboarding` starts it as a fresh install. Where things live: `src/server` (one folder

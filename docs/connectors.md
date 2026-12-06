@@ -66,7 +66,8 @@ Any [MCP](https://modelcontextprotocol.io) server works. Press **Add connector**
 - **an npm package** (its name, or the link to its page on npmjs.com), which runs on the Mac. The first
   start downloads it, so it can take a moment;
 - **a command** that runs on the Mac (stdio), with arguments and environment variables. Your own
-  programs are found in the usual places; `node`, `npm` and `npx` are always there;
+  programs are found in the usual places. On a Mac without Node.js, `node` and `npx` still work: igor runs them
+  with its own Bun;
 - **a URL** (Streamable HTTP), with headers such as `Authorization`.
 
 Environment and header values are saved in `~/.igor/connectors/<id>/connector.json` (readable only

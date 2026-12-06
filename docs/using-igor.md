@@ -96,4 +96,4 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
   Bridge isn't running" or "Beeper Desktop is closed"). Setup for each one is in
   [connectors.md](connectors.md).
 - **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
-  `igor logs` shows what happened, and `igor restart` starts it again (from source: `pnpm igor …`).
+  `igor logs` shows what happened, and `igor restart` starts it again (from source: `bun igor …`).

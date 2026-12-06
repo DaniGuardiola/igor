@@ -1,6 +1,6 @@
 # igor — architecture
 
-igor is a personal assistant app. One Node 24 process on the owner's Mac, kept running in the background,
+igor is a personal assistant app. One Bun process on the owner's Mac, kept running in the background,
 runs everything: the assistants' brains, the connectors (mail, calendar, chats, passwords, bank, …), the scheduler,
 the web app (local by default; optionally reachable from other devices, see
 [Remote access](#remote-access-optional)), and the agents' computer (a persistent Linux desktop in
@@ -9,7 +9,8 @@ Docker).
 ## Principles
 
 - **Boring runtime.** One process, SQLite (`node:sqlite`), plain files for things people read
-  (memory, instructions). No Temporal, no queues-as-a-service, no plugin framework.
+  (memory, instructions). No Temporal, no queues-as-a-service, no plugin framework. The code runs on
+  [Bun](https://bun.sh) and uses Node's APIs (`node:`), so it isn't tied to it.
 - **Rules live in code and tools, not the prompt.** Approvals, delivery, signs of life (👀), caps.
 - **Nothing about the owner in the code.** igor knows nothing about its owner until onboarding asks:
   no name, timezone, Matrix id or assistant hard-coded anywhere. Everything the model or the owner
@@ -82,7 +83,7 @@ vm/                         Colima's and Lima's home with the computer's VM and 
 docker/                     the docker CLI's config (the context of that VM)
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
 runtime/<hash>/             igor.app's copy of computer/runtime, which the VM shares
-logs/                       igor.log: everything igor says, and what Node says when it crashes
+logs/                       igor.log: everything igor says, and what Bun says when it crashes
 server.json                 the running server's pid and addresses, or what keeps it from starting
 server.lock                 held by the running server: one per home
 boo.igor.server.plist       igor's launchd job, while it doesn't start at login
@@ -239,9 +240,9 @@ Proton Mail (Bridge IMAP/SMTP), Proton Calendar (`proton-cal mcp`, the unofficia
 (read-only), Google Find Hub, Groq transcription (not a tool connector; used for voice notes).
 
 The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are
-looked for, and get a PATH, in `proc.ts`: the person's own places first, then in igor.app the Node, npm
-and npx it brings, so a package from npm works on a Mac without any. What npm downloads is in
-`~/.igor/cache/npm`. A first start may take minutes (the download), and a start that fails is explained
+looked for, and get a PATH, in `proc.ts`: the person's own places first, then `connectors/node-bin`, where
+`node`, `npx` and `bunx` are the Bun that igor runs on. So a package from npm works on a Mac without Node,
+also one that starts with `#!/usr/bin/env node`. What is downloaded is in `~/.igor/cache`. A first start may take minutes (the download), and a start that fails is explained
 from what the program said.
 
 They run on the host (not in a container) because they depend on host apps and Keychain-held
@@ -398,7 +399,7 @@ like the web app, with the same reducer; the answer is on stdout, everything els
 the terminal and can be answered anywhere. Text from assistants is printed without control characters. Exit codes:
 0 fine, 1 failed, 2 used wrongly, 3 igor isn't running, 130 interrupted.
 
-In the app it is `Contents/Resources/igor/bin/igor`, a script that runs `server/cli.mjs` on the bundled Node. The
+In the app it is `Contents/Resources/igor/bin/igor`, a script that runs `server/cli.mjs` on the bundled Bun. The
 Homebrew cask links it; without Homebrew, Settings does (`src/service/command.ts`): into the first folder on
 everybody's PATH that can be written without a password, else `~/.local/bin`.
 
@@ -414,7 +415,7 @@ Sparkle, which holds an update while `GET /api/service` says igor is busy.
 `bash scripts/app/build-app.sh` makes `build/igor.app` (its header lists the options). With
 `IGOR_TEST_HOME=/tmp/x` it is a separate app to macOS that uses that folder as igor's home, and `user` in it as the
 person's, and never touches their login items or /Applications. What can be decided without a window is in
-`Logic.swift`, tested by `macos/tests/main.swift` as part of `pnpm test`.
+`Logic.swift`, tested by `macos/tests/main.swift` as part of `bun run test`.
 
 To try the background service without meeting a real igor, give it all of its own: `HOME`, a short `IGOR_HOME`
 (sockets), and in that home's `settings.json` `port`, `computer.viewPort`, `computer.colimaProfile` and
@@ -422,28 +423,28 @@ To try the background service without meeting a real igor, give it all of its ow
 
 ## Running
 
-- `pnpm dev` (server with watch + Vite dev server proxying `/api` and `/mcp`).
-- `pnpm build && pnpm start` in a terminal. The first time, it opens the browser.
-- `pnpm igor start|stop|restart|status|…`: in the background, from the checkout. With Homebrew's Node the job uses
+- `bun dev` (server with watch + Vite dev server proxying `/api` and `/mcp`).
+- `bun run build && bun start` in a terminal. The first time, it opens the browser.
+- `bun igor start|stop|restart|status|…`: in the background, from the checkout. With Homebrew's Bun the job uses
   the path that survives `brew upgrade`.
 
 ## The app's folder
 
-`pnpm app:server` (`scripts/app/build-server.ts`) makes `build/igor`, which igor.app carries as
+`bun app:server` (`scripts/app/build-server.ts`) makes `build/igor`, which igor.app carries as
 `Contents/Resources/igor`. It runs on an Apple silicon Mac with nothing installed:
 
 ```
-bin/            igor (the command), node npm npx, limactl lima colima docker
-node-bin/       links to node, npm and npx: what connectors get on their PATH
-lib/ share/     npm itself; Lima's templates and guest agent
-server/         the server (main.mjs) and the command (cli.mjs) as a few .mjs files (esbuild); no TypeScript, no node_modules
+bin/            igor (the command), bun, limactl lima colima docker
+share/          Lima's templates and guest agent
+server/         the server (main.mjs) and the command (cli.mjs) as a few .mjs files (Bun's bundler); no TypeScript, no node_modules
 dist/web/       the web app
 prompts/ computer/ connectors/    read by the server at run time
 version.json    {version, build, commit}
 LICENSE THIRD-PARTY-NOTICES
 ```
 
-It is started with `IGOR_APP=1 IGOR_RESOURCES=<folder> bin/node server/main.mjs`; `IGOR_APP` (`IS_APP` in
+It is started with `IGOR_APP=1 IGOR_RESOURCES=<folder> bin/bun server/main.mjs`, with flags that keep Bun from reading the
+`bunfig.toml` and `.env` of the folder it starts in or installing anything (`BUN_FLAGS` in `service/install.ts`); `IGOR_APP` (`IS_APP` in
 `config.ts`) is the one switch between the app and a checkout. In the app:
 
 - `paths.repo` is that folder. Nothing writes in it and nothing remembers where it is: the app can be
@@ -452,7 +453,9 @@ It is started with `IGOR_APP=1 IGOR_RESOURCES=<folder> bin/node server/main.mjs`
   when one can't be downloaded igor says so and tries again, it never builds.
 - Claude Code and Codex aren't in it; they run inside the computer.
 
-Node, Lima, Colima and the Docker CLI come from their projects' release files, pinned with checksums in
+Bun, Lima, Colima and the Docker CLI come from their projects' release files, pinned with checksums in
 `scripts/app/deps.ts`. `THIRD-PARTY-NOTICES` has the licence of every npm package whose code is in a
-bundle, and of the Go libraries inside those programs (`go-licences.txt`, made by `go-licences.ts` when a
-version changes). The build stops at a GNU licence: no GPL code goes into the app.
+bundle, of the Go libraries inside those programs (`go-licences.txt`, made by `go-licences.ts` when a
+version changes), and of what is compiled into Bun (`bun-licences.txt`, the same way). The build stops at a GNU
+licence: no GPL code goes into the app. The one LGPL part is JavaScriptCore with some of WebCore and tinycc, inside
+Bun: it is Bun's own release file, and the notices link to the sources.

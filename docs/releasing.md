@@ -121,7 +121,7 @@ go up with every release. The workflow refuses one that doesn't, so never rewrit
 On your Mac, the same steps without Apple and without publishing:
 
 ```sh
-node --import tsx scripts/app/build-server.ts
+bun app:server
 bash scripts/app/build-app.sh
 scripts/app/release-package.sh --ad-hoc   # build/release/igor.dmg, for this Mac only
 ```

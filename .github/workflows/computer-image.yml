@@ -39,13 +39,13 @@ jobs:
       exists: ${{ steps.exists.outputs.exists }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
+          bun-version-file: package.json
       - name: Compute the tag
         id: hash
         run: |
-          tag=$(node --no-warnings src/server/computer/image-hash.ts)
+          tag=$(bun src/server/computer/image-hash.ts)
           [[ $tag =~ ^[0-9a-f]{12}$ ]] || { echo "bad hash '$tag'"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/igor-computer" >> "$GITHUB_OUTPUT"
