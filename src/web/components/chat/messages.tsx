@@ -66,9 +66,7 @@ function SourceBadge({ source, align = 'left' }: { source: MessageSource; align?
 
 export const UserMessage = memo(function UserMessage({ message, reactions: live }: { message: Message; reactions?: string[] }) {
   // stored reactions (parts) survive a reload; live ones arrive as igor.reaction events
-  const reactions = [
-    ...new Set([...message.parts.flatMap((p) => (p.type === 'reaction' ? [p.emoji] : [])), ...(live ?? [])]),
-  ]
+  const reactions = [...new Set([...message.parts.flatMap((p) => (p.type === 'reaction' ? [p.emoji] : [])), ...(live ?? [])])]
   const text = message.parts
     .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text')
     .map((p) => p.text)
@@ -83,18 +81,11 @@ export const UserMessage = memo(function UserMessage({ message, reactions: live 
           ))}
         </div>
       ) : null}
-      {text ? (
-        <div className="max-w-full rounded-[20px] rounded-br-md bg-bubble px-4 py-2.5 text-[15.5px] leading-relaxed break-words whitespace-pre-wrap max-sm:text-[16px]">
-          {text}
-        </div>
-      ) : null}
+      {text ? <div className="max-w-full rounded-[20px] rounded-br-md bg-bubble px-4 py-2.5 text-[15.5px] leading-relaxed break-words whitespace-pre-wrap max-sm:text-[16px]">{text}</div> : null}
       {reactions && reactions.length > 0 ? (
         <div className="-mt-3 mr-2 flex gap-1" aria-label={`Reacted with ${reactions.join(' ')}`}>
           {reactions.map((emoji) => (
-            <span
-              key={emoji}
-              className="flex h-6 min-w-6 items-center justify-center rounded-full border border-border bg-card px-1.5 text-[13px] leading-none shadow-soft"
-            >
+            <span key={emoji} className="flex h-6 min-w-6 items-center justify-center rounded-full border border-border bg-card px-1.5 text-[13px] leading-none shadow-soft">
               {emoji}
             </span>
           ))}
@@ -176,10 +167,8 @@ export const AssistantParts = memo(function AssistantParts({
       ) : null}
       <div className="space-y-2">
         {blocks.map((b, i) => {
-          if (b.kind === 'steps')
-            return <StepsBlock key={b.key} parts={b.parts} live={live && i === flowEnd} />
-          if (b.kind === 'text')
-            return <Markdown key={b.key} text={b.text} streaming={streaming && b === lastText && i === flowEnd} />
+          if (b.kind === 'steps') return <StepsBlock key={b.key} parts={b.parts} live={live && i === flowEnd} />
+          if (b.kind === 'text') return <Markdown key={b.key} text={b.text} streaming={streaming && b === lastText && i === flowEnd} />
           if (b.kind === 'action') return <ActionCard key={b.key} part={b.part} />
           return (
             <div key={b.key} className="flex flex-wrap gap-2">

@@ -135,7 +135,10 @@ test('the process ending tells the browser and closes the socket', async () => {
     await new Promise((r) => setTimeout(r, 20))
     child!.emit('exit', 1, null)
     await closed
-    assert.deepEqual(text.find((m) => m.type === 'exit'), { type: 'exit', code: 1, reason: 'tmux: server exited' })
+    assert.deepEqual(
+      text.find((m) => m.type === 'exit'),
+      { type: 'exit', code: 1, reason: 'tmux: server exited' },
+    )
   })
 })
 
@@ -165,7 +168,10 @@ test('?once=1: leaving the shell ends the connection, though the process goes on
     await until(() => bytes.includes('[exited]'))
     out.write(END_MARK.slice(5))
     assert.equal(await closed, 1000)
-    assert.deepEqual(text.find((m) => m.type === 'exit'), { type: 'exit', code: 0, reason: null })
+    assert.deepEqual(
+      text.find((m) => m.type === 'exit'),
+      { type: 'exit', code: 0, reason: null },
+    )
     assert.equal(killed.length, 1)
   })
 })

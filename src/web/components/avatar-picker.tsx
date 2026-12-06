@@ -27,12 +27,7 @@ export function AvatarPicker({ name, value, onChange, size = 72 }: { name: strin
   const input = useRef<HTMLInputElement>(null)
   return (
     <div className="flex shrink-0 flex-col items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => input.current?.click()}
-        aria-label="Upload a picture"
-        className="group relative rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
+      <button type="button" onClick={() => input.current?.click()} aria-label="Upload a picture" className="group relative rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
         <AgentAvatar name={name} src={value} size={size} />
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
           <ImagePlus className="size-5" strokeWidth={1.75} />
@@ -66,4 +61,3 @@ export function AvatarPicker({ name, value, onChange, size = 72 }: { name: strin
     </div>
   )
 }
-

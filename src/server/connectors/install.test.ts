@@ -66,7 +66,7 @@ const names = (calls: Call[]) => calls.map((c) => [path.basename(c.command), ...
 
 // ── the download ──
 
-test("a project is downloaded without git, and only the pinned tree is accepted", async (t) => {
+test('a project is downloaded without git, and only the pinned tree is accepted', async (t) => {
   const root = tmp()
   const project = path.join(root, 'project-abc')
   touch(path.join(project, 'a', 'empty.txt'))
@@ -201,5 +201,8 @@ test('find hub: picks the newest Python that is 3.10 or newer', async () => {
   const run: Runner = async (command) => (versions[command] ? { code: 0, stdout: `${versions[command]}\n`, stderr: '' } : { code: 1, stdout: '', stderr: 'broken' })
   assert.equal(await findPython(run, resolve), '/a/python3.12')
   const old: Runner = async () => ({ code: 0, stdout: '3.9\n', stderr: '' })
-  await assert.rejects(findPython(old, (n) => (n === 'python3' ? '/usr/bin/python3' : null)), /Python 3\.10 or newer/)
+  await assert.rejects(
+    findPython(old, (n) => (n === 'python3' ? '/usr/bin/python3' : null)),
+    /Python 3\.10 or newer/,
+  )
 })

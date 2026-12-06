@@ -22,7 +22,10 @@ import { appBundle, bundleId, serverCommand, type ServerCommand } from './instal
 export function accountHome(): string {
   try {
     // name:password:uid:gid:class:change:expire:full name:home:shell
-    const home = execFileSync('/usr/bin/id', ['-P'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(':').at(-2)
+    const home = execFileSync('/usr/bin/id', ['-P'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim()
+      .split(':')
+      .at(-2)
     if (home?.startsWith('/')) return home
   } catch {} // not a Mac
   return os.userInfo().homedir

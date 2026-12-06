@@ -33,10 +33,7 @@ export function FilePart({ fileId, name, mime, size, className }: { fileId: stri
       target="_blank"
       rel="noopener"
       download={name}
-      className={cn(
-        'group flex max-w-sm items-center gap-3 rounded-xl border bg-card px-3 py-2.5 shadow-soft transition-colors hover:bg-accent',
-        className,
-      )}
+      className={cn('group flex max-w-sm items-center gap-3 rounded-xl border bg-card px-3 py-2.5 shadow-soft transition-colors hover:bg-accent', className)}
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
         <FileText className="size-[18px]" strokeWidth={1.75} />

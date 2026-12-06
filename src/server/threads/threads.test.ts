@@ -160,7 +160,14 @@ test('streamed text and args keep only their delta, not the running total', () =
 
 test('message events keep their full text; other long strings are still capped', () => {
   const long = 'x'.repeat(25_000)
-  const message = { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: long }, { type: 'image', data: 'AAAA' }] }
+  const message = {
+    id: 'm1',
+    role: 'assistant',
+    parts: [
+      { type: 'text', text: long },
+      { type: 'image', data: 'AAAA' },
+    ],
+  }
   for (const name of ['igor.message', 'igor.user_message']) {
     const v = compactEvent({ type: 'CUSTOM', name, value: message }).value as any
     assert.equal(v.parts[0].text, long)

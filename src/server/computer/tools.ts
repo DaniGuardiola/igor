@@ -52,8 +52,7 @@ export function computerTools(s: Services, _agent: Agent, deps: ComputerToolDeps
         reason,
       })
       const link = `${settings().publicUrl.replace(/\/$/, '')}${takeover.url}`
-      if (!created)
-        return text(`You already asked ${owner} to take over (${takeover.reason}); the link is ${link}. Wait for their answer: you'll get a message here when they're done.`)
+      if (!created) return text(`You already asked ${owner} to take over (${takeover.reason}); the link is ${link}. Wait for their answer: you'll get a message here when they're done.`)
       try {
         s.conversation.deliver(ctx.mainThreadId, {
           role: 'assistant',

@@ -77,7 +77,10 @@ export const schedulerStore = {
   },
   cancelWatch(id: string): boolean {
     const ok = Number(getDb().prepare("UPDATE watch SET status = 'cancelled' WHERE id = ? AND status = 'active'").run(id).changes) > 0
-    if (ok) getDb().prepare('DELETE FROM kv WHERE key = ?').run(BATCH_KEY + id)
+    if (ok)
+      getDb()
+        .prepare('DELETE FROM kv WHERE key = ?')
+        .run(BATCH_KEY + id)
     return ok
   },
   listTodos(agentId: string, includeDone = false): Todo[] {
@@ -87,7 +90,9 @@ export const schedulerStore = {
     return rows.map(toTodo)
   },
   setTodoDone(id: string, done: boolean): Todo | null {
-    getDb().prepare('UPDATE todo SET done = ?, done_at = ? WHERE id = ?').run(done ? 1 : 0, done ? now() : null, id)
+    getDb()
+      .prepare('UPDATE todo SET done = ?, done_at = ? WHERE id = ?')
+      .run(done ? 1 : 0, done ? now() : null, id)
     const r = getDb().prepare('SELECT * FROM todo WHERE id = ?').get(id) as Row | undefined
     return r ? toTodo(r) : null
   },
@@ -140,7 +145,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
   }
   const dropBatch = (id: string) => {
     try {
-      getDb().prepare('DELETE FROM kv WHERE key = ?').run(BATCH_KEY + id)
+      getDb()
+        .prepare('DELETE FROM kv WHERE key = ?')
+        .run(BATCH_KEY + id)
     } catch (e) {
       log.warn(`couldn't drop the saved events of watch ${id}`, e)
     }
@@ -284,7 +291,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
     })
     const selfContained = `The task runs later in a fresh background run that sees none of this conversation, so write it as a complete note to a colleague: who/what it's about, names, numbers, addresses, links, ids, and ${who}'s exact words when they matter. Say how to reach ${who} if they should hear about it (send_to_user).`
     const ownSchedule = (id: unknown) => {
-      const r = getDb().prepare('SELECT * FROM schedule WHERE id = ? AND agent_id = ?').get(String(id ?? ''), agent.id) as Row | undefined
+      const r = getDb()
+        .prepare('SELECT * FROM schedule WHERE id = ? AND agent_id = ?')
+        .get(String(id ?? ''), agent.id) as Row | undefined
       if (!r) throw new Error(`No schedule ${id} (see list_schedules).`)
       return toSchedule(r)
     }
@@ -331,7 +340,10 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
           if (!rows.length) return text('No active schedules.')
           return text(
             rows
-              .map((r) => `${r.id} · ${r.recurring ? `every "${r.when}", next ` : ''}${r.nextRunAt ? formatLocal(new Date(r.nextRunAt), zone) : '—'} · ${r.task.length > 300 ? `${r.task.slice(0, 300)}…` : r.task}`)
+              .map(
+                (r) =>
+                  `${r.id} · ${r.recurring ? `every "${r.when}", next ` : ''}${r.nextRunAt ? formatLocal(new Date(r.nextRunAt), zone) : '—'} · ${r.task.length > 300 ? `${r.task.slice(0, 300)}…` : r.task}`,
+              )
               .join('\n'),
           )
         },
@@ -352,9 +364,13 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       def({
         name: 'watch',
         effect: 'write',
-        description: `Wait for an email or chat message and act when it arrives (no polling by you). Create it BEFORE sending something that expects a reply. Sources and match keys (substring, case-insensitive; all given keys must match): ${Object.keys(SOURCES)
+        description: `Wait for an email or chat message and act when it arrives (no polling by you). Create it BEFORE sending something that expects a reply. Sources and match keys (substring, case-insensitive; all given keys must match): ${Object.keys(
+          SOURCES,
+        )
           .map((src) => `${src} = ${SOURCES[src].name}: ${keysHelp(src)}`)
-          .join(' | ')}. Examples: {"source":"mail","match":{"from":"ana@","subject":"invoice"}}, {"source":"beeper","match":{"chat":"Mum"}}. It fires once (a burst of messages arrives together). ${selfContained} Relay only what changes something or needs ${who}.`,
+          .join(
+            ' | ',
+          )}. Examples: {"source":"mail","match":{"from":"ana@","subject":"invoice"}}, {"source":"beeper","match":{"chat":"Mum"}}. It fires once (a burst of messages arrives together). ${selfContained} Relay only what changes something or needs ${who}.`,
         inputSchema: {
           type: 'object',
           properties: {
@@ -373,7 +389,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
           const source = String(a.source ?? '')
           const match = validateMatch(source, a.match)
           const task = String(a.task ?? '').trim()
-          const description = String(a.description ?? '').trim().slice(0, 200)
+          const description = String(a.description ?? '')
+            .trim()
+            .slice(0, 200)
           if (!description) throw new Error('Describe in one line what you are waiting for.')
           if (task.length < 10) throw new Error('Write the task out in full (what to do when it arrives, with the details).')
           const hours = a.expires_in_hours === undefined ? DEFAULT_WATCH_HOURS : Number(a.expires_in_hours)
@@ -407,7 +425,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         description: 'Cancel one of your watches by id.',
         inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
         run(a) {
-          const r = getDb().prepare('SELECT * FROM watch WHERE id = ? AND agent_id = ?').get(String(a.id ?? ''), agent.id) as Row | undefined
+          const r = getDb()
+            .prepare('SELECT * FROM watch WHERE id = ? AND agent_id = ?')
+            .get(String(a.id ?? ''), agent.id) as Row | undefined
           if (!r) throw new Error(`No watch ${a.id} (see list_watches).`)
           const p = pending.get(r.id)
           if (p) {
@@ -463,7 +483,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         description: 'Mark a todo done by id.',
         inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
         run(a) {
-          const r = getDb().prepare('SELECT * FROM todo WHERE id = ? AND agent_id = ?').get(String(a.id ?? ''), agent.id) as Row | undefined
+          const r = getDb()
+            .prepare('SELECT * FROM todo WHERE id = ? AND agent_id = ?')
+            .get(String(a.id ?? ''), agent.id) as Row | undefined
           if (!r) throw new Error(`No todo ${a.id} (see todo_list).`)
           if (r.done === 1) return text(`${r.id} was already done.`)
           schedulerStore.setTodoDone(r.id, true)

@@ -17,7 +17,8 @@ const HOW = (app: boolean) =>
     ? '<p>igor only answers browsers that have its key. On this computer, open the igor app and choose <b>Open in Browser</b> from its File menu or its menu bar icon, or run in Terminal:</p><pre>igor open --browser</pre><p>It opens igor here and this browser remembers the key.</p>'
     : '<p>igor only answers browsers that have its key. In Terminal, in the folder you installed igor in, run:</p><pre>bun igor open</pre><p>It opens igor here and this browser remembers the key.</p>'
 /** the same for the API, in one line */
-export const noKeyError = (app = IS_APP) => `This browser doesn't have igor's key. ${app ? 'Choose “Open in Browser” in the igor app, or run `igor open --browser`.' : "Run `bun igor open` in igor's folder."}`
+export const noKeyError = (app = IS_APP) =>
+  `This browser doesn't have igor's key. ${app ? 'Choose “Open in Browser” in the igor app, or run `igor open --browser`.' : "Run `bun igor open` in igor's folder."}`
 
 /** the page for a browser on igor's machine that doesn't have the key yet, or for anyone else */
 export function unauthorizedPage(local: boolean, app = IS_APP): Response {

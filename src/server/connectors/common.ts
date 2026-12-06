@@ -195,7 +195,10 @@ export function checkLocalFile(p: unknown, maxBytes = 25_000_000): string {
 }
 
 export function safeFileName(name: string | undefined, fallback = 'file') {
-  const base = path.basename(name || fallback).replace(/[\0/\\:*?"<>|\r\n]+/g, '_').trim()
+  const base = path
+    .basename(name || fallback)
+    .replace(/[\0/\\:*?"<>|\r\n]+/g, '_')
+    .trim()
   return (base || fallback).slice(0, 180)
 }
 
@@ -221,6 +224,7 @@ export function explainNpm(lines: string[], pkg?: string): string | null {
   if (/\bE404\b|^error: GET .* 404$/m.test(text)) return pkg ? `There's no package called ${npmName(pkg)} on npm. Check its name.` : "npm doesn't have that package. Check its name."
   if (/\bETARGET\b|No (matching )?version/i.test(text)) return pkg ? `${npmName(pkg)} has no version like that on npm: ${pkg}.` : "npm doesn't have that version of the package."
   if (/could not determine executable/i.test(text)) return `${pkg ?? 'That package'} isn't something that can be run. Check its docs for the package of its MCP server.`
-  if (/\b(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH)\b|^error: \w+ downloading /m.test(text)) return "npm couldn't be reached to download it. Check this Mac's internet connection."
+  if (/\b(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH)\b|^error: \w+ downloading /m.test(text))
+    return "npm couldn't be reached to download it. Check this Mac's internet connection."
   return null
 }

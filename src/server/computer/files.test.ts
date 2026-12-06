@@ -60,8 +60,14 @@ test('new names: no separators, no dot-files, no padding', () => {
   assert.equal(checkNewName('Report (1).pdf'), 'Report (1).pdf')
   assert.equal(checkNewName('notas de café.md'), 'notas de café.md')
   for (const bad of ['.env', 'a/b', 'a\\b', '..', ' x', 'x ', 'a\nb', '']) assert.throws(() => checkNewName(bad), FileOpError, JSON.stringify(bad))
-  assert.equal(freeName('a.txt', (n) => n === 'a.txt' || n === 'a (2).txt'), 'a (3).txt')
-  assert.equal(freeName('folder', (n) => n === 'folder'), 'folder (2)')
+  assert.equal(
+    freeName('a.txt', (n) => n === 'a.txt' || n === 'a (2).txt'),
+    'a (3).txt',
+  )
+  assert.equal(
+    freeName('folder', (n) => n === 'folder'),
+    'folder (2)',
+  )
 })
 
 test('kinds: markdown, text, images, pdf; sniffed text for unknown names', () => {
@@ -83,7 +89,10 @@ test('host roots: list, read, atomic write, create, rename, trash; owner changes
   const changed: string[][] = []
   const files = createFiles({ workspace: fakeWorkspace().ws, onOwnerChange: (p) => changed.push(p) })
   const top = await files.list(undefined)
-  assert.deepEqual(top.entries.map((e) => e.name), ['agents', 'shared', 'files', 'workspace', 'home'])
+  assert.deepEqual(
+    top.entries.map((e) => e.name),
+    ['agents', 'shared', 'files', 'workspace', 'home'],
+  )
   const agents = await files.list('agents')
   assert.equal(agents.writable, false) // assistants' folders are igor's
   assert.ok(agents.entries.some((e) => e.name === 'helper' && e.kind === 'dir'))
@@ -211,7 +220,10 @@ test('workspace: every operation goes through igor-files with the computer path;
   })
   const files = createFiles({ workspace: ws })
   const l = await files.list('workspace')
-  assert.deepEqual(l.entries.map((e) => e.name), ['helper', 'notes.md'])
+  assert.deepEqual(
+    l.entries.map((e) => e.name),
+    ['helper', 'notes.md'],
+  )
   assert.deepEqual(calls[0].args, ['list', '/config/workspace'])
   assert.equal(l.entries[1].modifiedAt, new Date(1700000001000).toISOString())
 
@@ -228,14 +240,17 @@ test('workspace: every operation goes through igor-files with the computer path;
   assert.deepEqual(parseWsRows('f\t1\t2.5\ta\tb\0'), [{ type: 'f', size: 1, mtimeMs: 2500, name: 'a\tb' }])
 })
 
-test('home: the computer\'s home folder, with its own confinement, without Chrome\'s profile or the workspaces', async () => {
+test("home: the computer's home folder, with its own confinement, without Chrome's profile or the workspaces", async () => {
   const { ws, calls } = fakeWorkspace((args) => {
     if (args[1] === 'list') return ok('d\t1\t1\tDownloads\0d\t1\t1\tchrome\0d\t1\t1\tssl\0d\t1\t1\tworkspace\0')
     if (args[1] === 'trash') return ok('/config/.trash/20261206-120000-a.csv\n')
     return ok()
   })
   const files = createFiles({ workspace: ws })
-  assert.deepEqual((await files.list('home')).entries.map((e) => e.path), ['home/Downloads'])
+  assert.deepEqual(
+    (await files.list('home')).entries.map((e) => e.path),
+    ['home/Downloads'],
+  )
   assert.deepEqual(calls[0].args, ['--home', 'list', '/config'])
   assert.equal(await files.trash('home/Downloads/a.csv'), 'home/.trash/20261206-120000-a.csv')
   for (const p of ['home/chrome/Default/Cookies', 'home/ssl', 'home/workspace/x', 'home/.config/x']) assert.equal(await status(files.list(p)), 404)

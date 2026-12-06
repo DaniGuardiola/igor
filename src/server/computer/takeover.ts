@@ -60,9 +60,7 @@ export function byToken(token: string): Row | null {
 
 /** the open takeover (requested or active), newest first; the computer is shared, so any agent's counts */
 export function openTakeoverRow(agentId?: string): Row | null {
-  const sql = agentId
-    ? `SELECT * FROM takeover WHERE ${OPEN} AND agent_id = ? ORDER BY created_at DESC LIMIT 1`
-    : `SELECT * FROM takeover WHERE ${OPEN} ORDER BY created_at DESC LIMIT 1`
+  const sql = agentId ? `SELECT * FROM takeover WHERE ${OPEN} AND agent_id = ? ORDER BY created_at DESC LIMIT 1` : `SELECT * FROM takeover WHERE ${OPEN} ORDER BY created_at DESC LIMIT 1`
   const stmt = getDb().prepare(sql)
   return ((agentId ? stmt.get(agentId) : stmt.get()) as Row | undefined) ?? null
 }
@@ -76,8 +74,7 @@ export function openTakeover(): Takeover | null {
 export function finishText(outcome: 'done' | 'cant' | 'expired', reason: string, note?: string): string {
   const who = ownerName('The user')
   const n = note?.trim() ? ` Their note: "${note.trim()}"` : ''
-  if (outcome === 'done')
-    return `${who} finished on the computer: done (you had asked: ${reason}).${n} Take a fresh snapshot or screenshot before you continue; the page may have changed.`
+  if (outcome === 'done') return `${who} finished on the computer: done (you had asked: ${reason}).${n} Take a fresh snapshot or screenshot before you continue; the page may have changed.`
   if (outcome === 'cant')
     return `${who} finished on the computer: they couldn't do it (you had asked: ${reason}).${n} Don't ask again for the same thing right away; find another way or tell them what's blocked.`
   return `Your request for ${ownerName()} to use the computer expired without an answer (you had asked: ${reason}). The computer is yours again.`

@@ -52,7 +52,11 @@ export function createTools(s: Services): ToolsService {
     for (const p of providers) {
       let tools: ToolDef[]
       try {
-        tools = await withTimeout(Promise.resolve().then(() => p.fn(agent)), 30_000, `tool provider "${p.origin}" took too long`)
+        tools = await withTimeout(
+          Promise.resolve().then(() => p.fn(agent)),
+          30_000,
+          `tool provider "${p.origin}" took too long`,
+        )
       } catch (e) {
         log.warn(`skipping tools from "${p.origin}" for ${agent.slug}: ${(e as Error)?.message ?? e}`)
         continue
@@ -107,9 +111,7 @@ export function createTools(s: Services): ToolsService {
       const timeoutMs = extras.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS
       const ac = new AbortController()
       const signal = AbortSignal.any([ctx.signal, ac.signal])
-      const deadline = pausableDeadline(timeoutMs, `${tool.name} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped.`, () =>
-        ac.abort(new Error('tool timeout')),
-      )
+      const deadline = pausableDeadline(timeoutMs, `${tool.name} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped.`, () => ac.abort(new Error('tool timeout')))
       const callCtx: ToolContext & DeadlineControl = {
         ...ctx,
         signal,
@@ -180,13 +182,16 @@ export function pausableDeadline(ms: number, message: string, onTimeout?: () => 
   expired.catch(() => {}) // only observed through a race
   const arm = () => {
     armedAt = Date.now()
-    timer = setTimeout(() => {
-      done = true
-      reject(new Error(message))
-      try {
-        onTimeout?.()
-      } catch {}
-    }, Math.max(0, remaining))
+    timer = setTimeout(
+      () => {
+        done = true
+        reject(new Error(message))
+        try {
+          onTimeout?.()
+        } catch {}
+      },
+      Math.max(0, remaining),
+    )
   }
   arm()
   return {

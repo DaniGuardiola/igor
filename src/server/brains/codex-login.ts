@@ -181,11 +181,13 @@ export class DeviceLogin {
         else outcome = 'failed'
         if (!settled) {
           settled = true
-          const why =
-            err ? `Couldn't start Codex: ${err.message}`
-            : a.killedFor === 'no-code' ? "Codex didn't show a sign-in code in time. Try again in a moment."
-            : a.killedFor === 'stopped' ? 'igor is stopping; try again when it is back.'
-            : `Codex couldn't start the sign-in${tail ? `: ${tail}` : '.'}`
+          const why = err
+            ? `Couldn't start Codex: ${err.message}`
+            : a.killedFor === 'no-code'
+              ? "Codex didn't show a sign-in code in time. Try again in a moment."
+              : a.killedFor === 'stopped'
+                ? 'igor is stopping; try again when it is back.'
+                : `Codex couldn't start the sign-in${tail ? `: ${tail}` : '.'}`
           reject(new Error(why))
         }
         if (outcome === 'success') {

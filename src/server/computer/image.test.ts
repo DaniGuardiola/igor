@@ -51,7 +51,12 @@ function fakeDocker(init: Record<string, string> = {}) {
       }
       if (cmd === 'image' && rest[0] === 'ls') {
         const repo = rest[1]
-        return ok([...images].filter(([r]) => r.startsWith(`${repo}:`)).map(([r, id]) => `${r} ${id}`).join('\n'))
+        return ok(
+          [...images]
+            .filter(([r]) => r.startsWith(`${repo}:`))
+            .map(([r, id]) => `${r} ${id}`)
+            .join('\n'),
+        )
       }
       if (cmd === 'pull') {
         if (!f.pullOk) return fail(f.pullError)

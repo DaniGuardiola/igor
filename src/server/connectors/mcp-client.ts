@@ -199,10 +199,13 @@ export class McpConnection {
   private touch() {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     if (this.active.length > 0 || !this.client) return
-    this.idleTimer = setTimeout(() => {
-      this.o.log.info(`${this.o.id}: idle, stopping`)
-      void this.stop()
-    }, this.o.idleMs ?? 15 * 60_000)
+    this.idleTimer = setTimeout(
+      () => {
+        this.o.log.info(`${this.o.id}: idle, stopping`)
+        void this.stop()
+      },
+      this.o.idleMs ?? 15 * 60_000,
+    )
     this.idleTimer.unref()
   }
 
@@ -248,10 +251,7 @@ export class McpConnection {
     client.setRequestHandler(ElicitRequestSchema, async (req) => this.elicit(req.params as ElicitParams))
     const startTimeout = launch.transport === 'stdio' && launch.downloads ? DOWNLOAD_START_TIMEOUT : START_TIMEOUT
     const stdio = launch.transport === 'stdio' ? new GroupStdioTransport(launch, this.o.log, this.o.id) : null
-    const transport: Transport =
-      launch.transport === 'stdio'
-        ? stdio!
-        : new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers ?? {} } })
+    const transport: Transport = launch.transport === 'stdio' ? stdio! : new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers ?? {} } })
     client.onclose = () => {
       if (this.client !== client) return
       this.client = null
@@ -304,9 +304,7 @@ export class McpConnection {
   private async elicit(params: ElicitParams): Promise<ElicitResult> {
     const entry = callForElicitation(this.active, params)
     if (!entry || !this.o.onElicit) {
-      this.o.log.warn(
-        `${this.o.id}: ${this.active.length > 1 ? `elicitation can't be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`,
-      )
+      this.o.log.warn(`${this.o.id}: ${this.active.length > 1 ? `elicitation can't be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`)
       return { action: 'decline' }
     }
     const resume = entry.pause()

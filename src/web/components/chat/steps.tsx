@@ -55,9 +55,7 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
           )}
         </span>
         {title}
-        {toolCount > 1 && !current ? (
-          <span className="shrink-0 text-[12px] text-subtle-foreground tabular-nums">{toolCount} steps</span>
-        ) : null}
+        {toolCount > 1 && !current ? <span className="shrink-0 text-[12px] text-subtle-foreground tabular-nums">{toolCount} steps</span> : null}
         <ChevronRight className={cn('size-3.5 shrink-0 opacity-50 transition-transform', open && 'rotate-90')} strokeWidth={2} />
       </button>
       <AnimatePresence initial={false}>
@@ -71,9 +69,7 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
           >
             <ol className="mt-1 mb-2 ml-[7px] space-y-0.5 border-l pl-4">
               {parts.map((p, i) => (
-                <li key={p.type === 'tool' ? p.toolCallId : `t${i}`}>
-                  {p.type === 'tool' ? <ToolStep part={p} /> : <ThinkingStep text={p.text} />}
-                </li>
+                <li key={p.type === 'tool' ? p.toolCallId : `t${i}`}>{p.type === 'tool' ? <ToolStep part={p} /> : <ThinkingStep text={p.text} />}</li>
               ))}
             </ol>
           </motion.div>
@@ -117,18 +113,12 @@ function ToolStep({ part }: { part: Extract<MessagePart, { type: 'tool' }> }) {
               {Object.entries(args).map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="text-subtle-foreground">{k}</dt>
-                  <dd className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">
-                    {clipArg(typeof v === 'string' ? v : JSON.stringify(v, null, 1))}
-                  </dd>
+                  <dd className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{clipArg(typeof v === 'string' ? v : JSON.stringify(v, null, 1))}</dd>
                 </div>
               ))}
             </dl>
           ) : null}
-          {part.result ? (
-            <pre className="max-h-64 overflow-auto border-t border-border/70 pt-2 break-words whitespace-pre-wrap scrollbar-thin">
-              {part.result}
-            </pre>
-          ) : null}
+          {part.result ? <pre className="max-h-64 overflow-auto border-t border-border/70 pt-2 break-words whitespace-pre-wrap scrollbar-thin">{part.result}</pre> : null}
         </div>
       ) : null}
     </div>
@@ -154,11 +144,7 @@ function ThinkingStep({ text }: { text: string }) {
         <span className="shrink-0">Thought</span>
         {!open ? <span className="min-w-0 truncate text-subtle-foreground">{text.replace(/\s+/g, ' ').slice(0, 120)}</span> : null}
       </button>
-      {open ? (
-        <p className="mt-1 mb-2 rounded-lg bg-muted/70 p-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-          {text}
-        </p>
-      ) : null}
+      {open ? <p className="mt-1 mb-2 rounded-lg bg-muted/70 p-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{text}</p> : null}
     </div>
   )
 }

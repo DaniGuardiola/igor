@@ -4,7 +4,7 @@ import { kvGet, getDb } from '../db'
 import { makeServices, newAgent, waitFor } from '../threads/testkit'
 import { redactSecrets, seenTools, seesKey, toolLabel, type StoredSees } from './sees'
 
-test('tool labels and the seen tool list (the brain\'s own report wins, igor\'s effects kept)', () => {
+test("tool labels and the seen tool list (the brain's own report wins, igor's effects kept)", () => {
   assert.equal(toolLabel('send_to_user'), 'Send to user')
   assert.equal(toolLabel('mcp__igor__send_to_user'), 'Send to user')
   assert.equal(toolLabel('mcp__google_calendar__list_events'), 'List events')
@@ -21,7 +21,10 @@ test('tool labels and the seen tool list (the brain\'s own report wins, igor\'s 
     { name: 'Bash', label: 'Bash', origin: 'native', effect: null },
     { name: 'mcp__igor__send_to_user', label: 'Send to user', origin: 'igor', effect: 'write' },
   ])
-  assert.deepEqual(seenTools({ ...st, reported: null }).map((t) => t.name), ['send_to_user'])
+  assert.deepEqual(
+    seenTools({ ...st, reported: null }).map((t) => t.name),
+    ['send_to_user'],
+  )
 })
 
 test('token-shaped strings are cut out of the stored prompt', () => {

@@ -19,7 +19,10 @@ export const seesKey = (agentId: string) => `agent.sees.${agentId}`
 /** "send_to_user" → "Send to user"; "mcp__igor__send_to_user" → "Send to user" */
 export const toolLabel = (name: string) => {
   const base = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '')
-  const words = base.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim()
+  const words = base
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
   return words ? words[0].toUpperCase() + words.slice(1).toLowerCase() : name
 }
 
@@ -34,7 +37,6 @@ export function seenTools(st: StoredSees): AgentSeenTool[] {
   }
   return st.tools.map((t) => ({ name: t.name, label: toolLabel(t.name), origin: t.origin, effect: t.effect }))
 }
-
 
 /** token-shaped strings never reach the page (the prompt shouldn't hold any; this is a backstop) */
 export function redactSecrets(text: string): string {

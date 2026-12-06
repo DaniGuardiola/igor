@@ -80,13 +80,25 @@ function setup(t: TestContext, releases: State['releases'] = []) {
 const skip = spawnSync('jq', ['--version']).status !== 0 && 'needs jq'
 
 test('publishes the release whole, then the feed; a second run changes nothing public', { skip }, (t) => {
-  const run = setup(t, [{ id: 1, tag_name: 'v0.1.0', draft: false }, { id: 2, tag_name: 'v0.2.0', draft: true }])
+  const run = setup(t, [
+    { id: 1, tag_name: 'v0.1.0', draft: false },
+    { id: 2, tag_name: 'v0.2.0', draft: true },
+  ])
   const first = run()
   assert.ok(first.ok, first.output)
   assert.match(first.output, /::warning::/)
-  assert.deepEqual(first.state.releases.map((r) => [r.id, r.tag_name, r.draft]), [[1, 'v0.1.0', false], [10, 'v0.2.0', false]])
+  assert.deepEqual(
+    first.state.releases.map((r) => [r.id, r.tag_name, r.draft]),
+    [
+      [1, 'v0.1.0', false],
+      [10, 'v0.2.0', false],
+    ],
+  )
   const { assets, notes, target } = first.state.releases[1]!
-  assert.deepEqual(assets!.map((a) => a.name), ['igor-0.2.0-arm64.dmg', 'igor.dmg', 'SHA256SUMS'])
+  assert.deepEqual(
+    assets!.map((a) => a.name),
+    ['igor-0.2.0-arm64.dmg', 'igor.dmg', 'SHA256SUMS'],
+  )
   assert.equal(notes!.trim(), '- News')
   assert.equal(target, 'abc')
   assert.equal(first.state.feed, '<feed/>')
@@ -107,7 +119,10 @@ for (const FAIL of ['GET releases', 'GET create', 'GET releases/N', 'PATCH relea
     assert.equal(/Run this workflow again to finish/.test(stopped.output), isPublic)
     const done = run()
     assert.ok(done.ok, done.output)
-    assert.deepEqual(done.state.releases.map((r) => r.draft), [false])
+    assert.deepEqual(
+      done.state.releases.map((r) => r.draft),
+      [false],
+    )
     assert.ok(done.state.feed && done.state.built)
   })
 
@@ -115,6 +130,9 @@ test('a release GitHub has only part of stays a draft', { skip }, (t) => {
   const { ok, output, state } = setup(t)({ LOSE: '1' })
   assert.ok(!ok)
   assert.match(output, /different files/)
-  assert.deepEqual(state.releases.map((r) => r.draft), [true])
+  assert.deepEqual(
+    state.releases.map((r) => r.draft),
+    [true],
+  )
   assert.equal(state.feed, null)
 })

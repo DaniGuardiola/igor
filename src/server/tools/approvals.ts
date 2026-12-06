@@ -85,9 +85,7 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
 
   /** Moves a pending row to its final state. Returns the updated approval, or null if it wasn't pending. */
   function finish(id: string, status: 'approved' | 'denied' | 'expired', via: Approval['resolvedVia']): Approval | null {
-    const res = getDb()
-      .prepare("UPDATE approval SET status = ?, resolved_at = ?, resolved_via = ? WHERE id = ? AND status = 'pending'")
-      .run(status, now(), via, id)
+    const res = getDb().prepare("UPDATE approval SET status = ?, resolved_at = ?, resolved_via = ? WHERE id = ? AND status = 'pending'").run(status, now(), via, id)
     if (Number(res.changes) === 0) return null
     const row = getRow(id)
     if (!row) return null
@@ -147,19 +145,15 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
 
     pending(agentId?: string) {
       expireOrphans()
-      const rows = (
-        agentId
-          ? getDb().prepare("SELECT * FROM approval WHERE status = 'pending' AND agent_id = ? ORDER BY created_at").all(agentId)
-          : getDb().prepare("SELECT * FROM approval WHERE status = 'pending' ORDER BY created_at").all()
-      ) as unknown as Row[]
+      const rows = (agentId
+        ? getDb().prepare("SELECT * FROM approval WHERE status = 'pending' AND agent_id = ? ORDER BY created_at").all(agentId)
+        : getDb().prepare("SELECT * FROM approval WHERE status = 'pending' ORDER BY created_at").all()) as unknown as Row[]
       return rows.map(toApproval)
     },
 
     latestPending(agentId: string) {
       expireOrphans()
-      const row = getDb()
-        .prepare("SELECT * FROM approval WHERE status = 'pending' AND agent_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
-        .get(agentId) as Row | undefined
+      const row = getDb().prepare("SELECT * FROM approval WHERE status = 'pending' AND agent_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(agentId) as Row | undefined
       return row ? toApproval(row) : null
     },
 

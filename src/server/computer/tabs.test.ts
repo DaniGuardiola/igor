@@ -48,7 +48,7 @@ test('remapByUrl re-attaches restored tabs, each page once', () => {
   assert.equal(r.n1.lastUsed, 1)
 })
 
-test('ingestTabLists: the wrapper\'s lists are taken in once per change, gone sessions forgotten', () => {
+test("ingestTabLists: the wrapper's lists are taken in once per change, gone sessions forgotten", () => {
   const out = `max\t100\t${sample}\nmax-ab12cd34\t50\t{"success":true,"data":{"tabs":[{"active":true,"targetId":"C","url":"https://c.com/","type":"page"}]}}\n`
   let r = ingestTabLists({}, {}, out)
   assert.deepEqual(Object.keys(r.tabs).sort(), ['A', 'B', 'C'])

@@ -73,7 +73,10 @@ test('pending rows from a previous process are expired', async () => {
   off()
   // announced, so Matrix and the web close the card instead of inviting an answer
   const ev = events.slice(before).map((e) => e.ev.value as { id: string; status: string })
-  assert.deepEqual(ev.map((v) => [v.id, v.status]), [['old', 'expired']])
+  assert.deepEqual(
+    ev.map((v) => [v.id, v.status]),
+    [['old', 'expired']],
+  )
   assert.deepEqual(changed, [agent.id])
   assert.equal(approvals.resolve('old', true, 'web')?.status, 'expired')
   assert.equal(approvals.resolve('nope', true, 'web'), null)

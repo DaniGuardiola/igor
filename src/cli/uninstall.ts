@@ -50,7 +50,7 @@ export async function uninstall(o: { data: boolean; yes: boolean }): Promise<voi
   const plists = process.platform === 'darwin' ? launchd.files() : []
 
   print('This takes igor off this Mac:')
-  print("  - igor and its assistants stop, and their computer is turned off")
+  print('  - igor and its assistants stop, and their computer is turned off')
   for (const f of plists) print(`  - ${short(f)}, which starts igor`)
   for (const f of links) print(`  - ${short(f)}, this command`)
   if (bundle && !brew) print(`  - ${short(bundle)}, to the Trash`)

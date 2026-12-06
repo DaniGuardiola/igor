@@ -26,7 +26,10 @@ test('request → open → done, with events and the follow-up message', async (
   assert.equal(takeover.status, 'requested')
   assert.match(takeover.url, /^\/takeover\/[A-Za-z0-9_-]{32}$/)
   // shows in the task thread and the main thread
-  assert.deepEqual(events.map((e) => e.threadId), ['task-1', 'main-1'])
+  assert.deepEqual(
+    events.map((e) => e.threadId),
+    ['task-1', 'main-1'],
+  )
   assert.equal(events[0].ev.name, 'igor.takeover')
   assert.equal(openTakeover()?.id, takeover.id)
 
@@ -75,7 +78,10 @@ test("can't → cancelled", async () => {
   const r = await t.finish(takeover.url.split('/').pop()!, 'cant')
   assert.equal(r?.status, 'cancelled')
   // a takeover in the main thread itself is posted there once
-  assert.deepEqual(events.map((e) => e.threadId), ['m'])
+  assert.deepEqual(
+    events.map((e) => e.threadId),
+    ['m'],
+  )
   assert.match(posted.at(-1).msg.text, /couldn't do it/)
 })
 

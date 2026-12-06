@@ -80,7 +80,7 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>
  * very application; that says everything except whether the tunnel reaches igor, which the first visit does.
  */
 export async function checkRemoteAccess(r: RemoteAccess = remoteAccess(), get: Fetch = fetch): Promise<WebAccessCheck[]> {
-  if (!r.publicUrl) return [{ ok: false, text: "igor has no address on the web yet." }]
+  if (!r.publicUrl) return [{ ok: false, text: 'igor has no address on the web yet.' }]
   const ask = (url: string) => get(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { accept: 'text/html' } })
   const guarded = async (url: string, what: string): Promise<WebAccessCheck> => {
     const host = new URL(url).hostname

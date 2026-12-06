@@ -41,12 +41,7 @@ function TaskView({ agent, threadId }: { agent: Agent; threadId: string }) {
           )
         }
       >
-        <Link
-          to="/a/$slug"
-          params={{ slug: agent.slug }}
-          aria-label={`Back to ${agent.name}`}
-          className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}
-        >
+        <Link to="/a/$slug" params={{ slug: agent.slug }} aria-label={`Back to ${agent.name}`} className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
           <ArrowLeft />
         </Link>
         <div className="min-w-0 leading-tight">
@@ -56,13 +51,7 @@ function TaskView({ agent, threadId }: { agent: Agent; threadId: string }) {
           </p>
         </div>
       </PageHeader>
-      <ThreadView
-        thread={thread}
-        threadId={threadId}
-        agent={agent}
-        readOnly
-        empty={<Empty title="Nothing here yet" className="pt-24" />}
-      />
+      <ThreadView thread={thread} threadId={threadId} agent={agent} readOnly empty={<Empty title="Nothing here yet" className="pt-24" />} />
     </div>
   )
 }

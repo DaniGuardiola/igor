@@ -91,12 +91,7 @@ export function ChatGptSignIn({ brain, className, primary = false }: { brain: Br
       <ol className="space-y-4">
         <li>
           <p className="text-[13px] text-muted-foreground">1. Open the ChatGPT sign-in page</p>
-          <a
-            href={pending.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2 max-w-full')}
-          >
+          <a href={pending.url} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2 max-w-full')}>
             <span className="truncate">Open {hostOf(pending.url)}</span>
             <ExternalLink />
           </a>

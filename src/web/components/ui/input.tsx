@@ -16,13 +16,7 @@ const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/sv
 
 /** Native select (best on phones) styled like the other fields. */
 export function Select({ className, style, ...props }: ComponentProps<'select'>) {
-  return (
-    <select
-      className={cn(fieldClass, 'h-11 appearance-none bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-9', className)}
-      style={{ backgroundImage: CHEVRON, ...style }}
-      {...props}
-    />
-  )
+  return <select className={cn(fieldClass, 'h-11 appearance-none bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-9', className)} style={{ backgroundImage: CHEVRON, ...style }} {...props} />
 }
 
 export function Label({ className, ...props }: ComponentProps<'label'>) {

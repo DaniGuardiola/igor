@@ -19,15 +19,7 @@ function Link({ href, children, ...rest }: ComponentProps<'a'>) {
 }
 const components = { a: Link }
 
-export const Markdown = memo(function Markdown({
-  text,
-  streaming = false,
-  className,
-}: {
-  text: string
-  streaming?: boolean
-  className?: string
-}) {
+export const Markdown = memo(function Markdown({ text, streaming = false, className }: { text: string; streaming?: boolean; className?: string }) {
   return (
     <Streamdown
       mode={streaming ? 'streaming' : 'static'}

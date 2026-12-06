@@ -31,19 +31,7 @@ import { bus, type AppEvent } from '../../bus'
 import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
-import {
-  actionLines,
-  approvalText,
-  formattedMessage,
-  joinUrl,
-  mapInbound,
-  oneLine,
-  outboundFiles,
-  outboundText,
-  parseApprovalAnswer,
-  takeoverText,
-  type Inbound,
-} from './content'
+import { actionLines, approvalText, formattedMessage, joinUrl, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, takeoverText, type Inbound } from './content'
 import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, svgToPng, TooLargeError } from './media'
 import { createOutbox, sleep } from './outbox'
 import { fileCheckpoint, messageRecovery } from './recovery'
@@ -148,8 +136,7 @@ export class MatrixChannel {
     this.closedApprovals = kvGet<{ approvalId: string; eventId: string }[]>(this.closedApprovalsKey) ?? []
     this.outbox = createOutbox({
       ready: () => this.state === 'connected' && !!this.session,
-      isPermanent: (err) =>
-        err instanceof PermanentError || (err instanceof MatrixError && !!err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500 && err.httpStatus !== 429),
+      isPermanent: (err) => err instanceof PermanentError || (err instanceof MatrixError && !!err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500 && err.httpStatus !== 429),
       onDrop: (item, why) => log.warn(`${this.id}: dropped outgoing ${item.label}: ${why}`),
     })
     this.setTyping = typingSender((t) => (this.session && this.room ? this.session.client.sendTyping(this.room, t, 30_000) : Promise.resolve()))
@@ -232,8 +219,7 @@ export class MatrixChannel {
     this.session = session
     if (this.stopped) return
     if (session.userId !== this.bot) throw new ChannelError(`The Matrix token belongs to ${session.userId}, not ${this.bot}.`, 'config')
-    if (!(await deviceVerified(session)))
-      throw new ChannelError("This bot's Matrix device isn't verified by its account (cross-signing). Verify it once from Element.", 'config')
+    if (!(await deviceVerified(session))) throw new ChannelError("This bot's Matrix device isn't verified by its account (cross-signing). Verify it once from Element.", 'config')
     // profile first, so the owner's invite to a new room already shows the agent's name and avatar
     await withTimeout(this.syncProfile(true), PROFILE_TIMEOUT_MS, 'profile sync').catch((e) => log.warn(`${this.id}: profile sync failed`, e))
     if (this.stopped) return
@@ -336,14 +322,18 @@ export class MatrixChannel {
     if (this.avatarUri) initial_state.push({ type: EventType.RoomAvatar, state_key: '', content: { url: this.avatarUri } })
     let roomId: string
     try {
-      roomId = (
-        await client.createRoom({ preset: Preset.TrustedPrivateChat, visibility: Visibility.Private, is_direct: true, invite: [this.owner], name, initial_state })
-      ).room_id
+      roomId = (await client.createRoom({ preset: Preset.TrustedPrivateChat, visibility: Visibility.Private, is_direct: true, invite: [this.owner], name, initial_state })).room_id
     } catch (e) {
       throw new ChannelError(`Couldn't open a Matrix room with ${this.owner}: ${(e as Error).message}`, 'transient')
     }
     // Remember it at once: a restart from here on reuses this room instead of opening another.
-    const old = new Set([this.config.roomId, ...client.getRooms().filter((r) => r.getMyMembership() === 'join').map((r) => r.roomId)])
+    const old = new Set([
+      this.config.roomId,
+      ...client
+        .getRooms()
+        .filter((r) => r.getMyMembership() === 'join')
+        .map((r) => r.roomId),
+    ])
     old.delete(roomId)
     old.delete('')
     this.config = updateChannelConfig(this.deps.db, this.id, { roomId, roomAgentId: this.agentId }) ?? { ...this.config, roomId, roomAgentId: this.agentId }
@@ -392,7 +382,11 @@ export class MatrixChannel {
     const client = this.session?.client
     if (!client || !this.room) throw new ChannelError('Not connected to Matrix.', 'transient')
     const joined = Object.keys((await client.getJoinedRoomMembers(this.room)).joined)
-    const invited = client.getRoom(this.room)?.getMembersWithMembership('invite').map((m) => m.userId) ?? []
+    const invited =
+      client
+        .getRoom(this.room)
+        ?.getMembersWithMembership('invite')
+        .map((m) => m.userId) ?? []
     if (!joined.includes(this.bot) || [...joined, ...invited].some((u) => u !== this.bot && u !== this.owner))
       throw new ChannelError(`The Matrix room must contain only ${this.owner} and the bot.`, 'config')
   }
@@ -645,9 +639,7 @@ export class MatrixChannel {
     const messageId = typeof value?.messageId === 'string' ? value.messageId : ''
     const emoji = typeof value?.emoji === 'string' ? value.emoji : ''
     if (!messageId || !emoji) return
-    const row = this.deps.db.prepare('SELECT source, external_id FROM message WHERE id = ?').get(messageId) as
-      | { source: string; external_id: string | null }
-      | undefined
+    const row = this.deps.db.prepare('SELECT source, external_id FROM message WHERE id = ?').get(messageId) as { source: string; external_id: string | null } | undefined
     const target = row?.source === 'matrix' ? row.external_id : null
     if (!target) return
     this.clearEyes() // the reaction is the sign of life
@@ -781,10 +773,7 @@ export class MatrixChannel {
   private async editText(eventId: string, text: string, txnId: string) {
     await this.checkDM()
     const content = { msgtype: MsgType.Text, ...formattedMessage(text) }
-    return this.sendOnce(
-      { ...content, body: `* ${content.body}`, 'm.new_content': content, 'm.relates_to': { rel_type: RelationType.Replace, event_id: eventId } },
-      txnId,
-    )
+    return this.sendOnce({ ...content, body: `* ${content.body}`, 'm.new_content': content, 'm.relates_to': { rel_type: RelationType.Replace, event_id: eventId } }, txnId)
   }
 
   private async react(eventId: string, key: string, txnId: string) {
@@ -793,9 +782,7 @@ export class MatrixChannel {
   }
 
   private async sendFile(fileId: string, txnId: string) {
-    const row = this.deps.db.prepare('SELECT name, mime, size, path FROM file WHERE id = ?').get(fileId) as
-      | { name: string; mime: string; size: number; path: string }
-      | undefined
+    const row = this.deps.db.prepare('SELECT name, mime, size, path FROM file WHERE id = ?').get(fileId) as { name: string; mime: string; size: number; path: string } | undefined
     if (!row) throw new PermanentError(`file ${fileId} not found`)
     const size = await stat(row.path).then(
       (st) => st.size,
@@ -811,10 +798,7 @@ export class MatrixChannel {
     const encrypted = encryptAttachment(await readFile(row.path))
     const upload = await session.client.uploadContent(encrypted.ciphertext, { type: 'application/octet-stream', includeFilename: false })
     const msgtype = row.mime.startsWith('image/') ? MsgType.Image : row.mime.startsWith('audio/') ? MsgType.Audio : row.mime.startsWith('video/') ? MsgType.Video : MsgType.File
-    await this.sendOnce(
-      { msgtype, body: row.name, filename: row.name, info: { mimetype: row.mime, size }, file: { ...encrypted.file, url: upload.content_uri } },
-      txnId,
-    )
+    await this.sendOnce({ msgtype, body: row.name, filename: row.name, info: { mimetype: row.mime, size }, file: { ...encrypted.file, url: upload.content_uri } }, txnId)
   }
 
   /**

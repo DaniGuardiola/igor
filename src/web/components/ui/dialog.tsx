@@ -36,9 +36,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
           <div className={cn('flex items-start gap-3 px-5 pt-5 pb-1', hideTitle && 'sr-only')}>
             <div className="min-w-0 flex-1">
               <BaseDialog.Title className="text-[17px] font-semibold tracking-tight">{title}</BaseDialog.Title>
-              {description ? (
-                <BaseDialog.Description className="mt-1 text-[14px] text-muted-foreground">{description}</BaseDialog.Description>
-              ) : null}
+              {description ? <BaseDialog.Description className="mt-1 text-[14px] text-muted-foreground">{description}</BaseDialog.Description> : null}
             </div>
             <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" className="-mt-1 -mr-2" />}>
               <X />

@@ -93,7 +93,13 @@ function Details({ h }: { h: ComputerHealth }) {
     <div className="space-y-6 pt-6">
       {h.memory ? (
         <Block icon={<Cpu />} title="Memory" note={h.chromeRssBytes ? `Chrome uses ${gb(h.chromeRssBytes)}` : undefined}>
-          <Meter used={h.memory.currentBytes} total={h.memory.maxBytes} peak={h.memory.peakBytes} label={`${gb(h.memory.currentBytes)} of ${gb(h.memory.maxBytes, 0)}`} detail={h.memory.peakBytes ? `peak ${gb(h.memory.peakBytes)}` : null} />
+          <Meter
+            used={h.memory.currentBytes}
+            total={h.memory.maxBytes}
+            peak={h.memory.peakBytes}
+            label={`${gb(h.memory.currentBytes)} of ${gb(h.memory.maxBytes, 0)}`}
+            detail={h.memory.peakBytes ? `peak ${gb(h.memory.peakBytes)}` : null}
+          />
         </Block>
       ) : null}
 
@@ -449,7 +455,8 @@ function Extras({ h }: { h: ComputerHealth }) {
           </ul>
           {h.extras.bakeable ? (
             <p className="mt-3 border-t pt-3 text-[12.5px] text-muted-foreground">
-              Extras are reinstalled each time the computer restarts. Baking one adds it to the package list in igor’s folder on {machine}: from then on igor builds its own computer image instead of using the prebuilt one.
+              Extras are reinstalled each time the computer restarts. Baking one adds it to the package list in igor’s folder on {machine}: from then on igor builds its own computer image instead of
+              using the prebuilt one.
             </p>
           ) : null}
         </>
@@ -473,7 +480,10 @@ function Chores({ h }: { h: ComputerHealth }) {
           <dd>
             {newest ? (
               <>
-                {formatRelative(newest.createdAt)} <span className="text-muted-foreground">· {gb(newest.sizeBytes)} · {c.backups.length} kept</span>
+                {formatRelative(newest.createdAt)}{' '}
+                <span className="text-muted-foreground">
+                  · {gb(newest.sizeBytes)} · {c.backups.length} kept
+                </span>
               </>
             ) : (
               'Not yet'

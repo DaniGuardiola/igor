@@ -12,7 +12,12 @@ const B = 'bbbbbbbbbbbb'
 
 test('the tracker adds up layers against the manifest and knows when only unpacking is left', () => {
   const t = new PullTracker()
-  t.setSizes(new Map([[A, 1_000], [B, 3_000]]))
+  t.setSizes(
+    new Map([
+      [A, 1_000],
+      [B, 3_000],
+    ]),
+  )
   t.feed({ id: 'latest', status: 'Pulling from x' })
   t.feed({ id: 'cccccccccccc', status: 'Download complete' }) // the config blob: not a layer
   t.feed({ id: A, status: 'Pulling fs layer' })
@@ -41,12 +46,30 @@ test('layerSizes signs in anonymously and picks this architecture', async () => 
   const fetcher = (async (url: string, init?: RequestInit) => {
     seen.push(String(url))
     if (url.startsWith('https://reg.example/token')) return Response.json({ token: 'anon' })
-    if (!(init!.headers as Record<string, string>).authorization) return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://reg.example/token",service="reg.example",scope="repository:me/img:pull"' } })
-    if (url.endsWith('/manifests/v1')) return Response.json({ manifests: [{ digest: 'sha256:x', platform: { os: 'linux', architecture: 'amd64' } }, { digest: 'sha256:y', platform: { os: 'linux', architecture: 'arm64' } }] })
-    return Response.json({ layers: [{ digest: `sha256:${A}ffff`, size: 5 }, { digest: `sha256:${B}ffff`, size: 7 }] })
+    if (!(init!.headers as Record<string, string>).authorization)
+      return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://reg.example/token",service="reg.example",scope="repository:me/img:pull"' } })
+    if (url.endsWith('/manifests/v1'))
+      return Response.json({
+        manifests: [
+          { digest: 'sha256:x', platform: { os: 'linux', architecture: 'amd64' } },
+          { digest: 'sha256:y', platform: { os: 'linux', architecture: 'arm64' } },
+        ],
+      })
+    return Response.json({
+      layers: [
+        { digest: `sha256:${A}ffff`, size: 5 },
+        { digest: `sha256:${B}ffff`, size: 7 },
+      ],
+    })
   }) as unknown as typeof fetch
   const sizes = await layerSizes('reg.example/me/img:v1', { arch: 'arm64', fetcher })
-  assert.deepEqual([...sizes], [[A, 5], [B, 7]])
+  assert.deepEqual(
+    [...sizes],
+    [
+      [A, 5],
+      [B, 7],
+    ],
+  )
   assert.ok(seen.at(-1)!.endsWith('/manifests/sha256:y'))
 })
 

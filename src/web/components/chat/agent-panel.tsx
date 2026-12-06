@@ -75,23 +75,14 @@ function Tasks({ agent }: { agent: Agent }) {
 function TaskRow({ agent, task }: { agent: Agent; task: Thread }) {
   return (
     <li>
-      <Link
-        to="/a/$slug/t/$threadId"
-        params={{ slug: agent.slug, threadId: task.id }}
-        className="group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-accent"
-      >
+      <Link to="/a/$slug/t/$threadId" params={{ slug: agent.slug, threadId: task.id }} className="group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-accent">
         <span className="flex size-5 shrink-0 items-center justify-center">
-          {task.status === 'running' ? (
-            <Spinner className="size-3.5 text-brand" />
-          ) : (
-            <Dot tone={task.status === 'error' ? 'danger' : 'neutral'} className="size-1.5" />
-          )}
+          {task.status === 'running' ? <Spinner className="size-3.5 text-brand" /> : <Dot tone={task.status === 'error' ? 'danger' : 'neutral'} className="size-1.5" />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px]">{task.title || 'Background task'}</span>
           <span className="block text-[12.5px] text-muted-foreground">
-            {task.status === 'running' ? 'Working now' : task.status === 'error' ? 'Ran into a problem' : 'Done'} ·{' '}
-            {formatRelative(task.updatedAt)}
+            {task.status === 'running' ? 'Working now' : task.status === 'error' ? 'Ran into a problem' : 'Done'} · {formatRelative(task.updatedAt)}
           </span>
         </span>
         <ChevronRight className="size-4 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100" />
@@ -172,9 +163,7 @@ function ScheduleRow({ schedule, agentId }: { schedule: Schedule; agentId: strin
   const qc = useQueryClient()
   return (
     <li className="group flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-accent/60">
-      <span className="mt-0.5 text-muted-foreground">
-        {schedule.recurring ? <Repeat className="size-4" strokeWidth={1.75} /> : <CalendarClock className="size-4" strokeWidth={1.75} />}
-      </span>
+      <span className="mt-0.5 text-muted-foreground">{schedule.recurring ? <Repeat className="size-4" strokeWidth={1.75} /> : <CalendarClock className="size-4" strokeWidth={1.75} />}</span>
       <span className="min-w-0 flex-1">
         <span className={cn('block text-[14px] leading-snug', !schedule.enabled && 'text-muted-foreground line-through')}>{schedule.task}</span>
         <span className="block text-[12.5px] text-muted-foreground">{describeWhen(schedule)}</span>
@@ -248,11 +237,7 @@ function Todos({ agent }: { agent: Agent }) {
       </ul>
       {done.length > 0 ? (
         <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => setShowDone((s) => !s)}
-            className="flex items-center gap-1 px-3 py-1 text-[12.5px] font-medium text-subtle-foreground hover:text-foreground"
-          >
+          <button type="button" onClick={() => setShowDone((s) => !s)} className="flex items-center gap-1 px-3 py-1 text-[12.5px] font-medium text-subtle-foreground hover:text-foreground">
             <ChevronRight className={cn('size-3.5 transition-transform', showDone && 'rotate-90')} />
             {done.length} done
           </button>

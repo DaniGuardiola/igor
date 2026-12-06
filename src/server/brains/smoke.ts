@@ -57,7 +57,11 @@ async function runTurn(session: BrainSession, text: string, runId: string, durin
   return seen
 }
 
-const textOf = (evs: AguiEvent[]) => evs.filter((e) => e.type === 'TEXT_MESSAGE_CONTENT').map((e) => String(e.delta ?? '')).join('')
+const textOf = (evs: AguiEvent[]) =>
+  evs
+    .filter((e) => e.type === 'TEXT_MESSAGE_CONTENT')
+    .map((e) => String(e.delta ?? ''))
+    .join('')
 const last = (evs: AguiEvent[]) => evs[evs.length - 1]
 
 async function smokeClaude() {
@@ -92,8 +96,14 @@ async function smokeClaude() {
   wrap('run-1')
   const t1 = await runTurn(session, "what's 2+2? then call the echo tool with 'hi'", 'run-1')
   check(t1[0]?.type === 'RUN_STARTED', 'turn 1 starts with RUN_STARTED')
-  check(t1.some((e) => e.type === 'TOOL_CALL_START' && e.toolCallName === 'echo'), 'turn 1 called echo (prefix stripped)')
-  check(t1.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')), 'turn 1 got the echo result through igor MCP')
+  check(
+    t1.some((e) => e.type === 'TOOL_CALL_START' && e.toolCallName === 'echo'),
+    'turn 1 called echo (prefix stripped)',
+  )
+  check(
+    t1.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')),
+    'turn 1 got the echo result through igor MCP',
+  )
   check(/4/.test(textOf(t1)), 'turn 1 answered 4')
   check(last(t1)?.type === 'RUN_FINISHED', 'turn 1 ends with RUN_FINISHED')
   check(!!sessionId, `session id reported (${sessionId})`)
@@ -143,7 +153,10 @@ async function smokeClaude() {
   off()
   const approvalEvents = events.slice(before).filter((e) => e.ev.type === 'CUSTOM' && e.ev.name === 'igor.approval')
   check(approvalEvents.length === 2, `approval requested + resolved events appended (${approvalEvents.length})`)
-  check(t3b.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('paid 5')), 'approved tool ran')
+  check(
+    t3b.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('paid 5')),
+    'approved tool ran',
+  )
 
   // 4. still usable after interrupt
   console.log('\n-- turn 4: still usable after interrupt')
@@ -205,8 +218,14 @@ async function smokeChatgpt() {
   })
   console.log('\n-- turn 1: answer + echo tool')
   const t1 = await runTurn(session, "what's 2+2? then call the echo tool with 'hi'", 'crun-1')
-  check(t1.some((e) => e.type === 'TOOL_CALL_START' && e.toolCallName === 'echo'), 'chatgpt called echo')
-  check(t1.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')), 'chatgpt got the echo result')
+  check(
+    t1.some((e) => e.type === 'TOOL_CALL_START' && e.toolCallName === 'echo'),
+    'chatgpt called echo',
+  )
+  check(
+    t1.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')),
+    'chatgpt got the echo result',
+  )
   check(/4/.test(textOf(t1)), 'chatgpt answered 4')
   check(last(t1)?.type === 'RUN_FINISHED', 'chatgpt turn ends with RUN_FINISHED')
   check(!!sessionId, `codex session id reported (${sessionId})`)
@@ -227,7 +246,6 @@ async function smokeChatgpt() {
   const leftover = descendants(process.pid).filter((p) => /codex/i.test(p.command))
   check(leftover.length === 0, `no codex processes left (${leftover.map((p) => p.pid).join(',') || 'none'})`)
 }
-
 
 /** Opens a Claude session on the dummy tools; returns it with its MCP endpoint. */
 async function openClaude(brain: ReturnType<typeof createClaudeBrain>, ctxRef: { current: ReturnType<typeof makeCtx> | null }) {
@@ -250,16 +268,22 @@ async function openClaude(brain: ReturnType<typeof createClaudeBrain>, ctxRef: {
 async function redPng(): Promise<string> {
   const { deflateSync, crc32 } = await import('node:zlib')
   const fs = await import('node:fs')
-  const w = 16, h = 16
+  const w = 16,
+    h = 16
   const raw = Buffer.alloc((w * 3 + 1) * h)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set([230, 20, 20], y * (w * 3 + 1) + 1 + x * 3)
   const chunk = (type: string, data: Buffer) => {
-    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length)
     const td = Buffer.concat([Buffer.from(type), data])
-    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td))
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(td))
     return Buffer.concat([len, td, crc])
   }
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr.set([8, 2, 0, 0, 0], 8)
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(w, 0)
+  ihdr.writeUInt32BE(h, 4)
+  ihdr.set([8, 2, 0, 0, 0], 8)
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
   const file = `${home}/red.png`
   fs.writeFileSync(file, png)
@@ -277,7 +301,10 @@ async function smokeClaudeExtra(which: string) {
     const ac = new AbortController()
     const evs: AguiEvent[] = []
     const p = printer()
-    for await (const ev of session.send({ text: 'What color is this image? One word.', images: [{ path: await redPng(), mime: 'image/png' }] }, { runId: 'img-1', ctx: makeCtx(agent, 'img-1', ac.signal) })) {
+    for await (const ev of session.send(
+      { text: 'What color is this image? One word.', images: [{ path: await redPng(), mime: 'image/png' }] },
+      { runId: 'img-1', ctx: makeCtx(agent, 'img-1', ac.signal) },
+    )) {
       evs.push(ev)
       p.on(ev)
     }
@@ -291,7 +318,10 @@ async function smokeClaudeExtra(which: string) {
     const { session, mcp } = await openClaude(brain, ref)
     ref.current = makeCtx(agent, 'long-1', new AbortController().signal)
     const evs = await runTurn(session, 'Call wait_seconds with seconds=360, then reply with its result.', 'long-1')
-    check(evs.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('waited')), 'a 6-minute tool call returns its result to Claude')
+    check(
+      evs.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('waited')),
+      'a 6-minute tool call returns its result to Claude',
+    )
     check(last(evs)?.type === 'RUN_FINISHED', 'long turn ends with RUN_FINISHED')
     await session.close()
     mcp.close()
@@ -301,8 +331,15 @@ async function smokeClaudeExtra(which: string) {
     const mcp = s.tools.openMcp(dummyTools(), () => ref.current)
     const ids: string[] = []
     const session = await brain.open({
-      threadId: agent.mainThreadId, agentId: agent.id, resumeSessionId: '00000000-0000-4000-8000-000000000000',
-      model: 'claude-haiku-5-5', effort: 'low', systemPrompt: SYSTEM, tools: dummyTools(), mcpUrl: mcp.url, onSessionId: (id) => ids.push(id),
+      threadId: agent.mainThreadId,
+      agentId: agent.id,
+      resumeSessionId: '00000000-0000-4000-8000-000000000000',
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+      systemPrompt: SYSTEM,
+      tools: dummyTools(),
+      mcpUrl: mcp.url,
+      onSessionId: (id) => ids.push(id),
     })
     ref.current = makeCtx(agent, 'br-1', new AbortController().signal)
     const evs = await runTurn(session, 'Reply with just: ok', 'br-1')

@@ -78,9 +78,17 @@ function previewOf(name: string): FilePreview {
 }
 
 const mimeOf = (name: string) =>
-  ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf', md: 'text/markdown; charset=utf-8', json: 'application/json' })[
-    name.split('.').pop()!.toLowerCase()
-  ] ?? (previewOf(name) === 'text' ? 'text/plain; charset=utf-8' : 'application/octet-stream')
+  ({
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    pdf: 'application/pdf',
+    md: 'text/markdown; charset=utf-8',
+    json: 'application/json',
+  })[name.split('.').pop()!.toLowerCase()] ?? (previewOf(name) === 'text' ? 'text/plain; charset=utf-8' : 'application/octet-stream')
 
 function entry(path: string): FileEntry {
   const n = nodes.get(path)!
@@ -151,15 +159,29 @@ export function resetComputerMock() {
   for (const r of ROOTS) mkdirs(r.id, ago(60 * 24 * 3))
 
   seed('agents/juniper/AGENTS.md', [
-    ['you', 60 * 24 * 3, '# Juniper\n\nYou keep Sam’s days on track: calendar, deadlines and follow-ups.\n\n## How to talk\n\n- Short messages, lowercase is fine.\n- Ask before booking anything that costs money.\n'],
-    ['Juniper', 60 * 26, '# Juniper\n\nYou keep Sam’s days on track: calendar, deadlines and follow-ups.\n\n## How to talk\n\n- Short messages, lowercase is fine.\n- Ask before booking anything that costs money.\n- Morning summary at 8:00 on weekdays, nothing on weekends.\n'],
+    [
+      'you',
+      60 * 24 * 3,
+      '# Juniper\n\nYou keep Sam’s days on track: calendar, deadlines and follow-ups.\n\n## How to talk\n\n- Short messages, lowercase is fine.\n- Ask before booking anything that costs money.\n',
+    ],
+    [
+      'Juniper',
+      60 * 26,
+      '# Juniper\n\nYou keep Sam’s days on track: calendar, deadlines and follow-ups.\n\n## How to talk\n\n- Short messages, lowercase is fine.\n- Ask before booking anything that costs money.\n- Morning summary at 8:00 on weekdays, nothing on weekends.\n',
+    ],
   ])
   seed('agents/juniper/memory/travel.md', [
     ['auto', 60 * 24 * 2, '# Travel preferences\n\n- Aisle seat\n'],
     ['Juniper', 60 * 30, '# Travel preferences\n\n- Aisle seat\n- No red-eyes\n- Trains over planes under 5 hours\n'],
     ['you', 60 * 5, '# Travel preferences\n\n- Aisle seat\n- No red-eyes\n- Trains over planes under 6 hours\n- Porto ↔ Lisbon: first class if under €40\n'],
   ])
-  seed('agents/juniper/memory/finance.md', [['Juniper', 60 * 30, '# Bills and where they go\n\n| Bill | Folder |\n| --- | --- |\n| Electricity | Finance/<year> |\n| Internet | Finance/<year> |\n\nPay reminders go out 3 days before the due date.\n']])
+  seed('agents/juniper/memory/finance.md', [
+    [
+      'Juniper',
+      60 * 30,
+      '# Bills and where they go\n\n| Bill | Folder |\n| --- | --- |\n| Electricity | Finance/<year> |\n| Internet | Finance/<year> |\n\nPay reminders go out 3 days before the due date.\n',
+    ],
+  ])
   seed('agents/otto/AGENTS.md', [['you', 60 * 24 * 3, '# Otto\n\nYou point out what needs attention and draft the replies. Never send without asking.\n']])
   seed('agents/otto/memory/people.md', [['Otto', 60 * 50, '# People\n\n- **Ana** (landlord): prefers email, replies within a day.\n- **Rui** (accountant): quarterly, needs receipts as PDF.\n']])
   seed('agents/wren/AGENTS.md', [['you', 60 * 24 * 2, '# Wren\n\nYou look things up properly and give a clear recommendation with sources.\n']])
@@ -178,7 +200,11 @@ export function resetComputerMock() {
   put('files/sent/porto-trip.md', '# Porto, 16–18 Jan\n\n1. Train 09:09 from Santa Apolónia (car 3, seat 41)\n2. Hotel near São Bento\n3. Back on the 18:52\n', ago(60 * 3))
   put('files/received/voice-note.webm', new Uint8Array(48_213), ago(60 * 2))
 
-  put('workspace/juniper/train-search/README.md', '# train-search\n\nScrapes the timetable and prints the cheapest seats.\n\n```sh\nuv run search.py --from Lisbon --to Porto --date 2026-01-16\n```\n', ago(60 * 7))
+  put(
+    'workspace/juniper/train-search/README.md',
+    '# train-search\n\nScrapes the timetable and prints the cheapest seats.\n\n```sh\nuv run search.py --from Lisbon --to Porto --date 2026-01-16\n```\n',
+    ago(60 * 7),
+  )
   put(
     'workspace/juniper/train-search/search.py',
     'import argparse\nimport json\n\n\ndef main() -> None:\n    p = argparse.ArgumentParser()\n    p.add_argument("--from", dest="origin")\n    p.add_argument("--to")\n    p.add_argument("--date")\n    a = p.parse_args()\n    print(json.dumps({"from": a.origin, "to": a.to, "date": a.date, "cheapest": 24.9}))\n\n\nif __name__ == "__main__":\n    main()\n',
@@ -293,8 +319,28 @@ function resetHealth() {
       { id: 'cache', label: 'Caches (safe to clear)', sizeBytes: 100 * GiB, usedBytes: 3.1 * GiB, freeBytes: 41 * GiB, warn: false },
     ],
     sessions: [
-      { session: 'claude-a-juniper-t-juniper', kind: 'claude', agentId: 'a-juniper', agentName: 'Juniper', threadId: 't-juniper', threadTitle: 'Main chat', pid: 4121, ageSeconds: 6 * 60, rssBytes: 412 * MiB },
-      { session: 'claude-a-wren-t-wren-laptops', kind: 'claude', agentId: 'a-wren', agentName: 'Wren', threadId: 't-wren-laptops', threadTitle: 'Compare laptops', pid: 4388, ageSeconds: 2 * 60, rssBytes: 356 * MiB },
+      {
+        session: 'claude-a-juniper-t-juniper',
+        kind: 'claude',
+        agentId: 'a-juniper',
+        agentName: 'Juniper',
+        threadId: 't-juniper',
+        threadTitle: 'Main chat',
+        pid: 4121,
+        ageSeconds: 6 * 60,
+        rssBytes: 412 * MiB,
+      },
+      {
+        session: 'claude-a-wren-t-wren-laptops',
+        kind: 'claude',
+        agentId: 'a-wren',
+        agentName: 'Wren',
+        threadId: 't-wren-laptops',
+        threadTitle: 'Compare laptops',
+        pid: 4388,
+        ageSeconds: 2 * 60,
+        rssBytes: 356 * MiB,
+      },
     ],
     longLived: [
       { pid: 2207, user: 'abc', name: 'python3', command: 'python3 -m http.server 8080 --directory /config/workspace/wren/laptop-compare', ageSeconds: 2 * 86400 + 3 * 3600, rssBytes: 238 * MiB },
@@ -317,7 +363,21 @@ function resetHealth() {
 
 function currentHealth(): ComputerHealth {
   if (!workspaceUp)
-    return { ...health, summary: 'Not running', level: 'down', state: 'stopped', generatedAt: null, memory: null, chromeRssBytes: null, uptimeSeconds: null, disks: [], sessions: [], longLived: [], canUpdateNow: false, extras: { ...health.extras, items: [], generatedAt: null } }
+    return {
+      ...health,
+      summary: 'Not running',
+      level: 'down',
+      state: 'stopped',
+      generatedAt: null,
+      memory: null,
+      chromeRssBytes: null,
+      uptimeSeconds: null,
+      disks: [],
+      sessions: [],
+      longLived: [],
+      canUpdateNow: false,
+      extras: { ...health.extras, items: [], generatedAt: null },
+    }
   const free = health.disks.find((d) => d.id === 'vm')?.freeBytes ?? 0
   const m = health.memory!
   const update = image.phase !== 'idle' ? 'updating' : image.updateReady ? 'update ready' : 'up to date'
@@ -340,7 +400,12 @@ function sees(agentId: string, name: string): AgentSees {
     })
     .join('\n')
   const tools: AgentSees['tools'] = [
-    ...['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite'].map((t) => ({ name: t, label: t, origin: 'native', effect: (/^(Edit|Write|Bash)$/.test(t) ? 'write' : 'read') as 'read' | 'write' })),
+    ...['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite'].map((t) => ({
+      name: t,
+      label: t,
+      origin: 'native',
+      effect: (/^(Edit|Write|Bash)$/.test(t) ? 'write' : 'read') as 'read' | 'write',
+    })),
     { name: 'mcp__igor__send_to_user', label: 'Send to you', origin: 'igor', effect: 'read' },
     { name: 'mcp__igor__remember', label: 'Remember', origin: 'igor', effect: 'write' },
     { name: 'mcp__igor__recall', label: 'Search memory and past messages', origin: 'igor', effect: 'read' },
@@ -585,8 +650,7 @@ function runLine(cmd: string): string {
   if (c === 'whoami') return 'abc\r\n'
   if (c === 'uptime') return ' 14:02:11 up 3 days,  4:12,  0 users,  load average: 0.42, 0.38, 0.35\r\n'
   if (c.startsWith('echo ')) return `${c.slice(5)}\r\n`
-  if (c === 'free -h')
-    return '               total        used        free      shared  buff/cache   available\r\nMem:            14Gi       6.2Gi       3.1Gi       180Mi       4.7Gi       7.8Gi\r\n'
+  if (c === 'free -h') return '               total        used        free      shared  buff/cache   available\r\nMem:            14Gi       6.2Gi       3.1Gi       180Mi       4.7Gi       7.8Gi\r\n'
   return `${c.split(' ')[0]}: this is the mock terminal (try ls, pwd, whoami, uptime, free -h, echo, clear)\r\n`
 }
 

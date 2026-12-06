@@ -50,12 +50,8 @@ export function ComputerOff({ status: c, error, className }: { status: ComputerS
         <MonitorOff className="size-6" strokeWidth={1.5} />
       </span>
       <div>
-        <p className="text-[16px] font-medium">
-          {c?.state === 'starting' ? 'The computer is waking up…' : c?.state === 'unavailable' ? "The computer can't run right now" : 'The computer is off'}
-        </p>
-        <p className="mt-1 max-w-sm text-[14px] break-words text-muted-foreground">
-          {c?.detail ?? (error ? humanError(error) : 'It starts by itself when an assistant needs it.')}
-        </p>
+        <p className="text-[16px] font-medium">{c?.state === 'starting' ? 'The computer is waking up…' : c?.state === 'unavailable' ? "The computer can't run right now" : 'The computer is off'}</p>
+        <p className="mt-1 max-w-sm text-[14px] break-words text-muted-foreground">{c?.detail ?? (error ? humanError(error) : 'It starts by itself when an assistant needs it.')}</p>
       </div>
       <StartComputerButton status={c} />
     </div>

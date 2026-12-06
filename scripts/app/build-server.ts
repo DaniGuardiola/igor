@@ -156,7 +156,10 @@ async function main() {
 
   const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   // the build number only ever goes up, which is how an update knows it is newer
-  write('version.json', `${JSON.stringify({ version, build: Number(process.env.IGOR_BUILD_NUMBER) || Number(git('rev-list', '--count', 'HEAD')), commit: git('rev-parse', '--short=12', 'HEAD') }, null, 2)}\n`)
+  write(
+    'version.json',
+    `${JSON.stringify({ version, build: Number(process.env.IGOR_BUILD_NUMBER) || Number(git('rev-list', '--count', 'HEAD')), commit: git('rev-parse', '--short=12', 'HEAD') }, null, 2)}\n`,
+  )
 
   // proof that the parts fit: each program runs from where it is now (with a home to throw away: colima makes a folder in it)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-build-'))

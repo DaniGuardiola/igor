@@ -53,9 +53,7 @@ export function draftFromTransport(t: CustomTransport | null): TransportDraft {
 /** Compare drafts without the row ids (they change on every load). */
 export function draftSignature(d: TransportDraft): string {
   const rows = (r: KvRow[]) => r.map((x) => [x.key, x.value, x.saved])
-  return JSON.stringify(
-    d.kind === 'url' ? [d.kind, d.url, rows(d.headers)] : [d.kind, d.kind === 'npm' ? d.package : d.command, d.args, rows(d.env)],
-  )
+  return JSON.stringify(d.kind === 'url' ? [d.kind, d.url, rows(d.headers)] : [d.kind, d.kind === 'npm' ? d.package : d.command, d.args, rows(d.env)])
 }
 
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -140,7 +138,12 @@ const nameFromKey = (k: string) => {
 /** "@modelcontextprotocol/server-github@1" → "github" */
 const nameFromPackage = (pkg: string) => {
   const last = npmName(pkg).split('/').pop()!
-  return last.split(/[-_.]+/).filter((w) => !/^(mcp|server)$/i.test(w)).join('-') || last
+  return (
+    last
+      .split(/[-_.]+/)
+      .filter((w) => !/^(mcp|server)$/i.test(w))
+      .join('-') || last
+  )
 }
 
 /** The transport to send, or a plain-language reason it isn't ready yet. */
@@ -224,19 +227,17 @@ export function TransportEditor({
         <Hint>
           {value.kind === 'npm' ? (
             <>
-              Many MCP servers are packages on npm. Its name is enough, e.g.{' '}
-              <code className="font-mono text-[12.5px] text-foreground/80">@modelcontextprotocol/server-everything</code>. It runs on {machine}.
+              Many MCP servers are packages on npm. Its name is enough, e.g. <code className="font-mono text-[12.5px] text-foreground/80">@modelcontextprotocol/server-everything</code>. It runs on{' '}
+              {machine}.
             </>
           ) : value.kind === 'command' ? (
             <>
               Any MCP server that runs on {machine} works. Paste the command from its docs, e.g.{' '}
-              <code className="font-mono text-[12.5px] text-foreground/80">npx -y @modelcontextprotocol/server-everything</code>, or its whole
-              JSON setup block, and the fields fill in.
+              <code className="font-mono text-[12.5px] text-foreground/80">npx -y @modelcontextprotocol/server-everything</code>, or its whole JSON setup block, and the fields fill in.
             </>
           ) : (
             <>
-              The address of an MCP server, e.g. <code className="font-mono text-[12.5px] text-foreground/80">https://example.com/mcp</code>. If it
-              needs a key, add it as a header.
+              The address of an MCP server, e.g. <code className="font-mono text-[12.5px] text-foreground/80">https://example.com/mcp</code>. If it needs a key, add it as a header.
             </>
           )}
         </Hint>
@@ -268,9 +269,7 @@ export function TransportEditor({
             ) : null}
           </div>
           <div>
-            <Label htmlFor={`${id}-args`}>
-              Arguments {value.kind === 'npm' ? <span className="font-normal text-subtle-foreground">(if its docs ask for any)</span> : null}
-            </Label>
+            <Label htmlFor={`${id}-args`}>Arguments {value.kind === 'npm' ? <span className="font-normal text-subtle-foreground">(if its docs ask for any)</span> : null}</Label>
             <Textarea
               id={`${id}-args`}
               rows={1}
@@ -289,13 +288,7 @@ export function TransportEditor({
               {argsError ?? 'Separate them with spaces. Use quotes around anything that has spaces in it.'}
             </Hint>
           </div>
-          <KeyValueRows
-            label="Environment variables"
-            addLabel="Add variable"
-            keyPlaceholder="API_KEY"
-            rows={value.env}
-            onChange={(rows) => set('env', rows)}
-          />
+          <KeyValueRows label="Environment variables" addLabel="Add variable" keyPlaceholder="API_KEY" rows={value.env} onChange={(rows) => set('env', rows)} />
         </>
       ) : (
         <>
@@ -315,32 +308,14 @@ export function TransportEditor({
               className="font-mono sm:text-[14px]"
             />
           </div>
-          <KeyValueRows
-            label="Headers"
-            addLabel="Add header"
-            keyPlaceholder="Authorization"
-            rows={value.headers}
-            onChange={(rows) => set('headers', rows)}
-          />
+          <KeyValueRows label="Headers" addLabel="Add header" keyPlaceholder="Authorization" rows={value.headers} onChange={(rows) => set('headers', rows)} />
         </>
       )}
     </div>
   )
 }
 
-function KeyValueRows({
-  label,
-  addLabel,
-  keyPlaceholder,
-  rows,
-  onChange,
-}: {
-  label: string
-  addLabel: string
-  keyPlaceholder: string
-  rows: KvRow[]
-  onChange: (rows: KvRow[]) => void
-}) {
+function KeyValueRows({ label, addLabel, keyPlaceholder, rows, onChange }: { label: string; addLabel: string; keyPlaceholder: string; rows: KvRow[]; onChange: (rows: KvRow[]) => void }) {
   const update = (rid: string, patch: Partial<KvRow>) => onChange(rows.map((r) => (r.id === rid ? { ...r, ...patch } : r)))
   // what you type can be shown to check it; a saved value is never sent here, so there's nothing to reveal
   const [shown, setShown] = useState<Set<string>>(() => new Set())
@@ -394,12 +369,7 @@ function KeyValueRows({
                   </button>
                 ) : null}
               </div>
-              <Button
-                variant="quiet"
-                size="icon-sm"
-                aria-label={`Remove ${r.key || `row ${i + 1}`}`}
-                onClick={() => onChange(rows.filter((x) => x.id !== r.id))}
-              >
+              <Button variant="quiet" size="icon-sm" aria-label={`Remove ${r.key || `row ${i + 1}`}`} onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>
                 <X />
               </Button>
             </li>
@@ -446,9 +416,7 @@ export function TestResultView({ result, className }: { result: ConnectorTestRes
               {t.name}
             </li>
           ))}
-          {result.tools.length > shown.length ? (
-            <li className="px-1 py-0.5 text-[12px] text-muted-foreground">+{result.tools.length - shown.length} more</li>
-          ) : null}
+          {result.tools.length > shown.length ? <li className="px-1 py-0.5 text-[12px] text-muted-foreground">+{result.tools.length - shown.length} more</li> : null}
         </ul>
       ) : null}
     </div>
@@ -574,30 +542,14 @@ export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOp
       >
         <div>
           <Label htmlFor={`${id}-name`}>Name</Label>
-          <Input
-            ref={nameRef}
-            id={`${id}-name`}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Notes"
-            maxLength={40}
-            aria-invalid={(showErrors && !name.trim()) || undefined}
-          />
+          <Input ref={nameRef} id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Notes" maxLength={40} aria-invalid={(showErrors && !name.trim()) || undefined} />
           {showErrors && !name.trim() ? <Hint className="text-destructive">Give it a name.</Hint> : null}
         </div>
         <div>
           <Label htmlFor={`${id}-desc`}>
             What it's for <span className="font-normal text-subtle-foreground">(optional)</span>
           </Label>
-          <Textarea
-            id={`${id}-desc`}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Search and edit my notes folder"
-            maxLength={200}
-            rows={2}
-            className="min-h-0"
-          />
+          <Textarea id={`${id}-desc`} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Search and edit my notes folder" maxLength={200} rows={2} className="min-h-0" />
         </div>
         <div data-transport-problem={id}>
           <TransportEditor value={draft} onChange={setDraft} onName={(n) => setName((cur) => (cur.trim() ? cur : n.slice(0, 40)))} />

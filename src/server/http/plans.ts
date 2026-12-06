@@ -102,12 +102,8 @@ export function listWatches(agentId: string): Watch[] {
 
 /** open todos (by due date), then the 50 most recently done */
 export function listTodos(agentId: string): Todo[] {
-  const open = getDb()
-    .prepare(`SELECT * FROM todo WHERE agent_id = ? AND done = 0 ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END, due, created_at`)
-    .all(agentId) as unknown as TodoRow[]
-  const done = getDb()
-    .prepare(`SELECT * FROM todo WHERE agent_id = ? AND done = 1 ORDER BY done_at DESC LIMIT 50`)
-    .all(agentId) as unknown as TodoRow[]
+  const open = getDb().prepare(`SELECT * FROM todo WHERE agent_id = ? AND done = 0 ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END, due, created_at`).all(agentId) as unknown as TodoRow[]
+  const done = getDb().prepare(`SELECT * FROM todo WHERE agent_id = ? AND done = 1 ORDER BY done_at DESC LIMIT 50`).all(agentId) as unknown as TodoRow[]
   return [...open, ...done].map(toTodo)
 }
 
@@ -121,8 +117,7 @@ export function deleteSchedule(id: string): boolean {
 }
 
 export function cancelWatch(id: string): boolean {
-  return Number(getDb().prepare(`UPDATE watch SET status = 'cancelled' WHERE id = ? AND status = 'active'`).run(id).changes) > 0 ||
-    !!getDb().prepare('SELECT 1 FROM watch WHERE id = ?').get(id)
+  return Number(getDb().prepare(`UPDATE watch SET status = 'cancelled' WHERE id = ? AND status = 'active'`).run(id).changes) > 0 || !!getDb().prepare('SELECT 1 FROM watch WHERE id = ?').get(id)
 }
 
 export function setTodoDone(id: string, done: boolean): Todo | null {

@@ -53,17 +53,25 @@ test('mail ids parse and group by folder', () => {
   assert.throws(() => parseId('INBOX:x'), /message id/)
   assert.throws(() => parseId(undefined), /message id/)
   const g = groupIds(['INBOX:1', 'INBOX:2', 'Archive:3'])
-  assert.deepEqual([...g.entries()], [
-    ['INBOX', [1, 2]],
-    ['Archive', [3]],
-  ])
+  assert.deepEqual(
+    [...g.entries()],
+    [
+      ['INBOX', [1, 2]],
+      ['Archive', [3]],
+    ],
+  )
   assert.throws(() => groupIds([]), /at least one/)
 })
 
 test('mailEvent summarises new mail and ignores own address', () => {
   const headers = Buffer.from('References: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n')
   const ev = mailEvent(
-    { uid: 9, envelope: { from: [{ name: 'Zoë Müller', address: 'Zoe@Example.com' }], to: [{ address: 'me@example.com' }], subject: 'Friday dinner', messageId: '<m@x>' }, internalDate: new Date('2026-12-06T10:00:00Z'), headers },
+    {
+      uid: 9,
+      envelope: { from: [{ name: 'Zoë Müller', address: 'Zoe@Example.com' }], to: [{ address: 'me@example.com' }], subject: 'Friday dinner', messageId: '<m@x>' },
+      internalDate: new Date('2026-12-06T10:00:00Z'),
+      headers,
+    },
     'All Mail',
     'me@example.com',
   )!
@@ -116,7 +124,10 @@ test('bank: jwt signs with RS256; client maps errors without leaking bodies', as
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const app = { id: 'app-1', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() }
   const token = jwt(app, Date.parse('2026-12-06T10:00:00Z'))
-  const [h, b] = token.split('.').slice(0, 2).map((p) => JSON.parse(Buffer.from(p, 'base64url').toString()))
+  const [h, b] = token
+    .split('.')
+    .slice(0, 2)
+    .map((p) => JSON.parse(Buffer.from(p, 'base64url').toString()))
   assert.equal(h.alg, 'RS256')
   assert.equal(h.kid, 'app-1')
   assert.equal(b.aud, 'api.enablebanking.com')
@@ -129,7 +140,10 @@ test('bank: jwt signs with RS256; client maps errors without leaking bodies', as
     d.banks = [{ id: bankId, aspsp: { name: 'Example Bank', country: 'FI' }, sessionId: 's1', accounts: [{ uid: 'acc1', currency: 'EUR' }], expiresAt: '2099-01-01T00:00:00Z' }]
   })
   assert.equal(fs.statSync(store.file).mode & 0o777, 0o600)
-  const respond = (status: number, body: unknown, headers: Record<string, string> = {}) => async () => new Response(JSON.stringify(body), { status, headers })
+  const respond =
+    (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    async () =>
+      new Response(JSON.stringify(body), { status, headers })
 
   const ok = new Banking(store, respond(200, { balances: [{ balance_amount: { amount: '1.00', currency: 'EUR' } }] }) as typeof fetch)
   assert.equal((await ok.balances(bankId, 'acc1')).balances.length, 1)
@@ -160,7 +174,13 @@ test('bank transactions page with cursors and dedupe', async () => {
     d.banks = [{ id: bankId, aspsp: { name: 'X', country: 'ES' }, sessionId: 's', accounts: [{ uid: 'acc' }], expiresAt: '2099-01-01T00:00:00Z' }]
   })
   const pages: Record<string, unknown> = {
-    '': { transactions: [{ transaction_id: 't1', status: 'BOOK' }, { transaction_id: 't2', status: 'BOOK' }], continuation_key: 'k1' },
+    '': {
+      transactions: [
+        { transaction_id: 't1', status: 'BOOK' },
+        { transaction_id: 't2', status: 'BOOK' },
+      ],
+      continuation_key: 'k1',
+    },
     k1: { transactions: [{ transaction_id: 't2', status: 'BOOK' }, { status: 'BOOK' }], continuation_key: 'k2' },
     k2: { transactions: [{ transaction_id: 't3', status: 'PDNG' }] },
   }
@@ -197,7 +217,15 @@ test('beeper downloads are copied into igor files', () => {
   fs.writeFileSync(src, 'jpegbytes')
   const out = path.join(dir, 'out')
   fs.mkdirSync(out)
-  const r = copyDownload({ content: [{ type: 'text', text: `Saved to: ${src}\nFile name: photo 1.jpg\nType: image/jpeg` }, { type: 'image', data: 'AA', mimeType: 'image/jpeg' }] }, () => out)
+  const r = copyDownload(
+    {
+      content: [
+        { type: 'text', text: `Saved to: ${src}\nFile name: photo 1.jpg\nType: image/jpeg` },
+        { type: 'image', data: 'AA', mimeType: 'image/jpeg' },
+      ],
+    },
+    () => out,
+  )
   const text = (r.content[0] as { text: string }).text
   assert.match(text, new RegExp(`Saved to: ${path.join(out, 'photo 1.jpg')}`))
   assert.equal(fs.readFileSync(path.join(out, 'photo 1.jpg'), 'utf8'), 'jpegbytes')
@@ -229,9 +257,7 @@ function fakeBeeper(all: { id: string; timestamp: string }[]) {
     calls.push(q)
     const after = Date.parse(q.get('dateAfter')!)
     const before = q.get('dateBefore') ? Date.parse(q.get('dateBefore')!) : Infinity
-    const hits = all
-      .filter((m) => Date.parse(m.timestamp) > after && Date.parse(m.timestamp) < before)
-      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    const hits = all.filter((m) => Date.parse(m.timestamp) > after && Date.parse(m.timestamp) < before).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
     const start = q.get('cursor') ? Number(q.get('cursor')) : 0
     const items = hits.slice(start, start + 20).map((m) => ({ ...m, chatID: 'c1', senderName: 'Mum', type: 'TEXT', text: m.id }))
     const end = start + items.length

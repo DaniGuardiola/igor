@@ -14,7 +14,12 @@ export interface BrainError {
 /** Classifies free error text (stderr, result text, API error bodies). */
 export function classifyText(text: string): BrainErrorClass {
   const t = text || ''
-  if (/not logged in|please run \/login|authentication_error|authentication_failed|invalid api key|oauth token (?:has )?expired|401\b|unauthori[sz]ed|token_expired|refresh_token_(?:reused|expired|invalidated)|login required|sign in again/i.test(t)) return 'auth'
+  if (
+    /not logged in|please run \/login|authentication_error|authentication_failed|invalid api key|oauth token (?:has )?expired|401\b|unauthori[sz]ed|token_expired|refresh_token_(?:reused|expired|invalidated)|login required|sign in again/i.test(
+      t,
+    )
+  )
+    return 'auth'
   if (/credit balance|billing|purchase credits|spend limit|out of (?:usage )?credits|usage allocation|seat type doesn't include/i.test(t)) return 'quota'
   if (/you've hit your|you've reached your|usage limit|rate[_ ]limit|429\b|too many requests|usage_limit_exceeded/i.test(t)) return 'rate_limit'
   if (/prompt is too long|context (?:window|length|limit)|too many tokens|context_length_exceeded|context_overflow/i.test(t)) return 'context'
@@ -82,7 +87,7 @@ export function claudeErrorMessage(cls: BrainErrorClass, o: { timezone: string; 
     case 'rate_limit':
       return `Claude's usage limit is reached for now.${resetPhrase(o.resetsAt, o.timezone)}`
     case 'quota':
-      return 'Your Claude plan is out of usage that waiting won\'t bring back (spend limit or credits). Check https://claude.ai/settings/usage.'
+      return "Your Claude plan is out of usage that waiting won't bring back (spend limit or credits). Check https://claude.ai/settings/usage."
     case 'model':
       return "This Claude model isn't available on your plan. Pick another model in the agent's settings."
     case 'overloaded':

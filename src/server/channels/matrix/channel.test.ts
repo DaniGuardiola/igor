@@ -153,17 +153,21 @@ function setup(opts: SetupOpts = {}) {
       ...opts.config,
     } as any,
   }
-  const ch: any = new MatrixChannel(row, { id: 'ag1', mainThreadId: 'main1' }, {
-    s,
-    db,
-    publicUrl: () => 'https://igor.example.org',
-    saveFile: (f) => {
-      const path = join(home, `file${files.length}`)
-      writeFileSync(path, f.data)
-      files.push({ ...f, path })
-      return { id: `f${files.length}`, path }
+  const ch: any = new MatrixChannel(
+    row,
+    { id: 'ag1', mainThreadId: 'main1' },
+    {
+      s,
+      db,
+      publicUrl: () => 'https://igor.example.org',
+      saveFile: (f) => {
+        const path = join(home, `file${files.length}`)
+        writeFileSync(path, f.data)
+        files.push({ ...f, path })
+        return { id: `f${files.length}`, path }
+      },
     },
-  })
+  )
   ch.session = { client, userId: BOT, deviceId: 'D', flush: async () => {}, close: async () => {} }
   ch.state = 'connected'
   ch.token = 'tok'
@@ -277,7 +281,18 @@ test('outbound reply: markdown text with stable txn id, then an encrypted file',
     agentId: 'ag1',
     threadId: 'main1',
     kind: 'reply',
-    message: { id: 'msg1', threadId: 'main1', role: 'assistant', source: 'web', runId: null, createdAt: '', parts: [{ type: 'text', text: 'Here **it** is' }, { type: 'file', fileId: 'fo1', name: 'report.pdf', mime: 'application/pdf', size: 7 }] },
+    message: {
+      id: 'msg1',
+      threadId: 'main1',
+      role: 'assistant',
+      source: 'web',
+      runId: null,
+      createdAt: '',
+      parts: [
+        { type: 'text', text: 'Here **it** is' },
+        { type: 'file', fileId: 'fo1', name: 'report.pdf', mime: 'application/pdf', size: 7 },
+      ],
+    },
   })
   await settle()
   assert.equal(t.sent[0].txnId, 'igor-msg1')
@@ -441,10 +456,7 @@ test('the first start for an agent opens one new encrypted DM with the owner and
   assert.equal(opts.preset, 'trusted_private_chat')
   assert.equal(opts.name, 'Ada')
   assert.deepEqual(opts.invite, [OWNER])
-  assert.deepEqual(
-    opts.initial_state.find((e: any) => e.type === 'm.room.encryption').content,
-    { algorithm: 'm.megolm.v1.aes-sha2' },
-  )
+  assert.deepEqual(opts.initial_state.find((e: any) => e.type === 'm.room.encryption').content, { algorithm: 'm.megolm.v1.aes-sha2' })
   assert.notEqual(opts.initial_state.find((e: any) => e.type === 'm.room.history_visibility').content.history_visibility, 'joined')
 
   const newRoom = '!new1:matrix.org'

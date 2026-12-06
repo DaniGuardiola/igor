@@ -44,9 +44,6 @@ test('retireBot stops on a failed call', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-retire-'))
   fs.writeFileSync(path.join(dir, 'token'), 'tok')
   const fake = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch
-  await assert.rejects(
-    retireBot({ homeserver: 'https://matrix.example.org', botUserId: '@b:example.org', ownerUserId: '@o:example.org', roomId: '', dataDir: dir }, fake),
-    /failed \(401\)/,
-  )
+  await assert.rejects(retireBot({ homeserver: 'https://matrix.example.org', botUserId: '@b:example.org', ownerUserId: '@o:example.org', roomId: '', dataDir: dir }, fake), /failed \(401\)/)
   fs.rmSync(dir, { recursive: true, force: true })
 })

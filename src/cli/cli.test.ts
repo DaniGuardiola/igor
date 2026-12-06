@@ -61,7 +61,11 @@ function start(args: string[], o: { home?: string; input?: string; env?: Record<
     }),
   )
 }
-const events = (out: string) => out.trim().split('\n').map((l) => JSON.parse(l))
+const events = (out: string) =>
+  out
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
 
 test('ask prints the answer while it comes', async () => {
   const r = await start(['ask', 'one two three four five six seven eight'])
@@ -72,7 +76,10 @@ test('ask prints the answer while it comes', async () => {
 test('which assistant, and what: by name when the first word is one', async () => {
   const last = (slug: string) => {
     const agent = k.s.agents.list().find((a) => a.slug === slug)!
-    return k.s.threads.messages(agent.mainThreadId, { limit: 10 }).messages.filter((m) => m.role === 'user').at(-1)?.parts
+    return k.s.threads
+      .messages(agent.mainThreadId, { limit: 10 })
+      .messages.filter((m) => m.role === 'user')
+      .at(-1)?.parts
   }
   assert.equal((await start(['ask', 'bo', 'hello', 'you'])).code, 0)
   assert.deepEqual(last('bo'), [{ type: 'text', text: 'hello you' }])
@@ -94,11 +101,20 @@ test('ask without a question is used wrongly', async () => {
 test('ask --json: one event per line, the whole answer in the last', async () => {
   const r = await start(['ask', '--json', 'use get_time'])
   const all = events(r.out)
-  assert.deepEqual(all.filter((e) => e.type === 'tool').map((e) => [e.label, e.status]), [['Get time', 'done']])
+  assert.deepEqual(
+    all.filter((e) => e.type === 'tool').map((e) => [e.label, e.status]),
+    [['Get time', 'done']],
+  )
   assert.equal(all.at(-1).type, 'end')
   assert.equal(all.at(-1).status, 'done')
   assert.equal(all.at(-1).assistant.name, 'Ana')
-  assert.equal(all.filter((e) => e.type === 'text').map((e) => e.text).join(''), all.at(-1).text)
+  assert.equal(
+    all
+      .filter((e) => e.type === 'text')
+      .map((e) => e.text)
+      .join(''),
+    all.at(-1).text,
+  )
 })
 
 test('Ctrl+C stops the assistant, too', async () => {
@@ -123,7 +139,13 @@ test('a brain that fails is a failure with its reason', async () => {
 
 test('assistants, computer and status, for people and for scripts', async () => {
   assert.match((await start(['assistants'])).out, /^Ana.*\nBo/)
-  assert.deepEqual(JSON.parse((await start(['assistants', '--json'])).out).map((a: any) => [a.name, a.slug, a.working]), [['Ana', 'ana', false], ['Bo', 'bo', false]])
+  assert.deepEqual(
+    JSON.parse((await start(['assistants', '--json'])).out).map((a: any) => [a.name, a.slug, a.working]),
+    [
+      ['Ana', 'ana', false],
+      ['Bo', 'bo', false],
+    ],
+  )
   assert.equal((await start(['computer'])).code, 0)
   assert.equal(JSON.parse((await start(['computer', '--json'])).out).state, 'unavailable')
   const status = await start(['status'])
@@ -218,7 +240,10 @@ test('an assistant that asks first: waits for the answer, wherever it is given',
   for (const yes of [true, false]) {
     const r = await start(['ask', '--json', 'send the email'], { home, onOut: answer(yes) })
     const all = events(r.out)
-    assert.deepEqual(all.filter((e) => e.type === 'approval').map((e) => e.status), ['pending', yes ? 'approved' : 'denied'])
+    assert.deepEqual(
+      all.filter((e) => e.type === 'approval').map((e) => e.status),
+      ['pending', yes ? 'approved' : 'denied'],
+    )
     assert.match(all.at(-1).text, yes ? /^Sent\./ : /I didn’t send it/)
     assert.equal(r.code, 0)
   }

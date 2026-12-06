@@ -5,11 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 /** Pending saves of every live field on a page, so "Done" can flush them first. */
 export type FlushRegistry = Set<() => Promise<void>>
 
-export function useLiveField(
-  server: string,
-  commit: (value: string) => Promise<unknown>,
-  opts: { delay?: number; valid?: (value: string) => boolean; registry?: FlushRegistry } = {},
-) {
+export function useLiveField(server: string, commit: (value: string) => Promise<unknown>, opts: { delay?: number; valid?: (value: string) => boolean; registry?: FlushRegistry } = {}) {
   const { delay = 700, registry } = opts
   const [value, setValue] = useState(server)
   const [flash, setFlash] = useState(false)

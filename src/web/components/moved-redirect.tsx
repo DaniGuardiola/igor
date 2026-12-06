@@ -7,4 +7,3 @@ export function MovedRedirect({ moved, suffix }: { moved: NonNullable<ReturnType
   if (suffix === 'settings') return <Navigate to="/a/$slug/settings" params={{ slug: moved.slug }} replace />
   return <Navigate to="/a/$slug" params={{ slug: moved.slug }} replace />
 }
-

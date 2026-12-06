@@ -4,9 +4,7 @@ import type { ToolEffect, MessageSource } from '@shared/types'
 export type JsonSchema = { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
 
 /** Content a tool returns. Mirrors MCP CallToolResult content. */
-export type ToolContent =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mimeType: string } // base64
+export type ToolContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string } // base64
 
 export interface ToolResult {
   content: ToolContent[]

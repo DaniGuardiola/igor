@@ -18,7 +18,8 @@ function pack(v: unknown): unknown {
   if (v instanceof Map) return { $: 'map', v: [...v].map(pack) }
   if (v instanceof Set) return { $: 'set', v: [...v].map(pack) }
   const entries = Object.entries(v as object)
-  if (Object.prototype.toString.call(v) !== '[object Object]' || entries.some(([k]) => k === '$')) throw new Error(`The Matrix crypto store has something in it that igor can't save (${Object.prototype.toString.call(v)}).`)
+  if (Object.prototype.toString.call(v) !== '[object Object]' || entries.some(([k]) => k === '$'))
+    throw new Error(`The Matrix crypto store has something in it that igor can't save (${Object.prototype.toString.call(v)}).`)
   return Object.fromEntries(entries.map(([k, x]) => [k, pack(x)]))
 }
 

@@ -68,8 +68,12 @@ export function parseStatus(text: string): RawStatus | null {
       .map((s) => ({ session: str(s?.session) ?? '', pid: num(s?.pid) ?? 0, alive: s?.alive === true, rssBytes: num(s?.rssBytes) ?? 0, ageSeconds: num(s?.ageSeconds) ?? 0 }))
       .filter((s) => s.session && s.pid > 0),
     takeover: j.takeover === true,
-    topProcesses: arr(j.topProcesses).map(proc).filter((p): p is RawProcess => !!p),
-    longLived: arr(j.longLived).map(proc).filter((p): p is RawProcess => !!p),
+    topProcesses: arr(j.topProcesses)
+      .map(proc)
+      .filter((p): p is RawProcess => !!p),
+    longLived: arr(j.longLived)
+      .map(proc)
+      .filter((p): p is RawProcess => !!p),
   }
 }
 
@@ -253,7 +257,10 @@ export function imageWords(img: ComputerImageStatus | null | undefined): { text:
  * "Healthy · 6.2 of 14 GB memory · 41 GB free · up to date" (or what needs a look first:
  * "Low on disk · …", "Not running · …").
  */
-export function summarize(o: { state: ComputerStatus['state']; detail?: string | null; raw: RawStatus | null; disks: HealthDisk[]; image: ComputerImageStatus | null | undefined }): { summary: string; level: ComputerHealth['level'] } {
+export function summarize(o: { state: ComputerStatus['state']; detail?: string | null; raw: RawStatus | null; disks: HealthDisk[]; image: ComputerImageStatus | null | undefined }): {
+  summary: string
+  level: ComputerHealth['level']
+} {
   if (o.state === 'stopped' || o.state === 'unavailable') return { summary: `Not running${o.detail ? ` · ${o.detail}` : ''}`, level: 'down' }
   const parts: string[] = []
   const mem = o.raw?.memory

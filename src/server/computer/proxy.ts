@@ -19,10 +19,7 @@ const log = logger('computer-proxy')
 
 export const VIEW_PREFIX = '/computer/'
 
-const HOP_BY_HOP = new Set([
-  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'trailers',
-  'transfer-encoding', 'upgrade', 'host', 'proxy-connection',
-])
+const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'trailers', 'transfer-encoding', 'upgrade', 'host', 'proxy-connection'])
 
 /** Headers never forwarded to the computer: Access credentials and igor's local key must not reach a machine the agents control. */
 const PRIVATE = new Set(['cf-access-jwt-assertion', 'cf-access-client-id', 'cf-access-client-secret', 'authorization', LOCAL_KEY_HEADER])
@@ -190,7 +187,7 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
         const headers = new Headers()
         for (let i = 0; i < pres.rawHeaders.length; i += 2) {
           const k = pres.rawHeaders[i].toLowerCase()
-          if (HOP_BY_HOP.has(k) || k === 'content-length' && pres.headers['transfer-encoding']) continue
+          if (HOP_BY_HOP.has(k) || (k === 'content-length' && pres.headers['transfer-encoding'])) continue
           if (k === 'set-cookie') {
             const v = safeSetCookie(pres.rawHeaders[i + 1])
             if (v) headers.append('set-cookie', v)

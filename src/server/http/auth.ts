@@ -33,8 +33,7 @@ export function isLocalRequest(get: HeaderGetter): boolean {
   return !get('cf-ray') && !get('cf-connecting-ip') && !get('cf-access-jwt-assertion')
 }
 
-export const isLoopback = (addr: string | undefined | null) =>
-  !!addr && (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1')
+export const isLoopback = (addr: string | undefined | null) => !!addr && (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1')
 
 /** Every value of a cookie in a Cookie header (a page of another port can add one of the same name). */
 export function cookieValues(cookieHeader: string | undefined | null, name: string): string[] {

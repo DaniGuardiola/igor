@@ -37,7 +37,12 @@ function canWrite(dir: string): boolean {
 function isOnPath(dir: string): boolean {
   if (dir !== LOCAL_BIN) return true
   try {
-    const env = execFileSync(process.env.SHELL || '/bin/zsh', ['-l', '-c', '/usr/bin/env'], { encoding: 'utf8', timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'], env: { HOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' } })
+    const env = execFileSync(process.env.SHELL || '/bin/zsh', ['-l', '-c', '/usr/bin/env'], {
+      encoding: 'utf8',
+      timeout: 2_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { HOME, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
+    })
     return (/^PATH=(.*)$/m.exec(env)?.[1] ?? '').split(':').includes(dir)
   } catch {
     return false

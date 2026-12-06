@@ -252,7 +252,5 @@ export function kvDelete(key: string) {
 }
 
 export function kvSet(key: string, value: unknown) {
-  getDb()
-    .prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .run(key, JSON.stringify(value))
+  getDb().prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value))
 }

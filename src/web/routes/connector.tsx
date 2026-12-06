@@ -4,16 +4,7 @@ import { AlertTriangle, ArrowLeft, Banknote, Download, Eye, Info, PencilLine, Re
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Agent, ConnectorDetail, ConnectorInfo, ConnectorSettingField, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
-import {
-  draftFromTransport,
-  draftSignature,
-  TestResultView,
-  tidyDraft,
-  TransportEditor,
-  transportFromDraft,
-  useConnectionTest,
-  type TransportDraft,
-} from '@web/components/connector-editor'
+import { draftFromTransport, draftSignature, TestResultView, tidyDraft, TransportEditor, transportFromDraft, useConnectionTest, type TransportDraft } from '@web/components/connector-editor'
 import { ConnectorIcon } from '@web/components/icons'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { connectorTone } from '@web/components/status'
@@ -154,17 +145,9 @@ function InstallNotice({ c, className }: { c: ConnectorDetail; className?: strin
   return (
     <div role="status" aria-live="polite" className={cn('rounded-xl px-3.5 py-3 text-[13.5px] leading-snug', tone, className)}>
       <div className="flex items-start gap-2.5">
-        {busy ? (
-          <Spinner className="mt-0.5 size-4 shrink-0" />
-        ) : failed ? (
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-        ) : (
-          <Download className="mt-0.5 size-4 shrink-0" />
-        )}
+        {busy ? <Spinner className="mt-0.5 size-4 shrink-0" /> : failed ? <AlertTriangle className="mt-0.5 size-4 shrink-0" /> : <Download className="mt-0.5 size-4 shrink-0" />}
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-medium break-words">
-            {busy ? `Setting up ${c.name}…` : failed ? "Setting up didn't finish" : `${c.name} needs a one-time download`}
-          </p>
+          <p className="font-medium break-words">{busy ? `Setting up ${c.name}…` : failed ? "Setting up didn't finish" : `${c.name} needs a one-time download`}</p>
           {busy ? (
             <p className="opacity-90">{i.step ?? 'Starting'}. This can take a few minutes, and you can leave this page meanwhile.</p>
           ) : failed && i.error ? (
@@ -270,14 +253,7 @@ function SettingsSection({ c }: { c: ConnectorDetail }) {
         }}
       >
         {c.settings.map((f) => (
-          <SettingField
-            key={f.key}
-            field={f}
-            value={draft.values[f.key] ?? ''}
-            cleared={draft.cleared.has(f.key)}
-            onChange={(v) => setValue(f.key, v)}
-            onClear={(on) => setCleared(f.key, on)}
-          />
+          <SettingField key={f.key} field={f} value={draft.values[f.key] ?? ''} cleared={draft.cleared.has(f.key)} onChange={(v) => setValue(f.key, v)} onClear={(on) => setCleared(f.key, on)} />
         ))}
         <div className="flex items-center justify-end gap-2 pt-1">
           {dirty ? (
@@ -422,14 +398,7 @@ function ConnectionSection({ c }: { c: ConnectorDetail }) {
         {shownError && transportDirty ? <p className="text-[13px] text-destructive">{shownError}</p> : null}
         {result ? <TestResultView result={result} /> : null}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            variant="outline"
-            size="sm"
-            className="mr-auto"
-            loading={test.testing}
-            disabled={!transport}
-            onClick={() => transport && void test.run({ id: c.id, transport }, sig)}
-          >
+          <Button variant="outline" size="sm" className="mr-auto" loading={test.testing} disabled={!transport} onClick={() => transport && void test.run({ id: c.id, transport }, sig)}>
             Test connection
           </Button>
           {dirty ? (
@@ -583,12 +552,7 @@ function ToolRow({ tool: t, onPolicy }: { tool: ConnectorTool; onPolicy: (p: Too
           </p>
         ) : null}
       </div>
-      <div
-        className={cn(
-          'col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 transition-opacity sm:col-span-1 sm:-mt-1',
-          off && 'opacity-55',
-        )}
-      >
+      <div className={cn('col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 transition-opacity sm:col-span-1 sm:-mt-1', off && 'opacity-55')}>
         <span className={cn('inline-flex items-center gap-1 text-[12px] font-medium whitespace-nowrap', effect.className)}>
           <Icon className="size-3.5" strokeWidth={2} />
           {effect.label}
@@ -618,11 +582,7 @@ function ToolRow({ tool: t, onPolicy }: { tool: ConnectorTool; onPolicy: (p: Too
         ))}
       </Select>
       {risky(t) ? (
-        <p
-          id={warnId}
-          role="status"
-          className="col-span-2 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-[12.5px] leading-snug text-warning-foreground sm:row-start-3"
-        >
+        <p id={warnId} role="status" className="col-span-2 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-[12.5px] leading-snug text-warning-foreground sm:row-start-3">
           <AlertTriangle className="mt-px size-3.5 shrink-0" />
           {t.effect === 'money'
             ? 'Assistants will move money with this without checking with you, even ones set to always ask first.'

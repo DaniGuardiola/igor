@@ -8,16 +8,7 @@ import { bus } from '../bus'
 import { fileToSend } from '../computer/send-file'
 import { paths } from '../config'
 import { getDb, now } from '../db'
-import {
-  deleteMemory,
-  listMemory,
-  memoryExists,
-  readMemory,
-  removeLines,
-  replaceSection,
-  searchMemory,
-  writeMemory,
-} from '../memory'
+import { deleteMemory, listMemory, memoryExists, readMemory, removeLines, replaceSection, searchMemory, writeMemory } from '../memory'
 import type { Services } from '../services'
 import { withTimeout } from './registry'
 import { errorResult, text, type ToolContext, type ToolDef } from './types'
@@ -45,11 +36,9 @@ export interface ReactionEventValue {
 /** Add an emoji reaction to the owner's latest message in a thread. Returns the message id, or null if there is none. */
 export function reactToLatest(threadId: string, emoji: string): string | null {
   const db = getDb()
-  const row = db
-    .prepare(
-      "SELECT id, parts FROM message WHERE thread_id = ? AND role = 'user' AND source IN ('web', 'matrix') ORDER BY created_at DESC, rowid DESC LIMIT 1",
-    )
-    .get(threadId) as { id: string; parts: string } | undefined
+  const row = db.prepare("SELECT id, parts FROM message WHERE thread_id = ? AND role = 'user' AND source IN ('web', 'matrix') ORDER BY created_at DESC, rowid DESC LIMIT 1").get(threadId) as
+    | { id: string; parts: string }
+    | undefined
   if (!row) return null
   let parts: { type: string; emoji?: string }[]
   try {
@@ -83,10 +72,24 @@ function filePart(f: FileRow): MessagePart {
 }
 
 const MIME: Record<string, string> = {
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
-  '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json',
-  '.html': 'text/html', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
-  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.ics': 'text/calendar',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.csv': 'text/csv',
+  '.json': 'application/json',
+  '.html': 'text/html',
+  '.zip': 'application/zip',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.ics': 'text/calendar',
 }
 
 /** A file id, or a path inside igor's files folder (registered on the fly). */
@@ -117,9 +120,7 @@ function resolveFile(ref: string, threadId: string): FileRow | string {
     size: st.size,
     path: real,
   }
-  getDb()
-    .prepare('INSERT INTO file (id, thread_id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(row.id, row.thread_id, row.name, row.mime, row.size, row.path, now())
+  getDb().prepare('INSERT INTO file (id, thread_id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.id, row.thread_id, row.name, row.mime, row.size, row.path, now())
   return row
 }
 
@@ -127,13 +128,15 @@ function resolveFile(ref: string, threadId: string): FileRow | string {
 /** "travel" → agents/<slug>/memory/travel.md; "shared/…" and own "agents/<slug>/memory/…" pass through. */
 export function memoryPathFor(agent: Pick<Agent, 'slug'> & { id?: string }, file: string, scope: 'agent' | 'shared' = 'agent'): string {
   const folder = agentFolder(agent)
-  let f = String(file ?? '').trim().replace(/^\/+/, '')
+  let f = String(file ?? '')
+    .trim()
+    .replace(/^\/+/, '')
   if (!f) throw new Error('file is required')
   if (!f.toLowerCase().endsWith('.md')) f += '.md'
   if (/^user\.md$/i.test(f)) return USER_FILE
   if (f.startsWith('shared/')) return f
   if (f.startsWith('agents/')) {
-    if (!f.startsWith(`agents/${folder}/memory/`)) throw new Error("You can only write your own memory (or shared memory).")
+    if (!f.startsWith(`agents/${folder}/memory/`)) throw new Error('You can only write your own memory (or shared memory).')
     return f
   }
   if (f.startsWith('memory/')) f = f.slice('memory/'.length)
@@ -158,8 +161,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'external',
       quiet: true,
-      description:
-        `Send a message to ${owner} (web + phone). The only way background work reaches them; in a chat with them your reply text already is the message, so use this only for extra messages. Plain, short text. Optional file_ids attach igor files.`,
+      description: `Send a message to ${owner} (web + phone). The only way background work reaches them; in a chat with them your reply text already is the message, so use this only for extra messages. Plain, short text. Optional file_ids attach igor files.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -325,8 +327,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'write',
       quiet: true,
-      description:
-        `Start a background helper for work that will take more than ~a minute or many tool calls. It runs on its own and its result comes back to you. The brief must stand alone: goal, ids, facts, links, limits, and ${owner}'s exact words if it must send/submit anything.`,
+      description: `Start a background helper for work that will take more than ~a minute or many tool calls. It runs on its own and its result comes back to you. The brief must stand alone: goal, ids, facts, links, limits, and ${owner}'s exact words if it must send/submit anything.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -347,11 +348,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const title = str(args.title).trim().slice(0, 120) || 'Helper'
         const brief = str(args.brief).trim()
         if (!brief) return errorResult('brief is empty.')
-        const id = await withTimeout(
-          s.conversation.startTask(ctx.agentId, { title, task: brief, source: 'agent', parentThreadId: ctx.threadId }),
-          15_000,
-          'Could not start the helper in time.',
-        )
+        const id = await withTimeout(s.conversation.startTask(ctx.agentId, { title, task: brief, source: 'agent', parentThreadId: ctx.threadId }), 15_000, 'Could not start the helper in time.')
         return text(`Helper started (${id}). Its result will come back to you; don't wait for it.`)
       },
     },

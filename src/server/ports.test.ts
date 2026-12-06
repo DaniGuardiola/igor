@@ -10,7 +10,10 @@ const write = (text: string) => {
   fs.writeFileSync(paths.settings, text)
   rereadSettings()
 }
-const taken = (...ports: number[]) => async (p: number) => ports.includes(p)
+const taken =
+  (...ports: number[]) =>
+  async (p: number) =>
+    ports.includes(p)
 const ports = () => [settings().port, settings().computer.viewPort]
 beforeEach(() => write('{}'))
 

@@ -31,9 +31,7 @@ export function parseTabList(out: string): AbTab[] {
     const j = JSON.parse(out.slice(start).trim())
     const tabs = j?.data?.tabs
     if (!Array.isArray(tabs)) return []
-    return tabs
-      .filter((t: any) => typeof t?.targetId === 'string' && (t.type ?? 'page') === 'page')
-      .map((t: any) => ({ targetId: t.targetId, url: String(t.url ?? ''), active: !!t.active }))
+    return tabs.filter((t: any) => typeof t?.targetId === 'string' && (t.type ?? 'page') === 'page').map((t: any) => ({ targetId: t.targetId, url: String(t.url ?? ''), active: !!t.active }))
   } catch {
     return []
   }

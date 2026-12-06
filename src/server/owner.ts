@@ -120,8 +120,7 @@ export function patchOwnerProfile(input: Partial<OwnerProfileInput>): void {
   if (input.matrixUserId !== undefined) {
     if (input.matrixUserId !== null && typeof input.matrixUserId !== 'string') throw new OwnerProfileError('The Matrix ID must be text like "@you:matrix.org".')
     matrixUserId = (input.matrixUserId ?? '').trim()
-    if (matrixUserId && !MATRIX_ID.test(matrixUserId))
-      throw new OwnerProfileError(`"${matrixUserId}" doesn't look like a Matrix ID. It looks like @you:matrix.org.`)
+    if (matrixUserId && !MATRIX_ID.test(matrixUserId)) throw new OwnerProfileError(`"${matrixUserId}" doesn't look like a Matrix ID. It looks like @you:matrix.org.`)
   }
 
   const current = settings().owner ?? { name: '', timezone: '' }

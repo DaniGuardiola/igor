@@ -50,9 +50,5 @@ export function Empty({ icon, title, children, className }: { icon?: ReactNode; 
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border bg-muted px-1 font-sans text-[11px] font-medium text-muted-foreground">
-      {children}
-    </kbd>
-  )
+  return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border bg-muted px-1 font-sans text-[11px] font-medium text-muted-foreground">{children}</kbd>
 }

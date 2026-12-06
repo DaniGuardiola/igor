@@ -9,8 +9,7 @@ import { inputHeader, nudgeText } from './conversation'
 import { runStartSeq } from './threads'
 import type { FakeStep } from './fake-brain'
 
-const runs = (threadId: string) =>
-  getDb().prepare('SELECT * FROM run WHERE thread_id = ? ORDER BY started_at, rowid').all(threadId) as any[]
+const runs = (threadId: string) => getDb().prepare('SELECT * FROM run WHERE thread_id = ? ORDER BY started_at, rowid').all(threadId) as any[]
 
 const textOf = (m: Message) =>
   m.parts
@@ -284,7 +283,10 @@ test('brain errors become a system message and an error run, and a matrix turn h
     assert.match(textOf(msgs.at(-1)!), /signed out/)
     assert.equal(runs(agent.mainThreadId)[0].status, 'error')
     assert.equal(k.s.threads.get(agent.mainThreadId)!.status, 'error')
-    const ev = k.s.threads.eventsAfter(agent.mainThreadId, 0).filter((e) => e.data.name === 'igor.run').at(-1)!
+    const ev = k.s.threads
+      .eventsAfter(agent.mainThreadId, 0)
+      .filter((e) => e.data.name === 'igor.run')
+      .at(-1)!
     assert.equal((ev.data.value as any).status, 'error')
     assert.equal(k.outbound[0]?.kind, 'reply')
     assert.equal(k.tools.mcpOpen, 0, 'the tool endpoint of a failed open is closed')
@@ -467,10 +469,7 @@ test('shutdown interrupts runs and closes every session', async () => {
 test('input headers show sent and now times for a message that waited', () => {
   const now = new Date('2026-12-06T10:50:00Z')
   assert.equal(inputHeader({ source: 'web', createdAt: '2026-12-06T10:49:30Z' }, now, 'UTC'), '[web · Sun 6 Dec 10:49]')
-  assert.equal(
-    inputHeader({ source: 'schedule', createdAt: '2026-12-06T10:30:00Z' }, now, 'UTC'),
-    '[scheduled task · sent Sun 6 Dec 10:30 · now Sun 6 Dec 10:50]',
-  )
+  assert.equal(inputHeader({ source: 'schedule', createdAt: '2026-12-06T10:30:00Z' }, now, 'UTC'), '[scheduled task · sent Sun 6 Dec 10:30 · now Sun 6 Dec 10:50]')
 })
 
 // keep the FakeStep type import used (documentation of scripts above)
@@ -611,7 +610,10 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
       runs(helper).map((x) => x.trigger),
       ['agent', 'agent'],
     )
-    const main = k.s.threads.messages(agent.mainThreadId).messages.filter((m) => m.role === 'system').map(textOf)
+    const main = k.s.threads
+      .messages(agent.mainThreadId)
+      .messages.filter((m) => m.role === 'system')
+      .map(textOf)
     assert.ok(main.some((t) => /^Helper finished \(“Flights”\): 3 flights under \$100$/.test(t)))
   } finally {
     await k.dispose()
@@ -682,7 +684,10 @@ test('a failed tool call is stored as failed (ChatGPT shape)', async () => {
     const agent = await newAgent(k.s)
     await k.s.conversation.post(agent.mainThreadId, { text: 'time?', source: 'web' })
     await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
-    const tool = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!.parts.find((p) => p.type === 'tool') as any
+    const tool = k.s.threads
+      .messages(agent.mainThreadId)
+      .messages.at(-1)!
+      .parts.find((p) => p.type === 'tool') as any
     assert.equal(tool.status, 'error')
     assert.equal(tool.result, 'clock is broken')
   } finally {

@@ -218,7 +218,10 @@ test('contextForProfile', () => {
 
 test("foldersMissing: what a VM made for another igor folder doesn't share", () => {
   const vm = (mounts: VmMount[]) => ({ cpus: 4, memoryGiB: 8, diskGiB: 100, vmType: 'vz', mountType: 'virtiofs', mounts })
-  const want = [{ location: '/Users/me/.igor/files', writable: true }, { location: '/Users/me/new/igor/computer/runtime', writable: false }]
+  const want = [
+    { location: '/Users/me/.igor/files', writable: true },
+    { location: '/Users/me/new/igor/computer/runtime', writable: false },
+  ]
   assert.deepEqual(foldersMissing(vm(want), want), [])
   assert.deepEqual(foldersMissing(vm([want[0], { location: '/Users/me/old/igor/computer/runtime', writable: false }]), want), [want[1].location])
   assert.deepEqual(foldersMissing(vm([{ location: '/Users/me', writable: true }]), want), [])

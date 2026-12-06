@@ -16,8 +16,19 @@ export const TOKEN_SECRET = 'claude-oauth-token'
  * choose (an API key must never be what Claude uses; the token goes by name only).
  */
 const DROP = new Set([
-  'HOME', 'PATH', 'USER', 'LOGNAME', 'TMPDIR', 'SHELL', 'PWD', 'OLDPWD', 'CLAUDE_CONFIG_DIR',
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', TOKEN_ENV, 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
+  'HOME',
+  'PATH',
+  'USER',
+  'LOGNAME',
+  'TMPDIR',
+  'SHELL',
+  'PWD',
+  'OLDPWD',
+  'CLAUDE_CONFIG_DIR',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  TOKEN_ENV,
+  'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
 ])
 
 /**

@@ -11,7 +11,19 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 test('what history keeps: agents/ and shared/ minus avatars, Codex instructions, deleted assistants, trash, caches and temp files', () => {
   assert.equal(ignoredPath('shared/USER.md'), false)
   assert.equal(ignoredPath('agents/helper/memory/a.md'), false)
-  for (const p of ['secrets/local-key', 'igor.db', 'files/x.pdf', 'agents/helper/avatars/a.png', 'agents/helper/.codex/thread-1.md', 'agents/.deleted/old/AGENTS.md', 'shared/.trash/x', 'shared/a.md.123.tmp', 'agents/h/node_modules/x', 'shared/proj/.venv/bin/python', 'shared/x/__pycache__/a.pyc'])
+  for (const p of [
+    'secrets/local-key',
+    'igor.db',
+    'files/x.pdf',
+    'agents/helper/avatars/a.png',
+    'agents/helper/.codex/thread-1.md',
+    'agents/.deleted/old/AGENTS.md',
+    'shared/.trash/x',
+    'shared/a.md.123.tmp',
+    'agents/h/node_modules/x',
+    'shared/proj/.venv/bin/python',
+    'shared/x/__pycache__/a.pyc',
+  ])
     assert.equal(ignoredPath(p), true, p)
   assert.equal(ignoredPath('shared/dist'), false) // a file named dist is kept
   assert.equal(commitMessage('you', ['a', 'b', 'c', 'd', 'e']), 'you: a, b, c +2 more')
@@ -183,14 +195,20 @@ test("history turns on with another git once there is one, and a git that can't 
   await off.start()
   assert.equal(off.available(), false)
   off.stop()
-  assert.deepEqual(fs.readdirSync(home).filter((n) => n.includes('broken')), [])
+  assert.deepEqual(
+    fs.readdirSync(home).filter((n) => n.includes('broken')),
+    [],
+  )
   assert.equal(fs.statSync(path.join(home, 'history.git')).ino, inode)
   fs.rmSync(home, { recursive: true, force: true })
 })
 
 test("the computer's git sees the history and its folders, nothing else, and no network", () => {
   const a = computerGitArgs('/h/igor', 'igor-computer:abc', { LC_ALL: 'C' }, ['status'])
-  assert.deepEqual(a.filter((_, i) => a[i - 1] === '--mount'), ['history.git', 'agents', 'shared'].map((d) => `type=bind,source=/h/igor/${d},target=/h/igor/${d}`))
+  assert.deepEqual(
+    a.filter((_, i) => a[i - 1] === '--mount'),
+    ['history.git', 'agents', 'shared'].map((d) => `type=bind,source=/h/igor/${d},target=/h/igor/${d}`),
+  )
   assert.equal(a[a.indexOf('--network') + 1], 'none')
   assert.deepEqual(a.slice(-2), ['igor-computer:abc', 'status'])
 })

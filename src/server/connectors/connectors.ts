@@ -13,19 +13,7 @@ import type { ConnectorEvent, ConnectorsService, Services } from '../services'
 import { humanName } from '../tools/policy'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 import { CATALOG, catalogById } from './catalog'
-import {
-  broken,
-  connectorDir,
-  ConnectorInputError,
-  ConnectorNotFoundError,
-  errMsg,
-  needsSetup,
-  readValues,
-  writeValues,
-  type ConnectorDef,
-  type Health,
-  type McpSpec,
-} from './common'
+import { broken, connectorDir, ConnectorInputError, ConnectorNotFoundError, errMsg, needsSetup, readValues, writeValues, type ConnectorDef, type Health, type McpSpec } from './common'
 import {
   checkDescription,
   checkName,
@@ -91,7 +79,10 @@ export function describeTool(spec: McpSpec, t: McpTool): string {
 }
 
 export function trimDescription(d: string, max = MAX_DESCRIPTION) {
-  const s = d.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+  const s = d
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
   if (s.length <= max) return s
   const cut = s.slice(0, max)
   const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('.\n'))
@@ -154,7 +145,13 @@ interface ToolSpec {
 
 /** "list_calendars" → "List calendars", "searchChats" → "Search chats" */
 export function toolLabel(name: string): string {
-  return humanName(name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_.\s]+/g, ' ').trim().toLowerCase())
+  return humanName(
+    name
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[-_.\s]+/g, ' ')
+      .trim()
+      .toLowerCase(),
+  )
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
@@ -209,7 +206,9 @@ export function createConnectors(s: Services): ConnectorsService {
   const enabled = (id: string): boolean => choice(id) ?? !catalogById.has(id)
 
   function writeEnabled(id: string, on: boolean) {
-    getDb().prepare('INSERT INTO connector_setting (id, enabled) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled').run(id, on ? 1 : 0)
+    getDb()
+      .prepare('INSERT INTO connector_setting (id, enabled) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled')
+      .run(id, on ? 1 : 0)
   }
 
   /** built-ins that can't be connected from igor yet are listed only once they are there */
@@ -358,8 +357,7 @@ export function createConnectors(s: Services): ConnectorsService {
           await conn(def).listTools(signal)
         } catch (e) {
           // still starting (a first download can take minutes): it shows as that until it's up or has failed
-          if (!signal?.aborted || conn(def).state !== 'starting')
-            h = broken(signal?.aborted ? `${def.name} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
+          if (!signal?.aborted || conn(def).state !== 'starting') h = broken(signal?.aborted ? `${def.name} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
         }
       }
     } catch (e) {
@@ -591,7 +589,11 @@ export function createConnectors(s: Services): ConnectorsService {
       const tools = await c.listTools(ac.signal)
       return { ok: true, tools: tools.map((x) => ({ name: x.name, description: trimDescription(x.description, UI_DESCRIPTION) })), error: null }
     } catch (e) {
-      return { ok: false, tools: [], error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e) }
+      return {
+        ok: false,
+        tools: [],
+        error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
+      }
     } finally {
       clearTimeout(timer)
       // stop() waits for a start still in progress, then closes it: always cleaned up, even after we answer
@@ -644,7 +646,12 @@ export function createConnectors(s: Services): ConnectorsService {
   }
 
   return {
-    list: () => Promise.all(allDefs().filter(listed).map((d) => info(d))),
+    list: () =>
+      Promise.all(
+        allDefs()
+          .filter(listed)
+          .map((d) => info(d)),
+      ),
 
     async get(id) {
       const def = defById(id)
@@ -724,8 +731,7 @@ export function createConnectors(s: Services): ConnectorsService {
         }
         if (value.length > MAX_SETTING) throw new ConnectorInputError(`${f.label} is too long.`)
         if (f.kind !== 'multiline' && /[\r\n]/.test(value)) throw new ConnectorInputError(`${f.label} has to be on one line.`)
-        if (f.kind === 'number' && !(/^\d{1,5}$/.test(value) && Number(value) >= 1 && Number(value) <= 65535))
-          throw new ConnectorInputError(`${f.label} should be a number from 1 to 65535.`)
+        if (f.kind === 'number' && !(/^\d{1,5}$/.test(value) && Number(value) >= 1 && Number(value) <= 65535)) throw new ConnectorInputError(`${f.label} should be a number from 1 to 65535.`)
         const bad = f.validate?.(value)
         if (bad) throw new ConnectorInputError(bad)
         next[k] = value
@@ -830,7 +836,11 @@ export function createConnectors(s: Services): ConnectorsService {
     revision: (id) => revisions.get(id) ?? 0,
 
     async readyIds() {
-      const all = await Promise.all(allDefs().filter(listed).map((d) => info(d)))
+      const all = await Promise.all(
+        allDefs()
+          .filter(listed)
+          .map((d) => info(d)),
+      )
       return all.filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)
     },
 

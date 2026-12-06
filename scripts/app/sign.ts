@@ -65,8 +65,7 @@ export function signingOrder(app: string): string[] {
 }
 
 /** Undefined for what only looks like a bundle: npm packages have folders called something.app, too. */
-const infoPlist = (bundle: string) =>
-  ['Contents/Info.plist', 'Resources/Info.plist', 'Info.plist'].map((p) => path.join(bundle, p)).find((p) => fs.existsSync(p))
+const infoPlist = (bundle: string) => ['Contents/Info.plist', 'Resources/Info.plist', 'Info.plist'].map((p) => path.join(bundle, p)).find((p) => fs.existsSync(p))
 
 function mainProgram(bundle: string): string {
   const name = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', infoPlist(bundle)!], {
@@ -77,8 +76,7 @@ function mainProgram(bundle: string): string {
   return fs.realpathSync(file)
 }
 
-const convert = (plist: string, to: 'json' | 'xml1') =>
-  execFileSync('plutil', ['-convert', to, '-o', '-', '-'], { input: plist, encoding: 'utf8' })
+const convert = (plist: string, to: 'json' | 'xml1') => execFileSync('plutil', ['-convert', to, '-o', '-', '-'], { input: plist, encoding: 'utf8' })
 
 /** The entitlements a program is signed with now (none when it isn't signed). */
 function currentEntitlements(file: string): Entitlements {
@@ -101,9 +99,7 @@ function signApp(app: string, identity: string): number {
   try {
     items.forEach((item, i) => {
       const own = entitlementsFile(fs.statSync(item).isDirectory() ? mainProgram(item) : item, main)
-      const entitlements: Entitlements = own
-        ? JSON.parse(convert(fs.readFileSync(path.join(import.meta.dirname, '../../macos', own), 'utf8'), 'json'))
-        : currentEntitlements(item)
+      const entitlements: Entitlements = own ? JSON.parse(convert(fs.readFileSync(path.join(import.meta.dirname, '../../macos', own), 'utf8'), 'json')) : currentEntitlements(item)
       // for debuggers; Apple refuses to notarize it
       delete entitlements['com.apple.security.get-task-allow']
       // an ad hoc signature has no team, so the app couldn't load its own Sparkle.framework
@@ -144,8 +140,7 @@ function checkApp(app: string, identity: string): void {
   const env = { PATH: '/usr/bin:/bin', HOME: home }
   try {
     execFileSync(path.join(bin, 'bun'), ['-e', js], { env })
-    for (const name of ['limactl', 'colima', 'docker'])
-      if (fs.existsSync(path.join(bin, name))) execFileSync(path.join(bin, name), ['--version'], { env, stdio: 'ignore' })
+    for (const name of ['limactl', 'colima', 'docker']) if (fs.existsSync(path.join(bin, name))) execFileSync(path.join(bin, name), ['--version'], { env, stdio: 'ignore' })
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

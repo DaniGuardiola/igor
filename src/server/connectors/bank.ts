@@ -10,8 +10,7 @@ import { ownerName } from '../owner'
 
 const ID = 'bank'
 const API = 'https://api.enablebanking.com'
-const reconnectMessage = () =>
-  `Bank access needs reconnecting (the Enable Banking consent ended). Tell ${ownerName()} which bank; re-linking isn't available in igor yet.`
+const reconnectMessage = () => `Bank access needs reconnecting (the Enable Banking consent ended). Tell ${ownerName()} which bank; re-linking isn't available in igor yet.`
 
 export class BankError extends Error {
   constructor(
@@ -242,7 +241,11 @@ export class Banking {
       for (const t of r.transactions) {
         // without a bank id, identical purchases must stay separate
         const id = t.transaction_id || t.entry_reference
-        const identity = id ? createHash('sha256').update(JSON.stringify([id, t.status])).digest('hex') : null
+        const identity = id
+          ? createHash('sha256')
+              .update(JSON.stringify([id, t.status]))
+              .digest('hex')
+          : null
         if (identity && seen.has(identity)) continue
         if (identity) seen.add(identity)
         transactions.push(t)
@@ -288,7 +291,13 @@ function tool(name: string, description: string, properties: Record<string, unkn
 const account = { bankId: { type: 'string', description: 'from bank_list_accounts' }, accountId: { type: 'string', description: 'from bank_list_accounts' } }
 
 const bankTools = (): NativeTool[] => [
-  tool('list_accounts', `List ${ownerName()}'s connected banks and accounts (ids, names, currencies, consent expiry). Get ids from here each time; they can change after a reconnect. Doesn't fetch balances.`, {}, [], () => banking().banks()),
+  tool(
+    'list_accounts',
+    `List ${ownerName()}'s connected banks and accounts (ids, names, currencies, consent expiry). Get ids from here each time; they can change after a reconnect. Doesn't fetch balances.`,
+    {},
+    [],
+    () => banking().banks(),
+  ),
   tool(
     'get_balances',
     'Live balances of one account. Amounts are decimal strings with a currency; say which balance you mean (available vs booked) and when it was fetched if freshness matters.',
@@ -301,7 +310,11 @@ const bankTools = (): NativeTool[] => [
     'Transactions of one account for a date range (dateFrom/dateTo YYYY-MM-DD). Follow nextCursor with the same account until complete=true before claiming the full history. Pending and booked records can be the same payment; identical payments without bank ids can both be real. On RATE_LIMITED wait until retryAt. Summarise; never save raw transaction lists to memory. Read-only: no payments.',
     { ...account, dateFrom: { type: 'string' }, dateTo: { type: 'string' }, cursor: { type: 'string' }, maxPages: { type: 'number', description: '1-10, default 3' } },
     ['bankId', 'accountId'],
-    (a, signal) => banking().transactions({ bankId: String(a.bankId), accountId: String(a.accountId), dateFrom: a.dateFrom, dateTo: a.dateTo, cursor: a.cursor, maxPages: a.maxPages === undefined ? 3 : Number(a.maxPages) }, signal),
+    (a, signal) =>
+      banking().transactions(
+        { bankId: String(a.bankId), accountId: String(a.accountId), dateFrom: a.dateFrom, dateTo: a.dateTo, cursor: a.cursor, maxPages: a.maxPages === undefined ? 3 : Number(a.maxPages) },
+        signal,
+      ),
   ),
 ]
 

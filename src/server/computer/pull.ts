@@ -121,7 +121,9 @@ export function pullThroughApi(
     let timedOut = false
     let settled = false
     let buf = ''
-    void (o.sizes ?? layerSizes)(ref).then((s) => tracker.setSizes(s)).catch(() => {}) // then only the bytes so far are known
+    void (o.sizes ?? layerSizes)(ref)
+      .then((s) => tracker.setSizes(s))
+      .catch(() => {}) // then only the bytes so far are known
     const done = (code: number) => {
       if (settled) return
       settled = true

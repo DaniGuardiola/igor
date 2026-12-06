@@ -76,8 +76,15 @@ export const connectors: ConnectorDetail[] = [
       field({ key: 'port', label: 'IMAP port', kind: 'number', value: '1143', placeholder: '1143', help: 'Shown in Proton Mail Bridge under Mailbox details.' }),
       field({ key: 'smtpPort', label: 'SMTP port', kind: 'number', value: '1025', placeholder: '1025' }),
       field({ key: 'user', label: 'Bridge username', kind: 'text', value: 'sam@example.com', placeholder: 'you@proton.me', required: true }),
-      field({ key: 'password', label: 'Bridge password', kind: 'secret', value: null, isSet: true, required: true, help: "The password Bridge shows, not your Proton password." }),
-      field({ key: 'certificate', label: 'Bridge certificate', kind: 'multiline', value: null, placeholder: '-----BEGIN CERTIFICATE-----', help: 'Only if Bridge uses its own certificate. Export it from Bridge settings.' }),
+      field({ key: 'password', label: 'Bridge password', kind: 'secret', value: null, isSet: true, required: true, help: 'The password Bridge shows, not your Proton password.' }),
+      field({
+        key: 'certificate',
+        label: 'Bridge certificate',
+        kind: 'multiline',
+        value: null,
+        placeholder: '-----BEGIN CERTIFICATE-----',
+        help: 'Only if Bridge uses its own certificate. Export it from Bridge settings.',
+      }),
     ],
     toolsKnown: true,
     transport: null,
@@ -224,10 +231,7 @@ export const connectors: ConnectorDetail[] = [
     settings: [],
     toolsKnown: true,
     transport: null,
-    tools: [
-      tool('findhub_locate', 'Locate a device', 'read', 'See where a phone, tablet or tag was last seen.'),
-      tool('findhub_ring', 'Ring a device', 'external', 'Make a device play a sound.'),
-    ],
+    tools: [tool('findhub_locate', 'Locate a device', 'read', 'See where a phone, tablet or tag was last seen.'), tool('findhub_ring', 'Ring a device', 'external', 'Make a device play a sound.')],
   },
   {
     id: 'c-notes',
@@ -245,7 +249,12 @@ export const connectors: ConnectorDetail[] = [
     toolsKnown: true,
     transport: { kind: 'command', command: 'npx', args: ['-y', '@acme/notes-mcp', '--root', '/Users/sam/Documents/My Notes'], env: { NOTES_TOKEN: null } },
     tools: [
-      tool('search_notes', 'Search notes', 'read', 'Full-text search across every note. Supports quoted phrases, tag:filters and folder:filters; results include the matching lines with a little context around them so you can tell which note is which without opening it.'),
+      tool(
+        'search_notes',
+        'Search notes',
+        'read',
+        'Full-text search across every note. Supports quoted phrases, tag:filters and folder:filters; results include the matching lines with a little context around them so you can tell which note is which without opening it.',
+      ),
       tool('read_note', 'Read note', 'read', 'Return the full Markdown of one note.'),
       tool('create_note', 'Create note', 'write', 'Create a new note in a folder.'),
       tool('update_note', 'Update note', 'write', 'Replace or append to the contents of a note.', 'allow'),
@@ -381,7 +390,14 @@ export function seedMessages(threadId: string): Message[] {
       runId: 'r-old1',
       createdAt: ago(60 * 26 - 1),
       parts: [
-        { type: 'tool', toolCallId: 'c1', name: 'mail_query', args: '{"query":"from:example-energy november bill"}', result: '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32', status: 'done' },
+        {
+          type: 'tool',
+          toolCallId: 'c1',
+          name: 'mail_query',
+          args: '{"query":"from:example-energy november bill"}',
+          result: '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32',
+          status: 'done',
+        },
         { type: 'tool', toolCallId: 'c2', name: 'drive_upload', args: '{"path":"Finance/2026/Electricity 2026-11.pdf"}', result: 'Uploaded', status: 'done' },
         {
           type: 'text',
@@ -420,7 +436,7 @@ export function seedMessages(threadId: string): Message[] {
       source: 'schedule',
       runId: 'r-old3',
       createdAt: ago(12),
-      parts: [{ type: 'text', text: 'Reminder: the car\'s inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?' }],
+      parts: [{ type: 'text', text: "Reminder: the car's inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?" }],
     },
   ]
 }
@@ -462,12 +478,33 @@ export function taskMessages(threadId: string): Message[] {
 }
 
 export const schedules: Schedule[] = [
-  { id: 's1', agentId: 'a-juniper', task: 'Morning briefing: calendar, important mail, weather', when: '0 8 * * 1-5', recurring: true, nextRunAt: ahead(60 * 14), lastRunAt: ago(60 * 9), enabled: true, createdAt: ago(60 * 24 * 3) },
+  {
+    id: 's1',
+    agentId: 'a-juniper',
+    task: 'Morning briefing: calendar, important mail, weather',
+    when: '0 8 * * 1-5',
+    recurring: true,
+    nextRunAt: ahead(60 * 14),
+    lastRunAt: ago(60 * 9),
+    enabled: true,
+    createdAt: ago(60 * 24 * 3),
+  },
   { id: 's2', agentId: 'a-juniper', task: 'Remind Sam to call the plumber', when: ahead(60 * 20), recurring: false, nextRunAt: ahead(60 * 20), lastRunAt: null, enabled: true, createdAt: ago(30) },
 ]
 
 export const watches: Watch[] = [
-  { id: 'w1', agentId: 'a-juniper', source: 'mail', description: 'The refund confirmation for the headphones', match: {}, task: 'Tell Sam', onTimeout: 'Ask the shop\'s support', expiresAt: ahead(60 * 24 * 5), status: 'active', createdAt: ago(90) },
+  {
+    id: 'w1',
+    agentId: 'a-juniper',
+    source: 'mail',
+    description: 'The refund confirmation for the headphones',
+    match: {},
+    task: 'Tell Sam',
+    onTimeout: "Ask the shop's support",
+    expiresAt: ahead(60 * 24 * 5),
+    status: 'active',
+    createdAt: ago(90),
+  },
 ]
 
 export const todos: Todo[] = [
@@ -478,7 +515,10 @@ export const todos: Todo[] = [
 
 export const memory: { file: MemoryFile; content: string }[] = [
   { file: { path: 'shared/USER.md', scope: 'shared', title: 'About Sam', size: 2140, updatedAt: ago(60 * 24) }, content: ownerSeed.about },
-  { file: { path: 'agents/juniper/memory/travel.md', scope: 'agent', title: 'Travel preferences', size: 812, updatedAt: ago(60 * 5) }, content: '# Travel preferences\n\n- Aisle seat\n- No red-eyes\n' },
+  {
+    file: { path: 'agents/juniper/memory/travel.md', scope: 'agent', title: 'Travel preferences', size: 812, updatedAt: ago(60 * 5) },
+    content: '# Travel preferences\n\n- Aisle seat\n- No red-eyes\n',
+  },
   { file: { path: 'agents/juniper/memory/finance.md', scope: 'agent', title: 'Bills and where they go', size: 1290, updatedAt: ago(60 * 30) }, content: '# Bills\n\nElectricity → Finance/<year>\n' },
 ]
 

@@ -22,7 +22,9 @@ export function BrainMark({ id, className }: { id: BrainId; className?: string }
     <span
       className={cn(
         'flex size-10 shrink-0 items-center justify-center rounded-xl',
-        id === 'claude' ? 'bg-[oklch(0.93_0.04_45)] text-[oklch(0.55_0.14_40)] dark:bg-[oklch(0.32_0.06_45)] dark:text-[oklch(0.82_0.1_45)]' : 'bg-[oklch(0.93_0.02_170)] text-[oklch(0.45_0.08_170)] dark:bg-[oklch(0.3_0.04_170)] dark:text-[oklch(0.82_0.07_170)]',
+        id === 'claude'
+          ? 'bg-[oklch(0.93_0.04_45)] text-[oklch(0.55_0.14_40)] dark:bg-[oklch(0.32_0.06_45)] dark:text-[oklch(0.82_0.1_45)]'
+          : 'bg-[oklch(0.93_0.02_170)] text-[oklch(0.45_0.08_170)] dark:bg-[oklch(0.3_0.04_170)] dark:text-[oklch(0.82_0.07_170)]',
         className,
       )}
     >
@@ -51,4 +53,3 @@ export function connectorTone(c: ConnectorInfo) {
       return c.found ? { label: 'Found', tone: 'brand' as const } : { label: 'Off', tone: 'neutral' as const }
   }
 }
-

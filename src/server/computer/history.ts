@@ -56,7 +56,9 @@ export function ignoredPath(rel: string): boolean {
   if (!HISTORY_DIRS.includes(parts[0] as (typeof HISTORY_DIRS)[number])) return true
   // an assistant's avatars, the Codex instructions written per session, deleted assistants
   if (parts[0] === 'agents' && (parts[1] === '.deleted' || parts[2] === 'avatars' || parts[2] === '.codex')) return true
-  return parts.some((p, i) => (SKIPPED_DIRS.has(p) && i < parts.length - 1) || p === '.trash' || p === '.git' || p === 'node_modules' || p === '.DS_Store' || p.endsWith('.tmp') || p.startsWith('.igor-write.'))
+  return parts.some(
+    (p, i) => (SKIPPED_DIRS.has(p) && i < parts.length - 1) || p === '.trash' || p === '.git' || p === 'node_modules' || p === '.DS_Store' || p.endsWith('.tmp') || p.startsWith('.igor-write.'),
+  )
 }
 
 /** "<who>: a, b, c +2 more" */
@@ -66,7 +68,11 @@ export function commitMessage(who: string, files: string[]): string {
 }
 
 /** a safe author name ("you", "auto", an assistant's name) */
-export const cleanWho = (who: string) => who.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 60) || 'auto'
+export const cleanWho = (who: string) =>
+  who
+    .replace(/[\u0000-\u001f<>]/g, '')
+    .trim()
+    .slice(0, 60) || 'auto'
 
 /** `git log` output (records split by \x1e, fields by \x1f, then --name-status lines) */
 export function parseLog(out: string, rel: string): FileVersion[] {
@@ -125,8 +131,21 @@ const NOT_RUN = new Set<number | null>([null, 125, 126, 127])
 export function computerGitArgs(home: string, image: string, env: Record<string, string>, args: string[]): string[] {
   const binds = [path.join(home, 'history.git'), ...HISTORY_DIRS.map((d) => path.join(home, d))]
   return [
-    'run', '--rm', '-i', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', '1000:1000',
-    '--entrypoint', 'git', '--workdir', home,
+    'run',
+    '--rm',
+    '-i',
+    '--network',
+    'none',
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges',
+    '--user',
+    '1000:1000',
+    '--entrypoint',
+    'git',
+    '--workdir',
+    home,
     ...binds.flatMap((b) => ['--mount', mountArg(['type=bind', `source=${b}`, `target=${b}`])]),
     ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     image,
@@ -171,15 +190,35 @@ export function createHistory(deps: HistoryDeps) {
 
   const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
   const git = (args: string[], o: { binary?: boolean; input?: string } = {}): Promise<RunResult> =>
-    runGit!(['--git-dir', gitDir, '--work-tree', deps.home, '--literal-pathspecs', '-c', 'core.quotepath=off', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=igor', '-c', 'user.email=igor@localhost', ...args], {
-      timeoutMs: 60_000,
-      head: 4_000_000,
-      tail: 0,
-      binary: o.binary,
-      maxBytes: 8 * 1024 * 1024,
-      input: o.input,
-      env: GIT_ENV,
-    })
+    runGit!(
+      [
+        '--git-dir',
+        gitDir,
+        '--work-tree',
+        deps.home,
+        '--literal-pathspecs',
+        '-c',
+        'core.quotepath=off',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'user.name=igor',
+        '-c',
+        'user.email=igor@localhost',
+        ...args,
+      ],
+      {
+        timeoutMs: 60_000,
+        head: 4_000_000,
+        tail: 0,
+        binary: o.binary,
+        maxBytes: 8 * 1024 * 1024,
+        input: o.input,
+        env: GIT_ENV,
+      },
+    )
 
   /** one git operation at a time (commits and reads never interleave) */
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -195,7 +234,11 @@ export function createHistory(deps: HistoryDeps) {
     try {
       const cur = fs.readFileSync(file, 'utf8')
       const i = cur.indexOf(MARK)
-      if (i >= 0) prev = cur.slice(i + MARK.length).split('\n').filter(Boolean)
+      if (i >= 0)
+        prev = cur
+          .slice(i + MARK.length)
+          .split('\n')
+          .filter(Boolean)
     } catch {}
     const all = [...new Set([...prev, ...large.map((l) => `/${l}`)])].filter((l) => {
       try {

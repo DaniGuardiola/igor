@@ -20,7 +20,11 @@ import { avatarFile } from './agents'
 const SVG = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#2a9d8f"/></svg>'
 const svgData = (svg = SVG) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
 const idle = (k: ReturnType<typeof makeServices>, threadId: string) => waitFor(() => !k.s.conversation.isRunning(threadId), 3000, 'run end')
-const text = (m: Message) => m.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n')
+const text = (m: Message) =>
+  m.parts
+    .filter((p) => p.type === 'text')
+    .map((p: any) => p.text)
+    .join('\n')
 
 /** services whose agents also get their self-edit tools */
 function services(script?: (t: FakeTurn) => FakeStep[]) {
@@ -64,7 +68,10 @@ test('a draft starts nameless, greets first with the setup rules, and stays off 
     assert.match(prompt, /Otto \(otto\)/, 'the team is listed')
     // only the greeting is in the chat: the kickoff note is never stored
     const { messages } = k.s.threads.messages(draft.mainThreadId)
-    assert.deepEqual(messages.map((m) => [m.role, text(m)]), [['assistant', 'Hi! What should I call you?']])
+    assert.deepEqual(
+      messages.map((m) => [m.role, text(m)]),
+      [['assistant', 'Hi! What should I call you?']],
+    )
     assert.equal(k.outbound.length, 0, 'nothing pushed anywhere')
 
     // never on another agent's team, and the index still goes to /new until one is done
@@ -197,7 +204,11 @@ test('pictures: SVGs are sanitized, kept in a history, reusable, and only the ag
   try {
     const a = await k.s.agents.create({ name: 'Pic', description: '', instructions: '', brain: 'claude' })
     const b = await k.s.agents.create({ name: 'Other Pic', description: '', instructions: '', brain: 'claude' })
-    const drawn = await k.s.agents.update(a.id, { avatar: svgData('<svg viewBox="0 0 10 10"><script>x</script><rect width="9" height="9" onclick="x()"/></svg>') }, { by: 'agent', avatarKind: 'drawn' })
+    const drawn = await k.s.agents.update(
+      a.id,
+      { avatar: svgData('<svg viewBox="0 0 10 10"><script>x</script><rect width="9" height="9" onclick="x()"/></svg>') },
+      { by: 'agent', avatarKind: 'drawn' },
+    )
     assert.match(drawn.avatar!, /^\/avatars\/pic\/d-[a-z0-9]+\.svg$/)
     const file = avatarFile(drawn.avatar!.slice(9))!
     assert.equal(file.mime, 'image/svg+xml')
@@ -205,12 +216,17 @@ test('pictures: SVGs are sanitized, kept in a history, reusable, and only the ag
     assert.doesNotMatch(saved, /script|onclick/)
     assert.match(saved, /<rect width="9" height="9"\/>/)
 
-    const png =
-      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
     await new Promise((r) => setTimeout(r, 5))
     const up = await k.s.agents.update(a.id, { avatar: png }, { by: 'owner' })
     let opts = k.s.agents.avatars(a.id)
-    assert.deepEqual(opts.map((o) => [o.kind, o.current]), [['uploaded', true], ['drawn', false]])
+    assert.deepEqual(
+      opts.map((o) => [o.kind, o.current]),
+      [
+        ['uploaded', true],
+        ['drawn', false],
+      ],
+    )
     assert.equal(opts[0].url, up.avatar)
     // pick the drawing again by its URL
     const again = await k.s.agents.update(a.id, { avatar: drawn.avatar })
@@ -337,7 +353,10 @@ test('drafts are listed (for the sidebar) but are nobody to ask and have nothing
   try {
     const draft = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
     await idle(k, draft.mainThreadId)
-    assert.ok(k.s.agents.list().some((a) => a.id === draft.id), 'listed (the sidebar shows "Finish setting up")')
+    assert.ok(
+      k.s.agents.list().some((a) => a.id === draft.id),
+      'listed (the sidebar shows "Finish setting up")',
+    )
     const row = getDb().prepare('SELECT setup, folder FROM agent WHERE id = ?').get(draft.id) as { setup: number; folder: string }
     assert.equal(row.setup, 1)
     assert.equal(row.folder, draft.slug)

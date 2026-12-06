@@ -54,11 +54,7 @@ export function useVoiceRecorder() {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
     } catch (e) {
       release()
-      throw new Error(
-        e instanceof DOMException && e.name === 'NotAllowedError'
-          ? 'Microphone access is blocked. Allow it in the browser to record voice notes.'
-          : "Couldn't start the microphone.",
-      )
+      throw new Error(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access is blocked. Allow it in the browser to record voice notes.' : "Couldn't start the microphone.")
     }
     const mimeType = pickMime()
     const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)

@@ -19,27 +19,9 @@ const dots: Record<Tone, string> = {
   brand: 'bg-brand',
 }
 
-export function Pill({
-  tone = 'neutral',
-  dot,
-  pulse,
-  children,
-  className,
-}: {
-  tone?: Tone
-  dot?: boolean
-  pulse?: boolean
-  children: ReactNode
-  className?: string
-}) {
+export function Pill({ tone = 'neutral', dot, pulse, children, className }: { tone?: Tone; dot?: boolean; pulse?: boolean; children: ReactNode; className?: string }) {
   return (
-    <span
-      className={cn(
-        'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap',
-        tones[tone],
-        className,
-      )}
-    >
+    <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap', tones[tone], className)}>
       {dot ? <span className={cn('size-1.5 rounded-full', dots[tone], pulse && 'animate-pulse-dot')} /> : null}
       {children}
     </span>

@@ -3,16 +3,7 @@
 // to the fold and dropped, so memory stays bounded by what is on screen.
 import type { MessagesPage } from '@shared/api'
 import { isToolDenied, isToolError } from '@shared/tool-result'
-import {
-  ACTION_KINDS,
-  IgorEvent,
-  type ActionPart,
-  type Approval,
-  type Message,
-  type MessagePart,
-  type Takeover,
-  type ThreadEvent,
-} from '@shared/types'
+import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type Takeover, type ThreadEvent } from '@shared/types'
 
 export type RunOutcome = 'running' | 'done' | 'error' | 'interrupted'
 
@@ -250,15 +241,14 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       return { ...s, takeovers: upsertById(s.takeovers, t) }
     }
     case IgorEvent.activity: {
-      const text = typeof value === 'string' ? value : str((value as Record<string, unknown>)?.text) ?? str((value as Record<string, unknown>)?.activity)
+      const text = typeof value === 'string' ? value : (str((value as Record<string, unknown>)?.text) ?? str((value as Record<string, unknown>)?.activity))
       return { ...s, activity: text && text.trim() ? text.trim() : null }
     }
     case IgorEvent.run: {
       const v = (value ?? {}) as { runId?: string; status?: string; error?: string }
       const id = v.runId ?? runId
       if (v.status === 'running') return startRun(s, id)
-      if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted')
-        return endRun(s, id, v.status, v.error ?? null)
+      if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null)
       return s
     }
     case IgorEvent.action: {
@@ -267,11 +257,7 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       const part = asActionPart((value as { part?: unknown } | null)?.part)
       if (!part) return s
       const id = str((value as { runId?: unknown }).runId) ?? runId
-      return withLive(s, id, (live) =>
-        live.parts.some((p) => p.type === 'action' && sameAction(p, part))
-          ? live
-          : { ...live, parts: [...live.parts, part], openText: null, openThinking: null },
-      )
+      return withLive(s, id, (live) => (live.parts.some((p) => p.type === 'action' && sameAction(p, part)) ? live : { ...live, parts: [...live.parts, part], openText: null, openThinking: null }))
     }
     case REACTION_EVENT: {
       const v = (value ?? {}) as { messageId?: unknown; emoji?: unknown }
@@ -385,9 +371,7 @@ function endRun(s: ThreadState, runId: string | null, status: Exclude<RunOutcome
   }
   let next: ThreadState = { ...s, running: s.live && runId && s.live.runId !== runId ? s.running : false, activity: null }
   if (next.live && (runId === null || next.live.runId === null || next.live.runId === runId)) {
-    const parts = next.live.parts.map((p) =>
-      p.type === 'tool' && p.status === 'running' ? { ...p, status: status === 'done' ? ('done' as const) : ('error' as const) } : p,
-    )
+    const parts = next.live.parts.map((p) => (p.type === 'tool' && p.status === 'running' ? { ...p, status: status === 'done' ? ('done' as const) : ('error' as const) } : p))
     next = { ...next, live: { ...next.live, parts, status, openText: null, openThinking: null } }
   }
   const key = runId ?? next.live?.runId

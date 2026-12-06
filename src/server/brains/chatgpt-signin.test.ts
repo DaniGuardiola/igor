@@ -77,7 +77,10 @@ test('status answers at once while one background check runs, then reports the d
   const t0 = Date.now()
   const all = await Promise.all([brain.status(), brain.status(), brain.status()])
   assert.ok(Date.now() - t0 < 1_500, `status took ${Date.now() - t0} ms`)
-  assert.deepEqual(all.map((x) => x.state), ['ready', 'ready', 'ready'])
+  assert.deepEqual(
+    all.map((x) => x.state),
+    ['ready', 'ready', 'ready'],
+  )
   assert.equal(checkCalls, 1, 'one check, not one per caller')
   await brain.status()
   assert.equal(checkCalls, 1, 'no second check while the first runs')

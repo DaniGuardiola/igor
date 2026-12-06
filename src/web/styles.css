@@ -137,7 +137,9 @@
     box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand) 0%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in oklch, var(--brand) 30%, transparent), 0 0 22px 2px color-mix(in oklch, var(--brand) 35%, transparent);
+    box-shadow:
+      0 0 0 5px color-mix(in oklch, var(--brand) 30%, transparent),
+      0 0 22px 2px color-mix(in oklch, var(--brand) 35%, transparent);
   }
 }
 
@@ -213,15 +215,7 @@
 @layer components {
   /* Shimmering "working" text */
   .shimmer-text {
-    background: linear-gradient(
-        90deg,
-        var(--muted-foreground) 0%,
-        var(--muted-foreground) 40%,
-        var(--foreground) 50%,
-        var(--muted-foreground) 60%,
-        var(--muted-foreground) 100%
-      )
-      0 0 / 200% 100%;
+    background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--muted-foreground) 40%, var(--foreground) 50%, var(--muted-foreground) 60%, var(--muted-foreground) 100%) 0 0 / 200% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;

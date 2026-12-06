@@ -24,8 +24,7 @@ export function TakeoverPage() {
   const [collapsed, setCollapsed] = useState(false)
   const [finished, setFinished] = useState<Takeover['status'] | null>(null)
 
-  if (takeover.error)
-    return <Finished title="This link doesn't work anymore" body={humanError(takeover.error)} />
+  if (takeover.error) return <Finished title="This link doesn't work anymore" body={humanError(takeover.error)} />
   if (!takeover.data) return <Splash />
 
   const t = takeover.data
@@ -63,12 +62,7 @@ export function TakeoverPage() {
   return (
     <div className="fixed inset-0 flex flex-col bg-[#0e0e0e]">
       {viewUrl ? (
-        <iframe
-          src={viewUrl}
-          title="The assistants' computer"
-          className="min-h-0 w-full flex-1 border-0"
-          allow="clipboard-read; clipboard-write; fullscreen; autoplay"
-        />
+        <iframe src={viewUrl} title="The assistants' computer" className="min-h-0 w-full flex-1 border-0" allow="clipboard-read; clipboard-write; fullscreen; autoplay" />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center text-[14px] text-white/60">
           <p className="max-w-md px-6 text-center">{computer.error ? humanError(computer.error) : computer.data ? NO_VIEW : 'Connecting to the computer…'}</p>
@@ -115,13 +109,7 @@ export function TakeoverPage() {
                   >
                     {busy === 'cant' ? null : <X />} Can't do it
                   </Button>
-                  <Button
-                    size="sm"
-                    className="bg-white text-[#1a1a19] hover:bg-white/90 max-sm:flex-1"
-                    onClick={() => finish('done')}
-                    loading={busy === 'done'}
-                    disabled={!!busy}
-                  >
+                  <Button size="sm" className="bg-white text-[#1a1a19] hover:bg-white/90 max-sm:flex-1" onClick={() => finish('done')} loading={busy === 'done'} disabled={!!busy}>
                     {busy === 'done' ? null : <Check strokeWidth={2.5} />} Done
                   </Button>
                 </div>

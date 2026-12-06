@@ -159,7 +159,24 @@ export function freeBytesAt(dir: string): number | null {
 export function backupRunArgs(volume: string, image: string): string[] {
   const ex = BACKUP_EXCLUDES.map((e) => `--exclude=${shq(e)}`).join(' ')
   const script = `cd /v && tar --warning=no-file-changed --ignore-failed-read ${ex} -cf - . | zstd -q -3 -T2 -c; s=("\${PIPESTATUS[@]}"); [ "\${s[0]}" -le 1 ] && [ "\${s[1]}" -eq 0 ]`
-  return ['--rm', '--network', 'none', '--memory', '1g', '--cpus', '1', '--log-driver', 'none', '--mount', `type=volume,source=${volume},target=/v,readonly`, '--entrypoint', 'bash', image, '-c', script]
+  return [
+    '--rm',
+    '--network',
+    'none',
+    '--memory',
+    '1g',
+    '--cpus',
+    '1',
+    '--log-driver',
+    'none',
+    '--mount',
+    `type=volume,source=${volume},target=/v,readonly`,
+    '--entrypoint',
+    'bash',
+    image,
+    '-c',
+    script,
+  ]
 }
 
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
@@ -189,7 +206,10 @@ export function listBackups(dir: string): { name: string; sizeBytes: number; cre
 
 /** backups beyond the newest `keep` (and leftovers of interrupted ones) */
 export function backupsToDelete(names: string[], keep = KEEP_BACKUPS): string[] {
-  const done = names.filter((n) => BACKUP_RE.test(n)).sort().reverse()
+  const done = names
+    .filter((n) => BACKUP_RE.test(n))
+    .sort()
+    .reverse()
   return [...done.slice(keep), ...names.filter((n) => /^computer-.*\.partial$/.test(n))]
 }
 
@@ -197,7 +217,16 @@ export function backupsToDelete(names: string[], keep = KEEP_BACKUPS): string[] 
  * Runs the backup: `docker run … tar | zstd` streamed into <dir>/<name>.partial, renamed when it
  * worked; then only the newest four are kept. Resolves with the file, rejects with a readable error.
  */
-export function runBackup(o: { docker: string; env?: NodeJS.ProcessEnv; context: string; volume: string; image: string; dir: string; at?: Date; timeoutMs?: number }): Promise<{ file: string; sizeBytes: number }> {
+export function runBackup(o: {
+  docker: string
+  env?: NodeJS.ProcessEnv
+  context: string
+  volume: string
+  image: string
+  dir: string
+  at?: Date
+  timeoutMs?: number
+}): Promise<{ file: string; sizeBytes: number }> {
   fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 })
   for (const n of backupsToDelete(fs.readdirSync(o.dir).filter((n) => n.endsWith('.partial')))) fs.rmSync(path.join(o.dir, n), { force: true })
   const name = backupName(o.at ?? new Date())

@@ -165,12 +165,19 @@ export function printer() {
       if (ev.type === 'REASONING_MESSAGE_CONTENT' || ev.type === 'TOOL_CALL_ARGS') return
       flush()
       const extra =
-        ev.type === 'TOOL_CALL_START' ? ` ${ev.toolCallName}` :
-        ev.type === 'TOOL_CALL_END' ? ` ${ev.toolCallName} ${JSON.stringify(ev.input)}` :
-        ev.type === 'TOOL_CALL_RESULT' ? ` ${String(ev.content).slice(0, 120)}` :
-        ev.type === 'RUN_ERROR' ? ` ${ev.message} (${ev.code})` :
-        ev.type === 'RUN_FINISHED' ? ` ${ev.finishReason ?? ''}${ev.interrupted ? ' (interrupted)' : ''}` :
-        ev.type === 'CUSTOM' ? ` ${ev.name}` : ''
+        ev.type === 'TOOL_CALL_START'
+          ? ` ${ev.toolCallName}`
+          : ev.type === 'TOOL_CALL_END'
+            ? ` ${ev.toolCallName} ${JSON.stringify(ev.input)}`
+            : ev.type === 'TOOL_CALL_RESULT'
+              ? ` ${String(ev.content).slice(0, 120)}`
+              : ev.type === 'RUN_ERROR'
+                ? ` ${ev.message} (${ev.code})`
+                : ev.type === 'RUN_FINISHED'
+                  ? ` ${ev.finishReason ?? ''}${ev.interrupted ? ' (interrupted)' : ''}`
+                  : ev.type === 'CUSTOM'
+                    ? ` ${ev.name}`
+                    : ''
       console.log(`  ${ev.type}${extra}`)
     },
     flush,

@@ -212,12 +212,7 @@ test('a content event without RUN_STARTED (joined mid-run) starts a live turn', 
 
 test('tool results are clipped to keep memory bounded', () => {
   let s = loaded()
-  s = apply(
-    s,
-    ev('RUN_STARTED'),
-    ev('TOOL_CALL_START', { toolCallId: 'c', toolCallName: 'computer_shell' }),
-    ev('TOOL_CALL_RESULT', { toolCallId: 'c', content: 'x'.repeat(50_000) }),
-  )
+  s = apply(s, ev('RUN_STARTED'), ev('TOOL_CALL_START', { toolCallId: 'c', toolCallName: 'computer_shell' }), ev('TOOL_CALL_RESULT', { toolCallId: 'c', content: 'x'.repeat(50_000) }))
   const p = s.live?.parts[0]
   assert.ok(p?.type === 'tool' && p.result && p.result.length < 5000)
 })
@@ -255,11 +250,7 @@ test('a message a tool delivers mid-run shows inside the live turn and the run k
     [[2, delivered.id]],
   )
   // later events of the same run still stream
-  s = apply(
-    s,
-    ev('TOOL_CALL_RESULT', { toolCallId: 'c1', content: 'sent' }),
-    ev('TEXT_MESSAGE_CONTENT', { messageId: 'b', delta: 'Done.' }),
-  )
+  s = apply(s, ev('TOOL_CALL_RESULT', { toolCallId: 'c1', content: 'sent' }), ev('TEXT_MESSAGE_CONTENT', { messageId: 'b', delta: 'Done.' }))
   assert.equal(s.live?.parts.length, 3)
   assert.equal(s.live?.pendingFold, null)
   // RUN_FINISHED, then the folded message (with the tool step), then igor.run

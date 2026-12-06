@@ -63,14 +63,7 @@ function OwnerDialog({ onClose }: { onClose: () => void }) {
       >
         <div>
           <Label htmlFor="owner-prompt-name">Name</Label>
-          <Input
-            id="owner-prompt-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoComplete="given-name"
-            maxLength={60}
-            autoFocus
-          />
+          <Input id="owner-prompt-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" maxLength={60} autoFocus />
         </div>
         <div>
           <TimezoneField value={timezone} onChange={setTimezone} subtle />

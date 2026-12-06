@@ -88,8 +88,7 @@ export async function passwordLogin(homeserver: string, username: string, passwo
   )
   if (status === 403) throw new MatrixAccountError("That username and password didn't work on " + host + '.')
   if (status === 429) throw new MatrixAccountError('Too many tries. Wait a minute, then try again.')
-  if (status === 400 && body?.errcode === 'M_UNKNOWN')
-    throw new MatrixAccountError(`${host} doesn't allow signing in with a password. Use an account on a server that does, like matrix.org.`)
+  if (status === 400 && body?.errcode === 'M_UNKNOWN') throw new MatrixAccountError(`${host} doesn't allow signing in with a password. Use an account on a server that does, like matrix.org.`)
   if (status === 404) throw new MatrixAccountError(`${host} doesn't look like a Matrix server. Check the address.`)
   if (status < 200 || status >= 300) throw new MatrixAccountError(`${host} couldn't sign in (${body?.errcode ?? status}). Try again in a moment.`)
   if (!body?.access_token || !body?.user_id || !body?.device_id) throw new MatrixAccountError(`${host} answered the sign-in in a way igor doesn't understand.`)
@@ -139,9 +138,7 @@ export async function setupCrossSigning(session: MatrixSession, password: string
         if (flows.length && !flows.some((f) => f.stages?.length === 1 && f.stages[0] === 'm.login.password')) {
           // e.g. an account whose encryption was set up elsewhere, on a server that wants a reset approved in the browser
           const url = e.data?.params?.['org.matrix.cross_signing_reset']?.url
-          throw new MatrixAccountError(
-            `This account's encryption was set up somewhere else.${url ? ` Allow a reset at ${url} and try again, or` : ''} use a new account made just for your assistant.`,
-          )
+          throw new MatrixAccountError(`This account's encryption was set up somewhere else.${url ? ` Allow a reset at ${url} and try again, or` : ''} use a new account made just for your assistant.`)
         }
         await makeRequest({
           type: 'm.login.password',
@@ -217,7 +214,7 @@ export async function signInAccount(input: AddMatrixAccountInput, deps: AddAccou
     await logout(login.homeserver, login.token, fetchImpl)
     await rm(dataDir, { recursive: true, force: true }).catch(() => {})
     if (e instanceof MatrixAccountError) throw e
-    const msg = e instanceof ChannelError ? e.message : (e as Error)?.message ?? String(e)
+    const msg = e instanceof ChannelError ? e.message : ((e as Error)?.message ?? String(e))
     log.warn(`adding Matrix account ${login.userId} failed: ${msg}`)
     if (/M_FORBIDDEN|401|403|password/i.test(msg)) throw new MatrixAccountError("The server didn't accept the password for setting up encryption. Check it and try again.")
     throw new MatrixAccountError(`Signed in, but setting up encryption failed: ${msg.slice(0, 200)}`)

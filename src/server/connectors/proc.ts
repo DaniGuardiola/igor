@@ -67,11 +67,7 @@ export class RunError extends Error {
 }
 
 /** Run a command to completion with a deadline. Never throws on a non-zero exit (check `code`). */
-export function run(
-  command: string,
-  args: string[],
-  opts: { timeoutMs: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; cwd?: string; maxBytes?: number; input?: string },
-): Promise<RunResult> {
+export function run(command: string, args: string[], opts: { timeoutMs: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; cwd?: string; maxBytes?: number; input?: string }): Promise<RunResult> {
   const max = opts.maxBytes ?? 8_000_000
   return new Promise((resolve, reject) => {
     let child: ChildProcess
@@ -123,7 +119,11 @@ const NODE_BIN = path.join(paths.helpers, 'node-bin')
 export function nvmDirs(home = HOME): string[] {
   const root = path.join(home, '.nvm/versions/node')
   try {
-    const newest = fs.readdirSync(root).filter((v) => /^v\d/.test(v)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)
+    const newest = fs
+      .readdirSync(root)
+      .filter((v) => /^v\d/.test(v))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+      .at(-1)
     return newest ? [path.join(root, newest, 'bin')] : []
   } catch {
     return []

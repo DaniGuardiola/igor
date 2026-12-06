@@ -129,9 +129,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
 
   async function stopChannel(ch: MatrixChannel) {
     let t: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([ch.stop(), new Promise<void>((r) => (t = setTimeout(r, STOP_TIMEOUT_MS)))]).catch((e) =>
-      log.error(`${ch.id}: stop failed`, e),
-    )
+    await Promise.race([ch.stop(), new Promise<void>((r) => (t = setTimeout(r, STOP_TIMEOUT_MS)))]).catch((e) => log.error(`${ch.id}: stop failed`, e))
     clearTimeout(t)
   }
 
@@ -170,9 +168,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
       if (ch) return ch.status()
       const row = listChannels(getDb()).find((r) => r.agentId === agentId)
       if (!row) return null
-      const detail = !row.enabled
-        ? 'Matrix is turned off for this bot.'
-        : (configProblem(row.config) ?? (!hasBotData(row) ? 'This bot has no Matrix login yet.' : null))
+      const detail = !row.enabled ? 'Matrix is turned off for this bot.' : (configProblem(row.config) ?? (!hasBotData(row) ? 'This bot has no Matrix login yet.' : null))
       return { botUserId: row.config.botUserId, roomId: roomFor(row.config, row.agentId), state: 'off', detail }
     },
 
@@ -214,8 +210,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
         await logout(row.config.homeserver.replace(/\/+$/, ''), token, fetchImpl)
       }
       // only ever delete inside igor's channels folder
-      if (row.config.dataDir && path.resolve(row.config.dataDir).startsWith(path.resolve(paths.channels) + path.sep))
-        await rm(row.config.dataDir, { recursive: true, force: true })
+      if (row.config.dataDir && path.resolve(row.config.dataDir).startsWith(path.resolve(paths.channels) + path.sep)) await rm(row.config.dataDir, { recursive: true, force: true })
       for (const key of [retiredKey(id), `matrix.avatar.${id}`]) kvDelete(key)
       log.info(`removed Matrix account ${row.config.botUserId}`)
       bus.publish({ type: 'agents.changed' })

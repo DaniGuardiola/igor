@@ -66,7 +66,7 @@ export function disposition(kind: 'inline' | 'attachment', name: string): string
 /** history paths are relative to igor's home: "agents/…" and "shared/…" tree paths are already that */
 const historyRel = (raw: string) => {
   const t = parseTreePath(raw)
-  if (t.root !== 'agents' && t.root !== 'shared') throw new HttpError(400, 'History is kept for the assistants\' and shared files only.')
+  if (t.root !== 'agents' && t.root !== 'shared') throw new HttpError(400, "History is kept for the assistants' and shared files only.")
   if (!t.parts.length || t.inTrash) throw new HttpError(400, 'Pick a file.')
   return t.path
 }
@@ -108,10 +108,14 @@ export function computerPanelRoutes(api: Hono, s: Services) {
   api.get('/computer/files/roots', async (c) => c.json(await guard(() => files().roots())))
   api.get('/computer/files', async (c) => c.json(await guard(() => files().list(c.req.query('path') || undefined), 400)))
   api.get('/computer/files/content', async (c) => c.json(await guard(() => files().readText(c.req.query('path') ?? ''), 400)))
-  api.put('/computer/files/content', bodyLimit({ maxSize: FILE_TEXT_MAX_BYTES * 2 + 64 * 1024, onError: (c) => c.json({ error: 'That is too long to save here (2 MB at most).' }, 413) }), async (c) => {
-    const body = await json(c, writeSchema)
-    return c.json(await guard(() => files().writeText(body.path, body.content, body.expectedModifiedAt), 400))
-  })
+  api.put(
+    '/computer/files/content',
+    bodyLimit({ maxSize: FILE_TEXT_MAX_BYTES * 2 + 64 * 1024, onError: (c) => c.json({ error: 'That is too long to save here (2 MB at most).' }, 413) }),
+    async (c) => {
+      const body = await json(c, writeSchema)
+      return c.json(await guard(() => files().writeText(body.path, body.content, body.expectedModifiedAt), 400))
+    },
+  )
   api.get('/computer/files/raw', async (c) => {
     const raw = c.req.query('path') ?? ''
     const download = c.req.query('download') === '1'

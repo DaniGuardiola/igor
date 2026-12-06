@@ -39,13 +39,7 @@ before(async () => {
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }
   const jwks = createLocalJWKSet({ keys: [jwk] })
   signToken = (aud = AUD) =>
-    new SignJWT({ email: 'owner@example.com' })
-      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
-      .setIssuer(TEAM)
-      .setAudience(aud)
-      .setIssuedAt()
-      .setExpirationTime('5m')
-      .sign(privateKey)
+    new SignJWT({ email: 'owner@example.com' }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(TEAM).setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(privateKey)
   k = makeServices({ brain: { chunkDelayMs: 2 } })
   verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, jwks })
   server = await startHttp(k.s, 0, { verifier })
@@ -64,22 +58,18 @@ const api = (method: string, p: string, body?: unknown, headers: Record<string, 
     const payload = body !== undefined ? JSON.stringify(body) : undefined
     const h: Record<string, string> = { ...K, ...headers }
     if (!h['x-igor-key']) delete h['x-igor-key']
-    const req = http.request(
-      base + p,
-      { method, headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) } : {}), ...h } },
-      (res) => {
-        let text = ''
-        res.setEncoding('utf8')
-        res.on('data', (d) => (text += d))
-        res.on('end', () => {
-          let json: any = null
-          try {
-            json = JSON.parse(text)
-          } catch {}
-          resolve({ status: res.statusCode ?? 0, json, text, headers: res.headers })
-        })
-      },
-    )
+    const req = http.request(base + p, { method, headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) } : {}), ...h } }, (res) => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', (d) => (text += d))
+      res.on('end', () => {
+        let json: any = null
+        try {
+          json = JSON.parse(text)
+        } catch {}
+        resolve({ status: res.statusCode ?? 0, json, text, headers: res.headers })
+      })
+    })
     req.on('error', reject)
     req.end(payload)
   })
@@ -252,7 +242,11 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     await new Promise((r) => view.close(r))
   }
   updateSettings({ computer: { viewOrigin: '' } })
-  assert.equal(viewUrlFor(() => 'localhost:7420'), null, 'nothing to embed, instead of a page that is not there')
+  assert.equal(
+    viewUrlFor(() => 'localhost:7420'),
+    null,
+    'nothing to embed, instead of a page that is not there',
+  )
   updateSettings({ computer: { viewOrigin: `https://${VIEW}` } })
 })
 
@@ -374,9 +368,7 @@ test('posting a message streams the run live and the stream cleans up after itse
   const baseline = listeners(thread)
   const page0 = await api('GET', `/api/threads/${thread}/messages`)
   assert.equal(page0.json.lastSeq, 0)
-  const streamed = readSse(`/api/threads/${thread}/stream?after=0`, (fs) =>
-    fs.some((f) => f.data?.data?.name === 'igor.run' && f.data.data.value.status === 'done'),
-  )
+  const streamed = readSse(`/api/threads/${thread}/stream?after=0`, (fs) => fs.some((f) => f.data?.data?.name === 'igor.run' && f.data.data.value.status === 'done'))
   await waitFor(() => listeners(thread) === baseline + 1, 2000, 'subscriber')
   const posted = await api('POST', `/api/threads/${thread}/messages`, { text: 'hello igor' })
   assert.equal(posted.status, 200)
@@ -474,12 +466,24 @@ test('memory files: list, read, write, delete, and no escaping the memory folder
 test('igor says what it is and where, and from elsewhere only does what works there', async () => {
   assert.equal((await fetch(base + '/api/service')).status, 401)
   const { json } = await api('GET', '/api/service')
-  assert.deepEqual({ ...json, version: '', machine: { ...json.machine, name: '' } }, {
-    version: '', build: null, install: 'source', pid: process.pid, background: false, startsAtLogin: null,
-    machine: { name: '', os: process.platform === 'darwin' ? 'mac' : 'other', here: true },
-    address: 'http://localhost:7420', publicUrl: 'https://igor.example.org', viewUrl: `https://${VIEW}/computer/`,
-    working: false, busy: null, setUp: true,
-  })
+  assert.deepEqual(
+    { ...json, version: '', machine: { ...json.machine, name: '' } },
+    {
+      version: '',
+      build: null,
+      install: 'source',
+      pid: process.pid,
+      background: false,
+      startsAtLogin: null,
+      machine: { name: '', os: process.platform === 'darwin' ? 'mac' : 'other', here: true },
+      address: 'http://localhost:7420',
+      publicUrl: 'https://igor.example.org',
+      viewUrl: `https://${VIEW}/computer/`,
+      working: false,
+      busy: null,
+      setUp: true,
+    },
+  )
   assert.ok(json.version && json.machine.name)
   const away = { host: 'igor.example.org', 'cf-ray': 'x', 'cf-access-jwt-assertion': await signToken(), ...NOKEY }
   assert.equal((await api('GET', '/api/service', undefined, away)).json.machine.here, false)
@@ -516,8 +520,7 @@ test('stubs for approvals, connectors, brains, computer and takeovers answer sen
 })
 
 test('avatars and the web app are served', async () => {
-  const png =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   const u = await api('PATCH', `/api/agents/${agent.id}`, { avatar: png })
   const url: string = u.json.agent.avatar
   const r = await fetch(base + url, { headers: K })
@@ -563,7 +566,10 @@ test('drafts: created with a greeting, edited, finished; pictures and Matrix acc
   assert.equal(pic.headers.get('x-content-type-options'), 'nosniff')
   assert.doesNotMatch(await pic.text(), /script/)
   const avatars = await api('GET', `/api/agents/${draft.id}/avatars`)
-  assert.deepEqual(avatars.json.map((a: any) => [a.url, a.kind, a.current]), [[named.json.agent.avatar, 'uploaded', true]])
+  assert.deepEqual(
+    avatars.json.map((a: any) => [a.url, a.kind, a.current]),
+    [[named.json.agent.avatar, 'uploaded', true]],
+  )
   assert.equal((await api('GET', '/api/agents/nope/avatars')).status, 404)
 
   const done = await api('PATCH', `/api/agents/${draft.id}`, { setup: false })
@@ -601,7 +607,10 @@ test('Files over HTTP: igor folders read and write, paths confined, previews saf
   assert.equal(w.json.path, 'shared/notes.md')
   const r = await api('GET', '/api/computer/files/content?path=shared/notes.md')
   assert.equal(r.json.content, '# Notes\n')
-  assert.equal((await api('GET', '/api/computer/files?path=shared')).json.entries.some((e: any) => e.name === 'notes.md'), true)
+  assert.equal(
+    (await api('GET', '/api/computer/files?path=shared')).json.entries.some((e: any) => e.name === 'notes.md'),
+    true,
+  )
   assert.equal((await api('GET', '/api/computer/files/content?path=shared/../secrets/local-key')).status, 400)
   assert.equal((await api('GET', '/api/computer/files/content?path=secrets/local-key')).status, 404)
   assert.equal((await api('GET', '/api/computer/files?path=workspace')).status, 503, 'no computer in tests')

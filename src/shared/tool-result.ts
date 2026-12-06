@@ -14,14 +14,7 @@ const DENIED_RE = /^(?:<tool_use_error>\s*)?(?:error:\s*)?(?:denied\b|not approv
 export function isToolError(ev: Record<string, unknown>): boolean {
   const meta = (ev.metadata ?? {}) as Record<string, unknown>
   const tanstack = (meta.tanstack ?? {}) as Record<string, unknown>
-  return (
-    ev.state === 'output-error' ||
-    tanstack.state === 'output-error' ||
-    ev.isError === true ||
-    meta.isError === true ||
-    !!meta.error ||
-    !!ev.error
-  )
+  return ev.state === 'output-error' || tanstack.state === 'output-error' || ev.isError === true || meta.isError === true || !!meta.error || !!ev.error
 }
 
 /** Did the owner turn this call down? (`summary` is summarizeResult of the content) */

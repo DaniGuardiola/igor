@@ -83,15 +83,7 @@ export type MessagePart =
   | ActionPart
 
 /** What an action card's button opens. Cards only navigate (or open a dialog); they never change anything. */
-export const ACTION_KINDS = [
-  'open_connector',
-  'add_connector',
-  'connect_matrix',
-  'sign_in_brain',
-  'open_settings',
-  'open_assistant_settings',
-  'open_computer',
-] as const
+export const ACTION_KINDS = ['open_connector', 'add_connector', 'connect_matrix', 'sign_in_brain', 'open_settings', 'open_assistant_settings', 'open_computer'] as const
 export type ActionKind = (typeof ACTION_KINDS)[number]
 
 export interface ActionPart {

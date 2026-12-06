@@ -250,8 +250,7 @@ class ComputerHandle implements SandboxHandle {
     exec: (command: string, opts?: ProcessOptions): Promise<ExecResult> => {
       // withSandbox records a git baseline of its virtual root, which igor doesn't use: answer it
       // here instead of paying a docker exec before every turn
-      if (command === 'git rev-parse HEAD' && (opts?.cwd ?? '/workspace') === '/workspace')
-        return Promise.resolve({ stdout: '', stderr: 'no workspace repository', exitCode: 128 })
+      if (command === 'git rev-parse HEAD' && (opts?.cwd ?? '/workspace') === '/workspace') return Promise.resolve({ stdout: '', stderr: 'no workspace repository', exitCode: 128 })
       return this.run(command, opts)
     },
     spawn: async (command: string, opts?: ProcessOptions): Promise<SpawnHandle> => this.start(this.o.session, command, opts),

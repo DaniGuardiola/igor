@@ -112,8 +112,7 @@ function YouForm({ profile }: { profile: OwnerProfile | null }) {
   const [name, setName] = useState(profile?.name ?? '')
   const [about, setAbout] = useState(profile?.about ?? '')
   const [timezone, setTimezone] = useState(profile?.timezone || browserTimezone())
-  const dirty =
-    !profile || name.trim() !== profile.name || about.trim() !== profile.about.trim() || timezone !== profile.timezone
+  const dirty = !profile || name.trim() !== profile.name || about.trim() !== profile.about.trim() || timezone !== profile.timezone
   return (
     <form
       className="space-y-4 rounded-2xl border bg-card p-4 shadow-soft sm:p-5"
@@ -123,10 +122,7 @@ function YouForm({ profile }: { profile: OwnerProfile | null }) {
         // "about" is shared/USER.md, which the assistants also write: send it only when edited here, so a
         // save never overwrites it with a stale or empty copy
         const aboutChanged = about.trim() !== (profile?.about ?? '').trim()
-        save.mutate(
-          { name: name.trim(), timezone, ...(aboutChanged ? { about: about.trim() } : {}) },
-          { onSuccess: () => toast.success('Saved') },
-        )
+        save.mutate({ name: name.trim(), timezone, ...(aboutChanged ? { about: about.trim() } : {}) }, { onSuccess: () => toast.success('Saved') })
       }}
     >
       <div>

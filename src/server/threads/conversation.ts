@@ -16,8 +16,7 @@ import { localParts, shortDay } from '../scheduler/time'
 
 const log = logger('conversation')
 
-export const nudgeText = () =>
-  `You wrote a reply but didn't send it. If ${ownerName()} should see it, call send_to_user now; otherwise reply with nothing.`
+export const nudgeText = () => `You wrote a reply but didn't send it. If ${ownerName()} should see it, call send_to_user now; otherwise reply with nothing.`
 
 /** Sources that mean "a fresh message from the owner" */
 const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
@@ -225,7 +224,10 @@ function describeError(e: unknown, brain: BrainId): string {
   return `${name} hit a problem: ${msg.slice(0, 500)}`
 }
 
-export function createConversation(s: Services, opts: ConversationOptions = {}): ConversationService & {
+export function createConversation(
+  s: Services,
+  opts: ConversationOptions = {},
+): ConversationService & {
   /** test/diagnostics: number of open brain sessions */
   openSessions(): number
 } {
@@ -307,9 +309,7 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
   const sampleMemory = () => (s.computer.memorySample ? s.computer.memorySample().catch(() => null) : Promise.resolve(null))
 
   function insertRun(id: string, threadId: string, trigger: MessageSource) {
-    db()
-      .prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)`)
-      .run(id, threadId, trigger, now())
+    db().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)`).run(id, threadId, trigger, now())
     memAtStart.set(id, sampleMemory())
   }
 
@@ -322,7 +322,9 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
       void Promise.all([start, sampleMemory()]).then(([a, b]) => {
         if (!b) return
         try {
-          db().prepare('UPDATE run SET mem_peak_bytes = ?, mem_peak_delta_bytes = ? WHERE id = ?').run(b.peak, a ? Math.max(0, b.peak - a.peak) : null, id)
+          db()
+            .prepare('UPDATE run SET mem_peak_bytes = ?, mem_peak_delta_bytes = ? WHERE id = ?')
+            .run(b.peak, a ? Math.max(0, b.peak - a.peak) : null, id)
         } catch (e) {
           log.debug('could not store the run memory', e)
         }
@@ -371,7 +373,10 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
       a.model,
       a.effort,
       a.approvals,
-      [...a.connectors].sort().map((id) => `${id}@${s.connectors.revision(id)}`).join(','),
+      [...a.connectors]
+        .sort()
+        .map((id) => `${id}@${s.connectors.revision(id)}`)
+        .join(','),
       `${a.setup ? 'setup' : 'ready'}@${s.agents.revision?.(a.id) ?? 0}`,
     ].join('|')
 
@@ -395,7 +400,11 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
       log.warn('closing tool endpoint failed', e)
     }
     try {
-      await withTimeout(Promise.resolve().then(() => entry.session.close()), controlTimeoutMs, 'closing the brain session')
+      await withTimeout(
+        Promise.resolve().then(() => entry.session.close()),
+        controlTimeoutMs,
+        'closing the brain session',
+      )
     } catch (e) {
       log.warn(`closing session for ${entry.threadId} failed`, e)
     }
@@ -424,13 +433,21 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
     await makeRoom()
 
     const brain = s.brains.get(agent.brain)
-    const tools = await withTimeout(Promise.resolve().then(() => s.tools.forAgent(agent)), openTimeoutMs, 'loading tools')
+    const tools = await withTimeout(
+      Promise.resolve().then(() => s.tools.forAgent(agent)),
+      openTimeoutMs,
+      'loading tools',
+    )
     let entry: SessionEntry | null = null
     const mcp = s.tools.openMcp(tools, () => entry?.ctx ?? null)
     try {
       const prev = s.threads.getSession(thread.id)
       const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger })
-      storeSees(agent, systemPrompt, tools.map((t) => ({ name: t.name, origin: t.origin, effect: t.effect })))
+      storeSees(
+        agent,
+        systemPrompt,
+        tools.map((t) => ({ name: t.name, origin: t.origin, effect: t.effect })),
+      )
       const session = await withTimeout(
         Promise.resolve().then(() =>
           brain.open({
@@ -535,7 +552,11 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
     live.abort.abort()
     if (live.session && live.phase === 'streaming') {
       try {
-        await withTimeout(Promise.resolve().then(() => live.session!.interrupt()), controlTimeoutMs, 'stopping the brain')
+        await withTimeout(
+          Promise.resolve().then(() => live.session!.interrupt()),
+          controlTimeoutMs,
+          'stopping the brain',
+        )
       } catch (e) {
         log.warn(`interrupt of run ${live.id} failed`, e)
       }
@@ -557,9 +578,9 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
    */
   function takeoverTrigger(thread: Thread): MessageSource {
     try {
-      const row = db()
-        .prepare(`SELECT trigger FROM run WHERE thread_id = ? AND trigger != 'takeover' ORDER BY started_at DESC, rowid DESC LIMIT 1`)
-        .get(thread.id) as { trigger: MessageSource } | undefined
+      const row = db().prepare(`SELECT trigger FROM run WHERE thread_id = ? AND trigger != 'takeover' ORDER BY started_at DESC, rowid DESC LIMIT 1`).get(thread.id) as
+        | { trigger: MessageSource }
+        | undefined
       if (row?.trigger) return row.trigger
     } catch (e) {
       log.warn('could not look up the task thread trigger', e)
@@ -817,7 +838,11 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
     } else if (live && !live.interrupted && live.phase === 'streaming' && live.session) {
       const session = live.session
       const input: BrainInput = { ...buildBrainInput([item], tz()), fromUser: OWNER_WROTE.has(msg.source) }
-      withTimeout(Promise.resolve().then(() => session.steer(input)), controlTimeoutMs, 'steering').then(
+      withTimeout(
+        Promise.resolve().then(() => session.steer(input)),
+        controlTimeoutMs,
+        'steering',
+      ).then(
         () => {
           if (live.outcome === 'error') {
             // the run failed while this steer was on its way: it gets its own run
@@ -842,10 +867,7 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
     return item.message
   }
 
-  function deliver(
-    threadId: string,
-    m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean },
-  ): Message {
+  function deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message {
     const message = s.threads.addMessage({ threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null })
     custom(threadId, m.runId ?? null, IgorEvent.message, message)
     const thread = s.threads.get(threadId)

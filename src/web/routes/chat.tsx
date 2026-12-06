@@ -75,19 +75,12 @@ function Chat({ agent }: { agent: Agent }) {
               <Button variant="quiet" size="icon" aria-label="Background, later and todos" onClick={() => setPanelOpen(true)} className="relative">
                 <Layers strokeWidth={1.75} />
                 {runningTasks > 0 ? (
-                  <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-white tabular-nums">
-                    {runningTasks}
-                  </span>
+                  <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-white tabular-nums">{runningTasks}</span>
                 ) : null}
               </Button>
             </Tooltip>
             <Tooltip label={`${agent.name}'s settings`}>
-              <Link
-                to="/a/$slug/settings"
-                params={{ slug: agent.slug }}
-                aria-label={`${agent.name}'s settings`}
-                className={buttonVariants({ variant: 'quiet', size: 'icon' })}
-              >
+              <Link to="/a/$slug/settings" params={{ slug: agent.slug }} aria-label={`${agent.name}'s settings`} className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
                 <Settings2 strokeWidth={1.75} />
               </Link>
             </Tooltip>
@@ -97,19 +90,11 @@ function Chat({ agent }: { agent: Agent }) {
         <AgentAvatar name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
         <div className="min-w-0 leading-tight">
           <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent.name}</h1>
-          <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>
-            {status?.text ?? agent.description}
-          </p>
+          <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>{status?.text ?? agent.description}</p>
         </div>
       </PageHeader>
 
-      <ThreadView
-        thread={thread}
-        threadId={agent.mainThreadId}
-        agent={agent}
-        composerRef={composer}
-        empty={<EmptyChat agent={agent} onPick={(t) => composer.current?.setText(t)} />}
-      />
+      <ThreadView thread={thread} threadId={agent.mainThreadId} agent={agent} composerRef={composer} empty={<EmptyChat agent={agent} onPick={(t) => composer.current?.setText(t)} />} />
 
       <Sheet open={panelOpen} onOpenChange={setPanelOpen} side="right" title={agent.name} showTitle>
         <AgentPanel agent={agent} />
@@ -120,11 +105,7 @@ function Chat({ agent }: { agent: Agent }) {
 
 function EmptyChat({ agent, onPick }: { agent: Agent; onPick: (text: string) => void }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="flex min-h-[55dvh] flex-col items-center justify-center px-2 text-center"
-    >
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex min-h-[55dvh] flex-col items-center justify-center px-2 text-center">
       <AgentAvatar name={agent.name} src={agent.avatar} size={64} />
       <h2 className="mt-4 text-[22px] font-semibold tracking-tight">Hi, I'm {agent.name}.</h2>
       <p className="mt-1 max-w-sm text-[15px] text-muted-foreground">{agent.description}</p>

@@ -61,11 +61,7 @@ export function ActionCard({ part }: { part: ActionPart }) {
   const connector = part.action === 'open_connector' ? connectors.data?.find((c) => c.id === part.target) : undefined
   const label = part.action === 'open_connector' ? (connector && connector.state !== 'ready' ? 'Set up' : 'Open') : BUTTON[part.action]
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="@container my-1 max-w-md rounded-2xl border bg-card p-3 shadow-soft"
-    >
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="@container my-1 max-w-md rounded-2xl border bg-card p-3 shadow-soft">
       <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2.5 @min-[24rem]:grid-cols-[auto_1fr_auto]">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground/80">
           <KindIcon part={part} />

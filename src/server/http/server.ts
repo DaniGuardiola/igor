@@ -15,19 +15,7 @@ import { MatrixAccountError } from '../channels/matrix/errors'
 import { createSetup } from '../setup'
 import { logger } from '../log'
 import { noteVisit } from '../web-access'
-import {
-  type AccessVerifier,
-  authenticate,
-  createAccessVerifier,
-  hasAccessToken,
-  fromElsewhere,
-  isLocalRequest,
-  isLoopback,
-  isViewHost,
-  LOCAL_KEY_COOKIE,
-  localKey,
-  sameOrigin,
-} from './auth'
+import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isLoopback, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
 import { fileResponse, serveWeb } from './static'

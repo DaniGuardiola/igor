@@ -36,20 +36,10 @@ const call = (n: string, args: any) => byName(n).run(args, ctx())
 const txt = (r: ToolResult) => r.content.map((c) => (c.type === 'text' ? c.text : '')).join('')
 
 test('tool names, effects and schemas are well-formed', () => {
-  assert.deepEqual(tools.map((t) => t.name), [
-    'send_to_user',
-    'react',
-    'remember',
-    'forget',
-    'recall',
-    'delegate',
-    'ask_agent',
-    'send_file',
-    'update_profile',
-    'update_instructions',
-    'set_owner_profile',
-    'show_action',
-  ])
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'ask_agent', 'send_file', 'update_profile', 'update_instructions', 'set_owner_profile', 'show_action'],
+  )
   // finish_setup only while the agent is a draft
   assert.ok(igorTools(s, { ...agent, setup: true }).some((t) => t.name === 'finish_setup'))
   for (const t of tools) {
@@ -73,7 +63,7 @@ test('send_to_user delivers into the main thread with push and marks the run as 
   assert.equal((await call('send_to_user', { text: '  ' })).isError, true)
 })
 
-test('react stores the reaction on Sam\'s latest message and emits igor.reaction with its id', async () => {
+test("react stores the reaction on Sam's latest message and emits igor.reaction with its id", async () => {
   const db = getDb()
   const t = '2026-12-06T10:00:0'
   db.prepare("INSERT OR IGNORE INTO agent (id, slug, name, model, created_at) VALUES ('ag-react', 'ag-react', 'R', 'm', ?)").run(t + '0Z')
@@ -100,10 +90,16 @@ test('react stores the reaction on Sam\'s latest message and emits igor.reaction
   assert.equal(ev.ev.name, 'igor.reaction')
   assert.deepEqual(ev.ev.value, { messageId: 'u2', emoji: '👍', runId: 'run-1' })
   const parts = () => JSON.parse((db.prepare("SELECT parts FROM message WHERE id = 'u2'").get() as { parts: string }).parts)
-  assert.deepEqual(parts(), [{ type: 'text', text: 'u2' }, { type: 'reaction', emoji: '👍' }])
+  assert.deepEqual(parts(), [
+    { type: 'text', text: 'u2' },
+    { type: 'reaction', emoji: '👍' },
+  ])
   await call('react', { emoji: '👍' }) // same emoji again: stored once
   await call('react', { emoji: '❤️' })
-  assert.deepEqual(parts().slice(1), [{ type: 'reaction', emoji: '👍' }, { type: 'reaction', emoji: '❤️' }])
+  assert.deepEqual(parts().slice(1), [
+    { type: 'reaction', emoji: '👍' },
+    { type: 'reaction', emoji: '❤️' },
+  ])
   assert.equal((await call('react', { emoji: 'thumbs up please' })).isError, true)
 })
 
@@ -153,7 +149,7 @@ test('delegate starts a task thread with the brief and returns at once', async (
   assert.deepEqual(tasks.at(-1), { agentId: agent.id, title: 'Find flights', task: 'Find MAD→LHR flights on 12 Dec', source: 'agent', parentThreadId: 'task-thread-x' })
 })
 
-test('ask_agent posts into the other agent\'s main thread with a sender header', async () => {
+test("ask_agent posts into the other agent's main thread with a sender header", async () => {
   const r = await call('ask_agent', { agent: 'otto', message: 'Any mail from the clinic?' })
   assert.match(txt(r), /Delivered to Otto/)
   assert.equal(posted.at(-1)!.threadId, 'thread-otto')

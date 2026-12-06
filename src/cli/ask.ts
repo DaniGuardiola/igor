@@ -25,7 +25,13 @@ export function pickAssistant(agents: Agent[], words: string[], piped: boolean):
   if (!ready.length) throw new CliError('There is no assistant yet. Open igor and set one up first.')
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0
   const named = words.length > 1 || piped ? ready.find((a) => same(a.name, words[0] ?? '') || a.slug === words[0]?.toLowerCase()) : undefined
-  return { agent: named ?? ready[0], text: words.slice(named ? 1 : 0).join(' ').trim() }
+  return {
+    agent: named ?? ready[0],
+    text: words
+      .slice(named ? 1 : 0)
+      .join(' ')
+      .trim(),
+  }
 }
 
 /** Turns a thread's events into what to print, from the moment `message` is in it. */
@@ -83,7 +89,8 @@ export class Answer {
     if (live) this.say(live.parts, live.status !== 'running')
     if (custom?.name === IgorEvent.message) this.message(custom.value)
     if (custom?.name === IgorEvent.approval) this.approval(custom.value)
-    if (custom?.name === IgorEvent.takeover && custom.value?.status === 'requested') this.emit({ type: 'link', title: `Needs your hands in its computer: ${custom.value.reason}`, url: this.web + custom.value.url })
+    if (custom?.name === IgorEvent.takeover && custom.value?.status === 'requested')
+      this.emit({ type: 'link', title: `Needs your hands in its computer: ${custom.value.reason}`, url: this.web + custom.value.url })
     if (custom?.name === IgorEvent.run && custom.value?.status !== 'running') this.ended = { run: custom.value.runId, status: custom.value.status, joined: custom.value.runId === this.joined }
   }
 
@@ -115,7 +122,10 @@ export class Answer {
   }
 
   private message(m: Message) {
-    const text = m.parts.map((p) => (p.type === 'text' ? p.text : '')).filter(Boolean).join('\n\n')
+    const text = m.parts
+      .map((p) => (p.type === 'text' ? p.text : ''))
+      .filter(Boolean)
+      .join('\n\n')
     if (m.role === 'system') return void (text && this.emit({ type: 'notice', text }))
     if (m.role !== 'assistant') return
     // the whole turn, stored: what streamed is said already. Otherwise a tool sent it while the turn goes on.
@@ -141,7 +151,7 @@ export async function ask(c: Connection, agent: Agent, text: string, emit: Emit,
   const stillRunning = async () => (await request<MessagesPage>(c, `${thread}/messages?limit=1`)).running
   const end = (status: 'done' | 'error' | 'interrupted') => ({ type: 'end' as const, status, assistant: { id: agent.id, name: agent.name }, text: answer.text })
 
-  for (let lost = 0; ; ) {
+  for (let lost = 0; ;) {
     try {
       for await (const { event, data } of stream(c, `${thread}/stream?after=${answer.lastSeq}`, stop)) {
         // back after a restart: was anything left to wait for?

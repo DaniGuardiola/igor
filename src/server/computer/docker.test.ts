@@ -59,7 +59,10 @@ test('runArgs: same-path binds of agents, shared and files; runtime read-only; n
     `type=bind,source=${paths.files},target=${paths.files}`,
     `type=bind,source=${path.join(paths.repo, 'computer/runtime')},target=/opt/igor/runtime,readonly`,
   ])
-  assert.deepEqual(binds().map((b) => b.source), [paths.agents, paths.shared, paths.files, path.join(paths.repo, 'computer/runtime')])
+  assert.deepEqual(
+    binds().map((b) => b.source),
+    [paths.agents, paths.shared, paths.files, path.join(paths.repo, 'computer/runtime')],
+  )
   const sources = bindsOut.map((m) => m.match(/source=([^,]+)/)![1])
   const forbidden = [paths.secrets, paths.providers, paths.connectors, paths.channels, paths.logs, paths.db, paths.settings, paths.home, HOME]
   for (const src of sources) {
@@ -103,7 +106,7 @@ test('mountArg quotes commas', () => {
   assert.equal(mountArg(['source=/a"b']), '"source=/a""b"')
 })
 
-test('docker context: the setting, else Colima\'s for the profile', () => {
+test("docker context: the setting, else Colima's for the profile", () => {
   assert.equal(dockerContext(), 'colima-igor')
   updateSettings({ computer: { colimaProfile: 'other' } })
   try {

@@ -21,7 +21,8 @@ async function get(url: string): Promise<string> {
   return res.text()
 }
 // raw.githubusercontent.com doesn't have every commit; the API does, but answers only 60 times an hour
-const raw = (repo: string, ref: string, file: string) => get(`https://raw.githubusercontent.com/${repo}/${ref}/${file}`).catch(() => get(`https://api.github.com/repos/${repo}/contents/${file}?ref=${ref}`))
+const raw = (repo: string, ref: string, file: string) =>
+  get(`https://raw.githubusercontent.com/${repo}/${ref}/${file}`).catch(() => get(`https://api.github.com/repos/${repo}/contents/${file}?ref=${ref}`))
 const list = async (repo: string, ref: string, dir = ''): Promise<{ name: string; type: string }[]> => JSON.parse(await get(`https://api.github.com/repos/${repo}/contents/${dir}?ref=${ref}`))
 
 async function main() {

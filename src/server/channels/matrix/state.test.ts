@@ -85,10 +85,13 @@ test('typing sender keeps the newest state, refreshes after 15 s and backs off o
   let now = 0
   const calls: boolean[] = []
   let fail = false
-  const set = typingSender(async (v) => {
-    calls.push(v)
-    if (fail) throw new Error('x')
-  }, () => now)
+  const set = typingSender(
+    async (v) => {
+      calls.push(v)
+      if (fail) throw new Error('x')
+    },
+    () => now,
+  )
   await set(true)
   await set(true) // no resend within 15 s
   assert.deepEqual(calls, [true])

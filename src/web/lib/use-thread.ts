@@ -59,7 +59,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
 
     setLoadError(null)
     api
-      .messages(threadId, { limit: PAGE }, )
+      .messages(threadId, { limit: PAGE })
       .then((page) => {
         if (ctrl.signal.aborted) return
         maxSeq.current = page.lastSeq
@@ -102,8 +102,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
         if (ctrl.signal.aborted || !t) return
         // the main thread also shows the open takeovers its agent's task threads asked for
         if (t.threadId === threadId) dispatch({ type: 'upsertTakeover', takeover: t })
-        else if (isMain && agentId && t.agentId === agentId && (t.status === 'requested' || t.status === 'active'))
-          dispatch({ type: 'upsertTakeover', takeover: { ...t, threadId } })
+        else if (isMain && agentId && t.agentId === agentId && (t.status === 'requested' || t.status === 'active')) dispatch({ type: 'upsertTakeover', takeover: { ...t, threadId } })
       })
       .catch(() => {})
 
@@ -137,10 +136,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
     return ids
   }, [state.messages, state.live?.interjections])
 
-  const visiblePending = useMemo(
-    () => pending.filter((p) => !(p.message && knownIds.has(p.message.id))),
-    [pending, knownIds],
-  )
+  const visiblePending = useMemo(() => pending.filter((p) => !(p.message && knownIds.has(p.message.id))), [pending, knownIds])
 
   // Drop pending entries once the stream delivered them.
   useEffect(() => {
@@ -169,9 +165,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
         if (!live || live.status !== 'running') dispatch({ type: 'upsertMessage', message })
         setPending((list) => list.map((x) => (x.tempId === p.tempId ? { ...x, status: 'sent', message } : x)))
       } catch (e) {
-        setPending((list) =>
-          list.map((x) => (x.tempId === p.tempId ? { ...x, status: 'failed', error: humanError(e) } : x)),
-        )
+        setPending((list) => list.map((x) => (x.tempId === p.tempId ? { ...x, status: 'failed', error: humanError(e) } : x)))
       }
     },
     [threadId],
@@ -192,10 +186,13 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
     [sendPending],
   )
 
-  const retry = useCallback((tempId: string) => {
-    const p = pending.find((x) => x.tempId === tempId)
-    if (p) void sendPending(p)
-  }, [pending, sendPending])
+  const retry = useCallback(
+    (tempId: string) => {
+      const p = pending.find((x) => x.tempId === tempId)
+      if (p) void sendPending(p)
+    },
+    [pending, sendPending],
+  )
 
   const discard = useCallback((tempId: string) => {
     setPending((list) => list.filter((x) => x.tempId !== tempId))

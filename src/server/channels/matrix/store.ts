@@ -65,12 +65,7 @@ export function upsertChannel(db: DB, row: { id: string; config: MatrixChannelCo
     db.prepare('UPDATE channel SET config = ? WHERE id = ?').run(JSON.stringify({ ...existing.config, ...row.config }), row.id)
     return false
   }
-  db.prepare("INSERT INTO channel (id, kind, agent_id, config, enabled) VALUES (?, 'matrix', ?, ?, ?)").run(
-    row.id,
-    row.agentId ?? null,
-    JSON.stringify(row.config),
-    row.enabled === false ? 0 : 1,
-  )
+  db.prepare("INSERT INTO channel (id, kind, agent_id, config, enabled) VALUES (?, 'matrix', ?, ?, ?)").run(row.id, row.agentId ?? null, JSON.stringify(row.config), row.enabled === false ? 0 : 1)
   return true
 }
 

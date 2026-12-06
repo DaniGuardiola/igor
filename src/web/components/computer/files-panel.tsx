@@ -129,7 +129,12 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
       void navigate({ search: (s) => ({ ...s, tab: 'files', path: next.path || undefined }), replace: true })
     })
 
-  if (roots.error) return <Empty title="Couldn't load the files" className="pt-16">{humanError(roots.error)}</Empty>
+  if (roots.error)
+    return (
+      <Empty title="Couldn't load the files" className="pt-16">
+        {humanError(roots.error)}
+      </Empty>
+    )
   if (!roots.data || !loc) return <Skeleton className="h-full rounded-2xl" />
 
   return (
@@ -217,21 +222,7 @@ function useFolderLabel(): (path: string, name: string) => string {
   }
 }
 
-function TreeChildren({
-  path,
-  depth,
-  open,
-  loc,
-  toggle,
-  onOpen,
-}: {
-  path: string
-  depth: number
-  open: Set<string>
-  loc: Location
-  toggle: (p: string) => void
-  onOpen: (l: Location) => void
-}) {
+function TreeChildren({ path, depth, open, loc, toggle, onOpen }: { path: string; depth: number; open: Set<string>; loc: Location; toggle: (p: string) => void; onOpen: (l: Location) => void }) {
   const q = useFiles(path)
   const labelOf = useFolderLabel()
   if (q.isLoading)
@@ -574,19 +565,7 @@ function EntryRow({ entry: e, onOpen }: { entry: FileEntry; onOpen: () => void }
 
 type Mode = 'view' | 'edit' | 'history'
 
-function FileView({
-  path,
-  roots,
-  onOpen,
-  guard,
-  startEditing,
-}: {
-  path: string
-  roots: FileRootInfo[]
-  onOpen: (l: Location) => void
-  guard: Guard
-  startEditing: boolean
-}) {
+function FileView({ path, roots, onOpen, guard, startEditing }: { path: string; roots: FileRootInfo[]; onOpen: (l: Location) => void; guard: Guard; startEditing: boolean }) {
   const qc = useQueryClient()
   const parent = useFiles(parentOf(path))
   const entry = parent.data?.entries.find((e) => e.path === path)
@@ -699,9 +678,7 @@ function FileView({
               <Markdown text={content.data!.content} className="mx-auto max-w-[72ch] text-[14.5px]" />
             </div>
           ) : (
-            <pre className="h-full overflow-auto px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words scrollbar-thin sm:px-5">
-              {content.data!.content}
-            </pre>
+            <pre className="h-full overflow-auto px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words scrollbar-thin sm:px-5">{content.data!.content}</pre>
           )
         ) : entry.preview === 'image' ? (
           <div className="flex h-full items-center justify-center overflow-auto bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:20px_20px] p-4">
@@ -730,19 +707,7 @@ function NoPreview({ path, why }: { path: string; why: string }) {
   )
 }
 
-function Editor({
-  path,
-  initial,
-  modifiedAt,
-  onCancel,
-  onSaved,
-}: {
-  path: string
-  initial: string
-  modifiedAt: string | null
-  onCancel: () => void
-  onSaved: () => void
-}) {
+function Editor({ path, initial, modifiedAt, onCancel, onSaved }: { path: string; initial: string; modifiedAt: string | null; onCancel: () => void; onSaved: () => void }) {
   const [text, setText] = useState(initial)
   const [saving, setSaving] = useState(false)
   const dirty = text !== initial

@@ -106,8 +106,7 @@ export function useAgentBySlug(slug: string): {
 }
 
 /** Pictures this assistant has had, including the ones it drew. */
-export const useAgentAvatars = (id: string | undefined) =>
-  useQuery({ queryKey: keys.avatars(id ?? ''), queryFn: () => api.agentAvatars(id!), enabled: !!id })
+export const useAgentAvatars = (id: string | undefined) => useQuery({ queryKey: keys.avatars(id ?? ''), queryFn: () => api.agentAvatars(id!), enabled: !!id })
 
 export const useMatrixAccounts = () => useQuery({ queryKey: keys.matrixAccounts, queryFn: api.matrixAccounts })
 
@@ -121,22 +120,15 @@ export function useMachine(): string {
 export const useCommand = () => useQuery({ queryKey: keys.command, queryFn: api.command })
 export const useWebAccess = () => useQuery({ queryKey: keys.webAccess, queryFn: api.webAccess })
 
-export const useAgentDetail = (id: string | undefined) =>
-  useQuery({ queryKey: keys.agent(id ?? ''), queryFn: () => api.agent(id!), enabled: !!id })
+export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: keys.agent(id ?? ''), queryFn: () => api.agent(id!), enabled: !!id })
 
-export const useThreadMeta = (id: string | undefined) =>
-  useQuery({ queryKey: keys.thread(id ?? ''), queryFn: () => api.thread(id!), enabled: !!id, staleTime: 5_000 })
+export const useThreadMeta = (id: string | undefined) => useQuery({ queryKey: keys.thread(id ?? ''), queryFn: () => api.thread(id!), enabled: !!id, staleTime: 5_000 })
 
-export const useTasks = (agentId: string | undefined) =>
-  useQuery({ queryKey: keys.tasks(agentId ?? ''), queryFn: () => api.tasks(agentId!), enabled: !!agentId })
-export const useSchedules = (agentId: string | undefined) =>
-  useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => api.schedules(agentId!), enabled: !!agentId })
-export const useWatches = (agentId: string | undefined) =>
-  useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => api.watches(agentId!), enabled: !!agentId })
-export const useTodos = (agentId: string | undefined) =>
-  useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => api.todos(agentId!), enabled: !!agentId })
-export const useApprovals = (agentId: string | undefined) =>
-  useQuery({ queryKey: keys.approvals(agentId ?? ''), queryFn: () => api.approvals(agentId!), enabled: !!agentId })
+export const useTasks = (agentId: string | undefined) => useQuery({ queryKey: keys.tasks(agentId ?? ''), queryFn: () => api.tasks(agentId!), enabled: !!agentId })
+export const useSchedules = (agentId: string | undefined) => useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => api.schedules(agentId!), enabled: !!agentId })
+export const useWatches = (agentId: string | undefined) => useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => api.watches(agentId!), enabled: !!agentId })
+export const useTodos = (agentId: string | undefined) => useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => api.todos(agentId!), enabled: !!agentId })
+export const useApprovals = (agentId: string | undefined) => useQuery({ queryKey: keys.approvals(agentId ?? ''), queryFn: () => api.approvals(agentId!), enabled: !!agentId })
 
 export const useConnectors = () => useQuery({ queryKey: keys.connectors, queryFn: api.connectors })
 /**
@@ -157,16 +149,12 @@ export const useConnector = (id: string) => {
   })
 }
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
-export const useComputer = (refetchInterval?: number) =>
-  useQuery({ queryKey: keys.computer, queryFn: api.computer, refetchInterval })
-export const useComputerHealth = (refetchInterval?: number) =>
-  useQuery({ queryKey: keys.computerHealth, queryFn: api.computerHealth, refetchInterval })
+export const useComputer = (refetchInterval?: number) => useQuery({ queryKey: keys.computer, queryFn: api.computer, refetchInterval })
+export const useComputerHealth = (refetchInterval?: number) => useQuery({ queryKey: keys.computerHealth, queryFn: api.computerHealth, refetchInterval })
 export const useFileRoots = () => useQuery({ queryKey: keys.fileRoots, queryFn: api.fileRoots })
 export const useFiles = (path: string) => useQuery({ queryKey: keys.files(path), queryFn: () => api.files(path) })
-export const useAgentSees = (id: string | undefined, enabled = true) =>
-  useQuery({ queryKey: keys.agentSees(id ?? ''), queryFn: () => api.agentSees(id!), enabled: !!id && enabled })
-export const useMemory = (agentId: string | undefined) =>
-  useQuery({ queryKey: keys.memory(agentId ?? ''), queryFn: () => api.memory(agentId!), enabled: !!agentId })
+export const useAgentSees = (id: string | undefined, enabled = true) => useQuery({ queryKey: keys.agentSees(id ?? ''), queryFn: () => api.agentSees(id!), enabled: !!id && enabled })
+export const useMemory = (agentId: string | undefined) => useQuery({ queryKey: keys.memory(agentId ?? ''), queryFn: () => api.memory(agentId!), enabled: !!agentId })
 
 /** Put a fresh copy of one connector everywhere it shows (the list, its page, setup). */
 export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorDetail) {

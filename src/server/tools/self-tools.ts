@@ -188,8 +188,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
             return errorResult(`No connection "${part.target}".${ids.length ? ` Connection ids: ${ids.join(', ')}.` : ''}`)
           }
         }
-        if (part.action === 'sign_in_brain' && part.target && !(BRAIN_IDS as readonly string[]).includes(part.target))
-          return errorResult('target must be claude or chatgpt.')
+        if (part.action === 'sign_in_brain' && part.target && !(BRAIN_IDS as readonly string[]).includes(part.target)) return errorResult('target must be claude or chatgpt.')
         return text(`The card “${part.title}” is in your reply.`)
       },
     },
@@ -200,7 +199,8 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'write',
       quiet: true,
-      description: 'Call once the basics are in place (at least your name, and the owner\'s name if you didn\'t know it): the owner sees "All set" and a Done button. Then tell them they can tap Done.',
+      description:
+        'Call once the basics are in place (at least your name, and the owner\'s name if you didn\'t know it): the owner sees "All set" and a Done button. Then tell them they can tap Done.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       describe: () => 'Finish setup',
       async run() {

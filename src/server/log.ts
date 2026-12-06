@@ -8,7 +8,7 @@ let stream: fs.WriteStream | null = null
 
 function out(level: Level, scope: string, msg: string, extra?: unknown) {
   const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} [${scope}] ${msg}${
-    extra === undefined ? '' : ' ' + (extra instanceof Error ? extra.stack ?? extra.message : safeJson(extra))
+    extra === undefined ? '' : ' ' + (extra instanceof Error ? (extra.stack ?? extra.message) : safeJson(extra))
   }`
   if (IS_SERVICE || level !== 'debug' || process.env.IGOR_DEBUG) console.log(line)
   // keep tests' noise out of the log

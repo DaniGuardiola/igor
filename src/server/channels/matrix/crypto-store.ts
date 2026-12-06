@@ -177,8 +177,7 @@ export async function openCryptoStore(path: string, prefix: string) {
     }
     if (data) {
       const snapshot = deserialize(data) as Snapshot
-      if (!Array.isArray(snapshot) || snapshot.some((db) => !db.name.startsWith(prefix)))
-        throw new Error('Invalid Matrix crypto store. Existing keys were preserved.')
+      if (!Array.isArray(snapshot) || snapshot.some((db) => !db.name.startsWith(prefix))) throw new Error('Invalid Matrix crypto store. Existing keys were preserved.')
       for (const snap of snapshot) {
         const opening = indexedDB.open(snap.name, snap.version)
         opening.onupgradeneeded = () => {
@@ -257,7 +256,6 @@ export async function storedCryptoPrefix(path: string, fallback: string) {
   if (!Array.isArray(snapshot)) throw new Error('Invalid Matrix crypto store. Existing keys were preserved.')
   if (!snapshot.length) return fallback
   const prefix = typeof snapshot[0]?.name === 'string' ? snapshot[0].name.match(/^igor-[a-f0-9]{64}-/)?.[0] : undefined
-  if (!prefix || snapshot.some((db) => typeof db.name !== 'string' || !db.name.startsWith(prefix)))
-    throw new Error('Invalid Matrix crypto namespace. Existing keys were preserved.')
+  if (!prefix || snapshot.some((db) => typeof db.name !== 'string' || !db.name.startsWith(prefix))) throw new Error('Invalid Matrix crypto namespace. Existing keys were preserved.')
   return prefix
 }

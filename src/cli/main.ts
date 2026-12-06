@@ -120,7 +120,12 @@ async function open(o: { browser?: boolean }) {
     print(s.publicUrl ? `igor is at ${s.publicUrl}` : `igor only opens on ${plain(s.machine.name)} itself. Settings, Web access, says how to reach it from elsewhere.`)
     return
   }
-  const run = (args: string[]) => new Promise<boolean>((resolve) => spawn('/usr/bin/open', args, { stdio: 'ignore' }).on('error', () => resolve(false)).on('close', (code) => resolve(code === 0)))
+  const run = (args: string[]) =>
+    new Promise<boolean>((resolve) =>
+      spawn('/usr/bin/open', args, { stdio: 'ignore' })
+        .on('error', () => resolve(false))
+        .on('close', (code) => resolve(code === 0)),
+    )
   // the app starts igor itself
   if (bundle && !o.browser) {
     if (!(await run([bundle]))) throw new CliError("The igor app couldn't be opened.")
@@ -170,7 +175,11 @@ async function start(o: { 'if-needed'?: boolean; json?: boolean }) {
 async function stop() {
   const before = await service.state()
   await during('Stopping igor and turning its computer off…', service.stop())
-  print(before.state === 'stopped' ? "igor isn't running." : `igor is stopped, and its computer is off.${before.service?.startsAtLogin ? ' It starts again when you log in, or with' : ' Start it with'} "${COMMAND} start".`)
+  print(
+    before.state === 'stopped'
+      ? "igor isn't running."
+      : `igor is stopped, and its computer is off.${before.service?.startsAtLogin ? ' It starts again when you log in, or with' : ' Start it with'} "${COMMAND} start".`,
+  )
 }
 
 async function restart() {
@@ -193,7 +202,13 @@ async function logs(o: { follow?: boolean; lines?: string }) {
     if (size < at) at = 0
     if (size === at) continue
     const end = size
-    await new Promise<void>((resolve, reject) => fs.createReadStream(paths.log, { start: at, end: end - 1 }).on('data', (d) => process.stdout.write(d)).on('end', resolve).on('error', reject))
+    await new Promise<void>((resolve, reject) =>
+      fs
+        .createReadStream(paths.log, { start: at, end: end - 1 })
+        .on('data', (d) => process.stdout.write(d))
+        .on('end', resolve)
+        .on('error', reject),
+    )
     at = end
   }
 }

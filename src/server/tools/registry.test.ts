@@ -49,7 +49,15 @@ test('forAgent concatenates providers, dedupes names and skips failing providers
 })
 
 test('execute: errors and throws become short isError results', async () => {
-  const r = await tools.execute(tool({ run: async () => { throw new Error('IMAP said no') } }), {}, ctx())
+  const r = await tools.execute(
+    tool({
+      run: async () => {
+        throw new Error('IMAP said no')
+      },
+    }),
+    {},
+    ctx(),
+  )
   assert.deepEqual(r, { content: [{ type: 'text', text: 'IMAP said no' }], isError: true })
   const empty = await tools.execute(tool({ run: async () => ({ content: [] }) }), {}, ctx())
   assert.equal(empty.content[0].type === 'text' && empty.content[0].text, 'Done.')
@@ -106,7 +114,10 @@ test('MCP endpoint: list + call through a real MCP client, closed tokens stop wo
   const client = new Client({ name: 'test', version: '0' })
   await client.connect(new StreamableHTTPClientTransport(new URL(ep.url)))
   const listed = await client.listTools()
-  assert.deepEqual(listed.tools.map((t) => t.name), ['echo', 'wait_seconds', 'pay'])
+  assert.deepEqual(
+    listed.tools.map((t) => t.name),
+    ['echo', 'wait_seconds', 'pay'],
+  )
   assert.equal(listed.tools[0].annotations?.readOnlyHint, true)
   const res = await client.callTool({ name: 'echo', arguments: { text: 'hi' } })
   assert.deepEqual(res.content, [{ type: 'text', text: 'echo: hi' }])
@@ -117,12 +128,20 @@ test('MCP endpoint: list + call through a real MCP client, closed tokens stop wo
   assert.equal(noRun.isError, true)
   await client.close()
   ep.close()
-  const gone = await fetch(ep.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })
+  const gone = await fetch(ep.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+  })
   assert.equal(gone.status, 404)
 })
 
 test('MCP endpoint sends progress heartbeats while a slow tool runs', async () => {
-  const eps = createMcpEndpoints((t, a, c) => t.run(a as Record<string, unknown>, c), () => 'http://127.0.0.1', { heartbeatMs: 40 })
+  const eps = createMcpEndpoints(
+    (t, a, c) => t.run(a as Record<string, unknown>, c),
+    () => 'http://127.0.0.1',
+    { heartbeatMs: 40 },
+  )
   const hbServer = serve({ fetch: eps.routes().fetch, hostname: '127.0.0.1', port: 0 })
   await new Promise((r) => hbServer.once('listening', r))
   const hbPort = (hbServer.address() as { port: number }).port

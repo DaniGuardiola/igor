@@ -4,7 +4,23 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { addToFeed, checkApp, feedHas, isNewer, notesFor, notesHtml, plan, pushWithoutRelease, ReleaseError, SECRETS, setupState, updateKey, verifiedFeed, type FeedItem, type ReleaseState } from './release'
+import {
+  addToFeed,
+  checkApp,
+  feedHas,
+  isNewer,
+  notesFor,
+  notesHtml,
+  plan,
+  pushWithoutRelease,
+  ReleaseError,
+  SECRETS,
+  setupState,
+  updateKey,
+  verifiedFeed,
+  type FeedItem,
+  type ReleaseState,
+} from './release'
 
 const CHANGELOG = '# Changelog\n\n## 0.2.0 (tomorrow)\n\n- New: `x` & <y>\n  goes on\n\n## 0.1.0\n\nFirst.\n\n## 0.0.9\n'
 
@@ -40,19 +56,23 @@ test('versions compare as numbers', () => {
   assert.ok(isNewer('0.10.0', '0.9.9') && isNewer('1.0.0', '0.9.9') && !isNewer('0.1.0', '0.1.0') && !isNewer('0.1.9', '0.2.0'))
 })
 
-test('notes come from the version\'s own section, and reach the update window as plain HTML', () => {
+test("notes come from the version's own section, and reach the update window as plain HTML", () => {
   assert.equal(notesFor(CHANGELOG, '0.1.0'), 'First.')
   assert.throws(() => notesFor(CHANGELOG, '0.0.9'), ReleaseError) // empty
   assert.throws(() => notesFor(CHANGELOG, '0.1'), ReleaseError)
   assert.equal(notesHtml(notesFor(CHANGELOG, '0.2.0')), '<ul><li>New: x &amp; &lt;y&gt; goes on</li></ul>')
-  assert.equal(
-    notesHtml('# A\nb\nc\n\n- **d**\n- [e](https://e.com)\n\nf'),
-    '<h3>A</h3><p>b c</p><ul><li>d</li><li>e</li></ul><p>f</p>',
-  )
+  assert.equal(notesHtml('# A\nb\nc\n\n- **d**\n- [e](https://e.com)\n\nf'), '<h3>A</h3><p>b c</p><ul><li>d</li><li>e</li></ul><p>f</p>')
 })
 
 const item = (version: string): FeedItem => ({
-  version, build: version, minimumSystemVersion: '13.5', notes: '- <b> & "c"', url: `https://example.com/igor-${version}.dmg`, length: 5, signature: 'c2ln', date: new Date(0),
+  version,
+  build: version,
+  minimumSystemVersion: '13.5',
+  notes: '- <b> & "c"',
+  url: `https://example.com/igor-${version}.dmg`,
+  length: 5,
+  signature: 'c2ln',
+  date: new Date(0),
 })
 
 test('the feed keeps older versions, replaces the same one, and is signed', () => {

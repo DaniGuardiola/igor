@@ -69,8 +69,7 @@ test('homeserver and username are normalized or refused in plain words', () => {
   assert.equal(normalizeHomeserver('  '), 'https://matrix-client.matrix.org')
   assert.equal(normalizeHomeserver('matrix.org'), 'https://matrix.org')
   assert.equal(normalizeHomeserver('https://hs.example.org:8448/'), 'https://hs.example.org:8448')
-  for (const bad of ['http://matrix.org', 'https://x.org/path', 'https://u:p@x.org', 'not a url at all'])
-    assert.throws(() => normalizeHomeserver(bad), MatrixAccountError, bad)
+  for (const bad of ['http://matrix.org', 'https://x.org/path', 'https://u:p@x.org', 'not a url at all']) assert.throws(() => normalizeHomeserver(bad), MatrixAccountError, bad)
   assert.equal(loginUser(' helper '), 'helper')
   assert.equal(loginUser('@helper:example.org'), '@helper:example.org')
   for (const bad of ['', '@nope', 'a b', 'x@y']) assert.throws(() => loginUser(bad), MatrixAccountError, bad)
@@ -150,7 +149,10 @@ test("an account already added (409) or the owner's own is refused", async () =>
   await assert.rejects(signInAccount({ username: '@helper:example.org', password: PASSWORD }, deps(hs, { existing }).d), (e: any) => e.status === 409)
   assert.equal(hs.calls.length, 0, 'a full Matrix ID is checked before signing in')
   await assert.rejects(signInAccount({ username: 'helper', password: PASSWORD }, deps(hs, { existing }).d), (e: any) => e.status === 409)
-  assert.ok(hs.calls.some((c) => c.path.endsWith('/logout')), 'the extra device is signed out again')
+  assert.ok(
+    hs.calls.some((c) => c.path.endsWith('/logout')),
+    'the extra device is signed out again',
+  )
   await assert.rejects(signInAccount({ username: '@sam:example.org', password: PASSWORD }, deps(hs).d), /your own Matrix account/)
   await assert.rejects(signInAccount({ username: 'sam', password: PASSWORD, homeserver: 'example.org' }, deps(hs).d), /your own Matrix account/)
 })
@@ -213,7 +215,10 @@ test('the Matrix service: add, list, attach to a draft (not started), follow the
     assert.deepEqual(listChannels(getDb()), [])
     assert.equal(fs.existsSync(dataDir), false)
     assert.ok(hs.calls.some((c) => c.path.endsWith('/logout') && c.auth === 'Bearer token-1'))
-    assert.ok(hs.calls.some((c) => c.path.includes('/displayname')), 'the profile is reset before signing out')
+    assert.ok(
+      hs.calls.some((c) => c.path.includes('/displayname')),
+      'the profile is reset before signing out',
+    )
     await assert.rejects(matrix.removeAccount(added.id), /not found/)
   } finally {
     globalThis.fetch = global

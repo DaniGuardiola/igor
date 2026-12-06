@@ -55,7 +55,7 @@ export function resolveMemoryPath(rel: string): { rel: string; abs: string; scop
 
   const abs = path.join(root, ...parts)
   // Symlinks must not lead outside the memory root.
-  if (!isConfined(root, abs)) throw new MemoryPathError('Memory path points outside igor\'s folder.')
+  if (!isConfined(root, abs)) throw new MemoryPathError("Memory path points outside igor's folder.")
   return { rel: norm, abs, scope, slug }
 }
 
@@ -169,7 +169,10 @@ export function memoryExists(rel: string): boolean {
 
 /** Replace the body under a heading (until the next heading of the same or higher level), or add it. */
 export function replaceSection(doc: string, heading: string, body: string): string {
-  const want = heading.replace(/^#+\s*/, '').trim().toLowerCase()
+  const want = heading
+    .replace(/^#+\s*/, '')
+    .trim()
+    .toLowerCase()
   const lines = doc.split('\n')
   let start = -1
   let level = 2

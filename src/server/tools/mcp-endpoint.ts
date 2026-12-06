@@ -58,9 +58,7 @@ function buildServer(entry: McpEntry, execute: Execute, request: Request, heartb
         ? undefined
         : setInterval(() => {
             if (++beats === 1) log.debug(`${tool.name}: sending progress heartbeats`)
-            extra
-              .sendNotification({ method: 'notifications/progress', params: { progressToken, progress: beats, message: `${tool.name} is still running` } })
-              .catch(() => {})
+            extra.sendNotification({ method: 'notifications/progress', params: { progressToken, progress: beats, message: `${tool.name} is still running` } }).catch(() => {})
           }, heartbeatMs)
     heartbeat?.unref?.()
     let result: ToolResult

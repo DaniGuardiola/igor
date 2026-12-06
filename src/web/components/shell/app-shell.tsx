@@ -120,12 +120,7 @@ function BackToSetup() {
         <AgentAvatar name={draft.name} src={draft.avatar} size={20} />
         <span className="truncate">Back to setting up {agentName(draft)}</span>
       </Link>
-      <button
-        type="button"
-        onClick={() => clearReturnToSetup()}
-        aria-label="Hide"
-        className="rounded p-1 text-brand/70 outline-none hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
+      <button type="button" onClick={() => clearReturnToSetup()} aria-label="Hide" className="rounded p-1 text-brand/70 outline-none hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring">
         <X className="size-3.5" />
       </button>
     </div>
@@ -160,24 +155,29 @@ function NavContent() {
       <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 scrollbar-thin" aria-label="Assistants">
         <p className="px-2.5 pt-3 pb-1.5 text-[12px] font-medium text-subtle-foreground">Assistants</p>
         <ul className="space-y-0.5">
-          {agents.isLoading
-            ? [0, 1, 2].map((i) => (
-                <li key={i} className="flex items-center gap-3 px-2.5 py-2">
-                  <Skeleton className="size-8 rounded-full" />
-                  <Skeleton className="h-3.5 w-24" />
-                </li>
-              ))
-            : (
-              <>
-                {agents.data?.filter((a) => !a.setup).map((a) => <AgentRow key={a.id} agent={a} />)}
-                {agents.data?.filter((a) => a.setup).map((a) => <DraftRow key={a.id} agent={a} />)}
-              </>
-            )}
+          {agents.isLoading ? (
+            [0, 1, 2].map((i) => (
+              <li key={i} className="flex items-center gap-3 px-2.5 py-2">
+                <Skeleton className="size-8 rounded-full" />
+                <Skeleton className="h-3.5 w-24" />
+              </li>
+            ))
+          ) : (
+            <>
+              {agents.data
+                ?.filter((a) => !a.setup)
+                .map((a) => (
+                  <AgentRow key={a.id} agent={a} />
+                ))}
+              {agents.data
+                ?.filter((a) => a.setup)
+                .map((a) => (
+                  <DraftRow key={a.id} agent={a} />
+                ))}
+            </>
+          )}
           <li>
-            <Link
-              to="/new"
-              className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
+            <Link to="/new" className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
               <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-border-strong">
                 <Plus className="size-4" strokeWidth={1.75} />
               </span>
@@ -236,13 +236,7 @@ function AgentRow({ agent }: { agent: Agent }) {
         <AgentAvatar name={agent.name} src={agent.avatar} size={32} status={status} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium">{agent.name}</span>
-          <span
-            className={cn(
-              'block truncate text-[12.5px] text-muted-foreground',
-              status === 'approval' && 'text-warning-foreground',
-              status === 'working' && 'text-brand',
-            )}
-          >
+          <span className={cn('block truncate text-[12.5px] text-muted-foreground', status === 'approval' && 'text-warning-foreground', status === 'working' && 'text-brand')}>
             {status === 'approval' ? 'Needs your OK' : status === 'working' ? 'Working…' : agent.description}
           </span>
         </span>
@@ -255,11 +249,7 @@ function AgentRow({ agent }: { agent: Agent }) {
 function DraftRow({ agent }: { agent: Agent }) {
   return (
     <li>
-      <Link
-        to="/new/$agentId"
-        params={{ agentId: agent.id }}
-        className="group flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-accent"
-      >
+      <Link to="/new/$agentId" params={{ agentId: agent.id }} className="group flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-accent">
         <AgentAvatar name={agent.name} src={agent.avatar} size={32} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium">{agentName(agent)}</span>
@@ -280,8 +270,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
     onOpenChange(false)
     fn()
   }
-  const item =
-    'flex h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] text-foreground data-[selected=true]:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground'
+  const item = 'flex h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] text-foreground data-[selected=true]:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground'
   return (
     <BaseDialog.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
       <BaseDialog.Portal>
@@ -300,30 +289,40 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
             </div>
             <Command.List className="max-h-[50dvh] overflow-y-auto p-2 scrollbar-thin">
               <Command.Empty className="px-3 py-6 text-center text-[14px] text-muted-foreground">Nothing matches.</Command.Empty>
-              <Command.Group heading="Assistants" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground">
-                {agents.data?.filter((a) => a.setup).map((a) => (
-                  <Command.Item
-                    key={a.id}
-                    value={`finish setting up ${agentName(a)} ${a.id}`}
-                    className={item}
-                    onSelect={() => go(() => void navigate({ to: '/new/$agentId', params: { agentId: a.id } }))}
-                  >
-                    <AgentAvatar name={a.name} src={a.avatar} size={22} />
-                    Finish setting up {agentName(a)}
-                  </Command.Item>
-                ))}
-                {agents.data?.filter((a) => !a.setup).map((a) => (
-                  <Command.Item key={a.id} value={`${a.name} ${a.description}`} className={item} onSelect={() => go(() => void navigate({ to: '/a/$slug', params: { slug: a.slug } }))}>
-                    <AgentAvatar name={a.name} src={a.avatar} size={22} />
-                    {a.name}
-                    <span className="truncate text-[12.5px] text-muted-foreground">{a.description}</span>
-                  </Command.Item>
-                ))}
+              <Command.Group
+                heading="Assistants"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground"
+              >
+                {agents.data
+                  ?.filter((a) => a.setup)
+                  .map((a) => (
+                    <Command.Item
+                      key={a.id}
+                      value={`finish setting up ${agentName(a)} ${a.id}`}
+                      className={item}
+                      onSelect={() => go(() => void navigate({ to: '/new/$agentId', params: { agentId: a.id } }))}
+                    >
+                      <AgentAvatar name={a.name} src={a.avatar} size={22} />
+                      Finish setting up {agentName(a)}
+                    </Command.Item>
+                  ))}
+                {agents.data
+                  ?.filter((a) => !a.setup)
+                  .map((a) => (
+                    <Command.Item key={a.id} value={`${a.name} ${a.description}`} className={item} onSelect={() => go(() => void navigate({ to: '/a/$slug', params: { slug: a.slug } }))}>
+                      <AgentAvatar name={a.name} src={a.avatar} size={22} />
+                      {a.name}
+                      <span className="truncate text-[12.5px] text-muted-foreground">{a.description}</span>
+                    </Command.Item>
+                  ))}
                 <Command.Item value="new assistant" className={item} onSelect={() => go(() => void navigate({ to: '/new' }))}>
                   <Plus /> New assistant
                 </Command.Item>
               </Command.Group>
-              <Command.Group heading="Pages" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground">
+              <Command.Group
+                heading="Pages"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground"
+              >
                 <Command.Item className={item} onSelect={() => go(() => void navigate({ to: '/connectors' }))}>
                   <Plug /> Connectors
                 </Command.Item>
@@ -334,7 +333,10 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
                   <Settings /> Settings
                 </Command.Item>
               </Command.Group>
-              <Command.Group heading="Theme" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground">
+              <Command.Group
+                heading="Theme"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground"
+              >
                 {(
                   [
                     ['system', 'Match the system', SunMoon],

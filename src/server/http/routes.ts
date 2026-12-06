@@ -60,7 +60,11 @@ const createAgentSchema = z.object({
   approvals: approvals.optional(),
   connectors: z.array(z.string().max(64)).max(100).optional(),
   matrixBotId: z.string().max(200).optional(),
-  avatar: z.string().max(8 * 1024 * 1024).nullable().optional(),
+  avatar: z
+    .string()
+    .max(8 * 1024 * 1024)
+    .nullable()
+    .optional(),
 })
 // the chat-first setup at /new: a nameless draft whose assistant greets the owner
 const createDraftSchema = z.object({
@@ -99,8 +103,7 @@ const postMessageSchema = z.object({
 })
 // Connectors: shapes and generous size caps here; the connectors service checks the details and
 // answers with messages the owner can act on (ConnectorInputError → 400).
-const envValues = (nullable: boolean) =>
-  z.record(z.string().max(200), nullable ? z.string().max(10_000).nullable() : z.string({ message: 'Each value has to be filled in.' }).max(10_000))
+const envValues = (nullable: boolean) => z.record(z.string().max(200), nullable ? z.string().max(10_000).nullable() : z.string({ message: 'Each value has to be filled in.' }).max(10_000))
 const transportSchema = (nullable: boolean) =>
   z.discriminatedUnion(
     'kind',
@@ -174,8 +177,16 @@ const uploadLimit = bodyLimit({
 export function apiRoutes(s: Services, setup: SetupService): Hono {
   const api = new Hono()
 
-  const agentOr404 = (id: string) => s.agents.get(id) ?? (() => { throw notFound('Agent') })()
-  const threadOr404 = (id: string) => s.threads.get(id) ?? (() => { throw notFound('Thread') })()
+  const agentOr404 = (id: string) =>
+    s.agents.get(id) ??
+    (() => {
+      throw notFound('Agent')
+    })()
+  const threadOr404 = (id: string) =>
+    s.threads.get(id) ??
+    (() => {
+      throw notFound('Thread')
+    })()
   const detail = (id: string): AgentDetail => {
     const agent = agentOr404(id)
     let matrix: AgentDetail['matrix'] = null
@@ -547,7 +558,15 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   /** file history credits edits from the memory editor and settings to "you" */
   const noteOwnerEdit = (rel: string) => {
     try {
-      s.computer.panels?.history.note([rel.split('/').filter((x) => x && x !== '.').join('/')], 'you')
+      s.computer.panels?.history.note(
+        [
+          rel
+            .split('/')
+            .filter((x) => x && x !== '.')
+            .join('/'),
+        ],
+        'you',
+      )
     } catch {}
   }
   api.get('/memory', (c) => {

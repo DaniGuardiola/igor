@@ -25,10 +25,7 @@ export function AgentAvatar({ name, src, size = 32, className, status }: AgentAv
         <img src={src} alt="" className="size-full rounded-full object-cover ring-1 ring-black/5 dark:ring-white/10" />
       ) : !name.trim() ? (
         // a draft that hasn't picked a name yet
-        <span
-          aria-hidden="true"
-          className="inline-flex size-full items-center justify-center rounded-full border-[1.5px] border-dashed border-brand/45 bg-brand-soft text-brand"
-        >
+        <span aria-hidden="true" className="inline-flex size-full items-center justify-center rounded-full border-[1.5px] border-dashed border-brand/45 bg-brand-soft text-brand">
           <Sparkles style={{ width: Math.round(size * 0.44), height: Math.round(size * 0.44) }} strokeWidth={1.75} />
         </span>
       ) : (

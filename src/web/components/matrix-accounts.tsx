@@ -18,11 +18,7 @@ const MATRIX_ID = /^@[^:\s]+:[^\s:]+(:\d+)?$/
 
 export function MatrixSection() {
   return (
-    <Section
-      id="matrix"
-      title="Matrix"
-      description="Chat with your assistants from Element, Beeper or any Matrix app. Each assistant uses a Matrix account of its own."
-    >
+    <Section id="matrix" title="Matrix" description="Chat with your assistants from Element, Beeper or any Matrix app. Each assistant uses a Matrix account of its own.">
       <div className="space-y-4">
         <YourMatrixId />
         <Accounts />
@@ -73,11 +69,7 @@ function MatrixIdForm({ profile }: { profile: OwnerProfile | null }) {
         </Button>
       </div>
       <Hint className={invalid ? 'text-destructive' : undefined}>
-        {!profile
-          ? 'Add your name above first.'
-          : invalid
-            ? 'A Matrix ID looks like @name:server.com'
-            : 'The account you chat from. Your assistants only answer this one.'}
+        {!profile ? 'Add your name above first.' : invalid ? 'A Matrix ID looks like @name:server.com' : 'The account you chat from. Your assistants only answer this one.'}
       </Hint>
     </form>
   )
@@ -105,13 +97,7 @@ function Accounts() {
                   {a.userId}
                 </p>
                 <p className="truncate text-[13px] text-muted-foreground">
-                  {a.state === 'error' && a.detail ? (
-                    <span className="text-destructive">{a.detail}</span>
-                  ) : a.inUseBy ? (
-                    `Used by ${a.inUseBy}`
-                  ) : (
-                    'Not used by an assistant yet'
-                  )}
+                  {a.state === 'error' && a.detail ? <span className="text-destructive">{a.detail}</span> : a.inUseBy ? `Used by ${a.inUseBy}` : 'Not used by an assistant yet'}
                 </p>
               </div>
               {a.state !== 'connected' ? (
@@ -236,15 +222,7 @@ function AddAccountDialog({ onClose }: { onClose: () => void }) {
         {editServer ? (
           <div>
             <Label htmlFor="matrix-server">Homeserver</Label>
-            <Input
-              id="matrix-server"
-              value={homeserver}
-              onChange={(e) => setHomeserver(e.target.value)}
-              placeholder={DEFAULT_HOMESERVER}
-              autoComplete="url"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
+            <Input id="matrix-server" value={homeserver} onChange={(e) => setHomeserver(e.target.value)} placeholder={DEFAULT_HOMESERVER} autoComplete="url" autoCapitalize="none" spellCheck={false} />
           </div>
         ) : null}
         <div>
@@ -294,11 +272,7 @@ function RemoveAccount({ account, onClose }: { account: MatrixAccount; onClose: 
       open
       onOpenChange={(o) => !o && onClose()}
       title={`Remove ${account.userId}?`}
-      description={
-        account.inUseBy
-          ? `${account.inUseBy} stops chatting on Matrix. Their conversation here stays.`
-          : 'igor signs out of it and forgets the session.'
-      }
+      description={account.inUseBy ? `${account.inUseBy} stops chatting on Matrix. Their conversation here stays.` : 'igor signs out of it and forgets the session.'}
       confirmLabel="Remove"
       destructive
       loading={busy}

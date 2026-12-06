@@ -70,7 +70,13 @@ export function ComputerSetupCard({ status: c, className }: { status: ComputerSt
           return (
             <li key={s.ids[0]} aria-current={now ? 'step' : undefined} className={cn('flex gap-2.5 text-[13.5px] leading-5', i > at && 'text-subtle-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center">
-                {i < at ? <Check className="size-4 text-success" strokeWidth={2.5} aria-label="Done" /> : now ? <Spinner className="size-4" /> : <span className="size-1.5 rounded-full bg-border-strong" />}
+                {i < at ? (
+                  <Check className="size-4 text-success" strokeWidth={2.5} aria-label="Done" />
+                ) : now ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  <span className="size-1.5 rounded-full bg-border-strong" />
+                )}
               </span>
               <span className="min-w-0 flex-1">
                 <span className={cn('flex flex-wrap justify-between gap-x-3', now && 'font-medium')}>

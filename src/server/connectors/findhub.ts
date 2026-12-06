@@ -60,7 +60,10 @@ function tool(name: string, mode: 'list' | 'locate' | 'ring' | 'stop', descripti
     name,
     description,
     effect,
-    inputSchema: mode === 'list' ? { type: 'object', properties: {}, additionalProperties: false } : { type: 'object', properties: { deviceId: { type: 'string', description: 'from findhub_list_devices' } }, required: ['deviceId'], additionalProperties: false },
+    inputSchema:
+      mode === 'list'
+        ? { type: 'object', properties: {}, additionalProperties: false }
+        : { type: 'object', properties: { deviceId: { type: 'string', description: 'from findhub_list_devices' } }, required: ['deviceId'], additionalProperties: false },
     describe: mode === 'ring' ? (a) => `Ring tracker ${a?.deviceId ?? ''}` : undefined,
     async run(args, ctx) {
       try {
@@ -83,7 +86,12 @@ const findhubTools = (): NativeTool[] => [
     'Last reported locations of a tracker: when and where a nearby phone saw it, accuracy and a map link. Not live GPS; no location means unknown. Takes up to a minute.',
     'read',
   ),
-  tool('ring_device', 'ring', `Make a tracker play a sound (only when ${ownerName()} wants it). Needs an Android phone on the same account nearby; "requested" means the command went out, not that it rang.`, 'write'),
+  tool(
+    'ring_device',
+    'ring',
+    `Make a tracker play a sound (only when ${ownerName()} wants it). Needs an Android phone on the same account nearby; "requested" means the command went out, not that it rang.`,
+    'write',
+  ),
   tool('stop_ringing', 'stop', 'Stop a tracker sound.', 'write'),
 ]
 

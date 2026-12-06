@@ -20,7 +20,10 @@ export class CliError extends Error {
 export const plain = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '')
 
 const colors = (stream: NodeJS.WriteStream) => !!stream.isTTY && !process.env.NO_COLOR && process.env.TERM !== 'dumb'
-const style = (code: number) => (text: string, stream: NodeJS.WriteStream = process.stdout) => (colors(stream) ? `\x1b[${code}m${text}\x1b[0m` : text)
+const style =
+  (code: number) =>
+  (text: string, stream: NodeJS.WriteStream = process.stdout) =>
+    colors(stream) ? `\x1b[${code}m${text}\x1b[0m` : text
 export const dim = style(2)
 export const bold = style(1)
 

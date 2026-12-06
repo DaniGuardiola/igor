@@ -233,9 +233,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
     </p>
   ) : null
 
-  const panel = (
-    <ProfilePanel agent={agent} detail={detail.data} firstRun={firstRun} registry={registry} nameRef={nameRef} inSheet={!desktop} />
-  )
+  const panel = <ProfilePanel agent={agent} detail={detail.data} firstRun={firstRun} registry={registry} nameRef={nameRef} inSheet={!desktop} />
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
@@ -427,9 +425,7 @@ function Waiting({ agent, onPick, onLeave }: { agent: Agent; onPick: (text: stri
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex min-h-[50dvh] flex-col items-center justify-center px-2 text-center">
       <AgentAvatar name={agent.name} src={agent.avatar} size={64} />
       <h2 className="mt-4 text-[20px] font-semibold tracking-tight">Say hello</h2>
-      <p className="mt-1 max-w-sm text-[15px] text-muted-foreground">
-        Tell your new assistant what you’d like help with. They’ll pick a name and set themselves up as you talk.
-      </p>
+      <p className="mt-1 max-w-sm text-[15px] text-muted-foreground">Tell your new assistant what you’d like help with. They’ll pick a name and set themselves up as you talk.</p>
       {blocked && brain ? <BrainHelp brain={brain} onLeave={onLeave} className="mt-5" /> : null}
       <div className="mt-6 flex w-full max-w-md flex-col gap-2">
         {['Hi! Let’s get you set up.', 'I need help with my mail and calendar.'].map((s) => (

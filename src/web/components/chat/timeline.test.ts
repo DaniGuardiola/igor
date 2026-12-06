@@ -32,10 +32,7 @@ const state = (over: Partial<ThreadState>): ThreadState => ({ ...emptyThread, lo
 const now = new Date(Date.UTC(2026, 11, 6, 12, 0))
 
 test('an approval with a stored reply rides on that reply', () => {
-  const items = buildTimeline(
-    state({ messages: [msg('u1', 'user', 0), msg('a1', 'assistant', 5, 'r1')], approvals: [approval('ap1', 'r1', 2)] }),
-    now,
-  )
+  const items = buildTimeline(state({ messages: [msg('u1', 'user', 0), msg('a1', 'assistant', 5, 'r1')], approvals: [approval('ap1', 'r1', 2)] }), now)
   assert.deepEqual(
     items.map((i) => i.kind),
     ['day', 'user', 'assistant'],
@@ -91,8 +88,7 @@ test('user items carry their reactions', () => {
 
 test("a failed turn's error shows once: the stored note, not the outcome too", () => {
   const note: Message = { ...msg('n1', 'system', 1, 'r1'), parts: [{ type: 'text', text: 'Claude is signed out.' }] }
-  const kinds = (error: string) =>
-    buildTimeline(state({ messages: [msg('u1', 'user', 0), note], outcomes: { r1: { status: 'error', error } } }), now).map((i) => i.kind)
+  const kinds = (error: string) => buildTimeline(state({ messages: [msg('u1', 'user', 0), note], outcomes: { r1: { status: 'error', error } } }), now).map((i) => i.kind)
   assert.deepEqual(kinds('Claude is signed out.'), ['day', 'user', 'system'])
   assert.deepEqual(kinds('Something else.'), ['day', 'user', 'system', 'outcome'])
 })

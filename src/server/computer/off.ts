@@ -13,15 +13,18 @@ const programOf = (pid: number) => execFileSync('/bin/ps', ['-p', String(pid), '
 function limaProcesses(vmHome: string, isNote: (file: string) => boolean, program: (pid: number) => string): number[] {
   const lima = path.join(vmHome, '_lima')
   if (!fs.existsSync(lima)) return []
-  return fs.globSync('{*,_networks/*}/*.pid', { cwd: lima }).filter((f) => isNote(path.basename(f))).flatMap((file) => {
-    try {
-      const pid = Number(fs.readFileSync(path.join(lima, file), 'utf8'))
-      // the note outlives a crash, and its number may be another program's by now
-      return pid > 1 && path.basename(program(pid)) === 'limactl' ? [pid] : []
-    } catch {
-      return []
-    }
-  })
+  return fs
+    .globSync('{*,_networks/*}/*.pid', { cwd: lima })
+    .filter((f) => isNote(path.basename(f)))
+    .flatMap((file) => {
+      try {
+        const pid = Number(fs.readFileSync(path.join(lima, file), 'utf8'))
+        // the note outlives a crash, and its number may be another program's by now
+        return pid > 1 && path.basename(program(pid)) === 'limactl' ? [pid] : []
+      } catch {
+        return []
+      }
+    })
 }
 
 /** the VM itself */

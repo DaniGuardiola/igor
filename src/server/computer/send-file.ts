@@ -14,7 +14,11 @@ export const SEND_FILE_MAX = 100 * 1024 * 1024
 const COMPUTER_ROOTS = ['/config', '/tmp']
 
 /** a file name safe for igor's files folder */
-export const safeName = (name: string) => path.basename(name).replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'file'
+export const safeName = (name: string) =>
+  path
+    .basename(name)
+    .replace(/[^\w.\- ()]/g, '_')
+    .slice(0, 120) || 'file'
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
 

@@ -43,7 +43,8 @@ test('saving counts at once, and starts the visits over', () => {
 })
 
 test('the check asks like a stranger: Access has to stand in front, for this very application', async () => {
-  const login = (o: { team?: string; kid?: string } = {}) => new Response(null, { status: 302, headers: { location: `https://${o.team ?? 'my-team'}.cloudflareaccess.com/cdn-cgi/access/login/igor.example.com?kid=${o.kid ?? AUD}&redirect_url=%2F` } })
+  const login = (o: { team?: string; kid?: string } = {}) =>
+    new Response(null, { status: 302, headers: { location: `https://${o.team ?? 'my-team'}.cloudflareaccess.com/cdn-cgi/access/login/igor.example.com?kid=${o.kid ?? AUD}&redirect_url=%2F` } })
   const check = async (answer: (url: URL) => Response | Error) =>
     checkRemoteAccess(good, async (url) => {
       const u = new URL(url)
@@ -52,7 +53,10 @@ test('the check asks like a stranger: Access has to stand in front, for this ver
       if (a instanceof Error) throw a
       return a
     })
-  assert.deepEqual((await check(() => login())).map((c) => c.ok), [true, true])
+  assert.deepEqual(
+    (await check(() => login())).map((c) => c.ok),
+    [true, true],
+  )
   const first = async (answer: (url: URL) => Response | Error) => (await check(answer))[0]
   assert.match((await first(() => new Response('igor', { status: 200 }))).text, /Access isn't in front/)
   assert.match((await first(() => new Error('no such name'))).text, /doesn't answer/)

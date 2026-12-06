@@ -10,10 +10,61 @@ import { IS_APP, paths, settings, updateSettings } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import type { ComputerPanels, ComputerService, Services } from '../services'
-import { binds, CDP_PORT, CHROME_PROFILE, colima, computerAbsent, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, killSession, run, runArgs, RUNTIME_MOUNT, spawnExec, toolEnv, toolsMissing, VIEW_PORT, volumes } from './docker'
-import { backupSpaceProblem, CLEAR_CACHES_SCRIPT, emptyChores, freeBytesAt, imagesToPrune, listBackups, nextChore, parseFreed, parseMemorySample, runBackup, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
+import {
+  binds,
+  CDP_PORT,
+  CHROME_PROFILE,
+  colima,
+  computerAbsent,
+  configHash,
+  docker,
+  dockerContext,
+  exec,
+  findBinary,
+  IGOR_RUN,
+  IMAGE_DIR,
+  killSession,
+  run,
+  runArgs,
+  RUNTIME_MOUNT,
+  spawnExec,
+  toolEnv,
+  toolsMissing,
+  VIEW_PORT,
+  volumes,
+} from './docker'
+import {
+  backupSpaceProblem,
+  CLEAR_CACHES_SCRIPT,
+  emptyChores,
+  freeBytesAt,
+  imagesToPrune,
+  listBackups,
+  nextChore,
+  parseFreed,
+  parseMemorySample,
+  runBackup,
+  TIDY_SCRIPT,
+  type Chore,
+  type ChoreState,
+} from './chores'
 import { createFiles } from './files'
-import { bakeInto, disksOf, INVENTORY_FILE, isTerminalSession, longLivedOf, packagesWritable, parseInventory, parseSessionList, parseStatus, sessionsOf, STATUS_FILE, summarize, type RawStatus, type SessionLookup } from './health'
+import {
+  bakeInto,
+  disksOf,
+  INVENTORY_FILE,
+  isTerminalSession,
+  longLivedOf,
+  packagesWritable,
+  parseInventory,
+  parseSessionList,
+  parseStatus,
+  sessionsOf,
+  STATUS_FILE,
+  summarize,
+  type RawStatus,
+  type SessionLookup,
+} from './health'
 import { computerGit, createHistory } from './history'
 import { createTerminals } from './terminal'
 import { LOCAL_REPO, PREVIOUS_TAG } from './image'
@@ -24,7 +75,21 @@ import { pullThroughApi, type PullProgress } from './pull'
 import { ingestTabLists, READ_TAB_LISTS, remapByUrl, staleTabs, type TabMap } from './tabs'
 import { createTakeovers, openTakeover, takeoverFlagArgv } from './takeover'
 import { computerTools } from './tools'
-import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, foldersMissing, installRuntime, pruneRuntimes, readProfileConfig, RUNTIME_DIR, socketPathProblem, type VmConfig, vmDifferences, vmMemoryGiB } from './vm'
+import {
+  colimaApplyArgs,
+  colimaCreateArgs,
+  desiredVmConfig,
+  ensureMountDirs,
+  foldersMissing,
+  installRuntime,
+  pruneRuntimes,
+  readProfileConfig,
+  RUNTIME_DIR,
+  socketPathProblem,
+  type VmConfig,
+  vmDifferences,
+  vmMemoryGiB,
+} from './vm'
 import { ownerTimezone } from '../owner'
 import { localParts } from '../scheduler/time'
 
@@ -384,13 +449,16 @@ export function createComputer(s: Services): ComputerService {
       upSeenAt = 0
       return /no such (object|container)/i.test(r.stderr) ? null : 'docker-down'
     }
-    const [status, image, labels] = r.stdout.trim().split('\n').map((x) => {
-      try {
-        return JSON.parse(x)
-      } catch {
-        return null
-      }
-    })
+    const [status, image, labels] = r.stdout
+      .trim()
+      .split('\n')
+      .map((x) => {
+        try {
+          return JSON.parse(x)
+        } catch {
+          return null
+        }
+      })
     if (status === 'running') upSeenAt = Date.now()
     else upSeenAt = 0
     return { status: String(status), image: String(image), config: labels?.['igor.config'] ?? null }
@@ -451,7 +519,7 @@ export function createComputer(s: Services): ComputerService {
     await ensureDocker()
     phase = 'Checking the computer image'
     const info = await inspectContainer()
-    if (info === 'docker-down') throw new ComputerError("Docker stopped answering while starting the computer.")
+    if (info === 'docker-down') throw new ComputerError('Docker stopped answering while starting the computer.')
     // before the image: its test needs the folders too
     if (info?.status !== 'running') await shareFolders()
     // null = no tested image yet: the container there is keeps running while the first one is made
@@ -587,7 +655,10 @@ export function createComputer(s: Services): ComputerService {
         // a start that already had it running (now waiting for Chrome) can't bring it back: it ends first
         if (ensuring) {
           try {
-            await abortable(ensuring.catch(() => {}), opts.signal)
+            await abortable(
+              ensuring.catch(() => {}),
+              opts.signal,
+            )
           } catch {
             throw new ComputerError('stopped.')
           }
@@ -674,7 +745,11 @@ export function createComputer(s: Services): ComputerService {
     if (!pages || !browser) return
     let tabs = state.tabs
     if (state.browser && state.browser !== browser) tabs = remapByUrl(tabs, pages)
-    const { close, map } = staleTabs(tabs, pages.map((p) => p.id), Date.now())
+    const { close, map } = staleTabs(
+      tabs,
+      pages.map((p) => p.id),
+      Date.now(),
+    )
     for (const id of close) await closeTab(id)
     if (close.length) log.info(`closed ${close.length} idle agent tab(s)`)
     kvSet(TABS_KEY, { browser, tabs: map, seen: state.seen } satisfies TabState)
@@ -901,7 +976,14 @@ export function createComputer(s: Services): ComputerService {
   async function choreTick() {
     if (choreRunning || ensuring || disposed) return
     const busy = workReason() ?? ownerBusy() ?? (images.busy() ? 'a new image is being made' : null)
-    const chore = nextChore({ now: Date.now(), state: chores(), busy, takeover: !!openTakeover(), idleMs: Date.now() - Math.max(lastActivity, bootAt), chromeRssBytes: snapshot?.raw?.chromeRssBytes ?? null })
+    const chore = nextChore({
+      now: Date.now(),
+      state: chores(),
+      busy,
+      takeover: !!openTakeover(),
+      idleMs: Date.now() - Math.max(lastActivity, bootAt),
+      chromeRssBytes: snapshot?.raw?.chromeRssBytes ?? null,
+    })
     if (!chore) return
     choreRunning = chore
     const done = runChore(chore)
@@ -1181,6 +1263,9 @@ function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
 
 function lastLine(s: string): string {
   // docker ends its errors with a hint that says nothing about them
-  const lines = s.trim().split('\n').filter((l) => l.trim() && !/^(Run|See) 'docker .*--help'/.test(l))
+  const lines = s
+    .trim()
+    .split('\n')
+    .filter((l) => l.trim() && !/^(Run|See) 'docker .*--help'/.test(l))
   return (lines[lines.length - 1] ?? 'unknown error').slice(0, 300)
 }

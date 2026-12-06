@@ -29,7 +29,12 @@ export function FileHistoryView({ path, onReverted }: { path: string; onReverted
         <Skeleton className="h-12" />
       </div>
     )
-  if (history.error) return <Empty title="Couldn't load the history" className="pt-16">{humanError(history.error)}</Empty>
+  if (history.error)
+    return (
+      <Empty title="Couldn't load the history" className="pt-16">
+        {humanError(history.error)}
+      </Empty>
+    )
   if (!history.data?.available || versions.length === 0)
     return (
       <Empty icon={<History />} title="No history yet" className="pt-16">
@@ -46,10 +51,7 @@ export function FileHistoryView({ path, onReverted }: { path: string; onReverted
               type="button"
               onClick={() => setCommit(v.commit)}
               aria-current={v.commit === selected.commit}
-              className={cn(
-                'flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors',
-                v.commit === selected.commit ? 'bg-accent' : 'hover:bg-accent/50',
-              )}
+              className={cn('flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors', v.commit === selected.commit ? 'bg-accent' : 'hover:bg-accent/50')}
             >
               <Who who={v.who} />
               <span className="min-w-0 flex-1">
@@ -151,10 +153,7 @@ export function DiffLines({ patch }: { patch: string }) {
         if (kind === 'hunk') return i === 0 ? null : <div key={i} className="my-1 border-t border-dashed" />
         return (
           <div key={i} className={cn('flex pr-4', kind === 'add' && 'bg-success-soft', kind === 'del' && 'bg-destructive-soft')}>
-            <span
-              aria-hidden="true"
-              className={cn('w-8 shrink-0 text-center select-none', kind === 'add' ? 'text-success' : kind === 'del' ? 'text-destructive' : 'text-transparent')}
-            >
+            <span aria-hidden="true" className={cn('w-8 shrink-0 text-center select-none', kind === 'add' ? 'text-success' : kind === 'del' ? 'text-destructive' : 'text-transparent')}>
               {kind === 'add' ? '+' : kind === 'del' ? '−' : ' '}
             </span>
             <span className={cn('min-w-0 flex-1', kind === 'ctx' ? 'text-muted-foreground' : 'text-foreground')}>

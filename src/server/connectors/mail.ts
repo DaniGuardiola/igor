@@ -11,22 +11,7 @@ import type Mail from 'nodemailer/lib/mailer/index.js'
 import { kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import type { ToolContext } from '../tools/types'
-import {
-  broken,
-  checkLocalFile,
-  downloadDir,
-  errMsg,
-  fail,
-  json,
-  needsSetup,
-  portOpen,
-  readValues,
-  ready,
-  safeFileName,
-  type ConnectorDef,
-  type Health,
-  type NativeTool,
-} from './common'
+import { broken, checkLocalFile, downloadDir, errMsg, fail, json, needsSetup, portOpen, readValues, ready, safeFileName, type ConnectorDef, type Health, type NativeTool } from './common'
 import { ownerName } from '../owner'
 
 const log = logger('mail')
@@ -152,7 +137,10 @@ const fmtAddr = (a: MessageAddressObject[] | undefined) => (a ?? []).map((x) => 
 const parsedAddrs = (a: AddressObject | AddressObject[] | undefined) =>
   (Array.isArray(a) ? a : a ? [a] : []).flatMap((x) => x.value).map((x) => (x.name ? `${x.name} <${x.address}>` : (x.address ?? '')))
 const plainAddrs = (a: AddressObject | AddressObject[] | undefined) =>
-  (Array.isArray(a) ? a : a ? [a] : []).flatMap((x) => x.value).map((x) => x.address ?? '').filter(Boolean)
+  (Array.isArray(a) ? a : a ? [a] : [])
+    .flatMap((x) => x.value)
+    .map((x) => x.address ?? '')
+    .filter(Boolean)
 
 function dayStart(s: unknown, name: string): Date | undefined {
   if (s === undefined || s === null || s === '') return undefined
@@ -162,7 +150,11 @@ function dayStart(s: unknown, name: string): Date | undefined {
 
 function asList(v: unknown): string[] {
   if (v === undefined || v === null || v === '') return []
-  return (Array.isArray(v) ? v : [v]).map(String).flatMap((s) => s.split(',')).map((s) => s.trim()).filter(Boolean)
+  return (Array.isArray(v) ? v : [v])
+    .map(String)
+    .flatMap((s) => s.split(','))
+    .map((s) => s.trim())
+    .filter(Boolean)
 }
 
 async function specialFolder(c: ImapFlow, use: string, fallback: string) {
@@ -253,7 +245,11 @@ async function read(a: any) {
   return withImap(async (c) => {
     const { parsed, flags } = await fetchParsed(c, a.id)
     let body = parsed.text ?? ''
-    if (!body.trim() && typeof parsed.html === 'string') body = parsed.html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+    if (!body.trim() && typeof parsed.html === 'string')
+      body = parsed.html
+        .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
     return {
       id: a.id,
       messageId: parsed.messageId,
@@ -273,10 +269,7 @@ async function read(a: any) {
 async function getAttachment(a: any) {
   return withImap(async (c) => {
     const { parsed } = await fetchParsed(c, a.id)
-    const att =
-      typeof a.filename === 'string' && a.filename
-        ? parsed.attachments.find((x) => x.filename === a.filename)
-        : parsed.attachments[Number(a.index ?? 0)]
+    const att = typeof a.filename === 'string' && a.filename ? parsed.attachments.find((x) => x.filename === a.filename) : parsed.attachments[Number(a.index ?? 0)]
     if (!att) throw new Error(`No such attachment. This message has: ${parsed.attachments.map((x, i) => `${i}: ${x.filename}`).join(', ') || 'no attachments'}.`)
     const file = path.join(downloadDir(ID), safeFileName(att.filename, 'attachment'))
     fs.writeFileSync(file, att.content, { mode: 0o600 })
@@ -337,12 +330,9 @@ async function sendMail(msg: Mail.Options): Promise<string> {
   } catch (e) {
     const err = e as { responseCode?: number; code?: string; message: string }
     if (err.code === 'ECONNREFUSED') throw new Error(`Not sent: ${BRIDGE_DOWN}.`)
-    if (err.responseCode || err.code === 'EAUTH' || err.code === 'EENVELOPE' || err.code === 'EMESSAGE')
-      throw new Error(`Not sent: ${err.message}`)
+    if (err.responseCode || err.code === 'EAUTH' || err.code === 'EENVELOPE' || err.code === 'EMESSAGE') throw new Error(`Not sent: ${err.message}`)
     // connection dropped mid-send: we can't know if it went out
-    throw new Error(
-      `The send may or may not have gone through (${err.message}). Check Sent with mail_search {"folder":"Sent","since":"<today>"} before trying again — never resend blindly.`,
-    )
+    throw new Error(`The send may or may not have gone through (${err.message}). Check Sent with mail_search {"folder":"Sent","since":"<today>"} before trying again — never resend blindly.`)
   } finally {
     t.close()
   }
@@ -400,10 +390,7 @@ async function forward(a: any) {
     cc: asList(a.cc),
     subject: /^fwd?:/i.test(p.subject ?? '') ? p.subject : `Fwd: ${p.subject ?? ''}`,
     text: `${a.body ? `${a.body}\n\n` : ''}${header}\n\n${p.text ?? ''}`,
-    attachments: [
-      ...(keep ? p.attachments.map((x) => ({ filename: x.filename, content: x.content, contentType: x.contentType })) : []),
-      ...attachmentsFrom(a.attachments),
-    ],
+    attachments: [...(keep ? p.attachments.map((x) => ({ filename: x.filename, content: x.content, contentType: x.contentType })) : []), ...attachmentsFrom(a.attachments)],
   })
 }
 
@@ -488,7 +475,15 @@ async function mark(a: any) {
 const idsSchema = { type: 'array', items: { type: 'string' }, description: 'message ids from mail_search, e.g. ["INBOX:1234"]' }
 const attachSchema = { type: 'array', items: { type: 'string' }, description: "absolute paths of files in igor's files folder or a temp folder" }
 
-function tool(name: string, description: string, effect: NativeTool['effect'], properties: Record<string, unknown>, required: string[], fn: (a: any, ctx: ToolContext) => Promise<unknown>, describe?: (a: any) => string): NativeTool {
+function tool(
+  name: string,
+  description: string,
+  effect: NativeTool['effect'],
+  properties: Record<string, unknown>,
+  required: string[],
+  fn: (a: any, ctx: ToolContext) => Promise<unknown>,
+  describe?: (a: any) => string,
+): NativeTool {
   return {
     name,
     description,
@@ -550,7 +545,15 @@ const mailTools = (): NativeTool[] => [
     'send',
     `Send a new email from ${ownerName()}'s Proton address. Plain-text body. If the result says the outcome is unknown, check Sent before retrying. Before messaging someone for ${ownerName()}, set up a \`watch\` for their reply.`,
     'external',
-    { to: { type: 'array', items: { type: 'string' } }, cc: { type: 'array', items: { type: 'string' } }, bcc: { type: 'array', items: { type: 'string' } }, subject: { type: 'string' }, body: { type: 'string' }, attachments: attachSchema, from: { type: 'string', description: `only to send from another of ${ownerName()}'s Proton addresses` } },
+    {
+      to: { type: 'array', items: { type: 'string' } },
+      cc: { type: 'array', items: { type: 'string' } },
+      bcc: { type: 'array', items: { type: 'string' } },
+      subject: { type: 'string' },
+      body: { type: 'string' },
+      attachments: attachSchema,
+      from: { type: 'string', description: `only to send from another of ${ownerName()}'s Proton addresses` },
+    },
     ['to', 'subject', 'body'],
     send,
     (a) => `Email ${asList(a.to).join(', ')}: ${a.subject ?? ''}`,
@@ -566,9 +569,16 @@ const mailTools = (): NativeTool[] => [
   ),
   tool(
     'forward',
-    "Forward an email by id, with its attachments unless includeAttachments is false. body goes above the forwarded message.",
+    'Forward an email by id, with its attachments unless includeAttachments is false. body goes above the forwarded message.',
     'external',
-    { id: { type: 'string' }, to: { type: 'array', items: { type: 'string' } }, cc: { type: 'array', items: { type: 'string' } }, body: { type: 'string' }, includeAttachments: { type: 'boolean' }, attachments: attachSchema },
+    {
+      id: { type: 'string' },
+      to: { type: 'array', items: { type: 'string' } },
+      cc: { type: 'array', items: { type: 'string' } },
+      body: { type: 'string' },
+      includeAttachments: { type: 'boolean' },
+      attachments: attachSchema,
+    },
     ['id', 'to'],
     forward,
     (a) => `Forward email ${a.id} to ${asList(a.to).join(', ')}`,
@@ -577,7 +587,14 @@ const mailTools = (): NativeTool[] => [
     'draft',
     `Save a draft in Drafts for ${ownerName()} to review and send (pass replyToId to draft a threaded reply).`,
     'write',
-    { to: { type: 'array', items: { type: 'string' } }, cc: { type: 'array', items: { type: 'string' } }, subject: { type: 'string' }, body: { type: 'string' }, replyToId: { type: 'string' }, attachments: attachSchema },
+    {
+      to: { type: 'array', items: { type: 'string' } },
+      cc: { type: 'array', items: { type: 'string' } },
+      subject: { type: 'string' },
+      body: { type: 'string' },
+      replyToId: { type: 'string' },
+      attachments: attachSchema,
+    },
     ['body'],
     draft,
   ),

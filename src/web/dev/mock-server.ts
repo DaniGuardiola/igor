@@ -16,14 +16,7 @@
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type {
-  AddMatrixAccountInput,
-  AgentAvatarOption,
-  CreateAgentInput,
-  CreateAgentRequest,
-  OwnerProfileInput,
-  UpdateAgentInput,
-} from '../../shared/api'
+import type { AddMatrixAccountInput, AgentAvatarOption, CreateAgentInput, CreateAgentRequest, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
 import { npmPackage } from '../../shared/npm'
 import type {
   ActionPart,
@@ -344,7 +337,12 @@ const DRAFT_INSTRUCTIONS = `You're my personal assistant. Warm, direct and brief
 /** main threads that were set up here (they keep the script after Done, for the demo) */
 const setupThreads = new Set<string>()
 
-const slugify = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'assistant'
+const slugify = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'assistant'
 
 /** The slug follows the name; the old one keeps working (previousSlugs). */
 function rename(a: Agent, name: string) {
@@ -441,9 +439,7 @@ async function setupRun(threadId: string, agent: Agent, text: string | null) {
       await tool(threadId, runId, 'set_owner_profile', { name }, 'Saved', parts, signal, 500)
       owner = { name, timezone: ownerTz, about: '', matrixUserId: null }
       appEvent({ type: 'profile.changed' })
-      await say(
-        `Nice to meet you, ${name}! What would you like help with: mail, your calendar, errands? And what should I be called? If nothing comes to mind, I like **Maple**.`,
-      )
+      await say(`Nice to meet you, ${name}! What would you like help with: mail, your calendar, errands? And what should I be called? If nothing comes to mind, I like **Maple**.`)
     } else if (!agent.name) {
       const name = pickName(text)
       const description = 'Keeps your days on track: mail, calendar and errands.'
@@ -559,7 +555,12 @@ app.post('/api/web-access/check', async (c) => {
 })
 app.get('/api/setup', (c) =>
   c.json({
-    ...data.setupState(agents.some((a) => !a.setup), agents, profile(), listConnectors()),
+    ...data.setupState(
+      agents.some((a) => !a.setup),
+      agents,
+      profile(),
+      listConnectors(),
+    ),
     matrixBots: listMatrix().map((m) => ({ id: m.id, userId: m.userId, inUseBy: m.inUseBy })),
     timezone: owner?.timezone ?? ownerTz,
   }),
@@ -735,12 +736,23 @@ app.patch('/api/todos/:id', async (c) => {
 
 app.get('/api/threads/:id', (c) => {
   const id = c.req.param('id')
-  const task = Object.values(data.tasks).flat().find((t) => t.id === id)
+  const task = Object.values(data.tasks)
+    .flat()
+    .find((t) => t.id === id)
   if (task) return c.json(task)
   const agent = agents.find((a) => a.mainThreadId === id)
   if (!agent) return c.json({ error: 'No such thread.' }, 404)
   const t = log(id)
-  return c.json({ id, agentId: agent.id, kind: 'main', title: agent.name, parentThreadId: null, status: t.running ? 'running' : 'idle', createdAt: agent.createdAt, updatedAt: new Date().toISOString() })
+  return c.json({
+    id,
+    agentId: agent.id,
+    kind: 'main',
+    title: agent.name,
+    parentThreadId: null,
+    status: t.running ? 'running' : 'idle',
+    createdAt: agent.createdAt,
+    updatedAt: new Date().toISOString(),
+  })
 })
 app.get('/api/threads/:id/messages', (c) => {
   const t = log(c.req.param('id'))
@@ -889,7 +901,14 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
   if (t.kind === 'url') {
     if (t.url.includes('fail') || t.url.includes('localhost:9')) return { ok: false, tools: [], error: `Nothing answered at ${new URL(t.url).host}. Is the server running?` }
     if (!Object.keys(t.headers).length && t.url.includes('auth')) return { ok: false, tools: [], error: 'The server said you need to sign in (401). Add the key it gave you as a header.' }
-    return { ok: true, tools: [{ name: 'search', description: 'Search the web.' }, { name: 'fetch', description: 'Fetch a page as text.' }], error: null }
+    return {
+      ok: true,
+      tools: [
+        { name: 'search', description: 'Search the web.' },
+        { name: 'fetch', description: 'Fetch a page as text.' },
+      ],
+      error: null,
+    }
   }
   if (t.kind === 'npm' && /missing|404/.test(t.package)) return { ok: false, tools: [], error: `There's no package called ${t.package} on npm. Check its name.` }
   const known = ['npx', 'uvx', 'node', 'docker', 'bunx', 'python3']
@@ -906,7 +925,14 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
     }
   }
   if (words.some((a) => a.includes('fail'))) return { ok: false, tools: [], error: 'It started but stopped right away: "Error: missing API key". Check its environment variables.' }
-  return { ok: true, tools: [{ name: 'search_notes', description: 'Search notes.' }, { name: 'read_note', description: 'Read one note.' }], error: null }
+  return {
+    ok: true,
+    tools: [
+      { name: 'search_notes', description: 'Search notes.' },
+      { name: 'read_note', description: 'Read one note.' },
+    ],
+    error: null,
+  }
 }
 
 const parseTransport = (v: unknown, allowNull: boolean): CustomTransport | string => {
@@ -950,9 +976,7 @@ function mergeSecrets(id: string | null, t: CustomTransport): { run: CustomTrans
   return { run: t.kind === 'url' ? { ...t, headers: secrets } : { ...t, env: secrets }, secrets }
 }
 const masked = (t: CustomTransport): CustomTransport =>
-  t.kind === 'url'
-    ? { ...t, headers: Object.fromEntries(Object.keys(t.headers).map((k) => [k, null])) }
-    : { ...t, env: Object.fromEntries(Object.keys(t.env).map((k) => [k, null])) }
+  t.kind === 'url' ? { ...t, headers: Object.fromEntries(Object.keys(t.headers).map((k) => [k, null])) } : { ...t, env: Object.fromEntries(Object.keys(t.env).map((k) => [k, null])) }
 
 function applyConnectResult(x: ConnectorDetail, r: ConnectorTestResult) {
   if (x.state === 'disabled') return
@@ -962,7 +986,10 @@ function applyConnectResult(x: ConnectorDetail, r: ConnectorTestResult) {
     const old = new Map(x.tools.map((t) => [t.name, t]))
     x.tools = r.tools.map((t) => ({
       name: t.name,
-      label: t.name.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (ch) => ch.toUpperCase()),
+      label: t.name
+        .replace(/[_-]+/g, ' ')
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/^./, (ch) => ch.toUpperCase()),
       description: t.description,
       effect: /delete|remove/i.test(t.name) ? 'destructive' : /create|update|write|send|add/i.test(t.name) ? 'write' : 'read',
       policy: old.get(t.name)?.policy ?? 'default',
@@ -1055,7 +1082,10 @@ app.post('/api/connectors', async (c) => {
   if (!body.name?.trim()) return c.json({ error: 'Give it a name.' }, 400)
   const t = parseTransport(body.transport, false)
   if (typeof t === 'string') return c.json({ error: t }, 400)
-  const id = `c-${body.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Math.random().toString(36).slice(2, 5)}`
+  const id = `c-${body.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')}-${Math.random().toString(36).slice(2, 5)}`
   const { run, secrets } = mergeSecrets(null, t)
   data.customSecrets[id] = secrets
   const x: ConnectorDetail = {
@@ -1194,8 +1224,7 @@ app.post('/api/matrix/accounts', async (c) => {
     return c.json({ error: 'That homeserver address doesn’t look right.' }, 400)
   }
   await sleep(1500)
-  if (server.host.includes('nope') || server.host.includes('offline'))
-    return c.json({ error: `Couldn’t reach ${server.host}. Check the address and try again.` }, 400)
+  if (server.host.includes('nope') || server.host.includes('offline')) return c.json({ error: `Couldn’t reach ${server.host}. Check the address and try again.` }, 400)
   if (input.password === 'wrong') return c.json({ error: 'That username and password didn’t work. Check them and try again.' }, 400)
   const domain = server.host === 'matrix-client.matrix.org' ? 'matrix.org' : server.host.replace(/^matrix\./, '')
   const userId = username.startsWith('@') ? username : `@${username}:${domain}`
@@ -1203,7 +1232,10 @@ app.post('/api/matrix/accounts', async (c) => {
   const account: MatrixAccount = { id: nid('mx-'), userId, homeserver: server.origin, agentId: null, inUseBy: null, state: 'off', detail: null }
   matrixAccounts.push(account)
   appEvent({ type: 'agents.changed' })
-  return c.json(listMatrix().find((m) => m.id === account.id), 201)
+  return c.json(
+    listMatrix().find((m) => m.id === account.id),
+    201,
+  )
 })
 app.delete('/api/matrix/accounts/:id', async (c) => {
   const m = matrixAccounts.find((x) => x.id === c.req.param('id'))
@@ -1240,12 +1272,24 @@ app.post('/api/computer/start', (c) => {
 })
 app.post('/api/computer/rollback', (c) => c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() }))
 // Terminal (WebSocket, attached below) · Files · Health · What it sees
-registerComputerMock(app, (id) => agentById(id)?.name ?? null, () => appEvent({ type: 'agents.changed' }))
+registerComputerMock(
+  app,
+  (id) => agentById(id)?.name ?? null,
+  () => appEvent({ type: 'agents.changed' }),
+)
 app.get('/api/takeovers/:token', (c) => {
   const t = takeovers.get(c.req.param('token'))
   if (t) return c.json(t)
   if (c.req.param('token') === 'demo') {
-    const demo: Takeover = { id: 'demo', agentId: 'a-juniper', threadId: 't-juniper', reason: 'The train site wants a captcha before showing seats. Solve it and press Done.', status: 'requested', url: '/takeover/demo', createdAt: new Date().toISOString() }
+    const demo: Takeover = {
+      id: 'demo',
+      agentId: 'a-juniper',
+      threadId: 't-juniper',
+      reason: 'The train site wants a captcha before showing seats. Solve it and press Done.',
+      status: 'requested',
+      url: '/takeover/demo',
+      createdAt: new Date().toISOString(),
+    }
     takeovers.set('demo', demo)
     return c.json(demo)
   }

@@ -45,12 +45,10 @@ const SILENCE_LIMIT_MS = 50 * 60_000
 const NO_BROWSER = '/run/igor/no-browser'
 /** igor-run session of the sign-in (`claude setup-token` under a pty) */
 const SIGNIN_SESSION = 'claude-signin'
-export const lostNote = () =>
-  `[igor: this conversation's earlier messages could not be restored, so you're starting fresh. Ask ${ownerName()} if you need context.]`
+export const lostNote = () => `[igor: this conversation's earlier messages could not be restored, so you're starting fresh. Ask ${ownerName()} if you need context.]`
 export const steerLead = () => `[${ownerName('The user')} sent this new message while you were working. It is from them, not from a tool.]`
 /** lead for a steered message that isn't the owner's (a helper's result, another agent, a takeover note) */
-export const steerLeadOther = () =>
-  `[A new message arrived while you were working. Its header line says who it is from: it is not from ${ownerName()}, and not from a tool.]`
+export const steerLeadOther = () => `[A new message arrived while you were working. Its header line says who it is from: it is not from ${ownerName()}, and not from a tool.]`
 
 /** The text of a steered message: a lead line that says who it is from, then the message. */
 export function steerText(input: BrainInput): string {
@@ -143,8 +141,7 @@ async function runAuthStatus(): Promise<AuthStatus> {
   // stdout holds account details: parse it, never log it.
   try {
     const j = JSON.parse(r.stdout)
-    if (typeof j.authMethod === 'string' && /api.?key/i.test(j.authMethod))
-      log.error(`Claude Code in the computer reports an API key (${j.authMethod}), not the owner's subscription`)
+    if (typeof j.authMethod === 'string' && /api.?key/i.test(j.authMethod)) log.error(`Claude Code in the computer reports an API key (${j.authMethod}), not the owner's subscription`)
     return { loggedIn: j.loggedIn === true, detail: j.loggedIn === true ? null : 'Sign in to Claude to use it.' }
   } catch {}
   if (computerAbsent(r.stderr)) return whileDown(!!token)
@@ -198,10 +195,10 @@ export function createClaudeBrain(s: Services): Brain {
         `mkdir -p ${NO_BROWSER} && ln -sfn /bin/true ${NO_BROWSER}/xdg-open`,
         `PATH=${NO_BROWSER}:$PATH exec ${CLAUDE_IN_COMPUTER} setup-token`,
       ].join('; ')
-      return spawnExec(
-        [IGOR_RUN, SIGNIN_SESSION, 'script', '-qfec', script, '/dev/null'],
-        { cwd: '/config', env: { HOME: '/config', CLAUDE_CONFIG_DIR, TERM: 'xterm-256color', LANG: 'en_US.UTF-8', DISPLAY: '', TZ: ownerTimezone(), ...claudeEnv() } },
-      )
+      return spawnExec([IGOR_RUN, SIGNIN_SESSION, 'script', '-qfec', script, '/dev/null'], {
+        cwd: '/config',
+        env: { HOME: '/config', CLAUDE_CONFIG_DIR, TERM: 'xterm-256color', LANG: 'en_US.UTF-8', DISPLAY: '', TZ: ownerTimezone(), ...claudeEnv() },
+      })
     },
     kill: () => killSession(SIGNIN_SESSION),
     onToken: (token) => {
@@ -239,8 +236,7 @@ export function createClaudeBrain(s: Services): Brain {
     async status(): Promise<BrainStatus> {
       const cfg = settings()
       const base = { id: 'claude' as const, name: 'Claude', models: health.models ?? FALLBACK_MODELS, defaultModel: cfg.claude.defaultModel }
-      if (health.signedOutSeen)
-        return { ...base, state: 'signed_out', detail: readToken() ? "Claude's sign-in stopped working. Sign in again." : 'Sign in to Claude to use it.' }
+      if (health.signedOutSeen) return { ...base, state: 'signed_out', detail: readToken() ? "Claude's sign-in stopped working. Sign in again." : 'Sign in to Claude to use it.' }
       const auth = await authStatus()
       if (auth.missing) return { ...base, state: 'unavailable', detail: auth.detail }
       if (auth.waiting && !auth.loggedIn) return { ...base, state: 'waiting', detail: auth.detail }
@@ -374,7 +370,14 @@ export class ClaudeSession implements BrainSession {
       allowedTools: [...NATIVE_TOOLS, `mcp__${MCP_SERVER}`],
       // No permission prompts: the computer is the agent's own; igor gates risky tools inside them (approvals).
       permissionMode: 'dontAsk',
-      mcpServers: { [MCP_SERVER]: igorSdkServer(MCP_SERVER, this.opts.tools, (t, a, c) => this.s.tools.execute(t, a, c), () => this.runCtx) },
+      mcpServers: {
+        [MCP_SERVER]: igorSdkServer(
+          MCP_SERVER,
+          this.opts.tools,
+          (t, a, c) => this.s.tools.execute(t, a, c),
+          () => this.runCtx,
+        ),
+      },
       includePartialMessages: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       model: this.model,

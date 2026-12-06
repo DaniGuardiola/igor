@@ -3,7 +3,22 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { backupName, backupRunArgs, backupSpaceProblem, backupsToDelete, runBackup, CHORE_IDLE_MS, CHROME_IDLE_MS, emptyChores, imagesToPrune, listBackups, nextChore, parseFreed, parseMemorySample, WEEK } from './chores'
+import {
+  backupName,
+  backupRunArgs,
+  backupSpaceProblem,
+  backupsToDelete,
+  runBackup,
+  CHORE_IDLE_MS,
+  CHROME_IDLE_MS,
+  emptyChores,
+  imagesToPrune,
+  listBackups,
+  nextChore,
+  parseFreed,
+  parseMemorySample,
+  WEEK,
+} from './chores'
 
 const now = Date.parse('2026-12-06T12:00:00Z')
 const ago = (ms: number) => new Date(now - ms).toISOString()
@@ -36,7 +51,7 @@ test('weekly tidy, then weekly backup, after 30 quiet minutes; a failure waits a
   assert.equal(nextChore({ ...due, state: { ...due.state, lastTidyAt: ago(10), backupTriedAt: ago(25 * 3600_000) } }), 'backup')
 })
 
-test('images: all tags of igor\'s repo but the current one and :previous', () => {
+test("images: all tags of igor's repo but the current one and :previous", () => {
   const lines = 'igor-computer:aaa\nigor-computer:bbb\nigor-computer:previous\nigor-computer:<none>\nother:aaa\n'
   assert.deepEqual(imagesToPrune(lines, ['igor-computer:bbb', 'igor-computer:previous'], 'igor-computer'), ['igor-computer:aaa'])
   assert.deepEqual(imagesToPrune(lines, ['', 'igor-computer:previous'], 'igor-computer'), ['igor-computer:aaa', 'igor-computer:bbb'])
@@ -47,14 +62,28 @@ test('backups: read-only volume, no network, caches left out; newest four kept',
   assert.ok(args.includes('type=volume,source=igor-computer-config,target=/v,readonly'))
   assert.deepEqual(args.slice(args.indexOf('--network'), args.indexOf('--network') + 2), ['--network', 'none'])
   const script = args[args.length - 1]
-  for (const ex of ["--exclude='./scratch'", "--exclude='node_modules'", "--exclude='./chrome/*/Cache'", "--exclude='./go/pkg/mod'", "--exclude='./.cargo/registry'", "--exclude='.venv'"]) assert.ok(script.includes(ex), ex)
+  for (const ex of ["--exclude='./scratch'", "--exclude='node_modules'", "--exclude='./chrome/*/Cache'", "--exclude='./go/pkg/mod'", "--exclude='./.cargo/registry'", "--exclude='.venv'"])
+    assert.ok(script.includes(ex), ex)
   assert.match(script, /zstd/)
   assert.equal(backupName(new Date('2026-12-06T23:00:00Z')), 'computer-2026-12-06.tar.zst')
-  const names = ['computer-2026-11-01.tar.zst', 'computer-2026-11-08.tar.zst', 'computer-2026-11-15.tar.zst', 'computer-2026-11-22.tar.zst', 'computer-2026-11-29.tar.zst', 'computer-2026-12-06.tar.zst.partial', 'notes.txt']
+  const names = [
+    'computer-2026-11-01.tar.zst',
+    'computer-2026-11-08.tar.zst',
+    'computer-2026-11-15.tar.zst',
+    'computer-2026-11-22.tar.zst',
+    'computer-2026-11-29.tar.zst',
+    'computer-2026-12-06.tar.zst.partial',
+    'notes.txt',
+  ]
   assert.deepEqual(backupsToDelete(names), ['computer-2026-11-01.tar.zst', 'computer-2026-12-06.tar.zst.partial'])
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-backups-'))
   for (const n of names) fs.writeFileSync(path.join(dir, n), 'x')
-  assert.deepEqual(listBackups(dir).map((b) => b.name).slice(0, 2), ['computer-2026-11-29.tar.zst', 'computer-2026-11-22.tar.zst'])
+  assert.deepEqual(
+    listBackups(dir)
+      .map((b) => b.name)
+      .slice(0, 2),
+    ['computer-2026-11-29.tar.zst', 'computer-2026-11-22.tar.zst'],
+  )
 })
 
 test('backups: skipped without room on the Mac', () => {

@@ -17,13 +17,7 @@ export const IGOR_TOOL_TIMEOUT_MS = 45 * 60_000
  * An SDK MCP server (`mcpServers: { igor: … }`) serving `tools`. `ctx` returns the context of the run
  * in progress, or null between runs (a call then fails without running).
  */
-export function igorSdkServer(
-  name: string,
-  tools: ToolDef[],
-  execute: Execute,
-  ctx: () => ToolContext | null,
-  heartbeatMs = PROGRESS_HEARTBEAT_MS,
-): McpSdkServerConfigWithInstance {
+export function igorSdkServer(name: string, tools: ToolDef[], execute: Execute, ctx: () => ToolContext | null, heartbeatMs = PROGRESS_HEARTBEAT_MS): McpSdkServerConfigWithInstance {
   const server = new Server({ name, version: '0.2.0' }, { capabilities: { tools: {} } })
   const byName = new Map(tools.map((t) => [t.name, t]))
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools.map(toMcpTool) }))
@@ -41,9 +35,7 @@ export function igorSdkServer(
       progressToken === undefined
         ? undefined
         : setInterval(() => {
-            extra
-              .sendNotification({ method: 'notifications/progress', params: { progressToken, progress: ++beats, message: `${tool.name} is still running` } })
-              .catch(() => {})
+            extra.sendNotification({ method: 'notifications/progress', params: { progressToken, progress: ++beats, message: `${tool.name} is still running` } }).catch(() => {})
           }, heartbeatMs)
     heartbeat?.unref?.()
     try {

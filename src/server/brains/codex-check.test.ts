@@ -44,7 +44,11 @@ test('gate: one check at a time, then not again for 6 h after it passes', async 
   assert.equal(gate.due(), true)
   const p = gate.maybeRun(check, (r) => results.push(r))
   assert.ok(p)
-  assert.equal(gate.maybeRun(check, (r) => results.push(r)), null, 'no second check while one runs')
+  assert.equal(
+    gate.maybeRun(check, (r) => results.push(r)),
+    null,
+    'no second check while one runs',
+  )
   assert.equal(gate.running(), true)
   d.resolve('ok')
   assert.equal(await p, 'ok')
@@ -52,7 +56,11 @@ test('gate: one check at a time, then not again for 6 h after it passes', async 
   assert.equal(gate.running(), false)
   assert.equal(calls, 1)
   c.advance(5.9 * H)
-  assert.equal(gate.maybeRun(check, () => {}), null, 'cached for 6 h')
+  assert.equal(
+    gate.maybeRun(check, () => {}),
+    null,
+    'cached for 6 h',
+  )
   c.advance(0.2 * H)
   assert.equal(gate.due(), true)
 })
@@ -64,13 +72,34 @@ test('gate: finished turns count as proof; inconclusive checks retry after 30 mi
   c.advance(5 * H)
   assert.equal(gate.due(), false, 'a turn 5 h ago is recent enough')
   c.advance(1 * H)
-  assert.equal(await gate.maybeRun(async () => 'inconclusive', () => {}), 'inconclusive')
+  assert.equal(
+    await gate.maybeRun(
+      async () => 'inconclusive',
+      () => {},
+    ),
+    'inconclusive',
+  )
   c.advance(0.4 * H)
   assert.equal(gate.due(), false)
   c.advance(0.1 * H)
-  assert.equal(await gate.maybeRun(async () => { throw new Error('boom') }, () => {}), 'inconclusive', 'a throwing check is inconclusive')
+  assert.equal(
+    await gate.maybeRun(
+      async () => {
+        throw new Error('boom')
+      },
+      () => {},
+    ),
+    'inconclusive',
+    'a throwing check is inconclusive',
+  )
   c.advance(0.5 * H)
-  assert.equal(await gate.maybeRun(async () => 'rate_limited', () => {}), 'rate_limited')
+  assert.equal(
+    await gate.maybeRun(
+      async () => 'rate_limited',
+      () => {},
+    ),
+    'rate_limited',
+  )
   assert.equal(gate.due(), false, 'a usage limit still proves the login works')
   gate.reset()
   assert.equal(gate.due(), true)
@@ -78,7 +107,12 @@ test('gate: finished turns count as proof; inconclusive checks retry after 30 mi
 
 test('gate: a synchronous throw from the check does not escape', async () => {
   const gate = new CheckGate({ intervalMs: 1, retryMs: 1 })
-  const r = gate.maybeRun(() => { throw new Error('sync') }, () => {})
+  const r = gate.maybeRun(
+    () => {
+      throw new Error('sync')
+    },
+    () => {},
+  )
   assert.equal(await r, 'inconclusive')
 })
 
@@ -88,11 +122,14 @@ test('runCheck: parses a finished process, and kills one that hangs', async () =
   assert.equal(await runCheck(node(`console.log('{"type":"turn.completed"}')`), { timeoutMs: 10_000 }), 'ok')
   let pid: number | undefined
   const t0 = Date.now()
-  const r = await runCheck(() => {
-    const c = node('setInterval(() => {}, 1000)')()
-    pid = c.pid
-    return c
-  }, { timeoutMs: 300 })
+  const r = await runCheck(
+    () => {
+      const c = node('setInterval(() => {}, 1000)')()
+      pid = c.pid
+      return c
+    },
+    { timeoutMs: 300 },
+  )
   assert.equal(r, 'inconclusive')
   assert.ok(Date.now() - t0 < 5_000)
   assert.throws(() => process.kill(pid!, 0), 'the hung check is gone')

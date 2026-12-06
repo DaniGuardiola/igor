@@ -27,9 +27,7 @@ export function canonicalMemoryPath(rel: string): string {
     const db = getDb()
     if (db.prepare('SELECT 1 FROM agent WHERE folder = ?').get(m[1])) return rel
     const row = (db.prepare('SELECT COALESCE(folder, slug) AS folder FROM agent WHERE slug = ?').get(m[1]) ??
-      db.prepare('SELECT COALESCE(a.folder, a.slug) AS folder FROM agent_alias x JOIN agent a ON a.id = x.agent_id WHERE x.slug = ?').get(m[1])) as
-      | { folder: string }
-      | undefined
+      db.prepare('SELECT COALESCE(a.folder, a.slug) AS folder FROM agent_alias x JOIN agent a ON a.id = x.agent_id WHERE x.slug = ?').get(m[1])) as { folder: string } | undefined
     return row ? `agents/${row.folder}/${m[2]}` : rel
   } catch {
     return rel

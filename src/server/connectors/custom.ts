@@ -218,8 +218,7 @@ export function readTransport(id: string): SavedTransport | null {
   return null
 }
 
-const strings = (r: unknown): Record<string, string> =>
-  r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).filter(([, v]) => typeof v === 'string')) : {}
+const strings = (r: unknown): Record<string, string> => (r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).filter(([, v]) => typeof v === 'string')) : {})
 
 export function writeTransport(id: string, t: SavedTransport) {
   if (!ID_RE.test(id)) throw new Error(`Bad connector id "${id}".`)
@@ -243,8 +242,7 @@ export function resolveCommand(command: string): { bin: string } | { error: stri
   if (c.includes('/') && !path.isAbsolute(c)) return { error: `Use the full path of the program (starting with /), or just its name: "${command}" isn't either.` }
   const bin = resolveBin(c)
   if (bin) return { bin }
-  if (/\s/.test(c) && !path.isAbsolute(c))
-    return { error: `Can't find a program called "${command}". Put only the program in Command and the rest in Arguments.` }
+  if (/\s/.test(c) && !path.isAbsolute(c)) return { error: `Can't find a program called "${command}". Put only the program in Command and the rest in Arguments.` }
   return { error: `Can't find "${command}" on this Mac. Check it's installed, or use its full path.` }
 }
 

@@ -143,7 +143,13 @@ export function classifyPullError(r: RunResult): PullFailure {
   if (/no matching manifest|does not match the specified platform/.test(t)) return 'platform'
   if (/manifest unknown|: not found|not found: manifest|name unknown/.test(t)) return 'missing'
   if (/\bdenied\b|unauthorized|authentication required|forbidden/.test(t)) return 'denied'
-  if (r.timedOut || /timeout|timed out|no such host|dial tcp|connection (reset|refused)|network is unreachable|unexpected eof|\beof\b|tls handshake|temporary failure|server misbehaving|i\/o timeout|\b50[0-4]\b|too many requests|toomanyrequests/.test(t)) return 'network'
+  if (
+    r.timedOut ||
+    /timeout|timed out|no such host|dial tcp|connection (reset|refused)|network is unreachable|unexpected eof|\beof\b|tls handshake|temporary failure|server misbehaving|i\/o timeout|\b50[0-4]\b|too many requests|toomanyrequests/.test(
+      t,
+    )
+  )
+    return 'network'
   return 'other'
 }
 
@@ -293,14 +299,18 @@ export function createImageManager(d: ImageDeps) {
       const left = PUBLISH_GRACE_MS - (now() - u.since)
       if (!force && left > 0) {
         d.log.info(`${remote} isn't published yet; waiting for it (building it here in ${Math.ceil(left / 60_000)} min if it doesn't come)`)
-        set({ notice: `The prebuilt image for this version isn't published yet (it is built after each change); igor waits for it, and builds it on this Mac if it hasn't come in ${formatMinutes(left)}.` })
+        set({
+          notice: `The prebuilt image for this version isn't published yet (it is built after each change); igor waits for it, and builds it on this Mac if it hasn't come in ${formatMinutes(left)}.`,
+        })
         return 'wait'
       }
       d.log.info(`${remote} wasn't published; building it here`)
       set({ notice: null })
     } else if (p.why === 'denied') {
       d.log.warn(`can't pull ${remote} (${p.detail}): the package is private or doesn't exist; building it here`)
-      set({ notice: `Can't download the prebuilt image from ${repo()} (access denied: the package is private, or nothing is published there), so it is built on this Mac. Make the package public, or set computer.imageRepo in settings.json to where your images are published.` })
+      set({
+        notice: `Can't download the prebuilt image from ${repo()} (access denied: the package is private, or nothing is published there), so it is built on this Mac. Make the package public, or set computer.imageRepo in settings.json to where your images are published.`,
+      })
     } else {
       d.log.info(`no prebuilt image (${p.why}: ${p.detail}); building it here`)
       set({ notice: null })

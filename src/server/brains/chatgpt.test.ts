@@ -69,7 +69,11 @@ async function run(text: string, runId: string, during?: (ev: AguiEvent) => void
   }
   return evs
 }
-const textOf = (evs: AguiEvent[]) => evs.filter((e) => e.type === 'TEXT_MESSAGE_CONTENT').map((e) => String(e.delta ?? '')).join('')
+const textOf = (evs: AguiEvent[]) =>
+  evs
+    .filter((e) => e.type === 'TEXT_MESSAGE_CONTENT')
+    .map((e) => String(e.delta ?? ''))
+    .join('')
 const terminals = (evs: AguiEvent[]) => evs.filter((e) => e.type === 'RUN_FINISHED' || e.type === 'RUN_ERROR')
 
 test('status is ready with a login file and lists models', async () => {
@@ -88,8 +92,14 @@ test('first turn sends recent history, calls an igor tool through the bridge, re
   const evs = await run('echo please, and env', 'r1')
   history = []
   assert.equal(evs[0].type, 'RUN_STARTED')
-  assert.ok(evs.some((e) => e.type === 'TOOL_CALL_START' && e.toolCallName === 'echo'), 'echo tool call shown')
-  assert.ok(evs.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')), 'echo result shown')
+  assert.ok(
+    evs.some((e) => e.type === 'TOOL_CALL_START' && e.toolCallName === 'echo'),
+    'echo tool call shown',
+  )
+  assert.ok(
+    evs.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')),
+    'echo result shown',
+  )
   const text = textOf(evs)
   assert.match(text, /Tool said: echo: hi/)
   const env = JSON.parse(text.slice(text.indexOf('{')))
@@ -155,7 +165,10 @@ test('interrupt kills codex quickly and ends cleanly', async () => {
   assert.equal(last.interrupted, true)
   assert.ok(computer.killed.includes('codex-smoke-threadsmoke'), 'stopped with igor-run --kill in the computer')
   await new Promise((r) => setTimeout(r, 300))
-  assert.deepEqual(descendants(process.pid).filter((p) => /fake-codex/.test(p.command)), [])
+  assert.deepEqual(
+    descendants(process.pid).filter((p) => /fake-codex/.test(p.command)),
+    [],
+  )
 })
 
 test('a sign-in failure becomes one clear RUN_ERROR and status turns signed_out until a new login', async () => {
@@ -172,7 +185,10 @@ test('a sign-in failure becomes one clear RUN_ERROR and status turns signed_out 
 })
 
 test('a computer that is down is one clear error, not a sign-in problem', async () => {
-  const down = createChatgptBrain(s, { check: async () => 'ok', probe: async () => ({ mtime: null, loggedIn: false, detail: null, models: null, down: 'Error response from daemon: container x is not running' }) })
+  const down = createChatgptBrain(s, {
+    check: async () => 'ok',
+    probe: async () => ({ mtime: null, loggedIn: false, detail: null, models: null, down: 'Error response from daemon: container x is not running' }),
+  })
   // nothing known yet: waiting, in plain words (no Docker text)
   const st = await down.status()
   assert.equal(st.state, 'waiting')
@@ -187,7 +203,8 @@ test('a sign-in while the computer was down starts it and asks again: no new sig
   const s2 = { ...s, computer: { ensureUp: async () => void (ensured++, (up = true)), addBusyCheck: () => () => {}, markSuspect: () => {} } } as unknown as typeof s
   const brain = createChatgptBrain(s2, {
     check: async () => 'ok',
-    probe: async () => (up ? { mtime: 1, loggedIn: true, detail: null, models: null, down: null } : { mtime: null, loggedIn: false, detail: null, models: null, down: 'No such container: igor-computer' }),
+    probe: async () =>
+      up ? { mtime: 1, loggedIn: true, detail: null, models: null, down: null } : { mtime: null, loggedIn: false, detail: null, models: null, down: 'No such container: igor-computer' },
     spawnLogin: () => {
       spawned++
       throw new Error('should not start')

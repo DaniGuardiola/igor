@@ -144,12 +144,28 @@ const TEXT_EXT = new Set(
 const TEXT_NAMES = new Set(['makefile', 'dockerfile', 'readme', 'license', 'changelog', 'procfile', 'gemfile', 'rakefile', 'vagrantfile', 'justfile'])
 const MD_EXT = new Set(['md', 'markdown', 'mdx'])
 const IMAGE_TYPES: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
-  avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
 }
 const OTHER_TYPES: Record<string, string> = {
-  pdf: 'application/pdf', zip: 'application/zip', gz: 'application/gzip', tgz: 'application/gzip', mp3: 'audio/mpeg', m4a: 'audio/mp4',
-  wav: 'audio/wav', ogg: 'audio/ogg', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  gz: 'application/gzip',
+  tgz: 'application/gzip',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -278,7 +294,12 @@ export interface WorkspaceDeps {
 
 /** an igor-files exit code → an error for the owner */
 function wsError(r: RunResult, what: string): FileOpError {
-  const why = r.stderr.replace(/^igor-files: /gm, '').trim().split('\n').pop() || 'unknown error'
+  const why =
+    r.stderr
+      .replace(/^igor-files: /gm, '')
+      .trim()
+      .split('\n')
+      .pop() || 'unknown error'
   if (r.timedOut) return new FileOpError(503, `The computer took too long to ${what}.`)
   if (/no such container|is not running|cannot connect/i.test(r.stderr)) return new FileOpError(503, "The computer isn't running.")
   switch (r.code) {
@@ -537,7 +558,9 @@ export function createFiles(deps: FilesDeps) {
       // tar's exit 1: a file changed while it was read (the archive is still whole)
       if (inComputer(t.root)) return { name, body: wsStream(t.root, ['tar', computerPath(t)], [0, 1]) }
       const abs = hostPath(t)
-      const child = spawn('tar', ['-czf', '-', '--exclude', 'node_modules', '--exclude', '.git', '--exclude', '.trash', '-C', path.dirname(abs), '--', path.basename(abs)], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const child = spawn('tar', ['-czf', '-', '--exclude', 'node_modules', '--exclude', '.git', '--exclude', '.trash', '-C', path.dirname(abs), '--', path.basename(abs)], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
       return { name, body: childStream(child, { okCodes: [0, 1] }) }
     },
 
@@ -668,7 +691,10 @@ export function createFiles(deps: FilesDeps) {
       const fallback = untrashedName(trashName)
       if (inComputer(t.root)) {
         const originFile = `${COMPUTER_DIRS[t.root]}/${TRASH}/${ORIGINS}/${trashName}`
-        const origin = await wsRun(t.root, ['cat', originFile, '4096'], 'read where it was').then((r) => r.stdout.trim(), () => '')
+        const origin = await wsRun(t.root, ['cat', originFile, '4096'], 'read where it was').then(
+          (r) => r.stdout.trim(),
+          () => '',
+        )
         let dest = originTarget(rootT, origin, fallback)
         if (parentOf(dest).parts.length) {
           try {
@@ -680,7 +706,10 @@ export function createFiles(deps: FilesDeps) {
         }
         const listing = await service.list(parentOf(dest).path)
         const taken = new Set(listing.entries.map((e) => e.name.toLowerCase()))
-        dest = join(parentOf(dest), freeName(dest.parts[dest.parts.length - 1], (n) => taken.has(n.toLowerCase())))
+        dest = join(
+          parentOf(dest),
+          freeName(dest.parts[dest.parts.length - 1], (n) => taken.has(n.toLowerCase())),
+        )
         const r = await wsRun(t.root, ['rename', computerPath(t), computerPath(dest)], 'put it back')
         await wsRun(t.root, ['trash', originFile], 'tidy the trash').catch(() => {})
         const row = parseWsRows(r.stdout)[0]
@@ -710,7 +739,10 @@ export function createFiles(deps: FilesDeps) {
       }
       if (!folderWritable(parentOf(dest))) throw new FileOpError(409, "The assistant it belonged to is gone, so it can't go back. Download it instead.")
       const parentAbs = hostPath(parentOf(dest))
-      dest = join(parentOf(dest), freeName(dest.parts[dest.parts.length - 1], (n) => fs.existsSync(path.join(parentAbs, n))))
+      dest = join(
+        parentOf(dest),
+        freeName(dest.parts[dest.parts.length - 1], (n) => fs.existsSync(path.join(parentAbs, n))),
+      )
       fs.renameSync(from, hostPath(dest))
       fs.rmSync(originFile, { force: true })
       changed(dest.path)

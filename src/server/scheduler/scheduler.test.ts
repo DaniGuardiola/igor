@@ -51,7 +51,9 @@ test('one-off schedule fires once and is disabled', async () => {
   assert.match(r.text, /^Scheduled s-/)
   const [row] = schedulerStore.listSchedules('ag1')
   assert.equal(row.recurring, false)
-  getDb().prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), row.id)
+  getDb()
+    .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
+    .run(new Date(Date.now() - 1000).toISOString(), row.id)
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1)
@@ -68,7 +70,9 @@ test('recurring schedule advances; missed runs collapse; late runs say so', asyn
   await call('schedule', { task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
   const [row] = schedulerStore.listSchedules('ag1')
   assert.equal(row.recurring, true)
-  getDb().prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 3 * 86400_000).toISOString(), row.id)
+  getDb()
+    .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
+    .run(new Date(Date.now() - 3 * 86400_000).toISOString(), row.id)
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1, 'three missed days fire once')
@@ -130,7 +134,9 @@ test('a matched batch survives a restart in the batching window and fires instea
   sched.stop() // igor restarts before the batch flushes; the connector checkpoint has already moved on
   await sleep(60)
   assert.equal(started.length, 0)
-  getDb().prepare('UPDATE watch SET expires_at = ?').run(new Date(Date.now() - 1000).toISOString())
+  getDb()
+    .prepare('UPDATE watch SET expires_at = ?')
+    .run(new Date(Date.now() - 1000).toISOString())
   const next = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100 })
   next.start()
   try {
@@ -151,7 +157,9 @@ test('a matched batch survives a restart in the batching window and fires instea
 test('a stopped scheduler neither fires schedules nor flushes watches', async () => {
   await call('schedule', { task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })
   const [row] = schedulerStore.listSchedules('ag1')
-  getDb().prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), row.id)
+  getDb()
+    .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
+    .run(new Date(Date.now() - 1000).toISOString(), row.id)
   await call('watch', { source: 'mail', description: 'Reply from Ana', match: { from: 'ana@' }, task: 'Tell Sam what Ana replied.' })
   listener!({ source: 'mail', kind: 'email-received', summary: 'Email from Ana', data: { fromAddress: 'ana@x.com' } })
   sched.stop()
@@ -169,9 +177,17 @@ test('a stopped scheduler neither fires schedules nor flushes watches', async ()
 })
 
 test('expired watch runs its timeout task; without one it just expires', async () => {
-  await call('watch', { source: 'mail', description: 'Invoice from Ana', match: { from: 'ana@' }, task: 'File the invoice from Ana in Folders/money.', on_timeout: 'Tell Sam that Ana has not sent the invoice yet.' })
+  await call('watch', {
+    source: 'mail',
+    description: 'Invoice from Ana',
+    match: { from: 'ana@' },
+    task: 'File the invoice from Ana in Folders/money.',
+    on_timeout: 'Tell Sam that Ana has not sent the invoice yet.',
+  })
   await call('watch', { source: 'mail', description: 'Reply from Bob', match: { from: 'bob@' }, task: 'Tell Sam what Bob replied.' })
-  getDb().prepare('UPDATE watch SET expires_at = ?').run(new Date(Date.now() - 1000).toISOString())
+  getDb()
+    .prepare('UPDATE watch SET expires_at = ?')
+    .run(new Date(Date.now() - 1000).toISOString())
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1)

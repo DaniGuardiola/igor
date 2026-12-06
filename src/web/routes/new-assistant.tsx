@@ -104,16 +104,9 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
       </header>
 
       <main className="flex flex-1 flex-col items-center px-4 pb-6 sm:px-6">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-          className="flex w-full max-w-[560px] flex-1 flex-col"
-        >
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }} className="flex w-full max-w-[560px] flex-1 flex-col">
           <div className="mb-6 pt-4 sm:pt-12">
-            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] sm:text-[30px]">
-              {firstRun ? 'Welcome to igor' : 'A new assistant'}
-            </h1>
+            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] sm:text-[30px]">{firstRun ? 'Welcome to igor' : 'A new assistant'}</h1>
             <p className="mt-2 text-[15.5px] leading-relaxed text-muted-foreground">
               {firstRun
                 ? 'Let’s set up your first assistant. Start by picking the brain they think with. You can switch any time.'
@@ -176,9 +169,7 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
           <div className="flex-1" />
           <div className="mt-8 pb-[max(8px,env(safe-area-inset-bottom))]">
             <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center">
-              <p className="flex-1 text-[13px] leading-snug text-subtle-foreground max-sm:text-center">
-                Next, you’ll chat with them to set things up. Rather fill in a form? That’s right there too.
-              </p>
+              <p className="flex-1 text-[13px] leading-snug text-subtle-foreground max-sm:text-center">Next, you’ll chat with them to set things up. Rather fill in a form? That’s right there too.</p>
               <Button size="lg" variant={canAnswer ? 'primary' : 'outline'} onClick={() => void create()} loading={creating}>
                 {canAnswer || picked?.state === 'unavailable' ? 'Continue' : 'Continue without signing in'} <ArrowRight />
               </Button>
@@ -193,12 +184,7 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
 function BrainOption({ brain: b, selected, onSelect }: { brain: BrainStatus; selected: boolean; onSelect: () => void }) {
   const st = brainState(b)
   return (
-    <div
-      className={cn(
-        'rounded-2xl border bg-card shadow-soft transition-all',
-        selected ? 'border-foreground/70 ring-1 ring-foreground/70' : 'hover:border-border-strong',
-      )}
-    >
+    <div className={cn('rounded-2xl border bg-card shadow-soft transition-all', selected ? 'border-foreground/70 ring-1 ring-foreground/70' : 'hover:border-border-strong')}>
       <button
         type="button"
         role="radio"

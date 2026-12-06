@@ -59,13 +59,7 @@ export function approvalText(a: Pick<Approval, 'title' | 'detail' | 'status'>): 
     )
   }
   lines.push(
-    a.status === 'pending'
-      ? 'React ✅ to approve or ❌ to deny (or reply yes / no).'
-      : a.status === 'approved'
-        ? '✅ Approved'
-        : a.status === 'denied'
-          ? '❌ Denied'
-          : '⌛ Expired, not approved',
+    a.status === 'pending' ? 'React ✅ to approve or ❌ to deny (or reply yes / no).' : a.status === 'approved' ? '✅ Approved' : a.status === 'denied' ? '❌ Denied' : '⌛ Expired, not approved',
   )
   return lines.join('\n\n')
 }
@@ -163,8 +157,7 @@ export function mapInbound(ev: RawEvent, owner: string): Inbound {
   const content = ev.content ?? {}
   const rel = content['m.relates_to'] ?? {}
   if (ev.type === 'm.reaction') {
-    if (rel.rel_type === 'm.annotation' && typeof rel.event_id === 'string' && typeof rel.key === 'string')
-      return { kind: 'reaction', target: rel.event_id, key: rel.key }
+    if (rel.rel_type === 'm.annotation' && typeof rel.event_id === 'string' && typeof rel.key === 'string') return { kind: 'reaction', target: rel.event_id, key: rel.key }
     return { kind: 'ignore' }
   }
   if (ev.type !== 'm.room.message') return { kind: 'ignore' }

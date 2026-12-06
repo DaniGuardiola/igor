@@ -63,9 +63,15 @@ test('the summary line: calm when fine, says what needs a look first', () => {
   const raw = parseStatus(STATUS)!
   const disks = disksOf(raw)
   // /config on the VM's own disk is the same numbers twice: shown once; on a disk of its own it stays
-  assert.deepEqual(disks.map((d) => d.id), ['vm', 'cache'])
+  assert.deepEqual(
+    disks.map((d) => d.id),
+    ['vm', 'cache'],
+  )
   const own = disksOf({ ...raw, disks: [...raw.disks.filter((d) => d.mount !== '/config'), { mount: '/config', sizeBytes: 50 * GB, usedBytes: 5 * GB, freeBytes: 45 * GB }] })
-  assert.deepEqual(own.map((d) => d.id), ['vm', 'config', 'cache'])
+  assert.deepEqual(
+    own.map((d) => d.id),
+    ['vm', 'config', 'cache'],
+  )
   assert.deepEqual(summarize({ state: 'running', raw, disks, image: image() }), { summary: 'Healthy · 6.2 of 14 GB memory · 41 GB free · up to date', level: 'ok' })
   assert.match(summarize({ state: 'running', raw, disks, image: image({ updateReady: true }) }).summary, /update ready$/)
   const low = disksOf({ ...raw, disks: [{ mount: '/', sizeBytes: 100 * GB, usedBytes: 90 * GB, freeBytes: 10 * GB }] })
@@ -75,7 +81,7 @@ test('the summary line: calm when fine, says what needs a look first', () => {
   assert.deepEqual(summarize({ state: 'stopped', detail: "Docker isn't running.", raw: null, disks: [], image: null }), { summary: "Not running · Docker isn't running.", level: 'down' })
 })
 
-test('sessions name their assistant and thread; the owner\'s terminals are not listed', () => {
+test("sessions name their assistant and thread; the owner's terminals are not listed", () => {
   const raw = parseStatus(STATUS)!
   const live = parseSessionList('claude-thr_main1-a1b2c3 120\nterm-0a0b0c0d 130\ncodex-otto-thrtask9abcd 140\nclaude-signin 150\ngarbage\n')
   const s = sessionsOf(raw, live, look)
@@ -95,7 +101,10 @@ test('inventory: extras with where they bake into, and whether they already are'
   const inv = JSON.stringify({
     generatedAt: '2026-12-06T03:00:00Z',
     apt: [{ name: 'cowsay', version: '3.03', installedOn: '2026-12-01' }],
-    uv: [{ name: 'yt-dlp', version: '2026.12.6' }, { name: 'ruff', version: '0.9.0' }],
+    uv: [
+      { name: 'yt-dlp', version: '2026.12.6' },
+      { name: 'ruff', version: '0.9.0' },
+    ],
     npm: [{ name: '@scope/tool', version: '1.2.3' }],
     pipx: [],
     localBin: [{ name: 'claude', modifiedOn: '2026-12-02', shadows: '/usr/local/bin/claude' }],

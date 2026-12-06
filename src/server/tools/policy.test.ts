@@ -52,6 +52,17 @@ test("the owner's per-tool choice wins over effect and mode", () => {
 test('describeCall uses describe() or a readable default', () => {
   assert.equal(describeCall({ name: 'mail_send', describe: (a: any) => `Email ${a.to}` }, { to: 'ana@x.com' }), 'Email ana@x.com')
   assert.equal(describeCall({ name: 'mail_send' }, { to: 'ana@x.com', body: 'hi' }), 'Mail send (to: ana@x.com, body: hi)')
-  assert.equal(describeCall({ name: 'x', describe: () => { throw new Error('boom') } }, {}), 'X')
+  assert.equal(
+    describeCall(
+      {
+        name: 'x',
+        describe: () => {
+          throw new Error('boom')
+        },
+      },
+      {},
+    ),
+    'X',
+  )
   assert.equal(detailOf({ to: 'a', n: 2 }), 'to: a\nn: 2')
 })

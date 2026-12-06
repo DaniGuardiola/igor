@@ -208,9 +208,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     },
 
     getSession(id) {
-      const row = db().prepare('SELECT brain, brain_session_id FROM thread WHERE id = ?').get(id) as
-        | { brain: string | null; brain_session_id: string | null }
-        | undefined
+      const row = db().prepare('SELECT brain, brain_session_id FROM thread WHERE id = ?').get(id) as { brain: string | null; brain_session_id: string | null } | undefined
       return { brain: (row?.brain as BrainId | null) ?? null, sessionId: row?.brain_session_id ?? null }
     },
 
@@ -255,17 +253,13 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
 
     messages(threadId, opts = {}) {
       const limit = Math.max(1, Math.min(200, opts.limit ?? 50))
-      const rows = (
-        opts.before
-          ? db()
-              .prepare(
-                `SELECT * FROM message WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
-              )
-              .all(threadId, opts.before, limit + 1)
-          : db()
-              .prepare(`SELECT * FROM message WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
-              .all(threadId, limit + 1)
-      ) as unknown as MessageRow[]
+      const rows = (opts.before
+        ? db()
+            .prepare(`SELECT * FROM message WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
+            .all(threadId, opts.before, limit + 1)
+        : db()
+            .prepare(`SELECT * FROM message WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
+            .all(threadId, limit + 1)) as unknown as MessageRow[]
       const hasMore = rows.length > limit
       return { messages: rows.slice(0, limit).reverse().map(rowToMessage), hasMore }
     },
@@ -301,9 +295,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     appendEvent(threadId, runId, ev) {
       const seq = lastSeq(threadId) + 1
       const data = compactEvent(ev)
-      db()
-        .prepare('INSERT INTO event (thread_id, seq, run_id, type, data, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(threadId, seq, runId, String(ev.type), JSON.stringify(data), now())
+      db().prepare('INSERT INTO event (thread_id, seq, run_id, type, data, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(threadId, seq, runId, String(ev.type), JSON.stringify(data), now())
       seqs.set(threadId, seq)
       const te: ThreadEvent = { seq, runId, type: String(ev.type), data }
       bus.publishThread(threadId, te)
@@ -311,9 +303,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     },
 
     eventsAfter(threadId, seq) {
-      const rows = db()
-        .prepare('SELECT seq, run_id, type, data FROM event WHERE thread_id = ? AND seq > ? ORDER BY seq LIMIT 5000')
-        .all(threadId, seq) as unknown as EventRow[]
+      const rows = db().prepare('SELECT seq, run_id, type, data FROM event WHERE thread_id = ? AND seq > ? ORDER BY seq LIMIT 5000').all(threadId, seq) as unknown as EventRow[]
       return rows.map((r) => ({ seq: r.seq, runId: r.run_id, type: r.type, data: JSON.parse(r.data) }))
     },
 

@@ -40,12 +40,7 @@ export const SOURCES: Record<string, { name: string; keys: Record<string, KeySpe
   },
 }
 
-const norm = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .trim()
+const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 
 /** Throws a human message listing the valid keys when the matcher is unusable. Returns a clean copy. */
 export function validateMatch(source: string, match: unknown): Record<string, string | string[]> {
@@ -55,7 +50,9 @@ export function validateMatch(source: string, match: unknown): Record<string, st
   const out: Record<string, string | string[]> = {}
   for (const [k, v] of Object.entries(match as Record<string, unknown>)) {
     if (!spec.keys[k]) throw new Error(`"${k}" isn't a ${source} match key. Use: ${keysHelp(source)}.`)
-    const vals = str(v).map((x) => x.trim()).filter(Boolean)
+    const vals = str(v)
+      .map((x) => x.trim())
+      .filter(Boolean)
     if (!vals.length) continue
     if (vals.some((x) => x.length > 300)) throw new Error(`match.${k} is too long.`)
     out[k] = Array.isArray(v) ? vals : vals[0]

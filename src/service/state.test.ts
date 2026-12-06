@@ -66,7 +66,10 @@ test('what a dead server left behind counts for nothing', async () => {
 })
 
 test('one server per home; the lock goes with its process, however that ends', async () => {
-  const other = spawn(process.execPath, ['-e', `import('${path.join(import.meta.dirname, 'lock.ts')}').then((m) => { console.log(m.lockHome()); setInterval(() => {}, 1000) })`], { env: { ...process.env, IGOR_HOME: paths.home }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const other = spawn(process.execPath, ['-e', `import('${path.join(import.meta.dirname, 'lock.ts')}').then((m) => { console.log(m.lockHome()); setInterval(() => {}, 1000) })`], {
+    env: { ...process.env, IGOR_HOME: paths.home },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
   const said = await new Promise<string>((r) => other.stdout.once('data', (d) => r(String(d).trim())))
   assert.equal(said, 'true')
   assert.equal(lockHome(), false)

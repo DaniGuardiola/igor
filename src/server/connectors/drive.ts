@@ -112,7 +112,9 @@ export const driveTools = (): NativeTool[] => [
       return { path: p, count: items.length, items: items.slice(0, 300), ...(items.length > 300 ? { note: `Showing 300 of ${items.length}.` } : {}) }
     },
   ),
-  tool('info', 'Details of one Drive file or folder.', 'read', { path: { type: 'string' } }, ['path'], async (a, ctx) => summarize(JSON.parse(await cli(['filesystem', 'info', '-j', remote(a.path)], ctx)))),
+  tool('info', 'Details of one Drive file or folder.', 'read', { path: { type: 'string' } }, ['path'], async (a, ctx) =>
+    summarize(JSON.parse(await cli(['filesystem', 'info', '-j', remote(a.path)], ctx))),
+  ),
   tool(
     'download',
     "Download a Drive file (or folder) to igor's files folder and return the local path(s). Short text files are included and images shown. Proton Docs/Sheets can't be downloaded. Use the path to attach it to an email or message.",
@@ -131,7 +133,8 @@ export const driveTools = (): NativeTool[] => [
         const ext = path.extname(f).toLowerCase()
         const images: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
         if (images[ext] && size <= 3_500_000) content.push({ type: 'image', data: fs.readFileSync(f).toString('base64'), mimeType: images[ext] })
-        else if (['.txt', '.md', '.csv', '.json', '.xml', '.html', '.ics', '.vcf', '.log', '.yaml', '.yml'].includes(ext) && size <= 200_000) content.push({ type: 'text', text: fs.readFileSync(f, 'utf8').slice(0, 50_000) })
+        else if (['.txt', '.md', '.csv', '.json', '.xml', '.html', '.ics', '.vcf', '.log', '.yaml', '.yml'].includes(ext) && size <= 200_000)
+          content.push({ type: 'text', text: fs.readFileSync(f, 'utf8').slice(0, 50_000) })
       }
       return { content }
     },
@@ -141,7 +144,11 @@ export const driveTools = (): NativeTool[] => [
     'upload',
     "Upload local files (from igor's files folder or a temp folder) into a Drive folder. Look at the target folder first and name files like the ones already there. onConflict: rename (default), new_revision (replace content, keeps history) or skip.",
     'write',
-    { files: { type: 'array', items: { type: 'string' }, description: 'absolute local paths' }, folder: { type: 'string', description: 'Drive folder, e.g. /my-files/docs' }, onConflict: { type: 'string', enum: ['rename', 'new_revision', 'skip'] } },
+    {
+      files: { type: 'array', items: { type: 'string' }, description: 'absolute local paths' },
+      folder: { type: 'string', description: 'Drive folder, e.g. /my-files/docs' },
+      onConflict: { type: 'string', enum: ['rename', 'new_revision', 'skip'] },
+    },
     ['files', 'folder'],
     async (a, ctx) => {
       const local = (Array.isArray(a.files) ? a.files : [a.files]).map((p: unknown) => checkLocalFile(p, 2_000_000_000))

@@ -10,7 +10,10 @@ test('pasted into Package: a name, a link, an npx line, a JSON block', () => {
   assert.equal(npm('https://www.npmjs.com/package/mcp-notes').draft.package, 'mcp-notes')
   const line = npm('TOKEN=x npx -y @scope/mcp-notes --root "/a b"')
   assert.deepEqual(short(line), { kind: 'npm', package: '@scope/mcp-notes', command: '', args: "--root '/a b'", name: 'notes' })
-  assert.deepEqual(line.draft.env.map((r) => [r.key, r.value]), [['TOKEN', 'x']])
+  assert.deepEqual(
+    line.draft.env.map((r) => [r.key, r.value]),
+    [['TOKEN', 'x']],
+  )
   const json = npm('{"mcpServers":{"my-notes":{"command":"npx","args":["-y","@scope/mcp-notes"],"env":{"KEY":"1"}}}}')
   assert.deepEqual(short(json), { kind: 'npm', package: '@scope/mcp-notes', command: '', args: '', name: 'my-notes' })
 })

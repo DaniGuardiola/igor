@@ -27,8 +27,7 @@ test('scripts, foreignObject, images, links, animations and handlers are dropped
       <style>rect{stroke:blue}</style>
     </svg>`,
   )
-  for (const bad of ['script', 'alert', 'foreignObject', '<image', '<a ', 'onclick', 'onload', 'animate', '<set', 'evil.example', '@import'])
-    assert.ok(!out.includes(bad), `${bad} is gone: ${out}`)
+  for (const bad of ['script', 'alert', 'foreignObject', '<image', '<a ', 'onclick', 'onload', 'animate', '<set', 'evil.example', '@import']) assert.ok(!out.includes(bad), `${bad} is gone: ${out}`)
   assert.match(out, /<rect width="10" height="10" fill="red"\/>/)
   assert.match(out, /<use xlink:href="#ok"\/>/)
   assert.match(out, /xmlns:xlink="http:\/\/www\.w3\.org\/1999\/xlink"/)
@@ -70,8 +69,7 @@ test('values that fetch without url() are dropped (CSS escapes, image-set, image
       <circle cx="5" cy="5" r="4" fill="#123"/>
     </svg>`,
   )
-  for (const bad of ['evil.example', 'image-set', 'image(', '\\72', 'cross-fade', '<style'])
-    assert.ok(!out.includes(bad), `${bad} is gone: ${out}`)
+  for (const bad of ['evil.example', 'image-set', 'image(', '\\72', 'cross-fade', '<style']) assert.ok(!out.includes(bad), `${bad} is gone: ${out}`)
   assert.match(out, /<rect width="1" height="1"\/>/)
   assert.match(out, /<circle cx="5" cy="5" r="4" fill="#123"\/>/)
 })

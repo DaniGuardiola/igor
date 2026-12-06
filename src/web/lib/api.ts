@@ -148,11 +148,9 @@ export const api = {
   agent: (id: string) => request<AgentDetail>(`/api/agents/${enc(id)}`),
   createAgent: (input: CreateAgentInput) => request<Agent>('/api/agents', { body: input, timeout: 60_000 }),
   /** a draft for the chat-first setup at /new/<id>; the server starts its greeting right away */
-  createDraft: (input: Omit<CreateDraftInput, 'setup'>) =>
-    request<Agent>('/api/agents', { body: { ...input, setup: true } satisfies CreateDraftInput, timeout: 60_000 }),
+  createDraft: (input: Omit<CreateDraftInput, 'setup'>) => request<Agent>('/api/agents', { body: { ...input, setup: true } satisfies CreateDraftInput, timeout: 60_000 }),
   agentAvatars: (id: string) => request<AgentAvatarOption[]>(`/api/agents/${enc(id)}/avatars`),
-  updateAgent: (id: string, input: UpdateAgentInput) =>
-    request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
+  updateAgent: (id: string, input: UpdateAgentInput) => request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
   deleteAgent: (id: string) => request<{ ok: true }>(`/api/agents/${enc(id)}`, { method: 'DELETE' }),
   /** a draft whose greeting didn't run says hello now (if its brain is ready) */
   greetAgent: (id: string) => request<{ started: boolean }>(`/api/agents/${enc(id)}/greet`, { method: 'POST' }),
@@ -165,10 +163,8 @@ export const api = {
   setTodoDone: (id: string, done: boolean) => request<Todo>(`/api/todos/${enc(id)}`, { method: 'PATCH', body: { done } }),
 
   thread: (id: string) => request<Thread>(`/api/threads/${enc(id)}`),
-  messages: (threadId: string, opts: { before?: string; limit?: number } = {}) =>
-    request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q({ before: opts.before, limit: opts.limit })}`),
-  postMessage: (threadId: string, input: PostMessageInput) =>
-    request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
+  messages: (threadId: string, opts: { before?: string; limit?: number } = {}) => request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q({ before: opts.before, limit: opts.limit })}`),
+  postMessage: (threadId: string, input: PostMessageInput) => request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
   interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),
   streamUrl: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
 
@@ -185,24 +181,17 @@ export const api = {
   },
 
   approvals: (agentId: string) => request<Approval[]>(`/api/approvals${q({ agentId })}`),
-  resolveApproval: (id: string, approved: boolean) =>
-    request<Approval>(`/api/approvals/${enc(id)}`, { body: { approved } }),
+  resolveApproval: (id: string, approved: boolean) => request<Approval>(`/api/approvals/${enc(id)}`, { body: { approved } }),
 
   connectors: () => request<ConnectorInfo[]>('/api/connectors'),
-  setConnectorEnabled: (id: string, enabled: boolean) =>
-    request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: { enabled } }),
-  installConnector: (id: string) =>
-    request<ConnectorDetail>(`/api/connectors/${enc(id)}/install`, { method: 'POST', timeout: 30_000 }),
-  checkConnector: (id: string) =>
-    request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
+  setConnectorEnabled: (id: string, enabled: boolean) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: { enabled } }),
+  installConnector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/install`, { method: 'POST', timeout: 30_000 }),
+  checkConnector: (id: string) => request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
   connector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`),
-  updateConnector: (id: string, patch: ConnectorPatch) =>
-    request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
+  updateConnector: (id: string, patch: ConnectorPatch) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
   /** built-ins only; secret fields: null or absent = keep, "" = clear */
-  saveConnectorSettings: (id: string, values: Record<string, string | null>) =>
-    request<ConnectorDetail>(`/api/connectors/${enc(id)}/settings`, { method: 'PUT', body: { values }, timeout: 45_000 }),
-  setToolPolicy: (id: string, tool: string, policy: ToolPolicy) =>
-    request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
+  saveConnectorSettings: (id: string, values: Record<string, string | null>) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/settings`, { method: 'PUT', body: { values }, timeout: 45_000 }),
+  setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
   createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
   /** a throwaway connection; the server gives up after 30 s, or 90 when it has to download it first */
   testConnector: (body: ConnectorTestInput) => request<ConnectorTestResult>('/api/connectors/test', { body, timeout: 100_000 }),
@@ -230,10 +219,8 @@ export const api = {
 
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),
   /** signs in once (the server may take a while to set up encryption) */
-  addMatrixAccount: (input: AddMatrixAccountInput) =>
-    request<MatrixAccount>('/api/matrix/accounts', { body: input, timeout: 90_000 }),
-  removeMatrixAccount: (id: string) =>
-    request<{ ok: true }>(`/api/matrix/accounts/${enc(id)}`, { method: 'DELETE', timeout: 45_000 }),
+  addMatrixAccount: (input: AddMatrixAccountInput) => request<MatrixAccount>('/api/matrix/accounts', { body: input, timeout: 90_000 }),
+  removeMatrixAccount: (id: string) => request<{ ok: true }>(`/api/matrix/accounts/${enc(id)}`, { method: 'DELETE', timeout: 45_000 }),
 
   computer: () => request<ComputerStatus>('/api/computer'),
   startComputer: () => request<ComputerStatus>('/api/computer/start', { method: 'POST', timeout: 120_000 }),
@@ -245,8 +232,7 @@ export const api = {
   stopSession: (session: string) => request<{ ok: true }>(`/api/computer/sessions/${enc(session)}/stop`, { method: 'POST', timeout: 30_000 }),
   stopProcess: (pid: number) => request<{ ok: true }>(`/api/computer/processes/${pid}/stop`, { method: 'POST', timeout: 30_000 }),
   clearCaches: () => request<{ freedBytes: number }>('/api/computer/caches/clear', { method: 'POST', timeout: 120_000 }),
-  bakeExtra: (kind: InstalledExtra['kind'], name: string) =>
-    request<BakeResult>('/api/computer/extras/bake', { body: { kind, name } }),
+  bakeExtra: (kind: InstalledExtra['kind'], name: string) => request<BakeResult>('/api/computer/extras/bake', { body: { kind, name } }),
 
   fileRoots: () => request<FileRootInfo[]>('/api/computer/files/roots'),
   files: (path: string) => request<FileListing>(`/api/computer/files${q({ path })}`, { timeout: 30_000 }),
@@ -265,8 +251,7 @@ export const api = {
   },
   createFile: (path: string, kind: 'file' | 'dir') => request<FileEntry>('/api/computer/files', { body: { path, kind } }),
   renameFile: (from: string, to: string) => request<FileEntry>('/api/computer/files/rename', { body: { from, to } }),
-  deleteFile: (path: string) =>
-    request<{ ok: true; trashedTo: string }>(`/api/computer/files${q({ path })}`, { method: 'DELETE', timeout: 30_000 }),
+  deleteFile: (path: string) => request<{ ok: true; trashedTo: string }>(`/api/computer/files${q({ path })}`, { method: 'DELETE', timeout: 30_000 }),
   restoreFile: (path: string) => request<FileEntry>('/api/computer/files/restore', { body: { path }, timeout: 30_000 }),
   emptyTrash: (root: FileRootInfo['id']) => request<{ ok: true }>('/api/computer/files/trash/empty', { body: { root }, timeout: 60_000 }),
   fileHistory: (path: string) => request<FileHistory>(`/api/computer/files/history${q({ path })}`),
@@ -276,13 +261,11 @@ export const api = {
   agentSees: (id: string) => request<AgentSees>(`/api/agents/${enc(id)}/sees`),
 
   takeover: (token: string) => request<Takeover>(`/api/takeovers/${enc(token)}`),
-  finishTakeover: (token: string, outcome: 'done' | 'cant', note?: string) =>
-    request<Takeover>(`/api/takeovers/${enc(token)}/done`, { body: { outcome, note } }),
+  finishTakeover: (token: string, outcome: 'done' | 'cant', note?: string) => request<Takeover>(`/api/takeovers/${enc(token)}/done`, { body: { outcome, note } }),
 
   memory: (agentId: string) => request<MemoryFile[]>(`/api/memory${q({ agentId })}`),
   memoryFile: (path: string) => request<{ path: string; content: string }>(`/api/memory/file${q({ path })}`),
-  saveMemoryFile: (path: string, content: string) =>
-    request<MemoryFile>('/api/memory/file', { method: 'PUT', body: { path, content } }),
+  saveMemoryFile: (path: string, content: string) => request<MemoryFile>('/api/memory/file', { method: 'PUT', body: { path, content } }),
   deleteMemoryFile: (path: string) => request<{ ok: true }>(`/api/memory/file${q({ path })}`, { method: 'DELETE' }),
 }
 

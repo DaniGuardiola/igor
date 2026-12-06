@@ -17,7 +17,10 @@ function setUp(t: TestContext) {
   const home = path.join(dir, 'home')
   fs.mkdirSync(home)
   const seen: string[] = []
-  const stop = watchFiles({ updated: () => seen.push('updated'), moved: (to) => seen.push(`moved ${path.relative(dir, to)}`), gone: () => seen.push('gone') }, { app, home, everyMs: 10, patienceMs: 150 })
+  const stop = watchFiles(
+    { updated: () => seen.push('updated'), moved: (to) => seen.push(`moved ${path.relative(dir, to)}`), gone: () => seen.push('gone') },
+    { app, home, everyMs: 10, patienceMs: 150 },
+  )
   t.after(() => {
     stop()
     fs.rmSync(dir, { recursive: true })

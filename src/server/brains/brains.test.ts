@@ -21,7 +21,7 @@ test('AsyncQueue delivers pushed items in order, ends, and fails', async () => {
   assert.equal(q.isEnded, true)
 })
 
-test('claudeEnv is igor\'s knobs only: nothing of the Mac, never a credential', () => {
+test("claudeEnv is igor's knobs only: nothing of the Mac, never a credential", () => {
   updateSettings({ owner: { name: 'Sam', timezone: 'Europe/Paris' } })
   process.env.ANTHROPIC_API_KEY = 'sk-ant-x'
   try {
@@ -58,7 +58,10 @@ test('error classification and messages', () => {
   assert.equal(classifyText('Error response from daemon: container 0123456789ab is not running'), 'computer')
   assert.equal(classifyText('Error response from daemon: No such container: igor-computer'), 'computer')
   // the computer service's reason is shown; Docker's raw text is not
-  assert.equal(claudeErrorMessage('computer', { ...o, reason: 'Colima "igor" did not start.' }), `Claude works on igor's computer, which isn't answering right now: Colima "igor" did not start. See the Computer page.`)
+  assert.equal(
+    claudeErrorMessage('computer', { ...o, reason: 'Colima "igor" did not start.' }),
+    `Claude works on igor's computer, which isn't answering right now: Colima "igor" did not start. See the Computer page.`,
+  )
   const raw = claudeErrorMessage('computer', { ...o, detail: 'Error response from daemon: container 3f2a is not running' })
   assert.doesNotMatch(raw, /daemon|3f2a|Settings/)
   assert.match(raw, /Computer page/)

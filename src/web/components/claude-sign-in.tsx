@@ -154,20 +154,13 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
       <ol className="space-y-4">
         <li>
           <p className="text-[13px] text-muted-foreground">1. Sign in with your Claude account</p>
-          <a
-            href={pending.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2 max-w-full')}
-          >
+          <a href={pending.url} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2 max-w-full')}>
             <span className="truncate">Open {hostOf(pending.url)}</span>
             <ExternalLink />
           </a>
         </li>
         <li>
-          <p className="text-[13px] text-muted-foreground">
-            2. Copy the code the page shows (it says to paste it into Claude Code: that's igor's Claude) and paste it here
-          </p>
+          <p className="text-[13px] text-muted-foreground">2. Copy the code the page shows (it says to paste it into Claude Code: that's igor's Claude) and paste it here</p>
           <form
             className="mt-2 flex items-center gap-2"
             onSubmit={(e) => {

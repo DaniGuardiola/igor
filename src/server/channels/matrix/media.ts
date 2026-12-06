@@ -12,9 +12,7 @@ export async function svgToPng(file: string): Promise<Buffer | null> {
   try {
     const src = path.join(dir, 'avatar.svg')
     await copyFile(file, src)
-    await new Promise<void>((resolve, reject) =>
-      execFile('/usr/bin/qlmanage', ['-t', '-s', '512', '-o', dir, src], { timeout: 20_000 }, (err) => (err ? reject(err) : resolve())),
-    )
+    await new Promise<void>((resolve, reject) => execFile('/usr/bin/qlmanage', ['-t', '-s', '512', '-o', dir, src], { timeout: 20_000 }, (err) => (err ? reject(err) : resolve())))
     const png = await readFile(path.join(dir, 'avatar.svg.png'))
     return png.subarray(1, 4).toString('latin1') === 'PNG' ? png : null
   } catch {
@@ -41,8 +39,7 @@ export function decryptAttachment(bytes: Buffer, file: EncryptedFile): Buffer {
   const iv = Buffer.from(file.iv, 'base64')
   const hash = Buffer.from(file.hashes.sha256, 'base64')
   const actual = createHash('sha256').update(bytes).digest()
-  if (key.length !== 32 || iv.length !== 16 || hash.length !== actual.length || !timingSafeEqual(hash, actual))
-    throw new Error('Attachment integrity check failed')
+  if (key.length !== 32 || iv.length !== 16 || hash.length !== actual.length || !timingSafeEqual(hash, actual)) throw new Error('Attachment integrity check failed')
   const cipher = createDecipheriv('aes-256-ctr', key, iv)
   return Buffer.concat([cipher.update(bytes), cipher.final()])
 }

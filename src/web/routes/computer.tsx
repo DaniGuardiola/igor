@@ -109,11 +109,7 @@ export function ComputerPage() {
           <p className="min-w-0 flex-1 text-[14px]">
             <span className="font-medium">{who} needs your hands:</span> <span className="text-muted-foreground">{takeover.reason}</span>
           </p>
-          <Link
-            to="/takeover/$token"
-            params={{ token: takeoverToken(takeover.url, takeover.id) }}
-            className={buttonVariants({ variant: 'brand', size: 'sm' })}
-          >
+          <Link to="/takeover/$token" params={{ token: takeoverToken(takeover.url, takeover.id) }} className={buttonVariants({ variant: 'brand', size: 'sm' })}>
             Take over
           </Link>
         </div>
@@ -126,13 +122,7 @@ export function ComputerPage() {
               {computer.isLoading ? (
                 <Skeleton className="h-full w-full rounded-none" />
               ) : running && c.viewUrl ? (
-                <iframe
-                  key={frameKey}
-                  src={c.viewUrl}
-                  title="The assistants' computer"
-                  className="absolute inset-0 size-full border-0"
-                  allow="clipboard-read; clipboard-write; fullscreen; autoplay"
-                />
+                <iframe key={frameKey} src={c.viewUrl} title="The assistants' computer" className="absolute inset-0 size-full border-0" allow="clipboard-read; clipboard-write; fullscreen; autoplay" />
               ) : running ? (
                 <Empty icon={<Monitor />} title="No screen here" className="flex h-full flex-col items-center justify-center">
                   {NO_VIEW}

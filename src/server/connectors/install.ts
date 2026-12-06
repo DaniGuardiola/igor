@@ -208,10 +208,7 @@ export async function findPython(run: Runner, resolve: (name: string) => string 
 }
 
 /** Fetch whatever is missing: the pinned source, and a venv with the pinned packages. */
-export async function installFindHub(
-  l: FindHubLayout,
-  opts: { run: Runner; download: Download; python: () => Promise<string>; progress: Progress; signal?: AbortSignal; only?: 'source' },
-) {
+export async function installFindHub(l: FindHubLayout, opts: { run: Runner; download: Download; python: () => Promise<string>; progress: Progress; signal?: AbortSignal; only?: 'source' }) {
   const { run, progress, signal } = opts
   const plan = findHubPlan(findHubRuntime(l))
   if (plan.source) {

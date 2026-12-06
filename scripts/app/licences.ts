@@ -43,7 +43,9 @@ export function packageLicence(dir: string): Licence {
   const who = typeof pkg.author === 'string' ? pkg.author : pkg.author?.name
   const repo = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url
   // some packages only name their licence
-  const text = files.length ? files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replaceAll('\r\n', '\n').trim()).join('\n\n') : [`Licensed under ${license}.`, who && `By ${who}.`, repo].filter(Boolean).join('\n')
+  const text = files.length
+    ? files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replaceAll('\r\n', '\n').trim()).join('\n\n')
+    : [`Licensed under ${license}.`, who && `By ${who}.`, repo].filter(Boolean).join('\n')
   return { name, license, text }
 }
 

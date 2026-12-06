@@ -10,7 +10,20 @@ test('Claude runs under igor-run with only its flags; the token goes by name', (
   const sdk = {
     command: CLAUDE_IN_COMPUTER,
     args: ['--output-format', 'stream-json', '--model=claude-haiku-5-5'],
-    env: { HOME: '/Users/sam', PATH: '/usr/bin', USER: 'sam', TMPDIR: '/var/folders/x', SHELL: '/bin/zsh', CLAUDE_CONFIG_DIR: '/Users/sam/.claude', ANTHROPIC_API_KEY: 'sk-ant-api-x', CLAUDE_CODE_OAUTH_TOKEN: 'host-token', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDE_CODE_NO_MODEL_FALLBACK: '1', TZ: 'UTC', UNSET: undefined },
+    env: {
+      HOME: '/Users/sam',
+      PATH: '/usr/bin',
+      USER: 'sam',
+      TMPDIR: '/var/folders/x',
+      SHELL: '/bin/zsh',
+      CLAUDE_CONFIG_DIR: '/Users/sam/.claude',
+      ANTHROPIC_API_KEY: 'sk-ant-api-x',
+      CLAUDE_CODE_OAUTH_TOKEN: 'host-token',
+      CLAUDE_CODE_ENTRYPOINT: 'sdk-ts',
+      CLAUDE_CODE_NO_MODEL_FALLBACK: '1',
+      TZ: 'UTC',
+      UNSET: undefined,
+    },
   }
   const plan = claudeExec(sdk, { session: 'claude-t1-abc123', cwd: '/config/workspace/max', token: TOKEN, tz: 'Europe/Paris', browserSession: 'max' })
   assert.deepEqual(plan.argv, [IGOR_RUN, 'claude-t1-abc123', 'claude', '--output-format', 'stream-json', '--model=claude-haiku-5-5'])

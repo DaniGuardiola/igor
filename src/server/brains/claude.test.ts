@@ -20,9 +20,22 @@ process.env.FAKE_DOCKER_LOG = LOG
 fs.mkdirSync(paths.secrets, { recursive: true })
 
 const agent: Agent = {
-  id: 'agent-1', slug: 'max', name: 'Max', avatar: null, description: '', brain: 'claude', model: '', effort: 'low',
-  approvals: 'smart', connectors: [], mainThreadId: 'thread-main', createdAt: new Date().toISOString(),
-  setup: false, setupReady: false, selfEditedAt: null, previousSlugs: [],
+  id: 'agent-1',
+  slug: 'max',
+  name: 'Max',
+  avatar: null,
+  description: '',
+  brain: 'claude',
+  model: '',
+  effort: 'low',
+  approvals: 'smart',
+  connectors: [],
+  mainThreadId: 'thread-main',
+  createdAt: new Date().toISOString(),
+  setup: false,
+  setupReady: false,
+  selfEditedAt: null,
+  previousSlugs: [],
 }
 
 function services(opts: { ensureUp?: (o?: { signal?: AbortSignal; onStarting?: () => void }) => Promise<void> } = {}) {
@@ -40,11 +53,28 @@ function services(opts: { ensureUp?: (o?: { signal?: AbortSignal; onStarting?: (
 }
 
 const ctxOf = (signal: AbortSignal, activity: string[] = []): ToolContext => ({
-  agentId: agent.id, threadId: 'thread-main', mainThreadId: 'thread-main', runId: 'run-1', trigger: 'web', userInitiated: true,
-  signal, markSent: () => {}, activity: (t) => void activity.push(t),
+  agentId: agent.id,
+  threadId: 'thread-main',
+  mainThreadId: 'thread-main',
+  runId: 'run-1',
+  trigger: 'web',
+  userInitiated: true,
+  signal,
+  markSent: () => {},
+  activity: (t) => void activity.push(t),
 })
 
-const openOpts = { threadId: 'thread-main', agentId: agent.id, resumeSessionId: null, model: 'claude-haiku-5-5', effort: 'low' as const, systemPrompt: 'test', tools: [], mcpUrl: '', onSessionId: () => {} }
+const openOpts = {
+  threadId: 'thread-main',
+  agentId: agent.id,
+  resumeSessionId: null,
+  model: 'claude-haiku-5-5',
+  effort: 'low' as const,
+  systemPrompt: 'test',
+  tools: [],
+  mcpUrl: '',
+  onSessionId: () => {},
+}
 
 const calls = () => {
   const lines = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n') : []
@@ -91,8 +121,7 @@ test('a turn starts Claude in the computer: token by name, workspace made once, 
   assert.match(spawn.argv, / -e CLAUDE_CODE_OAUTH_TOKEN /)
   assert.equal(spawn.tokenEnv, TOKEN, 'the docker CLI got the token in its environment')
   assert.match(spawn.argv, /^--context \S+ exec -i -u abc -w \/config\/workspace\/max /)
-  for (const kv of ['HOME=/config', 'CLAUDE_CONFIG_DIR=/config/.claude', 'DISPLAY=:1', 'AGENT_BROWSER_SESSION=max', 'CLAUDE_CODE_NO_MODEL_FALLBACK=1'])
-    assert.ok(spawn.argv.includes(` -e ${kv} `), kv)
+  for (const kv of ['HOME=/config', 'CLAUDE_CONFIG_DIR=/config/.claude', 'DISPLAY=:1', 'AGENT_BROWSER_SESSION=max', 'CLAUDE_CODE_NO_MODEL_FALLBACK=1']) assert.ok(spawn.argv.includes(` -e ${kv} `), kv)
   assert.ok(!/ -e (PATH|TMPDIR|SHELL)=/.test(spawn.argv), 'nothing of the Mac')
   assert.match(spawn.argv, / --permission-mode=dontAsk /)
   assert.match(spawn.argv, / --tools=Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,TodoWrite /)
@@ -174,7 +203,9 @@ test('status: signed out without a token, ready with one, signed out again after
   writeSecret('claude-oauth-token', TOKEN)
   const brain2 = createClaudeBrain(s)
   assert.equal((await brain2.status()).state, 'ready')
-  const statusCall = calls().filter((c) => / auth status --json/.test(c.argv)).pop()!
+  const statusCall = calls()
+    .filter((c) => / auth status --json/.test(c.argv))
+    .pop()!
   assert.ok(!statusCall.argv.includes(TOKEN))
   assert.equal(statusCall.tokenEnv, TOKEN)
 

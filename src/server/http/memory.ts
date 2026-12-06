@@ -14,8 +14,7 @@ export class MemoryPathError extends Error {}
 /** Absolute path for a memory path, or throws when it isn't a memory file. */
 export function resolveMemoryPath(rel: string): string {
   const clean = path.posix.normalize(String(rel ?? '').replace(/\\/g, '/')).replace(/^\.\/+/, '')
-  if (!clean || clean.startsWith('/') || clean.split('/').some((p) => p === '..' || p.startsWith('.')) || !ALLOWED.some((r) => r.test(clean)))
-    throw new MemoryPathError('That is not a memory file.')
+  if (!clean || clean.startsWith('/') || clean.split('/').some((p) => p === '..' || p.startsWith('.')) || !ALLOWED.some((r) => r.test(clean))) throw new MemoryPathError('That is not a memory file.')
   const abs = path.resolve(paths.home, clean)
   if (!abs.startsWith(paths.home + path.sep)) throw new MemoryPathError('That is not a memory file.')
   // a symlink must not lead outside igor's home

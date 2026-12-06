@@ -22,7 +22,12 @@ export function WhatItSees({ agentId, name }: { agentId: string; name: string })
   const [open, setOpen] = useState(false)
   return (
     <section className="py-6">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
             <Eye className="size-4 text-muted-foreground" /> What {name} sees
@@ -54,17 +59,11 @@ function Body({ agentId, name }: { agentId: string; name: string }) {
       </p>
 
       <Block title="System prompt" copy={s.systemPrompt ?? undefined}>
-        {s.systemPrompt ? (
-          <Mono>{s.systemPrompt}</Mono>
-        ) : (
-          <p className="px-4 py-3 text-[13.5px] text-muted-foreground">Shows up after its first session.</p>
-        )}
+        {s.systemPrompt ? <Mono>{s.systemPrompt}</Mono> : <p className="px-4 py-3 text-[13.5px] text-muted-foreground">Shows up after its first session.</p>}
       </Block>
 
       <Block title={s.tools.length ? `Tools · ${s.tools.length}` : 'Tools'} copy={s.tools.length ? s.tools.map((t) => t.name).join('\n') : undefined}>
-        {!s.tools.length ? (
-          <p className="px-4 py-3 text-[13.5px] text-muted-foreground">Shows up after its first session.</p>
-        ) : null}
+        {!s.tools.length ? <p className="px-4 py-3 text-[13.5px] text-muted-foreground">Shows up after its first session.</p> : null}
         <div className="max-h-96 divide-y overflow-y-auto scrollbar-thin">
           {groups.map((g) => (
             <div key={g.origin} className="px-4 py-2.5">
@@ -134,9 +133,5 @@ function Block({ title, copy, children }: { title: string; copy?: string; childr
 }
 
 function Mono({ children }: { children: string }) {
-  return (
-    <pre className="max-h-96 overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words text-foreground/90 scrollbar-thin">
-      {children}
-    </pre>
-  )
+  return <pre className="max-h-96 overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words text-foreground/90 scrollbar-thin">{children}</pre>
 }

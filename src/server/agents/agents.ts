@@ -12,13 +12,7 @@ import { paths, settings } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
-import {
-  DEFAULT_AGENT_INSTRUCTIONS,
-  FALLBACK_BASE_PROMPT,
-  FALLBACK_MAIN_THREAD_RULES,
-  FALLBACK_SETUP_RULES,
-  FALLBACK_TASK_THREAD_RULES,
-} from './defaults'
+import { DEFAULT_AGENT_INSTRUCTIONS, FALLBACK_BASE_PROMPT, FALLBACK_MAIN_THREAD_RULES, FALLBACK_SETUP_RULES, FALLBACK_TASK_THREAD_RULES } from './defaults'
 import { OWNER_ABOUT_MAX, isValidTimezone, ownerName, ownerProfile, ownerTimezone, patchOwnerProfile } from '../owner'
 import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
@@ -71,8 +65,7 @@ function parseIds(json: string): string[] {
   }
 }
 
-const aliasesOf = (id: string): string[] =>
-  (getDb().prepare('SELECT slug FROM agent_alias WHERE agent_id = ? ORDER BY created_at DESC, rowid DESC').all(id) as { slug: string }[]).map((r) => r.slug)
+const aliasesOf = (id: string): string[] => (getDb().prepare('SELECT slug FROM agent_alias WHERE agent_id = ? ORDER BY created_at DESC, rowid DESC').all(id) as { slug: string }[]).map((r) => r.slug)
 
 const rowToAgent = (r: AgentRow): Agent => ({
   id: r.id,
@@ -367,9 +360,7 @@ export function createAgents(s: Services): AgentsService {
     } catch {
       return
     }
-    const byAge = names
-      .map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs }))
-      .sort((a, b) => b.t - a.t || b.n.localeCompare(a.n))
+    const byAge = names.map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t || b.n.localeCompare(a.n))
     for (const { n } of byAge.slice(AVATAR_HISTORY)) if (`${folder}/${n}` !== keep) fs.rmSync(path.join(dir, n), { force: true })
   }
 
@@ -403,16 +394,13 @@ export function createAgents(s: Services): AgentsService {
   /** Written to AGENTS.md, so it names no person (the base prompt introduces the owner). */
   function defaultInstructions(name: string, description: string): string {
     const template = readText(promptFile('default-agent.md')) ?? DEFAULT_AGENT_INSTRUCTIONS
-    return (
-      fill(template, { agent_name: name || 'New assistant', agent_description: description || 'A personal assistant.', owner_name: 'the user' }).trim() + '\n'
-    )
+    return fill(template, { agent_name: name || 'New assistant', agent_description: description || 'A personal assistant.', owner_name: 'the user' }).trim() + '\n'
   }
 
   function validate(input: Partial<Omit<CreateAgentInput, 'matrixBotId'>>) {
     if (input.brain !== undefined && !BRAINS.includes(input.brain)) throw new Error(`Unknown brain "${input.brain}".`)
     if (input.effort !== undefined && !EFFORTS.includes(input.effort)) throw new Error(`Unknown effort "${input.effort}".`)
-    if (input.approvals !== undefined && !APPROVALS.includes(input.approvals))
-      throw new Error(`Unknown approval mode "${input.approvals}".`)
+    if (input.approvals !== undefined && !APPROVALS.includes(input.approvals)) throw new Error(`Unknown approval mode "${input.approvals}".`)
     if (input.name !== undefined && !input.name.trim()) throw new Error('The agent needs a name.')
   }
 
@@ -522,7 +510,12 @@ export function createAgents(s: Services): AgentsService {
     const waiting = s.threads
       .messages(agent.mainThreadId, { limit: 20 })
       .messages.filter((m) => m.role === 'user')
-      .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ').trim())
+      .map((m) =>
+        m.parts
+          .map((p) => (p.type === 'text' ? p.text : ''))
+          .join(' ')
+          .trim(),
+      )
       .filter(Boolean)
       .slice(-3)
     const lines = [
@@ -532,7 +525,10 @@ export function createAgents(s: Services): AgentsService {
     ]
     const others = list().filter((a) => a.id !== agent.id && !a.setup)
     if (!owner) lines.push("It's their first time in igor and you don't know their name yet.")
-    else lines.push(`You'll work for ${owner.name} (you know their name: use it, don't ask for it). ${others.length ? `They have ${others.length} other assistant${others.length > 1 ? 's' : ''}.` : 'You will be their first assistant.'}`)
+    else
+      lines.push(
+        `You'll work for ${owner.name} (you know their name: use it, don't ask for it). ${others.length ? `They have ${others.length} other assistant${others.length > 1 ? 's' : ''}.` : 'You will be their first assistant.'}`,
+      )
     try {
       const connectors = await s.connectors.list()
       if (connectors.length) {
@@ -714,8 +710,9 @@ export function createAgents(s: Services): AgentsService {
     update,
 
     getBySlug(slug) {
-      const row = (db().prepare(`${SELECT_AGENT} WHERE a.slug = ?`).get(slug) ??
-        db().prepare(`${SELECT_AGENT} WHERE a.id = (SELECT agent_id FROM agent_alias WHERE slug = ?)`).get(slug)) as AgentRow | undefined
+      const row = (db().prepare(`${SELECT_AGENT} WHERE a.slug = ?`).get(slug) ?? db().prepare(`${SELECT_AGENT} WHERE a.id = (SELECT agent_id FROM agent_alias WHERE slug = ?)`).get(slug)) as
+        | AgentRow
+        | undefined
       return row ? rowToAgent(row) : null
     },
 
@@ -812,7 +809,7 @@ export function createAgents(s: Services): AgentsService {
       if (!agent.setup) throw new Error('Setup is already done.')
       if (!agent.name.trim()) throw new Error('Pick a name first (update_profile).')
       // first run: the owner's name is part of the basics (every prompt says "the user" without it)
-      if (!ownerName('')) throw new Error("Ask what to call the owner first and save it (set_owner_profile).")
+      if (!ownerName('')) throw new Error('Ask what to call the owner first and save it (set_owner_profile).')
       db().prepare('UPDATE agent SET setup_ready = 1 WHERE id = ?').run(id)
       bus.publish({ type: 'agents.changed' })
       return get(id)!
@@ -888,9 +885,7 @@ export function createAgents(s: Services): AgentsService {
 
     buildSystemPrompt(agent, opts) {
       const base = readText(promptFile('base.md')) ?? FALLBACK_BASE_PROMPT
-      let threadRules =
-        readText(promptFile(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')) ??
-        (opts.threadKind === 'main' ? FALLBACK_MAIN_THREAD_RULES : FALLBACK_TASK_THREAD_RULES)
+      let threadRules = readText(promptFile(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')) ?? (opts.threadKind === 'main' ? FALLBACK_MAIN_THREAD_RULES : FALLBACK_TASK_THREAD_RULES)
       if (agent.setup && opts.threadKind === 'main') threadRules = `${threadRules.trim()}\n\n${(readText(promptFile('setup.md')) ?? FALLBACK_SETUP_RULES).trim()}`
       const owner = ownerName()
       const name = agent.name.trim() || UNNAMED
@@ -912,7 +907,9 @@ export function createAgents(s: Services): AgentsService {
         // the rules have slots of their own (filled first: fill() doesn't re-scan inserted text)
         thread_rules: fill(threadRules, { owner_name: owner, agent_name: name }).trim(),
       }
-      return fill(base, vars).replace(/\n{3,}/g, '\n\n').trim()
+      return fill(base, vars)
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
     },
 
     dir(agent) {

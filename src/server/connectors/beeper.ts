@@ -240,7 +240,7 @@ async function health() {
 export const beeper: ConnectorDef = {
   id: ID,
   name: 'Beeper',
-  description: "Your chats on WhatsApp, Signal, Telegram, iMessage and more, through Beeper Desktop.",
+  description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through Beeper Desktop.',
   icon: 'messages-square',
   capabilities: ['Find chats and read messages', 'Send messages and react', 'Download attachments', 'Notice new messages for watches'],
   health,

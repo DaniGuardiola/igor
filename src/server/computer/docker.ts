@@ -318,7 +318,9 @@ export function killSession(session: string): Promise<RunResult> {
  * "context not found: open …/meta.json: no such file or directory".
  */
 export function computerAbsent(text: string): boolean {
-  return /no such container|is not running|is restarting|cannot connect to the docker daemon|error during connect|unable to resolve docker endpoint|context (?:"[^"]*" )?(?:does not exist|not found)|docker: command not found|ENOENT.*docker/i.test(text)
+  return /no such container|is not running|is restarting|cannot connect to the docker daemon|error during connect|unable to resolve docker endpoint|context (?:"[^"]*" )?(?:does not exist|not found)|docker: command not found|ENOENT.*docker/i.test(
+    text,
+  )
 }
 
 /** Single-quote a string for bash. */
@@ -407,22 +409,36 @@ export function containerShape(vmMemGiB = vmMemoryGiB()): string[] {
   const mem = containerMemory(vmMemGiB, c.memory)
   const args = [
     '-d',
-    '--name', c.container,
-    '--hostname', c.container,
-    '--restart', 'unless-stopped',
-    '--shm-size', '2g',
-    '--memory', mem,
-    '--memory-swap', mem,
-    '--pids-limit', '8192',
+    '--name',
+    c.container,
+    '--hostname',
+    c.container,
+    '--restart',
+    'unless-stopped',
+    '--shm-size',
+    '2g',
+    '--memory',
+    mem,
+    '--memory-swap',
+    mem,
+    '--pids-limit',
+    '8192',
     // Chrome keeps its own sandbox (no --no-sandbox): it needs the syscalls default seccomp blocks
-    '--security-opt', 'seccomp=unconfined',
-    '--log-opt', 'max-size=10m',
-    '--log-opt', 'max-file=3',
-    '-p', `127.0.0.1:${VIEW_PORT}:3000`,
-    '--mount', mountArg(['type=volume', `source=${vol.config}`, 'target=/config']),
-    '--mount', mountArg(['type=volume', `source=${vol.cache}`, 'target=/cache']),
+    '--security-opt',
+    'seccomp=unconfined',
+    '--log-opt',
+    'max-size=10m',
+    '--log-opt',
+    'max-file=3',
+    '-p',
+    `127.0.0.1:${VIEW_PORT}:3000`,
+    '--mount',
+    mountArg(['type=volume', `source=${vol.config}`, 'target=/config']),
+    '--mount',
+    mountArg(['type=volume', `source=${vol.cache}`, 'target=/cache']),
     // session pidfiles, the takeover flag, status.json: empty after every restart, which is right
-    '--tmpfs', '/run/igor:rw,nosuid,nodev,size=64m,mode=1777',
+    '--tmpfs',
+    '/run/igor:rw,nosuid,nodev,size=64m,mode=1777',
   ]
   for (const b of binds()) args.push('--mount', mountArg(['type=bind', `source=${b.source}`, `target=${b.target}`, ...(b.readonly ? ['readonly'] : [])]))
   for (const [k, v] of Object.entries(containerEnv())) args.push('-e', `${k}=${v}`)

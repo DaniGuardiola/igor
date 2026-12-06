@@ -70,7 +70,9 @@ export interface MatrixSession {
 }
 
 export function cryptoFile(dataDir: string, server: string, userId: string, deviceId: string) {
-  const hash = createHash('sha256').update(JSON.stringify([server, userId, deviceId])).digest('hex')
+  const hash = createHash('sha256')
+    .update(JSON.stringify([server, userId, deviceId]))
+    .digest('hex')
   return { hash, file: path.join(dataDir, 'crypto', `${hash}.crypto`) }
 }
 
@@ -113,10 +115,7 @@ export async function openMatrixSession(opts: { dataDir: string; server: string;
   if (Object.keys(remote.failures || {}).length) throw new ChannelError("Matrix could not retrieve this device's keys. Will retry.", 'transient')
   const remoteKey = remote.device_keys?.[account.user_id]?.[account.device_id]?.keys?.[`ed25519:${account.device_id}`]
   if (!existing && remoteKey)
-    throw new ChannelError(
-      "This bot device already has encryption keys but its local crypto store is missing. Refusing to create new keys; sign the bot in again to get a new device.",
-      'config',
-    )
+    throw new ChannelError('This bot device already has encryption keys but its local crypto store is missing. Refusing to create new keys; sign the bot in again to get a new device.', 'config')
 
   let store: Awaited<ReturnType<typeof openCryptoStore>>
   try {

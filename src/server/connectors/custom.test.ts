@@ -24,10 +24,16 @@ test('custom connector ids: short slugs, never a built-in, reserved word or take
   assert.equal(slugId('Send', none), 'send2', 'first word of send_to_user')
   assert.equal(slugId('Test', none), 'test2', 'used by the API')
   const taken = new Set(['notes', 'notes2'])
-  assert.equal(slugId('Notes', (id) => taken.has(id)), 'notes3')
+  assert.equal(
+    slugId('Notes', (id) => taken.has(id)),
+    'notes3',
+  )
   const long = slugId('A very long connector name that goes on', none)
   assert.equal(long.length, 24)
-  assert.equal(slugId('A very long connector name that goes on', (id) => id === long), `${long.slice(0, 23)}2`)
+  assert.equal(
+    slugId('A very long connector name that goes on', (id) => id === long),
+    `${long.slice(0, 23)}2`,
+  )
   for (const id of ['mynotes', 'c123go', long]) assert.match(id, ID_RE)
   // no "_" in ids: a custom connector's tool names can't look like another connector's
   assert.equal(toolName('mynotes', 'search'), 'mynotes_search')

@@ -186,29 +186,14 @@ function YouForm({ profile, registry }: { profile: OwnerProfile | null; registry
         maxLength={60}
         className={cn('transition-shadow', name.flash && glowRing)}
       />
-      <TimezoneField
-        value={shownTz}
-        onChange={(v) => void saveTimezone(v).catch(() => {})}
-        subtle
-        className="mt-2.5"
-      />
+      <TimezoneField value={shownTz} onChange={(v) => void saveTimezone(v).catch(() => {})} subtle className="mt-2.5" />
     </div>
   )
 }
 
 // --- picture, name, description ------------------------------------------------------------------
 
-function Identity({
-  agent,
-  patch,
-  registry,
-  nameRef,
-}: {
-  agent: Agent
-  patch: Patch
-  registry: FlushRegistry
-  nameRef?: RefObject<HTMLInputElement | null>
-}) {
+function Identity({ agent, patch, registry, nameRef }: { agent: Agent; patch: Patch; registry: FlushRegistry; nameRef?: RefObject<HTMLInputElement | null> }) {
   const mineAvatar = useRef<string | null | undefined>(undefined)
   const avatarGlow = useChangeGlow(agent.avatar, mineAvatar)
   const avatars = useAgentAvatars(agent.id)
@@ -324,12 +309,7 @@ function BrainField({ agent, patch }: { agent: Agent; patch: Patch }) {
         })}
       </div>
       {brain ? (
-        <Select
-          aria-label="Model"
-          value={agent.model}
-          onChange={(e) => void patch({ model: e.target.value }).catch(() => {})}
-          className="h-10 text-[14px] sm:text-[14px]"
-        >
+        <Select aria-label="Model" value={agent.model} onChange={(e) => void patch({ model: e.target.value }).catch(() => {})} className="h-10 text-[14px] sm:text-[14px]">
           {brain.models.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
@@ -354,35 +334,13 @@ function BrainField({ agent, patch }: { agent: Agent; patch: Patch }) {
 
 // --- instructions --------------------------------------------------------------------------------
 
-function InstructionsField({
-  agent,
-  detail,
-  patch,
-  registry,
-}: {
-  agent: Agent
-  detail: AgentDetail | undefined
-  patch: Patch
-  registry: FlushRegistry
-}) {
+function InstructionsField({ agent, detail, patch, registry }: { agent: Agent; detail: AgentDetail | undefined; patch: Patch; registry: FlushRegistry }) {
   const [open, setOpen] = useState(false)
   if (!detail) return <Skeleton className="h-20 rounded-2xl" />
   return <InstructionsEditor key={agent.id} text={detail.instructions} open={open} setOpen={setOpen} patch={patch} registry={registry} />
 }
 
-function InstructionsEditor({
-  text,
-  open,
-  setOpen,
-  patch,
-  registry,
-}: {
-  text: string
-  open: boolean
-  setOpen: (o: boolean) => void
-  patch: Patch
-  registry: FlushRegistry
-}) {
+function InstructionsEditor({ text, open, setOpen, patch, registry }: { text: string; open: boolean; setOpen: (o: boolean) => void; patch: Patch; registry: FlushRegistry }) {
   const field = useLiveField(text, (v) => patch({ instructions: v }), { delay: 1200, valid: (v) => v.trim().length > 0, registry })
   const preview = field.value
     .replace(/^#.*$/gm, '')
@@ -548,12 +506,7 @@ function MatrixField({ agent, patch, name }: { agent: Agent; patch: Patch; name:
     )
   return (
     <div>
-      <Select
-        aria-label="Matrix account"
-        value={current?.id ?? ''}
-        onChange={(e) => void patch({ matrixBotId: e.target.value || null }).catch(() => {})}
-        className="h-10 text-[14px] sm:text-[14px]"
-      >
+      <Select aria-label="Matrix account" value={current?.id ?? ''} onChange={(e) => void patch({ matrixBotId: e.target.value || null }).catch(() => {})} className="h-10 text-[14px] sm:text-[14px]">
         <option value="">Not on Matrix</option>
         {list.map((a) => (
           <option key={a.id} value={a.id} disabled={!!a.agentId && a.agentId !== agent.id}>

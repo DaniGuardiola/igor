@@ -24,21 +24,14 @@ export function ApprovalCard({ approval, onResolve }: { approval: Approval; onRe
     const ok = approval.status === 'approved'
     return (
       <div className="my-1.5 flex items-center gap-2 text-[13px] text-muted-foreground">
-        <span
-          className={cn(
-            'flex size-4 items-center justify-center rounded-full',
-            ok ? 'bg-success-soft text-success' : 'bg-muted text-subtle-foreground',
-          )}
-        >
+        <span className={cn('flex size-4 items-center justify-center rounded-full', ok ? 'bg-success-soft text-success' : 'bg-muted text-subtle-foreground')}>
           {ok ? <Check className="size-2.5" strokeWidth={3} /> : <X className="size-2.5" strokeWidth={3} />}
         </span>
         <span className="truncate">
           {approval.status === 'expired' ? 'No answer, so it didn’t' : ok ? 'You said yes' : 'You said no'}
           {' · '}
           <span className="text-subtle-foreground">{approval.title}</span>
-          {approval.resolvedVia && VIA[approval.resolvedVia] ? (
-            <span className="text-subtle-foreground"> · {VIA[approval.resolvedVia]}</span>
-          ) : null}
+          {approval.resolvedVia && VIA[approval.resolvedVia] ? <span className="text-subtle-foreground"> · {VIA[approval.resolvedVia]}</span> : null}
         </span>
       </div>
     )
@@ -66,20 +59,13 @@ export function ApprovalCard({ approval, onResolve }: { approval: Approval; onRe
           <ShieldQuestion className="size-4" strokeWidth={1.75} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium tracking-wide text-warning-foreground uppercase">
-            Needs your OK · {EFFECT[approval.effect]}
-          </p>
+          <p className="text-[12px] font-medium tracking-wide text-warning-foreground uppercase">Needs your OK · {EFFECT[approval.effect]}</p>
           <p className="mt-0.5 text-[15px] leading-snug font-medium">{approval.title}</p>
         </div>
       </div>
       {approval.detail ? (
         <div className="px-4 pt-2">
-          <button
-            type="button"
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
-            className="ml-11 flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground"
-          >
+          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="ml-11 flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground">
             {open ? 'Hide details' : 'Show details'}
             <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
           </button>

@@ -13,7 +13,26 @@ test('npm packages: a name, a scope, a version, or the link to its page', () => 
 })
 
 test('npm packages: nothing that npx would take for something else', () => {
-  for (const bad of ['', '-y', '--package=x', '@scope', '@scope/', 'a b', 'a/b', './folder', '../x', '/abs', 'file:x', 'github:a/b', 'git+https://x.example/a.git', 'https://x.example/a.tgz', 'x;rm', '$(x)', 'a@b@c', 'x'.repeat(300)])
+  for (const bad of [
+    '',
+    '-y',
+    '--package=x',
+    '@scope',
+    '@scope/',
+    'a b',
+    'a/b',
+    './folder',
+    '../x',
+    '/abs',
+    'file:x',
+    'github:a/b',
+    'git+https://x.example/a.git',
+    'https://x.example/a.tgz',
+    'x;rm',
+    '$(x)',
+    'a@b@c',
+    'x'.repeat(300),
+  ])
     assert.equal(npmPackage(bad), null, bad)
 })
 

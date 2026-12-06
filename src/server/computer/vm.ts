@@ -190,11 +190,7 @@ export function vmDifferences(have: VmConfig, want: VmConfig): string[] {
   const a = new Set(have.mounts.map(mountKey))
   const b = new Set(want.mounts.map(mountKey))
   if (a.size !== b.size || [...a].some((k) => !b.has(k))) {
-    out.push(
-      have.mounts.length
-        ? 'shared folders: only the ones igor needs'
-        : 'shared folders: only the ones igor needs (today: the whole home folder)',
-    )
+    out.push(have.mounts.length ? 'shared folders: only the ones igor needs' : 'shared folders: only the ones igor needs (today: the whole home folder)')
   }
   return out
 }
@@ -218,15 +214,23 @@ const mountFlag = (m: VmMount) => ['--mount', m.writable ? `${m.location}:w` : m
 /** `colima start` arguments that create the profile (fresh install). */
 export function colimaCreateArgs(profile: string, want: VmConfig): string[] {
   return [
-    'start', profile,
+    'start',
+    profile,
     // igor always names its context; and nothing of the VM belongs in ~/.ssh/config
-    '--activate=false', '--ssh-config=false',
-    '--runtime', 'docker',
-    '--vm-type', want.vmType,
-    '--mount-type', want.mountType,
-    '--cpus', String(want.cpus),
-    '--memory', String(want.memoryGiB),
-    '--disk', String(want.diskGiB),
+    '--activate=false',
+    '--ssh-config=false',
+    '--runtime',
+    'docker',
+    '--vm-type',
+    want.vmType,
+    '--mount-type',
+    want.mountType,
+    '--cpus',
+    String(want.cpus),
+    '--memory',
+    String(want.memoryGiB),
+    '--disk',
+    String(want.diskGiB),
     ...want.mounts.flatMap(mountFlag),
   ]
 }
@@ -237,11 +241,16 @@ export function colimaCreateArgs(profile: string, want: VmConfig): string[] {
  */
 export function colimaApplyArgs(profile: string, want: VmConfig, have: VmConfig): string[] {
   return [
-    'start', profile,
-    '--activate=false', '--ssh-config=false',
-    '--cpus', String(want.cpus),
-    '--memory', String(want.memoryGiB),
-    '--disk', String(Math.max(want.diskGiB, have.diskGiB)),
+    'start',
+    profile,
+    '--activate=false',
+    '--ssh-config=false',
+    '--cpus',
+    String(want.cpus),
+    '--memory',
+    String(want.memoryGiB),
+    '--disk',
+    String(Math.max(want.diskGiB, have.diskGiB)),
     ...want.mounts.flatMap(mountFlag),
   ]
 }

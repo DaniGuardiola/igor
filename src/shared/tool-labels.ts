@@ -12,22 +12,7 @@ export interface ToolLabel {
   kind: ToolKind
 }
 
-export type ToolKind =
-  | 'mail'
-  | 'calendar'
-  | 'chat'
-  | 'files'
-  | 'password'
-  | 'bank'
-  | 'location'
-  | 'web'
-  | 'computer'
-  | 'memory'
-  | 'schedule'
-  | 'todo'
-  | 'message'
-  | 'agent'
-  | 'other'
+export type ToolKind = 'mail' | 'calendar' | 'chat' | 'files' | 'password' | 'bank' | 'location' | 'web' | 'computer' | 'memory' | 'schedule' | 'todo' | 'message' | 'agent' | 'other'
 
 /** connector prefix → noun + kind */
 const NOUNS: [RegExp, string, ToolKind][] = [
@@ -88,27 +73,7 @@ const VERBS: [RegExp, string, string][] = [
   [/^(locate|ring|play_sound)/, 'Used', 'Using'],
 ]
 
-const MAIN_ARGS = [
-  'query',
-  'q',
-  'search',
-  'url',
-  'command',
-  'cmd',
-  'action',
-  'to',
-  'recipient',
-  'subject',
-  'title',
-  'name',
-  'text',
-  'message',
-  'task',
-  'path',
-  'file',
-  'description',
-  'when',
-]
+const MAIN_ARGS = ['query', 'q', 'search', 'url', 'command', 'cmd', 'action', 'to', 'recipient', 'subject', 'title', 'name', 'text', 'message', 'task', 'path', 'file', 'description', 'when']
 
 export function parseArgs(args: string): Record<string, unknown> | null {
   if (!args) return null

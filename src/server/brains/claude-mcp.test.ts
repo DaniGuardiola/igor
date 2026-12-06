@@ -39,18 +39,26 @@ async function connect(server: ReturnType<typeof igorSdkServer>) {
 test("igor's tools as an in-process SDK server: listed, run with the current run's ctx through execute", async () => {
   let current: ToolContext | null = null
   const calls: { name: string; args: unknown; runId: string }[] = []
-  const server = igorSdkServer('igor', [tool], async (t, args, ctx) => {
-    calls.push({ name: t.name, args, runId: ctx.runId })
-    assert.ok(ctx.signal instanceof AbortSignal)
-    return { content: [{ type: 'text', text: `echo: ${(args as { text: string }).text}` }] }
-  }, () => current)
+  const server = igorSdkServer(
+    'igor',
+    [tool],
+    async (t, args, ctx) => {
+      calls.push({ name: t.name, args, runId: ctx.runId })
+      assert.ok(ctx.signal instanceof AbortSignal)
+      return { content: [{ type: 'text', text: `echo: ${(args as { text: string }).text}` }] }
+    },
+    () => current,
+  )
   assert.equal(server.type, 'sdk')
   assert.equal(server.name, 'igor')
   assert.equal(server.timeout, IGOR_TOOL_TIMEOUT_MS)
   const client = await connect(server)
 
   const list = await client.listTools()
-  assert.deepEqual(list.tools.map((t) => t.name), ['echo'])
+  assert.deepEqual(
+    list.tools.map((t) => t.name),
+    ['echo'],
+  )
   assert.deepEqual(list.tools[0].inputSchema, tool.inputSchema)
   assert.equal(list.tools[0].annotations?.readOnlyHint, true)
 
@@ -70,13 +78,23 @@ test("igor's tools as an in-process SDK server: listed, run with the current run
 })
 
 test('a tool error comes back as an error result, not a crash', async () => {
-  const server = igorSdkServer('igor', [tool], async () => ({ content: [{ type: 'text', text: 'Not approved: no' }], isError: true }), () => ctxOf('r'))
+  const server = igorSdkServer(
+    'igor',
+    [tool],
+    async () => ({ content: [{ type: 'text', text: 'Not approved: no' }], isError: true }),
+    () => ctxOf('r'),
+  )
   const client = await connect(server)
   const r = await client.callTool({ name: 'echo', arguments: { text: 'x' } })
   assert.equal(r.isError, true)
-  const thrown = igorSdkServer('igor', [tool], async () => {
-    throw new Error('boom')
-  }, () => ctxOf('r'))
+  const thrown = igorSdkServer(
+    'igor',
+    [tool],
+    async () => {
+      throw new Error('boom')
+    },
+    () => ctxOf('r'),
+  )
   const c2 = await connect(thrown)
   const r2 = await c2.callTool({ name: 'echo', arguments: { text: 'x' } })
   assert.equal(r2.isError, true)

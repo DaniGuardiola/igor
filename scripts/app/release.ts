@@ -39,13 +39,15 @@ export function notesFor(changelog: string, version: string): string {
   const missing = `CHANGELOG.md needs a "## ${version}" section that says what changed.`
   if (start === -1) throw new ReleaseError(missing)
   const length = lines.slice(start + 1).findIndex((l) => l.startsWith('## '))
-  const notes = lines.slice(start + 1, length === -1 ? undefined : start + 1 + length).join('\n').trim()
+  const notes = lines
+    .slice(start + 1, length === -1 ? undefined : start + 1 + length)
+    .join('\n')
+    .trim()
   if (!notes) throw new ReleaseError(missing)
   return notes
 }
 
-const escapeXml = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const escapeXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /**
  * The notes as the HTML the update window shows. Headings, bullets and paragraphs, with bold, code and
@@ -53,7 +55,12 @@ const escapeXml = (s: string) =>
  */
 export function notesHtml(markdown: string): string {
   const inline = (s: string) =>
-    escapeXml(s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1'))
+    escapeXml(
+      s
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1'),
+    )
   const blocks: { tag: 'h3' | 'li' | 'p'; text: string }[] = []
   let open = false // whether the next plain line continues the last block
   for (const line of markdown.split('\n').map((l) => l.trim())) {
@@ -108,10 +115,8 @@ export function plan(s: ReleaseState): Plan {
   parseVersion(s.version)
   if (s.released && s.inFeed) return { action: 'none', why: `igor ${s.version} is already out.` }
   if (s.released) return { action: 'feed', why: `igor ${s.version} is out, but not in the update feed yet.` }
-  if (s.latest && !isNewer(s.version, s.latest))
-    throw new ReleaseError(`igor ${s.latest} is already out, so the version must be higher than that, not ${s.version}.`)
-  if (s.tagged)
-    throw new ReleaseError(`The tag v${s.version} exists without a release. Delete the tag, or use another version.`)
+  if (s.latest && !isNewer(s.version, s.latest)) throw new ReleaseError(`igor ${s.latest} is already out, so the version must be higher than that, not ${s.version}.`)
+  if (s.tagged) throw new ReleaseError(`The tag v${s.version} exists without a release. Delete the tag, or use another version.`)
   notesFor(s.changelog, s.version)
   return { action: 'build', why: `Releasing igor ${s.version}.` }
 }
@@ -156,8 +161,7 @@ const PUBLIC_DER = Buffer.from('302a300506032b6570032100', 'hex')
 
 export function updateKey(secret: string): { privateKey: KeyObject; publicKey: string } {
   const seed = Buffer.from(secret.trim(), 'base64')
-  if (seed.length !== 32)
-    throw new ReleaseError('SPARKLE_PRIVATE_KEY must be 32 bytes in base64 (openssl rand -base64 32).')
+  if (seed.length !== 32) throw new ReleaseError('SPARKLE_PRIVATE_KEY must be 32 bytes in base64 (openssl rand -base64 32).')
   const privateKey = createPrivateKey({ key: Buffer.concat([PRIVATE_DER, seed]), format: 'der', type: 'pkcs8' })
   const der = createPublicKey(privateKey).export({ format: 'der', type: 'spki' })
   return { privateKey, publicKey: der.subarray(PUBLIC_DER.length).toString('base64') }
@@ -183,8 +187,7 @@ export function signFeed(body: string, key: KeyObject): string {
 export function verifiedFeed(feed: string, key: KeyObject): string {
   const m = /<!-- sparkle-signatures:\nedSignature: (\S+)\nlength: (\d+)\n-->\s*$/.exec(feed)
   const body = m && Buffer.from(feed).subarray(0, Number(m[2]))
-  const ok =
-    m && body!.equals(Buffer.from(feed.slice(0, m.index))) && verify(null, body!, createPublicKey(key), Buffer.from(m[1]!, 'base64'))
+  const ok = m && body!.equals(Buffer.from(feed.slice(0, m.index))) && verify(null, body!, createPublicKey(key), Buffer.from(m[1]!, 'base64'))
   if (!ok)
     throw new ReleaseError(
       "The published update feed isn't signed with SPARKLE_PRIVATE_KEY. Either the key changed, and installed apps " +
@@ -215,8 +218,7 @@ function isNewerBuild(build: string, than: string): boolean {
 
 const itemVersion = (item: string) => /<sparkle:shortVersionString>([^<]*)</.exec(item)?.[1]
 
-export const feedHas = (feed: string, version: string) =>
-  (feed.match(/<item>[\s\S]*?<\/item>/g) ?? []).some((item) => itemVersion(item) === version)
+export const feedHas = (feed: string, version: string) => (feed.match(/<item>[\s\S]*?<\/item>/g) ?? []).some((item) => itemVersion(item) === version)
 
 /**
  * The signed feed with this item in it. Older items stay: a Mac too old for the newest version still
@@ -257,10 +259,8 @@ function readDmg(dmg: string): Record<string, string> {
 }
 
 export function checkApp(info: Record<string, string>, version: string, publicKey: string, feedUrl: string): void {
-  if (info.CFBundleShortVersionString !== version)
-    throw new ReleaseError(`The DMG has igor ${info.CFBundleShortVersionString}, not ${version}.`)
-  if (!info.CFBundleVersion || !info.LSMinimumSystemVersion)
-    throw new ReleaseError('The app in the DMG has no CFBundleVersion or LSMinimumSystemVersion.')
+  if (info.CFBundleShortVersionString !== version) throw new ReleaseError(`The DMG has igor ${info.CFBundleShortVersionString}, not ${version}.`)
+  if (!info.CFBundleVersion || !info.LSMinimumSystemVersion) throw new ReleaseError('The app in the DMG has no CFBundleVersion or LSMinimumSystemVersion.')
   // a release that can't update itself can't be fixed by another release
   if (info.SUPublicEDKey !== publicKey) throw new ReleaseError("The app in the DMG wouldn't accept updates signed with SPARKLE_PRIVATE_KEY.")
   if (info.SUFeedURL !== feedUrl) throw new ReleaseError(`The app in the DMG looks for updates at ${info.SUFeedURL}, not ${feedUrl}.`)

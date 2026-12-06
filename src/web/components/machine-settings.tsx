@@ -16,11 +16,7 @@ export function MachineSection() {
     <Section id="machine" title={s ? s.machine.name : 'igor’s computer'} description="Where igor runs. Your assistants work while it is on and awake, also when no window is open.">
       {s ? (
         <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
-          {s.startsAtLogin === null ? (
-            <Row title="Started in a terminal">igor stops when that terminal does. Run pnpm igor start to keep it running.</Row>
-          ) : (
-            <AtLogin on={s.startsAtLogin} />
-          )}
+          {s.startsAtLogin === null ? <Row title="Started in a terminal">igor stops when that terminal does. Run pnpm igor start to keep it running.</Row> : <AtLogin on={s.startsAtLogin} />}
           <Command />
           <Row title="Version">
             {s.version}

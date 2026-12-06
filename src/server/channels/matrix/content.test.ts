@@ -1,18 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  actionLines,
-  approvalText,
-  formattedMessage,
-  joinUrl,
-  mapInbound,
-  outboundFiles,
-  outboundText,
-  parseApprovalAnswer,
-  sanitizeName,
-  stripReplyFallback,
-  takeoverText,
-} from './content'
+import { actionLines, approvalText, formattedMessage, joinUrl, mapInbound, outboundFiles, outboundText, parseApprovalAnswer, sanitizeName, stripReplyFallback, takeoverText } from './content'
 
 const OWNER = '@owner:example.org'
 const msg = (content: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -52,10 +40,7 @@ test('edits, empty bodies, locations and state events are ignored', () => {
 })
 
 test('replies drop the legacy fallback but keep what was quoted', () => {
-  const r = mapInbound(
-    msg({ msgtype: 'm.text', body: '> <@bot:matrix.org> Want me to book it?\n> It is $40\n\nyes please', 'm.relates_to': { 'm.in_reply_to': { event_id: '$q' } } }),
-    OWNER,
-  )
+  const r = mapInbound(msg({ msgtype: 'm.text', body: '> <@bot:matrix.org> Want me to book it?\n> It is $40\n\nyes please', 'm.relates_to': { 'm.in_reply_to': { event_id: '$q' } } }), OWNER)
   assert.deepEqual(r, { kind: 'text', text: '(replying to: "Want me to book it? It is $40")\nyes please', replyTo: '$q', answer: 'yes please' })
   assert.deepEqual(stripReplyFallback('no quote here'), { text: 'no quote here', quoted: null })
 })

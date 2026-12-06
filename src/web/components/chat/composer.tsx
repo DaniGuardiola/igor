@@ -199,21 +199,10 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
     <div className="relative rounded-[26px] border border-border-strong/70 bg-card shadow-float transition-shadow focus-within:border-border-strong focus-within:shadow-pop">
       <AnimatePresence initial={false}>
         {files.length > 0 ? (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
-          >
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="flex gap-2 overflow-x-auto px-3 pt-3 scrollbar-thin">
               {files.map((f) => (
-                <div
-                  key={f.key}
-                  className={cn(
-                    'relative flex h-14 shrink-0 items-center gap-2.5 rounded-xl border bg-muted/60 pr-8 pl-1.5',
-                    f.error && 'border-destructive/40 bg-destructive-soft',
-                  )}
-                >
+                <div key={f.key} className={cn('relative flex h-14 shrink-0 items-center gap-2.5 rounded-xl border bg-muted/60 pr-8 pl-1.5', f.error && 'border-destructive/40 bg-destructive-soft')}>
                   {f.preview ? (
                     <img src={f.preview} alt="" className="size-11 rounded-lg object-cover" />
                   ) : (
@@ -223,9 +212,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
                   )}
                   <span className="max-w-36 min-w-0">
                     <span className="block truncate text-[13px] font-medium">{f.name}</span>
-                    <span className={cn('block text-[11.5px] text-muted-foreground', f.error && 'text-destructive')}>
-                      {f.error ? f.error : f.uploaded ? formatBytes(f.size) : 'Uploading…'}
-                    </span>
+                    <span className={cn('block text-[11.5px] text-muted-foreground', f.error && 'text-destructive')}>{f.error ? f.error : f.uploaded ? formatBytes(f.size) : 'Uploading…'}</span>
                   </span>
                   {!f.uploaded && !f.error ? <Spinner className="absolute top-1.5 right-7 size-3 text-muted-foreground" /> : null}
                   <button
@@ -309,13 +296,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
             <div className="flex-1" />
             {running ? (
               <Tooltip label="Stop">
-                <Button
-                  variant={canSend ? 'secondary' : 'primary'}
-                  size="icon"
-                  aria-label="Stop"
-                  onClick={stop}
-                  loading={stopping}
-                >
+                <Button variant={canSend ? 'secondary' : 'primary'} size="icon" aria-label="Stop" onClick={stop} loading={stopping}>
                   {stopping ? null : <Square className="!size-3.5 fill-current" />}
                 </Button>
               </Tooltip>

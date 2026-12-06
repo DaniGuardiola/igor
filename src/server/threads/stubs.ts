@@ -1,18 +1,7 @@
 // Stand-ins for the services core doesn't own, for tests and src/server/dev-core.ts.
 import { Hono } from 'hono'
 import type { Agent } from '@shared/types'
-import type {
-  ApprovalsService,
-  BrainsService,
-  ComputerPanels,
-  ComputerService,
-  ConnectorsService,
-  MatrixService,
-  SchedulerService,
-  Services,
-  ToolsService,
-  TranscriptionService,
-} from '../services'
+import type { ApprovalsService, BrainsService, ComputerPanels, ComputerService, ConnectorsService, MatrixService, SchedulerService, Services, ToolsService, TranscriptionService } from '../services'
 import type { Brain } from '../brains/types'
 import type { ToolDef } from '../tools/types'
 import { text } from '../tools/types'

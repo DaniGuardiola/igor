@@ -33,12 +33,7 @@ export function AgentSettingsPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>
         {agent ? (
-          <Link
-            to="/a/$slug"
-            params={{ slug: agent.slug }}
-            aria-label={`Back to ${agent.name}`}
-            className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}
-          >
+          <Link to="/a/$slug" params={{ slug: agent.slug }} aria-label={`Back to ${agent.name}`} className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
             <ArrowLeft />
           </Link>
         ) : null}
@@ -293,12 +288,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
                       selected ? 'border-foreground/70 ring-1 ring-foreground/70' : 'hover:border-border-strong',
                     )}
                   >
-                    <span
-                      className={cn(
-                        'mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
-                        selected ? 'border-foreground' : 'border-border-strong',
-                      )}
-                    >
+                    <span className={cn('mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px]', selected ? 'border-foreground' : 'border-border-strong')}>
                       {selected ? <span className="size-2 rounded-full bg-foreground" /> : null}
                     </span>
                     <span>
@@ -319,26 +309,26 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
               <Skeleton className="h-40 rounded-2xl" />
             ) : (
               <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
-                {connectors.data?.filter((c) => c.state !== 'disabled' || draft.connectors.includes(c.id)).map((c) => {
-                  const on = draft.connectors.includes(c.id)
-                  const st = connectorTone(c)
-                  return (
-                    <li key={c.id} className="flex items-center gap-3 px-4 py-3">
-                      <ConnectorIcon name={c.icon} className="size-[18px] shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[14px] font-medium">{c.name}</span>
-                        {c.state !== 'ready' ? <span className="block text-[12.5px] text-muted-foreground">{c.stateDetail ?? st.label}</span> : null}
-                      </span>
-                      <Switch
-                        checked={on}
-                        onCheckedChange={(v) =>
-                          set('connectors', v ? [...draft.connectors, c.id].sort() : draft.connectors.filter((x) => x !== c.id))
-                        }
-                        aria-label={`Use ${c.name}`}
-                      />
-                    </li>
-                  )
-                })}
+                {connectors.data
+                  ?.filter((c) => c.state !== 'disabled' || draft.connectors.includes(c.id))
+                  .map((c) => {
+                    const on = draft.connectors.includes(c.id)
+                    const st = connectorTone(c)
+                    return (
+                      <li key={c.id} className="flex items-center gap-3 px-4 py-3">
+                        <ConnectorIcon name={c.icon} className="size-[18px] shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[14px] font-medium">{c.name}</span>
+                          {c.state !== 'ready' ? <span className="block text-[12.5px] text-muted-foreground">{c.stateDetail ?? st.label}</span> : null}
+                        </span>
+                        <Switch
+                          checked={on}
+                          onCheckedChange={(v) => set('connectors', v ? [...draft.connectors, c.id].sort() : draft.connectors.filter((x) => x !== c.id))}
+                          aria-label={`Use ${c.name}`}
+                        />
+                      </li>
+                    )
+                  })}
                 <li>
                   <Link to="/connectors" className="block px-4 py-3 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:bg-accent">
                     Connect something else…
@@ -484,7 +474,11 @@ function MemoryBrowser({ agent }: { agent: Agent }) {
   if (memory.error) return <p className="text-[13.5px] text-muted-foreground">{humanError(memory.error)}</p>
   const files = memory.data ?? []
   // its folder (agents/<folder>/memory) from a note's path: the folder doesn't follow renames like the slug
-  const memoryDir = files.find((f) => f.scope === 'agent')?.path.split('/').slice(0, 3).join('/')
+  const memoryDir = files
+    .find((f) => f.scope === 'agent')
+    ?.path.split('/')
+    .slice(0, 3)
+    .join('/')
   const groups: { label: string; files: MemoryFile[] }[] = [
     { label: `${agent.name}'s notes`, files: files.filter((f) => f.scope === 'agent') },
     { label: 'Shared', files: files.filter((f) => f.scope === 'shared') },
@@ -500,11 +494,7 @@ function MemoryBrowser({ agent }: { agent: Agent }) {
             <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
               {g.files.map((f) => (
                 <li key={f.path}>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(f.path)}
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/60"
-                  >
+                  <button type="button" onClick={() => setEditing(f.path)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/60">
                     <FileText className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px]">{f.title}</span>
@@ -663,24 +653,10 @@ function MemoryEditor({ path, agentId, onClose }: { path: string; agentId: strin
             <Spinner />
           </div>
         ) : (
-          <Textarea
-            aria-label="Note"
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            className="min-h-[50dvh] font-mono text-[13.5px] leading-relaxed sm:text-[13.5px]"
-          />
+          <Textarea aria-label="Note" value={content} onChange={(e) => setContent(e.target.value)} className="min-h-[50dvh] font-mono text-[13.5px] leading-relaxed sm:text-[13.5px]" />
         )}
       </Dialog>
-      <Confirm
-        open={confirm}
-        onOpenChange={setConfirm}
-        title="Delete this note?"
-        description="They'll forget what's in it."
-        confirmLabel="Delete"
-        destructive
-        loading={deleting}
-        onConfirm={remove}
-      />
+      <Confirm open={confirm} onOpenChange={setConfirm} title="Delete this note?" description="They'll forget what's in it." confirmLabel="Delete" destructive loading={deleting} onConfirm={remove} />
     </>
   )
 }

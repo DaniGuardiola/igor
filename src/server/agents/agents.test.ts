@@ -5,8 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { avatarFile, formatNow, slugify } from './agents'
 
-const PNG_1PX =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
 test('slugs are readable and unique', async () => {
   assert.equal(slugify('Juniper Ramírez!'), 'juniper-ramirez')

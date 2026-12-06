@@ -43,7 +43,10 @@ async function main() {
   try {
     // Lima and docker/cli publish the sources of everything they compile in
     const sources = {
-      lima: [`https://github.com/lima-vm/lima/archive/refs/tags/v${deps.lima.version}.tar.gz`, `https://github.com/lima-vm/lima/releases/download/v${deps.lima.version}/lima-${deps.lima.version}-go-mod-vendor.tar.gz`],
+      lima: [
+        `https://github.com/lima-vm/lima/archive/refs/tags/v${deps.lima.version}.tar.gz`,
+        `https://github.com/lima-vm/lima/releases/download/v${deps.lima.version}/lima-${deps.lima.version}-go-mod-vendor.tar.gz`,
+      ],
       docker: [`https://github.com/docker/cli/archive/refs/tags/v${deps.docker.version}.tar.gz`],
       colima: [`https://github.com/abiosoft/colima/archive/refs/tags/v${deps.colima.version}.tar.gz`],
       go: ['https://github.com/golang/go/raw/refs/tags/go1.26.1/LICENSE'],

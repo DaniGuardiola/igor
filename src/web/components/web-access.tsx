@@ -148,9 +148,7 @@ function RemoteForm({ service, saved }: { service: ServiceStatus; saved: RemoteA
   if (!open) {
     return (
       <div className="rounded-2xl border border-dashed px-4 py-3.5 text-[13.5px] leading-relaxed text-muted-foreground">
-        <p>
-          To use igor from your phone, give it an address on the web. Cloudflare asks for your sign-in before anybody gets to it. You need a domain on Cloudflare, and about fifteen minutes.
-        </p>
+        <p>To use igor from your phone, give it an address on the web. Cloudflare asks for your sign-in before anybody gets to it. You need a domain on Cloudflare, and about fifteen minutes.</p>
         <Button variant="outline" size="sm" className="mt-3" onClick={() => setOpen(true)}>
           Set up
         </Button>
@@ -175,7 +173,12 @@ function RemoteForm({ service, saved }: { service: ServiceStatus; saved: RemoteA
       {field('publicUrl', 'igor’s address', 'https://igor.example.com', 'What you open on your phone.')}
       {field('teamDomain', 'Access team domain', 'my-team.cloudflareaccess.com', 'In Cloudflare Zero Trust, under Settings.')}
       {field('aud', 'Access audience tag', '64 letters and digits', 'On the Access application: Application Audience (AUD) Tag. With both, igor checks every visitor’s sign-in itself.')}
-      {field('viewUrl', 'Address for the computer’s screen (optional)', 'https://igor-computer.example.com', 'A second name in the same tunnel and application. Without it, you see the screen only where igor runs.')}
+      {field(
+        'viewUrl',
+        'Address for the computer’s screen (optional)',
+        'https://igor-computer.example.com',
+        'A second name in the same tunnel and application. Without it, you see the screen only where igor runs.',
+      )}
       {save.error ? (
         <p role="alert" className="text-[13.5px] text-destructive">
           {humanError(save.error)}

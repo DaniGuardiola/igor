@@ -588,7 +588,13 @@ export class ChatgptSession implements BrainSession {
     while (history.length && history[history.length - 1].role === 'user') history.pop()
     const prior: ModelMessage[] = history
       .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.parts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n') }))
+      .map((m) => ({
+        role: m.role as 'user' | 'assistant',
+        content: m.parts
+          .filter((p) => p.type === 'text')
+          .map((p) => (p as { text: string }).text)
+          .join('\n'),
+      }))
       .filter((m) => (m.content as string).trim() !== '')
     return [...prior, { role: 'user', content: textBody }]
   }

@@ -16,11 +16,7 @@ const INTERNAL_ORIGINS = new Set(['igor', 'scheduler'])
  * always: everything that changes something outside igor asks, even right after the owner's message.
  * never: nothing asks.
  */
-export function needsApproval(
-  tool: Pick<ToolDef, 'name' | 'origin' | 'effect' | 'approval'>,
-  mode: ApprovalMode,
-  userInitiated: boolean,
-): boolean {
+export function needsApproval(tool: Pick<ToolDef, 'name' | 'origin' | 'effect' | 'approval'>, mode: ApprovalMode, userInitiated: boolean): boolean {
   if (ALWAYS_FREE.has(tool.name)) return false
   if (tool.approval === 'allow') return false
   if (tool.approval === 'ask') return true

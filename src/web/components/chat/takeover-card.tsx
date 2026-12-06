@@ -16,11 +16,7 @@ export function TakeoverCard({ takeover, agentName }: { takeover: Takeover; agen
     )
   }
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="my-3 flex flex-col gap-3 rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 sm:flex-row sm:items-center"
-    >
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="my-3 flex flex-col gap-3 rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 sm:flex-row sm:items-center">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand text-white">
           <Hand className="size-[18px]" strokeWidth={1.75} />
