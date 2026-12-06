@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import path from 'node:path'
-import { HOME, paths, settings, updateSettings } from '../config'
+import { HOME, paths, updateSettings } from '../config'
 import { binds, BoundedText, configHash, containerShape, dockerContext, mountArg, run, runArgs, shq, toolEnv, volumes, workspaceDir } from './docker'
 
 test('BoundedText keeps head and tail and marks the cut', () => {

@@ -10,12 +10,11 @@ const user = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-user-'))
 process.env.HOME = user
 const { buildPlist, definition, folderOf, forget, LABEL, labelFor, files, parseJob, save, saved } = await import('./launchd')
 const { paths, updateSettings } = await import('../server/config')
-const { lastingNode } = await import('./install')
-const { isWatcher } = await import('./service')
+const { lastingBun, serverCommand } = await import('./install')
 
 const agents = path.join(user, 'Library/LaunchAgents')
 const job = {
-  argv: ['/Applications/igor & co.app/node', '/x/main.mjs'],
+  argv: ['/Applications/igor & co.app/bun', '/x/main.mjs'],
   cwd: '/Users/me',
   env: { IGOR_SERVICE: '1', IGOR_RESOURCES: '/Applications/igor & co.app/Contents/Resources/igor' },
   label: 'boo.igor.server',
@@ -33,12 +32,20 @@ test('only the usual home gets the usual label: a test or a second igor never me
   assert.notEqual(LABEL, 'boo.igor.server')
 })
 
+test('an igor started with another HOME has its own job, and the job keeps that HOME', { skip: process.platform !== 'darwin' }, () => {
+  const { IGOR_HOME: _, ...env } = process.env
+  const print = `const m = await import(${JSON.stringify(path.resolve(import.meta.dirname, 'launchd.ts'))}); console.log(m.LABEL + '\\n' + m.definition('gui/1'))`
+  const out = execFileSync(process.execPath, ['-e', print], { encoding: 'utf8', env: { ...env, HOME: user } })
+  assert.match(out, /^boo\.igor\.server\.[0-9a-f]{8}\n/)
+  assert.ok(out.includes(`<key>HOME</key><string>${user}</string>`), out)
+})
+
 test('the job: starts at once, again after a crash but not after a stop, and shows as igor in Login Items', () => {
   const plist = buildPlist(job)
   assert.match(plist, /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key><false\/>/)
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/)
   assert.match(plist, /<key>AssociatedBundleIdentifiers<\/key><string>boo\.igor\.app<\/string>/)
-  assert.match(plist, /<string>\/Applications\/igor &amp; co\.app\/node<\/string>/)
+  assert.match(plist, /<string>\/Applications\/igor &amp; co\.app\/bun<\/string>/)
   assert.doesNotMatch(plist, /LimitLoadToSessionType/)
   // over SSH with nobody logged in at the screen
   assert.match(buildPlist({ ...job, background: true, bundleId: null }), /<key>LimitLoadToSessionType<\/key><string>Background<\/string>/)
@@ -79,13 +86,13 @@ test("reading launchd's words", () => {
   assert.equal(parseJob('gui/501', print(['last terminating signal = Killed: 9'])).lastFailure, 'Killed: 9')
 })
 
-test("Homebrew's Node keeps working after brew upgrade; others stay as they are", () => {
-  assert.equal(lastingNode('/opt/homebrew/Cellar/node/26.11.1/bin/node'), '/opt/homebrew/opt/node/bin/node')
-  assert.equal(lastingNode('/usr/local/Cellar/node@24/24.21.0_1/bin/node'), '/usr/local/opt/node@24/bin/node')
-  assert.equal(lastingNode('/Users/me/.local/share/fnm/node'), '/Users/me/.local/share/fnm/node')
+test("Homebrew's Bun keeps working after brew upgrade; others stay as they are", () => {
+  assert.equal(lastingBun('/opt/homebrew/Cellar/bun/1.4.5/bin/bun'), '/opt/homebrew/opt/bun/bin/bun')
+  assert.equal(lastingBun('/Users/me/.bun/bin/bun'), '/Users/me/.bun/bin/bun')
 })
 
-test('`pnpm dev` starts its server again by itself, `pnpm start` does not', () => {
-  assert.equal(isWatcher('node /x/igor/node_modules/tsx/dist/cli.mjs watch src/server/main.ts'), true)
-  assert.equal(isWatcher('node /x/watch/node_modules/tsx/dist/cli.mjs src/server/main.ts'), false)
+test('Bun reads nothing in the folder it starts in', () => {
+  const { argv, env } = serverCommand()
+  assert.deepEqual(argv.slice(1, -1), ['--config=/dev/null', '--no-env-file', '--no-install'])
+  assert.ok(env.BUN_INSTALL_CACHE_DIR.startsWith(paths.home) && env.BUN_RUNTIME_TRANSPILER_CACHE_PATH.startsWith(paths.home))
 })

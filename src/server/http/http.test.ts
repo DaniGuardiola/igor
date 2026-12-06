@@ -260,16 +260,16 @@ test('a browser without the key is told how to get in', async () => {
   const html = { accept: 'text/html,*/*', ...NOKEY }
   const local = await api('GET', '/settings?x=1', undefined, { ...html, host: 'localhost:7420' })
   assert.equal(local.status, 401)
-  assert.match(local.text, /pnpm igor open/)
+  assert.match(local.text, /bun igor open/)
   const ip = await api('GET', '/settings?x=1', undefined, { ...html, host: '127.0.0.1:7420' })
   assert.equal(ip.status, 302)
   assert.equal(ip.headers.location, 'http://localhost:7420/settings?x=1')
   const remote = await api('GET', '/', undefined, { ...html, host: 'igor.example.org' })
   assert.equal(remote.status, 401)
-  assert.doesNotMatch(remote.text, /pnpm/)
-  // in the app nobody has a folder to run pnpm in
+  assert.doesNotMatch(remote.text, /bun igor/)
+  // in the app nobody has a folder to run bun in
   assert.match(await unauthorizedPage(true, true).text(), /Open in Browser/)
-  assert.doesNotMatch((await unauthorizedPage(true, true).text()) + noKeyError(true), /pnpm/)
+  assert.doesNotMatch((await unauthorizedPage(true, true).text()) + noKeyError(true), /bun igor/)
 })
 
 test('pages of other origins get nothing with the owner’s cookies, and can’t frame igor', async () => {

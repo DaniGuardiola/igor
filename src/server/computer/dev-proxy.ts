@@ -1,5 +1,5 @@
 // Dev/test server for the live-view proxy alone: http://127.0.0.1:7499/computer/
-// Run: node --import tsx src/server/computer/dev-proxy.ts   (needs the computer container running)
+// Run: bun src/server/computer/dev-proxy.ts   (needs the computer container running)
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { Server } from 'node:http'

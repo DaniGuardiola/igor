@@ -84,7 +84,7 @@ test('a turn starts Claude in the computer: token by name, workspace made once, 
   assert.equal(busy[0]?.(), 'Claude is working in it', 'a live process holds off container updates')
 
   const all = calls()
-  const mkdir = all.filter((c) => / mkdir -p -- \/config\/workspace\/max$/.test(c.argv))
+  const mkdir = all.filter((c) => c.argv.endsWith(' mkdir -p -- /config/workspace/max'))
   assert.equal(mkdir.length, 1)
   const spawn = all.find((c) => /\/igor-run claude-/.test(c.argv))!
   assert.ok(!all.some((c) => c.argv.includes(TOKEN)), 'the token is in no argv')

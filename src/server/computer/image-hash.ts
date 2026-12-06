@@ -3,7 +3,7 @@
 // runs on the host), so only a change that reaches the image makes a new one. The host uses it to
 // pull or build, the GitHub Action to publish, so a published tag always matches a local build.
 //
-// Imports node builtins only, so it also runs without tsx: `node src/server/computer/image-hash.ts`
+// Imports builtins only, so it also runs without dependencies: `bun src/server/computer/image-hash.ts`
 // prints the sha12 (the Action does this).
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'

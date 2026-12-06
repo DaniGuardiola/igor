@@ -1,7 +1,7 @@
 // One log, <home>/logs/igor.log. In a terminal igor writes it and prints it too; in the background the system
-// sends everything igor prints there, so what Node says when igor crashes is in the same place.
+// sends everything igor prints there, so what Bun says when igor crashes is in the same place.
 import fs from 'node:fs'
-import { IS_SERVICE, paths } from './config'
+import { IS_SERVICE, IS_TEST, paths } from './config'
 
 type Level = 'debug' | 'info' | 'warn' | 'error'
 let stream: fs.WriteStream | null = null
@@ -11,8 +11,8 @@ function out(level: Level, scope: string, msg: string, extra?: unknown) {
     extra === undefined ? '' : ' ' + (extra instanceof Error ? extra.stack ?? extra.message : safeJson(extra))
   }`
   if (IS_SERVICE || level !== 'debug' || process.env.IGOR_DEBUG) console.log(line)
-  // `node --test` runs: keep test noise out of the real ~/.igor/logs/igor.log
-  if (IS_SERVICE || process.env.NODE_TEST_CONTEXT) return
+  // keep tests' noise out of the log
+  if (IS_SERVICE || IS_TEST) return
   try {
     if (!stream) {
       stream = fs.createWriteStream(paths.log, { flags: 'a' })

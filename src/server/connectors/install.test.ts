@@ -55,14 +55,14 @@ function fakeRunner(opts: { files: string[]; fail?: (c: Call) => boolean }) {
       failed = true
       return { code: 1, stdout: '', stderr: 'npm ERR! network\nnpm ERR! could not reach the registry' }
     }
-    if (args[0]?.endsWith('tsc') && o.cwd) touch(path.join(o.cwd, 'dist', 'server.js'))
+    if (args.some((a) => a.endsWith('tsc')) && o.cwd) touch(path.join(o.cwd, 'dist', 'server.js'))
     if (args[0] === '-m' && args[1] === 'venv') touch(path.join(args[2], 'bin', 'python'))
     return ok()
   }
   return { run, download, calls }
 }
 
-const names = (calls: Call[]) => calls.map((c) => [path.basename(c.command), ...c.args.filter((a) => !a.startsWith('/'))].slice(0, 3).join(' '))
+const names = (calls: Call[]) => calls.map((c) => [path.basename(c.command), ...c.args.filter((a) => !a.startsWith('/') && !a.startsWith('--'))].slice(0, 3).join(' '))
 
 // ── the download ──
 
@@ -98,15 +98,16 @@ test('pass: nothing installed means it needs setting up', () => {
   assert.equal(passPackage({ runtime: path.join(root, 'runtime') }), null)
 })
 
-test('pass: set up fetches the pinned commit, installs without scripts, builds, prunes', async () => {
+test('pass: set up fetches the pinned commit, installs without scripts, builds, drops the build tools', async () => {
   const root = tmp()
   const l = { runtime: path.join(root, 'runtime') }
   const { run, download, calls } = fakeRunner({ files: ['package.json'] })
   const steps: string[] = []
-  await installPass(l, { run, download, node: '/usr/bin/node', npm: '/usr/bin/npm', progress: (s) => steps.push(s) })
+  await installPass(l, { run, download, bun: '/usr/bin/bun', progress: (s) => steps.push(s) })
   assert.deepEqual(calls[0], { command: 'download', args: [PASS_MCP.repo, PASS_MCP.commit] })
-  assert.deepEqual(names(calls.slice(1)), ['npm ci --ignore-scripts', 'node node_modules/typescript/bin/tsc -p', 'npm prune --omit=dev'])
-  assert.ok(calls.filter((c) => path.basename(c.command) === 'npm').every((c) => c.args.includes('--ignore-scripts')))
+  assert.deepEqual(names(calls.slice(1)), ['bun install', 'bun node_modules/typescript/bin/tsc -p', 'bun install'])
+  assert.ok(calls.filter((c) => c.args[0] === 'install').every((c) => c.args.includes('--ignore-scripts') && c.args.includes('--frozen-lockfile')))
+  assert.ok(calls.at(-1)!.args.includes('--production'))
   assert.equal(passPackage(l), path.join(l.runtime, 'src'))
   assert.equal(readMarker(l.runtime).source, PASS_MCP.commit)
   assert.ok(steps.length >= 3)
@@ -115,9 +116,9 @@ test('pass: set up fetches the pinned commit, installs without scripts, builds, 
 test('pass: a failed step stops there, says why, and leaves it not installed', async () => {
   const root = tmp()
   const l = { runtime: path.join(root, 'runtime') }
-  const { run, download, calls } = fakeRunner({ files: [], fail: (c) => c.args[0] === 'ci' })
-  await assert.rejects(installPass(l, { run, download, node: 'node', npm: 'npm', progress: () => {} }), /Installing its packages didn't work: .*could not reach the registry/)
-  assert.ok(!calls.some((c) => c.args[0]?.endsWith('tsc')))
+  const { run, download, calls } = fakeRunner({ files: [], fail: (c) => c.args[0] === 'install' })
+  await assert.rejects(installPass(l, { run, download, bun: 'bun', progress: () => {} }), /Installing its packages didn't work: .*could not reach the registry/)
+  assert.ok(!calls.some((c) => c.args.some((a) => a.endsWith('tsc'))))
   assert.equal(passPackage(l), null)
 })
 

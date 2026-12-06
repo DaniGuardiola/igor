@@ -51,7 +51,7 @@ export function watchFiles(on: Change, o: { app?: string; home?: string; everyMs
       return
     }
     // a copy in progress: what igor is started with is there, too
-    if (now && stat(app, 'bin/node') && stat(app, 'server/main.mjs')) return on.updated()
+    if (now && stat(app, 'bin/bun') && stat(app, 'server/main.mjs')) return on.updated()
     missingSince ||= Date.now()
     if (Date.now() - missingSince < (o.patienceMs ?? PATIENCE_MS)) return
     const to = folder && folderNow(folder)

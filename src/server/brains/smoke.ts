@@ -1,6 +1,6 @@
 // Live smoke test for the brains (uses real Claude and ChatGPT sign-ins in a computer container; keep it tiny).
 // See prepareHome() in smoke-harness.ts for which container and home it uses.
-//   node --import tsx src/server/brains/smoke.ts [claude|chatgpt|all|claude-image|claude-long|claude-signedout]
+//   bun src/server/brains/smoke.ts [claude|chatgpt|all|claude-image|claude-long|claude-signedout]
 // Opens a session with a test prompt and two dummy tools served through the real igor MCP endpoint
 // (a tiny Hono server), runs a turn, steers, interrupts, closes, and checks no processes are left.
 import { descendants, dummyTools, groupMembers, makeCtx, prepareHome, printer, rssMb, stubServices, testAgent } from './smoke-harness'

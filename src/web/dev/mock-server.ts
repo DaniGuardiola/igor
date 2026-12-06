@@ -1,6 +1,6 @@
 // Mock igor API for developing and screenshotting the web app without the real server.
-// Follows src/shared/api.ts. Run: node --import tsx src/web/dev/mock-server.ts  (PORT=7499 by default)
-// then: IGOR_API=http://127.0.0.1:7499 pnpm vite
+// Follows src/shared/api.ts. Run: bun src/web/dev/mock-server.ts  (PORT=7499 by default)
+// then: IGOR_API=http://127.0.0.1:7499 bun dev:web
 //
 // Fake runs are picked by the message text:
 //   contains "email" or "send" → tool steps, then an approval card that waits for an answer

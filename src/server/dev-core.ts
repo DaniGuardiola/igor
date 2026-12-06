@@ -1,8 +1,8 @@
 // Development entry for the core alone: real agents/threads/conversation/HTTP, a fake brain, and
 // stubs for everything else (no connectors, no computer, no Matrix).
 //
-//   pnpm tsx src/server/dev-core.ts            # http://127.0.0.1:7421, data in ~/.igor-dev-core
-//   IGOR_HOME=/tmp/x PORT=7500 pnpm tsx src/server/dev-core.ts
+//   bun src/server/dev-core.ts            # http://127.0.0.1:7421, data in ~/.igor-dev-core
+//   IGOR_HOME=/tmp/x PORT=7500 bun src/server/dev-core.ts
 //
 // Talk to it: "hello" (echo), "use get_time", "use send_to_user hi there",
 // "use delegate find flights" (starts a helper whose result comes back to the main thread).
@@ -70,7 +70,7 @@ s.conversation.onOutbound((o) => {
 const server = await startHttp(s, port)
 log.info(`igor core (dev) on http://127.0.0.1:${port}  ·  home ${process.env.IGOR_HOME}`)
 announce(port)
-log.info(`open it: IGOR_HOME=${process.env.IGOR_HOME} pnpm igor open`)
+log.info(`open it: IGOR_HOME=${process.env.IGOR_HOME} bun igor open`)
 
 let stopping = false
 async function stop(sig: string) {

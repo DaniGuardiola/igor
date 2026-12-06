@@ -4,9 +4,10 @@
 // owner through MCP elicitation, which the connector manager maps to an igor approval. Secret
 // injection and command execution are refused outright.
 import path from 'node:path'
+import { BUN_FLAGS } from '../../service/install'
 import { paths } from '../config'
 import { broken, connectorDir, expandHome, readValues, ready, type ConnectorDef } from './common'
-import { download, findNpm, installPass, PASS_MCP, passPackage, realRunner, type PassLayout } from './install'
+import { download, installPass, PASS_MCP, passPackage, realRunner, type PassLayout } from './install'
 import { childEnv, resolveBin, run } from './proc'
 import { ownerName } from '../owner'
 
@@ -25,7 +26,7 @@ export const pass: ConnectorDef = {
   icon: 'key-round',
   capabilities: ['Find logins and read the fields needed', 'Generate 2FA codes', 'Save new logins and notes', 'Edit and trash items (permanent deletes ask first)'],
   installed: () => passPackage(layout()) !== null,
-  install: async (progress, signal) => installPass(layout(), { run: realRunner, download, node: process.execPath, npm: findNpm(), progress, signal }),
+  install: async (progress, signal) => installPass(layout(), { run: realRunner, download, bun: process.execPath, progress, signal }),
   async health() {
     if (!passBin()) return broken(NOT_INSTALLED)
     return ready
@@ -52,7 +53,7 @@ export const pass: ConnectorDef = {
       if (!bin) throw new Error(NOT_INSTALLED)
       const pkg = passPackage(layout())
       if (!pkg) throw new Error('Proton Pass needs setting up first: press Set up on its connector page.')
-      return { transport: 'stdio', command: process.execPath, args: [SERVER], env: childEnv({ PASS_CLI_BIN: bin, PASS_MCP_DIR: pkg }), cwd: path.dirname(SERVER) }
+      return { transport: 'stdio', command: process.execPath, args: [...BUN_FLAGS, SERVER], env: childEnv({ PASS_CLI_BIN: bin, PASS_MCP_DIR: pkg }), cwd: path.dirname(SERVER) }
     },
     timeoutMs: 120_000,
     effects: {

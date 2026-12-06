@@ -187,7 +187,11 @@ export function descendants(pid: number): { pid: number; command: string }[] {
     .map((m) => ({ pid: Number(m![1]), ppid: Number(m![2]), command: m![3] }))
   const result: { pid: number; command: string }[] = []
   const walk = (p: number) => {
-    for (const r of rows) if (r.ppid === p) (result.push({ pid: r.pid, command: r.command }), walk(r.pid))
+    for (const r of rows) {
+      if (r.ppid !== p) continue
+      result.push({ pid: r.pid, command: r.command })
+      walk(r.pid)
+    }
   }
   walk(pid)
   return result

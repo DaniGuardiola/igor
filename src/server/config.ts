@@ -2,16 +2,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-export const HOME = os.homedir()
-/**
- * igor's home. Under `node --test` without an explicit IGOR_HOME it is a throwaway temp folder, so
- * no test ever reads or writes the live one.
- */
-export const IGOR_HOME =
-  process.env.IGOR_HOME ??
-  (process.env.NODE_TEST_CONTEXT ? fs.mkdtempSync(path.join(os.tmpdir(), 'igor-test-home-')) : path.join(HOME, '.igor'))
+/** (Bun's os.homedir() doesn't follow a HOME that is set later, which tests do) */
+export const HOME = process.env.HOME || os.homedir()
+/** Two signs of `bun test`, because a test that isn't recognized would write into the person's own igor. */
+export const IS_TEST = process.env.NODE_ENV === 'test' || process.argv[1]?.endsWith('.test.ts')
+/** igor's home. In a test without an explicit IGOR_HOME it is a throwaway temp folder, never the live one. */
+export const IGOR_HOME = process.env.IGOR_HOME ?? (IS_TEST ? fs.mkdtempSync(path.join(os.tmpdir(), 'igor-test-home-')) : path.join(HOME, '.igor'))
 export const IS_DEV = process.env.IGOR_DEV === '1'
-/** running as igor.app (its launcher sets this): bundled tools, nobody has a checkout or pnpm */
+/** running as igor.app (its launcher sets this): bundled tools, nobody has a checkout */
 export const IS_APP = process.env.IGOR_APP === '1'
 /** kept running by the system in the background (its launchd job sets this), not by somebody in a terminal */
 export const IS_SERVICE = process.env.IGOR_SERVICE === '1'

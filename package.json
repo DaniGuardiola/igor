@@ -8,20 +8,23 @@
   "repository": "github:DaniGuardiola/igor",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "bun": ">=1.4.5"
   },
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "bun@1.4.5",
   "scripts": {
-    "dev": "concurrently -k -n server,web \"pnpm dev:server\" \"pnpm dev:web\"",
-    "dev:server": "IGOR_DEV=1 tsx watch src/server/main.ts",
+    "dev": "bun run --parallel dev:server dev:web",
+    "dev:server": "IGOR_DEV=1 bun --watch --no-clear-screen src/server/main.ts",
     "dev:web": "vite",
     "build": "vite build --logLevel warn && echo 'Built the web app.'",
-    "start": "tsx src/server/main.ts",
-    "igor": "node --import tsx src/cli/main.ts",
-    "app:server": "node --import tsx scripts/app/build-server.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test 'src/**/*.test.ts' 'scripts/**/*.test.ts'",
-    "lint": "oxlint src"
+    "start": "bun src/server/main.ts",
+    "igor": "bun src/cli/main.ts",
+    "app:server": "bun scripts/app/build-server.ts",
+    "check": "bun run --parallel --no-exit-on-error format:check lint typecheck test",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
+    "test": "bun test --parallel --timeout=120000"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.337",
@@ -69,6 +72,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "1.4.5",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
@@ -76,26 +80,17 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.1",
-    "concurrently": "^10.1.0",
-    "esbuild": "0.28.2",
+    "oxfmt": "0.81.0",
     "oxlint": "^1.96.0",
     "tailwindcss": "^4.3.5",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ],
-    "ignoredBuiltDependencies": [
-      "fake-indexeddb"
-    ],
-    "patchedDependencies": {
-      "fake-indexeddb@6.2.5": "patches/fake-indexeddb@6.2.5.patch"
-    },
-    "overrides": {
-      "@matrix-org/matrix-sdk-crypto-wasm": "18.9.0"
-    }
-  }
+  "overrides": {
+    "@matrix-org/matrix-sdk-crypto-wasm": "18.9.0"
+  },
+  "patchedDependencies": {
+    "fake-indexeddb@6.2.5": "patches/fake-indexeddb@6.2.5.patch"
+  },
+  "trustedDependencies": []
 }

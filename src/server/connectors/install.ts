@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { BUN_FLAGS } from '../../service/install'
 import { errMsg, explainNpm, fetchWithTimeout } from './common'
 import { childEnv, resolveBin, run as runProcess, type RunResult } from './proc'
 
@@ -124,29 +125,23 @@ export function passPackage(l: PassLayout): string | null {
 }
 
 /** Download the pinned commit, install its locked dependencies without running their scripts, build it, drop the build tools. */
-export async function installPass(l: PassLayout, opts: { run: Runner; download: Download; node: string; npm: string; progress: Progress; signal?: AbortSignal }) {
-  const { run, node, npm, progress, signal } = opts
+export async function installPass(l: PassLayout, opts: { run: Runner; download: Download; bun: string; progress: Progress; signal?: AbortSignal }) {
+  const { run, bun, progress, signal } = opts
   const src = path.join(l.runtime, 'src')
   clearMarker(l.runtime, 'source')
   progress(`Downloading ${PASS_MCP.name}`)
   await opts.download(PASS_MCP, src, signal)
   progress('Installing its packages')
-  const quiet = ['--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error']
-  await step(run, 'Installing its packages', npm, ['ci', ...quiet], { cwd: src, timeoutMs: 600_000, signal })
+  // exactly the versions in its package-lock.json, checked against the hashes there
+  const install = ['install', '--config=/dev/null', '--frozen-lockfile', '--ignore-scripts', '--no-progress', '--no-summary']
+  await step(run, 'Installing its packages', bun, install, { cwd: src, timeoutMs: 600_000, signal })
   progress('Building it')
-  await step(run, 'Building it', node, [path.join('node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'], { cwd: src, timeoutMs: 300_000, signal })
-  await step(run, 'Tidying up', npm, ['prune', '--omit=dev', ...quiet], { cwd: src, timeoutMs: 300_000, signal })
+  await step(run, 'Building it', bun, [...BUN_FLAGS, path.join('node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'], { cwd: src, timeoutMs: 300_000, signal })
+  // again without the build tools: Bun has no "only remove those", and everything is in its cache by now
+  fs.rmSync(path.join(src, 'node_modules'), { recursive: true, force: true })
+  await step(run, 'Tidying up', bun, [...install, '--production'], { cwd: src, timeoutMs: 300_000, signal })
   if (!fs.existsSync(path.join(src, 'dist', 'server.js'))) throw new Error('The build finished but its server file is missing.')
   writeMarker(l.runtime, { source: PASS_MCP.commit })
-}
-
-/** npm: next to the node running igor, else the usual places. */
-export function findNpm(): string {
-  const beside = path.join(path.dirname(process.execPath), 'npm')
-  if (fs.existsSync(beside)) return beside
-  const npm = resolveBin('npm')
-  if (!npm) throw new Error("Setting this up needs npm, which comes with Node.js, and it wasn't found.")
-  return npm
 }
 
 // ── Find Hub: GoogleFindMyTools (GPL-3.0) in a Python virtual environment ──

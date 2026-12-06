@@ -1,4 +1,4 @@
-// The `igor` command (`pnpm igor` from source). Two kinds of commands, kept apart:
+// The `igor` command (`bun igor` from source). Two kinds of commands, kept apart:
 //   - those of a client (ask, assistants, computer, status, open) only talk to an igor over a connection;
 //   - those that manage the igor of this machine (start, stop, restart, logs, uninstall) use src/service.
 import { spawn } from 'node:child_process'

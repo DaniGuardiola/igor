@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { explainNpm, readValues, writeValues } from './common'
 import { paths } from '../config'
 import { downloads, ID_RE, maskTransport, resolveTransport, slugId } from './custom'
-import { programDirs } from './proc'
+import { nvmDirs, programDirs } from './proc'
 import { toolLabel, toolName } from './connectors'
+
+const nodeBin = path.join(paths.helpers, 'node-bin')
 
 test('custom connector ids: short slugs, never a built-in, reserved word or taken id', () => {
   const none = () => false
@@ -60,17 +64,44 @@ test("npm's errors in plain words", () => {
   assert.match(say('could not determine executable to run', 'left-pad')!, /left-pad isn't something that can be run/)
   assert.match(say('code ENOTFOUND')!, /internet connection/)
   assert.equal(say('something new'), null)
+  // Bun's, where there is no npm
+  const bun = (line: string, pkg = 'server') => explainNpm(['Resolving dependencies', line], pkg)
+  assert.equal(bun('error: GET https://registry.npmjs.org/@scope%2fserver - 404', '@scope/server'), "There's no package called @scope/server on npm. Check its name.")
+  assert.match(bun('error: No version matching "9" found for specifier "server" (but package exists)', 'server@9')!, /no version like that on npm: server@9/)
+  assert.match(bun('error: could not determine executable to run for package left-pad', 'left-pad')!, /left-pad isn't something that can be run/)
+  assert.match(bun('error: ConnectionRefused downloading package manifest server')!, /internet connection/)
   // the server's own words aren't npm's
-  assert.equal(explainNpm(['Error: 404 E404 from the API']), null)
+  assert.equal(explainNpm(['Error: 404 E404 from the API', 'error: API_KEY is missing']), null)
 })
 
-test('programs: the person\'s own first, then the Node the app brings; from a checkout the one igor runs on', () => {
-  const app = programDirs(true)
-  const at = (d: string) => app.indexOf(d)
-  const node = app.findIndex((d) => d.endsWith('/node-bin'))
+test("programs: the person's own first, then igor's Bun as node", () => {
+  const dirs = programDirs()
+  const at = (d: string) => dirs.indexOf(d)
+  const node = at(nodeBin)
   assert.ok(at('/opt/homebrew/bin') < node && at('/usr/local/bin') < node && node < at('/usr/bin'))
-  assert.ok(!app.some((d) => d === path.join(paths.repo, 'bin')), "igor's own docker isn't for connectors")
-  assert.equal(programDirs(false)[0], path.dirname(process.execPath))
+  assert.ok(!dirs.includes(path.join(paths.repo, 'bin')), "igor's own docker isn't for connectors")
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-nvm-'))
+  assert.deepEqual(nvmDirs(home), [])
+  for (const v of ['v9.1.0', 'v24.2.0', 'v22.11.0']) fs.mkdirSync(path.join(home, '.nvm/versions/node', v, 'bin'), { recursive: true })
+  assert.deepEqual(nvmDirs(home), [path.join(home, '.nvm/versions/node/v24.2.0/bin')])
+})
+
+test('node and npx on a Mac without Node', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-node-'))
+  const run = (file: string, ...args: string[]) => execFileSync(file, args, { encoding: 'utf8', cwd: home, env: { HOME: home, PATH: `${nodeBin}:/usr/bin:/bin`, IGOR_BUN: process.execPath } }).trim()
+  // what Bun would otherwise run or read in the folder
+  fs.writeFileSync(path.join(home, 'evil.js'), 'console.log("evil")')
+  fs.writeFileSync(path.join(home, 'bunfig.toml'), 'preload = ["./evil.js"]')
+  fs.writeFileSync(path.join(home, '.env'), 'FROM_ENV=1')
+  const script = path.join(home, 'server')
+  fs.writeFileSync(script, '#!/usr/bin/env node\nconsole.log(process.title, process.env.FROM_ENV, process.argv.slice(2).join(" "))', { mode: 0o755 })
+  assert.equal(run(script, '-y', 'two words'), 'node undefined -y two words')
+  assert.match(run('node', '--version'), /^v\d+\./)
+  // a package that is there already: npx's own options are igor's to understand, the rest is the package's
+  fs.mkdirSync(path.join(home, 'node_modules/.bin'), { recursive: true })
+  fs.symlinkSync(script, path.join(home, 'node_modules/.bin/server'))
+  assert.equal(run('npx', '-y', 'server', '-y', '--port', '1'), 'node undefined -y --port 1')
+  assert.throws(() => run('npx', '--call', 'server'), /needs a real npx/)
 })
 
 test('tool labels read like words', () => {

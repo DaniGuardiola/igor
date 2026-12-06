@@ -52,7 +52,7 @@ function pathHint(shell = path.basename(process.env.SHELL || 'zsh')): string {
 /** The links there are, also ones whose app has moved. */
 export const commandLinks = (folders = FOLDERS) => folders.map((d) => path.join(d, 'igor')).filter(isOurs)
 
-/** Null from source, where it is `pnpm igor`. */
+/** Null from source, where it is `bun igor`. */
 export function commandStatus(folders = FOLDERS): CommandStatus | null {
   if (!IS_APP) return null
   const working = commandLinks(folders).find((f) => fs.existsSync(f)) ?? null
@@ -62,7 +62,7 @@ export function commandStatus(folders = FOLDERS): CommandStatus | null {
 
 export function linkCommand(folders = FOLDERS): CommandStatus {
   const status = commandStatus(folders)
-  if (!status) throw new CommandError('From source the command is "pnpm igor".')
+  if (!status) throw new CommandError('From source the command is "bun igor".')
   if (exists(status.target) && !isOurs(status.target)) throw new CommandError(`There is already another program called igor at ${status.target}. Remove it first if you want this one there.`)
   fs.mkdirSync(path.dirname(status.target), { recursive: true })
   fs.rmSync(status.target, { force: true })

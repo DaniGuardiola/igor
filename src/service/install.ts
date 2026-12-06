@@ -28,7 +28,7 @@ export function versionOf(dir: string): Version | null {
 export const VERSION: Version = versionOf(paths.repo) ?? { version: 'unknown', build: null, commit: null }
 
 /** what people type */
-export const COMMAND = IS_APP ? 'igor' : 'pnpm igor'
+export const COMMAND = IS_APP ? 'igor' : 'bun igor'
 
 /** "/Applications/igor.app", when igor's files are in one */
 export function appBundle(dir = paths.repo): string | null {
@@ -45,19 +45,31 @@ export function bundleId(bundle: string): string | null {
 }
 
 /**
- * Where a Node binary will still be after an update, if that can be known: Homebrew deletes a version's
- * folder when it upgrades, but <prefix>/opt/<formula> always points to the current one.
+ * Where a Bun will still be after an update, if that can be known: Homebrew deletes a version's folder when it
+ * upgrades, but <prefix>/opt/bun always points to the current one.
  */
-export function lastingNode(real: string): string {
-  const m = real.match(/^(.*)\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/)
-  return m ? `${m[1]}/opt/${m[2]}/bin/node` : real
+export function lastingBun(real: string): string {
+  const m = real.match(/^(.*)\/Cellar\/bun\/[^/]+\/bin\/bun$/)
+  return m ? `${m[1]}/opt/bun/bin/bun` : real
 }
 
-/** Node 24+, resolved through version-manager shims (fnm's per-shell paths disappear) */
-function sourceNode(): string {
+function sourceBun(): string {
   const real = fs.realpathSync(process.execPath)
-  const lasting = lastingNode(real)
+  const lasting = lastingBun(real)
   return fs.existsSync(lasting) ? lasting : real
+}
+
+/**
+ * Bun runs code and takes settings from files in the folder it is started in (bunfig.toml, .env), and downloads
+ * a package it can't find. None of that may happen to igor. `bin/igor` has the same (scripts/app/build-server.ts).
+ */
+export const BUN_FLAGS = ['--config=/dev/null', '--no-env-file', '--no-install']
+
+/** What Bun downloads and compiles stays in igor's home, and it reports nothing to anybody. */
+export const BUN_ENV = {
+  BUN_INSTALL_CACHE_DIR: path.join(paths.cache, 'bun'),
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: path.join(paths.cache, 'bun-code'),
+  DO_NOT_TRACK: '1',
 }
 
 /** igor's own settings in the environment, kept when it moves to the background */
@@ -71,20 +83,20 @@ export interface ServerCommand {
 
 /** How the system starts igor's server in the background. Nothing of the caller's environment but what igor reads. */
 export function serverCommand(): ServerCommand {
-  const env: Record<string, string> = { LANG: 'en_US.UTF-8', NODE_ENV: 'production', IGOR_SERVICE: '1' }
+  const env: Record<string, string> = { LANG: 'en_US.UTF-8', NODE_ENV: 'production', IGOR_SERVICE: '1', ...BUN_ENV }
   for (const name of KEPT) if (process.env[name]) env[name] = process.env[name]!
   const system = '/usr/bin:/bin:/usr/sbin:/sbin'
   if (IS_APP) {
     return {
-      argv: [path.join(paths.repo, 'bin/node'), path.join(paths.repo, 'server/main.mjs')],
+      argv: [path.join(paths.repo, 'bin/bun'), ...BUN_FLAGS, path.join(paths.repo, 'server/main.mjs')],
       cwd: HOME,
       env: { ...env, PATH: system, IGOR_APP: '1', IGOR_RESOURCES: paths.repo },
     }
   }
-  const node = sourceNode()
+  const bun = sourceBun()
   return {
-    argv: [node, '--import', 'tsx', path.join(paths.repo, 'src/server/main.ts')],
+    argv: [bun, ...BUN_FLAGS, path.join(paths.repo, 'src/server/main.ts')],
     cwd: paths.repo,
-    env: { ...env, PATH: [path.dirname(node), path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', system].join(':') },
+    env: { ...env, PATH: [path.dirname(bun), path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', system].join(':') },
   }
 }

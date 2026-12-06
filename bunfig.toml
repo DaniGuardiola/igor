@@ -1,0 +1,9 @@
+[run]
+# vite, tsc and oxlint run on Bun too, so nothing else has to be installed
+bun = true
+# `bun igor …` prints what igor says and nothing else
+silent = true
+
+[test]
+# a home of its own for every test file, whatever the test does
+preload = ["./scripts/test-home.ts"]

@@ -1,7 +1,6 @@
 // Managing the igor of this machine: start, stop, restart, what state it is in. The `igor` command and the
 // Mac app (through that command) do it all here; the server only writes down whether it starts at login.
 // What runs a program in the background differs by system (launchd.ts); everything else is here.
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { NotRunningError, request } from '@shared/client'
@@ -76,7 +75,7 @@ function keeps(dir: string | null): boolean {
  */
 export async function start(o: { insist: boolean; say?: (line: string) => void }): Promise<LocalState> {
   const sys = system()
-  if (!IS_APP && !fs.existsSync(path.join(paths.repo, 'node_modules/tsx'))) throw new ServiceError(`Dependencies aren't installed in ${paths.repo}: run pnpm install first.`)
+  if (!IS_APP && !fs.existsSync(path.join(paths.repo, 'node_modules/hono'))) throw new ServiceError(`Dependencies aren't installed in ${paths.repo}: run bun install first.`)
   const now = await ask()
   if (now && !now.background) {
     if (!o.insist) return state()
@@ -127,21 +126,11 @@ async function unload() {
   if (!(await until(() => !sys.find(), 40_000))) throw new ServiceError("igor isn't stopping. Try again in a moment.", true)
 }
 
-/** `pnpm start` in some terminal. Not `pnpm dev`: its watcher (the parent) would only start it again. */
+/** `bun start` or `bun dev` in some terminal. */
 async function stopInTerminal(pid: number) {
-  const ps = (field: string, p: number) => {
-    try {
-      return execFileSync('/bin/ps', ['-o', `${field}=`, '-p', String(p)], { encoding: 'utf8' }).trim()
-    } catch {
-      return ''
-    }
-  }
-  if (isWatcher(ps('command', Number(ps('ppid', pid)) || 0))) throw new ServiceError('igor is running in a terminal with "pnpm dev". Stop it there first (Ctrl+C).')
   process.kill(pid, 'SIGTERM')
   if (!(await until(() => !isAlive(pid), 30_000))) throw new ServiceError("The igor running in a terminal isn't stopping. Stop it there (Ctrl+C), then try again.")
 }
-
-export const isWatcher = (command: string) => /\swatch(\s|$)/.test(command)
 
 /** Stop igor and turn its computer off. Until `start`, or the next login when it starts then. */
 export async function stop(): Promise<void> {

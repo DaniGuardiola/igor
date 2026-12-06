@@ -41,7 +41,7 @@ interface Run {
 
 function start(args: string[], o: { home?: string; input?: string; env?: Record<string, string>; onOut?: (all: string, child: ChildProcess) => void } = {}): Promise<Run> {
   // nothing of this process's environment: the command has to work from anywhere
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(import.meta.dirname, 'main.ts'), ...args], {
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, 'main.ts'), ...args], {
     env: { HOME: user, IGOR_HOME: o.home ?? testHome, ...o.env },
     cwd: path.resolve(import.meta.dirname, '../..'),
     stdio: [o.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
@@ -144,11 +144,11 @@ test("igor isn't running: said plainly, with the code scripts can tell it by", a
   for (const args of [['ask', 'hi'], ['assistants'], ['computer'], ['status']]) {
     const r = await start(args, { home })
     assert.equal(r.code, 3, args[0])
-    assert.match(r.out + r.err, /igor isn't running\. Start it with "pnpm igor start"\./)
+    assert.match(r.out + r.err, /igor isn't running\. Start it with "bun igor start"\./)
   }
   const plain = await start([], { home })
   assert.equal(plain.code, 0)
-  assert.match(plain.out, /isn't running[^]*Usage: pnpm igor/)
+  assert.match(plain.out, /isn't running[^]*Usage: bun igor/)
   assert.equal(JSON.parse((await start(['status', '--json'], { home })).out).state, 'stopped')
   assert.deepEqual(fs.readdirSync(home), [], 'asking leaves nothing behind')
 })
@@ -199,7 +199,7 @@ test('uninstall says what goes, and does nothing without a yes', async () => {
 test('an assistant that asks first: waits for the answer, wherever it is given', async (t) => {
   const port = 20_000 + (process.pid % 20_000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-mock-'))
-  const mock = spawn(process.execPath, ['--import', 'tsx', path.resolve(import.meta.dirname, '../web/dev/mock-server.ts')], { env: { ...process.env, PORT: String(port), MOCK_SPEED: '0.02' }, stdio: 'ignore' })
+  const mock = spawn(process.execPath, [path.resolve(import.meta.dirname, '../web/dev/mock-server.ts')], { env: { ...process.env, PORT: String(port), MOCK_SPEED: '0.02' }, stdio: 'ignore' })
   t.after(() => mock.kill())
   const api = `http://127.0.0.1:${port}`
   while (!(await fetch(`${api}/api/agents`).catch(() => null))) await new Promise((r) => setTimeout(r, 50))

@@ -1,0 +1,10 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  // The width that changed the least of the code when the formatter came in.
+  "printWidth": 200,
+  "sortPackageJson": false,
+  "sortTailwindcss": false,
+  // Writing, and what the computer's image is made of: any change there makes everybody download a new one.
+  "ignorePatterns": ["**/*.md", "computer/**"]
+}

@@ -1,0 +1,6 @@
+{
+  // Bun's own API is for scripts only: src/ keeps to Node's, so the root tsconfig doesn't have these types.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node", "bun"] },
+  "include": ["."]
+}

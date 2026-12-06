@@ -151,7 +151,7 @@ export function parseColimaYaml(text: string): VmConfig {
     return l == null ? '' : unquote(l.slice(key.length + 1).replace(/\s+#.*$/, ''))
   }
   const mounts: VmMount[] = []
-  const start = lines.findIndex((l) => /^mounts:/.test(l))
+  const start = lines.findIndex((l) => l.startsWith('mounts:'))
   if (start >= 0 && !/^mounts:\s*\[\s*\]/.test(lines[start])) {
     let cur: VmMount | null = null
     for (const l of lines.slice(start + 1)) {

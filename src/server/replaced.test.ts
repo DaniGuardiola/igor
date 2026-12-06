@@ -10,7 +10,7 @@ function setUp(t: TestContext) {
   const make = (at: string) => {
     fs.mkdirSync(path.join(at, 'bin'), { recursive: true })
     fs.mkdirSync(path.join(at, 'server'))
-    for (const f of ['bin/node', 'bin/igor', 'server/main.mjs', 'version.json']) fs.writeFileSync(path.join(at, f), '')
+    for (const f of ['bin/bun', 'bin/igor', 'server/main.mjs', 'version.json']) fs.writeFileSync(path.join(at, f), '')
     return at
   }
   const app = make(path.join(dir, 'igor'))

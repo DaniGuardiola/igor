@@ -41,7 +41,7 @@ test('layerSizes signs in anonymously and picks this architecture', async () => 
   const fetcher = (async (url: string, init?: RequestInit) => {
     seen.push(String(url))
     if (url.startsWith('https://reg.example/token')) return Response.json({ token: 'anon' })
-    if (!(init?.headers as Record<string, string>).authorization) return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://reg.example/token",service="reg.example",scope="repository:me/img:pull"' } })
+    if (!(init!.headers as Record<string, string>).authorization) return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://reg.example/token",service="reg.example",scope="repository:me/img:pull"' } })
     if (url.endsWith('/manifests/v1')) return Response.json({ manifests: [{ digest: 'sha256:x', platform: { os: 'linux', architecture: 'amd64' } }, { digest: 'sha256:y', platform: { os: 'linux', architecture: 'arm64' } }] })
     return Response.json({ layers: [{ digest: `sha256:${A}ffff`, size: 5 }, { digest: `sha256:${B}ffff`, size: 7 }] })
   }) as unknown as typeof fetch

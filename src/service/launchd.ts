@@ -15,8 +15,22 @@ import path from 'node:path'
 import { HOME, paths, settings } from '../server/config'
 import { appBundle, bundleId, serverCommand, type ServerCommand } from './install'
 
+/**
+ * The home this user has in macOS, whatever HOME says: launchd gives its jobs this one.
+ * (On Node that is os.userInfo().homedir; on Bun it follows HOME, so igor asks the same place itself.)
+ */
+export function accountHome(): string {
+  try {
+    // name:password:uid:gid:class:change:expire:full name:home:shell
+    const home = execFileSync('/usr/bin/id', ['-P'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(':').at(-2)
+    if (home?.startsWith('/')) return home
+  } catch {} // not a Mac
+  return os.userInfo().homedir
+}
+const ACCOUNT_HOME = accountHome()
+
 /** Another home is another igor: a test, or a second one, never gets in the way of the person's. */
-export function labelFor(home: string, userHome = os.userInfo().homedir): string {
+export function labelFor(home: string, userHome = ACCOUNT_HOME): string {
   const real = path.resolve(home)
   return real === path.join(userHome, '.igor') ? 'boo.igor.server' : `boo.igor.server.${createHash('sha256').update(real).digest('hex').slice(0, 8)}`
 }
@@ -87,7 +101,7 @@ export function definition(domain = find()?.domain ?? sessionDomain()): string {
   const bundle = appBundle()
   const command = serverCommand()
   // launchd gives the person's own HOME; tests have another
-  if (HOME !== os.userInfo().homedir) command.env.HOME = HOME
+  if (HOME !== ACCOUNT_HOME) command.env.HOME = HOME
   return buildPlist({ ...command, label: LABEL, log: paths.log, background: domain === DOMAINS[1], bundleId: bundle && bundleId(bundle) })
 }
 

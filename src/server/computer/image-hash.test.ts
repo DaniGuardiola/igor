@@ -80,13 +80,13 @@ test('a rename changes the hash even with the same bytes', () => {
   assert.notEqual(imageHash(a), imageHash(c), 'names count')
 })
 
-test('plain node (the GitHub Action) prints the same hash as the module', () => {
+test('run on its own (the GitHub Action) prints the same hash as the module', () => {
   const file = path.join(import.meta.dirname, 'image-hash.ts')
-  const r = spawnSync(process.execPath, ['--no-warnings', file], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [file], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout.trim(), imageHash(REPO))
   const other = fakeRepo({ Dockerfile: 'FROM y\n' })
-  const r2 = spawnSync(process.execPath, ['--no-warnings', file, other], { encoding: 'utf8' })
+  const r2 = spawnSync(process.execPath, [file, other], { encoding: 'utf8' })
   assert.equal(r2.stdout.trim(), imageHash(other))
 })
 

@@ -1,0 +1,30 @@
+#!/bin/bash
+# For connectors on a Mac without Node.js: igor's Bun as "node", "npx" and "bunx" (links to this file). They find
+# it on their PATH behind the person's own programs (connectors/proc.ts), also as `#!/usr/bin/env node`.
+bun=${IGOR_BUN:-$(cd "$(dirname "$0")/../.." && pwd -P)/bin/bun}
+
+case ${0##*/} in
+  bunx) exec "$bun" x "$@" ;;
+  npx)
+    # npx's own options, as bunx knows them; what comes after the package's name is for the package
+    options=()
+    while [ $# -gt 0 ]; do
+      case $1 in
+        -y | --yes | -q | --quiet | --prefer-online | --prefer-offline) shift ;;
+        -p | --package) options+=(-p "$2"); shift 2 ;;
+        --package=*) options+=(-p "${1#*=}"); shift ;;
+        --no | --no-install) options+=(--no-install); shift ;;
+        -v | --version) exec "$bun" --version ;;
+        --) shift; break ;;
+        -*) echo "npx: $1 needs a real npx, which comes with Node.js." >&2; exit 1 ;;
+        *) break ;;
+      esac
+    done
+    exec "$bun" x "${options[@]}" "$@"
+    ;;
+esac
+
+# called "node", Bun behaves like it; without the files it would otherwise read in the folder it is started in
+alone=(--config=/dev/null --no-env-file --no-install)
+case ${1-} in -v | --version) exec "$bun" "${alone[@]}" --print process.version ;; esac
+exec -a node "$bun" "${alone[@]}" "$@"

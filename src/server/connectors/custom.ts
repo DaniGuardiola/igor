@@ -266,8 +266,7 @@ export function transportHealth(t: SavedTransport | null): Health {
   if (!t) return broken("This connector's settings are missing. Edit it and save again.")
   if (t.kind !== 'url') {
     const r = resolveCommand(t.kind === 'npm' ? 'npx' : t.command)
-    if (!('error' in r)) return ready
-    return broken(t.kind === 'npm' ? "Packages from npm need Node.js, and its npx wasn't found on this Mac." : r.error)
+    return 'error' in r ? broken(r.error) : ready
   }
   try {
     const u = new URL(t.url)

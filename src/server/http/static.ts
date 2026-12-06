@@ -40,7 +40,7 @@ export function fileResponse(file: string, headers: Record<string, string> = {},
 const NOT_BUILT = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>igor</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#faf9f7;color:#333}
 @media(prefers-color-scheme:dark){body{background:#1c1b1a;color:#ddd}}main{max-width:28rem;padding:1rem}</style></head>
-<body><main><h1>igor is running</h1><p>The web app hasn't been built yet. Run <code>pnpm build</code>, then reload.</p></main></body></html>`
+<body><main><h1>igor is running</h1><p>The web app hasn't been built yet. Run <code>bun run build</code>, then reload.</p></main></body></html>`
 
 /** Serve a static file or the SPA shell for `urlPath`; null when it isn't ours to serve. */
 export function serveWeb(urlPath: string, method: string): Response | null {
