@@ -1,8 +1,8 @@
 // The programs igor.app brings along, from their projects' own release files: pinned, checked against
 // these checksums and unpacked into .deps/ (once; a changed pin fetches again). Apple silicon only.
 //
-// Changing a version: update url and sha256, run `node --import tsx scripts/app/go-licences.ts` (it
-// rewrites go-licences.txt) and check the computer still starts from nothing.
+// Changing a version: update it and its sha256, run scripts/app/go-licences.ts (bun-licences.ts for Bun), which
+// rewrites the .txt beside it, and check the computer still starts from nothing.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -20,14 +20,15 @@ export interface Dep {
 const LIMA = '2.3.0'
 const COLIMA = '0.10.3'
 const DOCKER = '29.10.1'
-const NODE = '24.23.0'
+// also "packageManager" in package.json, which is the version igor is built and tested with
+const BUN = '1.4.5'
 
 export const deps = {
-  // what igor's server and connectors run on; with npm and npx
-  node: {
-    version: NODE,
-    url: `https://nodejs.org/dist/v${NODE}/node-v${NODE}-darwin-arm64.tar.xz`,
-    sha256: '4826b81554389e505b393282725544a0dbf3604701d6a1f3701810632200c017',
+  // what igor's server and command run on, and connectors from npm where there is no Node.js
+  bun: {
+    version: BUN,
+    url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN}/bun-darwin-aarch64.zip`,
+    sha256: 'b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10',
   },
   // runs the computer's VM on Apple's Virtualization framework
   lima: {
@@ -71,7 +72,8 @@ export async function dep(name: keyof typeof deps): Promise<string> {
   const bytes = await fetchPinned(d)
   const file = path.join(dir, path.basename(d.url))
   fs.writeFileSync(file, bytes)
-  if (/\.(tgz|tar\.\w+)$/.test(file)) {
+  // macOS's tar reads zip files too
+  if (/\.(tgz|tar\.\w+|zip)$/.test(file)) {
     execFileSync('/usr/bin/tar', ['-xf', file, '-C', dir, ...(name === 'lima' ? [] : ['--strip-components', '1'])])
     fs.rmSync(file)
   } else fs.chmodSync(file, 0o755)

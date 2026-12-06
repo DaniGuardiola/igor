@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 
-const GH = `#!/usr/bin/env node
+const GH = `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto')
 const file = process.env.STATE, s = JSON.parse(fs.readFileSync(file)), a = process.argv.slice(2)
 const save = () => fs.writeFileSync(file, JSON.stringify(s))

@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 server=${IGOR_SERVER_DIR:-build/igor}
-[ -f "$server/version.json" ] && [ -x "$server/bin/node" ] && [ -f "$server/server/main.mjs" ] || { echo "There's no bundled server in $server. Build it first (scripts/app/build-server)." >&2; exit 1; }
+[ -f "$server/version.json" ] && [ -x "$server/bin/bun" ] && [ -f "$server/server/main.mjs" ] || { echo "There's no bundled server in $server. Build it first (bun app:server)." >&2; exit 1; }
 bash scripts/app/fetch-sparkle.sh
 
 app=build/igor.app
@@ -59,5 +59,5 @@ if home: info.update(CFBundleIdentifier='boo.igor.app.test', IgorHome=home)
 with open(app + '/Contents/Info.plist', 'wb') as f: plistlib.dump(info, f)
 PLIST
 
-node scripts/app/sign.ts "$app" ${IGOR_SIGN_IDENTITY:+"$IGOR_SIGN_IDENTITY"}
+bun scripts/app/sign.ts "$app" ${IGOR_SIGN_IDENTITY:+"$IGOR_SIGN_IDENTITY"}
 echo "Built $app"

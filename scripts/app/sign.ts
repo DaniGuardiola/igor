@@ -1,6 +1,6 @@
 // Signs everything inside igor.app, inside out, and checks the result.
 //
-//   node scripts/app/sign.ts build/igor.app [identity]
+//   bun scripts/app/sign.ts build/igor.app [identity]
 //
 // The identity is a Developer ID certificate's name or fingerprint; without one it is signed ad hoc,
 // for this Mac only, but otherwise the same (hardened runtime, entitlements), so what a release would
@@ -22,7 +22,7 @@ type Entitlements = Record<string, unknown>
 export function entitlementsFile(program: string, main: string): string | null {
   if (program === main) return 'app.entitlements'
   const name = path.basename(program)
-  return path.dirname(program).endsWith('/Resources/igor/bin') && ['node', 'limactl'].includes(name) ? `${name}.entitlements` : null
+  return path.dirname(program).endsWith('/Resources/igor/bin') && ['bun', 'limactl'].includes(name) ? `${name}.entitlements` : null
 }
 
 /** Mach-O, thin or universal. Java class files share the universal magic; their "count" is a version ≥ 45. */
@@ -137,13 +137,13 @@ function checkApp(app: string, identity: string): void {
     teams.add(/^TeamIdentifier=(.*)$/m.exec(details)?.[1] ?? '')
   }
   if (teams.size > 1) throw new Error(`Signed by more than one team: ${[...teams].join(', ')}`)
-  // The programs that need an entitlement to even start (Node's JIT) or that igor starts first.
+  // The programs that need an entitlement to even start (Bun's JIT) or that igor starts first.
   const bin = path.join(app, 'Contents/Resources/igor/bin')
   const js = 'new WebAssembly.Module(Buffer.from("0061736d01000000","hex")); let n = 0; for (let i = 0; i < 1e6; i++) n += i'
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-sign-home-')) // some write to it even for --version
   const env = { PATH: '/usr/bin:/bin', HOME: home }
   try {
-    execFileSync(path.join(bin, 'node'), ['-e', js], { env })
+    execFileSync(path.join(bin, 'bun'), ['-e', js], { env })
     for (const name of ['limactl', 'colima', 'docker'])
       if (fs.existsSync(path.join(bin, name))) execFileSync(path.join(bin, name), ['--version'], { env, stdio: 'ignore' })
   } finally {
@@ -154,7 +154,7 @@ function checkApp(app: string, identity: string): void {
 if (import.meta.main) {
   const [target, identity = '-'] = process.argv.slice(2)
   if (!target) {
-    console.error('Usage: node scripts/app/sign.ts <igor.app> [identity]')
+    console.error('Usage: bun scripts/app/sign.ts <igor.app> [identity]')
     process.exit(1)
   }
   try {

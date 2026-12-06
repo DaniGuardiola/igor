@@ -14,14 +14,14 @@ test('tells Mach-O files from others, Java classes included', () => {
   assert.ok(!isMachO(Buffer.from('cffa', 'hex')))
 })
 
-test('only the app, its Node and its Lima get entitlements of their own', () => {
+test('only the app, its Bun and its Lima get entitlements of their own', () => {
   const main = '/a/igor.app/Contents/MacOS/igor'
   const igor = '/a/igor.app/Contents/Resources/igor'
   assert.equal(entitlementsFile(main, main), 'app.entitlements')
-  assert.equal(entitlementsFile(`${igor}/bin/node`, main), 'node.entitlements')
+  assert.equal(entitlementsFile(`${igor}/bin/bun`, main), 'bun.entitlements')
   assert.equal(entitlementsFile(`${igor}/bin/limactl`, main), 'limactl.entitlements')
   assert.equal(entitlementsFile(`${igor}/bin/docker`, main), null)
-  assert.equal(entitlementsFile(`${igor}/lib/node_modules/x/node`, main), null)
+  assert.equal(entitlementsFile(`${igor}/lib/x/bun`, main), null)
 })
 
 test('signs from the inside out, each thing once', { skip: process.platform !== 'darwin' && 'macOS only' }, (t) => {
@@ -36,7 +36,7 @@ test('signs from the inside out, each thing once', { skip: process.platform !== 
   const framework = 'Contents/Frameworks/S.framework'
   put('Contents/Info.plist', 'igor')
   put('Contents/MacOS/igor')
-  put('Contents/Resources/igor/bin/node')
+  put('Contents/Resources/igor/bin/bun')
   put('Contents/Resources/igor/node_modules/not.app/addon.node')
   put(`${framework}/Versions/B/Resources/Info.plist`, 'S')
   put(`${framework}/Versions/B/S`)
@@ -46,7 +46,7 @@ test('signs from the inside out, each thing once', { skip: process.platform !== 
   for (const [to, from] of [['B', 'Versions/Current'], ['Versions/Current/S', 'S'], ['Versions/Current/Resources', 'Resources'], ['Versions/Current/U.app', 'U.app']])
     fs.symlinkSync(to!, path.join(app, framework, from!))
   const order = signingOrder(app).map((p) => path.relative(app, p))
-  assert.deepEqual(order.slice(0, 3).sort(), [`${framework}/Versions/B/helper`, 'Contents/Resources/igor/bin/node', 'Contents/Resources/igor/node_modules/not.app/addon.node'].sort())
+  assert.deepEqual(order.slice(0, 3).sort(), [`${framework}/Versions/B/helper`, 'Contents/Resources/igor/bin/bun', 'Contents/Resources/igor/node_modules/not.app/addon.node'].sort())
   assert.deepEqual(order.slice(3), [`${framework}/Versions/B/U.app`, framework, ''])
 })
 

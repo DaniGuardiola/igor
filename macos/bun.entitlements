@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Node: compiles JavaScript as it runs, and loads native add-ons that others signed (connectors from npm).
-     These are the ones of Node's own releases, without get-task-allow, which notarization refuses. -->
+<!-- Bun: compiles JavaScript as it runs, and loads native add-ons that others signed (connectors from npm).
+     These are the ones of Bun's own releases. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.cs.allow-jit</key>

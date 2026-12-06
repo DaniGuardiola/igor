@@ -29,7 +29,7 @@ else
   while read -r id _; do
     if [[ -n $id ]]; then gh api --method DELETE "repos/$repo/releases/$id"; fi
   done <<<"$releases"
-  node scripts/app/release.ts notes > build/release-notes.md
+  bun scripts/app/release.ts notes > build/release-notes.md
   gh release create "$tag" --repo "$repo" --draft --target "$commit" --title "igor $version" --notes-file build/release-notes.md \
     "$out/$dmg" "$out/igor.dmg" "$out/SHA256SUMS"
   # every file arrived, whole, before anyone can see it

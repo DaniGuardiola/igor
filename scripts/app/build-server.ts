@@ -1,16 +1,17 @@
 // Builds build/igor: everything igor.app carries besides its own Swift code, as one folder that runs on a
 // Mac with nothing installed. docs/architecture.md describes it.
 //
-//   node --import tsx scripts/app/build-server.ts        (or: pnpm app:server)
+//   bun app:server
 //
 // Try it without the app:
-//   IGOR_APP=1 build/igor/bin/node build/igor/server/main.mjs        (IGOR_HOME for another data folder)
+//   IGOR_HOME=/tmp/x build/igor/bin/igor start        (any folder but ~/.igor, if you use igor)
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { build as esbuild } from 'esbuild'
 import { build as vite } from 'vite'
+import { BUN_FLAGS } from '../../src/service/install'
+import { BUN_LICENCES, bunLicencesHeader } from './bun-licences'
 import { dep, deps, ROOT } from './deps'
 import { GO_LICENCES, goLicencesHeader } from './go-licences'
 import { type Licence, notices, packageDir, packageLicence } from './licences'
@@ -36,29 +37,25 @@ function copy(from: string, to: string) {
  * the computer.
  */
 async function server(used: Set<string>) {
-  const { metafile } = await esbuild({
-    absWorkingDir: ROOT,
-    entryPoints: { main: 'src/server/main.ts', cli: 'src/cli/main.ts' },
+  const { metafile } = await Bun.build({
+    root: path.join(ROOT, 'src'),
+    entrypoints: [path.join(ROOT, 'src/server/main.ts'), path.join(ROOT, 'src/cli/main.ts')],
     outdir: out('server'),
-    outExtension: { '.js': '.mjs' },
-    bundle: true,
-    splitting: true,
-    chunkNames: '[name]-[hash]',
-    platform: 'node',
-    target: 'node24',
+    naming: { entry: '[dir].mjs', chunk: '[name]-[hash].mjs' },
+    target: 'bun',
     format: 'esm',
-    minifySyntax: true,
-    legalComments: 'none',
+    splitting: true,
+    minify: { syntax: true, whitespace: false, identifiers: false },
     metafile: true,
-    logLevel: 'warning',
     // an optional part of TanStack AI that igor doesn't use
     external: ['@tanstack/ai-persistence'],
-    // files that are also scripts (image-hash.ts) are only ever parts of the server here
-    define: { 'import.meta.main': 'false' },
-    // some bundled packages are CommonJS and expect a require()
-    banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+    // files that are also scripts (image-hash.ts) are only parts of the server here, and no package has a folder of
+    // its own any more: Bun would write in the one it had on this machine
+    define: { 'import.meta.main': 'false', __dirname: '"."', __filename: '"."' },
   })
-  for (const o of Object.values(metafile.outputs)) for (const f of Object.keys(o.inputs)) used.add(path.join(ROOT, f))
+  fs.renameSync(out('server/server.mjs'), out('server/main.mjs'))
+  for (const o of Object.values(metafile!.outputs)) for (const [f, { bytesInOutput }] of Object.entries(o.inputs)) if (bytesInOutput > 0) used.add(path.resolve(ROOT, f))
+  for (const f of fs.readdirSync(out('server'))) if (fs.readFileSync(out('server', f), 'utf8').includes(ROOT)) throw new Error(`${f} has this machine's paths in it`)
   // the one file a package reads at run time: Matrix's encryption, which looks for it beside its code
   const wasm = [...used].find((f) => f.includes('/matrix-sdk-crypto-wasm/'))
   if (!wasm) throw new Error("the bundle has no Matrix encryption in it; check this script's copy of its .wasm file")
@@ -92,36 +89,21 @@ done
 here=$(cd "$(/usr/bin/dirname "$self")" && pwd -P)`
 
 const CLI = `#!/bin/sh
-# The igor command, on igor's own Node whatever else is installed.
+# The igor command, on igor's own Bun whatever else is installed, and whatever is in the folder it is run in.
 ${FIND_HERE}
-unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS IGOR_SERVICE
-export IGOR_APP=1 IGOR_RESOURCES="\${here%/bin}"
-exec "$here/node" "$IGOR_RESOURCES/server/cli.mjs" "$@"
-`
-
-/** npm and npx for igor's Node. Nothing may be written inside the app, so their cache and "global" folder are in igor's home. */
-const npmWrapper = (name: string) => `#!/bin/sh
-# igor's ${name}, on the Node beside it.
-${FIND_HERE}
-export IGOR_NPM_HOME="\${IGOR_NPM_HOME:-\${IGOR_HOME:-$HOME/.igor}/cache/npm}"
-exec "$here/node" "$here/../lib/node_modules/npm/bin/${name}-cli.js" "$@"
-`
-const NPMRC = `; igor's own npm. What the person has in ~/.npmrc counts more.
-prefix=\${IGOR_NPM_HOME}/global
-cache=\${IGOR_NPM_HOME}/cache
-update-notifier=false
-fund=false
-audit=false
+unset BUN_OPTIONS NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_TLS_REJECT_UNAUTHORIZED IGOR_SERVICE
+export IGOR_APP=1 IGOR_RESOURCES="\${here%/bin}" DO_NOT_TRACK=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+exec "$here/bun" ${BUN_FLAGS.join(' ')} "$IGOR_RESOURCES/server/cli.mjs" "$@"
 `
 
 async function programs(): Promise<Licence[]> {
-  const [node, lima, colima, docker] = [await dep('node'), await dep('lima'), await dep('colima'), await dep('docker')]
+  const [bun, lima, colima, docker] = [await dep('bun'), await dep('lima'), await dep('colima'), await dep('docker')]
   const bin = (from: string, name: string) => {
     fs.mkdirSync(out('bin'), { recursive: true })
     fs.copyFileSync(from, out('bin', name))
     fs.chmodSync(out('bin', name), 0o755)
   }
-  bin(path.join(node, 'bin/node'), 'node')
+  bin(path.join(bun, 'bun'), 'bun')
   bin(path.join(lima, 'bin/limactl'), 'limactl')
   // a small script around limactl, with which colima runs things in the VM
   bin(path.join(lima, 'bin/lima'), 'lima')
@@ -132,15 +114,7 @@ async function programs(): Promise<Licence[]> {
   copy(path.join(lima, 'share/lima/templates'), 'share/lima/templates')
   copy(path.join(lima, 'share/lima/lima-guestagent.Linux-aarch64.gz'), 'share/lima/lima-guestagent.Linux-aarch64.gz')
 
-  const npm = path.join(node, 'lib/node_modules/npm')
-  copy(npm, 'lib/node_modules/npm')
-  for (const part of ['docs', 'man']) fs.rmSync(out('lib/node_modules/npm', part), { recursive: true, force: true })
-  write('lib/node_modules/npm/npmrc', NPMRC)
-  for (const name of ['npm', 'npx']) write(`bin/${name}`, npmWrapper(name), 0o755)
   write('bin/igor', CLI, 0o755)
-  // what connectors' programs find on their PATH: Node, and not the docker in bin/
-  fs.mkdirSync(out('node-bin'))
-  for (const name of ['node', 'npm', 'npx']) fs.symlinkSync(`../bin/${name}`, out('node-bin', name))
 
   const go = fs.readFileSync(GO_LICENCES, 'utf8')
   /** the licence a Go project comes with, from go-licences.txt */
@@ -150,8 +124,7 @@ async function programs(): Promise<Licence[]> {
     return block.slice(block.indexOf('\n\n') + 2)
   }
   return [
-    // Node's file has the licences of everything in it, npm included
-    { name: `Node.js ${deps.node.version}, with npm`, license: 'MIT and others', text: fs.readFileSync(path.join(node, 'LICENSE'), 'utf8').trim() },
+    { name: `Bun ${deps.bun.version}`, license: 'MIT; with parts of WebKit under the LGPL and other libraries', text: fs.readFileSync(BUN_LICENCES, 'utf8').trim() },
     { name: `Lima ${deps.lima.version} (limactl)`, license: 'Apache-2.0', text: ofProject('github.com/lima-vm/lima') },
     { name: `Colima ${deps.colima.version}`, license: 'MIT', text: ofProject('github.com/abiosoft/colima') },
     { name: `Docker CLI ${deps.docker.version}`, license: 'Apache-2.0', text: ofProject('github.com/docker/cli') },
@@ -159,7 +132,8 @@ async function programs(): Promise<Licence[]> {
 }
 
 async function main() {
-  if (!fs.readFileSync(GO_LICENCES, 'utf8').startsWith(goLicencesHeader())) throw new Error('go-licences.txt is for other versions: run `node --import tsx scripts/app/go-licences.ts`')
+  if (!fs.readFileSync(GO_LICENCES, 'utf8').startsWith(goLicencesHeader())) throw new Error('go-licences.txt is for other versions: run `bun scripts/app/go-licences.ts`')
+  if (!fs.readFileSync(BUN_LICENCES, 'utf8').startsWith(bunLicencesHeader())) throw new Error('bun-licences.txt is for another version: run `bun scripts/app/bun-licences.ts`')
   fs.rmSync(OUT, { recursive: true, force: true })
   fs.mkdirSync(OUT, { recursive: true })
 
@@ -171,7 +145,7 @@ async function main() {
   copy(path.join(ROOT, 'prompts'), 'prompts')
   // with its Dockerfile: the image's name is a hash of these files
   copy(path.join(ROOT, 'computer'), 'computer')
-  for (const helper of ['pass-helper', 'findhub-helper']) copy(path.join(ROOT, 'src/server/connectors', helper), `connectors/${helper}`)
+  for (const helper of ['pass-helper', 'findhub-helper', 'node-bin']) copy(path.join(ROOT, 'src/server/connectors', helper), `connectors/${helper}`)
 
   copy(path.join(ROOT, 'LICENSE'), 'LICENSE')
   // Tailwind's stylesheet and the fonts end up in the CSS, which has no list of modules
@@ -187,7 +161,7 @@ async function main() {
   // proof that the parts fit: each program runs from where it is now (with a home to throw away: colima makes a folder in it)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-build-'))
   const says = (...cmd: string[]) => execFileSync(out('bin', cmd[0]), cmd.slice(1), { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: home } }).split('\n')[0]
-  console.log([says('node', '--version'), `npm ${says('npm', '--version')}`, says('limactl', '--version'), says('colima', 'version'), says('docker', '--version'), says('igor', 'version')].join(', '))
+  console.log([`Bun ${says('bun', '--version')}`, says('limactl', '--version'), says('colima', 'version'), says('docker', '--version'), says('igor', 'version')].join(', '))
   // what colima asks it first; needs its templates
   says('limactl', 'info')
   fs.rmSync(home, { recursive: true, force: true })

@@ -89,7 +89,7 @@ version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/C
 dmg=$out/igor-$version-arm64.dmg
 
 # The app is stapled as well as the DMG: once it's dragged out, it must open without the internet.
-node scripts/app/sign.ts "$app" "$identity"
+bun scripts/app/sign.ts "$app" "$identity"
 ditto -c -k --keepParent "$app" "$temporary/igor.zip"
 notarize "$temporary/igor.zip" app
 staple "$app"

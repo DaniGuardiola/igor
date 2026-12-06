@@ -31,7 +31,7 @@ Node.js from NodeSource and [agent-browser](https://www.npmjs.com/package/agent-
 
 ## npm packages
 
-igor's dependencies are installed from npm (see `package.json` and `pnpm-lock.yaml`) and keep their
+igor's dependencies are installed from npm (see `package.json` and `bun.lock`) and keep their
 own licenses. The ones bundled into the web app when it is built include React (MIT), TanStack
 Query and Router (MIT), Base UI (MIT), lucide-react (ISC), Streamdown (Apache-2.0), Motion (MIT),
 sonner (MIT), cmdk (MIT), clsx (MIT), class-variance-authority (Apache-2.0) and tailwind-merge
@@ -41,4 +41,4 @@ The web app also bundles the Inter and Geist Mono variable fonts through Fontsou
 Open Font License 1.1.
 
 `patches/fake-indexeddb@6.2.5.patch` changes fake-indexeddb (Apache-2.0); the patch is applied to
-the installed package by pnpm.
+the installed package by `bun install`.

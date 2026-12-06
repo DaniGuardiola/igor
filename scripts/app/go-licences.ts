@@ -2,7 +2,7 @@
 // binaries don't carry them. Run it by hand when their versions change (deps.ts); the build only checks
 // that the file is for the versions it ships.
 //
-//   node --import tsx scripts/app/go-licences.ts
+//   bun scripts/app/go-licences.ts
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

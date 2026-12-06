@@ -2,7 +2,7 @@
 // and the signed update feed. The doing is in release-package.sh and release-publish.sh, and the order
 // of it all in .github/workflows/release.yml. How to release: docs/releasing.md.
 //
-// Only Node's own modules: the release runs this without installing dependencies first.
+// Only modules that come with Bun: the release runs this without installing dependencies first.
 import { execFileSync } from 'node:child_process'
 import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 'node:crypto'
 import fs from 'node:fs'
@@ -150,7 +150,7 @@ export function setupState(event: string, env: Record<string, string | undefined
 // The update feed (Sparkle's appcast)
 // ---------------------------------------------------------------------------------------------
 
-// Sparkle's keys are raw 32-byte Ed25519 keys in base64; Node wants the standard wrapping around them.
+// Sparkle's keys are raw 32-byte Ed25519 keys in base64; node:crypto wants the standard wrapping around them.
 const PRIVATE_DER = Buffer.from('302e020100300506032b657004220420', 'hex')
 const PUBLIC_DER = Buffer.from('302a300506032b6570032100', 'hex')
 
@@ -296,8 +296,7 @@ function versionBefore(): string | null {
   const before = process.env.BEFORE_SHA ?? ''
   if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) return null
   try {
-    const options = { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] } as const
-    return JSON.parse(execFileSync('git', ['show', `${before}:package.json`], options)).version
+    return JSON.parse(execFileSync('git', ['show', `${before}:package.json`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).version
   } catch {
     return null // a force-push: the old commit is gone
   }
