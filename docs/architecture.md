@@ -408,9 +408,30 @@ everybody's PATH that can be written without a password, else `~/.local/bin`.
 A small Swift shell around the web app; every screen lives in the web app, and igor runs without it. `App.swift` is
 the lifecycle, the menus and the menu bar icon; `Igor.swift` follows whether igor answers; `Connection.swift` is the
 client; `LocalService.swift` runs the `igor` command to start and stop; `Window.swift` the WKWebView and what a
-browser would give the page (links to other sites, downloads, file pickers, dialogs, the microphone); `Look.swift`
-the cover shown while igor doesn't answer; `Install.swift` moves the app to Applications; `Updates.swift` is
-Sparkle, which holds an update while `GET /api/service` says igor is busy.
+browser would give the page (links to other sites, downloads, file pickers, dialogs, the microphone); `TitleBar.swift`
+what makes it the window's own (below); `Look.swift` the cover shown while igor doesn't answer; `Install.swift`
+moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says igor is busy.
+
+### The window
+
+There is one interface, the web app; the app has no screens of its own, and the web app has no desktop build or
+components. The window has no title bar: the web app goes to its top edge, with the traffic lights in its top bars.
+What the two know of each other is this, and a shell for another system would do the same:
+
+- **The shell marks `<html>`** before the first paint, and again when something changes: `data-desktop="mac"`,
+  `data-inactive` while another window is in front, and two lengths, `--top-bar` (the height that has the traffic
+  lights in its middle) and `--lights` (where they end, `0px` in full screen). They are measured, and divided by the
+  zoom. A browser has none of them.
+- **The web app adapts in CSS**: `styles.css`, "In the desktop app", and Tailwind's `desktop:` variant. A bar at the top
+  of a screen has the class `top-bar`, which makes the room. A page without one, with something else than the app
+  under the lights, has `below-lights` (the takeover page).
+- **Whatever is in the first `--top-bar` pixels and can't be pressed moves the window**, and a double click there does
+  what System Settings says. It's a rule, not a list, so new screens have it, too.
+- **Menu commands go to the page** as a cancelable `igor:command` event (`src/web/lib/desktop.ts`): `sidebar`, `search`
+  or a page's address. The page goes there without loading again; if nothing takes an address, the shell loads it.
+
+To look at it without a real igor, give a test build (below) a `server.json` with the address of `bun dev:web` on the mock
+API, and a `bin/igor` that prints `{"state":"running"}`.
 
 `bash scripts/app/build-app.sh` makes `build/igor.app` (its header lists the options). With
 `IGOR_TEST_HOME=/tmp/x` it is a separate app to macOS that uses that folder as igor's home, and `user` in it as the

@@ -182,7 +182,7 @@ function Tabs({ value, onChange }: { value: ComputerTab; onChange: (t: ComputerT
     list.current?.querySelector<HTMLButtonElement>(`#${tabId(TABS[next].value)}`)?.focus()
   }
   return (
-    <div className="shrink-0 overflow-x-auto px-3 pb-2.5 scrollbar-none sm:px-4">
+    <div className="z-10 shrink-0 overflow-x-auto px-3 pb-2.5 scrollbar-none sm:px-4">
       <div ref={list} role="tablist" aria-label="Computer" className="inline-flex rounded-full bg-muted p-1" onKeyDown={onKeyDown}>
         {TABS.map((t) => {
           const active = t.value === value

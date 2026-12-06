@@ -71,12 +71,12 @@ export function Sheet({ open, onOpenChange, side = 'left', title, children, clas
             'fixed inset-y-0 z-50 flex w-[min(340px,88vw)] flex-col bg-sidebar text-foreground shadow-pop outline-none transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
             side === 'left'
               ? 'left-0 border-r data-ending-style:-translate-x-full data-starting-style:-translate-x-full'
-              : 'right-0 w-[min(420px,92vw)] border-l bg-background data-ending-style:translate-x-full data-starting-style:translate-x-full',
+              : 'right-0 w-[min(420px,92vw)] desktop:max-sm:w-full border-l bg-background data-ending-style:translate-x-full data-starting-style:translate-x-full',
             className,
           )}
         >
           {showTitle ? (
-            <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4 pt-safe">
+            <div className="top-bar flex h-14 shrink-0 items-center gap-2 border-b px-4 pt-safe">
               <BaseDialog.Title className="flex-1 text-[15px] font-semibold">{title}</BaseDialog.Title>
               <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" />}>
                 <X />

@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
 import { TooltipProvider } from './components/ui/tooltip'
 import { useAppEvents } from './lib/app-events'
+import { useDesktopCommand } from './lib/desktop'
 import { queryClient } from './lib/queries'
 import { useIsDark, useSystemThemeSync } from './lib/theme'
 import { router } from './router'
@@ -16,6 +17,11 @@ import { router } from './router'
 function App() {
   useAppEvents(queryClient)
   useSystemThemeSync()
+  useDesktopCommand((command) => {
+    if (!command.startsWith('/')) return false
+    router.history.push(command)
+    return true
+  })
   const dark = useIsDark()
   return (
     <QueryClientProvider client={queryClient}>

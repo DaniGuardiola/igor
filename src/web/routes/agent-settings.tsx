@@ -402,7 +402,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
-            className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[max(16px,env(safe-area-inset-bottom))] lg:left-[272px]"
+            className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[max(16px,env(safe-area-inset-bottom))] lg:left-(--sidebar-width)"
           >
             <div className="pointer-events-auto flex w-full max-w-[520px] items-center gap-3 rounded-full border bg-popover py-2 pr-2 pl-5 shadow-pop">
               <span className="flex-1 text-[14px] text-muted-foreground">Unsaved changes</span>

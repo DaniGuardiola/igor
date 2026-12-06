@@ -10,9 +10,12 @@ extension NSColor {
         return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? rgb(dark) : rgb(light) }
     }
     static let page = themed(0xfafaf9, 0x131311)
+    static let screenFrame = themed(0x0e0e0e, 0x0e0e0e)
     static let ink = themed(0x1c1a18, 0xe9e8e5)
     static let quietInk = themed(0x6c6863, 0x9b9893)
     static let brand = themed(0xc56a3e, 0xe08d5d)
+    static let card = themed(0xffffff, 0x1b1a18)
+    static let line = themed(0xd3d0cc, 0x3a3936)
     static let mark = themed(0x201f1d, 0xe9e8e5)
 }
 
@@ -29,7 +32,7 @@ private func drawRing(in rect: NSRect, radius: CGFloat, width: CGFloat, dot: CGF
 }
 
 final class LogoView: NSView {
-    override var intrinsicContentSize: NSSize { NSSize(width: 52, height: 52) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 40, height: 40) }
     override func draw(_ dirtyRect: NSRect) {
         let corner = 18 * bounds.width / 64
         NSColor.mark.setFill()
@@ -48,6 +51,36 @@ let menuBarIcon: NSImage = {
     return image
 }()
 
+/// The web app's button (src/web/components/ui/button.tsx): the first one filled, the others outlined.
+final class PillButton: NSButton {
+    var isFirst = false {
+        didSet {
+            keyEquivalent = isFirst ? "\r" : ""
+            attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: isFirst ? NSColor.page : .ink])
+        }
+    }
+    convenience init(_ title: String, _ target: AnyObject, _ action: Selector) {
+        self.init(title: title, target: target, action: action)
+        isBordered = false
+        wantsLayer = true
+    }
+    override var intrinsicContentSize: NSSize { NSSize(width: super.intrinsicContentSize.width + 32, height: 36) }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 18, yRadius: 18).fill() }
+    override var isHighlighted: Bool { didSet { alphaValue = isHighlighted ? 0.8 : 1 } }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+    override func draw(_ dirtyRect: NSRect) {
+        let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 17.5, yRadius: 17.5)
+        (isFirst ? NSColor.ink : .card).setFill()
+        pill.fill()
+        if !isFirst {
+            NSColor.line.setStroke()
+            pill.stroke()
+        }
+        super.draw(dirtyRect)
+    }
+}
+
 /// What covers the page while igor starts, and when it can't.
 final class CoverView: NSView {
     private let logo = LogoView()
@@ -58,6 +91,9 @@ final class CoverView: NSView {
     private let logBox = NSScrollView()
     private let buttons = NSStackView()
     private var late: DispatchWorkItem?
+    /// While it waits the logo is where the web app has its own when it starts, so one becomes the other.
+    private lazy var logoInTheMiddle = logo.centerYAnchor.constraint(equalTo: centerYAnchor)
+    private lazy var allInTheMiddle = logo.superview!.centerYAnchor.constraint(equalTo: centerYAnchor)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -73,22 +109,28 @@ final class CoverView: NSView {
         log.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         log.textContainerInset = NSSize(width: 8, height: 8)
         log.autoresizingMask = [.width]
+        log.backgroundColor = .card
+        log.textColor = .ink
         logBox.documentView = log
         logBox.hasVerticalScroller = true
-        logBox.borderType = .lineBorder
+        logBox.borderType = .noBorder
+        logBox.wantsLayer = true
+        logBox.layer?.cornerRadius = 12
         buttons.spacing = 10
 
         let column = NSStackView(views: [logo, title, spinner, detail, logBox, buttons])
         column.orientation = .vertical
         column.spacing = 14
         column.setCustomSpacing(20, after: logo)
+        column.setCustomSpacing(6, after: title)
+        for view in [detail, logBox] { column.setCustomSpacing(20, after: view) }
         column.translatesAutoresizingMaskIntoConstraints = false
         addSubview(column)
         let logWidth = logBox.widthAnchor.constraint(equalToConstant: 640)
-        logWidth.priority = .defaultHigh
+        // less than the window has to say about its own size
+        logWidth.priority = .dragThatCannotResizeWindow
         NSLayoutConstraint.activate([
             column.centerXAnchor.constraint(equalTo: centerXAnchor),
-            column.centerYAnchor.constraint(equalTo: centerYAnchor),
             column.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
             detail.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
             logWidth, logBox.heightAnchor.constraint(equalToConstant: 220),
@@ -97,13 +139,20 @@ final class CoverView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// there's no page to say which parts move the window: all of it does
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let window, window.frame.height - event.locationInWindow.y < 52 { return doubleClickTitleBar(of: window) }
+        window?.performDrag(with: event)
+    }
+
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.backgroundColor = NSColor.page.cgColor }
 
-    /// Just the logo at first: most starts are over before there's anything to read. The rest already has
-    /// its place, so the logo doesn't move when it appears.
+    /// Just the logo at first: most starts are over before there's anything to read.
     func wait(_ text: String, after seconds: TimeInterval = 1.5) {
         show(title: "", detail: text, log: "", buttons: [])
+        allInTheMiddle.isActive = false
+        logoInTheMiddle.isActive = true
         spinner.isHidden = false
         for view in [spinner, detail] { view.alphaValue = 0 }
         let show = DispatchWorkItem { [self] in
@@ -114,8 +163,10 @@ final class CoverView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: show)
     }
 
-    func show(title: String, detail: String, log text: String, buttons: [NSButton]) {
+    func show(title: String, detail: String, log text: String, buttons: [PillButton]) {
         late?.cancel()
+        logoInTheMiddle.isActive = false
+        allInTheMiddle.isActive = true
         spinner.stopAnimation(nil)
         spinner.isHidden = true
         self.title.stringValue = title
@@ -126,6 +177,7 @@ final class CoverView: NSView {
         log.string = text
         logBox.isHidden = text.isEmpty
         log.scrollToEndOfDocument(nil)
+        for (i, button) in buttons.enumerated() { button.isFirst = i == 0 }
         self.buttons.setViews(buttons, in: .center)
         self.buttons.isHidden = buttons.isEmpty
     }

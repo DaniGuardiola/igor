@@ -1,12 +1,13 @@
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { ArrowLeft, Menu, Monitor, Moon, Plug, Plus, Search, Settings, Sparkles, Sun, SunMoon, X } from 'lucide-react'
+import { ArrowLeft, Menu, Monitor, Moon, PanelLeft, Plug, Plus, Search, Settings, Sparkles, Sun, SunMoon, X } from 'lucide-react'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
 import { useAgents, useApprovals, useComputer, useSetup, useThreadMeta } from '@web/lib/queries'
 import { setThemePref, useThemePref } from '@web/lib/theme'
-import { agentName, cn } from '@web/lib/utils'
+import { agentName, cn, readLocal, writeLocal } from '@web/lib/utils'
+import { useDesktopCommand } from '@web/lib/desktop'
 import { clearReturnToSetup, useReturnToSetup } from '@web/lib/return-to-setup'
 import { AgentAvatar } from '../ui/avatar'
 import { Button } from '../ui/button'
@@ -17,14 +18,20 @@ import { OwnerPrompt } from '../owner-prompt'
 import { Logo } from './logo'
 
 interface ShellCtx {
-  openNav: () => void
+  /** show or hide the navigation: the sidebar where there's room for it, else a drawer */
+  toggleNav: () => void
+  sidebarHidden: boolean
   openPalette: () => void
 }
-const ShellContext = createContext<ShellCtx>({ openNav: () => {}, openPalette: () => {} })
+const ShellContext = createContext<ShellCtx>({ toggleNav: () => {}, sidebarHidden: false, openPalette: () => {} })
+const SIDEBAR_KEY = 'igor.sidebar'
+
 export const useShell = () => useContext(ShellContext)
 
 export function AppShell() {
   const [navOpen, setNavOpen] = useState(false)
+  // only the desktop app has a way to hide it
+  const [sidebarHidden, setSidebarHidden] = useState(() => readLocal(SIDEBAR_KEY) === 'hidden')
   const [paletteOpen, setPaletteOpen] = useState(false)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
@@ -53,10 +60,22 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const toggleNav = () => {
+    if (!window.matchMedia('(width >= 64rem)').matches) return setNavOpen((o) => !o)
+    writeLocal(SIDEBAR_KEY, sidebarHidden ? null : 'hidden')
+    setSidebarHidden(!sidebarHidden)
+  }
+  useDesktopCommand((command) => {
+    if (command === 'sidebar') toggleNav()
+    else if (command === 'search') setPaletteOpen((o) => !o)
+    else return false
+    return true
+  })
+
   return (
-    <ShellContext.Provider value={{ openNav: () => setNavOpen(true), openPalette: () => setPaletteOpen(true) }}>
-      <div className="flex h-dvh overflow-hidden bg-background">
-        <aside className="hidden w-[272px] shrink-0 flex-col border-r bg-sidebar lg:flex">
+    <ShellContext.Provider value={{ toggleNav, sidebarHidden, openPalette: () => setPaletteOpen(true) }}>
+      <div className={cn('flex h-dvh overflow-hidden bg-background', sidebarHidden ? '[--sidebar-width:0px]' : '[--sidebar-width:272px]')}>
+        <aside className={cn('hidden w-[272px] shrink-0 flex-col border-r bg-sidebar', !sidebarHidden && 'lg:flex')}>
           <NavContent />
         </aside>
         <Sheet open={navOpen} onOpenChange={setNavOpen} side="left" title="Navigation">
@@ -72,15 +91,24 @@ export function AppShell() {
   )
 }
 
+/** The navigation's button. In the desktop app it is next to the window's buttons, wherever the navigation is. */
+function NavButton({ label, className }: { label: string; className?: string }) {
+  const { toggleNav } = useShell()
+  return (
+    <Button variant="quiet" size="icon" aria-label={label} className={className} onClick={toggleNav}>
+      <Menu strokeWidth={1.75} className="desktop:hidden" />
+      <PanelLeft strokeWidth={1.75} className="not-desktop:hidden" />
+    </Button>
+  )
+}
+
 /** Page header: menu button on phones, title, actions. */
 export function PageHeader({ children, actions, className }: { children: ReactNode; actions?: ReactNode; className?: string }) {
-  const { openNav } = useShell()
+  const { sidebarHidden } = useShell()
   return (
     <header className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
-      <div className="flex h-14 w-full items-center gap-2 px-2 sm:px-4">
-        <Button variant="quiet" size="icon" className="lg:hidden" aria-label="Open menu" onClick={openNav}>
-          <Menu strokeWidth={1.75} />
-        </Button>
+      <div className="top-bar flex h-14 w-full items-center gap-2 px-2 sm:px-4">
+        <NavButton label="Open menu" className={sidebarHidden ? undefined : 'lg:hidden'} />
         <div className="flex min-w-0 flex-1 items-center gap-2.5">{children}</div>
         {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>
@@ -141,8 +169,9 @@ function NavContent() {
           : 'neutral'
   return (
     <div className="flex h-full flex-col pt-safe pb-safe">
-      <div className="flex h-14 shrink-0 items-center gap-2 px-4">
-        <Link to="/" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+      <div className="top-bar top-bar-sidebar flex h-14 shrink-0 items-center gap-2 px-4">
+        <NavButton label="Hide the sidebar" className="not-desktop:hidden" />
+        <Link to="/" className="flex items-center gap-2 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring desktop:hidden">
           <Logo className="size-6" />
           <span className="text-[16px] font-semibold tracking-tight">igor</span>
         </Link>

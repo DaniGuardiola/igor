@@ -5,6 +5,7 @@
 @source '../../node_modules/@streamdown/code/dist/*.js';
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant desktop (&:where([data-desktop], [data-desktop] *));
 
 /* ---------------------------------------------------------------------------------------------
    Design tokens. Warm neutral paper, one terracotta accent. Names follow shadcn so libraries that
@@ -326,4 +327,86 @@
   width: 6px !important;
   left: 1px !important;
   border-radius: 3px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   In the desktop app. Its window has no title bar of its own: the app goes to the top edge, and the window's
+   buttons (the traffic lights) are in its top bars. The shell says so on <html>, before the first paint:
+     data-desktop="mac"   this is the desktop app
+     data-inactive        another window has the person's attention
+     --top-bar            how high a top bar is to have the window's buttons in its middle
+     --lights             where the window's buttons end, from the left (0px in full screen: there are none)
+   Both are in CSS pixels, so they follow the zoom. A browser has none of this, and nothing here applies.
+   --------------------------------------------------------------------------------------------- */
+[data-desktop] {
+  .top-bar {
+    /* zoomed in a lot, what's in it needs more */
+    height: max(var(--top-bar), 2.375rem);
+    /* A bar that ends at the window's right edge leaves room for as much of the buttons as is above it: all of it,
+       or none next to the sidebar. */
+    padding-left: max(0.625rem, calc(var(--lights) + 0.625rem + 100% - 100vw));
+    padding-right: 0.625rem;
+  }
+  .top-bar-sidebar {
+    padding-left: max(0.625rem, calc(var(--lights) + 0.625rem));
+  }
+  @media (width >= 40rem) {
+    .top-bar:not(.top-bar-sidebar) {
+      padding-left: max(1rem, calc(var(--lights) + 0.625rem + 100% - 100vw));
+    }
+  }
+  /* what scrolls goes away under the bar softly (one with a line under it has that) */
+  header:is(.top-bar, :has(> .top-bar)):not(.border-b)::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 0.875rem;
+    pointer-events: none;
+    background: linear-gradient(var(--background), transparent);
+  }
+  header:has(> .top-bar) {
+    position: relative;
+  }
+  /* a page without a top bar, with something under the window's buttons that isn't the app's own */
+  .below-lights {
+    border-top: min(var(--top-bar), var(--lights)) solid transparent;
+  }
+  &[data-inactive] .top-bar > *,
+  &[data-inactive] .top-bar-sidebar ~ * {
+    opacity: 0.7;
+  }
+
+  /* What isn't content behaves like an app's, not like a page's */
+  .top-bar,
+  nav,
+  button,
+  [role='tab'],
+  label {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .top-bar :is(a, img),
+  nav :is(a, img) {
+    -webkit-user-drag: none;
+  }
+  .top-bar a,
+  nav a,
+  aside a,
+  button:not(:disabled),
+  [role]:is([role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], [role='radio']) {
+    cursor: default;
+  }
+  /* the Mac's own scrollbars */
+  .scrollbar-thin {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  /* the window doesn't bounce, only what scrolls in it */
+  &,
+  body {
+    overscroll-behavior: none;
+  }
+  [data-sonner-toaster][data-y-position='top'] {
+    top: calc(var(--top-bar) + 0.25rem);
+  }
 }

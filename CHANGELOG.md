@@ -8,7 +8,8 @@ here: it becomes the release's notes and what the update window shows. See
 
 The first igor you can download: drag it to Applications and open it. There's nothing else to install.
 
-- igor opens in its own window and sets up the assistants' computer by itself.
+- igor opens in its own window and sets up the assistants' computer by itself. ⌘K goes anywhere in it, ⌘N makes
+  an assistant, ⌘, opens Settings, and ⌃⌘S hides the sidebar.
 - Your assistants keep working in the background, also with the app closed, and start again when you log in.
   The menu bar icon says what they're doing, and stops them when you want that.
 - Use igor in your browser, too, and from your phone: Settings has a section for it.

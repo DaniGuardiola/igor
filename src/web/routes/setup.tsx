@@ -238,7 +238,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
       <header className="z-10 shrink-0 border-b bg-background/85 pt-safe backdrop-blur-md">
-        <div className="flex h-14 items-center gap-2 px-2 sm:px-4">
+        <div className="top-bar flex h-14 items-center gap-2 px-2 sm:px-4">
           {!firstRun ? (
             <Tooltip label="Close (you can finish later)">
               <Link to="/" aria-label="Close. You can finish later." className={buttonVariants({ variant: 'quiet', size: 'icon' })}>

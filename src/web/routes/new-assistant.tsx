@@ -79,8 +79,8 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center gap-3 px-4 pt-safe sm:px-6">
-        <Logo className="size-7" />
+      <header className="top-bar flex h-16 shrink-0 items-center gap-3 px-4 pt-safe sm:px-6 desktop:sticky desktop:top-0 desktop:z-10 desktop:bg-background/85 desktop:backdrop-blur-md">
+        <Logo className="size-7 desktop:hidden" />
         <div className="flex-1" />
         {!firstRun ? (
           <Link to="/" aria-label="Cancel" className={buttonVariants({ variant: 'quiet', size: 'icon' })}>

@@ -4,8 +4,8 @@ import AVFoundation
 import AppKit
 import WebKit
 
-/// Tells the window which theme the person picked in the web app, so the title bar, and the next
-/// start, match it. In a world of its own: pages can't reach it.
+/// Tells the window which theme the person picked in the web app, so the next start, and the Mac's own menus and
+/// dialogs, match it. In a world of its own: pages can't reach it.
 private let themeScript = """
   const send = () => {
     let theme = 'system'
@@ -20,7 +20,8 @@ private let themeScript = """
 final class MainWindow: NSObject {
     let window: NSWindow
     let cover = CoverView()
-    private let webView: WKWebView
+    private let webView: PageView
+    private let world = WKContentWorld.world(name: "igor-app")
     let browser = Browser()
     private var shown: Connection?
 
@@ -30,25 +31,28 @@ final class MainWindow: NSObject {
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         // the computer's screen starts by itself
         config.mediaTypesRequiringUserActionForPlayback = []
-        webView = WKWebView(frame: .zero, configuration: config)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        webView = PageView(frame: .zero, configuration: config)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
         super.init()
 
         browser.dress(webView)
         browser.onLoad = { [weak self] in self?.uncover() }
         webView.allowsBackForwardNavigationGestures = true
         webView.pageZoom = UserDefaults.standard.object(forKey: "zoom") as? Double ?? 1
-        let world = WKContentWorld.world(name: "igor-app")
-        config.userContentController.addUserScript(WKUserScript(source: themeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
-        config.userContentController.add(Theme(isIgor: { [browser] in browser.isIgor($0) }) { [weak self] in self?.setTheme($0) }, contentWorld: world, name: "theme")
+        listen("theme") { [weak self] in self?.setTheme($0) }
+        listen("topBar") { [weak self] in self?.topBar($0) }
 
         window.title = "igor"
         window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        // an empty one, for the place it gives the traffic lights: that of every app with a top bar
+        window.toolbar = NSToolbar(identifier: "igor")
+        window.toolbarStyle = .unified
         window.backgroundColor = .page
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior = .fullScreenPrimary
-        window.minSize = NSSize(width: 380, height: 480)
+        window.minSize = NSSize(width: 400, height: 520)
         let content = NSView()
         window.contentView = content
         for view in [webView, cover] {
@@ -59,6 +63,57 @@ final class MainWindow: NSObject {
         window.center()
         window.setFrameAutosaveName("igor")
         setTheme(UserDefaults.standard.string(forKey: "theme") ?? "system")
+        describeWindow()
+        for name in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(describeWindow), name: name, object: window)
+        }
+    }
+
+    private func listen(_ name: String, _ heard: @escaping (String) -> Void) {
+        webView.configuration.userContentController.add(Listener(isIgor: { [browser] in browser.isIgor($0) }, heard), contentWorld: world, name: name)
+    }
+
+    // MARK: The top bar (TitleBar.swift)
+
+    /// from when it begins, which is when the traffic lights go away, to when they come back
+    var isFullScreen = false { didSet { describeWindow() } }
+    /// where they end, from the left
+    private var lights: CGFloat = 0
+
+    /// Now, and before anything is painted in the pages to come
+    @objc private func describeWindow() {
+        guard let first = window.standardWindowButton(.closeButton), let last = window.standardWindowButton(.zoomButton) else { return }
+        // in full screen they are in a window of their own, and the bar stays as high as it was
+        if !window.styleMask.contains(.fullScreen) {
+            webView.topBar = (window.frame.height - first.convert(first.bounds, to: nil).midY) * 2
+            lights = last.convert(last.bounds, to: nil).maxX
+        }
+        let window = describe(topBar: webView.topBar, lights: isFullScreen ? 0 : lights, zoom: webView.pageZoom, active: window.isMainWindow)
+        let scripts = webView.configuration.userContentController
+        scripts.removeAllUserScripts()
+        for source in [window, topBarScript, themeScript] { scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)) }
+        webView.evaluateJavaScript(window, in: nil, in: world)
+    }
+
+    private func topBar(_ what: String) {
+        if isFullScreen { return }
+        switch what {
+        case "drag":
+            guard let press = webView.press, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+            window.performDrag(with: press)
+            // the window keeps the button's release for itself, and the page would think it is still down
+            if let release = NSEvent.mouseEvent(with: .leftMouseUp, location: press.locationInWindow, modifierFlags: [], timestamp: press.timestamp, windowNumber: press.windowNumber, context: nil, eventNumber: press.eventNumber, clickCount: 1, pressure: 0) { webView.mouseUp(with: release) }
+        case "doubleClick": doubleClickTitleBar(of: window)
+        default: break
+        }
+    }
+
+    /// Something from the menus that the page does itself (src/web/lib/desktop.ts), so nothing on it is lost.
+    func tellPage(_ command: String, otherwise: @escaping () -> Void = {}) {
+        webView.callAsyncJavaScript("return !dispatchEvent(new CustomEvent('igor:command', { detail: command, cancelable: true }))", arguments: ["command": command], in: nil, in: .page) {
+            if case .success(let taken) = $0, taken as? Bool == true { return }
+            otherwise()
+        }
     }
 
     /// igor's web app, signed in. The key goes into the page's cookies, never into an address. Nothing happens
@@ -107,16 +162,16 @@ final class MainWindow: NSObject {
     private func zoom(_ value: Double) {
         webView.pageZoom = min(max(value, 0.5), 3)
         UserDefaults.standard.set(webView.pageZoom, forKey: "zoom")
+        describeWindow()
     }
 }
 
-private final class Theme: NSObject, WKScriptMessageHandler {
+private final class Listener: NSObject, WKScriptMessageHandler {
     let isIgor: (URL?) -> Bool
-    let changed: (String) -> Void
-    init(isIgor: @escaping (URL?) -> Bool, _ changed: @escaping (String) -> Void) { (self.isIgor, self.changed) = (isIgor, changed) }
+    let heard: (String) -> Void
+    init(isIgor: @escaping (URL?) -> Bool, _ heard: @escaping (String) -> Void) { (self.isIgor, self.heard) = (isIgor, heard) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        // not from a window the page opened: the computer's screen has settings of its own
-        if isIgor(message.webView?.url), let theme = message.body as? String { changed(theme) }
+        if isIgor(message.webView?.url), let text = message.body as? String { heard(text) }
     }
 }
 
@@ -174,19 +229,23 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         switch goal(action) {
         case .browser: if let url = action.request.url { NSWorkspace.shared.open(url) }
         case .nowhere: break
-        case .here: return openWindow(config, beside: view.window)
+        case .here: return openWindow(config, beside: view.window, isScreen: action.request.url?.path.hasPrefix("/computer") == true)
         }
         return nil
     }
 
-    private func openWindow(_ config: WKWebViewConfiguration, beside parent: NSWindow?) -> WKWebView {
+    private func openWindow(_ config: WKWebViewConfiguration, beside parent: NSWindow?, isScreen: Bool) -> WKWebView {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        // not igor's page: none of what the two say to each other
+        config.userContentController = WKUserContentController()
         let view = WKWebView(frame: .zero, configuration: config)
         dress(view)
-        window.title = "igor"
+        window.title = isScreen ? "Computer" : "igor"
         window.contentView = view
-        window.backgroundColor = .page
-        window.appearance = parent?.appearance
+        // the computer's screen fills it: the title bar is the frame around that
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = isScreen ? .screenFrame : .page
+        window.appearance = isScreen ? NSAppearance(named: .darkAqua) : parent?.appearance
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior = .fullScreenPrimary

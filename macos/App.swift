@@ -70,6 +70,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if isNew { igorChanged() }
     }
 
+    func windowWillEnterFullScreen(_ note: Notification) { main.isFullScreen = true }
+    func windowWillExitFullScreen(_ note: Notification) { main.isFullScreen = false }
+    /// the empty toolbar would be a bar of its own there
+    func window(_ window: NSWindow, willUseFullScreenPresentationOptions options: NSApplication.PresentationOptions) -> NSApplication.PresentationOptions {
+        [.fullScreen, .autoHideMenuBar, .autoHideToolbar]
+    }
+
     func windowWillClose(_ note: Notification) {
         DispatchQueue.main.async { [self] in
             leaveDock()
@@ -121,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .stopped:
             cover("igor is stopped", "Your assistants aren't working, and their computer is off.", "", [button("Start igor", #selector(startIgor))])
         case .failed(let detail, let log):
-            cover("igor can't start", detail, log, [button("Try Again", #selector(startIgor)), button("Show Logs", #selector(showLogs))])
+            cover("igor can't start", detail, log, [button("Try again", #selector(startIgor)), button("Show logs", #selector(showLogs))])
         }
     }
 
@@ -136,13 +143,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in igor.check { [self] _ in igorChanged() } }
     }
 
-    private func cover(_ title: String, _ detail: String, _ log: String, _ buttons: [NSButton]) {
+    private func cover(_ title: String, _ detail: String, _ log: String, _ buttons: [PillButton]) {
         main.cover.show(title: title, detail: detail, log: log, buttons: buttons)
         main.coverUp()
         main.forgetPage()
     }
 
-    private func button(_ title: String, _ action: Selector) -> NSButton { NSButton(title: title, target: self, action: action) }
+    private func button(_ title: String, _ action: Selector) -> PillButton { PillButton(title, self, action) }
 
     @objc private func startIgor() { igor.start(insist: true) }
 
@@ -279,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let bar = NSMenu()
         bar.items = [
             menu("igor", first),
-            menu("File", [item("Open in Browser", #selector(openInBrowser)), .separator(), item("Close Window", #selector(NSWindow.performClose(_:)), "w")]),
+            menu("File", [item("New Assistant", #selector(newAssistant), "n"), .separator(), item("Open in Browser", #selector(openInBrowser)), .separator(), item("Close Window", #selector(NSWindow.performClose(_:)), "w")]),
             menu("Edit", [
                 item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "Z"), .separator(),
                 item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"),
@@ -287,9 +294,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 item("Select All", #selector(NSText.selectAll(_:)), "a"),
             ]),
             menu("View", [
-                item("Reload", #selector(reloadPage), "r"), item("Back", #selector(goBack), "["), item("Forward", #selector(goForward), "]"), .separator(),
+                item("Toggle Sidebar", #selector(toggleSidebar), "s", [.command, .control]), .separator(), item("Reload", #selector(reloadPage), "r"), .separator(),
                 item("Actual Size", #selector(actualSize), "0"), item("Zoom In", #selector(zoomIn), "+"), item("Zoom Out", #selector(zoomOut), "-"), .separator(),
                 item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+            ]),
+            menu("Go", [
+                item("Go To…", #selector(search), "k"), .separator(), item("Back", #selector(goBack), "["), item("Forward", #selector(goForward), "]"), .separator(),
+                item("Connectors", #selector(openConnectors)), item("Computer", #selector(openComputer)),
             ]),
             window, help,
         ]
@@ -307,10 +318,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openSettings() { openPage("/settings") }
     /// what it does, and the button for it
     @objc private func openCommandSettings() { openPage("/settings#machine") }
+    @objc private func openConnectors() { openPage("/connectors") }
+    @objc private func openComputer() { openPage("/computer") }
+    @objc private func newAssistant() { openPage("/new") }
     private func openPage(_ path: String) {
+        let hadPage = hasWindow && main.hasPage
         openWindow()
-        showPage(path)
+        if hadPage { main.tellPage(path) { [self] in showPage(path) } } else { showPage(path) }
     }
+    @objc private func toggleSidebar() { main.tellPage("sidebar") }
+    @objc private func search() { main.tellPage("search") }
     @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/DaniGuardiola/igor#readme")!) }
     @objc private func showLogs() { NSWorkspace.shared.activateFileViewerSelecting([home.log]) }
 }

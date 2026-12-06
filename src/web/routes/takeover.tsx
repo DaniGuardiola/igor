@@ -60,7 +60,7 @@ export function TakeoverPage() {
   const viewUrl = computer.data?.viewUrl || null
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#0e0e0e]">
+    <div className="below-lights fixed inset-0 flex flex-col bg-[#0e0e0e]">
       {viewUrl ? (
         <iframe src={viewUrl} title="The assistants' computer" className="min-h-0 w-full flex-1 border-0" allow="clipboard-read; clipboard-write; fullscreen; autoplay" />
       ) : (
