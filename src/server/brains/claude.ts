@@ -161,7 +161,7 @@ export function createClaudeBrain(s: Services): Brain {
   const watchBusy = () => {
     if (busyCheckAdded) return
     busyCheckAdded = true
-    s.computer.addBusyCheck(() => (live.size ? 'Claude is working in it' : setup.busy() ? 'Claude is being signed in' : null))
+    s.computer.addBusyCheck((restart) => (live.size && !restart ? 'Claude is working in it' : setup.busy() ? 'Claude is being signed in' : null))
   }
   /** the sign-in changed: idle processes stop now (they hold the old token); busy ones at their next turn */
   const retireLive = () => {

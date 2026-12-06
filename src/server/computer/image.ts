@@ -176,8 +176,8 @@ export function pullProgress(chunk: string, layers: Set<string>, done: Set<strin
   return layers.size ? `${done.size}/${layers.size} layers` : null
 }
 
-/** what keeps the container from being recreated now, or null when it may be */
-export type BusyCheck = () => string | null
+/** what keeps the container from being recreated now (`restart`: igor from being restarted), or null when it may be */
+export type BusyCheck = (restart: boolean) => string | null
 
 /**
  * Whether a container update may happen now: recreate when the container is missing or stopped

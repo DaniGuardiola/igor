@@ -39,12 +39,12 @@ const agent: Agent = {
 }
 
 function services(opts: { ensureUp?: (o?: { signal?: AbortSignal; onStarting?: () => void }) => Promise<void> } = {}) {
-  const busy: (() => string | null)[] = []
+  const busy: ((restart: boolean) => string | null)[] = []
   const s = {
     agents: { get: (id: string) => (id === agent.id ? agent : null), dir: () => path.join(paths.agents, agent.slug) },
     computer: {
       ensureUp: opts.ensureUp ?? (async () => {}),
-      addBusyCheck: (fn: () => string | null) => (busy.push(fn), () => {}),
+      addBusyCheck: (fn: (restart: boolean) => string | null) => (busy.push(fn), () => {}),
       markSuspect: () => {},
     },
     tools: { execute: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
@@ -111,7 +111,8 @@ test('a turn starts Claude in the computer: token by name, workspace made once, 
   await waitFor(() => calls().some((c) => / claude-thread-main-[0-9a-f]{6} claude /.test(c.argv)))
   assert.equal(ensured.length, 1, 'the computer is checked before the process starts')
   assert.deepEqual(activity, ['Starting the computer…'])
-  assert.equal(busy[0]?.(), 'Claude is working in it', 'a live process holds off container updates')
+  assert.equal(busy[0]?.(false), 'Claude is working in it', 'a live process holds off container updates')
+  assert.equal(busy[0]?.(true), null, 'but not a restart of igor: it resumes')
 
   const all = calls()
   const mkdir = all.filter((c) => c.argv.endsWith(' mkdir -p -- /config/workspace/max'))
@@ -134,7 +135,7 @@ test('a turn starts Claude in the computer: token by name, workspace made once, 
   assert.equal(events[0]?.type, 'RUN_STARTED')
   assert.equal(events[events.length - 1]?.type, 'RUN_ERROR')
   await waitFor(() => calls().some((c) => c.argv.endsWith(`/igor-run --kill ${name}`)))
-  assert.equal(busy[0]?.(), null)
+  assert.equal(busy[0]?.(false), null)
   // the token went to no other call
   assert.ok(calls().every((c) => c.argv === spawn.argv || c.tokenEnv === '' || / auth status /.test(c.argv)))
 

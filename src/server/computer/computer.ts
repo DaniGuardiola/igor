@@ -268,13 +268,13 @@ export function createComputer(s: Services): ComputerService {
   })
 
   /** an assistant is working, or a harness is live in the computer (a busy check says so), or null */
-  function workReason(): string | null {
+  function workReason(restart = false): string | null {
     try {
       if (getDb().prepare(`SELECT 1 FROM run WHERE status = 'running' LIMIT 1`).get()) return 'an assistant is working'
     } catch {}
     for (const check of busyChecks) {
       try {
-        const r = check()
+        const r = check(restart)
         if (r) return r
       } catch (e) {
         log.warn('a busy check failed', e)
@@ -1191,7 +1191,7 @@ export function createComputer(s: Services): ComputerService {
     ensureRunning,
     ensureUp,
     settingUp: () => !!ensuring && !upReached,
-    busy: () => workReason() ?? ownerBusy() ?? (ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : null),
+    busy: () => workReason(true) ?? ownerBusy() ?? (ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : null),
 
     markSuspect() {
       // a harness found the computer gone: the next ensureUp checks (and starts it) instead of trusting it

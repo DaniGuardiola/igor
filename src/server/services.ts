@@ -247,8 +247,9 @@ export interface ComputerService {
   /**
    * Something that keeps the container from being recreated for an update right now (e.g. a live
    * harness session in it): return why, or null. A running turn and an open takeover always count.
+   * With `restart` it is about restarting igor (see `busy`): a session between two turns doesn't count, it resumes.
    */
-  addBusyCheck(check: () => string | null): () => void
+  addBusyCheck(check: (restart: boolean) => string | null): () => void
   /** switch to the previous computer image (applied when idle) */
   rollback(): Promise<ComputerStatus>
   /** restart the Linux VM with the size and shared folders igor wants (refused while busy) */
