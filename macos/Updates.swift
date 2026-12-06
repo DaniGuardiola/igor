@@ -11,6 +11,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
 
     private let status: (@escaping (ServiceStatus?) -> Void) -> Void
     private let isWindowOpen: () -> Bool
+    private let isAppOpen: () -> Bool
     private var controller: SPUStandardUpdaterController!
     private var install: (() -> Void)?
     private var again: Timer?
@@ -19,15 +20,25 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     /// igor quits for an update now: no questions
     private(set) var isInstalling = false
 
-    init?(isBusy status: @escaping (@escaping (ServiceStatus?) -> Void) -> Void, isWindowOpen: @escaping () -> Bool) {
+    init?(isBusy status: @escaping (@escaping (ServiceStatus?) -> Void) -> Void, isWindowOpen: @escaping () -> Bool, isAppOpen: @escaping () -> Bool) {
         guard Self.isSetUp else { return nil }
         self.status = status
         self.isWindowOpen = isWindowOpen
+        self.isAppOpen = isAppOpen
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
     }
 
     func check() { controller.checkForUpdates(nil) }
+
+    /// With nobody there to answer, so only for who lets updates install themselves.
+    func look() {
+        if controller.updater.automaticallyDownloadsUpdates { controller.updater.checkForUpdatesInBackground() } else { NSApp.terminate(nil) }
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor check: SPUUpdateCheck, error: Error?) {
+        if waiting == nil, !isAppOpen() { NSApp.terminate(nil) }
+    }
 
     /// Downloaded in the background: wait for the moment, then install and open again.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock install: @escaping () -> Void) -> Bool {
@@ -76,6 +87,8 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         guard let install else { return }
         self.install = nil
         isInstalling = true
+        // nobody has the app open: it needn't come back, and Sparkle installs the update as it ends
+        if !isAppOpen() { return NSApp.terminate(nil) }
         UserDefaults.standard.set(!isWindowOpen(), forKey: Self.reopenQuietly)
         install()
     }

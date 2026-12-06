@@ -78,6 +78,9 @@ export const BUN_ENV = {
 /** igor's own settings in the environment, kept when it moves to the background */
 const KEPT = ['IGOR_HOME', 'IGOR_DEBUG', 'IGOR_IMAGE_REPO', 'IGOR_COMPUTER_PORT']
 
+/** `open` arguments that start the app for this igor: with another home, the app has to be told. */
+export const openApp = (bundle: string) => [...(process.env.IGOR_HOME ? ['--env', `IGOR_HOME=${process.env.IGOR_HOME}`] : []), bundle]
+
 export interface ServerCommand {
   argv: string[]
   cwd: string

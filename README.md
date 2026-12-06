@@ -191,7 +191,7 @@ web app.
 
 ## Updating
 
-The app updates itself while it's open: it downloads a new version and installs it when no assistant is working.
+The app updates itself, open or not: once a day it looks for a new version, and installs it when no assistant is working.
 **Check for updates** is in its menu bar icon. From source, in the `igor` folder:
 
 ```sh

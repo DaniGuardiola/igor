@@ -3,6 +3,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { openApp } from '../service/install'
 import { paths } from './config'
 import { logger } from './log'
 
@@ -67,4 +68,18 @@ export function watchFiles(on: Change, o: { app?: string; home?: string; everyMs
 export function handOver(folder: string) {
   log.info(`the app was moved to ${folder}: going on from there`)
   spawn(path.join(folder, 'bin/igor'), ['start'], { detached: true, stdio: 'ignore' }).unref()
+}
+
+const DAY_MS = 24 * 60 * 60_000
+
+/**
+ * Updates are the app's work (Sparkle, macos/Updates.swift), and nobody may open it for weeks. So igor opens it
+ * once a day, out of sight and only for that. A new one (-n): one that is open has no use for this, and this one
+ * ends at once then.
+ */
+export function lookForUpdates(app: string) {
+  const look = () => spawn('/usr/bin/open', ['-n', '-g', '-j', ...openApp(app), '--args', '--look-for-update'], { stdio: 'ignore' }).on('error', (e) => log.warn("couldn't look for an update", e))
+  // not with everything else that happens at login
+  setTimeout(look, 15 * 60_000).unref()
+  setInterval(look, DAY_MS).unref()
 }

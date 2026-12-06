@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private lazy var igor = Igor(home: home)
     private lazy var main = makeWindow()
     private var hasWindow = false
+    /// by somebody, not only to look for an update
+    private var isOpen = false
     private var updates: Updates?
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -24,20 +26,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem.isVisible = false
         NSApp.mainMenu = mainMenu()
+        if CommandLine.arguments.contains("--look-for-update") { return lookForUpdate() }
         let place = place(bundle: Bundle.main.bundlePath, userHome: NSHomeDirectory())
         // before looking for another one: this may be a newer igor, to replace the one that is open
         if place != .fine, Mover.offer(home: home, place: place) { return }
         if let other = otherInstances().first { return handOver(to: other) }
 
-        makeStatusItem()
-        updates = Updates(isBusy: { [igor] in igor.check($0) }, isWindowOpen: { [unowned self] in hasWindow && main.window.isVisible })
-        igor.onChange = { [unowned self] in igorChanged() }
-        igor.start(insist: false)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(checkStatus), name: NSWorkspace.didWakeNotification, object: nil)
-
+        begin()
         // after an update nobody was watching, the window stays closed
         if !defaults.bool(forKey: Updates.reopenQuietly) { openWindow() }
         defaults.removeObject(forKey: Updates.reopenQuietly)
+    }
+
+    private func begin() {
+        isOpen = true
+        makeUpdates()
+        makeStatusItem()
+        igor.onChange = { [unowned self] in igorChanged() }
+        igor.start(insist: false)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(checkStatus), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    /// igor runs for weeks without anybody opening the app, so it opens it once a day (src/server/replaced.ts), for
+    /// this only: nothing to see, and it ends when there is no update or the update is in place.
+    private func lookForUpdate() {
+        if otherInstances().isEmpty { makeUpdates() }
+        if let updates { updates.look() } else { NSApp.terminate(nil) }
+    }
+
+    private func makeUpdates() {
+        updates = updates ?? Updates(isBusy: { [igor] in igor.check($0) }, isWindowOpen: { [unowned self] in hasWindow && main.window.isVisible }, isAppOpen: { [unowned self] in isOpen })
     }
 
     /// igor is already open: show that one
@@ -47,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !isOpen { begin() }
         openWindow()
         return false
     }

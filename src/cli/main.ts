@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { NotRunningError, request, RequestError, type Connection } from '@shared/client'
 import type { Agent, ComputerHealth, ComputerStatus, ServiceStatus, Thread } from '@shared/types'
 import { IS_APP, paths } from '../server/config'
-import { appBundle, COMMAND, VERSION } from '../service/install'
+import { appBundle, COMMAND, openApp, VERSION } from '../service/install'
 import { thisMachine } from '../service/local'
 import * as service from '../service/service'
 import { bold, CliError, dim, note, plain, print } from './terminal'
@@ -128,7 +128,7 @@ async function open(o: { browser?: boolean }) {
     )
   // the app starts igor itself
   if (bundle && !o.browser) {
-    if (!(await run([bundle]))) throw new CliError("The igor app couldn't be opened.")
+    if (!(await run(openApp(bundle)))) throw new CliError("The igor app couldn't be opened.")
     return
   }
   if (IS_APP && !thisMachine()) await start({})

@@ -411,6 +411,8 @@ client; `LocalService.swift` runs the `igor` command to start and stop; `Window.
 browser would give the page (links to other sites, downloads, file pickers, dialogs, the microphone); `TitleBar.swift`
 what makes it the window's own (below); `Look.swift` the cover shown while igor doesn't answer; `Install.swift`
 moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says igor is busy.
+Nobody may have the app open for weeks, so the server opens it once a day with `--look-for-update` (`lookForUpdates` in
+`server/replaced.ts`): nothing shows, and it ends once there is no update or the update is in place.
 
 ### The window
 

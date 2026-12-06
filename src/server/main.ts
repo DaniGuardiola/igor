@@ -1,6 +1,6 @@
 import type { Server } from 'node:http'
 import { repairLinks } from '../service/command'
-import { COMMAND, VERSION } from '../service/install'
+import { appBundle, COMMAND, VERSION } from '../service/install'
 import { forget, unload } from '../service/launchd'
 import { announce, unannounce } from '../service/local'
 import { lockHome } from '../service/lock'
@@ -12,7 +12,7 @@ import { openInBrowser } from './http/service-api'
 import { localAddress, signInLink } from './http/sign-in-link'
 import { logger, trimLog } from './log'
 import { isTaken, settlePorts } from './ports'
-import { handOver, watchFiles } from './replaced'
+import { handOver, lookForUpdates, watchFiles } from './replaced'
 import type { Services } from './services'
 import { createAgents } from './agents/agents'
 import { createThreads } from './threads/threads'
@@ -123,6 +123,8 @@ function background(s: Services) {
     log.warn("couldn't write down how igor starts at login", e)
   }
   if (!IS_APP) return
+  const bundle = appBundle()
+  if (bundle) lookForUpdates(bundle)
   const stop = s.stop as ReturnType<typeof createStop>
   let handedOver = false
   const isBusy = () => s.conversation.anyRunning() || s.computer.busy() !== null
