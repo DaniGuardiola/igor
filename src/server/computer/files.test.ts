@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -237,6 +239,20 @@ test('home: the computer\'s home folder, with its own confinement, without Chrom
   assert.deepEqual(calls[0].args, ['--home', 'list', '/config'])
   assert.equal(await files.trash('home/Downloads/a.csv'), 'home/.trash/20261206-120000-a.csv')
   for (const p of ['home/chrome/Default/Cookies', 'home/ssl', 'home/workspace/x', 'home/.config/x']) assert.equal(await status(files.list(p)), 404)
+})
+
+test('a download that is cancelled stops what reads it', async () => {
+  const child = spawn('yes', { detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const killed: string[] = []
+  const { ws } = fakeWorkspace(() => ok('f\t100\t1\tbig.bin\0'))
+  const files = createFiles({ workspace: { ...ws, spawn: () => child, kill: async (s) => killed.push(s) } })
+  const reader = (await files.openRead('workspace/big.bin')).body.getReader()
+  assert.ok((await reader.read()).value)
+  const closed = once(child, 'close')
+  await reader.cancel()
+  // (data after this would be an error nobody catches, which fails the test)
+  await closed
+  assert.equal(killed.length, 1)
 })
 
 test('workspace: a stopped computer says so', async () => {

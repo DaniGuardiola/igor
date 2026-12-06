@@ -798,6 +798,8 @@ function childStream(child: ChildProcess, o: { okCodes?: number[]; onCancel?: ()
       out.resume()
     },
     cancel() {
+      // nothing more goes into the stream, which is closed now (what was already read would still come)
+      out.removeAllListeners('data').destroy()
       kill()
       o.onCancel?.()
     },
