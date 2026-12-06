@@ -73,6 +73,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
   const navigateAction = useNavigateAction(agent.slug)
 
   const profile = useProfile()
+  const { brain } = useBrainBlock(agent)
   const hasName = agent.name.trim().length > 0
   // first run: your own name is part of the basics too (the panel asks for it)
   const needsOwner = firstRun && !profile.isLoading && !profile.data?.name.trim()
@@ -144,6 +145,8 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
   // the brain is ready; this is the button for "now"
   const greeted = thread.state.messages.some((m) => m.role === 'assistant') || !!thread.state.live
   const stalled = thread.state.loaded && !thread.state.running && !greeted && thread.state.messages.length > 0
+  // the sign-in card under the chat says it all: no "signed out" note above it
+  const signInCard = stalled && brain?.state === 'signed_out'
   const [retrying, setRetrying] = useState(false)
   const retry = async () => {
     setRetrying(true)
@@ -305,6 +308,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
             composerRef={composer}
             onAction={onAction}
             empty={<Waiting agent={agent} onPick={(t) => composer.current?.setText(t)} onLeave={() => markReturnToSetup(agent.id)} />}
+            hideNotes={signInCard}
             afterItems={
               stalled ? (
                 <Stalled agent={agent} retrying={retrying} onRetry={() => void retry()} onLeave={() => markReturnToSetup(agent.id)} />

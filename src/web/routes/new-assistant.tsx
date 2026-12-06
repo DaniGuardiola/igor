@@ -2,7 +2,7 @@
 // draft on the server, which greets you right away; the rest happens at /new/<id> (setup.tsx).
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowRight, Check, RotateCcw, X } from 'lucide-react'
+import { ArrowRight, Cable, Check, MenuIcon, Monitor, RotateCcw, Settings, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -14,6 +14,7 @@ import { Logo } from '@web/components/shell/logo'
 import { BrainMark, brainState } from '@web/components/status'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { Menu } from '@web/components/ui/menu'
 import { Pill } from '@web/components/ui/pill'
 import { api, humanError } from '@web/lib/api'
 import { keys, useAgents, useBrains } from '@web/lib/queries'
@@ -85,7 +86,21 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
           <Link to="/" aria-label="Cancel" className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
             <X />
           </Link>
-        ) : null}
+        ) : (
+          // nothing to go back to yet, but the rest of igor is there to look at (while the computer downloads)
+          <Menu
+            trigger={
+              <Button variant="quiet" size="icon" aria-label="Menu">
+                <MenuIcon strokeWidth={1.75} />
+              </Button>
+            }
+            items={[
+              { label: 'Computer', icon: <Monitor />, onSelect: () => void navigate({ to: '/computer' }) },
+              { label: 'Connectors', icon: <Cable />, onSelect: () => void navigate({ to: '/connectors' }) },
+              { label: 'Settings', icon: <Settings />, onSelect: () => void navigate({ to: '/settings' }) },
+            ]}
+          />
+        )}
       </header>
 
       <main className="flex flex-1 flex-col items-center px-4 pb-6 sm:px-6">
@@ -159,7 +174,7 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
           ) : null}
 
           <div className="flex-1" />
-          <div className="sticky bottom-0 mt-8 bg-gradient-to-t from-background via-background to-background/0 pt-6 pb-[max(8px,env(safe-area-inset-bottom))]">
+          <div className="mt-8 pb-[max(8px,env(safe-area-inset-bottom))]">
             <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center">
               <p className="flex-1 text-[13px] leading-snug text-subtle-foreground max-sm:text-center">
                 Next, you’ll chat with them to set things up. Rather fill in a form? That’s right there too.

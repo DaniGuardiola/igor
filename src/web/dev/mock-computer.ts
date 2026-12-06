@@ -359,7 +359,7 @@ function sees(agentId: string, name: string): AgentSees {
         : `You are ${name}, one of Sam's personal assistants in igor.\n\n# Who you are\n\n${dec.decode(nodes.get(`agents/${folder}/AGENTS.md`)?.bytes ?? new Uint8Array())}\n# About Sam\n\n${dec.decode(nodes.get('shared/USER.md')?.bytes ?? new Uint8Array())}\n# Your computer\n\nYou run inside a Linux computer of your own. Your files are at ${HOME}/agents/${folder}. Work in /config/workspace/${folder}; things Sam should see go in ${HOME}/files.\nRead /opt/igor/runtime/guide.md before installing anything.\n\n# Memory\n\n${memoryIndex}\n\n# Asking first\n\nAsk before spending money or deleting things. Ask before writing to people unless Sam just asked for it.\n`,
     openedAt: agentId === 'a-wren' ? null : ago(agentId === 'a-juniper' ? 6 : 95),
     brain: 'claude',
-    model: agentId === 'a-otto' ? 'claude-sonnet-5' : 'claude-opus-5-5',
+    model: agentId === 'a-otto' ? 'claude-sonnet-5-5' : 'claude-opus-5-5',
     tools,
     memoryIndex,
   }

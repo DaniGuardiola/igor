@@ -74,19 +74,19 @@ to call the dentist", "what's on tomorrow", "find the boiler warranty". More in
 The **Computer** page shows the assistants' desktop live (click and type in it any time), a terminal,
 their files, and the computer's health.
 
-![The Computer page: the assistants' desktop, with Terminal, Files and Health tabs](docs/images/computer.png)
+![The Computer page: the assistants' desktop, with Terminal, Files and Health tabs](docs/images/computer.jpg)
 
 ## Keep it running
 
-Reminders and watches only work while igor runs. Stop `pnpm start` (Ctrl-C) and let it run in the
-background instead:
+Reminders and watches only work while igor runs, so let it run in the background. In another terminal,
+from the `igor` folder:
 
 ```sh
 pnpm service install
 ```
 
-It now starts when you log in and restarts if it crashes. There's also `pnpm service status`,
-`restart` and `uninstall`. The log is `~/.igor/logs/server.log`.
+It takes over from `pnpm start`, starts when you log in, and restarts if it crashes. There's also
+`pnpm service status`, `restart` and `uninstall`.
 
 ## Connect your stuff
 
@@ -168,7 +168,7 @@ Chat with your assistants from Element, Beeper or any Matrix app, in the same co
 web app.
 
 1. Make a Matrix account for each assistant (for example on matrix.org). Not your own account.
-2. In **Settings → Matrix**, enter your own Matrix ID, then add the assistant's account with its
+2. In **Settings → Matrix**, enter your own Matrix ID (it needs your name, under **You**), then add the assistant's account with its
    username and password. igor sets up encryption and keeps the session, not the password.
 3. In the assistant's settings, pick that account under **Matrix**. It invites you to an encrypted
    chat; accept it in your Matrix app.
@@ -195,10 +195,10 @@ Stop `pnpm start` if it's running in a terminal. Then, from the `igor` folder:
 ```sh
 pnpm service uninstall              # stop igor and remove it from your login items
 colima delete igor --data --force   # delete the computer and everything on it
-rm -rf ~/.igor                      # delete conversations, memory, settings, secrets
+mv ~/.igor ~/.Trash/igor-data       # conversations, memory, settings, secrets: to the Trash
 ```
 
-Then delete the `igor` folder you cloned. If you set up a tunnel, remove it with
+Then delete the `igor` folder you cloned, and empty the Trash when you're sure. If you set up a tunnel, remove it with
 `cloudflared tunnel delete igor` and delete the Access application.
 
 ## Troubleshooting
@@ -206,8 +206,10 @@ Then delete the `igor` folder you cloned. If you set up a tunnel, remove it with
 **The page asks for igor's key.** Run `pnpm open` in the `igor` folder.
 
 **Nothing answers.** See what `pnpm service status` says and look at the end of the log
-(`tail -n 50 ~/.igor/logs/server.log`), then `pnpm service restart`. If your Node comes from a version
-manager (nvm, fnm…) and you removed the version igor used, run `pnpm service install` again.
+(`tail -n 50 ~/.igor/logs/igor.log`), then `pnpm service restart`.
+
+**You moved the `igor` folder, or removed the Node version it used** (nvm, fnm…). Run
+`pnpm service install` again from the `igor` folder.
 
 **Port 7420 is taken.** Set another one in `~/.igor/settings.json`, such as `"port": 7421` (create the
 file with `{ "port": 7421 }` if it isn't there), and start igor again. The computer's screen uses port
@@ -234,8 +236,8 @@ pnpm lint
 
 Run `pnpm open` once to give your browser the key, then use port 5173.
 
-Already using igor on this Mac? Stop it first (`pnpm service uninstall`; your data stays). `pnpm dev` uses the same port, data and computer, and `IGOR_HOME` alone only changes the data
-folder. To work on the server without a computer or accounts, run it with a fake brain:
+Already using igor on this Mac? Stop it first (`pnpm service uninstall`; your data stays). `pnpm dev`
+uses the same port, data and computer, and `IGOR_HOME` alone only changes the data folder. To work on the server without a computer or accounts, run it with a fake brain:
 `node --import tsx src/server/dev-core.ts` (port 7421, data in `~/.igor-dev-core`).
 
 To work on the UI without a server, computer or accounts, run the mock API and point Vite at it:

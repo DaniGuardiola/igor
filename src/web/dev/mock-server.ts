@@ -455,9 +455,8 @@ async function setupRun(threadId: string, agent: Agent, text: string | null) {
       custom(threadId, runId, 'igor.activity', null)
       drawSelf(agent)
       selfEdit()
-      await say('There, that’s me. If you’d like a different look, just say so, or upload a picture on the side.\n\nI can do more once I can reach your things. Your mail and calendar are already on. A couple more you might like:')
-      const findhub = connectors.find((x) => x.id === 'findhub')
-      if (findhub) await action({ type: 'action', action: 'open_connector', target: 'findhub', title: 'Set up Find Hub', note: 'So I can tell you where your phone or keys are.' })
+      await say('There, that’s me. If you’d like a different look, just say so, or upload a picture on the side.\n\nI can do more once I can reach your things. Two to start with:')
+      await action({ type: 'action', action: 'open_connector', target: 'calendar', title: 'Connect your calendar', note: 'So I can tell you what’s on and add things for you.' })
       await action({ type: 'action', action: 'connect_matrix', title: 'Chat with me on Matrix', note: 'Talk to me from Element or Beeper. Same conversation as here.' })
       await tool(threadId, runId, 'finish_setup', {}, 'Ready', parts, signal, 300)
       agent.setupReady = true

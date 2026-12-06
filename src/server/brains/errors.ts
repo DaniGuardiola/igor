@@ -79,7 +79,7 @@ export function computerDownMessage(brain: string, reason?: string): string {
 export function claudeErrorMessage(cls: BrainErrorClass, o: { timezone: string; resetsAt?: number; detail?: string; reason?: string }): string {
   switch (cls) {
     case 'auth':
-      return 'Claude is signed out. Sign in again from Settings, then try again.'
+      return 'Claude is signed out. Sign in from Settings, then try again.'
     case 'rate_limit':
       return `Claude's usage limit is reached for now.${resetPhrase(o.resetsAt, o.timezone)}`
     case 'quota':
@@ -104,7 +104,7 @@ export function claudeErrorMessage(cls: BrainErrorClass, o: { timezone: string; 
 export function chatgptErrorMessage(cls: BrainErrorClass, o: { detail?: string; reason?: string }): string {
   switch (cls) {
     case 'auth':
-      return "ChatGPT is signed out. Sign in again from igor's Settings page (or run `codex login --device-auth` in the computer's terminal)."
+      return 'ChatGPT is signed out. Sign in from Settings, then try again.'
     case 'rate_limit':
       return "You've reached your ChatGPT plan's usage limit for now. See ChatGPT → Settings → Usage."
     case 'quota':

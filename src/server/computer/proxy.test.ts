@@ -29,6 +29,11 @@ before(async () => {
     let body = ''
     req.on('data', (d) => (body += d))
     req.on('end', () => {
+      if (req.url === '/computer/') {
+        res.setHeader('content-type', 'text/html')
+        res.setHeader('etag', '"x"')
+        return res.end(`<html><body>${req.headers['accept-encoding'] ?? 'plain'} ${req.headers['if-none-match'] ?? 'fresh'}</body></html>`)
+      }
       res.setHeader('content-type', 'application/json')
       res.setHeader('set-cookie', ['a=1', 'b=2; Domain=igor.example.org; Path=/', 'CF_Authorization=evil; Domain=.example.org', 'igor_key=x'])
       res.setHeader('x-frame-options', 'DENY')
@@ -195,4 +200,14 @@ test('upstream down: friendly 503 page and refused upgrade, nothing left open', 
   assert.equal(dead.openSockets(), 0)
   dead.stop()
   await new Promise((r) => srv.close(r))
+})
+
+test("the client's page gets igor's touch buttons, whole and never cached", async () => {
+  const res = await fetch(`http://127.0.0.1:${frontPort}/computer/`, { headers: { 'if-none-match': '"x"', 'accept-encoding': 'gzip' } })
+  const html = await res.text()
+  assert.match(html, /^<html><body>plain fresh<style>/)
+  assert.match(html, /id="igor-keyboard".*<\/script><\/body><\/html>$/s)
+  assert.equal(res.headers.get('etag'), null)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  assert.equal(res.headers.get('content-security-policy'), frameAncestors())
 })

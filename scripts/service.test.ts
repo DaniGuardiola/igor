@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { buildPlist, LABEL, lastingNode } from './service'
+import { buildPlist, isTerminalIgor, LABEL, lastingNode } from './service'
 
 const opts = {
   node: '/Users/me/.local/share/fnm/node-versions/v24.21.0/installation/bin/node',
@@ -40,4 +40,12 @@ test('plist is valid for launchd', { skip: process.platform !== 'darwin' }, () =
   fs.writeFileSync(file, buildPlist(opts))
   assert.match(execFileSync('plutil', ['-lint', file], { encoding: 'utf8' }), /OK/)
   fs.rmSync(path.dirname(file), { recursive: true })
+})
+
+test('install takes over from `pnpm start`, not from `pnpm dev` or anything else', () => {
+  const child = '/opt/homebrew/bin/node --import file:///x/igor/node_modules/tsx/dist/loader.mjs src/server/main.ts'
+  assert.equal(isTerminalIgor(child, 'node /x/igor/node_modules/tsx/dist/cli.mjs src/server/main.ts'), true)
+  assert.equal(isTerminalIgor('/opt/homebrew/bin/node --import tsx /x/igor/src/server/main.ts', '/sbin/launchd'), true)
+  assert.equal(isTerminalIgor(child, 'node /x/igor/node_modules/tsx/dist/cli.mjs watch src/server/main.ts'), false)
+  assert.equal(isTerminalIgor('node /x/other/server.js', '-zsh'), false)
 })

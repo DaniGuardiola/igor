@@ -1,7 +1,8 @@
 // The Colima VM that hosts the computer: its size (adapted to this Mac, overridable in
 // settings.json under computer.vm), the folders it shares with the Mac, creating it on a fresh
-// install, and noticing when an existing VM differs from what igor wants. An existing VM is never
-// restarted on its own: the owner applies the change (POST /api/computer/apply-vm-config).
+// install, and noticing when an existing VM differs from what igor wants. An existing VM is not
+// restarted on its own: the owner applies the change (POST /api/computer/apply-vm-config). The one exception
+// is a VM that doesn't share a folder the container needs, when the container isn't running anyway.
 //
 // Shared folders are narrowed to igor's agents/, shared/ and files/ plus the repo's
 // computer/runtime, so even root in the VM can't read secrets/, providers/, connectors/, the db or
@@ -145,6 +146,20 @@ export function vmDifferences(have: VmConfig, want: VmConfig): string[] {
     )
   }
   return out
+}
+
+/**
+ * Folders igor needs that this VM doesn't share at all (igor's folder was moved, or cloned again somewhere
+ * else, and the VM is from before): the computer's container can't start without them. No mounts = the
+ * whole home folder.
+ */
+export function foldersMissing(have: VmConfig, want: VmMount[] = vmMounts()): string[] {
+  const shared = have.mounts.length ? have.mounts : [{ location: HOME, writable: true }]
+  const covers = (by: VmMount, m: VmMount) => {
+    const rel = path.relative(path.resolve(by.location), path.resolve(m.location))
+    return (by.writable || !m.writable) && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel)
+  }
+  return want.filter((m) => !shared.some((by) => covers(by, m))).map((m) => m.location)
 }
 
 const mountFlag = (m: VmMount) => ['--mount', m.writable ? `${m.location}:w` : m.location]

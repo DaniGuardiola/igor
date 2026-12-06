@@ -317,11 +317,14 @@ export function containerEnv(): Record<string, string> {
     SELKIES_MANUAL_WIDTH: '1440',
     SELKIES_MANUAL_HEIGHT: '900',
     SELKIES_ENABLE_RESIZE: 'false',
+    // nor does its scale: a phone's pixel ratio would otherwise change the desktop's DPI for everyone
+    // and leave Chrome's window bigger than the screen
+    SELKIES_SCALING_DPI: '96',
+    SELKIES_USE_CSS_SCALING: 'true',
     SELKIES_AUDIO_ENABLED: 'false',
     SELKIES_MICROPHONE_ENABLED: 'false',
-    SELKIES_UI_SHOW_LOGO: 'false',
-    SELKIES_UI_SIDEBAR_SHOW_SHARING: 'false',
-    SELKIES_UI_SIDEBAR_SHOW_APPS: 'false',
+    // just the screen: no drawer of the streaming client's own (view-extras.ts adds what phones need)
+    SELKIES_UI_SHOW_SIDEBAR: 'false',
     SELKIES_FILE_TRANSFERS: 'upload,download',
     SELKIES_ENABLE_CLIPBOARD: 'true',
     NO_GAMEPAD: 'true',

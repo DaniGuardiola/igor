@@ -10,9 +10,11 @@ import {
   containerMemory,
   contextForProfile,
   desiredVmConfig,
+  foldersMissing,
   parseColimaYaml,
   readProfileConfig,
   RUNTIME_DIR,
+  type VmMount,
   vmDifferences,
   vmMemoryGiB,
   vmMounts,
@@ -171,4 +173,13 @@ test('containerMemory: 85% of the VM unless set', () => {
 test('contextForProfile', () => {
   assert.equal(contextForProfile('igor'), 'colima-igor')
   assert.equal(contextForProfile('default'), 'colima')
+})
+
+test("foldersMissing: what a VM made for another igor folder doesn't share", () => {
+  const vm = (mounts: VmMount[]) => ({ cpus: 4, memoryGiB: 8, diskGiB: 100, vmType: 'vz', mountType: 'virtiofs', mounts })
+  const want = [{ location: '/Users/me/.igor/files', writable: true }, { location: '/Users/me/new/igor/computer/runtime', writable: false }]
+  assert.deepEqual(foldersMissing(vm(want), want), [])
+  assert.deepEqual(foldersMissing(vm([want[0], { location: '/Users/me/old/igor/computer/runtime', writable: false }]), want), [want[1].location])
+  assert.deepEqual(foldersMissing(vm([{ location: '/Users/me', writable: true }]), want), [])
+  assert.deepEqual(foldersMissing(vm([{ location: '/Users/me', writable: false }]), want), [want[0].location])
 })

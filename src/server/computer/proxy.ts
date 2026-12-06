@@ -13,6 +13,7 @@ import { Hono } from 'hono'
 import { IS_DEV, settings } from '../config'
 import { LOCAL_KEY_COOKIE, LOCAL_KEY_HEADER } from '../http/auth'
 import { logger } from '../log'
+import { withViewExtras } from './view-extras'
 
 const log = logger('computer-proxy')
 
@@ -156,6 +157,10 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
   async function forward(req: Request, remote: string | undefined): Promise<Response> {
     const url = new URL(req.url)
     const method = req.method.toUpperCase()
+    const headers = forwardHeaders(req.headers, remote)
+    // the client's page itself gets igor's touch buttons: ask for it whole and as plain text
+    const page = method === 'GET' && url.pathname === VIEW_PREFIX
+    if (page) for (const h of ['accept-encoding', 'if-none-match', 'if-modified-since', 'range']) delete headers[h]
     return new Promise<Response>((resolve) => {
       let done = false
       const settle = (r: Response) => {
@@ -169,7 +174,7 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
         port: opts.port,
         method,
         path: url.pathname + url.search,
-        headers: forwardHeaders(req.headers, remote),
+        headers,
         agent,
         timeout: 30_000, // idle socket timeout (not total): long downloads keep flowing
       })
@@ -197,6 +202,17 @@ export function createProxy(opts: { port: number; host?: string; statusLine?: ()
         const status = pres.statusCode ?? 502
         const noBody = method === 'HEAD' || status === 204 || status === 304
         pres.on('close', () => req.signal?.removeEventListener('abort', onAbort))
+        if (page && status === 200 && (headers.get('content-type') ?? '').includes('text/html') && !headers.has('content-encoding')) {
+          const chunks: Buffer[] = []
+          pres.on('data', (c: Buffer) => chunks.push(c))
+          pres.on('error', () => settle(unavailable(req)))
+          pres.on('end', () => {
+            for (const h of ['content-length', 'etag', 'last-modified', 'accept-ranges']) headers.delete(h)
+            headers.set('cache-control', 'no-store')
+            settle(new Response(withViewExtras(Buffer.concat(chunks).toString('utf8')), { status, headers }))
+          })
+          return
+        }
         if (noBody) pres.resume()
         settle(new Response(noBody ? null : (Readable.toWeb(pres) as ReadableStream), { status, headers }))
       })

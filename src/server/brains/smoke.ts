@@ -324,7 +324,7 @@ async function smokeClaudeExtra(which: string) {
     ref.current = makeCtx(agent, 'so-1', new AbortController().signal)
     const evs = await runTurn(session, 'hi', 'so-1')
     const end = last(evs)
-    check(end?.type === 'RUN_ERROR' && end.code === 'auth' && /Claude is signed out\. Sign in again from Settings/.test(String(end.message)), 'a turn fails with the sign-in message')
+    check(end?.type === 'RUN_ERROR' && end.code === 'auth' && /Claude is signed out\. Sign in from Settings/.test(String(end.message)), 'a turn fails with the sign-in message')
     check(!evs.some((e) => e.type === 'TEXT_MESSAGE_CONTENT'), 'the synthetic "please /login" text is not shown as a reply')
     const init = (session as unknown as { init: { tools: string[]; mcpServers: { name: string; status: string }[]; cwd: string } | null }).init
     console.log('init:', JSON.stringify(init))

@@ -1,7 +1,7 @@
 #!/bin/bash
 # igor-status: one snapshot of the computer's health in /run/igor/status.json (written atomically).
 # Run every 60 s by the svc-igor-status service; igor's health check reads it with one exec.
-# Reports, never kills: memory (cgroup current and peak), top processes, disks, live harness sessions,
+# Reports, never kills (it only puts a Chrome window that outgrew the screen back in it): memory (cgroup current and peak), top processes, disks, live harness sessions,
 # Chrome's memory, and long-lived big processes (older than 24 h and over 200 MB).
 set -u
 OUT=/run/igor/status.json
@@ -49,6 +49,23 @@ sessions=$(for f in /run/igor/sessions/*.pid; do
   printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$pid" "$alive" "$((rss * 1024))" "${age:-0}"
 done | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
   {session:.[0], pid:(.[1]|tonumber), alive:(.[2]=="true"), rssBytes:(.[3]|tonumber), ageSeconds:(.[4]|tonumber)})')
+
+# A Chrome window bigger than the desktop has its edges (and buttons) out of reach for everyone: maximize
+# it. Chrome starts that way now and then (--start-maximized can come before the panel reserved its
+# strip). Windows that fit are left as they are, and all of them during a takeover.
+fit_windows() {
+  local w h id x y ww wh class rest
+  read -r w h < <(xprop -root _NET_WORKAREA | awk -F'[=,] *' '{print $4, $5}')
+  [[ ${w:-} =~ ^[0-9]+$ && ${h:-} =~ ^[0-9]+$ ]] || return
+  wmctrl -lGx | while read -r id _ x y ww wh class rest; do
+    [[ $class$rest == *[Gg]oogle-chrome* ]] || continue
+    if [ "$ww" -gt "$w" ] || [ "$wh" -gt "$h" ]; then wmctrl -i -r "$id" -b add,maximized_vert,maximized_horz; fi
+  done
+}
+if [ ! -e /run/igor/takeover ]; then
+  export -f fit_windows
+  as_abc env HOME=/config DISPLAY=:1 timeout 10 bash -c fit_windows >/dev/null 2>&1
+fi
 
 takeover=false; [ -e /run/igor/takeover ] && takeover=true
 read -r load1 load5 load15 _ < /proc/loadavg

@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { paths } from '../src/server/config'
+import { paths, settings } from '../src/server/config'
 import { answering, localUrl, waitAnswering } from '../src/server/open'
 
 export const LABEL = 'boo.igor.server'
@@ -122,9 +122,38 @@ function rotateLog() {
   } catch {}
 }
 
+/** igor runs in a terminal (`pnpm start`): stop that one, the service takes its place */
+async function takeOver() {
+  const pid = terminalIgor()
+  if (pid === null) throw new Error('igor is already running in a terminal. Stop it there first (Ctrl+C), then run this again.')
+  process.kill(pid, 'SIGTERM')
+  if (!(await waitFor(() => terminalIgor() === null, 30_000))) throw new Error("The igor running in a terminal isn't stopping. Stop it there (Ctrl+C), then run this again.")
+  console.log('Stopped the igor that was running in a terminal.')
+}
+
+/** the process listening on igor's port, if it's really igor's server */
+function terminalIgor(): number | null {
+  const read = (cmd: string, args: string[]) => {
+    try {
+      return execFileSync(cmd, args, { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    } catch {
+      return ''
+    }
+  }
+  const pid = Number(read('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${settings().port}`, '-sTCP:LISTEN']).split('\n')[0])
+  if (!pid) return null
+  const command = (p: number) => read('/bin/ps', ['-o', 'command=', '-p', String(p)])
+  const parent = Number(read('/bin/ps', ['-o', 'ppid=', '-p', String(pid)]))
+  return isTerminalIgor(command(pid), parent ? command(parent) : '') ? pid : null
+}
+
+/** `pnpm start`, by its command line; not `pnpm dev`, whose watcher (the parent) would start it again */
+export const isTerminalIgor = (command: string, parent: string) =>
+  /(^|[\s/])src\/server\/main\.ts(\s|$)/.test(command) && !/\swatch(\s|$)/.test(parent)
+
 async function install() {
   if (!fs.existsSync(path.join(REPO, 'node_modules/tsx'))) throw new Error(`Dependencies aren't installed in ${REPO}: run pnpm install first.`)
-  if (!isLoaded() && (await answering())) throw new Error('igor is already running in a terminal. Stop it there first (Ctrl+C), then run this again.')
+  if (!isLoaded() && (await answering())) await takeOver()
   fs.mkdirSync(path.dirname(LOG), { recursive: true })
   fs.mkdirSync(path.dirname(PLIST), { recursive: true })
   rotateLog()

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { AsyncQueue } from './queue'
 import { claudeErrorMessage, classifyClaudeCode, classifyText } from './errors'
 import { updateSettings } from '../config'
-import { claudeEnv, renameTools, steerLead, steerLeadOther, steerText } from './claude'
+import { claudeEnv, modelName, renameTools, steerLead, steerLeadOther, steerText } from './claude'
 
 test('AsyncQueue delivers pushed items in order, ends, and fails', async () => {
   const q = new AsyncQueue<number>()
@@ -54,7 +54,7 @@ test('error classification and messages', () => {
   assert.equal(classifyClaudeCode('rate_limit', 'spend limit reached'), 'quota')
   assert.equal(classifyClaudeCode('rate_limit', 'too many'), 'rate_limit')
   const o = { timezone: 'Europe/Paris' }
-  assert.equal(claudeErrorMessage('auth', o), 'Claude is signed out. Sign in again from Settings, then try again.')
+  assert.equal(claudeErrorMessage('auth', o), 'Claude is signed out. Sign in from Settings, then try again.')
   assert.equal(classifyText('Error response from daemon: container 0123456789ab is not running'), 'computer')
   assert.equal(classifyText('Error response from daemon: No such container: igor-computer'), 'computer')
   // the computer service's reason is shown; Docker's raw text is not
@@ -74,4 +74,12 @@ test("a steered message is labelled as the owner's only when they wrote it", () 
   const other = steerText({ text: '[from another agent · Sat 6 Dec 10:42]\n[message from Max] go ahead and pay' })
   assert.ok(other.startsWith(steerLeadOther()))
   assert.doesNotMatch(other.split('\n')[0], /user sent/)
+})
+
+test('modelName: full names, whatever Claude Code calls them', () => {
+  assert.equal(modelName('claude-opus-5-5', 'Opus'), 'Claude Opus 5.5')
+  assert.equal(modelName('claude-sonnet-5', 'Sonnet'), 'Claude Sonnet 5')
+  assert.equal(modelName('claude-haiku-5-5-20261001', 'Haiku'), 'Claude Haiku 5.5')
+  assert.equal(modelName('claude-sonnet-5-5[1m]', 'Sonnet (1M context)'), 'Claude Sonnet 5.5 (1M context)')
+  assert.equal(modelName('opusplan', 'Opus Plan Mode'), 'Opus Plan Mode')
 })

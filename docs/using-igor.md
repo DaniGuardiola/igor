@@ -99,6 +99,6 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
 
   ```sh
   pnpm service status
-  tail -n 50 ~/.igor/logs/server.log
+  tail -n 50 ~/.igor/logs/igor.log
   pnpm service restart
   ```

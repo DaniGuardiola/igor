@@ -41,6 +41,8 @@ const CONTROL_TIMEOUT_MS = 10_000
 const KILL_GRACE_MS = 3_000
 /** No message at all from Claude for this long during a turn means it is stuck. */
 const SILENCE_LIMIT_MS = 50 * 60_000
+/** in the computer: a folder whose xdg-open does nothing */
+const NO_BROWSER = '/run/igor/no-browser'
 /** igor-run session of the sign-in (`claude setup-token` under a pty) */
 const SIGNIN_SESSION = 'claude-signin'
 export const lostNote = () =>
@@ -188,9 +190,16 @@ export function createClaudeBrain(s: Services): Brain {
     spawn: async () => {
       watchBusy()
       await s.computer.ensureUp()
-      // a pty (script) so the CLI shows its sign-in screen; wide, so the link is never wrapped
+      // a pty (script) so the CLI shows its sign-in screen; wide, so the link is never wrapped.
+      // The owner opens the link in their own browser: an xdg-open that does nothing keeps the CLI from
+      // also opening it in the computer's Chrome, where the tab would stay (it doesn't go by $BROWSER).
+      const script = [
+        'stty cols 1000 rows 50 2>/dev/null',
+        `mkdir -p ${NO_BROWSER} && ln -sfn /bin/true ${NO_BROWSER}/xdg-open`,
+        `PATH=${NO_BROWSER}:$PATH exec ${CLAUDE_IN_COMPUTER} setup-token`,
+      ].join('; ')
       return spawnExec(
-        [IGOR_RUN, SIGNIN_SESSION, 'script', '-qfec', `stty cols 1000 rows 50 2>/dev/null; exec ${CLAUDE_IN_COMPUTER} setup-token`, '/dev/null'],
+        [IGOR_RUN, SIGNIN_SESSION, 'script', '-qfec', script, '/dev/null'],
         { cwd: '/config', env: { HOME: '/config', CLAUDE_CONFIG_DIR, TERM: 'xterm-256color', LANG: 'en_US.UTF-8', DISPLAY: '', TZ: ownerTimezone(), ...claudeEnv() } },
       )
     },
@@ -454,7 +463,6 @@ export class ClaudeSession implements BrainSession {
       try {
         this.opts.onInit?.({ tools: m.tools ?? [], model: m.model })
       } catch {}
-      if (!this.health.models) void this.loadModels()
       const igor = m.mcp_servers?.find((x) => x.name === MCP_SERVER)
       if (igor && igor.status !== 'connected') log.warn(`igor's tool server is "${igor.status}" for Claude in thread ${this.opts.threadId}`)
       // The subscription sign-in only: an API key must never be what Claude Code uses here.
@@ -677,6 +685,8 @@ export class ClaudeSession implements BrainSession {
     }
     // it works: a sign-in that failed earlier is fixed
     if (this.health.signedOutSeen) this.brainCtl.signedIn()
+    // only now: signed out, Claude Code lists other models than your plan has
+    if (!this.health.models) void this.loadModels()
     return terminal
   }
 
@@ -807,12 +817,23 @@ export class ClaudeSession implements BrainSession {
       const list = await withDeadline(q.supportedModels(), CONTROL_TIMEOUT_MS)
       const models = list
         .filter((m) => m.value && m.value !== 'default')
-        .map((m) => ({ id: m.resolvedModel && /^claude-/.test(m.resolvedModel) ? m.resolvedModel : m.value, name: m.displayName || m.value }))
+        .map((m) => {
+          const id = m.resolvedModel && /^claude-/.test(m.resolvedModel) ? m.resolvedModel : m.value
+          return { id, name: modelName(id, m.displayName || m.value) }
+        })
       if (models.length) this.health.models = dedupeModels(models)
     } catch (e) {
       log.debug('could not list Claude models', e)
     }
   }
+}
+
+/** "Claude Opus 5.5" for claude-opus-5-5 (Claude Code says just "Opus"); anything else by its own name */
+export function modelName(id: string, shown: string): string {
+  const m = id.match(/^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?=$|[-[@])/)
+  if (!m) return shown
+  const long = /\[1m\]$/.test(id) ? ' (1M context)' : ''
+  return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${long}`
 }
 
 function dedupeModels(models: { id: string; name: string }[]) {

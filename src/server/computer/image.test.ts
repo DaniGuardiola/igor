@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { RunOptions, RunResult } from './docker'
 import {
   buildProgress,
+  checksDone,
   classifyPullError,
   createImageManager,
   FIRST_RETRY_MS,
@@ -184,6 +185,12 @@ test('progress lines', () => {
   assert.equal(pullProgress('abcdefabcdef: Pulling fs layer\n0123456789ab: Waiting\n', layers, done), '0/2 layers')
   assert.equal(pullProgress('abcdefabcdef: Pull complete\n0123456789ab: Already exists\n', layers, done), '2/2 layers')
   assert.equal(pullProgress('Digest: sha256:x', new Set(), new Set()), null)
+})
+
+test('checksDone counts finished checks, not the closing table', () => {
+  assert.equal(checksDone('testing igor-computer:x in igor-test-y\n'), 0)
+  assert.equal(checksDone('testing x\nok    boot   fine\nok    env: uv not on /lsiopy  error: No virtual environment found\nok    ha'), 2)
+  assert.equal(checksDone('ok    a  x\nFAIL  b  y\n\nigor computer image test: x (3s)\nok    a  x\nFAIL  b  y\n'), 2)
 })
 
 test('testFailure: the summary and the failed checks', () => {

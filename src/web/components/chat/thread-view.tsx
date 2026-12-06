@@ -35,11 +35,13 @@ interface ThreadViewProps {
   aboveComposer?: ReactNode
   /** shown after the messages, when there are any (e.g. setup's "Try again" when the greeting failed) */
   afterItems?: ReactNode
+  /** leave out notes and errors: `afterItems` already says what's wrong and fixes it (setup's sign-in) */
+  hideNotes?: boolean
 }
 
 const NEAR_BOTTOM = 96
 
-export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef, onAction, aboveComposer, afterItems }: ThreadViewProps) {
+export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef, onAction, aboveComposer, afterItems, hideNotes }: ThreadViewProps) {
   const { state, pending } = thread
   const navigateAction = useNavigateAction(agent.slug)
   const name = agentName(agent)
@@ -52,7 +54,14 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   const localComposer = useRef<ComposerHandle>(null)
   const prependAnchor = useRef<{ height: number; top: number } | null>(null)
 
-  const items = useMemo(() => buildTimeline(state), [state])
+  const items = useMemo(() => {
+    const all = buildTimeline(state)
+    return hideNotes ? all.filter((i) => i.kind !== 'system' && i.kind !== 'outcome') : all
+  }, [state, hideNotes])
+  const isEmpty = state.loaded && items.length === 0 && pending.length === 0 && !state.running
+  // the empty page reads from its top, also where it doesn't fit (phones)
+  const emptyNow = useRef(isEmpty)
+  emptyNow.current = isEmpty
 
   const scrollToBottom = useCallback((smooth = false) => {
     const el = scrollRef.current
@@ -65,7 +74,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
     const el = scrollRef.current
     if (!el) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
-    stuck.current = near
+    stuck.current = near || emptyNow.current
     setShowJump(!near)
   }
 
@@ -75,7 +84,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
     if (!content) return
     const ro = new ResizeObserver(() => {
       if (prependAnchor.current) return
-      if (stuck.current) scrollToBottom()
+      if (stuck.current && !emptyNow.current) scrollToBottom()
     })
     ro.observe(content)
     return () => ro.disconnect()
@@ -85,7 +94,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   useLayoutEffect(() => {
     if (state.loaded) {
       stuck.current = true
-      scrollToBottom()
+      if (!emptyNow.current) scrollToBottom()
     }
   }, [state.loaded, scrollToBottom])
 
@@ -133,8 +142,6 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
     const files = Array.from(e.dataTransfer.files)
     if (files.length) (composerRef && 'current' in composerRef ? composerRef.current : localComposer.current)?.addFiles(files)
   }
-
-  const isEmpty = state.loaded && items.length === 0 && pending.length === 0 && !state.running
 
   return (
     <ActionProvider onAction={onAction ?? navigateAction}>
@@ -220,7 +227,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
       </div>
 
       <AnimatePresence>
-        {showJump && state.loaded ? (
+        {showJump && state.loaded && !isEmpty ? (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}

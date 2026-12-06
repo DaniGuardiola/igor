@@ -181,6 +181,11 @@ export function rolloutDecision(o: { exists: boolean; running: boolean; outdated
   return o.busy ? 'wait' : 'recreate'
 }
 
+/** how many checks test.sh has reported so far (its closing table lists them all again) */
+export function checksDone(out: string): number {
+  return (out.split(/^igor computer image test:/m)[0].match(/^(?:ok {4}|FAIL {2}).*\n/gm) ?? []).length
+}
+
 /** test.sh's verdict in one line: its summary plus the first failed checks ("FAIL  <name>  <detail>" rows) */
 export function testFailure(stdout: string, stderr = ''): string {
   const all = `${stdout}\n${stderr}`
@@ -322,11 +327,14 @@ export function createImageManager(d: ImageDeps) {
   async function test(tag: string, quick: boolean): Promise<string | null> {
     set({ phase: 'testing', progress: null })
     d.log.info(`testing ${tag}${quick ? ' (offline checks)' : ''}`)
+    let out = ''
     const r = await d.runTest(
       tag,
       (chunk) => {
-        const l = chunk.trim().split('\n').filter(Boolean).pop()
-        if (l) set({ progress: l.slice(0, 120) })
+        out += chunk
+        const n = checksDone(out)
+        // the count only: the raw lines ("No virtual environment found" is one that passes) are for the log
+        if (n) set({ progress: n === 1 ? '1 check done' : `${n} checks done` })
       },
       { quick },
     )

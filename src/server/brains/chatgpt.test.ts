@@ -163,7 +163,7 @@ test('a sign-in failure becomes one clear RUN_ERROR and status turns signed_out 
   const last = evs.at(-1)!
   assert.equal(last.type, 'RUN_ERROR')
   assert.equal(last.code, 'auth')
-  assert.match(String(last.message), /ChatGPT is signed out\. Sign in again from igor.s Settings page \(or run `codex login --device-auth` in the computer.s terminal\)/)
+  assert.match(String(last.message), /ChatGPT is signed out\. Sign in from Settings/)
   assert.equal((await brain.status()).state, 'signed_out')
   assert.equal((await brain.status()).state, 'signed_out', 'still signed out: auth.json did not change')
   const later = new Date(Date.now() + 5_000)

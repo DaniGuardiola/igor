@@ -24,7 +24,7 @@ import { pullThroughApi, type PullProgress } from './pull'
 import { ingestTabLists, READ_TAB_LISTS, remapByUrl, staleTabs, type TabMap } from './tabs'
 import { createTakeovers, openTakeover, takeoverFlagArgv } from './takeover'
 import { computerTools } from './tools'
-import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, readProfileConfig, vmDifferences, vmMemoryGiB } from './vm'
+import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, foldersMissing, readProfileConfig, type VmConfig, vmDifferences, vmMemoryGiB } from './vm'
 import { ownerTimezone } from '../owner'
 
 const log = logger('computer')
@@ -270,6 +270,30 @@ export function createComputer(s: Services): ComputerService {
     if (!(await dockerUp())) throw new ComputerError(`Colima "${profile}" started but Docker doesn't answer.`)
   }
 
+  /** stop the VM and start it with `want` */
+  async function restartVm(profile: string, have: VmConfig, want: VmConfig) {
+    phase = `Restarting the Linux VM (Colima "${profile}") with its new settings`
+    step = 'vm'
+    changed()
+    ensureMountDirs(want.mounts)
+    log.info(`applying colima ${profile} settings: ${vmDifferences(have, want).join('; ')}`)
+    const stop = await colima(['stop', profile], { timeoutMs: 5 * 60_000 })
+    if (stop.code !== 0) throw new ComputerError(`Colima "${profile}" did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
+    cdpOk = false
+    const start = await colima(colimaApplyArgs(profile, want, have), { timeoutMs: 15 * 60_000 })
+    if (start.code !== 0) throw new ComputerError(`Colima "${profile}" did not start again: ${lastLine(start.stderr || start.stdout)}`)
+  }
+
+  /** igor's folder moved since the VM was made: share the new one. Only while no container runs in it. */
+  async function shareFolders() {
+    const profile = settings().computer.colimaProfile
+    const have = readProfileConfig(profile)
+    const missing = have ? foldersMissing(have) : []
+    if (!have || !missing.length) return
+    log.info(`the VM doesn't share ${missing.join(', ')} yet`)
+    await restartVm(profile, have, { ...have, mounts: desiredVmConfig().mounts })
+  }
+
   /** VM settings that differ from what igor wants (applied only by the owner: it restarts the VM) */
   function vmChanges(): string[] {
     const have = readProfileConfig(settings().computer.colimaProfile)
@@ -332,6 +356,7 @@ export function createComputer(s: Services): ComputerService {
   }
 
   async function createContainer() {
+    await shareFolders()
     phase = 'Creating the computer'
     step = 'start'
     changed()
@@ -382,6 +407,8 @@ export function createComputer(s: Services): ComputerService {
     phase = 'Checking the computer image'
     const info = await inspectContainer()
     if (info === 'docker-down') throw new ComputerError("Docker stopped answering while starting the computer.")
+    // before the image: its test needs the folders too
+    if (info?.status !== 'running') await shareFolders()
     // null = no tested image yet: the container there is keeps running while the first one is made
     const image = await currentImage(!!info, retryImage)
     const outdated = !!info && image != null && isOutdated(info, image)
@@ -1022,18 +1049,7 @@ export function createComputer(s: Services): ComputerService {
       // restarting the VM would kill a pull, build or test running in it (and mark that image failed)
       if (images.busy()) throw new ComputerError('A new computer image is being downloaded, built or tested; try again when that is done.')
       const applying = exclusive(async () => {
-        if (have) {
-          phase = `Restarting the Linux VM (Colima "${profile}") with its new settings`
-          step = 'vm'
-          changed()
-          ensureMountDirs(want.mounts)
-          log.info(`applying colima ${profile} settings: ${vmDifferences(have, want).join('; ')}`)
-          const stop = await colima(['stop', profile], { timeoutMs: 5 * 60_000 })
-          if (stop.code !== 0) throw new ComputerError(`Colima "${profile}" did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
-          cdpOk = false
-          const start = await colima(colimaApplyArgs(profile, want, have), { timeoutMs: 15 * 60_000 })
-          if (start.code !== 0) throw new ComputerError(`Colima "${profile}" did not start again: ${lastLine(start.stderr || start.stdout)}`)
-        }
+        if (have) await restartVm(profile, have, want)
         await doEnsure()
       })
       applying.catch(() => {})
@@ -1113,6 +1129,7 @@ function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
 }
 
 function lastLine(s: string): string {
-  const lines = s.trim().split('\n').filter(Boolean)
+  // docker ends its errors with a hint that says nothing about them
+  const lines = s.trim().split('\n').filter((l) => l.trim() && !/^(Run|See) 'docker .*--help'/.test(l))
   return (lines[lines.length - 1] ?? 'unknown error').slice(0, 300)
 }

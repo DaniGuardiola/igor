@@ -34,12 +34,12 @@ export function AppShell() {
   // Close the mobile drawer on navigation.
   useEffect(() => setNavOpen(false), [pathname])
 
-  // First run: no assistants yet → make one. While one is being set up, the other pages stay reachable
-  // (its action cards link to them) and the sidebar leads back to it.
+  // First run: no assistants yet → make one. The other pages stay reachable (the welcome page's menu and
+  // a draft's action cards lead there), with a way back.
   const noAssistants = !!setup.data && !setup.data.hasAgents && !!agents.data && !agents.data.some((a) => a.setup)
   useEffect(() => {
-    if (noAssistants) void navigate({ to: '/new', replace: true })
-  }, [noAssistants, navigate])
+    if (noAssistants && !/^\/(computer|connectors|settings)(\/|$)/.test(pathname)) void navigate({ to: '/new', replace: true })
+  }, [noAssistants, pathname, navigate])
 
   // ⌘K / Ctrl+K
   useEffect(() => {
@@ -98,6 +98,15 @@ function BackToSetup() {
   useEffect(() => {
     if (id && agents.data && !draft?.setup) clearReturnToSetup()
   }, [id, agents.data, draft])
+  // looking around before there's any assistant: back to the welcome page
+  if (agents.data?.length === 0)
+    return (
+      <div className="mb-2.5 flex w-full items-center border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
+        <Link to="/new" className="flex items-center gap-2 rounded text-[13.5px] font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+          <ArrowLeft className="size-4 shrink-0" /> Back to setting up your first assistant
+        </Link>
+      </div>
+    )
   if (!draft?.setup) return null
   return (
     <div className="mb-2.5 flex w-full items-center gap-2 border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">

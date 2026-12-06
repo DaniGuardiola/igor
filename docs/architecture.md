@@ -72,7 +72,7 @@ agents/<slug>/memory/*.md   the agent's own notes
 connectors/<id>/            connector config and credentials (keep perms 0600/0700)
 channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
 files/<threadId>/           attachments in and out
-logs/                       igor.log, server.log
+logs/                       igor.log, server.log (the service's raw output: crashes before igor is up)
 ```
 
 ## Owner profile (`src/server/owner.ts`)
@@ -241,6 +241,8 @@ persistent profile and remote debugging on 9222, + `agent-browser`, + xdotool/sc
 Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, proxied by igor (HTTP +
 WebSocket) on an origin of its own (`http/view.ts`): `http://localhost:7430/computer/` on the Mac
 (`computer.viewPort`, with the local key) and `https://<computer.viewHost>/computer/` behind Access.
+Whoever watches, the screen stays 1440x900 at 96 DPI. Selkies' own drawer is off; igor adds a keyboard and a
+paste button to its page on touch screens (`computer/view-extras.ts`).
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
 around agent-browser, screenshots with `import -window root` + reading the image). igor adds one tool:

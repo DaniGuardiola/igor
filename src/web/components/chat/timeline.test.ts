@@ -88,3 +88,11 @@ test('user items carry their reactions', () => {
   assert.ok(user?.kind === 'user')
   assert.deepEqual(user.reactions, ['👍'])
 })
+
+test("a failed turn's error shows once: the stored note, not the outcome too", () => {
+  const note: Message = { ...msg('n1', 'system', 1, 'r1'), parts: [{ type: 'text', text: 'Claude is signed out.' }] }
+  const kinds = (error: string) =>
+    buildTimeline(state({ messages: [msg('u1', 'user', 0), note], outcomes: { r1: { status: 'error', error } } }), now).map((i) => i.kind)
+  assert.deepEqual(kinds('Claude is signed out.'), ['day', 'user', 'system'])
+  assert.deepEqual(kinds('Something else.'), ['day', 'user', 'system', 'outcome'])
+})

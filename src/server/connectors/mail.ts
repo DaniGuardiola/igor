@@ -664,7 +664,7 @@ async function pollMail(emit: (e: any) => void, signal: AbortSignal) {
 
 async function health(): Promise<Health> {
   const cfg = config()
-  if (!cfg) return needsSetup("Proton Mail isn't connected yet: add the login from the Proton Mail Bridge app in this connector's settings.")
+  if (!cfg) return needsSetup("Proton Mail isn't connected yet: add the login and certificate from the Proton Mail Bridge app in this connector's settings.")
   if (!cfg.certificate) return needsSetup("Proton Mail still needs Bridge's certificate: paste it in this connector's settings.")
   if (!(await portOpen(cfg.host, cfg.port))) return broken(BRIDGE_DOWN)
   return ready

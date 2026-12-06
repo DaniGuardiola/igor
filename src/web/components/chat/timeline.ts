@@ -23,6 +23,8 @@ export function dayLabel(iso: string, now = new Date()): string {
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: sameYear ? undefined : 'numeric' })
 }
 
+const textOf = (m: Message) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+
 const NO_REACTIONS: string[] = []
 
 export function buildTimeline(s: ThreadState, now = new Date()): TimelineItem[] {
@@ -38,6 +40,13 @@ export function buildTimeline(s: ThreadState, now = new Date()): TimelineItem[] 
     }
   const liveRun = s.live?.runId ?? null
   const carriesRun = (m: Message) => !!m.runId && m.runId !== liveRun && lastOfRun.get(m.runId) === m.id
+
+  // A failed turn's error is stored as a message of its own: show it once, not again as the outcome.
+  const told = new Set(s.messages.flatMap((m) => (m.role === 'system' && m.runId ? [`${m.runId} ${textOf(m)}`] : [])))
+  const outcomeOf = (runId: string | null | undefined) => {
+    const o = runId ? s.outcomes[runId] : undefined
+    return o && !(o.error && told.has(`${runId} ${o.error}`)) ? o : null
+  }
 
   const byRun = new Map<string, Approval[]>()
   const loose: Approval[] = []
@@ -79,13 +88,13 @@ export function buildTimeline(s: ThreadState, now = new Date()): TimelineItem[] 
         key: m.id,
         message: m,
         approvals: (carriesRun(m) && byRun.get(m.runId!)) || [],
-        outcome: (carriesRun(m) && s.outcomes[m.runId!]) || null,
+        outcome: carriesRun(m) ? outcomeOf(m.runId) : null,
       })
   }
 
   // An error or stop for a run that produced no message and isn't live: show the latest one.
   const orphan = Object.entries(s.outcomes)
-    .filter(([runId]) => !runIdsWithMessage.has(runId) && runId !== liveRun)
+    .filter(([runId]) => !runIdsWithMessage.has(runId) && runId !== liveRun && outcomeOf(runId))
     .pop()
   if (orphan && !s.running) items.push({ kind: 'outcome', key: `oc-${orphan[0]}`, outcome: orphan[1] })
 
@@ -98,7 +107,7 @@ export function buildTimeline(s: ThreadState, now = new Date()): TimelineItem[] 
       key: `live-${s.live.runId ?? 'x'}`,
       live: s.live,
       approvals: (liveRun && byRun.get(liveRun)) || [],
-      outcome: (liveRun && s.outcomes[liveRun]) || null,
+      outcome: outcomeOf(liveRun),
     })
   }
   return items
