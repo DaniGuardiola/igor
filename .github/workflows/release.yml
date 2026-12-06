@@ -91,7 +91,7 @@ jobs:
           pnpm typecheck
           pnpm test
           node --import tsx scripts/app/build-server.ts
-          scripts/app/build-app.sh
+          bash scripts/app/build-app.sh
         env:
           GH_TOKEN: ''
           IGOR_UPDATE_FEED: ${{ env.UPDATE_FEED }}

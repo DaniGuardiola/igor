@@ -122,7 +122,7 @@ On your Mac, the same steps without Apple and without publishing:
 
 ```sh
 node --import tsx scripts/app/build-server.ts
-scripts/app/build-app.sh
+bash scripts/app/build-app.sh
 scripts/app/release-package.sh --ad-hoc   # build/release/igor.dmg, for this Mac only
 ```
 

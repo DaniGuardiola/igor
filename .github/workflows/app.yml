@@ -50,7 +50,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: node --import tsx scripts/app/build-server.ts
-      - run: scripts/app/build-app.sh
+      - run: bash scripts/app/build-app.sh
       - run: pnpm test # after the build: one test uses Sparkle's own tools
       - run: scripts/app/release-package.sh --ad-hoc
       # macOS blocks it until "Open Anyway" in System Settings, as it isn't notarized
