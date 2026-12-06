@@ -394,16 +394,74 @@ export interface OwnerProfile {
   matrixUserId: string | null
 }
 
-/** GET /api/app: what the Mac app around the web app needs to know */
-export interface AppStatus {
-  /** this server was started by the app, not from source */
-  app: boolean
+/**
+ * GET /api/service: what igor says about itself and the machine it runs on. Its apps (the Mac app, the
+ * `igor` command, the web app) may be somewhere else, so they ask instead of assuming.
+ */
+export interface ServiceStatus {
+  version: string
+  /** goes up with every build of the app; null from source */
+  build: number | null
+  /** the app anybody can install, or a checkout of the code */
+  install: 'app' | 'source'
+  pid: number
+  /** the system keeps it running; false: somebody started it in a terminal */
+  background: boolean
+  /** it starts when its person logs in; null when nothing does that (started in a terminal) */
+  startsAtLogin: boolean | null
+  machine: {
+    /** "Ana's MacBook Air" */
+    name: string
+    os: 'mac' | 'other'
+    /** this request comes from that machine */
+    here: boolean
+  }
+  /** igor's address on its own machine */
+  address: string
+  /** its address from anywhere else, or null when that isn't set up */
+  publicUrl: string | null
+  /** where the computer's live screen is, for this client; null: it can't be shown there */
+  viewUrl: string | null
   /** an assistant is working right now */
   working: boolean
   /** why igor shouldn't be restarted right now (an update waits for this), or null */
   busy: string | null
   /** the first assistant is set up */
   setUp: boolean
+}
+
+/** The `igor` command in a terminal (GET and POST /api/service/command; the app only) */
+export interface CommandStatus {
+  /** where `igor` is, or null when it isn't anywhere terminals look (or would be told to look) */
+  path: string | null
+  /** where it would go */
+  target: string
+  /** a line to paste once, because terminals don't look in that folder yet; null when they do */
+  pathHint: string | null
+}
+
+/** The values behind igor's address on the web (Settings → Web access). Empty strings: not set up. */
+export interface RemoteAccess {
+  /** https://igor.example.com */
+  publicUrl: string
+  /** Cloudflare Access: https://<team>.cloudflareaccess.com */
+  teamDomain: string
+  /** the Access application's audience (AUD) tag */
+  aud: string
+  /** the address of the computer's screen, always another one than igor's; '' = not shown from outside */
+  viewUrl: string
+}
+
+export interface WebAccess {
+  remote: RemoteAccess
+  /** when igor was last opened through that address (ISO), since these values were saved; null = never */
+  lastVisitAt: string | null
+}
+
+/** One line of "does it work?" (POST /api/web-access/check) */
+export interface WebAccessCheck {
+  ok: boolean
+  text: string
 }
 
 export interface SetupState {
@@ -484,7 +542,7 @@ export type ComputerTab = 'screen' | 'terminal' | 'files' | 'health'
  *   server → client: binary frames = raw terminal output (write them to xterm as Uint8Array);
  *                    text frames = JSON TerminalServerMessage
  * Send a `resize` right after `open` and whenever the size changes. Closing the socket detaches
- * (the tmux session and what runs in it keep going).
+ * (the tmux session and what runs in it keep going). ?once=1: leaving the shell ends the connection, too.
  */
 export type TerminalClientMessage =
   | { type: 'input'; data: string }

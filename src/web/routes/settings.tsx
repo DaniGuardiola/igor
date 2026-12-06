@@ -13,7 +13,9 @@ import { BrainMark, brainState } from '@web/components/status'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { Segmented } from '@web/components/ui/segmented'
+import { MachineSection } from '@web/components/machine-settings'
 import { MatrixSection } from '@web/components/matrix-accounts'
+import { WebAccessSection } from '@web/components/web-access'
 import { humanError } from '@web/lib/api'
 import { useBrains, useProfile, useSaveProfile } from '@web/lib/queries'
 import { setThemePref, useThemePref } from '@web/lib/theme'
@@ -22,7 +24,7 @@ import { browserTimezone } from '@web/lib/utils'
 export function SettingsPage() {
   const brains = useBrains()
   const theme = useThemePref()
-  // /settings#brains, /settings#matrix (assistants link here): scroll there once the page has content
+  // /settings#brains, /settings#matrix, /settings#web (assistants and the Mac app link here): scroll there once the page has content
   const hash = useRouterState({ select: (s) => s.location.hash })
   const ready = !brains.isLoading
   useEffect(() => {
@@ -69,6 +71,8 @@ export function SettingsPage() {
             )}
           </Section>
           <MatrixSection />
+          <WebAccessSection />
+          <MachineSection />
           <Section title="Appearance">
             <Segmented
               aria-label="Theme"
@@ -80,12 +84,6 @@ export function SettingsPage() {
                 { value: 'dark', label: 'Dark', icon: <Moon /> },
               ]}
             />
-          </Section>
-          <Section title="About">
-            <p className="text-[14px] leading-relaxed text-muted-foreground">
-              igor runs on your Mac: the assistants, their connectors and their computer all live in one quiet process.
-              <span className="max-sm:hidden"> Press <kbd className="rounded border bg-muted px-1 text-[12px]">⌘K</kbd> anywhere to jump around.</span>
-            </p>
           </Section>
         </div>
       </div>

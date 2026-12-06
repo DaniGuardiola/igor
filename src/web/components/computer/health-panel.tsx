@@ -12,7 +12,7 @@ import { Confirm } from '@web/components/ui/dialog'
 import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Dot, Pill, type Tone } from '@web/components/ui/pill'
 import { api, humanError } from '@web/lib/api'
-import { keys, useAgents, useComputer, useComputerHealth } from '@web/lib/queries'
+import { keys, useAgents, useComputer, useComputerHealth, useMachine } from '@web/lib/queries'
 import { cn, formatRelative, readLocal, writeLocal } from '@web/lib/utils'
 import { StartComputerButton } from './computer-off'
 
@@ -398,6 +398,7 @@ function Software({ h }: { h: ComputerHealth }) {
 const EXTRA_KIND: Record<InstalledExtra['kind'], string> = { apt: 'System package', uv: 'Python tool', npm: 'Node tool', pipx: 'Python tool', bin: 'Program' }
 
 function Extras({ h }: { h: ComputerHealth }) {
+  const machine = useMachine()
   const qc = useQueryClient()
   const [baking, setBaking] = useState<string | null>(null)
   const items = h.extras.items
@@ -448,7 +449,7 @@ function Extras({ h }: { h: ComputerHealth }) {
           </ul>
           {h.extras.bakeable ? (
             <p className="mt-3 border-t pt-3 text-[12.5px] text-muted-foreground">
-              Extras are reinstalled each time the computer restarts. Baking one adds it to the package list in igor’s folder on this Mac: from then on this Mac builds its own computer image instead of using the prebuilt one.
+              Extras are reinstalled each time the computer restarts. Baking one adds it to the package list in igor’s folder on {machine}: from then on igor builds its own computer image instead of using the prebuilt one.
             </p>
           ) : null}
         </>

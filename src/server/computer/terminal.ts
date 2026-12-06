@@ -42,14 +42,15 @@ export const clampSize = (cols: unknown, rows: unknown) => ({
  * `exit` ends the session: the loop makes a new one, so there's always a shell. script's stdin never
  * ends (`cat`, then `sleep`): an EOF would be typed into the pane as ^D and end the owner's shell. It
  * isn't a pipeline, which would wait for that `sleep` when tmux fails. igor-run --kill stops it all.
+ * `once` (the `igor` command): `exit`, or detaching from tmux, leaves.
  */
-export function terminalArgv(session: string, cols: number, rows: number): string[] {
+export function terminalArgv(session: string, cols: number, rows: number, once = false): string[] {
   const { cols: c, rows: r } = clampSize(cols, rows)
   const s = TMUX_SESSION
   const inner =
     `printf '\\033]6973;%s\\007' "$(tty)"; stty cols ${c} rows ${r} 2>/dev/null; ` +
     `n=0; while { tmux has-session -t ${s} 2>/dev/null || tmux -u new-session -d -s ${s} -c /config \\; set-option -t ${s} status off \\; set-option -t ${s} mouse on >/dev/null 2>&1; } ` +
-    `&& [ $n -lt 3 ]; do if tmux -u attach-session -t ${s}; then n=0; clear; else n=$((n + 1)); fi; sleep 0.2; done`
+    `&& [ $n -lt 3 ]; do if tmux -u attach-session -t ${s}; then ${once ? 'exit 0' : 'n=0; clear'}; else n=$((n + 1)); fi; sleep 0.2; done`
   return [IGOR_RUN, session, 'bash', '-c', 'exec script -qfec "$1" /dev/null < <(exec 2>/dev/null; cat; exec sleep infinity)', 'igor-terminal', inner]
 }
 
@@ -104,6 +105,7 @@ interface Term {
   tty: string | null
   /** the latest size asked for, and whether a resize is being applied */
   size: { cols: number; rows: number }
+  once: boolean
   resizing: boolean
   resizeAgain: boolean
   closed: boolean
@@ -181,7 +183,7 @@ export function createTerminals(deps: TerminalDeps) {
       return
     }
     if (t.closed) return
-    const child = deps.spawn(terminalArgv(t.id, t.size.cols, t.size.rows), {
+    const child = deps.spawn(terminalArgv(t.id, t.size.cols, t.size.rows, t.once), {
       cwd: '/config',
       env: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
     })
@@ -244,6 +246,7 @@ export function createTerminals(deps: TerminalDeps) {
       child: null,
       tty: null,
       size: clampSize(url.searchParams.get('cols'), url.searchParams.get('rows')),
+      once: url.searchParams.get('once') === '1',
       resizing: false,
       resizeAgain: false,
       closed: false,

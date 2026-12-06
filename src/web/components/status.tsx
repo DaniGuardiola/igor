@@ -48,7 +48,7 @@ export function connectorTone(c: ConnectorInfo) {
     case 'error':
       return { label: 'Not working', tone: 'danger' as const }
     default:
-      return c.found ? { label: 'Found on this Mac', tone: 'brand' as const } : { label: 'Off', tone: 'neutral' as const }
+      return c.found ? { label: 'Found', tone: 'brand' as const } : { label: 'Off', tone: 'neutral' as const }
   }
 }
 

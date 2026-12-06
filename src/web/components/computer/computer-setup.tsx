@@ -8,13 +8,13 @@ import type { ComputerSetupStep, ComputerStatus } from '@shared/types'
 import { Button } from '@web/components/ui/button'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@web/lib/api'
-import { keys, useComputer } from '@web/lib/queries'
+import { keys, useComputer, useMachine } from '@web/lib/queries'
 import { cn } from '@web/lib/utils'
 
-/** a build on this Mac takes the download's place */
-const STEPS: { ids: ComputerSetupStep[]; label: (s: ComputerSetupStep) => string }[] = [
-  { ids: ['vm'], label: () => 'Create a small Linux machine on this Mac' },
-  { ids: ['download', 'build'], label: (s) => (s === 'build' ? 'Build its software on this Mac (this takes a while)' : 'Download its software') },
+/** a build on igor's machine takes the download's place */
+const STEPS: { ids: ComputerSetupStep[]; label: (s: ComputerSetupStep, machine: string) => string }[] = [
+  { ids: ['vm'], label: (_, machine) => `Create a small Linux machine on ${machine}` },
+  { ids: ['download', 'build'], label: (s, machine) => (s === 'build' ? `Build its software on ${machine} (this takes a while)` : 'Download its software') },
   { ids: ['test'], label: () => 'Check that everything works' },
   { ids: ['start'], label: () => 'Start it' },
 ]
@@ -28,6 +28,7 @@ export function useComputerSetup() {
 }
 
 export function ComputerSetupCard({ status: c, className }: { status: ComputerStatus; className?: string }) {
+  const machine = useMachine()
   const qc = useQueryClient()
   const [retrying, setRetrying] = useState(false)
   const failed = c.state === 'stopped' || c.state === 'unavailable'
@@ -73,7 +74,7 @@ export function ComputerSetupCard({ status: c, className }: { status: ComputerSt
               </span>
               <span className="min-w-0 flex-1">
                 <span className={cn('flex flex-wrap justify-between gap-x-3', now && 'font-medium')}>
-                  {s.label(step)}
+                  {s.label(step, machine)}
                   {now && c.setup?.progress ? <span className="font-normal text-muted-foreground tabular-nums">{c.setup.progress}</span> : null}
                 </span>
                 {pct != null ? (

@@ -43,6 +43,7 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   const matrix = stubs.stubMatrix()
   s.matrix = matrix
   s.transcription = stubs.stubTranscription()
+  s.stop = () => {}
   s.tools.addProvider('igor', () => stubs.stubIgorTools(s))
   const outbound: Outbound[] = []
   s.conversation.onOutbound((x) => outbound.push(x))

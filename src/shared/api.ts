@@ -124,7 +124,17 @@ export interface UploadedFile {
  * Route table (method path → request → response):
  *
  * GET    /api/setup                         → SetupState
- * GET    /api/app                           → AppStatus        (for the Mac app: working, busy, set up)
+ * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
+ * PATCH  /api/service          { startsAtLogin: boolean } → ServiceStatus
+ * POST   /api/service/stop     { computer: boolean } → { ok: true }  (igor answers, then stops; `computer`: its VM too)
+ * POST   /api/service/sign-in-link          → { url }          (opens igor signed in, in a browser on its own machine;
+ *                                                               works once, within a minute; 403 from elsewhere)
+ * POST   /api/service/open-browser          → { ok: true }     (igor's machine opens its browser; 403 from elsewhere)
+ * GET    /api/service/command               → CommandStatus | null  (the `igor` command; null from source)
+ * POST   /api/service/command               → CommandStatus    (puts it where terminals look; 409 when something else is there)
+ * GET    /api/web-access                    → WebAccess
+ * PUT    /api/web-access       RemoteAccess → WebAccess        (all empty = off; 400 { error } in plain words)
+ * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
  * GET    /api/profile                       → OwnerProfile | null
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile
  * PUT    /api/profile/timezone   { timezone: string } → { timezone: string }  (works before there's a name: first run)

@@ -1,11 +1,12 @@
 // Sign in to ChatGPT from the web app (a phone is enough): igor starts Codex's device sign-in and shows
 // the link and one-time code; the brain flips to ready by itself when the owner finishes.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, ExternalLink } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { BrainStatus } from '@shared/types'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { CopyButton } from '@web/components/ui/copy-button'
 import { Spinner } from '@web/components/ui/spinner'
 import { api } from '@web/lib/api'
 import { keys } from '@web/lib/queries'
@@ -104,7 +105,7 @@ export function ChatGptSignIn({ brain, className, primary = false }: { brain: Br
           <p className="text-[13px] text-muted-foreground">2. Enter this code</p>
           <div className="mt-1.5 flex items-center gap-2">
             <code className="font-mono text-[26px] leading-none font-semibold tracking-[0.12em] text-foreground select-all">{pending.code}</code>
-            <CopyButton text={pending.code} />
+            <CopyButton what="code" text={pending.code} />
           </div>
         </li>
       </ol>
@@ -122,26 +123,4 @@ function hostOf(url: string): string {
   } catch {
     return url
   }
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), 1_500)
-    return () => clearTimeout(t)
-  }, [copied])
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-    } catch {
-      toast.error("Couldn't copy. Press and hold the code to select it.")
-    }
-  }
-  return (
-    <Button variant="quiet" size="icon-sm" aria-label={copied ? 'Copied' : 'Copy code'} onClick={() => void copy()}>
-      {copied ? <Check /> : <Copy />}
-    </Button>
-  )
 }

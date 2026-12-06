@@ -61,7 +61,8 @@ let localKeyCache: { file: string; key: string } | null = null
 
 /**
  * The local key: random, created on first use at ~/.igor/secrets/local-key (0600). Local tools send it
- * as `x-igor-key`; a browser on this Mac gets it as the igor_key cookie via GET /?key=<key>.
+ * as `x-igor-key`; a browser on this machine gets it as the igor_key cookie through a sign-in link
+ * (sign-in-link.ts).
  */
 export function localKey(): string {
   const file = path.join(paths.secrets, LOCAL_KEY_FILE)

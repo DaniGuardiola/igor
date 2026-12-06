@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { nanoid } from 'nanoid'
 import { z } from 'zod'
 import type { AgentDetail, MessagesPage } from '@shared/api'
-import type { AppStatus, ThreadEvent } from '@shared/types'
+import type { ThreadEvent } from '@shared/types'
 import type { Services, SetupService } from '../services'
 import { bus } from '../bus'
 import { paths } from '../config'
@@ -22,6 +22,7 @@ import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/commo
 import { MatrixAccountError } from '../channels/matrix/accounts'
 import { canonicalMemoryPath } from '../agents/folder'
 import { computerPanelRoutes, withView } from './computer-api'
+import { serviceRoutes } from './service-api'
 
 const log = logger('http')
 
@@ -141,7 +142,7 @@ async function connectorCall<T>(p: Promise<T>, ms: number, what: string): Promis
 
 const MIME_INLINE = /^(image\/(png|jpe?g|gif|webp|heic)|application\/pdf|audio\/|video\/|text\/plain)/
 
-async function json<T extends z.ZodType>(req: { json(): Promise<unknown> }, schema: T): Promise<z.infer<T>> {
+export async function json<T extends z.ZodType>(req: { json(): Promise<unknown> }, schema: T): Promise<z.infer<T>> {
   let body: unknown
   try {
     body = await req.json()
@@ -188,12 +189,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
 
   api.get('/health', (c) => c.json({ ok: true }))
   api.get('/setup', async (c) => c.json(await setup.state()))
-  // the Mac app's menu, and whether an update can be installed now
-  api.get('/app', (c) => {
-    const working = s.conversation.anyRunning()
-    const status: AppStatus = { app: process.env.IGOR_APP === '1', working, busy: working ? 'an assistant is working' : s.computer.busy(), setUp: s.agents.list().some((a) => !a.setup) }
-    return c.json(status)
-  })
+  serviceRoutes(api, s)
 
   // ── owner profile ──
   api.get('/profile', (c) => c.json(ownerProfile()))

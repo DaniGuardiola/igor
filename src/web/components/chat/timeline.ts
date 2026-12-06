@@ -1,7 +1,7 @@
 // Orders what the thread shows: stored messages with their approvals and run outcomes attached,
 // day separators, takeovers by time, then the live turn.
 import type { Approval, Message, Takeover } from '@shared/types'
-import type { LiveTurn, ThreadState } from '@web/lib/thread-reducer'
+import type { LiveTurn, ThreadState } from '@shared/thread-reducer'
 
 export type TimelineItem =
   | { kind: 'day'; key: string; label: string }

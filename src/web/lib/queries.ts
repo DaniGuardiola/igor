@@ -46,6 +46,9 @@ export const keys = {
   memoryFile: (path: string) => ['memoryFile', path] as const,
   avatars: (agentId: string) => ['avatars', agentId] as const,
   matrixAccounts: ['matrixAccounts'] as const,
+  service: ['service'] as const,
+  command: ['command'] as const,
+  webAccess: ['webAccess'] as const,
 }
 
 export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.setup })
@@ -107,6 +110,16 @@ export const useAgentAvatars = (id: string | undefined) =>
   useQuery({ queryKey: keys.avatars(id ?? ''), queryFn: () => api.agentAvatars(id!), enabled: !!id })
 
 export const useMatrixAccounts = () => useQuery({ queryKey: keys.matrixAccounts, queryFn: api.matrixAccounts })
+
+export const useService = () => useQuery({ queryKey: keys.service, queryFn: api.service })
+/** The machine igor runs on, from where this page is looked at: "this Mac", or its name. */
+export function useMachine(): string {
+  const m = useQuery({ queryKey: keys.service, queryFn: api.service, staleTime: 60_000 }).data?.machine
+  if (!m) return 'igor’s machine'
+  return m.here ? (m.os === 'mac' ? 'this Mac' : 'this machine') : m.name
+}
+export const useCommand = () => useQuery({ queryKey: keys.command, queryFn: api.command })
+export const useWebAccess = () => useQuery({ queryKey: keys.webAccess, queryFn: api.webAccess })
 
 export const useAgentDetail = (id: string | undefined) =>
   useQuery({ queryKey: keys.agent(id ?? ''), queryFn: () => api.agent(id!), enabled: !!id })

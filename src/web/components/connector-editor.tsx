@@ -1,4 +1,4 @@
-// The "how it runs" editor for connectors you add (an MCP server from npm, on this Mac or at a web address),
+// The "how it runs" editor for connectors you add (an MCP server from npm, on igor's machine or at a web address),
 // shared by the Add connector dialog and the connector page, plus the test-result view.
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -13,7 +13,7 @@ import { Hint, Input, Label, Textarea } from '@web/components/ui/input'
 import { Segmented } from '@web/components/ui/segmented'
 import { api, humanError, type ConnectorTestInput } from '@web/lib/api'
 import { looksLikeJson, parseSetupJson, splitCommandLine, type PastedSetup } from '@web/lib/connector-paste'
-import { keys, storeConnector } from '@web/lib/queries'
+import { keys, storeConnector, useMachine } from '@web/lib/queries'
 import { joinArgs, quoteArg, splitArgs } from '@web/lib/shell-args'
 import { cn } from '@web/lib/utils'
 
@@ -192,6 +192,7 @@ export function TransportEditor({
   onName?: (name: string) => void
 }) {
   const id = useId()
+  const machine = useMachine()
   const set = <K extends keyof TransportDraft>(k: K, v: TransportDraft[K]) => onChange({ ...value, [k]: v })
   const argsError = value.kind !== 'url' ? splitArgs(value.args).error : null
   const pasteError = tidyDraft(value).error
@@ -224,11 +225,11 @@ export function TransportEditor({
           {value.kind === 'npm' ? (
             <>
               Many MCP servers are packages on npm. Its name is enough, e.g.{' '}
-              <code className="font-mono text-[12.5px] text-foreground/80">@modelcontextprotocol/server-everything</code>. It runs on this Mac.
+              <code className="font-mono text-[12.5px] text-foreground/80">@modelcontextprotocol/server-everything</code>. It runs on {machine}.
             </>
           ) : value.kind === 'command' ? (
             <>
-              Any MCP server that runs on this Mac works. Paste the command from its docs, e.g.{' '}
+              Any MCP server that runs on {machine} works. Paste the command from its docs, e.g.{' '}
               <code className="font-mono text-[12.5px] text-foreground/80">npx -y @modelcontextprotocol/server-everything</code>, or its whole
               JSON setup block, and the fields fill in.
             </>
@@ -472,6 +473,7 @@ export function useConnectionTest() {
 }
 
 export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const machine = useMachine()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState('')
@@ -547,7 +549,7 @@ export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOp
       open={open}
       onOpenChange={close}
       title="Add a connector"
-      description="Point your assistants at an MCP server: a package from npm, a program on this Mac or a web address."
+      description={`Point your assistants at an MCP server: a package from npm, a program on ${machine} or a web address.`}
       className="sm:w-[min(580px,calc(100vw-2rem))]"
       footer={
         <>

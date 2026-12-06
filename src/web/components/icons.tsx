@@ -33,7 +33,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import type { ToolKind } from '@web/lib/tool-labels'
+import type { ToolKind } from '@shared/tool-labels'
 
 // Connector icons arrive as lucide names; keep a curated map instead of pulling every icon into the bundle.
 const BY_NAME: Record<string, LucideIcon> = {

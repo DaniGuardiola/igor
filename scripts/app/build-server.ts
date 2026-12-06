@@ -31,13 +31,13 @@ function copy(from: string, to: string) {
 }
 
 /**
- * The server as plain JavaScript, in a few files: the parts main.ts loads later stay separate, so starting
+ * The server and the `igor` command as plain JavaScript, in a few files: the parts main.ts loads later stay separate, so starting
  * stays quick. The Claude and Codex programs themselves aren't in it: those run inside the computer.
  */
 async function server(used: Set<string>) {
   const { metafile } = await esbuild({
     absWorkingDir: ROOT,
-    entryPoints: ['src/server/main.ts'],
+    entryPoints: { main: 'src/server/main.ts', cli: 'src/cli/main.ts' },
     outdir: out('server'),
     outExtension: { '.js': '.mjs' },
     bundle: true,
@@ -82,15 +82,26 @@ async function web(used: Set<string>) {
   })
 }
 
+/** a script in bin/ that also works through a link to it: $here is the real folder */
+const FIND_HERE = `self=$0
+while [ -L "$self" ]; do
+  to=$(/usr/bin/readlink "$self")
+  case $to in /*) self=$to ;; *) self=$(/usr/bin/dirname "$self")/$to ;; esac
+done
+here=$(cd "$(/usr/bin/dirname "$self")" && pwd -P)`
+
+const CLI = `#!/bin/sh
+# The igor command, on igor's own Node whatever else is installed.
+${FIND_HERE}
+unset NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS IGOR_SERVICE
+export IGOR_APP=1 IGOR_RESOURCES="\${here%/bin}"
+exec "$here/node" "$IGOR_RESOURCES/server/cli.mjs" "$@"
+`
+
 /** npm and npx for igor's Node. Nothing may be written inside the app, so their cache and "global" folder are in igor's home. */
 const npmWrapper = (name: string) => `#!/bin/sh
-# igor's ${name}, on the Node beside it. Found through links too.
-self=$0
-while [ -L "$self" ]; do
-  to=$(readlink "$self")
-  case $to in /*) self=$to ;; *) self=$(dirname "$self")/$to ;; esac
-done
-here=$(cd "$(dirname "$self")" && pwd -P)
+# igor's ${name}, on the Node beside it.
+${FIND_HERE}
 export IGOR_NPM_HOME="\${IGOR_NPM_HOME:-\${IGOR_HOME:-$HOME/.igor}/cache/npm}"
 exec "$here/node" "$here/../lib/node_modules/npm/bin/${name}-cli.js" "$@"
 `
@@ -125,6 +136,7 @@ async function programs(): Promise<Licence[]> {
   for (const part of ['docs', 'man']) fs.rmSync(out('lib/node_modules/npm', part), { recursive: true, force: true })
   write('lib/node_modules/npm/npmrc', NPMRC)
   for (const name of ['npm', 'npx']) write(`bin/${name}`, npmWrapper(name), 0o755)
+  write('bin/igor', CLI, 0o755)
   // what connectors' programs find on their PATH: Node, and not the docker in bin/
   fs.mkdirSync(out('node-bin'))
   for (const name of ['node', 'npm', 'npx']) fs.symlinkSync(`../bin/${name}`, out('node-bin', name))
@@ -174,7 +186,7 @@ async function main() {
   // proof that the parts fit: each program runs from where it is now (with a home to throw away: colima makes a folder in it)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-build-'))
   const says = (...cmd: string[]) => execFileSync(out('bin', cmd[0]), cmd.slice(1), { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: home } }).split('\n')[0]
-  console.log([says('node', '--version'), `npm ${says('npm', '--version')}`, says('limactl', '--version'), says('colima', 'version'), says('docker', '--version')].join(', '))
+  console.log([says('node', '--version'), `npm ${says('npm', '--version')}`, says('limactl', '--version'), says('colima', 'version'), says('docker', '--version'), says('igor', 'version')].join(', '))
   // what colima asks it first; needs its templates
   says('limactl', 'info')
   fs.rmSync(home, { recursive: true, force: true })

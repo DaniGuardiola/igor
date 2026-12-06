@@ -2,7 +2,7 @@ import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, RotateCcw, Square
 import { motion } from 'motion/react'
 import { memo, type ReactNode } from 'react'
 import type { ActionPart, Message, MessagePart, MessageSource } from '@shared/types'
-import { isHiddenTool } from '@web/lib/thread-reducer'
+import { isHiddenTool } from '@shared/thread-reducer'
 import type { PendingMessage } from '@web/lib/use-thread'
 import { cn, formatClock } from '@web/lib/utils'
 import { Spinner } from '../ui/spinner'

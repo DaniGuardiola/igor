@@ -19,7 +19,7 @@ import { Pill } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
-import { keys, useAgentAvatars, useBrains, useConnectorToggle, useConnectors, useMatrixAccounts, useProfile, useSetup } from '@web/lib/queries'
+import { keys, useAgentAvatars, useBrains, useConnectorToggle, useConnectors, useMachine, useMatrixAccounts, useProfile, useSetup } from '@web/lib/queries'
 import { agentName, browserTimezone, cn } from '@web/lib/utils'
 import { markReturnToSetup } from '@web/lib/return-to-setup'
 import { useChangeGlow, useLiveField, type FlushRegistry } from './live-field'
@@ -465,11 +465,12 @@ function useConnectorToggles(agent: Agent, patch: Patch) {
 }
 
 function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
+  const machine = useMachine()
   const connectors = useConnectors()
   const toggles = useConnectorToggles(agent, patch)
   const turnOn = useConnectorToggle()
   if (!connectors.data) return <Skeleton className="h-32 rounded-2xl" />
-  // what's on, and what was found on this Mac: switching one of those on here turns it on altogether
+  // what's on, and what was found on igor's machine: switching one of those on here turns it on altogether
   const list = connectors.data.filter((c) => c.state !== 'disabled' || c.found)
   const set = async (c: ConnectorInfo, on: boolean) => {
     if (on && c.state === 'disabled') {
@@ -497,7 +498,7 @@ function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{c.name}</span>
                   {c.state === 'disabled' ? (
-                    <span className="block truncate text-[12px] text-muted-foreground">Found on this Mac</span>
+                    <span className="block truncate text-[12px] text-muted-foreground">Found on {machine}</span>
                   ) : c.state !== 'ready' ? (
                     <Link to="/connectors/$id" params={{ id: c.id }} onClick={() => markReturnToSetup(agent.id)} className="block truncate text-[12px] text-warning-foreground hover:underline">
                       Needs setting up

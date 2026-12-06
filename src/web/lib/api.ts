@@ -26,6 +26,7 @@ import type {
   Agent,
   Approval,
   BrainStatus,
+  CommandStatus,
   ComputerStatus,
   ConnectorDetail,
   ConnectorInfo,
@@ -36,13 +37,17 @@ import type {
   Message,
   NewConnector,
   OwnerProfile,
+  RemoteAccess,
   Schedule,
+  ServiceStatus,
   SetupState,
   Takeover,
   Thread,
   Todo,
   ToolPolicy,
   Watch,
+  WebAccess,
+  WebAccessCheck,
 } from '@shared/types'
 
 export class ApiError extends Error {
@@ -212,6 +217,16 @@ export const api = {
   signOutClaude: () => request<BrainStatus>('/api/brains/claude/logout', { method: 'POST', timeout: 45_000 }),
   chatgptLogin: () => request<ChatGptLogin | null>('/api/brains/chatgpt/login'),
   startChatgptLogin: () => request<ChatGptLogin>('/api/brains/chatgpt/login', { method: 'POST', timeout: 45_000 }),
+
+  service: () => request<ServiceStatus>('/api/service'),
+  setStartsAtLogin: (startsAtLogin: boolean) => request<ServiceStatus>('/api/service', { method: 'PATCH', body: { startsAtLogin } }),
+  /** the browser of igor's own machine; only from there */
+  openBrowser: () => request<{ ok: true }>('/api/service/open-browser', { method: 'POST' }),
+  command: () => request<CommandStatus | null>('/api/service/command'),
+  linkCommand: () => request<CommandStatus>('/api/service/command', { method: 'POST' }),
+  webAccess: () => request<WebAccess>('/api/web-access'),
+  saveWebAccess: (remote: RemoteAccess) => request<WebAccess>('/api/web-access', { method: 'PUT', body: remote }),
+  checkWebAccess: () => request<WebAccessCheck[]>('/api/web-access/check', { method: 'POST', timeout: 30_000 }),
 
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),
   /** signs in once (the server may take a while to set up encryption) */

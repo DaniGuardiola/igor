@@ -29,6 +29,7 @@ import type {
   ActionPart,
   Agent,
   Approval,
+  CommandStatus,
   ComputerSetup,
   ConnectorDetail,
   ConnectorTestResult,
@@ -37,6 +38,8 @@ import type {
   Message,
   MessagePart,
   OwnerProfile,
+  RemoteAccess,
+  ServiceStatus,
   Takeover,
   ThreadEvent,
   ToolPolicy,
@@ -508,9 +511,51 @@ app.post('/__mock/run/:threadId', async (c) => {
 
 /** The owner with `about` read from shared/USER.md, which memory edits can change too. */
 const profile = (): OwnerProfile | null => (owner ? { ...owner, about: memory.get('shared/USER.md')?.content ?? '' } : null)
-app.get('/api/app', (c) => {
+const OFF: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
+let remote = OFF
+let startsAtLogin = true
+let command: CommandStatus = { path: null, target: '/opt/homebrew/bin/igor', pathHint: null }
+/** MOCK_AWAY=1: as if looked at from a phone */
+const serviceStatus = (): ServiceStatus => {
   const working = [...threads.values()].some((t) => t.running)
-  return c.json({ app: false, working, busy: working ? 'an assistant is working' : null, setUp: agents.some((a) => !a.setup) })
+  return {
+    version: '0.1.0',
+    build: 12,
+    install: 'app',
+    pid: process.pid,
+    background: true,
+    startsAtLogin,
+    machine: { name: 'Sam’s MacBook Air', os: 'mac', here: !process.env.MOCK_AWAY },
+    address: `http://localhost:${PORT}`,
+    publicUrl: remote.publicUrl || null,
+    viewUrl: '/computer/',
+    working,
+    busy: working ? 'an assistant is working' : null,
+    setUp: agents.some((a) => !a.setup),
+  }
+}
+app.get('/api/service', (c) => c.json(serviceStatus()))
+app.patch('/api/service', async (c) => {
+  startsAtLogin = ((await c.req.json()) as { startsAtLogin: boolean }).startsAtLogin
+  return c.json(serviceStatus())
+})
+app.post('/api/service/open-browser', (c) => c.json({ ok: true }))
+app.get('/api/service/command', (c) => c.json(command))
+app.post('/api/service/command', (c) => c.json((command = { ...command, path: command.target })))
+app.get('/api/web-access', (c) => c.json({ remote, lastVisitAt: null }))
+app.put('/api/web-access', async (c) => {
+  const input = (await c.req.json()) as RemoteAccess
+  const some = Object.values(input).some(Boolean)
+  if (some && !(input.publicUrl && input.teamDomain && input.aud)) return c.json({ error: 'Still missing: the audience tag. Without Cloudflare Access igor lets nobody in from outside.' }, 400)
+  remote = some ? input : OFF
+  return c.json({ remote, lastVisitAt: null })
+})
+app.post('/api/web-access/check', async (c) => {
+  await new Promise((r) => setTimeout(r, 900 * SPEED))
+  return c.json([
+    { ok: true, text: `igor is at ${new URL(remote.publicUrl).hostname}, behind your Cloudflare sign-in.` },
+    ...(remote.viewUrl ? [{ ok: false, text: `${new URL(remote.viewUrl).hostname} doesn't answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.` }] : []),
+  ])
 })
 app.get('/api/setup', (c) =>
   c.json({

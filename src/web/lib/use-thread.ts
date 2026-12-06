@@ -6,7 +6,7 @@ import type { UploadedFile } from '@shared/api'
 import type { Message, ThreadEvent } from '@shared/types'
 import { api, humanError } from './api'
 import { openStream, type StreamStatus } from './sse'
-import { emptyThread, threadReducer } from './thread-reducer'
+import { emptyThread, threadReducer } from '@shared/thread-reducer'
 
 const PAGE = 40
 

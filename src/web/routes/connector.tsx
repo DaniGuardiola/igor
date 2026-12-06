@@ -26,7 +26,7 @@ import { Pill } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
-import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorInstall, useConnectorToggle } from '@web/lib/queries'
+import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorInstall, useConnectorToggle, useMachine } from '@web/lib/queries'
 import { cn } from '@web/lib/utils'
 
 export function ConnectorPage() {
@@ -67,6 +67,7 @@ export function ConnectorPage() {
 }
 
 function ConnectorView({ c }: { c: ConnectorDetail }) {
+  const machine = useMachine()
   const qc = useQueryClient()
   const toggle = useConnectorToggle()
   const [checking, setChecking] = useState(false)
@@ -121,7 +122,7 @@ function ConnectorView({ c }: { c: ConnectorDetail }) {
             </Button>
             {!enabled ? (
               <span className="text-[13px] text-muted-foreground">
-                {c.found ? 'It’s on this Mac and signed in. Turn it on to let your assistants use it.' : 'Off for every assistant. Turn it on to see what it needs.'}
+                {c.found ? `It’s on ${machine} and signed in. Turn it on to let your assistants use it.` : 'Off for every assistant. Turn it on to see what it needs.'}
               </span>
             ) : null}
           </div>
@@ -213,6 +214,7 @@ const settingsDraft = (fields: ConnectorSettingField[]): SettingsDraft => ({
 })
 
 function SettingsSection({ c }: { c: ConnectorDetail }) {
+  const machine = useMachine()
   const qc = useQueryClient()
   const fieldsSig = JSON.stringify(c.settings)
   const initial = useMemo(() => settingsDraft(c.settings), [fieldsSig]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -259,7 +261,7 @@ function SettingsSection({ c }: { c: ConnectorDetail }) {
   }
 
   return (
-    <Section className="first:pt-6" title="Settings" description="What igor needs to connect. Passwords stay on this Mac and are never shown again.">
+    <Section className="first:pt-6" title="Settings" description={`What igor needs to connect. Passwords stay on ${machine} and are never shown again.`}>
       <form
         className="space-y-4 rounded-2xl border bg-card p-4 shadow-soft sm:p-5"
         onSubmit={(e) => {

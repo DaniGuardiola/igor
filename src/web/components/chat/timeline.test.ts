@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Approval, Message } from '@shared/types'
-import { emptyThread, type ThreadState } from '@web/lib/thread-reducer'
+import { emptyThread, type ThreadState } from '@shared/thread-reducer'
 import { buildTimeline, dayLabel } from './timeline'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, min)).toISOString()

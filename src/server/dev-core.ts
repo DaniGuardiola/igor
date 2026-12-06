@@ -25,6 +25,7 @@ const { FakeBrain } = await import('./threads/fake-brain')
 const stubs = await import('./threads/stubs')
 const { startHttp } = await import('./http/server')
 const { text } = await import('./tools/types')
+const { announce } = await import('../service/local')
 import type { Services } from './services'
 import type { ToolDef } from './tools/types'
 
@@ -45,6 +46,7 @@ s.computer = stubs.stubComputer()
 s.scheduler = stubs.stubScheduler()
 s.matrix = stubs.stubMatrix()
 s.transcription = stubs.stubTranscription()
+s.stop = () => void stop('asked to')
 
 const delegate: ToolDef = {
   name: 'delegate',
@@ -67,7 +69,8 @@ s.conversation.onOutbound((o) => {
 
 const server = await startHttp(s, port)
 log.info(`igor core (dev) on http://127.0.0.1:${port}  ·  home ${process.env.IGOR_HOME}`)
-log.info(`sign in on this Mac: open "http://localhost:${port}/?key=$(cat ${path.join(process.env.IGOR_HOME!, 'secrets', 'local-key')})"  ·  API calls: header x-igor-key`)
+announce(port)
+log.info(`open it: IGOR_HOME=${process.env.IGOR_HOME} pnpm igor open`)
 
 let stopping = false
 async function stop(sig: string) {

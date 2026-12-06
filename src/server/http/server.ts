@@ -14,13 +14,13 @@ import { avatarFile } from '../agents/agents'
 import { MatrixAccountError } from '../channels/matrix/errors'
 import { createSetup } from '../setup'
 import { logger } from '../log'
+import { noteVisit } from '../web-access'
 import {
   type AccessVerifier,
   authenticate,
   createAccessVerifier,
   hasAccessToken,
   fromElsewhere,
-  isLocalKey,
   isLocalRequest,
   isLoopback,
   isViewHost,
@@ -31,6 +31,7 @@ import {
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
 import { fileResponse, serveWeb } from './static'
+import { takeCode } from './sign-in-link'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { viewApp } from './view'
 import { TERMINAL_PATH } from '@shared/api'
@@ -73,17 +74,17 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   })
   app.route('/', s.tools.mcpRoutes())
 
-  // On this Mac: http://localhost:7420/?key=<~/.igor/secrets/local-key> stores the key in a cookie.
+  // a browser on this machine, sent here with a link that works once (sign-in-link.ts): the key goes into a cookie
   app.use('/', async (c, next) => {
-    const key = c.req.query('key')
-    const get = (n: string) => c.req.header(n)
-    if (c.req.method !== 'GET' || key === undefined || !isLocalRequest(get)) return next()
-    if (!isLocalKey(key)) return unauthorizedPage(true)
+    const code = c.req.query('code')
+    if (c.req.method !== 'GET' || code === undefined || !isLocalRequest((n) => c.req.header(n))) return next()
+    // used before (the back button, a restored tab): a browser that has its cookie goes on as usual
+    if (!takeCode(code)) return (await authenticate((n) => c.req.header(n), verifier)) ? c.redirect('/') : unauthorizedPage(true)
     return new Response(null, {
       status: 302,
       headers: {
         location: '/',
-        'set-cookie': `${LOCAL_KEY_COOKIE}=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+        'set-cookie': `${LOCAL_KEY_COOKIE}=${encodeURIComponent(localKey())}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
       },
@@ -93,7 +94,9 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   // everything else: the local key, or signed in through Cloudflare Access
   app.use('*', async (c, next) => {
     const get = (n: string) => c.req.header(n)
-    if (!(await authenticate(get, verifier))) {
+    const how = await authenticate(get, verifier)
+    if (how === 'access') noteVisit()
+    if (!how) {
       if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.' }, 401)
       if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
       // the cookie is for localhost; 127.0.0.1 is another host to the browser

@@ -261,7 +261,7 @@ export interface ComputerService {
   proxyRoutes(): Hono
   handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean
   start(): Promise<void>
-  /** stop watching the computer; `vm`: shut it down too (quitting the app), which takes up to a minute */
+  /** stop watching the computer; `vm`: shut it down too (igor is stopped, not restarted), which takes up to a minute */
   stop(opts?: { vm?: boolean }): Promise<void>
 }
 
@@ -325,4 +325,6 @@ export interface Services {
   scheduler: SchedulerService
   matrix: MatrixService
   transcription: TranscriptionService
+  /** stop igor: everything is put down properly, then the process ends. `computer`: turn its VM off, too */
+  stop(o: { computer: boolean }): void
 }

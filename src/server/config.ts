@@ -13,6 +13,8 @@ export const IGOR_HOME =
 export const IS_DEV = process.env.IGOR_DEV === '1'
 /** running as igor.app (its launcher sets this): bundled tools, nobody has a checkout or pnpm */
 export const IS_APP = process.env.IGOR_APP === '1'
+/** kept running by the system in the background (its launchd job sets this), not by somebody in a terminal */
+export const IS_SERVICE = process.env.IGOR_SERVICE === '1'
 /** where igor's own files are: the checkout, or Contents/Resources/igor of the app (read-only there, and it can move between runs) */
 const RESOURCES = IS_APP ? path.resolve(process.env.IGOR_RESOURCES || path.join(import.meta.dirname, '..')) : path.resolve(import.meta.dirname, '../..')
 
@@ -27,6 +29,8 @@ export const paths = {
   channels: path.join(IGOR_HOME, 'channels'),
   files: path.join(IGOR_HOME, 'files'),
   logs: path.join(IGOR_HOME, 'logs'),
+  /** everything igor says, and in the background what crashes it */
+  log: path.join(IGOR_HOME, 'logs', 'igor.log'),
   providers: path.join(IGOR_HOME, 'providers'),
   /** Colima's and Lima's home: igor's VM, apart from the person's own Colima and gone with igor's home */
   vm: path.join(IGOR_HOME, 'vm'),
@@ -46,6 +50,8 @@ export const paths = {
 
 export interface Settings {
   port: number
+  /** igor runs in the background from the moment its person logs in (Settings → igor on this Mac) */
+  startAtLogin: boolean
   publicUrl: string
   access: { teamDomain: string; aud: string }
   /** Claude Code runs inside the computer (the image's pinned CLI); its sign-in token is in secrets/ */
@@ -91,6 +97,7 @@ export interface Settings {
 // set in settings.json; publicUrl falls back to igor on this Mac.
 const defaults: Settings = {
   port: 7420,
+  startAtLogin: true,
   publicUrl: '',
   access: { teamDomain: '', aud: '' },
   claude: {
@@ -131,13 +138,24 @@ export function ensureHome() {
   fs.chmodSync(paths.secrets, 0o700)
 }
 
+/** read settings.json again: somebody may have changed it by hand */
+export function rereadSettings() {
+  cached = null
+}
+
+/** what settings.json says itself, without the defaults (nothing when it can't be read) */
+export function savedSettings(): DeepPartial<Settings> {
+  try {
+    return JSON.parse(fs.readFileSync(paths.settings, 'utf8')) ?? {}
+  } catch {
+    return {}
+  }
+}
+
 let cached: Settings | null = null
 export function settings(): Settings {
   if (cached) return cached
-  let file: any = {}
-  try {
-    file = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
-  } catch {}
+  const file = savedSettings()
   const merged = deepMerge(defaults, file)
   if (!merged.publicUrl) merged.publicUrl = `http://localhost:${merged.port}`
   cached = merged
@@ -148,11 +166,10 @@ type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unk
 
 /** Merge `patch` into settings.json (nested objects merge; only the given keys are written). */
 export function updateSettings(patch: DeepPartial<Settings>) {
-  let file: any = {}
-  try {
-    file = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
-  } catch {}
-  const next = deepMerge(file, patch)
+  const before = savedSettings()
+  // a file with a mistake in it is somebody's work: keep it beside the new one
+  if (!Object.keys(before).length && fs.existsSync(paths.settings) && fs.statSync(paths.settings).size > 2) fs.copyFileSync(paths.settings, `${paths.settings}.unreadable`)
+  const next = deepMerge(before, patch)
   fs.writeFileSync(paths.settings, JSON.stringify(next, null, 2))
   cached = null
 }
