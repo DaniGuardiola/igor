@@ -1,0 +1,4 @@
+# not part of the image: mounted at run time, or used on the host
+runtime
+test.sh
+**/.DS_Store

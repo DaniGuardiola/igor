@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { Logger } from '../log'
+import type { ToolContext } from '../tools/types'
+import { callForElicitation, convertResult, McpConnection, type ElicitParams } from './mcp-client'
+import { childEnv } from './proc'
+
+const FIXTURE = path.join(import.meta.dirname, 'test-fixtures/mcp-fixture.mjs')
+const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} }
+const ctx = (signal = new AbortController().signal): ToolContext =>
+  ({ agentId: 'a', threadId: 't', mainThreadId: 't', runId: 'r', trigger: 'web', userInitiated: true, signal, markSent() {}, activity() {} }) as ToolContext
+const textOf = (r: { content: { type: string; text?: string }[] }) => r.content.map((c) => c.text ?? '').join('')
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+function conn(over: Partial<ConstructorParameters<typeof McpConnection>[0]> = {}) {
+  return new McpConnection({
+    id: 'fixture',
+    name: 'Fixture',
+    launch: () => ({ transport: 'stdio', command: process.execPath, args: [FIXTURE], env: childEnv(), cwd: path.resolve(import.meta.dirname, '../../..') }),
+    requestTimeoutMs: 5_000,
+    log: quiet,
+    ...over,
+  })
+}
+
+test('starts lazily, lists tools, calls them, stops cleanly', async () => {
+  const c = conn()
+  assert.equal(c.state, 'stopped')
+  const tools = await c.listTools()
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['ask', 'crash', 'echo', 'fail', 'grandchild', 'slow'])
+  assert.equal(tools.find((t) => t.name === 'echo')?.annotations?.readOnlyHint, true)
+  assert.equal(tools.find((t) => t.name === 'echo')?.inputSchema.type, 'object')
+  assert.equal(c.state, 'ready')
+  assert.equal(textOf(await c.callTool('echo', { text: 'hi' }, ctx())), 'echo: hi')
+  const err = await c.callTool('fail', {}, ctx())
+  assert.equal(err.isError, true)
+  assert.equal(textOf(err), 'it failed')
+  await c.stop()
+  assert.equal(c.state, 'stopped')
+})
+
+test('kills the whole process group on stop', async () => {
+  const c = conn()
+  const pid = Number(textOf(await c.callTool('grandchild', {}, ctx())))
+  assert.ok(alive(pid))
+  await c.stop()
+  await sleep(100)
+  assert.equal(alive(pid), false, 'grandchild died with the server')
+})
+
+test('a crash fails the call clearly and the next call restarts the server', async () => {
+  const c = conn()
+  await c.listTools()
+  const r = await c.callTool('crash', {}, ctx())
+  assert.equal(r.isError, true)
+  assert.match(textOf(r), /Fixture stopped unexpectedly/)
+  assert.equal(c.state, 'error')
+  const t0 = Date.now()
+  assert.equal(textOf(await c.callTool('echo', { text: 'back' }, ctx())), 'echo: back')
+  assert.ok(Date.now() - t0 >= 900, 'waited for the 1 s backoff')
+  assert.equal(c.state, 'ready')
+  await c.stop()
+})
+
+test('request timeout gives a human message and restarts a wedged server', async () => {
+  const c = conn({ requestTimeoutMs: 300 })
+  const r = await c.callTool('slow', { ms: 5000 }, ctx())
+  assert.equal(r.isError, true)
+  assert.match(textOf(r), /didn't answer within 1s/)
+  await sleep(50)
+  assert.equal(c.running, false, 'stopped after the timeout')
+  assert.equal(textOf(await c.callTool('echo', { text: 'ok' }, ctx())), 'echo: ok')
+  await c.stop()
+})
+
+test('abort signal stops the call', async () => {
+  const c = conn()
+  const ac = new AbortController()
+  setTimeout(() => ac.abort(), 100)
+  const r = await c.callTool('slow', { ms: 3000 }, ctx(ac.signal))
+  assert.equal(r.isError, true)
+  assert.match(textOf(r), /Stopped/)
+  await c.stop()
+})
+
+test('elicitation goes to onElicit with the calling context; deadline pauses meanwhile', async () => {
+  const seen: { ctx: ToolContext; params: ElicitParams }[] = []
+  const c = conn({
+    requestTimeoutMs: 400,
+    onElicit: async (cx, params) => {
+      seen.push({ ctx: cx, params })
+      await sleep(700) // longer than the request timeout: must not time out
+      return { action: 'accept', content: { decision: 'Allow once' } }
+    },
+  })
+  const mine = ctx()
+  assert.equal(textOf(await c.callTool('ask', {}, mine)), 'accept:Allow once')
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].ctx, mine)
+  assert.equal(seen[0].params.message, 'Approve deleting X?')
+  await c.stop()
+})
+
+test('elicitation also pauses the registry deadline of the call', async () => {
+  let paused = 0
+  let resumed = 0
+  const mine = {
+    ...ctx(),
+    pauseDeadline: () => {
+      paused++
+      return () => resumed++
+    },
+  }
+  const c = conn({ onElicit: async () => ({ action: 'accept', content: { decision: 'Allow once' } }) })
+  assert.equal(textOf(await c.callTool('ask', {}, mine)), 'accept:Allow once')
+  assert.deepEqual([paused, resumed], [1, 1])
+  await c.stop()
+})
+
+test('elicitation goes to the call that asked, not the newest call in flight', async () => {
+  const seen: ToolContext[] = []
+  const c = conn({
+    requestTimeoutMs: 400,
+    onElicit: async (cx) => {
+      seen.push(cx)
+      await sleep(600) // the asking call's deadline must be the one paused
+      return { action: 'accept', content: { decision: 'Allow once' } }
+    },
+  })
+  await c.listTools()
+  const asker = ctx()
+  const other = ctx()
+  const ask = c.callTool('ask', { tag: true, delayMs: 150 }, asker)
+  await sleep(20)
+  const slow = c.callTool('slow', { ms: 300 }, other) // started later, still in flight when the elicitation arrives
+  assert.equal(textOf(await ask), 'accept:Allow once')
+  assert.equal(textOf(await slow), 'slow done')
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0], asker)
+  await c.stop()
+})
+
+test("an untagged elicitation with several calls in flight is declined instead of guessed", async () => {
+  let asked = 0
+  const c = conn({
+    onElicit: async () => {
+      asked++
+      return { action: 'accept', content: { decision: 'Allow once' } }
+    },
+  })
+  await c.listTools()
+  const ask = c.callTool('ask', { delayMs: 150 }, ctx())
+  await sleep(20)
+  const slow = c.callTool('slow', { ms: 300 }, ctx())
+  assert.equal(textOf(await ask), 'decline:')
+  await slow
+  assert.equal(asked, 0)
+  await c.stop()
+})
+
+test('callForElicitation: token match, single call fallback, otherwise null', () => {
+  const a = { token: 'a' }
+  const b = { token: 'b' }
+  assert.equal(callForElicitation([a, b], { _meta: { 'igor/call': 'a' } }), a)
+  assert.equal(callForElicitation([a, b], { _meta: { 'igor/call': 'zzz' } }), null)
+  assert.equal(callForElicitation([a, b], {}), null)
+  assert.equal(callForElicitation([b], {}), b)
+  assert.equal(callForElicitation([], {}), null)
+})
+
+test('without an elicitation handler, requests are declined', async () => {
+  const c = conn()
+  assert.equal(textOf(await c.callTool('ask', {}, ctx())), 'decline:')
+  await c.stop()
+})
+
+test('a launch error surfaces as the call result', async () => {
+  const c = conn({
+    launch: () => {
+      throw new Error("Thing isn't installed.")
+    },
+  })
+  const r = await c.callTool('echo', { text: 'x' }, ctx())
+  assert.equal(r.isError, true)
+  assert.equal(textOf(r), "Thing isn't installed.")
+  assert.equal(c.state, 'error')
+  await assert.rejects(c.listTools(), /isn't installed/)
+})
+
+test('dispose gives up a start still waiting out its crash backoff, and never starts again', async () => {
+  let launches = 0
+  let fail = true
+  const c = conn({
+    name: () => 'Renamed',
+    launch: () => {
+      launches++
+      if (fail) throw new Error('nope')
+      return { transport: 'stdio', command: process.execPath, args: [FIXTURE], env: childEnv() }
+    },
+  })
+  await assert.rejects(c.listTools(), /nope/)
+  await sleep(50)
+  await assert.rejects(c.listTools(), /nope/) // second failure: the next start waits ~2 s first
+  fail = false
+  const pending = c.listTools().catch((e: Error) => e)
+  const t0 = Date.now()
+  await c.dispose()
+  assert.match(String(await pending), /Renamed was changed or removed/)
+  assert.ok(Date.now() - t0 < 500, 'the backoff wait was cut short')
+  assert.equal(launches, 2, 'the pending start never launched')
+  await assert.rejects(c.listTools(), /changed or removed/)
+})
+
+test('idle connections stop by themselves', async () => {
+  const c = conn({ idleMs: 150 })
+  await c.callTool('echo', { text: 'x' }, ctx())
+  assert.equal(c.running, true)
+  await sleep(400)
+  assert.equal(c.running, false)
+})
+
+test('convertResult keeps text and images, clips huge text, describes the rest', () => {
+  const r = convertResult({
+    content: [
+      { type: 'text', text: 'a'.repeat(70_000) },
+      { type: 'image', data: 'AAAA', mimeType: 'image/png' },
+      { type: 'resource_link', uri: 'file:///x', name: 'x' },
+    ],
+  })
+  assert.equal(r.content.length, 3)
+  assert.ok((r.content[0] as { text: string }).text.length < 61_000)
+  assert.match((r.content[0] as { text: string }).text, /cut/)
+  assert.equal(r.content[1].type, 'image')
+  assert.deepEqual(convertResult({ content: [], structuredContent: { a: 1 } }).content, [{ type: 'text', text: '{"a":1}' }])
+  assert.equal(convertResult({ content: [], isError: true }).isError, true)
+})

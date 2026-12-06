@@ -1,0 +1,4 @@
+# Python command-line tools baked into igor's computer as `uv tool`s (/opt/igor/tools, on PATH).
+# One per line, name==version; `#` starts a comment. Libraries for scripts go in python.txt.
+ocrmypdf==17.15.1
+yt-dlp==2026.12.6

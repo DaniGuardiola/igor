@@ -1,0 +1,891 @@
+// The conversation actor: one queue per thread, at most one brain run per thread, a global cap on
+// concurrent runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
+import { nanoid } from 'nanoid'
+import type { Agent, BrainId, Message, MessagePart, MessageSource, Thread } from '@shared/types'
+import { IgorEvent } from '@shared/types'
+import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
+import type { ToolContext } from '../tools/types'
+import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
+import { getDb, now } from '../db'
+import { logger } from '../log'
+import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
+import { RunFold } from './fold'
+import { ownerName, ownerTimezone } from '../owner'
+
+const log = logger('conversation')
+
+export const nudgeText = () =>
+  `You wrote a reply but didn't send it. If ${ownerName()} should see it, call send_to_user now; otherwise reply with nothing.`
+
+/** Sources that mean "a fresh message from the owner" */
+const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
+/** Sources whose text the owner wrote themselves (a steered one is presented to the model as their words) */
+const OWNER_WROTE = new Set<MessageSource>(['web', 'matrix'])
+
+const SOURCE_LABEL: Record<MessageSource, string> = {
+  web: 'web',
+  matrix: 'matrix',
+  schedule: 'scheduled task',
+  watch: 'watch',
+  agent: 'from another agent',
+  system: 'igor',
+  takeover: 'takeover',
+}
+
+export interface ConversationOptions {
+  idleCloseMs?: number
+  maxSessions?: number
+  maxConcurrentRuns?: number
+  runTimeLimitMs?: number
+  /** how long to wait for a brain to wind down after an interrupt before abandoning the turn */
+  interruptGraceMs?: number
+  openTimeoutMs?: number
+  controlTimeoutMs?: number
+}
+
+interface QueuedInput {
+  message: Message
+  files: StoredFile[]
+  kind: 'message' | 'nudge'
+  /**
+   * the trigger a run started by this input gets, when it isn't the message's source: for nudges,
+   * the trigger of the run being followed up; for a takeover note in a task thread, the trigger of
+   * the thread's own work (the owner acted in the takeover view, not in this thread)
+   */
+  trigger?: MessageSource
+}
+
+/** the source that decides a run's trigger and priority */
+const triggerOf = (q: QueuedInput): MessageSource => q.trigger ?? q.message.source
+
+interface LiveRun {
+  id: string
+  trigger: MessageSource
+  phase: 'preparing' | 'streaming' | 'finishing'
+  /** inputs that arrived while the session was opening; they join the opening input */
+  early: QueuedInput[]
+  session: BrainSession | null
+  sent: boolean
+  interrupted: boolean
+  abort: AbortController
+  /** a Matrix message joined this run (batch, early or steered): its answer goes back to Matrix */
+  matrixInput: boolean
+  /** inputs steered into the turn in progress; requeued if the run fails before answering them */
+  steered: QueuedInput[]
+  /** set once the run's outcome is decided (a steer that resolves later checks it) */
+  outcome: 'done' | 'error' | 'interrupted' | null
+}
+
+interface Actor {
+  threadId: string
+  queue: QueuedInput[]
+  run: LiveRun | null
+  looping: boolean
+}
+
+interface SessionEntry {
+  threadId: string
+  /** brain|model|effort|approvals|connectors — a change reopens the session */
+  key: string
+  brain: BrainId
+  session: BrainSession
+  mcp: { close(): void }
+  /** context of the run in progress (served to the brain's tool calls), null between runs */
+  ctx: ToolContext | null
+  busy: boolean
+  idleTimer: NodeJS.Timeout | null
+}
+
+class TimeoutError extends Error {}
+
+/** Resolve or reject within `ms`. If `p` settles late with a value, `onLate` cleans it up. */
+function withTimeout<T>(p: Promise<T>, ms: number, what: string, onLate?: (v: T) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false
+    const t = setTimeout(() => {
+      done = true
+      reject(new TimeoutError(`${what} took too long`))
+    }, ms)
+    p.then(
+      (v) => {
+        if (done) return onLate?.(v)
+        done = true
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        if (done) return
+        done = true
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
+/** A counting semaphore; user-initiated work goes first, then FIFO. */
+class Slots {
+  private active = 0
+  private seq = 0
+  private waiters: { priority: number; seq: number; resolve: (release: () => void) => void }[] = []
+  constructor(private max: number) {}
+
+  get busy() {
+    return this.active >= this.max
+  }
+
+  acquire(priority: number): Promise<() => void> {
+    return new Promise((resolve) => {
+      this.waiters.push({ priority, seq: this.seq++, resolve })
+      this.waiters.sort((a, b) => a.priority - b.priority || a.seq - b.seq)
+      this.pump()
+    })
+  }
+
+  private pump() {
+    while (this.active < this.max && this.waiters.length) {
+      const w = this.waiters.shift()!
+      this.active++
+      let released = false
+      w.resolve(() => {
+        if (released) return
+        released = true
+        this.active--
+        this.pump()
+      })
+    }
+  }
+
+  /** shutdown: let every waiter through (they see `stopping` and leave) */
+  drain() {
+    this.max = Number.MAX_SAFE_INTEGER
+    this.pump()
+  }
+}
+
+function formatShort(d: Date, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+      .format(d)
+      .replace(',', '')
+  } catch {
+    return d.toISOString()
+  }
+}
+
+function sizeLabel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** "[matrix · Sat 6 Dec 10:42]" or, for a message that waited, "[web · sent Sat 6 Dec 10:42 · now 10:50]" */
+export function inputHeader(m: Pick<Message, 'source' | 'createdAt'>, nowDate = new Date(), timezone = 'UTC'): string {
+  const label = SOURCE_LABEL[m.source] ?? m.source
+  const sent = new Date(m.createdAt)
+  const sentLabel = formatShort(sent, timezone)
+  if (nowDate.getTime() - sent.getTime() > 2 * 60_000) {
+    return `[${label} · sent ${sentLabel} · now ${formatShort(nowDate, timezone)}]`
+  }
+  return `[${label} · ${sentLabel}]`
+}
+
+/** The brain input for one or more queued messages (each with its header line). */
+export function buildBrainInput(items: { message: Message; files: StoredFile[] }[], timezone: string, nowDate = new Date()): BrainInput {
+  const blocks: string[] = []
+  const images: { path: string; mime: string }[] = []
+  for (const { message, files } of items) {
+    const text = message.parts
+      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n')
+      .trim()
+    const lines = [inputHeader(message, nowDate, timezone)]
+    if (text) lines.push(text)
+    for (const f of files) {
+      if (isImage(f.mime)) {
+        images.push({ path: f.path, mime: f.mime })
+        lines.push(`[image attached: ${f.name}]`)
+      } else {
+        lines.push(`[file attached: ${f.name} (${f.mime}, ${sizeLabel(f.size)}) at ${f.path}]`)
+      }
+    }
+    blocks.push(lines.join('\n'))
+  }
+  return images.length ? { text: blocks.join('\n\n'), images } : { text: blocks.join('\n\n') }
+}
+
+/** Turn a thrown brain/setup error into one calm line for the thread. */
+function describeError(e: unknown, brain: BrainId): string {
+  const name = brain === 'chatgpt' ? 'ChatGPT' : 'Claude'
+  const msg = e instanceof Error ? e.message : String(e)
+  if (e instanceof TimeoutError) return `${name} didn't respond in time (${msg}). Try again in a moment.`
+  // brains already phrase their errors for people ("Claude is signed out — …"): keep those as they are
+  if (/^(claude|chatgpt|codex)\b/i.test(msg)) return msg.slice(0, 500)
+  return `${name} hit a problem: ${msg.slice(0, 500)}`
+}
+
+export function createConversation(s: Services, opts: ConversationOptions = {}): ConversationService & {
+  /** test/diagnostics: number of open brain sessions */
+  openSessions(): number
+} {
+  const idleCloseMs = opts.idleCloseMs ?? 10 * 60_000
+  const maxSessions = opts.maxSessions ?? 4
+  const runTimeLimitMs = opts.runTimeLimitMs ?? 2 * 60 * 60_000
+  const interruptGraceMs = opts.interruptGraceMs ?? 15_000
+  const openTimeoutMs = opts.openTimeoutMs ?? 90_000
+  const controlTimeoutMs = opts.controlTimeoutMs ?? 10_000
+
+  const actors = new Map<string, Actor>()
+  const sessions = new Map<string, SessionEntry>() // insertion order = LRU order
+  const slots = new Slots(opts.maxConcurrentRuns ?? 3)
+  const outboundFns = new Set<(o: Outbound) => void>()
+  let stopping = false
+
+  const db = () => getDb()
+  const tz = () => ownerTimezone()
+
+  queueMicrotask(recoverAfterCrash)
+
+  // ── helpers ──────────────────────────────────────────────────────────────
+
+  function custom(threadId: string, runId: string | null, name: string, value: unknown) {
+    try {
+      s.threads.appendEvent(threadId, runId, { type: 'CUSTOM', name, value })
+    } catch (e) {
+      log.warn(`could not append ${name} event`, e)
+    }
+  }
+
+  function emitOutbound(o: Outbound) {
+    for (const fn of outboundFns) {
+      try {
+        fn(o)
+      } catch (e) {
+        log.warn('outbound listener failed', e)
+      }
+    }
+  }
+
+  function actorFor(threadId: string): Actor {
+    let a = actors.get(threadId)
+    if (!a) {
+      a = { threadId, queue: [], run: null, looping: false }
+      actors.set(threadId, a)
+    }
+    return a
+  }
+
+  function forgetIfIdle(a: Actor) {
+    if (!a.run && !a.queue.length && !a.looping) actors.delete(a.threadId)
+  }
+
+  /** Runs stuck as "running" from before a restart: mark them interrupted and say so in the thread. */
+  function recoverAfterCrash() {
+    try {
+      const stale = db().prepare(`SELECT id, thread_id FROM run WHERE status = 'running'`).all() as { id: string; thread_id: string }[]
+      if (!stale.length) return
+      const ts = now()
+      db().prepare(`UPDATE run SET status = 'interrupted', error = 'igor restarted', ended_at = ? WHERE status = 'running'`).run(ts)
+      db().prepare(`UPDATE thread SET status = 'idle' WHERE status = 'running'`).run()
+      for (const threadId of new Set(stale.map((r) => r.thread_id))) {
+        if (!s.threads.get(threadId)) continue
+        deliver(threadId, {
+          role: 'system',
+          parts: [{ type: 'text', text: 'igor restarted while this was running, so it stopped. Send it again if it still matters.' }],
+          source: 'system',
+        })
+      }
+      log.info(`marked ${stale.length} unfinished runs as interrupted`)
+    } catch (e) {
+      log.warn('crash recovery failed', e)
+    }
+  }
+
+  function insertRun(id: string, threadId: string, trigger: MessageSource) {
+    db()
+      .prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)`)
+      .run(id, threadId, trigger, now())
+  }
+
+  function endRun(id: string, status: 'done' | 'error' | 'interrupted', error: string | null) {
+    db().prepare('UPDATE run SET status = ?, error = ?, ended_at = ? WHERE id = ?').run(status, error, now(), id)
+  }
+
+  function storeInput(threadId: string, msg: IncomingMessage, role: 'user' | 'system'): QueuedInput {
+    const files = getFiles(msg.fileIds)
+    const parts: MessagePart[] = []
+    const text = (msg.text ?? '').trim()
+    if (text) parts.push({ type: 'text', text })
+    for (const f of files) {
+      assignFileThread(f.id, threadId)
+      parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
+    }
+    const message = s.threads.addMessage({ threadId, role, parts, source: msg.source, runId: null, externalId: msg.externalId ?? null })
+    custom(threadId, null, IgorEvent.userMessage, message)
+    return { message, files, kind: 'message' }
+  }
+
+  // ── sessions ─────────────────────────────────────────────────────────────
+
+  // a connector's revision changes when the owner edits it (tool rules, on/off, how it runs), so the
+  // next turn opens a session with the new tool list instead of the one captured earlier
+  // so does the agent's own revision (the owner edited its name, description or instructions), and
+  // finishing setup (the setup rules and tools leave the prompt)
+  const sessionKey = (a: Agent) =>
+    [
+      a.brain,
+      a.model,
+      a.effort,
+      a.approvals,
+      [...a.connectors].sort().map((id) => `${id}@${s.connectors.revision(id)}`).join(','),
+      `${a.setup ? 'setup' : 'ready'}@${s.agents.revision?.(a.id) ?? 0}`,
+    ].join('|')
+
+  function scheduleIdleClose(entry: SessionEntry) {
+    if (entry.idleTimer) clearTimeout(entry.idleTimer)
+    entry.idleTimer = setTimeout(() => {
+      entry.idleTimer = null
+      if (!entry.busy) void closeSession(entry, 'idle')
+    }, idleCloseMs)
+    entry.idleTimer.unref()
+  }
+
+  async function closeSession(entry: SessionEntry, why: string) {
+    if (sessions.get(entry.threadId) === entry) sessions.delete(entry.threadId)
+    if (entry.idleTimer) clearTimeout(entry.idleTimer)
+    entry.idleTimer = null
+    entry.ctx = null
+    try {
+      entry.mcp.close()
+    } catch (e) {
+      log.warn('closing tool endpoint failed', e)
+    }
+    try {
+      await withTimeout(Promise.resolve().then(() => entry.session.close()), controlTimeoutMs, 'closing the brain session')
+    } catch (e) {
+      log.warn(`closing session for ${entry.threadId} failed`, e)
+    }
+    log.debug(`closed session for ${entry.threadId} (${why})`)
+  }
+
+  async function makeRoom() {
+    while (sessions.size >= maxSessions) {
+      const victim = [...sessions.values()].find((e) => !e.busy)
+      if (!victim) return // every session is mid-run; allow going over briefly
+      await closeSession(victim, 'least recently used')
+    }
+  }
+
+  async function acquireSession(thread: Thread, agent: Agent, trigger: MessageSource): Promise<SessionEntry> {
+    const key = sessionKey(agent)
+    const existing = sessions.get(thread.id)
+    if (existing && existing.key === key) {
+      if (existing.idleTimer) clearTimeout(existing.idleTimer)
+      existing.idleTimer = null
+      sessions.delete(thread.id) // move to the most-recent end
+      sessions.set(thread.id, existing)
+      return existing
+    }
+    if (existing) await closeSession(existing, 'agent settings changed')
+    await makeRoom()
+
+    const brain = s.brains.get(agent.brain)
+    const tools = await withTimeout(Promise.resolve().then(() => s.tools.forAgent(agent)), openTimeoutMs, 'loading tools')
+    let entry: SessionEntry | null = null
+    const mcp = s.tools.openMcp(tools, () => entry?.ctx ?? null)
+    try {
+      const prev = s.threads.getSession(thread.id)
+      const session = await withTimeout(
+        Promise.resolve().then(() =>
+          brain.open({
+            threadId: thread.id,
+            agentId: agent.id,
+            resumeSessionId: prev.brain === agent.brain ? prev.sessionId : null,
+            model: agent.model,
+            effort: agent.effort,
+            systemPrompt: s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger }),
+            tools,
+            mcpUrl: mcp.url,
+            onSessionId: (id) => {
+              try {
+                s.threads.setSession(thread.id, agent.brain, id)
+              } catch (e) {
+                log.warn('could not store session id', e)
+              }
+            },
+          }),
+        ),
+        openTimeoutMs,
+        'starting the brain',
+        (late) => void late.close().catch(() => {}),
+      )
+      entry = { threadId: thread.id, key, brain: agent.brain, session, mcp, ctx: null, busy: false, idleTimer: null }
+      sessions.set(thread.id, entry)
+      return entry
+    } catch (e) {
+      mcp.close()
+      throw e
+    }
+  }
+
+  // ── runs ─────────────────────────────────────────────────────────────────
+
+  function pump(a: Actor) {
+    if (a.looping || stopping || !a.queue.length) return
+    void loop(a)
+  }
+
+  async function loop(a: Actor) {
+    a.looping = true
+    try {
+      while (a.queue.length && !stopping) {
+        const priority = a.queue.some((q) => USER_SOURCES.has(triggerOf(q))) ? 0 : 1
+        if (slots.busy) custom(a.threadId, null, IgorEvent.activity, { runId: null, text: 'Waiting for another task to finish' })
+        const release = await slots.acquire(priority)
+        try {
+          if (stopping) break
+          const batch = a.queue.splice(0)
+          if (batch.length) await executeRun(a, batch)
+        } catch (e) {
+          log.error(`run loop failed for ${a.threadId}`, e)
+        } finally {
+          a.run = null
+          release()
+        }
+      }
+    } finally {
+      a.looping = false
+      if (a.queue.length && !stopping) pump(a)
+      else forgetIfIdle(a)
+    }
+  }
+
+  /** Consume the brain's stream; returns 'abandoned' if it didn't wind down after an interrupt. */
+  async function consume(iterable: AsyncIterable<AguiEvent>, live: LiveRun, onEvent: (ev: AguiEvent) => void) {
+    const it = iterable[Symbol.asyncIterator]()
+    let graceTimer: NodeJS.Timeout | null = null
+    let onAbort: (() => void) | null = null
+    const abandoned = new Promise<'abandoned'>((resolve) => {
+      onAbort = () => {
+        graceTimer = setTimeout(() => resolve('abandoned'), interruptGraceMs)
+        graceTimer.unref()
+      }
+      if (live.abort.signal.aborted) onAbort()
+      else live.abort.signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      while (true) {
+        const r = await Promise.race([it.next(), abandoned])
+        if (r === 'abandoned') {
+          void Promise.resolve()
+            .then(() => it.return?.())
+            .catch(() => {})
+          return 'abandoned' as const
+        }
+        if (r.done) return 'ended' as const
+        onEvent(r.value)
+      }
+    } finally {
+      if (graceTimer) clearTimeout(graceTimer)
+      if (onAbort) live.abort.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  async function interruptRun(live: LiveRun, why: string) {
+    if (live.interrupted) return
+    live.interrupted = true
+    log.info(`interrupting run ${live.id} (${why})`)
+    live.abort.abort()
+    if (live.session && live.phase === 'streaming') {
+      try {
+        await withTimeout(Promise.resolve().then(() => live.session!.interrupt()), controlTimeoutMs, 'stopping the brain')
+      } catch (e) {
+        log.warn(`interrupt of run ${live.id} failed`, e)
+      }
+    }
+  }
+
+  function pickTrigger(batch: QueuedInput[]): MessageSource {
+    const nudge = batch.find((b) => b.kind === 'nudge')
+    if (nudge?.trigger) return nudge.trigger
+    return triggerOf(batch.find((b) => USER_SOURCES.has(triggerOf(b))) ?? batch[0])
+  }
+
+  const hasMatrix = (items: QueuedInput[]) => items.some((b) => b.message.source === 'matrix')
+
+  /**
+   * The trigger for a takeover note posted to a task thread: that of the thread's latest run (the
+   * one that asked, or the work it belongs to), so delivery, approvals and the helper guard keep the
+   * background rules. On the main thread a takeover note stays 'takeover' (the owner acted for it).
+   */
+  function takeoverTrigger(thread: Thread): MessageSource {
+    try {
+      const row = db()
+        .prepare(`SELECT trigger FROM run WHERE thread_id = ? AND trigger != 'takeover' ORDER BY started_at DESC, rowid DESC LIMIT 1`)
+        .get(thread.id) as { trigger: MessageSource } | undefined
+      if (row?.trigger) return row.trigger
+    } catch (e) {
+      log.warn('could not look up the task thread trigger', e)
+    }
+    return thread.parentThreadId ? 'agent' : 'system'
+  }
+
+  async function executeRun(a: Actor, batch: QueuedInput[]) {
+    const thread = s.threads.get(a.threadId)
+    if (!thread) return
+    const agent = s.agents.get(thread.agentId)
+    if (!agent) return
+    const trigger = pickTrigger(batch)
+    const isNudge = batch.some((b) => b.kind === 'nudge')
+    const userInitiated = USER_SOURCES.has(trigger)
+    const runId = nanoid(16)
+    const live: LiveRun = {
+      id: runId,
+      trigger,
+      phase: 'preparing',
+      early: [],
+      session: null,
+      sent: false,
+      interrupted: false,
+      abort: new AbortController(),
+      matrixInput: hasMatrix(batch),
+      steered: [],
+      outcome: null,
+    }
+    insertRun(runId, thread.id, trigger)
+    a.run = live
+    s.threads.setStatus(thread.id, 'running')
+    custom(thread.id, runId, IgorEvent.run, { runId, status: 'running' })
+
+    const ctx: ToolContext = {
+      agentId: agent.id,
+      threadId: thread.id,
+      mainThreadId: agent.mainThreadId,
+      runId,
+      trigger,
+      userInitiated,
+      signal: live.abort.signal,
+      markSent: () => {
+        if (live.sent) return
+        live.sent = true
+        try {
+          db().prepare('UPDATE run SET sent_to_user = 1 WHERE id = ?').run(runId)
+        } catch (e) {
+          log.warn('could not mark run as sent', e)
+        }
+      },
+      activity: (text) => custom(thread.id, runId, IgorEvent.activity, { runId, text: String(text ?? '').slice(0, 200) }),
+    }
+
+    const fold = new RunFold()
+    // an action card streams to the web as soon as its show_action call went through
+    fold.onAction = (toolCallId, part) => custom(thread.id, runId, IgorEvent.action, { runId, toolCallId, part })
+    let status: 'done' | 'error' | 'interrupted' = 'done'
+    let error: string | null = null
+    let entry: SessionEntry | null = null
+    let brokenSession = false
+    /** the owner's change notes this turn carries: put back if it fails, so the next turn still hears them */
+    let notes: Record<string, string> | null = null
+    const limit = setTimeout(() => void interruptRun(live, 'time limit'), runTimeLimitMs)
+    limit.unref()
+
+    try {
+      entry = await acquireSession(thread, agent, trigger)
+      entry.busy = true
+      entry.ctx = ctx
+      live.session = entry.session
+      if (live.interrupted) throw new Error('interrupted')
+      const early = live.early.splice(0)
+      if (hasMatrix(early)) live.matrixInput = true
+      const input = buildBrainInput([...batch, ...early], tz())
+      // what the owner changed about the agent by hand since its last turn here
+      notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
+      const noteLines = notes ? Object.values(notes) : []
+      if (noteLines.length) input.text = `[igor · changes the owner made]\n${noteLines.join('\n')}\n\n${input.text}`
+      live.phase = 'streaming'
+      const outcome = await consume(entry.session.send(input, { runId, ctx }), live, (ev) => {
+        s.threads.appendEvent(thread.id, runId, ev)
+        fold.add(ev)
+      })
+      if (outcome === 'abandoned') brokenSession = true
+      if (fold.error && !live.interrupted) {
+        status = 'error'
+        error = fold.error
+      }
+    } catch (e) {
+      if (!live.interrupted) {
+        status = 'error'
+        error = describeError(e, agent.brain)
+        log.warn(`run ${runId} failed`, e)
+        brokenSession = true
+      } else if (live.phase === 'streaming') {
+        brokenSession = true
+      }
+    } finally {
+      clearTimeout(limit)
+      live.phase = 'finishing'
+    }
+    if (live.interrupted) status = 'interrupted'
+    live.outcome = status
+
+    // Inputs that never got an answer go back on the queue, ahead of anything newer: on an error,
+    // what was still waiting to join and what was steered in (the failed turn or the closed session
+    // dropped it); on a stop, only what never reached the brain (steered input was part of the
+    // stopped turn, like the rest of it).
+    const unanswered = status === 'error' ? [...live.early.splice(0), ...live.steered] : status === 'interrupted' ? live.early.splice(0) : []
+    if (unanswered.length) a.queue.unshift(...unanswered)
+    if (status === 'error' && notes && Object.keys(notes).length) {
+      try {
+        s.agents.restoreNotes(agent.id, notes)
+      } catch (e) {
+        log.warn('could not put the change notes back', e)
+      }
+    }
+
+    if (entry) {
+      entry.busy = false
+      entry.ctx = null
+      if (brokenSession || status === 'error') void closeSession(entry, status === 'error' ? 'error' : 'abandoned')
+      else scheduleIdleClose(entry)
+    }
+
+    // the folded assistant message
+    const parts = fold.result({ interrupted: status === 'interrupted' })
+    const finalText = status === 'done' ? fold.finalText() : ''
+    let message: Message | null = null
+    if (parts.length) {
+      try {
+        message = s.threads.addMessage({ threadId: thread.id, role: 'assistant', parts, source: trigger, runId })
+        custom(thread.id, runId, IgorEvent.message, message)
+      } catch (e) {
+        log.error('could not store the assistant message', e)
+      }
+    }
+    // the owner is waiting on Matrix: the run was started from there, or a Matrix message joined it
+    const toMatrix = thread.kind === 'main' && (trigger === 'matrix' || live.matrixInput)
+    if (status === 'error' && error) {
+      const notice = deliver(thread.id, { role: 'system', parts: [{ type: 'text', text: error }], source: 'system', runId })
+      if (toMatrix) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
+      else if (!userInitiated) reportBackgroundError(agent, thread, error)
+    }
+    try {
+      endRun(runId, status, error)
+    } catch (e) {
+      log.warn('could not end run row', e)
+    }
+    custom(thread.id, runId, IgorEvent.run, error ? { runId, status, error } : { runId, status })
+    a.run = null
+    s.threads.setStatus(thread.id, status === 'error' ? 'error' : 'idle')
+
+    try {
+      afterRun({ a, thread, agent, trigger, userInitiated, toMatrix, isNudge, live, status, error, finalText, message, runId })
+    } catch (e) {
+      log.error('delivery after run failed', e)
+    }
+  }
+
+  /** A background run failed: tell the owner in the main thread, once per distinct problem every few hours. */
+  const lastErrorPush = new Map<string, { text: string; at: number }>()
+  function reportBackgroundError(agent: Agent, thread: Thread, error: string) {
+    if (thread.kind !== 'task' || thread.parentThreadId || !agent.mainThreadId) return // helpers report to their parent
+    const prev = lastErrorPush.get(agent.id)
+    if (prev && prev.text === error && Date.now() - prev.at < 6 * 60 * 60_000) return
+    lastErrorPush.set(agent.id, { text: error, at: Date.now() })
+    const title = thread.title ? ` (“${thread.title}”)` : ''
+    deliver(agent.mainThreadId, {
+      role: 'system',
+      parts: [{ type: 'text', text: `A background task${title} couldn't run. ${error}` }],
+      source: 'system',
+      push: true,
+    })
+  }
+
+  /** Delivery rules: what of this run reaches the owner, and follow-ups. */
+  function afterRun(r: {
+    a: Actor
+    thread: Thread
+    agent: Agent
+    trigger: MessageSource
+    userInitiated: boolean
+    toMatrix: boolean
+    isNudge: boolean
+    live: LiveRun
+    status: 'done' | 'error' | 'interrupted'
+    error: string | null
+    finalText: string
+    message: Message | null
+    runId: string
+  }) {
+    const { a, thread, agent, trigger, live, finalText, message } = r
+
+    if (thread.kind === 'main') {
+      const actions = message ? message.parts.filter((p) => p.type === 'action') : []
+      if (r.status !== 'done' || (!finalText && !actions.length) || !message) return
+      // the reply text and the run's action cards (Matrix shows each card as a line with a link)
+      const reply: Message = { ...message, parts: [...(finalText ? [{ type: 'text' as const, text: finalText }] : []), ...actions] }
+      if (r.toMatrix) emitOutbound({ agentId: agent.id, threadId: thread.id, message: reply, kind: 'reply' })
+      // a main-thread turn not started from the web (helper result, takeover, another agent): the owner may be away
+      else if (trigger !== 'web' && !live.sent) emitOutbound({ agentId: agent.id, threadId: thread.id, message: reply, kind: 'push' })
+      return
+    }
+
+    // ── task thread ──
+    if (r.userInitiated) return // the owner is talking to it directly (web): they see the reply
+
+    if (thread.parentThreadId) {
+      // a helper: its result goes back to whoever started it, once its queue is done
+      if (a.queue.length) return
+      const title = thread.title ? ` (“${thread.title}”)` : ''
+      const text =
+        r.status === 'done'
+          ? `Helper finished${title}: ${finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.')}`
+          : r.status === 'error'
+            ? `Helper failed${title}: ${r.error ?? 'unknown error'}`
+            : `Helper was stopped${title}.`
+      if (!s.threads.get(thread.parentThreadId)) return
+      void post(thread.parentThreadId, { text, source: 'system' }).catch((e) => log.warn('could not report helper result', e))
+      return
+    }
+
+    if (r.status !== 'done' || live.sent || !finalText) return
+    if (!r.isNudge) {
+      // owes a message: one follow-up turn asking it to send (or stay quiet)
+      const item = storeInput(thread.id, { text: nudgeText(), source: 'system' }, 'system')
+      a.queue.push({ ...item, kind: 'nudge', trigger })
+      return
+    }
+    // still unsent after the nudge: send the text ourselves
+    if (!agent.mainThreadId) return
+    deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text: finalText }], source: trigger, runId: r.runId, push: true })
+  }
+
+  // ── public API ───────────────────────────────────────────────────────────
+
+  async function post(threadId: string, msg: IncomingMessage): Promise<Message> {
+    const thread = s.threads.get(threadId)
+    if (!thread) throw new Error('Thread not found.')
+    if (msg.externalId) {
+      const dup = s.threads.findByExternalId(msg.externalId)
+      if (dup) return dup
+    }
+    if (!(msg.text ?? '').trim() && !getFiles(msg.fileIds).length) throw new Error('The message is empty.')
+    const item = storeInput(threadId, msg, msg.source === 'system' ? 'system' : 'user')
+    if (msg.source === 'takeover' && thread.kind === 'task') item.trigger = takeoverTrigger(thread)
+    if (stopping) return item.message
+
+    const a = actorFor(threadId)
+    const live = a.run
+    if (live && !live.interrupted && live.phase === 'preparing') {
+      live.early.push(item)
+    } else if (live && !live.interrupted && live.phase === 'streaming' && live.session) {
+      const session = live.session
+      const input: BrainInput = { ...buildBrainInput([item], tz()), fromUser: OWNER_WROTE.has(msg.source) }
+      withTimeout(Promise.resolve().then(() => session.steer(input)), controlTimeoutMs, 'steering').then(
+        () => {
+          if (live.outcome === 'error') {
+            // the run failed while this steer was on its way: it gets its own run
+            a.queue.push(item)
+            pump(a)
+            return
+          }
+          if (live.outcome) return
+          live.steered.push(item)
+          if (msg.source === 'matrix') live.matrixInput = true
+        },
+        (e) => {
+          log.info(`steer failed, queueing for the next run: ${e instanceof Error ? e.message : e}`)
+          a.queue.push(item)
+          pump(a)
+        },
+      )
+    } else {
+      a.queue.push(item)
+      pump(a)
+    }
+    return item.message
+  }
+
+  function deliver(
+    threadId: string,
+    m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean },
+  ): Message {
+    const message = s.threads.addMessage({ threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null })
+    custom(threadId, m.runId ?? null, IgorEvent.message, message)
+    const thread = s.threads.get(threadId)
+    if (thread) {
+      s.threads.setStatus(threadId, thread.status) // bumps updated_at + publishes thread.changed
+      if (m.push) emitOutbound({ agentId: thread.agentId, threadId, message, kind: 'push' })
+    }
+    return message
+  }
+
+  function kickoff(threadId: string, text: string) {
+    if (!s.threads.get(threadId)) throw new Error('Thread not found.')
+    if (stopping) return
+    // never stored or shown: only the brain reads it
+    const message: Message = { id: `kickoff-${nanoid(10)}`, threadId, role: 'system', parts: [{ type: 'text', text }], source: 'system', runId: null, createdAt: now() }
+    const a = actorFor(threadId)
+    a.queue.push({ message, files: [], kind: 'message', trigger: 'web' })
+    pump(a)
+  }
+
+  return {
+    post,
+    deliver,
+    kickoff,
+
+    async startTask(agentId, o) {
+      const agent = s.agents.get(agentId)
+      if (!agent) throw new Error('Agent not found.')
+      const thread = s.threads.createTask(agentId, o.title, o.parentThreadId ?? null)
+      await post(thread.id, { text: o.task, source: o.source })
+      return thread.id
+    },
+
+    async interrupt(threadId) {
+      const a = actors.get(threadId)
+      if (!a) return
+      a.queue = a.queue.filter((q) => q.kind !== 'nudge')
+      if (a.run) await interruptRun(a.run, 'stopped by the owner')
+      else {
+        a.queue = []
+        forgetIfIdle(a)
+      }
+    },
+
+    isRunning(threadId) {
+      const a = actors.get(threadId)
+      return !!a && (!!a.run || a.queue.length > 0)
+    },
+
+    onOutbound(fn) {
+      outboundFns.add(fn)
+      return () => outboundFns.delete(fn)
+    },
+
+    async shutdown() {
+      stopping = true
+      const runs = [...actors.values()].flatMap((a) => (a.run ? [a.run] : []))
+      await Promise.allSettled(runs.map((r) => interruptRun(r, 'shutdown')))
+      slots.drain()
+      // give runs a moment to store what they have
+      const deadline = Date.now() + Math.min(interruptGraceMs, 5_000)
+      while ([...actors.values()].some((a) => a.run) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+      await Promise.allSettled([...sessions.values()].map((e) => closeSession(e, 'shutdown')))
+      outboundFns.clear()
+    },
+
+    openSessions() {
+      return sessions.size
+    },
+  }
+}

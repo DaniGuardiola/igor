@@ -1,0 +1,151 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+export const HOME = os.homedir()
+/**
+ * igor's home. Under `node --test` without an explicit IGOR_HOME it is a throwaway temp folder, so
+ * no test ever reads or writes the live one.
+ */
+export const IGOR_HOME =
+  process.env.IGOR_HOME ??
+  (process.env.NODE_TEST_CONTEXT ? fs.mkdtempSync(path.join(os.tmpdir(), 'igor-test-home-')) : path.join(HOME, '.igor'))
+export const IS_DEV = process.env.IGOR_DEV === '1'
+
+export const paths = {
+  home: IGOR_HOME,
+  db: path.join(IGOR_HOME, 'igor.db'),
+  settings: path.join(IGOR_HOME, 'settings.json'),
+  secrets: path.join(IGOR_HOME, 'secrets'),
+  shared: path.join(IGOR_HOME, 'shared'),
+  agents: path.join(IGOR_HOME, 'agents'),
+  connectors: path.join(IGOR_HOME, 'connectors'),
+  channels: path.join(IGOR_HOME, 'channels'),
+  files: path.join(IGOR_HOME, 'files'),
+  logs: path.join(IGOR_HOME, 'logs'),
+  providers: path.join(IGOR_HOME, 'providers'),
+  /** repo root (for prompts/, computer/, dist/) */
+  repo: path.resolve(import.meta.dirname, '../..'),
+}
+
+export interface Settings {
+  port: number
+  publicUrl: string
+  access: { teamDomain: string; aud: string }
+  /** Claude Code runs inside the computer (the image's pinned CLI); its sign-in token is in secrets/ */
+  claude: { defaultModel: string }
+  /** ChatGPT (Codex in the computer; its login lives there, in /config/.codex) */
+  codex: { defaultModel: string }
+  computer: {
+    colimaProfile: string
+    /** docker context of the VM; empty = Colima's for the profile ("colima-<profile>") */
+    dockerContext: string
+    container: string
+    /**
+     * The tested image the computer runs (igor-computer:<sha12>); igor sets it after an image passes
+     * computer/test.sh. Empty until the first image is ready.
+     */
+    image: string
+    /**
+     * Where prebuilt images are pulled from (ghcr.io/<owner>/igor-computer), for a fork that publishes
+     * its own; empty = $IGOR_IMAGE_REPO, else upstream's
+     */
+    imageRepo: string
+    /** Container memory cap in docker's format ("12g", "12288m"); empty = 85% of the VM's memory */
+    memory: string
+    /** Size of the Colima VM; 0 = sized for this Mac (half its memory up to 16 GiB, half its CPUs up to 8, 100 GiB disk) */
+    vm: { cpus: number; memoryGiB: number; diskGiB: number }
+    /** Host the live view is served on (its own origin, so container content never runs as igor's origin) */
+    viewHost: string
+    /** Origin of the live view (https://<viewHost>); the web app embeds `${viewOrigin}/computer/` */
+    viewOrigin: string
+  }
+  /** who igor works for; empty until onboarding (see owner.ts; "about" lives in shared/USER.md) */
+  owner: {
+    name: string
+    timezone: string
+    /** the owner's own Matrix ID (whom the assistants' Matrix accounts DM); unset = never saved, '' = cleared */
+    matrixUserId?: string
+  }
+}
+
+// Deployment-specific values (public URL, Cloudflare Access, the live view's host) are empty here and
+// set in settings.json; publicUrl falls back to igor on this Mac.
+const defaults: Settings = {
+  port: 7420,
+  publicUrl: '',
+  access: { teamDomain: '', aud: '' },
+  claude: {
+    defaultModel: 'claude-opus-5-5',
+  },
+  codex: {
+    defaultModel: 'gpt-6.1-sol',
+  },
+  computer: {
+    colimaProfile: 'igor',
+    dockerContext: '',
+    container: 'igor-computer',
+    image: '',
+    imageRepo: '',
+    memory: '',
+    vm: { cpus: 0, memoryGiB: 0, diskGiB: 0 },
+    viewHost: '',
+    viewOrigin: '',
+  },
+  owner: { name: '', timezone: '' },
+}
+
+function deepMerge<T>(base: T, over: any): T {
+  if (!over || typeof over !== 'object') return base
+  const out: any = Array.isArray(base) ? [...(base as any)] : { ...base }
+  for (const [k, v] of Object.entries(over)) {
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) ? deepMerge((base as any)[k] ?? {}, v) : v
+  }
+  return out
+}
+
+export function ensureHome() {
+  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.channels, paths.files, paths.logs, paths.providers]) {
+    fs.mkdirSync(dir, { recursive: true })
+  }
+  fs.chmodSync(paths.home, 0o700)
+  fs.chmodSync(paths.secrets, 0o700)
+}
+
+let cached: Settings | null = null
+export function settings(): Settings {
+  if (cached) return cached
+  let file: any = {}
+  try {
+    file = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
+  } catch {}
+  const merged = deepMerge(defaults, file)
+  if (!merged.publicUrl) merged.publicUrl = `http://127.0.0.1:${merged.port}`
+  cached = merged
+  return merged
+}
+
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] }
+
+/** Merge `patch` into settings.json (nested objects merge; only the given keys are written). */
+export function updateSettings(patch: DeepPartial<Settings>) {
+  let file: any = {}
+  try {
+    file = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
+  } catch {}
+  const next = deepMerge(file, patch)
+  fs.writeFileSync(paths.settings, JSON.stringify(next, null, 2))
+  cached = null
+}
+
+export function readSecret(name: string): string | null {
+  try {
+    return fs.readFileSync(path.join(paths.secrets, name), 'utf8').trim()
+  } catch {
+    return null
+  }
+}
+
+export function writeSecret(name: string, value: string) {
+  fs.writeFileSync(path.join(paths.secrets, name), value, { mode: 0o600 })
+}

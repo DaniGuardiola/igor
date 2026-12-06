@@ -1,0 +1,73 @@
+// The built web app (dist/web): hashed assets cached forever, index.html for every client route.
+import fs from 'node:fs'
+import path from 'node:path'
+import { Readable } from 'node:stream'
+import { paths } from '../config'
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.map': 'application/json',
+  '.wasm': 'application/wasm',
+}
+
+export const webRoot = () => path.join(paths.repo, 'dist', 'web')
+
+/** Stream a file from disk as a Response. */
+export function fileResponse(file: string, headers: Record<string, string> = {}, method = 'GET'): Response {
+  const st = fs.statSync(file)
+  const h = new Headers({ 'Content-Length': String(st.size), 'X-Content-Type-Options': 'nosniff', ...headers })
+  if (method === 'HEAD') return new Response(null, { headers: h })
+  const body = Readable.toWeb(fs.createReadStream(file)) as unknown as ReadableStream
+  return new Response(body, { headers: h })
+}
+
+const NOT_BUILT = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>igor</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#faf9f7;color:#333}
+@media(prefers-color-scheme:dark){body{background:#1c1b1a;color:#ddd}}main{max-width:28rem;padding:1rem}</style></head>
+<body><main><h1>igor is running</h1><p>The web app hasn't been built yet. Run <code>pnpm build</code>, then reload.</p></main></body></html>`
+
+/** Serve a static file or the SPA shell for `urlPath`; null when it isn't ours to serve. */
+export function serveWeb(urlPath: string, method: string): Response | null {
+  if (method !== 'GET' && method !== 'HEAD') return null
+  const root = webRoot()
+  let rel: string
+  try {
+    rel = decodeURIComponent(urlPath)
+  } catch {
+    return new Response('Bad path', { status: 400 })
+  }
+  const file = path.resolve(root, '.' + path.posix.normalize('/' + rel))
+  if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+    const ext = path.extname(file).toLowerCase()
+    const immutable = rel.startsWith('/assets/')
+    return fileResponse(
+      file,
+      {
+        'Content-Type': TYPES[ext] ?? 'application/octet-stream',
+        'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      },
+      method,
+    )
+  }
+  // a missing hashed asset is a real 404, not the app shell
+  if (rel.startsWith('/assets/') || /\.(js|css|map|png|svg|ico|woff2?)$/.test(rel)) return new Response('Not found', { status: 404 })
+  const index = path.join(root, 'index.html')
+  if (!fs.existsSync(index)) return new Response(NOT_BUILT, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } })
+  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }, method)
+}

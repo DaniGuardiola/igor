@@ -1,0 +1,299 @@
+// Service interfaces: the contract between server modules. main.ts wires the implementations.
+// Each module exports a factory `createX(deps)` returning its interface (see main.ts).
+import type { Hono } from 'hono'
+import type {
+  Agent,
+  Approval,
+  BrainId,
+  BrainStatus,
+  ComputerStatus,
+  ConnectorDetail,
+  ConnectorInfo,
+  ConnectorTestResult,
+  CustomTransport,
+  Message,
+  MessagePart,
+  MessageSource,
+  NewConnector,
+  SetupState,
+  Takeover,
+  Thread,
+  ThreadEvent,
+  ToolEffect,
+  ToolPolicy,
+} from '@shared/types'
+import type { AddMatrixAccountInput, AgentAvatarOption, CreateAgentInput, CreateDraftInput, UpdateAgentInput } from '@shared/api'
+import type { MatrixAccount } from '@shared/types'
+import type { Brain } from './brains/types'
+import type { ToolContext, ToolDef, ToolResult } from './tools/types'
+import type { AguiEvent } from './brains/types'
+
+// ── agents ──────────────────────────────────────────────────────────────────
+export interface UpdateOptions {
+  /**
+   * who made the change: 'owner' (the web app: the agent is told at its next turn), 'agent' (its own
+   * self-edit tools: sets selfEditedAt), 'system' (default: igor itself, e.g. a removed connector)
+   */
+  by?: 'owner' | 'agent' | 'system'
+  /** what a new picture is: drawn by the assistant or uploaded (default) */
+  avatarKind?: 'drawn' | 'uploaded'
+}
+
+export interface AgentsService {
+  /** every agent, drafts included (`setup: true`) */
+  list(): Agent[]
+  get(id: string): Agent | null
+  /** by current slug, or by a slug it had before a rename */
+  getBySlug(slug: string): Agent | null
+  /** creates db row, main thread, agents/<folder>/AGENTS.md + memory/ */
+  create(input: CreateAgentInput): Promise<Agent>
+  /** a nameless draft (setup = true) whose assistant greets the owner first (a run starts on its main thread) */
+  createDraft(input: CreateDraftInput): Promise<Agent>
+  update(id: string, patch: UpdateAgentInput, opts?: UpdateOptions): Promise<Agent>
+  /** finish_setup: the basics are in place (setupReady); throws without a name or after setup */
+  markSetupReady(id: string): Agent
+  remove(id: string): Promise<void>
+  readInstructions(id: string): string
+  /** the agent's pictures, newest first (≤ 12) */
+  avatars(id: string): AgentAvatarOption[]
+  /**
+   * A draft that hasn't said anything yet greets the owner, if its brain is ready (else nothing: the
+   * setup page shows how to sign in). Returns whether a greeting run started.
+   */
+  greet(id: string): Promise<boolean>
+  /** greet() every draft: when a brain turns ready (main.ts listens for brains.changed) */
+  greetDrafts(): Promise<void>
+  /** notes about the owner's changes since the agent's last main-thread turn, by kind (taken = cleared) */
+  takeNotes(id: string): Record<string, string>
+  /** a turn that took notes failed: put them back (a newer note of the same kind wins) */
+  restoreNotes(id: string, notes: Record<string, string>): void
+  /** goes up when the owner edits what the system prompt shows (name, description, instructions) */
+  revision(id: string): number
+  /** full system prompt for a run (base prompt + agent + USER.md + memory index + team + now) */
+  buildSystemPrompt(agent: Agent, opts: { threadKind: 'main' | 'task'; trigger: MessageSource }): string
+  /** absolute dir of the agent's files (agents/<folder>) */
+  dir(agent: Agent): string
+}
+
+// ── threads (storage) ───────────────────────────────────────────────────────
+export interface ThreadsService {
+  get(id: string): Thread | null
+  /** internal fields too */
+  getSession(id: string): { brain: BrainId | null; sessionId: string | null }
+  setSession(id: string, brain: BrainId, sessionId: string | null): void
+  createTask(agentId: string, title: string, parentThreadId: string | null): Thread
+  listTasks(agentId: string, limit?: number): Thread[]
+  setStatus(id: string, status: Thread['status']): void
+  messages(threadId: string, opts?: { before?: string; limit?: number }): { messages: Message[]; hasMore: boolean }
+  addMessage(m: Omit<Message, 'id' | 'createdAt'> & { externalId?: string | null }): Message
+  findByExternalId(externalId: string): Message | null
+  /** append to the thread's event log + publish on the bus */
+  appendEvent(threadId: string, runId: string | null, ev: AguiEvent): ThreadEvent
+  eventsAfter(threadId: string, seq: number): ThreadEvent[]
+  lastSeq(threadId: string): number
+  /** full-text search over past messages of an agent */
+  search(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]
+}
+
+// ── conversation (the actor that runs brains) ───────────────────────────────
+export interface IncomingMessage {
+  text: string
+  /** ids of uploaded files (file table) */
+  fileIds?: string[]
+  source: MessageSource
+  /** e.g. matrix event id (dedupe) */
+  externalId?: string
+}
+
+/** Something that should reach the owner outside the web app (Matrix). */
+export interface Outbound {
+  agentId: string
+  threadId: string
+  message: Message
+  /** reply = answer to a Matrix-originated turn; push = send_to_user/notice from background work */
+  kind: 'reply' | 'push'
+}
+
+export interface ConversationService {
+  /** Deliver a message from the owner (or a system source) into a thread: starts a run or steers the live one. */
+  post(threadId: string, msg: IncomingMessage): Promise<Message>
+  /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
+  startTask(agentId: string, opts: { title: string; task: string; source: MessageSource; parentThreadId?: string | null }): Promise<string>
+  /**
+   * Start a run from a note only the assistant sees (not stored as a message, not shown): how a draft
+   * gets to speak first. The run counts as the owner's (web): nothing is pushed elsewhere.
+   */
+  kickoff(threadId: string, text: string): void
+  /** Store a finished assistant/system message without a run (send_to_user, notices) and push it out. */
+  deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message
+  interrupt(threadId: string): Promise<void>
+  isRunning(threadId: string): boolean
+  onOutbound(fn: (o: Outbound) => void): () => void
+  /** close all brain sessions (shutdown) */
+  shutdown(): Promise<void>
+}
+
+// ── brains ──────────────────────────────────────────────────────────────────
+export interface BrainsService {
+  get(id: BrainId): Brain
+  status(): Promise<BrainStatus[]>
+  /** stop the brains' background work (sign-ins, checks); shutdown */
+  stop(): Promise<void>
+}
+
+// ── tools ───────────────────────────────────────────────────────────────────
+export interface ToolsService {
+  /** register a provider of tools; called per agent when a session opens */
+  addProvider(origin: string, provider: (agent: Agent) => ToolDef[] | Promise<ToolDef[]>): void
+  /** all tools for an agent (igor + computer + its enabled connectors) */
+  forAgent(agent: Agent): Promise<ToolDef[]>
+  /** run a tool with approval gating + activity + error handling */
+  execute(tool: ToolDef, args: unknown, ctx: ToolContext): Promise<ToolResult>
+  /** an MCP endpoint (Streamable HTTP) serving `tools` with `ctx`; mounted at /mcp/:token */
+  openMcp(tools: ToolDef[], ctx: () => ToolContext | null): { url: string; token: string; close(): void }
+  /** Hono sub-app handling /mcp/:token */
+  mcpRoutes(): Hono
+}
+
+export interface ApprovalsService {
+  /** blocks until answered (or timeout → false). Emits igor.approval events + outbound to Matrix. */
+  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<boolean>
+  resolve(id: string, approved: boolean, via: 'web' | 'matrix'): Approval | null
+  pending(agentId?: string): Approval[]
+  /** latest pending approval for an agent (Matrix yes/no answers) */
+  latestPending(agentId: string): Approval | null
+  onRequested(fn: (a: Approval) => void): () => void
+}
+
+// ── connectors ──────────────────────────────────────────────────────────────
+export interface ConnectorEvent {
+  /** connector id: 'mail' | 'beeper' | … */
+  source: string
+  /** e.g. 'email-received', 'message-received' */
+  kind: string
+  /** short human summary ("Email from Ana: Friday dinner") */
+  summary: string
+  data: Record<string, unknown>
+}
+
+/**
+ * Connectors. Everything that creates or changes a connector is for the owner's API only (a custom
+ * command connector runs code on the Mac): never expose these through agent tools or /mcp.
+ * Input problems the owner can fix throw ConnectorInputError (connectors/common.ts).
+ */
+export interface ConnectorsService {
+  /** built-ins in catalog order, then the owner's own by creation time */
+  list(): Promise<ConnectorInfo[]>
+  get(id: string): Promise<ConnectorInfo | null>
+  /** settings (secrets masked), tools with their policies, the transport of a custom one (values masked) */
+  detail(id: string): Promise<ConnectorDetail | null>
+  setEnabled(id: string, enabled: boolean): Promise<ConnectorInfo>
+  check(id: string): Promise<ConnectorInfo>
+  /** start the one-time download of a connector's helper (Set up); answers at once, progress comes as connectors.changed */
+  install(id: string): Promise<ConnectorDetail>
+  /** custom connectors only. Transport env/header values: null = keep the saved one; keys left out are removed. */
+  update(id: string, patch: { name?: string; description?: string; transport?: CustomTransport }): Promise<ConnectorDetail>
+  /** built-ins only. null/absent = keep (secrets included), "" = clear; unknown keys are refused */
+  saveSettings(id: string, values: Record<string, string | null>): Promise<ConnectorDetail>
+  setToolPolicy(id: string, tool: string, policy: ToolPolicy): Promise<ConnectorDetail>
+  /** add an MCP server; saved even when it can't connect yet (then its state says why) */
+  create(input: NewConnector): Promise<ConnectorDetail>
+  /** start a throwaway connection, list its tools, stop it (≤ 30 s). `id`: test edits of a saved one. */
+  test(input: { name?: string; transport: CustomTransport } | { id: string; transport: CustomTransport }): Promise<ConnectorTestResult>
+  /** custom connectors only; also removes it from every agent */
+  remove(id: string): Promise<void>
+  /**
+   * Goes up whenever the owner changes a connector (on/off, settings, tool rules, how it runs, removal).
+   * Part of a chat session's key, so open chats pick up the change at their next turn.
+   */
+  revision(id: string): number
+  /** tool defs for the given connector ids (starts MCP servers lazily) */
+  tools(ids: string[]): Promise<ToolDef[]>
+  /** ids of connectors that are ready (default set for a new agent) */
+  readyIds(): Promise<string[]>
+  /** subscribe to connector event sources (new mail, new chat message) */
+  onEvent(fn: (e: ConnectorEvent) => void): () => void
+  start(): Promise<void>
+  stop(): Promise<void>
+}
+
+// ── computer ────────────────────────────────────────────────────────────────
+export interface ComputerService {
+  status(): Promise<ComputerStatus>
+  /** `retryImage`: the owner asked, so a failed image is retried now instead of on its back-off */
+  ensureRunning(opts?: { retryImage?: boolean }): Promise<void>
+  /**
+   * Before a brain starts anything in the computer through igor-run: the container runs (started if
+   * needed, after `onStarting`; Chrome isn't waited for), and igor's startup sweep of leftover
+   * sessions is done. Fast when it was just seen running. Rejects with a message fit for the owner
+   * when the computer can't run.
+   */
+  ensureUp(opts?: { signal?: AbortSignal; onStarting?: () => void }): Promise<void>
+  /** a harness found the computer gone: the next ensureUp checks it again (and starts it if needed) */
+  markSuspect(): void
+  tools(agent: Agent): ToolDef[]
+  takeover(token: string): Takeover | null
+  finishTakeover(token: string, outcome: 'done' | 'cant', note?: string): Promise<Takeover | null>
+  /**
+   * Something that keeps the container from being recreated for an update right now (e.g. a live
+   * harness session in it): return why, or null. A running turn and an open takeover always count.
+   */
+  addBusyCheck(check: () => string | null): () => void
+  /** switch to the previous computer image (applied when idle) */
+  rollback(): Promise<ComputerStatus>
+  /** restart the Linux VM with the size and shared folders igor wants (refused while busy) */
+  applyVmConfig(): Promise<ComputerStatus>
+  /** Hono handler for /computer/* (HTTP); WebSocket upgrades are handled by `handleUpgrade` */
+  proxyRoutes(): Hono
+  handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean
+  start(): Promise<void>
+  stop(): Promise<void>
+}
+
+// ── scheduler (schedules, watches, todos) ───────────────────────────────────
+export interface SchedulerService {
+  tools(agent: Agent): ToolDef[]
+  start(): void
+  stop(): void
+}
+
+// ── channels ────────────────────────────────────────────────────────────────
+export interface MatrixService {
+  start(): Promise<void>
+  stop(): Promise<void>
+  status(agentId: string): { botUserId: string; roomId: string | null; state: 'connected' | 'error' | 'off'; detail: string | null } | null
+  /** bots available (configured channels) for setup */
+  bots(): { id: string; userId: string; inUseBy: string | null }[]
+  /** the Matrix accounts the owner added (one assistant per account) */
+  accounts(): MatrixAccount[]
+  /** sign in with a password, set up encryption, store the session (never the password); throws MatrixAccountError */
+  addAccount(input: AddMatrixAccountInput): Promise<MatrixAccount>
+  /** detach, sign out and delete the account's data */
+  removeAccount(id: string): Promise<void>
+  attach(channelId: string, agentId: string): Promise<void>
+  /** detach whatever Matrix account the agent uses */
+  detach(agentId: string): Promise<void>
+}
+
+export interface TranscriptionService {
+  available(): boolean
+  transcribe(file: string, mime: string): Promise<string>
+}
+
+export interface SetupService {
+  state(): Promise<SetupState>
+}
+
+export interface Services {
+  agents: AgentsService
+  threads: ThreadsService
+  conversation: ConversationService
+  brains: BrainsService
+  tools: ToolsService
+  approvals: ApprovalsService
+  connectors: ConnectorsService
+  computer: ComputerService
+  scheduler: SchedulerService
+  matrix: MatrixService
+  transcription: TranscriptionService
+}

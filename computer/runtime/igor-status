@@ -1,0 +1,56 @@
+#!/bin/bash
+# igor-status: one snapshot of the computer's health in /run/igor/status.json (written atomically).
+# Run every 60 s by the svc-igor-status service; igor's health check reads it with one exec.
+# Reports, never kills: memory (cgroup current and peak), top processes, disks, live harness sessions,
+# Chrome's memory, and long-lived big processes (older than 24 h and over 200 MB).
+set -u
+OUT=/run/igor/status.json
+mkdir -p /run/igor 2>/dev/null
+
+num() { local v; v=$(cat "$1" 2>/dev/null) && [[ $v =~ ^[0-9]+$ ]] && echo "$v" || echo null; }
+mem_current=$(num /sys/fs/cgroup/memory.current)
+mem_peak=$(num /sys/fs/cgroup/memory.peak)
+mem_max=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); [[ $mem_max =~ ^[0-9]+$ ]] || mem_max=null
+
+# pid user etimes(s) rss(KiB) comm args — all processes, biggest first
+procs=$(ps -eo pid=,user:16=,etimes=,rss=,comm:32=,args= --sort=-rss 2>/dev/null |
+  awk '{ args=""; for (i=6;i<=NF;i++) args=args (i>6?" ":"") $i;
+         printf "%s\t%s\t%s\t%s\t%s\t%s\n", $1,$2,$3,$4,$5,substr(args,1,200) }')
+proc_json() { jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
+  {pid:(.[0]|tonumber), user:.[1], ageSeconds:(.[2]|tonumber), rssBytes:((.[3]|tonumber)*1024), name:.[4], command:.[5]})'; }
+top=$(head -n 5 <<<"$procs" | proc_json)
+old=$(awk -F'\t' '$3 > 86400 && $4 > 204800' <<<"$procs" | proc_json)
+chrome_kb=$(awk -F'\t' '$6 ~ /--user-data-dir=\/config\/chrome/ {s+=$4} END {print s+0}' <<<"$procs")
+
+disks=$(for m in /config /cache /; do
+  df -PB1 "$m" 2>/dev/null | awk -v m="$m" 'NR==2 {printf "%s\t%s\t%s\t%s\n", m, $2, $3, $4}'
+done | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
+  {mount:.[0], sizeBytes:(.[1]|tonumber), usedBytes:(.[2]|tonumber), freeBytes:(.[3]|tonumber)})')
+
+sessions=$(for f in /run/igor/sessions/*.pid; do
+  [ -e "$f" ] || continue
+  s=$(basename "$f" .pid); pid=$(cat "$f" 2>/dev/null)
+  [[ $pid =~ ^[0-9]+$ ]] || continue
+  # the whole process group: RSS summed, age of the leader
+  rss=$(ps -o rss= -g "$pid" 2>/dev/null | awk '{s+=$1} END {print s+0}')
+  age=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')
+  alive=false; kill -0 -- "-$pid" 2>/dev/null && alive=true
+  printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$pid" "$alive" "$((rss * 1024))" "${age:-0}"
+done | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
+  {session:.[0], pid:(.[1]|tonumber), alive:(.[2]=="true"), rssBytes:(.[3]|tonumber), ageSeconds:(.[4]|tonumber)})')
+
+takeover=false; [ -e /run/igor/takeover ] && takeover=true
+read -r load1 load5 load15 _ < /proc/loadavg
+
+tmp=$(mktemp /run/igor/.status.XXXXXX) || exit 1
+jq -n -c \
+  --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --argjson memCurrent "$mem_current" --argjson memPeak "$mem_peak" --argjson memMax "$mem_max" \
+  --argjson top "$top" --argjson old "$old" --argjson chromeKb "$chrome_kb" \
+  --argjson disks "$disks" --argjson sessions "$sessions" --argjson takeover "$takeover" \
+  --arg load "$load1 $load5 $load15" --arg uptime "$(cut -d' ' -f1 /proc/uptime)" \
+  '{generatedAt:$at,
+    memory:{currentBytes:$memCurrent, peakBytes:$memPeak, maxBytes:$memMax},
+    chromeRssBytes:($chromeKb*1024), load:($load|split(" ")|map(tonumber)), uptimeSeconds:($uptime|tonumber),
+    disks:$disks, sessions:$sessions, takeover:$takeover, topProcesses:$top, longLived:$old}' > "$tmp" \
+  && chmod 644 "$tmp" && mv -f "$tmp" "$OUT" || { rm -f "$tmp"; exit 1; }

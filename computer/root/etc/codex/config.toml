@@ -1,0 +1,6 @@
+# igor: system-wide Codex defaults in the computer. $CODEX_HOME/config.toml and igor's --config flags
+# override these.
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false

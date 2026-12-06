@@ -1,0 +1,480 @@
+// One MCP client connection per connector (stdio child or Streamable HTTP), shared by all agents.
+// Started lazily, stopped after 15 min idle, restarted with backoff after a crash. Every call has
+// a deadline that pauses while an elicitation (approval) is pending. The stdio child runs in its
+// own process group and is killed with it.
+import type { ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { ElicitRequestSchema, ErrorCode, McpError, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
+import type { Logger } from '../log'
+import type { DeadlineControl } from '../tools/registry'
+import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/types'
+import { spawnGroup, stopChild } from './proc'
+
+export type McpLaunch =
+  | { transport: 'stdio'; command: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string }
+  | { transport: 'http'; url: string; headers?: Record<string, string> }
+
+export interface McpTool {
+  name: string
+  description: string
+  inputSchema: JsonSchema
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }
+}
+
+export type ElicitParams = { message: string; requestedSchema?: unknown; mode?: string; [k: string]: unknown }
+
+export interface McpConnectionOptions {
+  id: string
+  /** human name used in error messages ("Proton Calendar"); a function when it can change (renaming a custom connector) */
+  name: string | (() => string)
+  /** build the launch spec; throw an Error with a human message when it can't start */
+  launch: () => McpLaunch
+  requestTimeoutMs: number
+  idleMs?: number
+  log: Logger
+  /** handle a server's elicitation request in the context of the tool call that caused it */
+  onElicit?: (ctx: ToolContext, params: ElicitParams) => Promise<ElicitResult>
+  onStateChange?: () => void
+  /** the server's tool list was (re)fetched */
+  onTools?: (tools: McpTool[]) => void
+}
+
+const MAX_TEXT = 60_000
+const START_TIMEOUT = 30_000
+/**
+ * `_meta` key igor puts on every tools/call; a server that elicits should echo it in the
+ * elicitation's `_meta` so the approval lands on the call that asked (pass-helper/pass.mjs does).
+ */
+export const CALL_META_KEY = 'igor/call'
+
+type ActiveCall = { token: string; ctx: ToolContext; pause(): () => void }
+
+/**
+ * Which in-flight call an elicitation belongs to: the one whose token it echoes, else the only
+ * call in flight. null when it can't be told (several calls and no token): guessing would put
+ * the approval in the wrong thread and pause the wrong deadline.
+ */
+export function callForElicitation<T extends { token: string }>(active: T[], params: { [k: string]: unknown }): T | null {
+  const meta = params?._meta as Record<string, unknown> | undefined
+  const token = meta && typeof meta === 'object' ? meta[CALL_META_KEY] : undefined
+  if (typeof token === 'string' && token) return active.find((a) => a.token === token) ?? null
+  return active.length === 1 ? active[0] : null
+}
+
+export class McpConnection {
+  private client: Client | null = null
+  private starting: Promise<Client> | null = null
+  private stopping = false
+  /** dispose() was called: never start again (and cut a crash-backoff wait short) */
+  private disposed = false
+  private readonly disposing = new AbortController()
+  private idleTimer: NodeJS.Timeout | null = null
+  private failures = 0
+  private lastFailureAt = 0
+  private active: ActiveCall[] = []
+  lastError: string | null = null
+  tools: McpTool[] | null = null
+
+  constructor(private o: McpConnectionOptions) {}
+
+  private get name(): string {
+    return typeof this.o.name === 'function' ? this.o.name() : this.o.name
+  }
+
+  get state(): 'stopped' | 'starting' | 'ready' | 'error' {
+    if (this.starting) return 'starting'
+    if (this.client) return 'ready'
+    if (this.lastError && this.failures > 0) return 'error'
+    return 'stopped'
+  }
+
+  get running() {
+    return this.client !== null
+  }
+
+  /** Tool list straight from the server (starts it if needed). */
+  async listTools(signal?: AbortSignal): Promise<McpTool[]> {
+    const client = await this.ensure(signal)
+    this.touch()
+    return this.tools ?? (await this.fetchTools(client))
+  }
+
+  async callTool(name: string, args: unknown, ctx: ToolContext, timeoutMs = this.o.requestTimeoutMs): Promise<ToolResult> {
+    try {
+      return await this.callOnce(name, args, ctx, timeoutMs)
+    } catch (e) {
+      // A Streamable HTTP session can expire on the server side; the request never ran, so retry once.
+      if (sessionGone(e)) {
+        this.o.log.info(`${this.o.id}: session expired, reconnecting`)
+        await this.stop()
+        try {
+          return await this.callOnce(name, args, ctx, timeoutMs)
+        } catch (e2) {
+          return { content: [{ type: 'text', text: this.humanize(e2, timeoutMs) }], isError: true }
+        }
+      }
+      return { content: [{ type: 'text', text: this.humanize(e, timeoutMs) }], isError: true }
+    }
+  }
+
+  private async callOnce(name: string, args: unknown, ctx: ToolContext, timeoutMs: number): Promise<ToolResult> {
+    const client = await this.ensure(ctx.signal)
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    // our own deadline, paused while the server waits on an approval (elicitation); the
+    // registry's deadline for this call is paused with it
+    const ac = new AbortController()
+    let timer: NodeJS.Timeout | null = null
+    let timedOut = false
+    let finished = false
+    let pauses = 0
+    const arm = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timedOut = true
+        ac.abort()
+      }, timeoutMs)
+    }
+    const entry: ActiveCall = {
+      token: randomUUID(),
+      ctx,
+      pause: () => {
+        if (pauses++ === 0 && timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        const resumeOuter = (ctx as ToolContext & DeadlineControl).pauseDeadline?.() ?? (() => {})
+        let resumed = false
+        return () => {
+          if (resumed) return
+          resumed = true
+          resumeOuter()
+          if (--pauses === 0 && !finished) arm()
+        }
+      },
+    }
+    const onAbort = () => ac.abort()
+    ctx.signal.addEventListener('abort', onAbort, { once: true })
+    this.active.push(entry)
+    arm()
+    try {
+      const res = await client.callTool({ name, arguments: (args ?? {}) as Record<string, unknown>, _meta: { [CALL_META_KEY]: entry.token } }, undefined, {
+        signal: ac.signal,
+        timeout: 24 * 3600_000,
+      })
+      this.failures = 0
+      this.lastError = null
+      return convertResult(res as any)
+    } catch (e) {
+      if (timedOut) {
+        // a wedged server answers nothing; restart it on the next call unless others are mid-call
+        if (this.active.length <= 1) void this.stop()
+        throw new McpError(ErrorCode.RequestTimeout, 'timeout')
+      }
+      if (ctx.signal.aborted) throw new Error('Stopped.')
+      throw e
+    } finally {
+      finished = true
+      if (timer) clearTimeout(timer)
+      ctx.signal.removeEventListener('abort', onAbort)
+      this.active = this.active.filter((a) => a !== entry)
+      this.touch()
+    }
+  }
+
+  private touch() {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    if (this.active.length > 0 || !this.client) return
+    this.idleTimer = setTimeout(() => {
+      this.o.log.info(`${this.o.id}: idle, stopping`)
+      void this.stop()
+    }, this.o.idleMs ?? 15 * 60_000)
+    this.idleTimer.unref()
+  }
+
+  private async ensure(signal?: AbortSignal): Promise<Client> {
+    if (this.client) return this.client
+    if (this.disposed) throw new Error(`${this.name} was changed or removed. Try again.`)
+    if (!this.starting) {
+      // shared by every waiting caller, so one caller's abort must not cancel it
+      this.starting = this.start().finally(() => {
+        this.starting = null
+        this.o.onStateChange?.()
+      })
+      this.o.onStateChange?.()
+    }
+    if (!signal) return this.starting
+    if (signal.aborted) throw new Error('Stopped.')
+    let onAbort: (() => void) | undefined
+    return Promise.race([
+      this.starting,
+      new Promise<never>((_, reject) => {
+        onAbort = () => reject(new Error('Stopped.'))
+        signal.addEventListener('abort', onAbort, { once: true })
+      }),
+    ]).finally(() => signal.removeEventListener('abort', onAbort!))
+  }
+
+  private async start(): Promise<Client> {
+    // backoff after crashes: 1s, 2s, 4s … max 30s since the last failure
+    if (this.failures > 0) {
+      const wait = Math.min(1000 * 2 ** (this.failures - 1), 30_000) - (Date.now() - this.lastFailureAt)
+      if (wait > 0) await sleep(wait, this.disposing.signal)
+    }
+    if (this.disposed) throw new Error(`${this.name} was changed or removed. Try again.`)
+    this.stopping = false
+    let launch: McpLaunch
+    try {
+      launch = this.o.launch()
+    } catch (e) {
+      this.noteFailure((e as Error).message)
+      throw e
+    }
+    const client = new Client({ name: 'igor', version: '0.1.0' }, { capabilities: { elicitation: {} } })
+    client.setRequestHandler(ElicitRequestSchema, async (req) => this.elicit(req.params as ElicitParams))
+    const transport: Transport =
+      launch.transport === 'stdio'
+        ? new GroupStdioTransport(launch, this.o.log, this.o.id)
+        : new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers ?? {} } })
+    client.onclose = () => {
+      if (this.client !== client) return
+      this.client = null
+      if (!this.stopping) {
+        this.noteFailure(`${this.name} stopped unexpectedly`)
+        this.o.log.warn(`${this.o.id}: connection closed unexpectedly`)
+      }
+      this.o.onStateChange?.()
+    }
+    client.onerror = (e) => this.o.log.debug(`${this.o.id}: transport error`, e.message)
+    try {
+      await client.connect(transport, { timeout: START_TIMEOUT })
+      this.client = client
+      await this.fetchTools(client)
+      this.o.log.info(`${this.o.id}: connected (${this.tools?.length ?? 0} tools)`)
+      this.lastError = null
+      return client
+    } catch (e) {
+      this.client = null
+      this.stopping = true
+      await client.close().catch(() => {})
+      const msg = this.humanize(e, START_TIMEOUT)
+      this.noteFailure(msg)
+      this.o.log.warn(`${this.o.id}: failed to start: ${(e as Error).message}`)
+      throw new Error(msg)
+    }
+  }
+
+  private async fetchTools(client: Client): Promise<McpTool[]> {
+    const all: McpTool[] = []
+    let cursor: string | undefined
+    for (let i = 0; i < 20; i++) {
+      const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: START_TIMEOUT })
+      for (const t of page.tools) {
+        all.push({
+          name: t.name,
+          description: t.description ?? '',
+          inputSchema: { ...(t.inputSchema as JsonSchema), type: 'object' },
+          annotations: t.annotations,
+        })
+      }
+      cursor = page.nextCursor
+      if (!cursor) break
+    }
+    this.tools = all
+    this.o.onTools?.(all)
+    return all
+  }
+
+  private async elicit(params: ElicitParams): Promise<ElicitResult> {
+    const entry = callForElicitation(this.active, params)
+    if (!entry || !this.o.onElicit) {
+      this.o.log.warn(
+        `${this.o.id}: ${this.active.length > 1 ? `elicitation can't be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`,
+      )
+      return { action: 'decline' }
+    }
+    const resume = entry.pause()
+    try {
+      return await this.o.onElicit(entry.ctx, params)
+    } catch (e) {
+      this.o.log.warn(`${this.o.id}: elicitation failed`, e)
+      return { action: 'decline' }
+    } finally {
+      resume()
+    }
+  }
+
+  private noteFailure(msg: string) {
+    this.failures++
+    this.lastFailureAt = Date.now()
+    this.lastError = msg
+  }
+
+  private humanize(e: unknown, timeoutMs: number): string {
+    if (e instanceof McpError) {
+      if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
+      if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
+    }
+    const msg = e instanceof Error ? e.message : String(e)
+    if (/ECONNREFUSED|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
+    if (/ENOENT/.test(msg)) return `${this.name} isn't installed where igor expects it.`
+    return msg.startsWith(this.name) || msg.length < 200 ? msg : `${this.name} failed: ${msg.slice(0, 300)}`
+  }
+
+  /**
+   * Stop for good (the connector's settings changed or it was removed): a start that is still
+   * waiting out its crash backoff gives up instead of launching, and nothing starts it again.
+   */
+  dispose(): Promise<void> {
+    this.disposed = true
+    this.disposing.abort()
+    return this.stop()
+  }
+
+  async stop(): Promise<void> {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    if (this.starting) await this.starting.catch(() => {})
+    const client = this.client
+    if (!client) return
+    this.stopping = true
+    this.client = null
+    await client.close().catch(() => {})
+    this.o.onStateChange?.()
+  }
+}
+
+/** stdio transport that runs the server in its own process group (kill(-pid)) with rate-limited stderr logging. */
+class GroupStdioTransport implements Transport {
+  private child: ChildProcess | null = null
+  private buf = new ReadBuffer()
+  private stderrLines = 0
+  private stderrWindow = 0
+  private suppressed = 0
+  onclose?: () => void
+  onerror?: (e: Error) => void
+  onmessage?: (m: JSONRPCMessage) => void
+
+  constructor(
+    private launch: Extract<McpLaunch, { transport: 'stdio' }>,
+    private log: Logger,
+    private id: string,
+  ) {}
+
+  async start() {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawnGroup(this.launch.command, this.launch.args, { env: this.launch.env, cwd: this.launch.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+      this.child = child
+      child.once('error', (e) => {
+        reject(e)
+        this.onerror?.(e)
+      })
+      child.once('spawn', () => resolve())
+      child.once('exit', (code, sig) => {
+        this.child = null
+        if (code !== 0 && code !== null) this.log.warn(`${this.id}: server exited with code ${code}`)
+        else if (sig && sig !== 'SIGTERM') this.log.warn(`${this.id}: server killed by ${sig}`)
+        this.onclose?.()
+      })
+      child.stdout!.on('data', (chunk: Buffer) => {
+        this.buf.append(chunk)
+        for (;;) {
+          let msg: JSONRPCMessage | null
+          try {
+            msg = this.buf.readMessage()
+          } catch (e) {
+            this.onerror?.(e as Error)
+            continue
+          }
+          if (!msg) break
+          this.onmessage?.(msg)
+        }
+      })
+      child.stdout!.on('error', (e) => this.onerror?.(e))
+      child.stdin!.on('error', (e) => this.onerror?.(e))
+      let partial = ''
+      child.stderr!.on('data', (chunk: Buffer) => {
+        partial += chunk.toString('utf8')
+        const lines = partial.split('\n')
+        partial = lines.pop() ?? ''
+        for (const l of lines) this.stderr(l)
+      })
+    })
+  }
+
+  private stderr(line: string) {
+    if (!line.trim()) return
+    const now = Date.now()
+    if (now - this.stderrWindow > 60_000) {
+      if (this.suppressed) this.log.debug(`${this.id} stderr: (${this.suppressed} lines suppressed)`)
+      this.stderrWindow = now
+      this.stderrLines = 0
+      this.suppressed = 0
+    }
+    if (++this.stderrLines > 20) {
+      this.suppressed++
+      return
+    }
+    this.log.debug(`${this.id} stderr: ${line.slice(0, 500)}`)
+  }
+
+  async send(message: JSONRPCMessage) {
+    const child = this.child
+    if (!child?.stdin?.writable) throw new Error('not connected')
+    await new Promise<void>((resolve, reject) => {
+      child.stdin!.write(serializeMessage(message), (e) => (e ? reject(e) : resolve()))
+    })
+  }
+
+  async close() {
+    const child = this.child
+    this.buf.clear()
+    if (!child) return
+    child.stdin?.end()
+    await stopChild(child, 3000)
+  }
+}
+
+function sessionGone(e: unknown) {
+  const code = (e as { code?: unknown })?.code
+  const msg = e instanceof Error ? e.message : ''
+  return code === 404 || /session not found|unknown session|invalid session/i.test(msg)
+}
+
+/** resolves after ms, or as soon as `signal` aborts */
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
+
+type RawContent = { type: string; text?: string; data?: string; mimeType?: string; resource?: { uri?: string; text?: string; mimeType?: string }; uri?: string; name?: string }
+
+/** MCP CallToolResult → igor ToolResult (text + images; everything else as short text). */
+export function convertResult(res: { content?: RawContent[]; structuredContent?: unknown; isError?: boolean }): ToolResult {
+  const out: ToolContent[] = []
+  for (const c of res.content ?? []) {
+    if (c.type === 'text') out.push({ type: 'text', text: clip(c.text ?? '') })
+    else if (c.type === 'image' && c.data && c.mimeType) out.push({ type: 'image', data: c.data, mimeType: c.mimeType })
+    else if (c.type === 'resource' && c.resource) out.push({ type: 'text', text: clip(c.resource.text ?? `[resource ${c.resource.uri ?? ''}]`) })
+    else if (c.type === 'resource_link') out.push({ type: 'text', text: `[file ${c.name ?? ''} ${c.uri ?? ''}]` })
+    else if (c.type === 'audio') out.push({ type: 'text', text: '[audio omitted]' })
+  }
+  if (out.length === 0 && res.structuredContent !== undefined) out.push({ type: 'text', text: clip(JSON.stringify(res.structuredContent)) })
+  if (out.length === 0) out.push({ type: 'text', text: res.isError ? 'The tool failed without saying why.' : 'Done (no output).' })
+  return { content: out, ...(res.isError ? { isError: true } : {}) }
+}
+
+function clip(t: string) {
+  return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT)}\n… [cut: ${t.length - MAX_TEXT} more characters; narrow the request]` : t
+}

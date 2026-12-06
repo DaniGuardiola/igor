@@ -1,0 +1,12 @@
+#!/usr/bin/with-contenv bash
+# Writes /run/igor/status.json every 60 s (memory, disk, sessions, long-lived processes) and the
+# installed-extras inventory /config/.igor/inventory.json once a day. Reports, never kills.
+# The scripts live in the read-only runtime mount, so they change without an image rebuild.
+while true; do
+  [ -x /opt/igor/runtime/igor-status ] && /opt/igor/runtime/igor-status >/dev/null 2>&1
+  inv=/config/.igor/inventory.json
+  if [ -x /opt/igor/runtime/igor-inventory ] && { [ ! -f "$inv" ] || [ -n "$(find "$inv" -mmin +1440 2>/dev/null)" ]; }; then
+    s6-setuidgid abc env HOME=/config /opt/igor/runtime/igor-inventory >/dev/null 2>&1
+  fi
+  sleep 60
+done

@@ -1,0 +1,47 @@
+#!/bin/bash
+# igor-inventory: what the agents installed on top of the image, in /config/.igor/inventory.json
+# (apt extras, ~/.local/bin, uv tools, npm globals, pipx; apt packages still waiting to be reinstalled
+# after an upgrade are in /config/.igor/apt-pending.txt). Run once a day by svc-igor-status as the
+# desktop user; igor's Health panel lists it and offers "Bake into image" for each entry.
+set -u
+OUT=/config/.igor/inventory.json
+mkdir -p /config/.igor
+. /etc/profile.d/igor.sh 2>/dev/null
+
+# apt extras with their install date from dpkg's log (when it still has it)
+apt=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' /config/.igor/apt-packages.txt 2>/dev/null | while read -r p; do
+  ver=$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)
+  when=$(zgrep -h " install $p:" /var/log/dpkg.log* 2>/dev/null | sort | tail -n 1 | cut -d' ' -f1)
+  printf '%s\t%s\t%s\n' "$p" "$ver" "$when"
+done | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
+  {name:.[0], version:(if .[1]=="" then null else .[1] end), installedOn:(if .[2]=="" then null else .[2] end)})')
+
+# ~/.local/bin, without what the base image puts there itself (proot-apps: its files, and a `bwrap`
+# link to proot). `shadows`: a baked tool of the same name that this one hides (it is first on PATH),
+# e.g. a user-installed claude over the pinned one; remove it once the image has what was needed.
+bins=$(find /config/.local/bin -maxdepth 1 \( -type f -o -type l \) -printf '%f\t%TY-%Tm-%Td\n' 2>/dev/null | sort |
+  while IFS=$'\t' read -r name day; do
+    if [ -e "/proot-apps/$name" ] && cmp -s "/proot-apps/$name" "/config/.local/bin/$name"; then continue; fi
+    if [ "$name" = bwrap ] && [ "$(readlink "/config/.local/bin/bwrap")" = proot ]; then continue; fi
+    shadow=
+    for d in /opt/igor/runtime /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+      if [ -x "$d/$name" ]; then shadow="$d/$name"; break; fi
+    done
+    printf '%s\t%s\t%s\n' "$name" "$day" "$shadow"
+  done | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
+    {name:.[0], modifiedOn:.[1], shadows:(if (.[2] // "")=="" then null else .[2] end)})')
+
+uvt=$(uv tool list 2>/dev/null | awk '/^[^- ]/ {v=$2; sub(/^v/,"",v); printf "%s\t%s\n", $1, v}' |
+  jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") | {name:.[0], version:.[1]})')
+
+npmg=$(npm ls -g --depth=0 --json 2>/dev/null | jq -c '[.dependencies // {} | to_entries[] | {name:.key, version:.value.version}]' 2>/dev/null)
+[ -n "$npmg" ] || npmg='[]'
+
+pipx=$(pipx list --json 2>/dev/null | jq -c '[.venvs // {} | to_entries[] | {name:.key, version:.value.metadata.main_package.package_version}]' 2>/dev/null)
+[ -n "$pipx" ] || pipx='[]'
+
+tmp=$(mktemp /config/.igor/.inventory.XXXXXX) || exit 1
+jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --argjson apt "$apt" --argjson bin "$bins" --argjson uv "$uvt" --argjson npm "$npmg" --argjson pipx "$pipx" \
+  '{generatedAt:$at, apt:$apt, uv:$uv, npm:$npm, pipx:$pipx, localBin:$bin}' > "$tmp" \
+  && mv -f "$tmp" "$OUT" || { rm -f "$tmp"; exit 1; }

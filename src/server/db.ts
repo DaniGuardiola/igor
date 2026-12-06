@@ -1,0 +1,248 @@
+import { DatabaseSync } from 'node:sqlite'
+import { paths } from './config'
+
+export type DB = DatabaseSync
+
+const MIGRATIONS: string[] = [
+  /* 1 */ `
+  CREATE TABLE agent (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    avatar TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    brain TEXT NOT NULL DEFAULT 'claude',
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL DEFAULT 'medium',
+    approvals TEXT NOT NULL DEFAULT 'smart',
+    connectors TEXT NOT NULL DEFAULT '[]',      -- JSON array of connector ids
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE thread (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                          -- main | task
+    title TEXT NOT NULL DEFAULT '',
+    parent_thread_id TEXT,
+    brain_session_id TEXT,                       -- claude session id / codex session id
+    brain TEXT,                                  -- brain that owns brain_session_id
+    status TEXT NOT NULL DEFAULT 'idle',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX thread_agent ON thread(agent_id, kind, updated_at);
+
+  CREATE TABLE message (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    parts TEXT NOT NULL,                         -- JSON MessagePart[]
+    source TEXT NOT NULL,
+    run_id TEXT,
+    external_id TEXT,                            -- e.g. matrix event id
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX message_thread ON message(thread_id, created_at);
+  CREATE INDEX message_external ON message(external_id);
+
+  CREATE VIRTUAL TABLE message_fts USING fts5(text, message_id UNINDEXED, thread_id UNINDEXED);
+
+  CREATE TABLE event (
+    thread_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    run_id TEXT,
+    type TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (thread_id, seq)
+  );
+
+  CREATE TABLE run (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    trigger TEXT NOT NULL,                       -- MessageSource that started it
+    status TEXT NOT NULL,                        -- running | done | error | interrupted
+    error TEXT,
+    sent_to_user INTEGER NOT NULL DEFAULT 0,     -- did the run call send_to_user
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+  CREATE INDEX run_thread ON run(thread_id, started_at);
+
+  CREATE TABLE approval (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    run_id TEXT,
+    tool_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    effect TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_via TEXT
+  );
+
+  CREATE TABLE schedule (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+    task TEXT NOT NULL,
+    "when" TEXT NOT NULL,
+    recurring INTEGER NOT NULL,
+    next_run_at TEXT,
+    last_run_at TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE watch (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    description TEXT NOT NULL,
+    match TEXT NOT NULL,                         -- JSON
+    task TEXT NOT NULL,
+    on_timeout TEXT,
+    expires_at TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE todo (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    due TEXT,
+    done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    done_at TEXT
+  );
+
+  CREATE TABLE takeover (
+    id TEXT PRIMARY KEY,
+    token TEXT NOT NULL UNIQUE,
+    agent_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+
+  CREATE TABLE file (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    path TEXT NOT NULL,                          -- absolute path on disk
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE connector_setting (
+    id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    config TEXT NOT NULL DEFAULT '{}'
+  );
+
+  CREATE TABLE channel (
+    id TEXT PRIMARY KEY,                         -- e.g. matrix-<agentId>
+    kind TEXT NOT NULL,                          -- matrix
+    agent_id TEXT REFERENCES agent(id) ON DELETE SET NULL,
+    config TEXT NOT NULL DEFAULT '{}',           -- JSON: homeserver, botUserId, roomId, ownerUserId, dataDir
+    enabled INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+  /* 2 */ `
+  -- connectors the owner added (MCP servers). How each one runs, secrets included, lives in
+  -- ~/.igor/connectors/<id>/connector.json (0600), never here.
+  CREATE TABLE custom_connector (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    icon TEXT NOT NULL DEFAULT 'plug',
+    created_at TEXT NOT NULL
+  );
+  `,
+  /* 3 */ `
+  -- the agent's folder under agents/ is fixed when it is made (the slug follows the name; the brain's
+  -- working folder and memory paths live in the folder, so it never moves)
+  ALTER TABLE agent ADD COLUMN folder TEXT;
+  UPDATE agent SET folder = slug;
+  -- drafts made at /new: 1 while being set up; setup_ready = the assistant called finish_setup
+  ALTER TABLE agent ADD COLUMN setup INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent ADD COLUMN setup_ready INTEGER NOT NULL DEFAULT 0;
+  -- when the assistant last changed its own profile or instructions
+  ALTER TABLE agent ADD COLUMN self_edited_at TEXT;
+  -- slugs an agent had before a rename: /a/<old> keeps working
+  CREATE TABLE agent_alias (
+    slug TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL
+  );
+  `,
+]
+
+let db: DatabaseSync | null = null
+
+export function openDb(file = paths.db): DatabaseSync {
+  if (db) return db
+  db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;')
+  const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  for (let i = version; i < MIGRATIONS.length; i++) {
+    db.exec('BEGIN')
+    try {
+      db.exec(MIGRATIONS[i])
+      db.exec(`PRAGMA user_version = ${i + 1}`)
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    }
+  }
+  return db
+}
+
+export function getDb(): DatabaseSync {
+  if (!db) throw new Error('db not opened')
+  return db
+}
+
+export function tx<T>(fn: () => T): T {
+  const d = getDb()
+  d.exec('BEGIN')
+  try {
+    const r = fn()
+    d.exec('COMMIT')
+    return r
+  } catch (e) {
+    d.exec('ROLLBACK')
+    throw e
+  }
+}
+
+export const now = () => new Date().toISOString()
+
+export function kvGet<T>(key: string): T | null {
+  const row = getDb().prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined
+  return row ? (JSON.parse(row.value) as T) : null
+}
+
+export function kvDelete(key: string) {
+  getDb().prepare('DELETE FROM kv WHERE key = ?').run(key)
+}
+
+export function kvSet(key: string, value: unknown) {
+  getDb()
+    .prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(key, JSON.stringify(value))
+}

@@ -1,0 +1,72 @@
+#!/bin/bash
+# igor: setup of the persistent volumes on every boot (runs as root, before the services start).
+# Keep it fast: Chrome (and with it the computer) waits for it.
+set -u
+
+# the agent's places; the linuxserver init has already made abc own /config itself
+mkdir -p /config/workspace /config/scratch /config/Downloads /config/chrome /config/.igor \
+  /config/.local/bin /config/.local/share /config/.claude /config/.codex
+chown abc:abc /config/workspace /config/scratch /config/Downloads /config/chrome /config/.igor \
+  /config/.local /config/.local/bin /config/.local/share /config/.claude /config/.codex
+mkdir -p /cache/npm /cache/uv /cache/pip
+chown abc:abc /cache /cache/npm /cache/uv /cache/pip
+
+# the base image's first boot appends `export PATH="$HOME/.local/bin:$PATH"` to ~/.bashrc, which would
+# put user installs ahead of the image's pinned tools in interactive shells (igor.sh sets PATH)
+if grep -qxF 'export PATH="$HOME/.local/bin:$PATH"' /config/.bashrc 2>/dev/null; then
+  sed -i '\#^export PATH="\$HOME/\.local/bin:\$PATH"$#d' /config/.bashrc
+fi
+
+# /run/igor (a tmpfs when igor runs the container): session pidfiles, takeover flag, status.json.
+# Nothing survives a restart, so stale pidfiles go.
+mkdir -p /run/igor/sessions
+chown abc:abc /run/igor /run/igor/sessions
+chmod 755 /run/igor /run/igor/sessions
+rm -f /run/igor/sessions/*.pid
+
+# Debian packages the agents installed with apt (recorded in /config/.igor/apt-packages.txt by the
+# apt hook) come back after an image upgrade. The ones not installed in this container are noted as
+# pending (apt-record keeps pending ones in the list until they are installed), then reinstalled one
+# by one in the background, so the desktop and Chrome don't wait for apt and one bad name (renamed,
+# gone from Debian, a local .deb) or no network loses nothing: what fails stays pending for next boot.
+LIST=/config/.igor/apt-packages.txt
+PENDING=/config/.igor/apt-pending.txt
+if [ -s "$LIST" ]; then
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' "$LIST" | grep -v '^$' | while read -r p; do
+    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || echo "$p"
+  done > "$PENDING.tmp"
+  mv -f "$PENDING.tmp" "$PENDING"
+  # drop what the image now bakes in (pending ones stay listed)
+  [ -x /opt/igor/runtime/apt-record ] && /opt/igor/runtime/apt-record
+  if [ -s "$PENDING" ]; then
+    echo "[igor] reinstalling apt packages in the background: $(xargs < "$PENDING")"
+    LOG=/config/.igor/apt-reinstall.log
+    [ -f "$LOG" ] && tail -n 300 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG"
+    setsid nohup timeout 1800 bash -c '
+      PENDING=$1
+      echo "[$(date -u +%FT%TZ)] reinstalling: $(xargs < "$PENDING")"
+      if timeout 300 apt-get update -qq; then
+        while read -r p; do
+          [ -n "$p" ] || continue
+          if DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -qq --no-install-recommends "$p" </dev/null; then
+            echo "installed $p"
+          else
+            echo "could not install $p; kept for the next boot"
+          fi
+        done < "$PENDING"
+      else
+        echo "apt-get update failed; the list is kept for the next boot"
+      fi
+      # what is still missing stays pending
+      while read -r p; do
+        [ -n "$p" ] || continue
+        dpkg-query -W -f="\${Status}" "$p" 2>/dev/null | grep -q "install ok installed" || echo "$p"
+      done < "$PENDING" > "$PENDING.tmp" && mv -f "$PENDING.tmp" "$PENDING"
+      [ -x /opt/igor/runtime/apt-record ] && /opt/igor/runtime/apt-record
+      echo "[$(date -u +%FT%TZ)] done; still pending: $(xargs < "$PENDING")"
+    ' igor-apt-reinstall "$PENDING" >> "$LOG" 2>&1 < /dev/null &
+  fi
+else
+  rm -f "$PENDING"
+fi
+exit 0

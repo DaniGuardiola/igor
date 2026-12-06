@@ -1,0 +1,17 @@
+#!/usr/bin/with-contenv bash
+# Keeps Google Chrome running on the desktop. s6 runs this again whenever it exits.
+
+# wait for the X display Selkies starts
+for _ in $(seq 1 120); do
+  if [ -e /tmp/.X11-unix/X1 ] && s6-setuidgid abc xdpyinfo -display :1 >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+
+# Chrome started some other way (desktop shortcut) owns the profile: wait for it instead of
+# starting a second one (which would only open a window and exit, in a loop)
+while pgrep -u abc -f -- "--user-data-dir=/config/chrome" >/dev/null; do sleep 5; done
+
+sleep 2
+cd /config || exit 1
+# a private session bus keeps Chrome from logging D-Bus errors forever
+exec s6-setuidgid abc env HOME=/config dbus-run-session -- /usr/local/bin/igor-chrome

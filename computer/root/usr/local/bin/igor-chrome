@@ -1,0 +1,29 @@
+#!/bin/bash
+# The one browser of igor's computer: a persistent profile under /config with DevTools (CDP) on
+# 127.0.0.1:9222 inside the container. Launched by the svc-chrome s6 service (which restarts it if it
+# dies) and by every desktop shortcut; a second launch just opens a window in the running Chrome.
+PROFILE=/config/chrome
+mkdir -p "$PROFILE" /config/Downloads
+
+# stale singleton locks after a crash or container restart make Chrome refuse to start
+if ! pgrep -u "$(id -u)" -f -- "--user-data-dir=$PROFILE" >/dev/null; then
+  rm -f "$PROFILE"/Singleton*
+fi
+
+exec /usr/local/lib/igor-browser \
+  --user-data-dir="$PROFILE" \
+  --remote-debugging-port=9222 \
+  --no-first-run \
+  --no-default-browser-check \
+  --password-store=basic \
+  --hide-crash-restore-bubble \
+  --disable-session-crashed-bubble \
+  --force-renderer-accessibility \
+  --disk-cache-size=268435456 \
+  --window-position=0,0 \
+  --window-size=1440,900 \
+  --start-maximized \
+  --lang=en-US \
+  --accept-lang=en-US,en \
+  --enable-unsafe-swiftshader \
+  "$@"

@@ -1,0 +1,255 @@
+// Typed client for the HTTP contract in src/shared/api.ts. The only place the web app talks to the server.
+import type {
+  AddMatrixAccountInput,
+  AgentAvatarOption,
+  AgentDetail,
+  ChatGptLogin,
+  ClaudeLogin,
+  CreateAgentInput,
+  CreateDraftInput,
+  MessagesPage,
+  OwnerProfileInput,
+  PostMessageInput,
+  UpdateAgentInput,
+  UploadedFile,
+} from '@shared/api'
+import type {
+  Agent,
+  Approval,
+  BrainStatus,
+  ComputerStatus,
+  ConnectorDetail,
+  ConnectorInfo,
+  ConnectorTestResult,
+  CustomTransport,
+  MatrixAccount,
+  MemoryFile,
+  Message,
+  NewConnector,
+  OwnerProfile,
+  Schedule,
+  SetupState,
+  Takeover,
+  Thread,
+  Todo,
+  ToolPolicy,
+  Watch,
+} from '@shared/types'
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+const DEFAULT_TIMEOUT = 20_000
+
+/** Turn whatever the server or the network said into one human sentence. */
+async function errorFrom(res: Response): Promise<ApiError> {
+  let detail = ''
+  try {
+    const text = await res.text()
+    try {
+      const json = JSON.parse(text) as { error?: unknown; message?: unknown }
+      const m = json.error ?? json.message
+      detail = typeof m === 'string' ? m : ''
+    } catch {
+      detail = text.length < 200 && !text.trimStart().startsWith('<') ? text : ''
+    }
+  } catch {
+    // ignore
+  }
+  if (!detail) {
+    if (res.status === 401 || res.status === 403) detail = 'You are signed out. Reload the page to sign in again.'
+    else if (res.status === 404) detail = "That doesn't exist anymore."
+    else if (res.status === 413) detail = 'That file is too big.'
+    else if (res.status === 502 || res.status === 503 || res.status === 504) detail = "igor isn't answering right now. Is it running?"
+    else detail = `Something went wrong (${res.status}).`
+  }
+  return new ApiError(detail, res.status)
+}
+
+interface RequestOptions {
+  method?: string
+  body?: unknown
+  form?: FormData
+  timeout?: number
+  signal?: AbortSignal
+}
+
+export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const ctrl = new AbortController()
+  const timeout = setTimeout(() => ctrl.abort(new DOMException('timeout', 'TimeoutError')), opts.timeout ?? DEFAULT_TIMEOUT)
+  const onAbort = () => ctrl.abort(opts.signal?.reason)
+  opts.signal?.addEventListener('abort', onAbort, { once: true })
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method: opts.method ?? (opts.body !== undefined || opts.form ? 'POST' : 'GET'),
+      headers: opts.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+      body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+      signal: ctrl.signal,
+      credentials: 'same-origin',
+    })
+  } catch (e) {
+    if (opts.signal?.aborted) throw e
+    if (ctrl.signal.aborted) throw new ApiError('igor took too long to answer. Try again in a moment.', 0)
+    throw new ApiError("Can't reach igor. Check your connection.", 0)
+  } finally {
+    clearTimeout(timeout)
+    opts.signal?.removeEventListener('abort', onAbort)
+  }
+  if (!res.ok) throw await errorFrom(res)
+  if (res.status === 204) return undefined as T
+  const type = res.headers.get('content-type') ?? ''
+  if (!type.includes('json')) {
+    // Cloudflare Access login pages come back as HTML with 200
+    if (type.includes('text/html')) throw new ApiError('You are signed out. Reload the page to sign in again.', 401)
+    return (await res.text()) as T
+  }
+  return (await res.json()) as T
+}
+
+const q = (params: Record<string, string | number | undefined | null>) => {
+  const s = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') s.set(k, String(v))
+  const str = s.toString()
+  return str ? `?${str}` : ''
+}
+
+const enc = encodeURIComponent
+
+export const api = {
+  setup: () => request<SetupState>('/api/setup'),
+  getProfile: () => request<OwnerProfile | null>('/api/profile'),
+  putProfile: (input: OwnerProfileInput) => request<OwnerProfile>('/api/profile', { method: 'PUT', body: input }),
+  /** just the zone: works before the owner has a name (first run) */
+  putTimezone: (timezone: string) => request<{ timezone: string }>('/api/profile/timezone', { method: 'PUT', body: { timezone } }),
+
+  agents: () => request<Agent[]>('/api/agents'),
+  agent: (id: string) => request<AgentDetail>(`/api/agents/${enc(id)}`),
+  createAgent: (input: CreateAgentInput) => request<Agent>('/api/agents', { body: input, timeout: 60_000 }),
+  /** a draft for the chat-first setup at /new/<id>; the server starts its greeting right away */
+  createDraft: (input: Omit<CreateDraftInput, 'setup'>) =>
+    request<Agent>('/api/agents', { body: { ...input, setup: true } satisfies CreateDraftInput, timeout: 60_000 }),
+  agentAvatars: (id: string) => request<AgentAvatarOption[]>(`/api/agents/${enc(id)}/avatars`),
+  updateAgent: (id: string, input: UpdateAgentInput) =>
+    request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
+  deleteAgent: (id: string) => request<{ ok: true }>(`/api/agents/${enc(id)}`, { method: 'DELETE' }),
+  /** a draft whose greeting didn't run says hello now (if its brain is ready) */
+  greetAgent: (id: string) => request<{ started: boolean }>(`/api/agents/${enc(id)}/greet`, { method: 'POST' }),
+  tasks: (agentId: string) => request<Thread[]>(`/api/agents/${enc(agentId)}/tasks`),
+  schedules: (agentId: string) => request<Schedule[]>(`/api/agents/${enc(agentId)}/schedules`),
+  watches: (agentId: string) => request<Watch[]>(`/api/agents/${enc(agentId)}/watches`),
+  todos: (agentId: string) => request<Todo[]>(`/api/agents/${enc(agentId)}/todos`),
+  deleteSchedule: (id: string) => request<{ ok: true }>(`/api/schedules/${enc(id)}`, { method: 'DELETE' }),
+  deleteWatch: (id: string) => request<{ ok: true }>(`/api/watches/${enc(id)}`, { method: 'DELETE' }),
+  setTodoDone: (id: string, done: boolean) => request<Todo>(`/api/todos/${enc(id)}`, { method: 'PATCH', body: { done } }),
+
+  thread: (id: string) => request<Thread>(`/api/threads/${enc(id)}`),
+  messages: (threadId: string, opts: { before?: string; limit?: number } = {}) =>
+    request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q({ before: opts.before, limit: opts.limit })}`),
+  postMessage: (threadId: string, input: PostMessageInput) =>
+    request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
+  interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),
+  streamUrl: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
+
+  uploadFile: (file: File | Blob, name?: string, signal?: AbortSignal) => {
+    const form = new FormData()
+    form.append('file', file, name ?? (file instanceof File ? file.name : 'file'))
+    return request<UploadedFile>('/api/files', { form, timeout: 120_000, signal })
+  },
+  fileUrl: (id: string) => `/api/files/${enc(id)}`,
+  transcribe: (audio: Blob, name = 'voice-note.webm') => {
+    const form = new FormData()
+    form.append('file', audio, name)
+    return request<{ text: string }>('/api/transcribe', { form, timeout: 90_000 })
+  },
+
+  approvals: (agentId: string) => request<Approval[]>(`/api/approvals${q({ agentId })}`),
+  resolveApproval: (id: string, approved: boolean) =>
+    request<Approval>(`/api/approvals/${enc(id)}`, { body: { approved } }),
+
+  connectors: () => request<ConnectorInfo[]>('/api/connectors'),
+  setConnectorEnabled: (id: string, enabled: boolean) =>
+    request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: { enabled } }),
+  installConnector: (id: string) =>
+    request<ConnectorDetail>(`/api/connectors/${enc(id)}/install`, { method: 'POST', timeout: 30_000 }),
+  checkConnector: (id: string) =>
+    request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
+  connector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`),
+  updateConnector: (id: string, patch: ConnectorPatch) =>
+    request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
+  /** built-ins only; secret fields: null or absent = keep, "" = clear */
+  saveConnectorSettings: (id: string, values: Record<string, string | null>) =>
+    request<ConnectorDetail>(`/api/connectors/${enc(id)}/settings`, { method: 'PUT', body: { values }, timeout: 45_000 }),
+  setToolPolicy: (id: string, tool: string, policy: ToolPolicy) =>
+    request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
+  createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
+  /** a throwaway connection; the server gives up after 30 s */
+  testConnector: (body: ConnectorTestInput) => request<ConnectorTestResult>('/api/connectors/test', { body, timeout: 40_000 }),
+  deleteConnector: (id: string) => request<{ ok: true }>(`/api/connectors/${enc(id)}`, { method: 'DELETE' }),
+
+  brains: () => request<BrainStatus[]>('/api/brains'),
+  claudeLogin: () => request<ClaudeLogin | null>('/api/brains/claude/login'),
+  /** may have to start the computer first */
+  startClaudeLogin: () => request<ClaudeLogin>('/api/brains/claude/login', { method: 'POST', timeout: 5 * 60_000 }),
+  submitClaudeCode: (code: string) => request<BrainStatus>('/api/brains/claude/login/code', { body: { code }, timeout: 100_000 }),
+  cancelClaudeLogin: () => request<{ ok: true }>('/api/brains/claude/login', { method: 'DELETE' }),
+  signOutClaude: () => request<BrainStatus>('/api/brains/claude/logout', { method: 'POST', timeout: 45_000 }),
+  chatgptLogin: () => request<ChatGptLogin | null>('/api/brains/chatgpt/login'),
+  startChatgptLogin: () => request<ChatGptLogin>('/api/brains/chatgpt/login', { method: 'POST', timeout: 45_000 }),
+
+  matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),
+  /** signs in once (the server may take a while to set up encryption) */
+  addMatrixAccount: (input: AddMatrixAccountInput) =>
+    request<MatrixAccount>('/api/matrix/accounts', { body: input, timeout: 90_000 }),
+  removeMatrixAccount: (id: string) =>
+    request<{ ok: true }>(`/api/matrix/accounts/${enc(id)}`, { method: 'DELETE', timeout: 45_000 }),
+
+  computer: () => request<ComputerStatus>('/api/computer'),
+  startComputer: () => request<ComputerStatus>('/api/computer/start', { method: 'POST', timeout: 120_000 }),
+  rollbackComputer: () => request<ComputerStatus>('/api/computer/rollback', { method: 'POST', timeout: 60_000 }),
+  applyComputerVmConfig: () => request<ComputerStatus>('/api/computer/apply-vm-config', { method: 'POST', timeout: 60_000 }),
+  takeover: (token: string) => request<Takeover>(`/api/takeovers/${enc(token)}`),
+  finishTakeover: (token: string, outcome: 'done' | 'cant', note?: string) =>
+    request<Takeover>(`/api/takeovers/${enc(token)}/done`, { body: { outcome, note } }),
+
+  memory: (agentId: string) => request<MemoryFile[]>(`/api/memory${q({ agentId })}`),
+  memoryFile: (path: string) => request<{ path: string; content: string }>(`/api/memory/file${q({ path })}`),
+  saveMemoryFile: (path: string, content: string) =>
+    request<MemoryFile>('/api/memory/file', { method: 'PUT', body: { path, content } }),
+  deleteMemoryFile: (path: string) => request<{ ok: true }>(`/api/memory/file${q({ path })}`, { method: 'DELETE' }),
+}
+
+/** PATCH /api/connectors/:id — name, description and transport only for connectors you added */
+export interface ConnectorPatch {
+  enabled?: boolean
+  name?: string
+  description?: string
+  transport?: CustomTransport
+}
+
+/** POST /api/connectors/test: a new connector, or edits to one you added (null values = the saved ones) */
+export type ConnectorTestInput = NewConnector | { id: string; transport: CustomTransport }
+
+/** Global app events (mirrors AppEvent in src/server/bus.ts) */
+export type AppEvent =
+  | { type: 'agents.changed' }
+  | { type: 'thread.changed'; threadId: string; agentId: string }
+  | { type: 'connectors.changed' }
+  | { type: 'computer.changed' }
+  | { type: 'approvals.changed'; agentId: string }
+  | { type: 'brains.changed' }
+  /** the owner's profile or shared/USER.md changed */
+  | { type: 'profile.changed' }
+
+export function humanError(e: unknown): string {
+  if (e instanceof ApiError) return e.message
+  if (e instanceof Error && e.message) return e.message
+  return 'Something went wrong.'
+}

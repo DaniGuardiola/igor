@@ -1,0 +1,293 @@
+# igor — architecture
+
+igor is a personal assistant app. One Node 24 process on the owner's Mac runs everything: the
+assistants' brains, the connectors (mail, calendar, chats, passwords, bank, …), the scheduler,
+the web app (local by default; optionally reachable from other devices, see
+[Remote access](#remote-access-optional)), and the agents' computer (a persistent Linux desktop in
+Docker).
+
+## Principles
+
+- **Boring runtime.** One process, SQLite (`node:sqlite`), plain files for things people read
+  (memory, instructions). No Temporal, no queues-as-a-service, no plugin framework.
+- **Rules live in code and tools, not the prompt.** Approvals, delivery, signs of life (👀), caps.
+- **Nothing about the owner in the code.** igor knows nothing about its owner until onboarding asks:
+  no name, timezone, Matrix id or assistant hard-coded anywhere. Everything the model or the owner
+  reads uses the owner's profile name (fallback: "the user" for the model, "you" in the UI).
+  Deployment values (public URL, Cloudflare Access team and aud, the live view's host) are empty in
+  the code's defaults and set in `settings.json`.
+- **igor is the app, not a persona.** UI copy never speaks as igor in the first person, and prompts
+  never tell the model it is igor: each assistant is its own named agent that runs inside igor.
+- **Only an explicit message reaches the owner from background work.** In the main chat, the assistant's
+  reply text is the message. Background runs (reminders, watches, helpers) must call `send_to_user`.
+  A background run that ends with text but no send gets one nudge, then its text is sent.
+- **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
+  Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model.
+- **No model fallback.** If a brain is signed out or rate-limited, pause, say so once, resume later.
+- **No leaks.** Every subprocess has an owner, an idle timeout and is killed with its process group.
+  Every map keyed by thread/run is cleaned up on completion. Event logs are folded, not kept in RAM.
+- **Mobile-first, calm UI.** Claude.ai-like reading column, no dashboard clutter.
+
+## Layout
+
+```
+src/
+  shared/            types used by both web and server (domain + API)
+  server/
+    main.ts          boot + wiring (createX(deps) for every module)
+    config.ts        paths (IGOR_HOME=~/.igor), ports, settings file
+    owner.ts         the owner's profile: ownerProfile(), ownerName(fallback), ownerTimezone()
+    setup.ts         what onboarding/setup needs (SetupState)
+    db.ts            node:sqlite + schema/migrations
+    bus.ts           in-process event bus (thread events, app events)
+    log.ts           tiny structured logger
+    http/            Hono app: auth (Cloudflare Access JWT), REST, SSE, static, /computer proxy
+    agents/          agent store (db rows + files under ~/.igor/agents/<slug>/), prompt builder
+    threads/         threads, message store, event log, conversation actor (run queue, steering)
+    brains/          claude.ts (Agent SDK, CLI in the computer), chatgpt.ts (TanStack AI + Codex in the computer)
+    tools/           tool registry, approvals, igor's own tools
+    connectors/      connector catalog, MCP client manager (stdio/http), status + health
+    channels/matrix/ Matrix channel (one bot account per agent, E2EE; no setup flow yet)
+    computer/        docker lifecycle, exec helpers, takeover, send_file paths, live-view proxy
+    scheduler/       schedules (one-off + recurring), watches, todos
+    transcription.ts Groq whisper
+  web/               Vite + React 19 SPA (TanStack Router + Query, Tailwind v4)
+computer/            Dockerfile + scripts for the agents' computer image
+prompts/             base system prompt and house rules (markdown)
+scripts/             install/service scripts
+```
+
+## Home folder: `~/.igor` (override `IGOR_HOME`)
+
+```
+igor.db                     SQLite: agents, threads, messages, events, runs, schedules, watches,
+                            todos, approvals, connector settings, matrix seen ids, kv
+settings.json               global settings (port, public URL, default brain, owner name + timezone, …)
+secrets/                    0600 files: groq-key, …
+shared/USER.md              about the owner: the profile's "about" (shared by all agents, user-editable)
+shared/memory/*.md          shared memory notes
+agents/<slug>/AGENTS.md     role + personality (user-editable, shown in UI)
+agents/<slug>/memory/*.md   the agent's own notes
+connectors/<id>/            connector config and credentials (keep perms 0600/0700)
+channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
+files/<threadId>/           attachments in and out
+logs/                       igor.log, server.log
+```
+
+## Owner profile (`src/server/owner.ts`)
+
+`OwnerProfile = { name, timezone, about }`, `null` until onboarding saved a name.
+
+- Storage: `name` and `timezone` in `settings.json` under `owner` (defaults: empty); `about` is the
+  content of `shared/USER.md`, the same file the agents read and may extend through their memory tools.
+- `timezone` comes from the browser during onboarding; when never set, the server's own Intl zone.
+- API: `GET /api/profile` → `OwnerProfile | null`; `PUT /api/profile` (`OwnerProfileInput`: name
+  required, trimmed, 1-60 chars; about up to 16k chars, the prompt's cap for USER.md; timezone a valid IANA zone, else 400). A save
+  emits the `profile.changed` app event (so does any write to `shared/USER.md`: the memory API or an
+  agent's remember/forget). `about` is optional and left alone when missing; the web sends it only
+  when the owner edited it, so a save never overwrites what the agents added.
+  `GET /api/setup` carries it as `owner`.
+- Server helpers: `ownerName(fallback = 'the user')` for prompts, tool descriptions and results;
+  `ownerTimezone()` for "now" in prompts, schedules, the brains' `TZ` and the computer. Tool
+  providers run per session, so descriptions pick up a renamed owner on the next session.
+- Prompt slots: `{{owner_name}}` (name or "the user") and `{{user_profile}}` ("Name: …" + USER.md;
+  "No profile yet." while no name is saved, whatever USER.md holds).
+  Default agent instructions (written to AGENTS.md) name no person.
+- The Matrix owner (who a bot talks to) is `OwnerProfile.matrixUserId` (Settings → Matrix); each channel row's
+  `config.ownerUserId` follows it, never a default.
+- Web: on first run the new assistant asks for the name in its setup chat (`set_owner_profile`), or
+  the owner types it in the setup panel; when assistants exist but no name is saved, the app asks
+  once per visit in a small dialog (`components/owner-prompt.tsx`).
+
+## Data model (see `src/server/db.ts` for the authoritative schema)
+
+- **agent**: id, slug, name, avatar, description, brain (`claude`|`chatgpt`), model, effort,
+  approvals (`smart`|`always`|`never`), connectors (enabled ids), createdAt. Instructions + memory are
+  files.
+- **thread**: id, agentId, kind (`main` | `task`), title, parentThreadId, brainSessionId (Claude session
+  id / codex session id), status, createdAt, updatedAt. Every agent has exactly one `main` thread: the
+  conversation shared by the web app and (once it can be set up) Matrix. `task` threads are
+  background runs (reminders, watches, helpers); they show in the UI as collapsible "background
+  work" items.
+- **message**: id, threadId, role (`user`|`assistant`|`system`), parts (JSON, see `shared/types.ts`),
+  source (`web`|`matrix`|`schedule`|`watch`|`agent`|`system`), createdAt, runId. Stored when a message is
+  complete (user message on arrival; assistant message at run end, folded from events).
+- **event**: threadId, seq, runId, type, data (JSON). Append-only AG-UI event log of runs, used to
+  stream live to the web and to resume a reconnecting client (`after=seq`). Pruned: events of runs
+  older than 2 days are deleted (messages remain).
+- **run**: id, threadId, trigger, status (`running`|`done`|`error`|`interrupted`), startedAt, endedAt,
+  error.
+
+## Streaming (AG-UI)
+
+All live activity is AG-UI events (types from `@tanstack/ai` — it pins `@ag-ui/core`; never install a
+second copy). The conversation actor appends each event to the `event` table and publishes it on the
+bus. The web subscribes with SSE: `GET /api/threads/:id/stream?after=<seq>` (event id = seq, 20 s
+ping). Besides brain events, igor emits `CUSTOM` events:
+
+| name | value |
+|---|---|
+| `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web) |
+| `igor.message` | a stored assistant/system message (final, folded) |
+| `igor.approval` | `Approval` (requested / resolved) |
+| `igor.run` | `{ runId, status }` run lifecycle (running, done, error, interrupted) |
+| `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
+| `igor.takeover` | `Takeover` (requested / active / done) |
+
+## Brains (`src/server/brains`)
+
+Interface in `brains/types.ts`. One `BrainSession` per thread, opened lazily, closed after 10 min
+idle (resume via stored session id). Max 4 live sessions; the least recently used is closed first.
+
+- **Claude (default)**: `@anthropic-ai/claude-agent-sdk` `query()` in streaming-input mode on the
+  Mac; the CLI process itself runs in the computer. `spawnClaudeCodeProcess` (`brains/claude-spawn.ts`)
+  turns the SDK's spawn into `docker exec -i -u abc -w /config/workspace/<slug> -e CLAUDE_CODE_OAUTH_TOKEN
+  … igor-computer igor-run claude-<thread>-<rand> claude <flags>`: the image's pinned CLI (the SDK's
+  paired version), one process group per session, stopped with `igor-run --kill` (killing the docker
+  client doesn't stop it), `igor-run --kill-all` once when igor starts, before anything can start there
+(every igor-run start awaits it). The
+  env is translated, not passed through (no Mac HOME/PATH/USER, no API keys; `HOME=/config`,
+  `CLAUDE_CONFIG_DIR=/config/.claude`, `AGENT_BROWSER_SESSION`, `TZ`). Sign-in: `claude setup-token`
+  run in the computer under a pty (`brains/claude-login.ts`, "Sign in to Claude" in Settings); the
+  token is saved in `~/.igor/secrets/claude-oauth-token` and passed by name only (bare `-e NAME`, value
+  in the docker CLI's own env), stderr tails are redacted. Status: `claude auth status --json` in the
+  computer. Native tools `Bash Read Write Edit Glob Grep WebSearch WebFetch TodoWrite`,
+  `permissionMode: 'dontAsk'` (the computer is the boundary; igor's approvals stay inside its tools),
+  `additionalDirectories` = the agent's folder, `shared/`, `files/`, `/config`, `/tmp`. igor tools as an
+  in-process SDK MCP server (`brains/claude-mcp.ts`, `mcpServers.igor`, 45-min per-call timeout)
+  carried over the same stdio pipe: no port and no tool token reach the computer. Custom system prompt,
+  SDK isolation (`settingSources: []`, auto memory off, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`), no-fallback
+  env flags. Events translated with `translateSdkStream` (strip `mcp__igor__`). Sessions resume from
+  transcripts on the `/config` volume (stable cwd). If the computer can't start, the turn stops with one
+  notice (never a fallback to the Mac).
+- **ChatGPT plan**: TanStack AI `chat()` with `codexText` from `@tanstack/ai-codex`. Codex runs in the
+  computer: the "docker" sandbox provider (`brains/codex-sandbox.ts`) turns each command into
+  `docker exec -i … igor-run <session> bash -c …` (one `codex exec` per turn, cwd
+  `/config/workspace/<slug>`, stopped with `igor-run --kill`). `CODEX_HOME=/config/.codex` on the
+  computer's volume (the plan login; never copied anywhere). Codex's shell, unified exec and
+  apply_patch are on, `danger-full-access` + approval `never` (the computer is the boundary); apps,
+  plugins, memories off. igor tools as TanStack server tools over a per-turn bridge bound to the Mac's
+  127.0.0.1 only, reached from the container at `host.lima.internal` (Colima forwards it to the Mac's
+  loopback); its bearer goes in by env var (`bearer_token_env_var`), never in an argv.
+  Status asks the computer in one exec (auth.json mtime, the model cache, `codex login status`).
+  `codex login status` only checks that auth.json exists, so when nothing proved the login works for
+  6 h (a finished turn counts), status runs one tiny `codex exec --ephemeral` in the computer in the
+  background (one at a time, never during a turn, never blocking status) and turns `signed_out` if the
+  token refresh fails. Sign-in from the web app (Settings, onboarding): `POST /api/brains/chatgpt/login`
+  runs `codex login --device-auth` in the computer and shows its link + code until the owner finishes
+  (15 min max). Codex removes the old auth.json when a device sign-in starts, so it is only offered
+  when signed out.
+
+## Tools (`src/server/tools`)
+
+One registry of `ToolDef`s (see `tools/types.ts`): igor's own tools + every enabled connector's MCP
+tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **effect**:
+`read` | `write` (reversible, internal) | `external` (speaks for the owner / leaves the house) | `money` |
+`destructive`. Approval policy (per agent, `smart` default):
+
+- `read`, `write`: never ask.
+- `external`: ask only when the run was not started by a fresh message from the owner (scheduled/watch/
+  helper runs), unless the tool call is a `send_to_user`.
+- `money`, `destructive`: always ask (one card covering everything in the call).
+
+Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat (and as a
+Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
+(timeout 30 min → denied).
+A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
+`src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).
+
+Brains reach the registry over their own channel, with the run's `ToolContext` (agent, thread, run,
+trigger): Claude through an in-process SDK MCP server on its stdio pipe, ChatGPT as TanStack server
+tools over the per-turn loopback bridge. (`/mcp/:token`, the Streamable HTTP endpoint, is still
+mounted but no brain uses it any more.)
+
+igor's own tools: `send_to_user`, `react`, `remember`, `forget`, `recall` (FTS over memory + past
+messages), `schedule` / `list_schedules` / `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`,
+`todo_add` / `todo_list` / `todo_done`, `delegate` (background helper task thread; result comes back
+to the main thread), `ask_agent` (hand a message to another agent), `computer_request_human` (below),
+`send_file` (attach a file from the computer or igor files to a message).
+
+## Connectors (`src/server/connectors`)
+
+Catalog of connector definitions (id, name, icon, description, how to launch the MCP server, which
+credentials it uses, health check, per-tool effects). Each enabled connector's MCP server runs once,
+shared by all agents, started lazily, restarted with backoff, stopped after 15 min idle. Each keeps its
+config and credentials in `~/.igor/connectors/<id>/`:
+
+Proton Mail (Bridge IMAP/SMTP), Proton Calendar (`proton-cal mcp`, the unofficial
+[proton-cal](https://github.com/cheeseandcereal/proton-cal)), Proton Drive (Proton's
+[`proton-drive` CLI](https://proton.me/download/drive/cli/index.html)), Proton Pass
+([`pass-cli`](https://protonpass.github.io/pass-cli/)), Beeper (Beeper Desktop MCP over HTTP with bearer), Enable Banking
+(read-only), Google Find Hub, Groq transcription (not a tool connector; used for voice notes).
+
+They run on the host (not in a container) because they depend on host apps and Keychain-held
+sessions (Proton Bridge, Beeper Desktop, proton CLIs). The launcher is the single place to change
+that later (`runtime: 'host' | 'container'`).
+
+Event sources (new mail, new chat message) feed **watches** without calling the model unless a watch
+matches.
+
+## Computer (`src/server/computer`, `computer/`)
+
+One long-lived Docker container `igor-computer` on Colima profile `igor`, from
+`computer/Dockerfile` (FROM `lscr.io/linuxserver/webtop:debian-xfce`, + Google Chrome/Chromium with a
+persistent profile and remote debugging on 9222, + `agent-browser`, + xdotool/scrot). Volume
+`igor-computer-config` mounted at `/config` keeps everything (home, browser profile, installed tools).
+Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, proxied by igor at
+`https://<settings.computer.viewHost>/computer/` (HTTP + WebSocket): its own origin, behind Access.
+
+The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
+around agent-browser, screenshots with `import -window root` + reading the image). igor adds one tool:
+`computer_request_human` (non-blocking: creates a takeover, sends a link in the conversation, returns at
+once; when the owner presses Done, a message is added to the thread and the agent gets a new turn).
+While a takeover is open igor keeps `/run/igor/takeover` in the container and `browser` refuses.
+`send_file` takes paths on the computer: igor's files/agents/shared folders (same path on both sides)
+directly, other paths under `/config` or `/tmp` copied out with `docker cp`.
+
+Upkeep runs in the host's health tick (60 s): DevTools checks and a graceful Chrome restart, the
+nightly Chrome restart when idle, image updates once nothing is busy (no turn, live harness, open
+takeover or sign-in), and tab clean-up: after each command `browser` leaves its session's tab list in
+`/run/igor/tabs/<session>.json`, the tick reads them in one exec and closes agent tabs unused for 2 h
+(tabs the owner opens are never tracked).
+
+## Channels
+
+- **Web**: the SPA. Sends `POST /api/threads/:id/messages` (text + attachments), streams SSE.
+- **Matrix** (`channels/matrix`, coming soon: the channel works, but there's no way to add a bot
+  account yet, so nothing below runs on a new install): `matrix-js-sdk@42.4.0` with Rust crypto, its crypto store kept
+  on disk through a patched `fake-indexeddb@6.2.5`, so E2EE sessions survive restarts.
+  One bot per agent, DM with the owner (the channel row's `config.ownerUserId`). Inbound text/images/files/voice (voice →
+  Groq transcription) become user messages in the agent's main thread. Outbound: assistant replies to
+  Matrix-originated turns, `send_to_user` messages, approvals, takeover links. Typing while running,
+  👀 after 20 s. A bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no
+  rooms (`channels/matrix/retire.ts`).
+
+## Security
+
+- Server listens on `127.0.0.1:7420` only. Requests with a non-localhost Host must carry a valid
+  `Cf-Access-Jwt-Assertion` (`settings.access`: team domain and aud); with Access not set up, only
+  local callers with the local key get in.
+- MCP endpoint tokens are random per run and only valid from 127.0.0.1.
+- Connector secrets never enter the computer container.
+
+## Remote access (optional)
+
+igor is local-only out of the box. To use it from your phone or another computer, expose it with a
+Cloudflare Tunnel and put Cloudflare Access in front of it:
+
+1. Create a tunnel with `cloudflared` that sends a hostname you own, e.g. `igor.example.com`, to
+   `http://127.0.0.1:7420`. Add a second hostname for the computer's live view, e.g.
+   `computer.igor.example.com`, pointing at the same port.
+2. Create an Access application covering both hostnames, with a policy that only lets you in.
+3. In `~/.igor/settings.json`, set `publicUrl` (`https://igor.example.com`), `access.teamDomain`
+   (`<team>.cloudflareaccess.com`), `access.aud` (the application's audience tag),
+   `computer.viewHost` (`computer.igor.example.com`) and `computer.viewOrigin`
+   (`https://computer.igor.example.com`).
+
+igor doesn't run the tunnel itself; run `cloudflared` however you like (for example as its own
+launchd agent).
+
+## Running
+
+- `pnpm dev` (server with watch + Vite dev server proxying `/api`, `/mcp`, `/computer`).
+- `pnpm build && pnpm start` in production; launchd agent `boo.igor.server` (see `scripts/service.ts`).

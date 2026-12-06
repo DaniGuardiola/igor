@@ -1,0 +1,19 @@
+{
+  // Web-only typecheck (DOM, no node types). The root tsconfig still uses `baseUrl`, which TypeScript 7 removed.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["vite/client"],
+    "paths": { "@shared/*": ["../shared/*"], "@web/*": ["./*"] }
+  },
+  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts"],
+  "exclude": ["./dev/**", "./**/*.test.ts"]
+}

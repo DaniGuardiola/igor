@@ -1,0 +1,52 @@
+# igor's computer: every pinned version, in one place. KEY=value lines, comments on their own lines.
+# Read by the image build (bash `source`), computer/test.sh and the host (src/server/computer/image-hash.ts).
+# Release binaries carry a sha256 per architecture; the build refuses a download that doesn't match.
+
+# Base image: lscr.io/linuxserver/webtop:debian-xfce (Debian 13), multi-arch index digest.
+# Keep the Dockerfile's ARG BASE_IMAGE identical (a test checks).
+BASE_IMAGE=lscr.io/linuxserver/webtop@sha256:8672c5d53a7612c1f41eb080bb6354699bcbad175acdab3bf9c2c75feaf5f99a
+
+# Google Chrome is the latest stable at build time (Google's index keeps only the current version, and a
+# browser should stay current). Change this date to rebuild with a fresh Chrome.
+CHROME_REFRESH=2026-12-06
+
+NODE_VERSION=24.23.0
+NODE_SHA256_ARM64=2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b
+NODE_SHA256_AMD64=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369
+
+GH_VERSION=2.106.1
+GH_SHA256_ARM64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
+GH_SHA256_AMD64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d
+
+YQ_VERSION=4.54.3
+YQ_SHA256_ARM64=89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67
+YQ_SHA256_AMD64=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+
+UV_VERSION=0.13.13
+UV_SHA256_ARM64=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
+UV_SHA256_AMD64=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+
+TYPST_VERSION=0.15.1
+TYPST_SHA256_ARM64=5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee
+TYPST_SHA256_AMD64=a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+
+BUN_VERSION=1.4.5
+BUN_SHA256_ARM64=18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84
+BUN_SHA256_AMD64=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+
+# pandoc from its releases (Debian's 3.1 can't make PDFs with current typst)
+PANDOC_VERSION=3.14
+PANDOC_SHA256_ARM64=c692f3d78a415741bbbac4cdbbbe26fa7edca1f43d2301b982fbf4009cc8cf7f
+PANDOC_SHA256_AMD64=c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8
+
+# npm packages (npm checks the registry's integrity hash)
+PNPM_VERSION=12.26.0
+AGENT_BROWSER_VERSION=0.45.0
+
+# Harnesses (last layers, bumped most often).
+# Claude Code = the CLI paired with @anthropic-ai/claude-agent-sdk in package.json (its claudeCodeVersion);
+# a test fails when they drift apart.
+CLAUDE_CODE_VERSION=2.1.337
+# Codex = the stable CLI current when @tanstack/ai-codex 1.2.0 shipped (2026-11-30); igor drives
+# `codex exec --experimental-json` through that adapter.
+CODEX_VERSION=0.172.0

@@ -1,0 +1,60 @@
+import type { ToolEffect, MessageSource } from '@shared/types'
+
+/** JSON Schema object (draft 2020-12 subset) for tool input */
+export type JsonSchema = { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
+
+/** Content a tool returns. Mirrors MCP CallToolResult content. */
+export type ToolContent =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string } // base64
+
+export interface ToolResult {
+  content: ToolContent[]
+  isError?: boolean
+}
+
+/** Who/what a tool call runs for. Built by the conversation actor for each run. */
+export interface ToolContext {
+  agentId: string
+  threadId: string
+  /** main thread of this agent (where send_to_user posts) */
+  mainThreadId: string
+  runId: string
+  /** what started the run: 'web'/'matrix' = a fresh message from the owner; others are background */
+  trigger: MessageSource
+  /** true when the run was started by a message from the owner in this run's thread */
+  userInitiated: boolean
+  signal: AbortSignal
+  /** mark that this run delivered something to the owner (send_to_user) */
+  markSent(): void
+  /** short live progress line shown in the UI ("Searching mail") */
+  activity(text: string): void
+}
+
+export interface ToolDef {
+  /** unique, [a-z0-9_]+, e.g. "mail_query", "send_to_user" */
+  name: string
+  /** where it comes from: "igor" | "computer" | connector id */
+  origin: string
+  description: string
+  inputSchema: JsonSchema
+  effect: ToolEffect
+  /**
+   * one line describing a call for approval cards / UI ("Send an email to ana@x.com: Friday plans").
+   * Optional; default is "<name>(<args>)".
+   */
+  describe?(args: any): string
+  run(args: any, ctx: ToolContext): Promise<ToolResult>
+  /** per-call timeout (default 120 s) */
+  timeoutMs?: number
+  /** don't show live activity lines for this tool */
+  quiet?: boolean
+  /**
+   * the owner's per-tool choice on the connector page: 'ask' always asks first (whatever the
+   * agent's approval mode), 'allow' never asks; unset = decided by effect and mode
+   */
+  approval?: 'ask' | 'allow'
+}
+
+export const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] })
+export const errorResult = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }], isError: true })

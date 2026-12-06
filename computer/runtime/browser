@@ -1,0 +1,23 @@
+#!/bin/bash
+# browser: agent-browser on the computer's one Chrome (CDP 127.0.0.1:9222).
+# Your tabs belong to the session in $AGENT_BROWSER_SESSION (igor sets it); never touch other tabs.
+#   browser open https://example.com · browser snapshot -i · browser click @e3 · browser fill @e5 "hi"
+#   browser screenshot "$(mktemp --suffix=.png)" · browser tab list · browser --help
+# After each command the session's tab list goes to /run/igor/tabs/<session>.json (in the background),
+# so igor's health check can close tabs an agent forgot about after a while.
+if [ -e /run/igor/takeover ]; then
+  echo "browser: the owner is using the computer right now (a takeover is open). Wait until they hand it back; don't touch the browser or the desktop meanwhile." >&2
+  exit 75
+fi
+s=${AGENT_BROWSER_SESSION:-}
+[[ $s =~ ^[A-Za-z0-9_-]{1,128}$ ]] || exec agent-browser --cdp 9222 "$@"
+agent-browser --cdp 9222 "$@"
+rc=$?
+# after a close the session has no tabs (listing would only attach it to some other tab again)
+if [ "${1:-}" = close ]; then rm -f "/run/igor/tabs/$s.json"; exit $rc; fi
+(
+  d=/run/igor/tabs
+  mkdir -p "$d" && t=$(mktemp "$d/.$s.XXXXXX") || exit 0
+  if agent-browser --cdp 9222 --json tab list > "$t" 2>/dev/null; then mv -f "$t" "$d/$s.json"; else rm -f "$t"; fi
+) </dev/null >/dev/null 2>&1 &
+exit $rc

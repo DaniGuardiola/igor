@@ -1,0 +1,33 @@
+#!/bin/bash
+# apt-record: write the Debian packages installed by hand on top of the image (apt-mark showmanual
+# minus the image's /etc/igor/baseline-manual.txt) to /config/.igor/apt-packages.txt. Run by the
+# DPkg::Post-Invoke hook after every apt/dpkg run and by the boot script; the boot script reinstalls
+# the list after an image upgrade. Packages the image now bakes in drop out by themselves.
+# Packages still waiting to be reinstalled (/config/.igor/apt-pending.txt, written at boot) stay in
+# the list until they are installed, so a failed or unfinished reinstall loses nothing.
+set -u
+BASE=/etc/igor/baseline-manual.txt
+OUT=/config/.igor/apt-packages.txt
+PENDING=/config/.igor/apt-pending.txt
+[ -r "$BASE" ] && [ -d /config ] || exit 0
+[ "$(id -u)" = 0 ] || exit 0
+mkdir -p /config/.igor
+tmp=$(mktemp /config/.igor/.apt-packages.XXXXXX) || exit 0
+installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
+{
+  echo "# Debian packages added on top of igor's computer image; reinstalled at boot after an upgrade."
+  echo "# Written by /opt/igor/runtime/apt-record after every apt run. To keep one for good, bake it in"
+  echo "# (computer/packages/apt.txt)."
+  {
+    apt-mark showmanual 2>/dev/null | sed 's/:[a-z0-9]*$//' | LC_ALL=C sort -u | LC_ALL=C comm -23 - <(LC_ALL=C sort -u "$BASE")
+    if [ -s "$PENDING" ]; then
+      while read -r p; do
+        [ -n "$p" ] && ! installed "$p" && echo "$p"
+      done < "$PENDING"
+    fi
+  } | LC_ALL=C sort -u
+} > "$tmp"
+chmod 644 "$tmp"
+chown abc:abc "$tmp" 2>/dev/null
+mv -f "$tmp" "$OUT"
+exit 0

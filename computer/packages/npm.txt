@@ -1,0 +1,7 @@
+# Global npm packages baked into igor's computer (installed in /usr/local; NODE_PATH makes the
+# libraries require()-able from anywhere). One per line, name@version; `#` starts a comment.
+# pnpm, agent-browser and the harnesses are pinned in versions.lock instead.
+tsx@4.23.15
+typescript@7.0.2
+docx@9.16.2
+pptxgenjs@4.0.1

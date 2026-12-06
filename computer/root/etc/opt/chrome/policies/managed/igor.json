@@ -1,0 +1,15 @@
+{
+  "RestoreOnStartup": 1,
+  "DefaultCookiesSetting": 1,
+  "PasswordManagerEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false,
+  "PromptForDownloadLocation": false,
+  "DownloadDirectory": "/config/Downloads",
+  "DefaultBrowserSettingEnabled": false,
+  "BackgroundModeEnabled": false,
+  "PrivacySandboxPromptEnabled": false,
+  "PromotionsEnabled": false,
+  "TranslateEnabled": false
+}

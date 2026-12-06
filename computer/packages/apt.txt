@@ -1,0 +1,94 @@
+# Debian packages baked into igor's computer (installed with --no-install-recommends).
+# One per line; `#` starts a comment. Things the base image already has (sudo, vim, htop, rsync,
+# 7zip, wget, xclip, xsel, tree, zip/unzip, procps, psmisc, iproute2, ping, ssh client) aren't listed.
+
+# shell core
+ca-certificates
+curl
+gnupg
+jq
+ripgrep
+fd-find
+bat
+less
+nano
+file
+lsof
+strace
+tmux
+moreutils
+# GNU parallel (Debian moves moreutils' different `parallel` aside)
+parallel
+inotify-tools
+trash-cli
+dnsutils
+netcat-openbsd
+socat
+httpie
+sqlite3
+git
+git-lfs
+miller
+xmlstarlet
+shellcheck
+bc
+whois
+traceroute
+postgresql-client
+unar
+gettext-base
+patch
+xz-utils
+bzip2
+locales
+
+# languages and builds
+python3
+# `python` is Debian's python3 (not the desktop stream's private /lsiopy)
+python-is-python3
+python3-pip
+python3-venv
+python3-dev
+pipx
+build-essential
+cmake
+pkg-config
+
+# desktop automation (the agent drives the X display :1)
+xdotool
+scrot
+wmctrl
+x11-utils
+x11-xserver-utils
+imagemagick
+
+# media and documents
+ffmpeg
+qpdf
+ghostscript
+mupdf-tools
+poppler-utils
+tesseract-ocr
+tesseract-ocr-eng
+tesseract-ocr-spa
+tesseract-ocr-osd
+libimage-exiftool-perl
+librsvg2-bin
+webp
+graphviz
+zbar-tools
+qrencode
+
+# office (headless conversion, and real apps during takeovers)
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+libreoffice-gtk3
+
+# fonts
+fonts-liberation
+fonts-crosextra-carlito
+fonts-crosextra-caladea
+fonts-noto-core
+fonts-noto-cjk
+fonts-noto-color-emoji

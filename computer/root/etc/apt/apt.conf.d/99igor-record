@@ -1,0 +1,5 @@
+// igor: after every dpkg run, record the Debian packages the agents added on top of the image in
+// /config/.igor/apt-packages.txt, so they are reinstalled after an image upgrade. Never fails apt.
+DPkg::Post-Invoke { "if [ -x /opt/igor/runtime/apt-record ]; then /opt/igor/runtime/apt-record || true; fi"; };
+// wait for the lock (another agent's apt, the boot-time reinstall) instead of failing at once
+DPkg::Lock::Timeout "180";

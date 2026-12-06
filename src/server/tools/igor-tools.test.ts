@@ -1,0 +1,197 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Agent } from '@shared/types'
+import { makeCtx, prepareHome, stubServices, testAgent } from '../brains/smoke-harness'
+import type { AguiEvent } from '../brains/types'
+import type { ToolResult } from './types'
+
+const { home } = await prepareHome()
+const { openDb, getDb } = await import('../db')
+const { igorTools, memoryPathFor, askBudget } = await import('./igor-tools')
+const { readMemory, writeMemory } = await import('../memory')
+openDb()
+
+const agent = testAgent()
+const other: Agent = { ...agent, id: 'agent-otto', slug: 'otto', name: 'Otto', mainThreadId: 'thread-otto' }
+const events: { threadId: string; ev: AguiEvent }[] = []
+const s = stubServices(agent, home, events)
+s.agents.list = () => [agent, other]
+const delivered: { threadId: string; m: any }[] = []
+const posted: { threadId: string; msg: any }[] = []
+const tasks: any[] = []
+s.conversation = {
+  deliver: (threadId: string, m: any) => (delivered.push({ threadId, m }), { id: `msg-${delivered.length}`, threadId, ...m }),
+  post: async (threadId: string, msg: any) => (posted.push({ threadId, msg }), { id: 'p1' }),
+  startTask: async (agentId: string, opts: any) => (tasks.push({ agentId, ...opts }), 'task-thread-1'),
+} as any
+s.threads.search = ((agentId: string, q: string) => (q.includes('sushi') ? [{ threadId: 't', messageId: 'm', snippet: 'we talked about sushi', createdAt: '2026-12-01T10:00:00Z' }] : [])) as any
+
+const tools = igorTools(s, agent)
+const byName = (n: string) => tools.find((t) => t.name === n)!
+let sent = 0
+const ctx = () => ({ ...makeCtx(agent, 'run-1', new AbortController().signal), threadId: 'task-thread-x', trigger: 'schedule' as const, markSent: () => void sent++ })
+const call = (n: string, args: any) => byName(n).run(args, ctx())
+const txt = (r: ToolResult) => r.content.map((c) => (c.type === 'text' ? c.text : '')).join('')
+
+test('tool names, effects and schemas are well-formed', () => {
+  assert.deepEqual(tools.map((t) => t.name), [
+    'send_to_user',
+    'react',
+    'remember',
+    'forget',
+    'recall',
+    'delegate',
+    'ask_agent',
+    'send_file',
+    'update_profile',
+    'update_instructions',
+    'set_owner_profile',
+    'show_action',
+  ])
+  // finish_setup only while the agent is a draft
+  assert.ok(igorTools(s, { ...agent, setup: true }).some((t) => t.name === 'finish_setup'))
+  for (const t of tools) {
+    assert.equal(t.inputSchema.type, 'object')
+    assert.ok(t.description.length < 600, `${t.name} description is short`)
+  }
+  assert.equal(byName('recall').effect, 'read')
+  assert.equal(byName('send_to_user').effect, 'external')
+})
+
+test('send_to_user delivers into the main thread with push and marks the run as sent', async () => {
+  const r = await call('send_to_user', { text: 'Your parcel arrived.' })
+  assert.equal(r.isError, undefined)
+  const d = delivered.at(-1)!
+  assert.equal(d.threadId, agent.mainThreadId)
+  assert.equal(d.m.push, true)
+  assert.equal(d.m.source, 'schedule')
+  assert.deepEqual(d.m.parts, [{ type: 'text', text: 'Your parcel arrived.' }])
+  assert.equal(sent, 1)
+  assert.equal((await call('send_to_user', { text: 'x', file_ids: ['missing'] })).isError, true)
+  assert.equal((await call('send_to_user', { text: '  ' })).isError, true)
+})
+
+test('react stores the reaction on Sam\'s latest message and emits igor.reaction with its id', async () => {
+  const db = getDb()
+  const t = '2026-12-06T10:00:0'
+  db.prepare("INSERT OR IGNORE INTO agent (id, slug, name, model, created_at) VALUES ('ag-react', 'ag-react', 'R', 'm', ?)").run(t + '0Z')
+  db.prepare("INSERT INTO thread (id, agent_id, kind, created_at, updated_at) VALUES ('task-thread-x', 'ag-react', 'main', ?, ?)").run(t + '0Z', t + '0Z')
+  const add = (id: string, role: string, source: string, at: string, external: string | null = null) =>
+    db
+      .prepare('INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)')
+      .run(id, 'task-thread-x', role, JSON.stringify([{ type: 'text', text: id }]), source, external, t + at + 'Z')
+
+  // nothing from Sam yet: the model is told to answer in text
+  const none = await call('react', { emoji: '👍' })
+  assert.equal(none.isError, true)
+
+  add('u1', 'user', 'web', '1')
+  add('u2', 'user', 'matrix', '2', '$ev2')
+  add('a1', 'assistant', 'matrix', '3')
+  add('s1', 'user', 'schedule', '4') // not Sam
+  const before = events.length
+  const r = await call('react', { emoji: '👍' })
+  assert.equal(r.isError, undefined)
+  const ev = events.at(-1)!
+  assert.equal(events.length, before + 1)
+  assert.equal(ev.threadId, 'task-thread-x')
+  assert.equal(ev.ev.name, 'igor.reaction')
+  assert.deepEqual(ev.ev.value, { messageId: 'u2', emoji: '👍', runId: 'run-1' })
+  const parts = () => JSON.parse((db.prepare("SELECT parts FROM message WHERE id = 'u2'").get() as { parts: string }).parts)
+  assert.deepEqual(parts(), [{ type: 'text', text: 'u2' }, { type: 'reaction', emoji: '👍' }])
+  await call('react', { emoji: '👍' }) // same emoji again: stored once
+  await call('react', { emoji: '❤️' })
+  assert.deepEqual(parts().slice(1), [{ type: 'reaction', emoji: '👍' }, { type: 'reaction', emoji: '❤️' }])
+  assert.equal((await call('react', { emoji: 'thumbs up please' })).isError, true)
+})
+
+test('memory paths: own memory, shared memory, never another agent', () => {
+  assert.equal(memoryPathFor(agent, 'travel'), 'agents/smoke/memory/travel.md')
+  assert.equal(memoryPathFor(agent, 'people/ana.md'), 'agents/smoke/memory/people/ana.md')
+  assert.equal(memoryPathFor(agent, 'key-facts', 'shared'), 'shared/memory/key-facts.md')
+  assert.equal(memoryPathFor(agent, 'USER.md'), 'shared/USER.md')
+  assert.throws(() => memoryPathFor(agent, 'agents/otto/memory/x.md'))
+})
+
+test('remember: append, replace_section, rewrite', async () => {
+  await call('remember', { file: 'travel', content: '# Travel' })
+  await call('remember', { file: 'travel', content: '- window seat (Sam said, 6 Dec)' })
+  assert.equal(readMemory('agents/smoke/memory/travel.md'), '# Travel\n- window seat (Sam said, 6 Dec)\n')
+  await call('remember', { file: 'travel', mode: 'replace_section', section: 'Flights', content: 'Vueling preferred' })
+  assert.match(readMemory('agents/smoke/memory/travel.md'), /## Flights\n\nVueling preferred\n$/)
+  await call('remember', { file: 'travel', mode: 'rewrite', content: 'fresh' })
+  assert.equal(readMemory('agents/smoke/memory/travel.md'), 'fresh\n')
+  assert.equal((await call('remember', { file: 'travel', mode: 'replace_section', content: 'x' })).isError, true)
+  // thrown errors become isError results in the registry
+  await assert.rejects(call('remember', { file: '../../secrets/x', content: 'x' }), /may not contain/)
+})
+
+test('forget: lines or the whole file; USER.md is never deleted', async () => {
+  writeMemory('agents/smoke/memory/people.md', 'Ana: +1 555 0100\nLuis: +1 555 0101\n')
+  const r = await call('forget', { file: 'people', text: 'ana' })
+  assert.match(txt(r), /Removed 1 line/)
+  assert.equal(readMemory('agents/smoke/memory/people.md'), 'Luis: +1 555 0101\n')
+  await call('forget', { file: 'people' })
+  assert.equal(fs.existsSync(path.join(home, 'agents/smoke/memory/people.md')), false)
+  writeMemory('shared/USER.md', 'Sam\n')
+  assert.equal((await call('forget', { file: 'USER.md' })).isError, true)
+})
+
+test('recall searches memory notes and past messages', async () => {
+  writeMemory('agents/smoke/memory/food.md', '# Food\nLoves sushi from Kiku\n')
+  const r = txt(await call('recall', { query: 'sushi' }))
+  assert.match(r, /agents\/smoke\/memory\/food\.md: Loves sushi/)
+  assert.match(r, /we talked about sushi/)
+  assert.match(txt(await call('recall', { query: 'zebra' })), /Nothing found/)
+})
+
+test('delegate starts a task thread with the brief and returns at once', async () => {
+  const r = await call('delegate', { title: 'Find flights', brief: 'Find MAD→LHR flights on 12 Dec' })
+  assert.match(txt(r), /Helper started \(task-thread-1\)/)
+  assert.deepEqual(tasks.at(-1), { agentId: agent.id, title: 'Find flights', task: 'Find MAD→LHR flights on 12 Dec', source: 'agent', parentThreadId: 'task-thread-x' })
+})
+
+test('ask_agent posts into the other agent\'s main thread with a sender header', async () => {
+  const r = await call('ask_agent', { agent: 'otto', message: 'Any mail from the clinic?' })
+  assert.match(txt(r), /Delivered to Otto/)
+  assert.equal(posted.at(-1)!.threadId, 'thread-otto')
+  assert.equal(posted.at(-1)!.msg.source, 'agent')
+  assert.match(posted.at(-1)!.msg.text, /^\[message from Smoke, another of the user's agents\]\nAny mail from the clinic\?$/)
+  const bad = await call('ask_agent', { agent: 'smoke', message: 'me?' })
+  assert.equal(bad.isError, true)
+  assert.match(txt(bad), /Otto \(otto\)/)
+})
+
+test('send_file sends igor files (by path inside files/ or by id), refuses other paths', async () => {
+  const dir = path.join(home, 'files', 'thread-smoke')
+  fs.mkdirSync(dir, { recursive: true })
+  const f = path.join(dir, 'ticket.pdf')
+  fs.writeFileSync(f, '%PDF-1.4 test')
+  const r = await call('send_file', { path_or_file_id: f, caption: 'Your ticket' })
+  assert.equal(r.isError, undefined, txt(r))
+  const parts = delivered.at(-1)!.m.parts
+  assert.equal(parts[0].text, 'Your ticket')
+  assert.equal(parts[1].type, 'file')
+  assert.equal(parts[1].mime, 'application/pdf')
+  const row = getDb().prepare('SELECT id FROM file WHERE id = ?').get(parts[1].fileId)
+  assert.ok(row, 'file row registered')
+  const again = await call('send_file', { path_or_file_id: parts[1].fileId })
+  assert.equal(again.isError, undefined)
+  assert.equal((await call('send_file', { path_or_file_id: '/etc/hosts' })).isError, true)
+  assert.equal((await call('send_file', { path_or_file_id: path.join(home, 'settings.json') })).isError, true)
+})
+
+test('delegate refuses inside a helper; ask_agent is capped per direction', async () => {
+  s.threads.get = ((id: string) => (id === 'task-thread-x' ? { id, kind: 'task' } : null)) as any
+  const helperCtx = { ...ctx(), trigger: 'agent' as const }
+  const r = await byName('delegate').run({ title: 't', brief: 'b' }, helperCtx)
+  assert.equal(r.isError, true)
+  s.threads.get = (() => null) as any
+  const t0 = 1_000_000
+  for (let i = 0; i < 5; i++) assert.equal(askBudget('a>b', t0 + i), true)
+  assert.equal(askBudget('a>b', t0 + 10), false)
+  assert.equal(askBudget('b>a', t0 + 10), true)
+  assert.equal(askBudget('a>b', t0 + 11 * 60_000), true)
+})

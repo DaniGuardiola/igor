@@ -1,0 +1,44 @@
+# Third-party notices
+
+igor is released under the MIT license (see `LICENSE`). It builds on other people's work, listed
+here. This repository contains no GPL-licensed code: the GPL projects below are downloaded from
+their own repositories, onto your Mac, only when you set up the connector that uses them.
+
+## Downloaded when you set up a connector
+
+These are not part of igor and are not included in this repository. Each one is fetched at a pinned
+commit from its upstream repository by the connector's **Set up** button and stays under its own
+license.
+
+| Project | Used by | License | Source |
+|---|---|---|---|
+| proton-pass-community-mcp 2.0.0 (commit `de1bb7ba4a20dc9495bfd6dc7f5bf987cd49cab1`) | Proton Pass connector | GPL-3.0-or-later | https://github.com/hesreallyhim/proton-pass-community-mcp |
+| GoogleFindMyTools (commit `660be5395702ff7f1a6174f4ec4c865a57c7b527`) | Find Hub connector | GPL-3.0 | https://github.com/leonboe1/GoogleFindMyTools |
+
+Setting up Proton Pass also installs that project's own npm dependencies from its lockfile. Setting
+up Find Hub installs the Python packages pinned in
+`src/server/connectors/findhub-helper/requirements.txt` from PyPI into a private virtual
+environment. Each of those packages keeps its own license.
+
+## The computer image
+
+`computer/Dockerfile` builds igor's computer on top of the
+[linuxserver.io webtop](https://github.com/linuxserver/docker-webtop) image
+(`lscr.io/linuxserver/webtop`, GPL-3.0). The image is pulled when you build it and is not included
+in this repository. The build also installs Debian packages, Google Chrome (or Debian's Chromium),
+Node.js from NodeSource and [agent-browser](https://www.npmjs.com/package/agent-browser)
+(Apache-2.0), each under its own license.
+
+## npm packages
+
+igor's dependencies are installed from npm (see `package.json` and `pnpm-lock.yaml`) and keep their
+own licenses. The ones bundled into the web app when it is built include React (MIT), TanStack
+Query and Router (MIT), Base UI (MIT), lucide-react (ISC), Streamdown (Apache-2.0), Motion (MIT),
+sonner (MIT), cmdk (MIT), clsx (MIT), class-variance-authority (Apache-2.0) and tailwind-merge
+(MIT).
+
+The web app also bundles the Inter and Geist Mono variable fonts through Fontsource, under the SIL
+Open Font License 1.1.
+
+`patches/fake-indexeddb@6.2.5.patch` changes fake-indexeddb (Apache-2.0); the patch is applied to
+the installed package by pnpm.

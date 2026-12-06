@@ -1,0 +1,64 @@
+#!/bin/bash
+# igor-run: run a harness (claude, codex, …) as its own process group, so igor can stop it for sure.
+# Killing the host's `docker exec` client does not stop the process inside; `igor-run --kill` does.
+#
+#   igor-run <session> <command> [args…]   run it; pidfile /run/igor/sessions/<session>.pid
+#   igor-run --kill <session>              TERM the session's process group, KILL after 5 s
+#   igor-run --kill-all                    the same for every session (igor runs it at startup)
+#   igor-run --list                        live sessions: "<session> <pid>"
+#
+# stdin/stdout/stderr pass straight through and the exit code is the command's. Only the session's
+# own process group is killed: daemons started with `setsid nohup …` have their own and keep running.
+# A bare `claude` or `codex` is always the image's pinned one (/usr/local/bin, matched to igor's SDKs),
+# never a copy an agent installed into ~/.local/bin.
+set -u
+DIR=/run/igor/sessions
+
+valid() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "igor-run: bad session name '$1'" >&2; exit 2; }; }
+# pid of a live session (its process group leader), or nothing
+live() {
+  local pid
+  pid=$(cat "$DIR/$1.pid" 2>/dev/null) || return 1
+  [[ $pid =~ ^[0-9]+$ ]] && kill -0 -- "-$pid" 2>/dev/null && echo "$pid"
+}
+kill_session() {
+  local pid
+  if pid=$(live "$1"); then
+    kill -TERM -- "-$pid" 2>/dev/null
+    for _ in $(seq 1 50); do kill -0 -- "-$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -0 -- "-$pid" 2>/dev/null && kill -KILL -- "-$pid" 2>/dev/null
+  fi
+  rm -f "$DIR/$1.pid"
+}
+
+case "${1:-}" in
+  --kill)
+    [ $# -eq 2 ] || { echo "usage: igor-run --kill <session>" >&2; exit 2; }
+    valid "$2"; kill_session "$2"; exit 0 ;;
+  --kill-all)
+    for f in "$DIR"/*.pid; do [ -e "$f" ] && kill_session "$(basename "$f" .pid)"; done; exit 0 ;;
+  --list)
+    for f in "$DIR"/*.pid; do
+      [ -e "$f" ] || continue
+      s=$(basename "$f" .pid); pid=$(live "$s") && echo "$s $pid"
+    done; exit 0 ;;
+  ''|-h|--help)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+
+[ $# -ge 2 ] || { echo "usage: igor-run <session> <command> [args…]" >&2; exit 2; }
+session=$1; shift
+valid "$session"
+mkdir -p "$DIR" 2>/dev/null
+# a session name is live once: a leftover with the same name is an orphan of a lost exec
+kill_session "$session"
+export IGOR_SESSION=$session
+case "$1" in claude | codex) [ -x "/usr/local/bin/$1" ] && set -- "/usr/local/bin/$1" "${@:2}" ;; esac
+
+# setsid makes the inner shell a new session and process group leader (pid = pgid); it records its
+# pid and execs the command, which keeps that pid. setsid -w waits and passes the exit code back.
+setsid -w bash -c 'echo $$ > "$1.tmp" && mv "$1.tmp" "$1"; shift; exec "$@"' igor-run "$DIR/$session.pid" "$@"
+rc=$?
+# remove the pidfile unless a newer run of the same session already replaced it
+pid=$(cat "$DIR/$session.pid" 2>/dev/null) && ! kill -0 -- "-$pid" 2>/dev/null && rm -f "$DIR/$session.pid"
+exit $rc

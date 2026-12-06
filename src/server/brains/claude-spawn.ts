@@ -1,0 +1,104 @@
+// How Claude Code runs inside igor's computer: the in-container command (through igor-run, so it can
+// be stopped for sure), the environment translated for the container, and the sign-in token passed by
+// name only. Pure functions: claude.ts does the spawning.
+import { randomBytes } from 'node:crypto'
+import { IGOR_RUN, USER } from '../computer/docker'
+
+/** the image's pinned Claude Code (igor-run maps a bare `claude` to it) */
+export const CLAUDE_IN_COMPUTER = '/usr/local/bin/claude'
+export const CLAUDE_CONFIG_DIR = '/config/.claude'
+/** the long-lived token from `claude setup-token`, saved on the Mac in secrets/ */
+export const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN'
+export const TOKEN_SECRET = 'claude-oauth-token'
+
+/**
+ * Never passed into the computer: the Mac's own paths and identity, and any credential igor didn't
+ * choose (an API key must never be what Claude uses; the token goes by name only).
+ */
+const DROP = new Set([
+  'HOME', 'PATH', 'USER', 'LOGNAME', 'TMPDIR', 'SHELL', 'PWD', 'OLDPWD', 'CLAUDE_CONFIG_DIR',
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', TOKEN_ENV, 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
+])
+
+/**
+ * The igor-run session name of one Claude process: unique per process, so stopping an old one can
+ * never hit its successor. `igor-run --kill-all` at startup sweeps any that a crash left behind.
+ */
+export function claudeSessionName(threadId: string, suffix = randomBytes(3).toString('hex')): string {
+  const t = threadId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'thread'
+  return `claude-${t}-${suffix}`
+}
+
+/** The environment Claude Code gets in the computer: the SDK's and igor's knobs, the container's own paths. */
+export function containerEnv(sdkEnv: Record<string, string | undefined>, o: { tz: string; browserSession: string }): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(sdkEnv)) if (v !== undefined && !DROP.has(k)) env[k] = v
+  return {
+    ...env,
+    HOME: '/config',
+    USER,
+    LOGNAME: USER,
+    CLAUDE_CONFIG_DIR,
+    DISPLAY: ':1',
+    XAUTHORITY: '/config/.XDG/Xauthority',
+    LANG: 'en_US.UTF-8',
+    // the image's base sets VIRTUAL_ENV=/lsiopy (the stream's private Python); never target it
+    VIRTUAL_ENV: '',
+    TZ: o.tz,
+    // the agent's own tabs in the shared Chrome (the `browser` wrapper reads it)
+    AGENT_BROWSER_SESSION: o.browserSession,
+  }
+}
+
+export interface ClaudeExec {
+  /** the command inside the container */
+  argv: string[]
+  cwd: string
+  /** plain variables (docker `-e NAME=value`) */
+  env: Record<string, string>
+  /** by name only (docker `-e NAME`, value in the docker CLI's own environment) */
+  secretEnv: Record<string, string>
+}
+
+/**
+ * What to run in the computer for the SDK's spawn request. The SDK asks for its executable (our
+ * CLAUDE_IN_COMPUTER) or, for a script, `node <script>`: either way only the flags are kept, and the
+ * image's pinned `claude` runs them under igor-run.
+ */
+export function claudeExec(
+  spawn: { command: string; args: string[]; env: Record<string, string | undefined> },
+  o: { session: string; cwd: string; token: string | null; tz: string; browserSession: string },
+): ClaudeExec {
+  let args = [...spawn.args]
+  if (args.length && (args[0] === CLAUDE_IN_COMPUTER || /\.(?:c|m)?js$/.test(args[0]))) args = args.slice(1)
+  return {
+    argv: [IGOR_RUN, o.session, 'claude', ...args],
+    cwd: o.cwd,
+    env: containerEnv(spawn.env, { tz: o.tz, browserSession: o.browserSession }),
+    secretEnv: o.token ? { [TOKEN_ENV]: o.token } : {},
+  }
+}
+
+/** Removes anything token-like from text that may be logged or shown (stderr tails, sign-in output). */
+export function redactTokens(text: string, ...secrets: (string | null | undefined)[]): string {
+  let t = text.replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, 'sk-ant-[redacted]')
+  for (const s of secrets) if (s && s.length >= 8) t = t.split(s).join('[redacted]')
+  return t
+}
+
+/** how much of a process's stderr is kept for errors and logs */
+export const STDERR_KEEP = 4_000
+/** kept on top of it and dropped after redaction: a token cut by the window's start can't be recognised */
+export const STDERR_MARGIN = 512
+
+/** the next raw stderr window (redact only when reading it: see `stderrText`) */
+export const appendStderr = (raw: string, chunk: string) => (raw + chunk).slice(-(STDERR_KEEP + STDERR_MARGIN))
+
+/**
+ * The stderr window as it may be logged or shown. Redacted as a whole on every read: redacting each
+ * chunk as it came would miss a token split over two chunks.
+ */
+export function stderrText(raw: string, ...secrets: (string | null | undefined)[]): string {
+  const t = redactTokens(raw, ...secrets)
+  return raw.length > STDERR_KEEP ? t.slice(STDERR_MARGIN) : t
+}

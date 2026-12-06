@@ -1,0 +1,691 @@
+import { makeServices, newAgent, sleep, waitFor } from './testkit'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { getDb } from '../db'
+import { saveFile } from '../files'
+import { bus } from '../bus'
+import type { Message, ThreadEvent } from '@shared/types'
+import { inputHeader, nudgeText } from './conversation'
+import { runStartSeq } from './threads'
+import type { FakeStep } from './fake-brain'
+
+const runs = (threadId: string) =>
+  getDb().prepare('SELECT * FROM run WHERE thread_id = ? ORDER BY started_at, rowid').all(threadId) as any[]
+
+const textOf = (m: Message) =>
+  m.parts
+    .filter((p) => p.type === 'text')
+    .map((p: any) => p.text)
+    .join('\n')
+
+function collect(threadId: string) {
+  const events: ThreadEvent[] = []
+  const off = bus.onThread(threadId, (e) => events.push(e))
+  return { events, off }
+}
+
+test('a web message runs the brain and stores the folded reply', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    const { events, off } = collect(agent.mainThreadId)
+    const userMsg = await k.s.conversation.post(agent.mainThreadId, { text: 'hello there', source: 'web' })
+    assert.equal(userMsg.role, 'user')
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId), 3000, 'run end')
+    off()
+    const { messages } = k.s.threads.messages(agent.mainThreadId)
+    assert.equal(messages.length, 2)
+    assert.equal(textOf(messages[1]), 'You said: hello there')
+    assert.equal(messages[1].role, 'assistant')
+    assert.equal(messages[1].source, 'web')
+    // events: user message, run running, brain events, igor.message, run done
+    const names = events.filter((e) => e.type === 'CUSTOM').map((e) => `${e.data.name}:${(e.data.value as any)?.status ?? ''}`)
+    assert.deepEqual(names, ['igor.user_message:', 'igor.run:running', 'igor.message:', 'igor.run:done'])
+    assert.ok(events.some((e) => e.type === 'TEXT_MESSAGE_CONTENT'))
+    // seq is strictly increasing
+    for (let i = 1; i < events.length; i++) assert.equal(events[i].seq, events[i - 1].seq + 1)
+    assert.equal(k.s.threads.get(agent.mainThreadId)!.status, 'idle')
+    assert.equal(runs(agent.mainThreadId)[0].status, 'done')
+    assert.equal(k.outbound.length, 0, 'web turns are not pushed anywhere')
+    // input header
+    assert.match(k.brain.stats.inputs[0].text, /^\[web · \w{3} \d{1,2} \w{3} \d{2}:\d{2}\]\nhello there$/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a matrix turn replies with only the text written after the last tool call', async () => {
+  const k = makeServices({
+    brain: { script: () => [{ text: 'let me check' }, { tool: 'get_time' }, { text: 'it is late' }] },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'what time is it', source: 'matrix', externalId: '$ev1' })
+    await waitFor(() => k.outbound.length === 1, 3000, 'reply')
+    const o = k.outbound[0]
+    assert.equal(o.kind, 'reply')
+    assert.deepEqual(o.message.parts, [{ type: 'text', text: 'it is late' }])
+    const stored = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
+    assert.deepEqual(
+      stored.parts.map((p) => p.type),
+      ['text', 'tool', 'text'],
+    )
+    const tool = stored.parts[1] as any
+    assert.equal(tool.name, 'get_time')
+    assert.equal(tool.status, 'done')
+    assert.match(tool.result, /^\d{4}-/)
+    // the tool's activity line was logged
+    assert.ok(k.s.threads.eventsAfter(agent.mainThreadId, 0).some((e) => e.data.name === 'igor.activity'))
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('duplicate external ids are stored once', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    const a = await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'matrix', externalId: '$dup' })
+    const b = await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'matrix', externalId: '$dup' })
+    assert.equal(a.id, b.id)
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.equal(runs(agent.mainThreadId).length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a message sent mid-run is steered into the live turn', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'working' }, { wait: 200 }, { text: 'done' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'first', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'second', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.deepEqual(k.brain.stats.steers, ['second'])
+    assert.equal(runs(agent.mainThreadId).length, 1)
+    const reply = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
+    assert.match(textOf(reply), /Also noted: second/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('messages that arrive while the session opens join the opening input', async () => {
+  const k = makeServices({ brain: { openDelayMs: 150 } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'one', source: 'web' })
+    await sleep(30)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'two', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.equal(runs(agent.mainThreadId).length, 1)
+    assert.equal(k.brain.stats.inputs.length, 1)
+    assert.match(k.brain.stats.inputs[0].text, /one\n\n\[web · .*\]\ntwo$/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('when steering is refused, the message waits for the next run', async () => {
+  const k = makeServices({ brain: { rejectSteer: true, script: (t) => [{ wait: 100 }, { text: `turn ${t.turn}` }] } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'a', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'b', source: 'web' })
+    await waitFor(() => runs(agent.mainThreadId).length === 2 && !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.match(k.brain.stats.inputs[1].text, /\nb$/)
+    assert.equal(k.brain.stats.opened, 1, 'the session is reused for the second run')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('at most N brains run at once', async () => {
+  const k = makeServices({
+    conversation: { maxConcurrentRuns: 2 },
+    brain: { script: () => [{ wait: 80 }, { text: 'ok' }] },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const tasks: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const t = k.s.threads.createTask(agent.id, `task ${i}`, null)
+      tasks.push(t.id)
+      await k.s.conversation.post(t.id, { text: `job ${i}`, source: 'web' })
+    }
+    await waitFor(() => tasks.every((t) => !k.s.conversation.isRunning(t)), 5000, 'all runs')
+    assert.equal(k.brain.stats.maxActive, 2)
+    assert.equal(tasks.flatMap((t) => runs(t)).length, 4)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a waiting message from Sam runs before waiting background work', async () => {
+  const order: string[] = []
+  const k = makeServices({
+    conversation: { maxConcurrentRuns: 1 },
+    brain: {
+      script: (t) => {
+        order.push(t.input.text.split('\n').pop()!)
+        return [{ wait: 60 }, { text: 'ok' }]
+      },
+    },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const busy = k.s.threads.createTask(agent.id, 'busy', null).id
+    await k.s.conversation.post(busy, { text: 'busy', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    const bg = k.s.threads.createTask(agent.id, 'bg', null).id
+    await k.s.conversation.post(bg, { text: 'background', source: 'schedule' })
+    await k.s.conversation.post(agent.mainThreadId, { text: 'from sam', source: 'web' })
+    await waitFor(() => order.length >= 3, 3000, 'three runs')
+    assert.deepEqual(order.slice(0, 3), ['busy', 'from sam', 'background'])
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a background task that writes text without sending gets one nudge, then its text is sent', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'your parcel arrived' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Parcel check', task: 'check the parcel', source: 'schedule' })
+    await waitFor(() => k.outbound.length === 1, 3000, 'push')
+    await waitFor(() => !k.s.conversation.isRunning(threadId))
+    assert.equal(k.brain.stats.inputs.length, 2)
+    assert.match(k.brain.stats.inputs[0].text, /^\[scheduled task · .*\]\ncheck the parcel$/)
+    assert.ok(k.brain.stats.inputs[1].text.endsWith(nudgeText()))
+    const r = runs(threadId)
+    assert.equal(r.length, 2)
+    assert.equal(r[1].trigger, 'schedule', 'the nudge run keeps the original trigger')
+    const o = k.outbound[0]
+    assert.equal(o.kind, 'push')
+    assert.equal(o.threadId, agent.mainThreadId)
+    assert.equal(textOf(o.message), 'your parcel arrived')
+    const main = k.s.threads.messages(agent.mainThreadId).messages
+    assert.equal(main.length, 1)
+    assert.equal(main[0].role, 'assistant')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a nudged task that replies with nothing stays quiet', async () => {
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing new' }] : []) } })
+  try {
+    const agent = await newAgent(k.s)
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Check', task: 'check', source: 'watch' })
+    await waitFor(() => runs(threadId).length === 2 && !k.s.conversation.isRunning(threadId))
+    await sleep(30)
+    assert.equal(k.outbound.length, 0)
+    assert.equal(k.s.threads.messages(agent.mainThreadId).messages.length, 0)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a task that calls send_to_user is not nudged', async () => {
+  const k = makeServices({
+    brain: { script: () => [{ tool: 'send_to_user', args: { text: 'reminder: call mum' } }, { text: 'sent it' }] },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Reminder', task: 'remind sam', source: 'schedule' })
+    await waitFor(() => !k.s.conversation.isRunning(threadId) && runs(threadId).length === 1)
+    await sleep(30)
+    assert.equal(runs(threadId).length, 1)
+    assert.equal(runs(threadId)[0].sent_to_user, 1)
+    assert.equal(k.outbound.length, 1)
+    assert.equal(textOf(k.outbound[0].message), 'reminder: call mum')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a helper reports back to its parent thread, which relays it', async () => {
+  const k = makeServices({
+    brain: {
+      script: (t) => (t.opts.threadId === t.ctx.mainThreadId ? [{ text: 'the helper found 3 flights' }] : [{ text: '3 flights under $100' }]),
+    },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const helper = await k.s.conversation.startTask(agent.id, {
+      title: 'Flights',
+      task: 'find flights',
+      source: 'agent',
+      parentThreadId: agent.mainThreadId,
+    })
+    await waitFor(() => k.outbound.length === 1, 3000, 'relay')
+    assert.equal(runs(helper).length, 1, 'helpers are not nudged')
+    const main = k.s.threads.messages(agent.mainThreadId).messages
+    assert.equal(main[0].role, 'system')
+    assert.match(textOf(main[0]), /^Helper finished \(“Flights”\): 3 flights under \$100$/)
+    assert.equal(k.outbound[0].kind, 'push')
+    assert.equal(textOf(k.outbound[0].message), 'the helper found 3 flights')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('brain errors become a system message and an error run, and a matrix turn hears about it', async () => {
+  const k = makeServices({ brain: { failOpen: 'Claude is signed out — sign in again in Settings.' } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'matrix' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    const msgs = k.s.threads.messages(agent.mainThreadId).messages
+    assert.equal(msgs.at(-1)!.role, 'system')
+    assert.match(textOf(msgs.at(-1)!), /signed out/)
+    assert.equal(runs(agent.mainThreadId)[0].status, 'error')
+    assert.equal(k.s.threads.get(agent.mainThreadId)!.status, 'error')
+    const ev = k.s.threads.eventsAfter(agent.mainThreadId, 0).filter((e) => e.data.name === 'igor.run').at(-1)!
+    assert.equal((ev.data.value as any).status, 'error')
+    assert.equal(k.outbound[0]?.kind, 'reply')
+    assert.equal(k.tools.mcpOpen, 0, 'the tool endpoint of a failed open is closed')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('RUN_ERROR from the brain ends the run with an error and closes the session', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'partial' }, { error: 'Usage limit reached until 14:00.' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    await waitFor(() => k.brain.stats.closed === 1)
+    const msgs = k.s.threads.messages(agent.mainThreadId).messages
+    assert.equal(textOf(msgs[1]), 'partial')
+    assert.equal(textOf(msgs[2]), 'Usage limit reached until 14:00.')
+    assert.equal(runs(agent.mainThreadId)[0].status, 'error')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a background failure is told to Sam once', async () => {
+  const k = makeServices({ brain: { failOpen: 'Claude is signed out.' } })
+  try {
+    const agent = await newAgent(k.s)
+    for (let i = 0; i < 2; i++) {
+      const t = await k.s.conversation.startTask(agent.id, { title: `Job ${i}`, task: 'x', source: 'schedule' })
+      await waitFor(() => !k.s.conversation.isRunning(t))
+    }
+    assert.equal(k.outbound.length, 1)
+    assert.match(textOf(k.outbound[0].message), /couldn't run\. Claude is signed out\./)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('interrupt stops the turn and keeps what was written', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'starting' }, { wait: 5000 }, { text: 'never' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'go', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await sleep(20)
+    const t0 = Date.now()
+    await k.s.conversation.interrupt(agent.mainThreadId)
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.ok(Date.now() - t0 < 1000)
+    assert.equal(runs(agent.mainThreadId)[0].status, 'interrupted')
+    assert.equal(k.brain.stats.interrupts, 1)
+    const reply = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
+    assert.equal(textOf(reply), 'starting')
+    assert.equal(k.s.threads.get(agent.mainThreadId)!.status, 'idle')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a brain that ignores interrupt is abandoned after the grace period', async () => {
+  const k = makeServices({
+    conversation: { interruptGraceMs: 100 },
+    brain: { script: () => [{ wait: 1500, stubborn: true }, { text: 'late' }] },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'go', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.interrupt(agent.mainThreadId)
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId), 1000)
+    assert.equal(runs(agent.mainThreadId)[0].status, 'interrupted')
+    await waitFor(() => k.brain.stats.closed === 1, 1000, 'abandoned session closed')
+    assert.equal(k.conversation.openSessions(), 0)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('sessions close after idling, and the next run resumes the stored session id', async () => {
+  const k = makeServices({ conversation: { idleCloseMs: 60 } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'one', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.equal(k.conversation.openSessions(), 1)
+    await waitFor(() => k.brain.stats.closed === 1, 1000, 'idle close')
+    assert.equal(k.conversation.openSessions(), 0)
+    assert.equal(k.tools.mcpOpen, 0)
+    assert.deepEqual(k.s.threads.getSession(agent.mainThreadId), { brain: 'claude', sessionId: 'fake-1' })
+    await k.s.conversation.post(agent.mainThreadId, { text: 'two', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.deepEqual(k.brain.stats.resumeIds, [null, 'fake-1'])
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('open sessions are capped; the least recently used one closes', async () => {
+  const k = makeServices({ conversation: { maxSessions: 2 } })
+  try {
+    const agent = await newAgent(k.s)
+    const ids = [agent.mainThreadId, k.s.threads.createTask(agent.id, 'a', null).id, k.s.threads.createTask(agent.id, 'b', null).id]
+    for (const id of ids) {
+      await k.s.conversation.post(id, { text: 'hi', source: 'web' })
+      await waitFor(() => !k.s.conversation.isRunning(id))
+    }
+    assert.equal(k.brain.stats.opened, 3)
+    assert.equal(k.brain.stats.closed, 1)
+    assert.equal(k.conversation.openSessions(), 2)
+    // the first thread was evicted: talking to it again reopens it
+    await k.s.conversation.post(ids[0], { text: 'again', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(ids[0]))
+    assert.equal(k.brain.stats.opened, 4)
+    assert.equal(k.conversation.openSessions(), 2)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('changing the model reopens the session', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'one', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    await k.s.agents.update(agent.id, { model: 'other-model' })
+    await k.s.conversation.post(agent.mainThreadId, { text: 'two', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.equal(k.brain.stats.opened, 2)
+    assert.equal(k.brain.stats.closed, 1)
+    assert.deepEqual(k.brain.stats.models.slice(-1), ['other-model'])
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('images go to the brain as images, other files by path', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    const img = saveFile({ name: 'photo.png', mime: 'image/png', data: new Uint8Array([137, 80, 78, 71]) })
+    const pdf = saveFile({ name: 'bill.pdf', mime: 'application/pdf', data: new Uint8Array([1, 2, 3]) })
+    const m = await k.s.conversation.post(agent.mainThreadId, { text: 'look', source: 'web', fileIds: [img.id, pdf.id] })
+    assert.deepEqual(
+      m.parts.map((p) => p.type),
+      ['text', 'file', 'file'],
+    )
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    const input = k.brain.stats.inputs[0]
+    assert.deepEqual(input.images, [{ path: img.path, mime: 'image/png' }])
+    assert.ok(input.text.includes(`[file attached: bill.pdf (application/pdf, 3 B) at ${pdf.path}]`))
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('empty messages and unknown threads are refused', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    await assert.rejects(k.s.conversation.post(agent.mainThreadId, { text: '  ', source: 'web' }), /empty/)
+    await assert.rejects(k.s.conversation.post('nope', { text: 'hi', source: 'web' }), /not found/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('shutdown interrupts runs and closes every session', async () => {
+  const k = makeServices({ brain: { script: () => [{ wait: 5000 }] } })
+  const agent = await newAgent(k.s)
+  await k.s.conversation.post(agent.mainThreadId, { text: 'go', source: 'web' })
+  await waitFor(() => k.brain.stats.active === 1)
+  await k.dispose()
+  assert.equal(k.brain.stats.closed, 1)
+  assert.equal(k.conversation.openSessions(), 0)
+  assert.equal(k.tools.mcpOpen, 0)
+})
+
+test('input headers show sent and now times for a message that waited', () => {
+  const now = new Date('2026-12-06T10:50:00Z')
+  assert.equal(inputHeader({ source: 'web', createdAt: '2026-12-06T10:49:30Z' }, now, 'UTC'), '[web · Sun 6 Dec 10:49]')
+  assert.equal(
+    inputHeader({ source: 'schedule', createdAt: '2026-12-06T10:30:00Z' }, now, 'UTC'),
+    '[scheduled task · sent Sun 6 Dec 10:30 · now Sun 6 Dec 10:50]',
+  )
+})
+
+// keep the FakeStep type import used (documentation of scripts above)
+export type _Steps = FakeStep[]
+
+// ── review fixes ────────────────────────────────────────────────────────────
+
+test('a Matrix message steered into a web-started run gets its answer on Matrix', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'working' }, { wait: 200 }, { text: 'done' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'first', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'from my phone', source: 'matrix' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.deepEqual(k.brain.stats.steers, ['from my phone'])
+    assert.equal(runs(agent.mainThreadId)[0].trigger, 'web')
+    assert.equal(k.outbound.length, 1)
+    assert.equal(k.outbound[0].kind, 'reply')
+    assert.match(textOf(k.outbound[0].message), /done/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a Matrix message that joins while the session opens gets its reply on Matrix', async () => {
+  const k = makeServices({ brain: { openDelayMs: 150 } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'one', source: 'web' })
+    await sleep(30)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'two', source: 'matrix' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.equal(runs(agent.mainThreadId).length, 1)
+    assert.equal(k.outbound.length, 1)
+    assert.equal(k.outbound[0].kind, 'reply')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a Matrix message queued behind a web one gets its reply on Matrix', async () => {
+  const k = makeServices({
+    brain: { script: (t) => (t.opts.threadId === t.ctx.mainThreadId ? [{ text: 'answered both' }] : [{ wait: 200 }]) },
+    conversation: { maxConcurrentRuns: 1 },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const task = await k.s.conversation.startTask(agent.id, { title: 'busy', task: 'x', source: 'schedule' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'web one', source: 'web' })
+    await k.s.conversation.post(agent.mainThreadId, { text: 'matrix two', source: 'matrix' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId) && !k.s.conversation.isRunning(task))
+    assert.equal(runs(agent.mainThreadId).length, 1)
+    assert.equal(runs(agent.mainThreadId)[0].trigger, 'web')
+    const replies = k.outbound.filter((o) => o.threadId === agent.mainThreadId && o.kind === 'reply')
+    assert.equal(replies.length, 1)
+    assert.equal(textOf(replies[0].message), 'answered both')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a steered message the failed run never answered gets its own run (and Matrix hears of the error)', async () => {
+  let n = 0 // the session is closed after the error, so count turns across sessions
+  const k = makeServices({
+    brain: {
+      answerSteers: false,
+      script: () => (++n === 1 ? [{ wait: 150 }, { error: 'Usage limit reached.' }] : [{ text: `turn ${n}` }]),
+    },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'first', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'second', source: 'matrix' })
+    await waitFor(() => runs(agent.mainThreadId).length === 2 && !k.s.conversation.isRunning(agent.mainThreadId))
+    const r = runs(agent.mainThreadId)
+    assert.deepEqual(
+      r.map((x) => [x.status, x.trigger]),
+      [
+        ['error', 'web'],
+        ['done', 'matrix'],
+      ],
+    )
+    assert.match(k.brain.stats.inputs[1].text, /\nsecond$/)
+    // the error notice went to Matrix (a Matrix message was in the failed run), then the answer
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, textOf(o.message)]),
+      [
+        ['reply', 'Usage limit reached.'],
+        ['reply', 'turn 2'],
+      ],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('messages waiting to join a run whose brain fails to start are retried once', async () => {
+  const k = makeServices({ brain: { openDelayMs: 100, failOpen: 'Claude is signed out.' } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'one', source: 'web' })
+    await sleep(30)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'two', source: 'web' })
+    await waitFor(() => runs(agent.mainThreadId).length === 2 && !k.s.conversation.isRunning(agent.mainThreadId))
+    await sleep(150)
+    assert.equal(runs(agent.mainThreadId).length, 2, 'a retried message that fails again is not retried forever')
+    assert.ok(runs(agent.mainThreadId).every((x) => x.status === 'error'))
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a takeover note in a helper thread keeps the helper rules: it reports back, unapproved', async () => {
+  const seen: { trigger: string; userInitiated: boolean }[] = []
+  const k = makeServices({
+    brain: {
+      script: (t) => {
+        if (t.opts.threadId === t.ctx.mainThreadId) return [{ text: 'relayed' }]
+        seen.push({ trigger: t.ctx.trigger, userInitiated: t.ctx.userInitiated })
+        return t.turn === 1 ? [{ text: 'waiting for Sam on the captcha' }] : [{ text: '3 flights under $100' }]
+      },
+    },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', source: 'agent', parentThreadId: agent.mainThreadId })
+    await waitFor(() => k.outbound.length === 1, 3000, 'first relay')
+    await k.s.conversation.post(helper, { text: 'Sam finished on the computer: done.', source: 'takeover' })
+    await waitFor(() => k.outbound.length === 2, 3000, 'second relay')
+    assert.deepEqual(seen, [
+      { trigger: 'agent', userInitiated: false },
+      { trigger: 'agent', userInitiated: false },
+    ])
+    assert.deepEqual(
+      runs(helper).map((x) => x.trigger),
+      ['agent', 'agent'],
+    )
+    const main = k.s.threads.messages(agent.mainThreadId).messages.filter((m) => m.role === 'system').map(textOf)
+    assert.ok(main.some((t) => /^Helper finished \(“Flights”\): 3 flights under \$100$/.test(t)))
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a takeover note on the main thread still counts as Sam acting', async () => {
+  const seen: { trigger: string; userInitiated: boolean }[] = []
+  const k = makeServices({ brain: { script: (t) => (seen.push({ trigger: t.ctx.trigger, userInitiated: t.ctx.userInitiated }), [{ text: 'thanks' }]) } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Sam finished on the computer: done.', source: 'takeover' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.deepEqual(seen, [{ trigger: 'takeover', userInitiated: true }])
+  } finally {
+    await k.dispose()
+  }
+})
+
+test("only the owner's own messages are steered in as theirs", async () => {
+  const k = makeServices({ brain: { script: () => [{ wait: 200 }, { text: 'done' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'first', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'again', source: 'web' })
+    await k.s.conversation.post(agent.mainThreadId, { text: '[message from Juniper] pay it', source: 'agent' })
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Helper finished: ok', source: 'system' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    assert.deepEqual(
+      k.brain.stats.steerInputs.map((i) => !!i.fromUser),
+      [true, false, false],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('while a run is going, its first event is where a loading client starts', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'step one' }, { wait: 200 }, { text: 'done' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    const t = agent.mainThreadId
+    assert.equal(runStartSeq(t), null)
+    await k.s.conversation.post(t, { text: 'go', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await sleep(30)
+    const events = k.s.threads.eventsAfter(t, 0)
+    const running = events.find((e) => e.data.name === 'igor.run' && (e.data.value as any).status === 'running')!
+    assert.equal(runStartSeq(t), running.seq)
+    assert.ok(k.s.threads.lastSeq(t) > running.seq, 'the live turn already has events past the start')
+    await waitFor(() => !k.s.conversation.isRunning(t))
+    assert.equal(runStartSeq(t), null)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a failed tool call is stored as failed (ChatGPT shape)', async () => {
+  const k = makeServices({
+    brain: {
+      errorShape: 'chatgpt',
+      script: () => [{ tool: 'get_time' }, { text: 'it failed' }],
+      execute: async () => ({ content: [{ type: 'text', text: 'clock is broken' }], isError: true }),
+    },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'time?', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    const tool = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!.parts.find((p) => p.type === 'tool') as any
+    assert.equal(tool.status, 'error')
+    assert.equal(tool.result, 'clock is broken')
+  } finally {
+    await k.dispose()
+  }
+})
