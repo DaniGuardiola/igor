@@ -113,8 +113,8 @@ The feed is `https://daniguardiola.github.io/igor/appcast.xml`, the one file on 
 signed, so igor ignores it if anyone else edits it, and so does the next release. Never change by hand:
 the feed, its address, or the update key. Installed apps only know the ones they came with.
 
-igor decides what's newer by its build number (`CFBundleVersion`), which must go up with every release. The
-workflow refuses one that doesn't.
+igor decides what's newer by its build number (`CFBundleVersion`): the number of commits on `main`, which must
+go up with every release. The workflow refuses one that doesn't, so never rewrite `main`'s history once igor is out.
 
 ## Try it without releasing
 

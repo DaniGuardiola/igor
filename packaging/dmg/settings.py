@@ -3,7 +3,7 @@ import os.path
 
 app = defines["app"]  # noqa: F821 (dmgbuild provides it)
 
-format = "ULFO"  # LZFSE: opens much faster than zlib, and macOS 10.11+ can
+format = "ULMO"  # LZMA: a quarter smaller than the others, and every update downloads all of it
 filesystem = "APFS"
 files = [app]
 symlinks = {"Applications": "/Applications"}
