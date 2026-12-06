@@ -24,6 +24,7 @@ import type {
   OwnerProfileInput,
   UpdateAgentInput,
 } from '../../shared/api'
+import { npmPackage } from '../../shared/npm'
 import type {
   ActionPart,
   Agent,
@@ -841,9 +842,11 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
     if (!Object.keys(t.headers).length && t.url.includes('auth')) return { ok: false, tools: [], error: 'The server said you need to sign in (401). Add the key it gave you as a header.' }
     return { ok: true, tools: [{ name: 'search', description: 'Search the web.' }, { name: 'fetch', description: 'Fetch a page as text.' }], error: null }
   }
+  if (t.kind === 'npm' && /missing|404/.test(t.package)) return { ok: false, tools: [], error: `There's no package called ${t.package} on npm. Check its name.` }
   const known = ['npx', 'uvx', 'node', 'docker', 'bunx', 'python3']
-  if (!known.includes(t.command)) return { ok: false, tools: [], error: `Couldn't start “${t.command}”: it isn't installed on this Mac.` }
-  if (t.args.some((a) => a.includes('server-everything'))) {
+  if (t.kind === 'command' && !known.includes(t.command)) return { ok: false, tools: [], error: `Couldn't start “${t.command}”: it isn't installed on this Mac.` }
+  const words = t.kind === 'npm' ? [t.package, ...t.args] : t.args
+  if (words.some((a) => a.includes('server-everything'))) {
     return {
       ok: true,
       tools: ['echo', 'add', 'longRunningOperation', 'printEnv', 'sampleLLM', 'getTinyImage', 'annotatedMessage', 'getResourceReference'].map((name) => ({
@@ -853,7 +856,7 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
       error: null,
     }
   }
-  if (t.args.some((a) => a.includes('fail'))) return { ok: false, tools: [], error: 'It started but stopped right away: "Error: missing API key". Check its environment variables.' }
+  if (words.some((a) => a.includes('fail'))) return { ok: false, tools: [], error: 'It started but stopped right away: "Error: missing API key". Check its environment variables.' }
   return { ok: true, tools: [{ name: 'search_notes', description: 'Search notes.' }, { name: 'read_note', description: 'Read one note.' }], error: null }
 }
 
@@ -865,6 +868,13 @@ const parseTransport = (v: unknown, allowNull: boolean): CustomTransport | strin
     if (!Array.isArray(v.args) || !v.args.every((a) => typeof a === 'string')) return 'Arguments must be text.'
     if (!vals(v.env)) return 'Environment variables must be text.'
     return { kind: 'command', command: v.command.trim(), args: v.args as string[], env: v.env as Record<string, string | null> }
+  }
+  if (v.kind === 'npm') {
+    const pkg = npmPackage(String(v.package ?? ''))
+    if (!pkg) return 'Enter the name of an npm package, like @modelcontextprotocol/server-everything.'
+    if (!Array.isArray(v.args) || !v.args.every((a) => typeof a === 'string')) return 'Arguments must be text.'
+    if (!vals(v.env)) return 'Environment variables must be text.'
+    return { kind: 'npm', package: pkg, args: v.args as string[], env: v.env as Record<string, string | null> }
   }
   if (v.kind === 'url') {
     try {
@@ -882,18 +892,18 @@ const parseTransport = (v: unknown, allowNull: boolean): CustomTransport | strin
 /** Fill null values from the saved secrets; returns the transport to run and the secrets to keep. */
 function mergeSecrets(id: string | null, t: CustomTransport): { run: CustomTransport; secrets: Record<string, string> } {
   const saved = (id && data.customSecrets[id]) || {}
-  const src = t.kind === 'command' ? t.env : t.headers
+  const src = t.kind === 'url' ? t.headers : t.env
   const secrets: Record<string, string> = {}
   for (const [k, v] of Object.entries(src)) {
     const val = v ?? saved[k]
     if (val !== undefined) secrets[k] = val
   }
-  return { run: t.kind === 'command' ? { ...t, env: secrets } : { ...t, headers: secrets }, secrets }
+  return { run: t.kind === 'url' ? { ...t, headers: secrets } : { ...t, env: secrets }, secrets }
 }
 const masked = (t: CustomTransport): CustomTransport =>
-  t.kind === 'command'
-    ? { ...t, env: Object.fromEntries(Object.keys(t.env).map((k) => [k, null])) }
-    : { ...t, headers: Object.fromEntries(Object.keys(t.headers).map((k) => [k, null])) }
+  t.kind === 'url'
+    ? { ...t, headers: Object.fromEntries(Object.keys(t.headers).map((k) => [k, null])) }
+    : { ...t, env: Object.fromEntries(Object.keys(t.env).map((k) => [k, null])) }
 
 function applyConnectResult(x: ConnectorDetail, r: ConnectorTestResult) {
   if (x.state === 'disabled') return

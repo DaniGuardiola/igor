@@ -11,6 +11,10 @@ export const IGOR_HOME =
   process.env.IGOR_HOME ??
   (process.env.NODE_TEST_CONTEXT ? fs.mkdtempSync(path.join(os.tmpdir(), 'igor-test-home-')) : path.join(HOME, '.igor'))
 export const IS_DEV = process.env.IGOR_DEV === '1'
+/** running as igor.app (its launcher sets this): bundled tools, nobody has a checkout or pnpm */
+export const IS_APP = process.env.IGOR_APP === '1'
+/** where igor's own files are: the checkout, or Contents/Resources/igor of the app (read-only there, and it can move between runs) */
+const RESOURCES = IS_APP ? path.resolve(process.env.IGOR_RESOURCES || path.join(import.meta.dirname, '..')) : path.resolve(import.meta.dirname, '../..')
 
 export const paths = {
   home: IGOR_HOME,
@@ -24,8 +28,20 @@ export const paths = {
   files: path.join(IGOR_HOME, 'files'),
   logs: path.join(IGOR_HOME, 'logs'),
   providers: path.join(IGOR_HOME, 'providers'),
-  /** repo root (for prompts/, computer/, dist/) */
-  repo: path.resolve(import.meta.dirname, '../..'),
+  /** Colima's and Lima's home: igor's VM, apart from the person's own Colima and gone with igor's home */
+  vm: path.join(IGOR_HOME, 'vm'),
+  /** the docker CLI's config (the context of igor's VM), so ~/.docker is never touched */
+  docker: path.join(IGOR_HOME, 'docker'),
+  /** downloads that can be fetched again (Colima's, and npm's for connectors); safe to delete */
+  cache: path.join(IGOR_HOME, 'cache'),
+  /** git repository with the history of agents/ and shared/ (computer/history.ts) */
+  history: path.join(IGOR_HOME, 'history.git'),
+  /** the app's copies of computer/runtime, one per version of it (computer/vm.ts) */
+  runtime: path.join(IGOR_HOME, 'runtime'),
+  /** root of igor's own files (for prompts/, computer/, dist/) */
+  repo: RESOURCES,
+  /** scripts some connectors run as their own process */
+  helpers: path.join(RESOURCES, IS_APP ? 'connectors' : 'src/server/connectors'),
 }
 
 export interface Settings {

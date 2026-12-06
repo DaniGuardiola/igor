@@ -11,6 +11,7 @@ import { settings, updateSettings } from '../config'
 import { startHttp } from './server'
 import { startLocalView, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
+import { noKeyError, unauthorizedPage } from './unauthorized'
 import { openStreams } from './sse'
 import type { Agent, ThreadEvent } from '@shared/types'
 
@@ -256,6 +257,9 @@ test('a browser without the key is told how to get in', async () => {
   const remote = await api('GET', '/', undefined, { ...html, host: 'igor.example.org' })
   assert.equal(remote.status, 401)
   assert.doesNotMatch(remote.text, /pnpm/)
+  // in the app nobody has a folder to run pnpm in
+  assert.match(await unauthorizedPage(true, true).text(), /Open in browser/)
+  assert.doesNotMatch((await unauthorizedPage(true, true).text()) + noKeyError(true), /pnpm/)
 })
 
 test('pages of other origins get nothing with the owner’s cookies, and can’t frame igor', async () => {

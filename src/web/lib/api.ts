@@ -199,8 +199,8 @@ export const api = {
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) =>
     request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
   createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
-  /** a throwaway connection; the server gives up after 30 s */
-  testConnector: (body: ConnectorTestInput) => request<ConnectorTestResult>('/api/connectors/test', { body, timeout: 40_000 }),
+  /** a throwaway connection; the server gives up after 30 s, or 90 when it has to download it first */
+  testConnector: (body: ConnectorTestInput) => request<ConnectorTestResult>('/api/connectors/test', { body, timeout: 100_000 }),
   deleteConnector: (id: string) => request<{ ok: true }>(`/api/connectors/${enc(id)}`, { method: 'DELETE' }),
 
   brains: () => request<BrainStatus[]>('/api/brains'),

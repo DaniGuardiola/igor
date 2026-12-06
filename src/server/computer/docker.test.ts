@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import path from 'node:path'
 import { HOME, paths, settings, updateSettings } from '../config'
-import { binds, BoundedText, configHash, containerShape, dockerContext, mountArg, run, runArgs, shq, volumes, workspaceDir } from './docker'
+import { binds, BoundedText, configHash, containerShape, dockerContext, mountArg, run, runArgs, shq, toolEnv, volumes, workspaceDir } from './docker'
 
 test('BoundedText keeps head and tail and marks the cut', () => {
   const b = new BoundedText(5, 5)
@@ -112,6 +112,26 @@ test('docker context: the setting, else Colima\'s for the profile', () => {
     assert.equal(dockerContext(), 'mine')
   } finally {
     updateSettings({ computer: { colimaProfile: 'igor', dockerContext: '' } })
+  }
+})
+
+test("docker, colima and limactl work in igor's home, whatever the person set for their own", () => {
+  const mine = { COLIMA_HOME: '/x', LIMA_HOME: '/y', DOCKER_HOST: 'tcp://z', DOCKER_CONFIG: '/w' }
+  Object.assign(process.env, mine)
+  try {
+    const env = toolEnv()
+    assert.equal(env.COLIMA_HOME, paths.vm)
+    assert.equal(env.DOCKER_CONFIG, paths.docker)
+    assert.equal(env.LIMA_HOME, undefined)
+    assert.equal(env.DOCKER_HOST, undefined)
+    assert.equal(env.HOME, process.env.HOME)
+    assert.ok(env.PATH!.split(':').includes('/usr/bin'))
+    // a docker context the owner named is in their own docker config
+    updateSettings({ computer: { dockerContext: 'mine' } })
+    assert.equal(toolEnv().DOCKER_CONFIG, undefined)
+  } finally {
+    for (const k of Object.keys(mine)) delete process.env[k]
+    updateSettings({ computer: { dockerContext: '' } })
   }
 })
 

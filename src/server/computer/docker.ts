@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { paths, settings } from '../config'
+import { IS_APP, paths, settings } from '../config'
 import { ownerTimezone } from '../owner'
 import { containerMemory, contextForProfile, RUNTIME_DIR, vmMemoryGiB } from './vm'
 
@@ -13,14 +13,18 @@ export const VIEW_PORT = Number(process.env.IGOR_COMPUTER_PORT ?? 7431)
 /** desktop user inside the container */
 export const USER = 'abc'
 export const WORKSPACE = '/config/workspace'
-/** where the repo's computer/runtime (igor-run, browser, guide.md) is bound read-only */
+/** where computer/runtime (igor-run, browser, guide.md) is bound read-only */
 export const RUNTIME_MOUNT = '/opt/igor/runtime'
 export const CHROME_PROFILE = '/config/chrome'
 export const CDP_PORT = 9222
 
+/** the app brings its own docker, colima and limactl, and uses no others */
+const BUNDLED_BIN = path.join(paths.repo, 'bin')
+const TOOL_DIRS = IS_APP ? [BUNDLED_BIN] : ['/opt/homebrew/bin', '/usr/local/bin']
+
 /** Find a CLI the way a launchd agent can (its PATH is minimal). */
 export function findBinary(name: string): string {
-  for (const dir of ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']) {
+  for (const dir of [...TOOL_DIRS, '/usr/bin']) {
     const p = path.join(dir, name)
     try {
       fs.accessSync(p, fs.constants.X_OK)
@@ -30,11 +34,24 @@ export function findBinary(name: string): string {
   return name
 }
 
-/** PATH for child processes: docker needs its credential helpers and colima needs limactl. */
-function childEnv(): NodeJS.ProcessEnv {
-  const extra = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+/** Is there a docker and a colima to run the computer with? */
+export const toolsMissing = () => findBinary('docker') === 'docker' || findBinary('colima') === 'colima'
+
+/**
+ * Environment of docker, colima and the scripts that use them: a PATH with both and limactl, and
+ * Colima's, Lima's and docker's own state under igor's home instead of ~/.colima and ~/.docker. What
+ * the person set for their own Colima or docker (COLIMA_*, LIMA_*, DOCKER_*) doesn't apply to igor's.
+ */
+export function toolEnv(): NodeJS.ProcessEnv {
+  const system = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
   const cur = (process.env.PATH ?? '').split(':').filter(Boolean)
-  return { ...process.env, PATH: [...new Set([...cur, ...extra])].join(':') }
+  const env: NodeJS.ProcessEnv = { PATH: [...new Set(IS_APP ? [...TOOL_DIRS, ...system] : [...cur, ...TOOL_DIRS, ...system])].join(':') }
+  for (const [k, v] of Object.entries(process.env)) if (k !== 'PATH' && !/^(COLIMA|LIMA|DOCKER)_/.test(k)) env[k] = v
+  env.COLIMA_HOME = paths.vm
+  env.COLIMA_CACHE_HOME = path.join(paths.cache, 'colima')
+  // a context the owner named in settings.json is one of their own
+  if (!settings().computer.dockerContext) env.DOCKER_CONFIG = paths.docker
+  return env
 }
 
 /**
@@ -118,7 +135,7 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
 
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(cmd, args, { detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...childEnv(), ...opts.env } })
+      child = spawn(cmd, args, { detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...toolEnv(), ...opts.env } })
     } catch (e) {
       resolve({ code: null, stdout: '', stderr: String(e), timedOut: false, aborted: false })
       return
@@ -209,6 +226,7 @@ export function docker(args: string[], opts: RunOptions): Promise<RunResult> {
 }
 
 export function colima(args: string[], opts: RunOptions): Promise<RunResult> {
+  fs.mkdirSync(paths.vm, { recursive: true }) // Colima uses ~/.colima when COLIMA_HOME doesn't exist
   return run(findBinary('colima'), args, opts)
 }
 
@@ -276,7 +294,7 @@ export function exec(argv: string[], opts: ExecOptions): Promise<RunResult> {
  */
 export function spawnExec(argv: string[], o: { user?: string; cwd?: string; env?: Record<string, string>; secretEnv?: Record<string, string> }): ChildProcess {
   const c = execCommand(argv, { ...o, interactive: true })
-  return spawn(dockerBin(), c.args, { detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...childEnv(), ...c.env } })
+  return spawn(dockerBin(), c.args, { detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...toolEnv(), ...c.env } })
 }
 
 /** `igor-run --kill <session>`: stops a session's process group in the computer (TERM, then KILL). */
@@ -351,8 +369,8 @@ export interface Bind {
 
 /**
  * Host folders bound into the computer. igor's agents/, shared/ and files/ at the same absolute
- * path (rw), so a path means the same file for the owner, igor and the agent; the repo's
- * computer/runtime read-only. Nothing else of igor's home: never secrets/, providers/, connectors/,
+ * path (rw), so a path means the same file for the owner, igor and the agent; computer/runtime
+ * read-only. Nothing else of igor's home: never secrets/, providers/, connectors/,
  * channels/, logs/, the db or settings.json.
  */
 export function binds(): Bind[] {

@@ -6,13 +6,13 @@
 import path from 'node:path'
 import { paths } from '../config'
 import { broken, connectorDir, expandHome, readValues, ready, type ConnectorDef } from './common'
-import { findGit, findNpm, installPass, PASS_MCP, passPackage, realRunner, type PassLayout } from './install'
+import { download, findNpm, installPass, PASS_MCP, passPackage, realRunner, type PassLayout } from './install'
 import { childEnv, resolveBin, run } from './proc'
 import { ownerName } from '../owner'
 
 const ID = 'pass'
 const NOT_INSTALLED = "pass-cli isn't installed (expected in ~/.local/bin). Get it from https://protonpass.github.io/pass-cli/."
-const SERVER = path.join(paths.repo, 'src/server/connectors/pass-helper/pass.mjs')
+const SERVER = path.join(paths.helpers, 'pass-helper/pass.mjs')
 const layout = (): PassLayout => ({ runtime: path.join(connectorDir(ID), 'runtime') })
 
 /** pass-cli: the program set in the settings, else found in the usual places */
@@ -25,7 +25,7 @@ export const pass: ConnectorDef = {
   icon: 'key-round',
   capabilities: ['Find logins and read the fields needed', 'Generate 2FA codes', 'Save new logins and notes', 'Edit and trash items (permanent deletes ask first)'],
   installed: () => passPackage(layout()) !== null,
-  install: async (progress, signal) => installPass(layout(), { run: realRunner, git: findGit(), node: process.execPath, npm: findNpm(), progress, signal }),
+  install: async (progress, signal) => installPass(layout(), { run: realRunner, download, node: process.execPath, npm: findNpm(), progress, signal }),
   async health() {
     if (!passBin()) return broken(NOT_INSTALLED)
     return ready

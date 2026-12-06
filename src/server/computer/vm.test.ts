@@ -10,10 +10,14 @@ import {
   containerMemory,
   contextForProfile,
   desiredVmConfig,
+  folderHash,
   foldersMissing,
+  installRuntime,
   parseColimaYaml,
+  pruneRuntimes,
   readProfileConfig,
   RUNTIME_DIR,
+  socketPathProblem,
   type VmMount,
   vmDifferences,
   vmMemoryGiB,
@@ -47,12 +51,13 @@ test('vmSize: settings overrides win, 0 means automatic', () => {
   }
 })
 
-test('vmMounts: only agents, shared, files (rw) and computer/runtime (ro); never secrets or home', () => {
+test('vmMounts: only agents, shared, files and their history (rw) and computer/runtime (ro); never secrets or home', () => {
   const m = vmMounts()
   assert.deepEqual(m, [
     { location: paths.agents, writable: true },
     { location: paths.shared, writable: true },
     { location: paths.files, writable: true },
+    { location: paths.history, writable: true },
     { location: RUNTIME_DIR, writable: false },
   ])
   const forbidden = [paths.secrets, paths.providers, paths.connectors, paths.channels, paths.logs, paths.db, paths.settings]
@@ -72,16 +77,17 @@ test('colimaCreateArgs: vz + virtiofs, the size, narrowed mounts', () => {
   assert.match(j, /--mount-type virtiofs/)
   assert.match(j, /--cpus 8 --memory 16 --disk 100/)
   assert.match(j, /--runtime docker/)
-  assert.match(j, /--activate=false/)
+  // nothing of the person's own docker or ssh changes
+  assert.match(j, /--activate=false --ssh-config=false/)
   const mounts = a.flatMap((x, i) => (a[i - 1] === '--mount' ? [x] : []))
-  assert.deepEqual(mounts, [`${paths.agents}:w`, `${paths.shared}:w`, `${paths.files}:w`, RUNTIME_DIR])
+  assert.deepEqual(mounts, [`${paths.agents}:w`, `${paths.shared}:w`, `${paths.files}:w`, `${paths.history}:w`, RUNTIME_DIR])
 })
 
 test('colimaApplyArgs never shrinks the disk and leaves the VM type alone', () => {
   const want = desiredVmConfig({ memoryBytes: 48 * GiB, cpus: 16 })
   const have = { cpus: 6, memoryGiB: 12, diskGiB: 120, vmType: 'vz', mountType: 'virtiofs', mounts: [] }
   const a = colimaApplyArgs('igor', want, have).join(' ')
-  assert.match(a, /^start igor --activate=false --cpus 8 --memory 16 --disk 120 /)
+  assert.match(a, /^start igor --activate=false --ssh-config=false --cpus 8 --memory 16 --disk 120 /)
   assert.ok(!a.includes('--vm-type'))
   assert.match(colimaApplyArgs('igor', want, { ...have, diskGiB: 60 }).join(' '), /--disk 100/)
 })
@@ -144,22 +150,57 @@ test('vmDifferences: what an existing VM lacks, in words; nothing when it fits',
   assert.equal(vmDifferences({ ...want, mounts: want.mounts.map((m) => ({ ...m, writable: true })) }, want).length, 1)
 })
 
-test('readProfileConfig follows COLIMA_HOME; a missing profile is null', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-colima-'))
-  const prev = process.env.COLIMA_HOME
-  process.env.COLIMA_HOME = dir
+test("the profile is read from igor's own Colima home; a missing one is null", () => {
+  const dir = path.join(paths.vm, 'igor-scratch')
   try {
     assert.equal(readProfileConfig('igor-scratch'), null)
-    fs.mkdirSync(path.join(dir, 'igor-scratch'))
-    fs.writeFileSync(path.join(dir, 'igor-scratch', 'colima.yaml'), LIVE_STYLE)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'colima.yaml'), LIVE_STYLE)
     assert.equal(readProfileConfig('igor-scratch')?.cpus, 6)
     assert.equal(vmMemoryGiB('igor-scratch'), 12)
     // no profile yet: the memory igor would create it with
     assert.equal(vmMemoryGiB('nope'), desiredVmConfig().memoryGiB)
   } finally {
-    if (prev == null) delete process.env.COLIMA_HOME
-    else process.env.COLIMA_HOME = prev
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a home whose path is too long for the VM's sockets is said before trying", () => {
+  assert.equal(socketPathProblem('igor', '/Users/someone-with-a-long-name/.igor/vm'), null)
+  const deep = `/Users/me/${'x'.repeat(60)}/vm`
+  assert.match(socketPathProblem('igor', deep)!, /^the path of igor's folder \(\/Users\/me\/x+\) is \d+ characters too long/)
+})
+
+test("the app's helper scripts: copied by content, writable even from a read-only app, old copies removed", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-runtime-'))
+  const source = path.join(root, 'app')
+  fs.mkdirSync(source)
+  fs.writeFileSync(path.join(source, 'igor-run'), '#!/bin/sh\n', { mode: 0o555 })
+  const hash = folderHash(source)
+  fs.writeFileSync(path.join(source, '.DS_Store'), 'x')
+  assert.equal(folderHash(source), hash, "the Finder's files don't count")
+  fs.chmodSync(source, 0o555)
+  const copies = path.join(root, 'runtime')
+  const target = path.join(copies, hash)
+  fs.mkdirSync(path.join(copies, 'older'), { recursive: true })
+  try {
+    installRuntime(source, target)
+    installRuntime(source, target)
+    assert.deepEqual(fs.readdirSync(target), ['igor-run'])
+    assert.equal(fs.statSync(path.join(target, 'igor-run')).mode & 0o777, 0o755)
+    pruneRuntimes(target, source)
+    assert.deepEqual(fs.readdirSync(copies), [hash])
+    // from a checkout there is no copy, and nothing to remove
+    installRuntime(source, source)
+    pruneRuntimes(source, source)
+    assert.deepEqual(fs.readdirSync(source).sort(), ['.DS_Store', 'igor-run'])
+    // an edit is another version
+    fs.chmodSync(source, 0o755)
+    fs.writeFileSync(path.join(source, 'guide.md'), 'hi')
+    assert.notEqual(folderHash(source), hash)
+  } finally {
+    fs.chmodSync(source, 0o755)
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })
 

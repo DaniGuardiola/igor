@@ -1,4 +1,6 @@
-import { ensureHome, IS_DEV, paths, settings } from './config'
+import fs from 'node:fs'
+import path from 'node:path'
+import { ensureHome, IS_APP, IS_DEV, paths, settings } from './config'
 import { openDb } from './db'
 import { logger } from './log'
 import type { Services } from './services'
@@ -60,17 +62,18 @@ async function main() {
     if (e.type === 'brains.changed') void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
   })
   void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
-  log.info(`igor is up: run "pnpm open" to open it (${localUrl()})`)
+  log.info(IS_APP ? `igor ${appVersion()} is up on ${localUrl()}` : `igor is up: run "pnpm open" to open it (${localUrl()})`)
   // the first time, in a terminal: straight to the setup
-  if (process.stdout.isTTY && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().some((a) => !a.setup) && (await openBrowser()))
+  if (process.stdout.isTTY && !IS_APP && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().some((a) => !a.setup) && (await openBrowser()))
     log.info('opened igor in your browser')
 
   let stopping = false
-  const stop = async (sig: string) => {
+  // quitting the app turns the computer off too; anywhere else it keeps running for the next start
+  const stop = async (sig: string, vm = IS_APP) => {
     if (stopping) return
     stopping = true
     log.info(`stopping (${sig})`)
-    const force = setTimeout(() => process.exit(1), 15_000)
+    const force = setTimeout(() => process.exit(1), vm ? 90_000 : 15_000)
     force.unref()
     // scheduler first: a schedule or watch fired while the conversation shuts down would be marked
     // done and then dropped; stopped now, due ones fire after the restart and batches stay saved
@@ -79,7 +82,7 @@ async function main() {
     } catch (e) {
       log.warn('scheduler did not stop cleanly', e)
     }
-    await Promise.allSettled([s.matrix.stop(), s.conversation.shutdown(), s.connectors.stop(), s.computer.stop(), s.brains.stop()])
+    await Promise.allSettled([s.matrix.stop(), s.conversation.shutdown(), s.connectors.stop(), s.computer.stop({ vm }), s.brains.stop()])
     for (const srv of [server, view]) {
       srv?.closeAllConnections()
       srv?.close()
@@ -88,13 +91,37 @@ async function main() {
   }
   process.on('SIGINT', () => void stop('SIGINT'))
   process.on('SIGTERM', () => void stop('SIGTERM'))
+  if (IS_APP) {
+    // the app is gone without saying goodbye (a crash, a force quit): make room for the next one at
+    // once, and leave the computer to it
+    const parent = process.ppid
+    setInterval(() => {
+      if (process.ppid !== parent) void stop('the app is gone', false)
+    }, 2_000).unref()
+  }
   process.on('unhandledRejection', (e) => log.error('unhandled rejection', e))
   process.on('uncaughtException', (e) => log.error('uncaught exception', e))
 }
 
+/** version.json beside the bundled server: "0.2.0 (41, 4b46020)" */
+function appVersion(): string {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(paths.repo, 'version.json'), 'utf8'))
+    return `${v.version} (${v.build}, ${v.commit})`
+  } catch {
+    return '(unknown version)'
+  }
+}
+
+/** how the app tells "the port is taken" from a crash, which it answers by starting the server again */
+const EXIT_PORT_IN_USE = 3
+
 main().catch((e) => {
-  if (e?.code === 'EADDRINUSE') {
-    log.error(`port ${settings().port} is in use. Is igor already running? "pnpm open" opens it. If something else has the port, set another "port" in ${paths.settings}`)
-  } else log.error('fatal', e)
-  process.exit(1)
+  if (e?.code !== 'EADDRINUSE') {
+    log.error('fatal', e)
+    process.exit(1)
+  }
+  const open = IS_APP ? '' : ' "pnpm open" opens it.'
+  log.error(`port ${settings().port} is in use. Is igor already running?${open} If something else has the port, set another "port" in ${paths.settings}`)
+  process.exit(EXIT_PORT_IN_USE)
 })

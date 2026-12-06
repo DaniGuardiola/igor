@@ -56,6 +56,7 @@ src/
 computer/            Dockerfile + scripts for the agents' computer image
 prompts/             base system prompt and house rules (markdown)
 scripts/             `pnpm service` (launchd agent), `pnpm open`
+scripts/app/         builds what igor.app carries (see "The app's folder")
 ```
 
 ## Home folder: `~/.igor` (override `IGOR_HOME`)
@@ -72,6 +73,11 @@ agents/<slug>/memory/*.md   the agent's own notes
 connectors/<id>/            connector config and credentials (keep perms 0600/0700)
 channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
 files/<threadId>/           attachments in and out
+history.git/                every version of the files in agents/ and shared/
+vm/                         Colima's and Lima's home with the computer's VM and its disk
+docker/                     the docker CLI's config (the context of that VM)
+cache/                      downloads that can be fetched again (npm packages of connectors, …)
+runtime/<hash>/             igor.app's copy of computer/runtime, which the VM shares
 logs/                       igor.log, server.log (the service's raw output: crashes before igor is up)
 ```
 
@@ -225,6 +231,12 @@ Proton Mail (Bridge IMAP/SMTP), Proton Calendar (`proton-cal mcp`, the unofficia
 ([`pass-cli`](https://protonpass.github.io/pass-cli/)), Beeper (Beeper Desktop MCP over HTTP with bearer), Enable Banking
 (read-only), Google Find Hub, Groq transcription (not a tool connector; used for voice notes).
 
+The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are
+looked for, and get a PATH, in `proc.ts`: the person's own places first, then in igor.app the Node, npm
+and npx it brings, so a package from npm works on a Mac without any. What npm downloads is in
+`~/.igor/cache/npm`. A first start may take minutes (the download), and a start that fails is explained
+from what the program said.
+
 They run on the host (not in a container) because they depend on host apps and Keychain-held
 sessions (Proton Bridge, Beeper Desktop, proton CLIs). The launcher is the single place to change
 that later (`runtime: 'host' | 'container'`).
@@ -261,7 +273,10 @@ takeover or sign-in), and tab clean-up: after each command `browser` leaves its 
 **The VM** (`computer/vm.ts`). On a fresh install igor creates the Colima profile itself
 (`--vm-type vz --mount-type virtiofs`, `--activate=false` so the owner's default docker context is
 left alone): half the Mac's memory (2–16 GiB), half its CPUs (1–8), a 100 GiB disk, sharing only
-igor's `agents/`, `shared/` and `files/` folders and `computer/runtime`. Override in `settings.json`
+igor's `agents/`, `shared/`, `files/` and `history.git` folders and `computer/runtime`. Everything of
+Colima, Lima and docker is in igor's home (`COLIMA_HOME`, `DOCKER_CONFIG`; `toolEnv()` in `docker.ts`), so
+it can't clash with the person's own and goes when that folder goes. macOS limits the length of a
+socket's path, so a very long `IGOR_HOME` is refused with a message. Override in `settings.json`
 under `computer.vm`. An existing VM that differs is never restarted on its own; the owner applies the
 change from the Computer page.
 
@@ -279,7 +294,8 @@ e.g. `"computer": { "imageRepo": "ghcr.io/<you>/igor-computer" }`.
 **The Computer page** has four tabs: **Screen** (the live view), **Terminal**
 (xterm.js over a same-origin WebSocket into one shared tmux session, `owner`, that the agents can
 read), **Files** (one tree over igor's `agents/`, `shared/`, `files/` and the computer's
-`/config/workspace` and home folder, `/config`, with a git-backed history of every edit in `<igor home>/history.git`) and
+`/config/workspace` and home folder, `/config`, with a git-backed history of every edit in `<igor home>/history.git`, made with the Mac's git or, where
+there is none, the computer's, in a throwaway container that sees only those folders) and
 **Health** (what `igor-status` reports every 60 s, updates, rollback, and what is running). Chores
 run from the health tick while nothing is busy: recycling a bloated Chrome, a weekly tidy, and a
 weekly backup of `/config` to `<igor home>/backups/` (4 kept).
@@ -339,3 +355,34 @@ outside. The step-by-step version is in the [README](../README.md#use-it-from-yo
 - `pnpm service install|status|restart|uninstall`: the launchd agent `boo.igor.server`
   (`scripts/service.ts`). With Homebrew's Node it uses the path that survives `brew upgrade`.
 - `pnpm open`: opens the browser with the local key.
+
+## The app's folder
+
+`pnpm app:server` (`scripts/app/build-server.ts`) makes `build/igor`, which igor.app carries as
+`Contents/Resources/igor`. It runs on an Apple silicon Mac with nothing installed:
+
+```
+bin/            node npm npx, limactl lima colima docker
+node-bin/       links to node, npm and npx: what connectors get on their PATH
+lib/ share/     npm itself; Lima's templates and guest agent
+server/         the server as a few .mjs files (esbuild); no TypeScript, no node_modules
+dist/web/       the web app
+prompts/ computer/ connectors/    read by the server at run time
+version.json    {version, build, commit}
+LICENSE THIRD-PARTY-NOTICES
+```
+
+It is started with `IGOR_APP=1 IGOR_RESOURCES=<folder> bin/node server/main.mjs`; `IGOR_APP` (`IS_APP` in
+`config.ts`) is the one switch between the app and a checkout. In the app:
+
+- `paths.repo` is that folder. Nothing writes in it and nothing remembers where it is: the app can be
+  moved, updated or read-only. `computer/runtime`, which the VM shares, is copied to `~/.igor/runtime`.
+- Only the bundled docker, colima and limactl are used, and only published images of the computer:
+  when one can't be downloaded igor says so and tries again, it never builds.
+- Claude Code and Codex aren't in it; they run inside the computer.
+- The server exits with 3 when its port is taken, so whoever started it can tell that from a crash.
+
+Node, Lima, Colima and the Docker CLI come from their projects' release files, pinned with checksums in
+`scripts/app/deps.ts`. `THIRD-PARTY-NOTICES` has the licence of every npm package whose code is in a
+bundle, and of the Go libraries inside those programs (`go-licences.txt`, made by `go-licences.ts` when a
+version changes). The build stops at a GNU licence: no GPL code goes into the app.

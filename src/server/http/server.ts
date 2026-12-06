@@ -31,7 +31,7 @@ import {
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
 import { fileResponse, serveWeb } from './static'
-import { unauthorizedPage } from './unauthorized'
+import { noKeyError, unauthorizedPage } from './unauthorized'
 import { viewApp } from './view'
 import { TERMINAL_PATH } from '@shared/api'
 
@@ -94,7 +94,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   app.use('*', async (c, next) => {
     const get = (n: string) => c.req.header(n)
     if (!(await authenticate(get, verifier))) {
-      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? "This browser doesn't have igor's key. Run `pnpm open` in igor's folder." : 'Sign in through Cloudflare Access.' }, 401)
+      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.' }, 401)
       if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
       // the cookie is for localhost; 127.0.0.1 is another host to the browser
       const url = new URL(c.req.url)

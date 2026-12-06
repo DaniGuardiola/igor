@@ -98,7 +98,7 @@ function fakeDocker(init: Record<string, string> = {}) {
   return f
 }
 
-function manager(f: ReturnType<typeof fakeDocker>, o: { hash?: string; current?: string; now?: () => number } = {}) {
+function manager(f: ReturnType<typeof fakeDocker>, o: { hash?: string; current?: string; now?: () => number; canBuild?: boolean; stopping?: () => boolean } = {}) {
   const kv = new Map<string, unknown>()
   const st = { current: o.current ?? '', hash: o.hash ?? 'aaaaaaaaaaaa', changes: 0 }
   const m = createImageManager({
@@ -115,6 +115,8 @@ function manager(f: ReturnType<typeof fakeDocker>, o: { hash?: string; current?:
     onChange: () => void st.changes++,
     log: { info() {}, warn() {} },
     now: o.now,
+    canBuild: o.canBuild,
+    stopping: o.stopping,
     sleep: async () => {},
   })
   return { m, st, kv }
@@ -319,6 +321,32 @@ test('a network error is retried (resuming the pull) before anything is built', 
   await manager(g).m.ensure()
   assert.equal(g.calls.filter((c) => c[0] === 'pull').length, 3)
   assert.ok(did(g, 'build'))
+})
+
+test('the app never builds an image: it says why there is none and tries again later', async () => {
+  for (const [error, says] of [
+    ['dial tcp: lookup ghcr.io: no such host', /Check this Mac's internet connection; igor tries again by itself/],
+    ['manifest unknown', /isn't available to download yet/],
+  ] as const) {
+    const f = fakeDocker()
+    f.pullOk = false
+    f.pullError = error
+    const { m, st } = manager(f, { canBuild: false })
+    await m.ensure()
+    assert.ok(!did(f, 'build'))
+    assert.equal(st.current, '')
+    assert.match(m.state().error!, says)
+  }
+})
+
+test("stopping igor in the middle of a download doesn't count against the image", async () => {
+  const f = fakeDocker()
+  f.pullOk = false
+  f.pullError = 'connection reset by peer'
+  const { m } = manager(f, { canBuild: false, stopping: () => true })
+  await m.ensure()
+  assert.equal(f.calls.filter((c) => c[0] === 'pull').length, 1)
+  assert.equal(m.state().error, null)
 })
 
 test('fresh install: a failed image is not fetched again on every tick, only after its back-off', async () => {

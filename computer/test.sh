@@ -18,6 +18,8 @@
 #   IGOR_TEST_STALE_MIN      age in minutes after which another run's leftovers are swept (default 180)
 #   IGOR_TEST_BIND_PARENT    host folder the docker daemon can see, for the scratch bind mount
 #                            (default: $HOME, which Colima shares)
+#   IGOR_TEST_RUNTIME        the runtime/ helpers to mount, when the daemon can't see the ones beside this
+#                            script (igor.app's are copied to igor's home)
 #   IGOR_TEST_KEEP=1         leave the container and volumes for a look afterwards
 set -uo pipefail
 
@@ -95,7 +97,7 @@ run_container() {
     --shm-size 2g --security-opt seccomp=unconfined --pids-limit 8192 \
     -v "$VOL_CONFIG:/config" -v "$VOL_CACHE:/cache" \
     --tmpfs /run/igor:mode=0755 \
-    -v "$HERE/runtime:/opt/igor/runtime:ro" \
+    -v "${IGOR_TEST_RUNTIME:-$HERE/runtime}:/opt/igor/runtime:ro" \
     -v "$SCRATCH:$SCRATCH" \
     -e PUID=1000 -e PGID=1000 -e TZ=UTC -e TITLE=igor -e SUBFOLDER=/computer/ \
     -e SELKIES_MANUAL_WIDTH=1440 -e SELKIES_MANUAL_HEIGHT=900 -e SELKIES_ENABLE_RESIZE=false \

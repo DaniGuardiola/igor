@@ -1,12 +1,12 @@
 // One-time downloads for connectors built on open-source helpers that igor doesn't ship (they're
 // GPL-licensed, igor is MIT): the Set up button fetches a pinned commit from the project's own
-// repository into ~/.igor/connectors/<id>/runtime and prepares it there. Everything here takes its
+// GitHub repository into ~/.igor/connectors/<id>/runtime and prepares it there. Everything here takes its
 // folders and a command runner as arguments, so the decisions are tested without touching the
 // network or the real home.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { errMsg } from './common'
+import { errMsg, explainNpm, fetchWithTimeout } from './common'
 import { childEnv, resolveBin, run as runProcess, type RunResult } from './proc'
 
 export type Runner = (command: string, args: string[], opts: { cwd?: string; timeoutMs: number; signal?: AbortSignal }) => Promise<RunResult>
@@ -14,7 +14,7 @@ export type Progress = (step: string) => void
 
 export const realRunner: Runner = (command, args, opts) => runProcess(command, args, { ...opts, env: childEnv() })
 
-/** Run one step; a failed command becomes a plain message ending with the last lines it printed. */
+/** Run one step; a failed command becomes a plain message: what went wrong if igor knows, else the last lines it printed. */
 export async function step(run: Runner, what: string, command: string, args: string[], opts: { cwd?: string; timeoutMs: number; signal?: AbortSignal }): Promise<RunResult> {
   let r: RunResult
   try {
@@ -23,28 +23,57 @@ export async function step(run: Runner, what: string, command: string, args: str
     throw new Error(`${what} didn't work: ${errMsg(e)}`)
   }
   if (r.code !== 0) {
+    const why = explainNpm(r.stderr.split('\n'))
+    if (why) throw new Error(`${what} didn't work: ${why}`)
     const tail = (r.stderr.trim() || r.stdout.trim()).split('\n').filter(Boolean).slice(-3).join(' ').slice(-400)
     throw new Error(`${what} didn't work${tail ? `: ${tail}` : '.'}`)
   }
   return r
 }
 
-/** Put exactly one commit of a git repository in `dir` (emptied first). */
-export async function fetchCommit(run: Runner, git: string, url: string, commit: string, dir: string, signal?: AbortSignal) {
-  fs.rmSync(dir, { recursive: true, force: true })
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  await step(run, 'Preparing the download', git, ['init', '-q', dir], { timeoutMs: 30_000, signal })
-  await step(run, 'Downloading', git, ['-C', dir, 'fetch', '-q', '--depth', '1', url, commit], { timeoutMs: 300_000, signal })
-  await step(run, 'Unpacking', git, ['-C', dir, '-c', 'advice.detachedHead=false', 'checkout', '-q', 'FETCH_HEAD'], { timeoutMs: 60_000, signal })
-  const head = (await step(run, 'Checking the download', git, ['-C', dir, 'rev-parse', 'HEAD'], { timeoutMs: 30_000, signal })).stdout.trim()
-  if (head !== commit) throw new Error(`The download isn't the expected version (got ${head.slice(0, 12) || 'nothing'}, wanted ${commit.slice(0, 12)}).`)
+/** One commit of a GitHub project, with the id of its tree: `git rev-parse <commit>^{tree}`. */
+export interface Source {
+  /** owner/name */
+  repo: string
+  commit: string
+  tree: string
 }
 
-/** git: the usual places (macOS has it with the Command Line Tools). */
-export function findGit(): string {
-  const git = resolveBin('git')
-  if (!git) throw new Error('Setting this up needs git. Install the Command Line Tools (run `xcode-select --install` in Terminal) and try again.')
-  return git
+/** The id git gives a folder's contents, computed without git (most Macs have none). */
+export function gitTree(dir: string): string {
+  const id = (type: string, body: Buffer) => createHash('sha1').update(`${type} ${body.length}\0`).update(body).digest()
+  const tree = (d: string): Buffer => {
+    const entries = fs.readdirSync(d, { withFileTypes: true }).map((e) => {
+      const p = path.join(d, e.name)
+      if (e.isDirectory()) return { sort: `${e.name}/`, name: e.name, mode: '40000', id: tree(p) }
+      if (e.isSymbolicLink()) return { sort: e.name, name: e.name, mode: '120000', id: id('blob', Buffer.from(fs.readlinkSync(p))) }
+      return { sort: e.name, name: e.name, mode: fs.statSync(p).mode & 0o100 ? '100755' : '100644', id: id('blob', fs.readFileSync(p)) }
+    })
+    entries.sort((a, b) => Buffer.compare(Buffer.from(a.sort), Buffer.from(b.sort)))
+    return id('tree', Buffer.concat(entries.flatMap((e) => [Buffer.from(`${e.mode} ${e.name}\0`), e.id])))
+  }
+  return tree(dir).toString('hex')
+}
+
+export type Download = (src: Source, dir: string, signal?: AbortSignal) => Promise<void>
+
+/** Put exactly one commit of a project in `dir` (emptied first): GitHub's archive of it, checked against the pinned tree. */
+export const download: Download = async (src, dir, signal) => {
+  const archive = `${dir}.tgz`
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  try {
+    const res = await fetchWithTimeout(`https://codeload.github.com/${src.repo}/tar.gz/${src.commit}`, { timeoutMs: 300_000, what: 'GitHub', signal })
+    if (!res.ok) throw new Error(`Downloading didn't work: GitHub answered ${res.status}.`)
+    fs.writeFileSync(archive, Buffer.from(await res.arrayBuffer()), { mode: 0o600 })
+    await step(realRunner, 'Unpacking', '/usr/bin/tar', ['-xzf', archive, '--strip-components', '1', '-C', dir], { timeoutMs: 60_000, signal })
+    if (gitTree(dir) !== src.tree) throw new Error("The download isn't the expected version.")
+  } catch (e) {
+    fs.rmSync(dir, { recursive: true, force: true })
+    throw e
+  } finally {
+    fs.rmSync(archive, { force: true })
+  }
 }
 
 // ── small marker file: what's installed in a runtime folder ──
@@ -77,8 +106,9 @@ function clearMarker(runtime: string, key: string) {
 // matches the package igor used to ship byte for byte).
 export const PASS_MCP = {
   name: 'proton-pass-community-mcp',
-  repo: 'https://github.com/hesreallyhim/proton-pass-community-mcp.git',
+  repo: 'hesreallyhim/proton-pass-community-mcp',
   commit: 'de1bb7ba4a20dc9495bfd6dc7f5bf987cd49cab1',
+  tree: '6b9385fb708ee04c864bb743b8ddf771fa827e98',
   version: '2.0.0',
 }
 
@@ -94,12 +124,12 @@ export function passPackage(l: PassLayout): string | null {
 }
 
 /** Download the pinned commit, install its locked dependencies without running their scripts, build it, drop the build tools. */
-export async function installPass(l: PassLayout, opts: { run: Runner; git: string; node: string; npm: string; progress: Progress; signal?: AbortSignal }) {
+export async function installPass(l: PassLayout, opts: { run: Runner; download: Download; node: string; npm: string; progress: Progress; signal?: AbortSignal }) {
   const { run, node, npm, progress, signal } = opts
   const src = path.join(l.runtime, 'src')
   clearMarker(l.runtime, 'source')
   progress(`Downloading ${PASS_MCP.name}`)
-  await fetchCommit(run, opts.git, PASS_MCP.repo, PASS_MCP.commit, src, signal)
+  await opts.download(PASS_MCP, src, signal)
   progress('Installing its packages')
   const quiet = ['--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error']
   await step(run, 'Installing its packages', npm, ['ci', ...quiet], { cwd: src, timeoutMs: 600_000, signal })
@@ -123,8 +153,9 @@ export function findNpm(): string {
 // The latest upstream commit (the project has no releases); the copy igor used to ship matched it.
 export const FIND_MY_TOOLS = {
   name: 'GoogleFindMyTools',
-  repo: 'https://github.com/leonboe1/GoogleFindMyTools.git',
+  repo: 'leonboe1/GoogleFindMyTools',
   commit: '660be5395702ff7f1a6174f4ec4c865a57c7b527',
+  tree: '1eeaf90307d8fcde832a887819b7d8fb54d62d2a',
 }
 
 export interface FindHubLayout {
@@ -171,25 +202,27 @@ export async function findPython(run: Runner, resolve: (name: string) => string 
     if (!bin || seen.has(bin)) continue
     seen.add(bin)
     try {
+      // without Apple's developer tools this one only asks to install them
+      if (bin === '/usr/bin/python3' && (await run('/usr/bin/xcode-select', ['-p'], { timeoutMs: 5_000 })).code !== 0) continue
       const r = await run(bin, ['-I', '-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { timeoutMs: 30_000 })
       const [major, minor] = r.stdout.trim().split('.').map(Number)
       if (r.code === 0 && major === 3 && minor >= 10) return bin
     } catch {}
   }
-  throw new Error('Find Hub needs Python 3.10 or newer. Install it (for example `brew install python`) and try again.')
+  throw new Error('Find Hub needs Python 3.10 or newer. Install it (from python.org, for example) and try again.')
 }
 
 /** Fetch whatever is missing: the pinned source, and a venv with the pinned packages. */
 export async function installFindHub(
   l: FindHubLayout,
-  opts: { run: Runner; git: string; python: () => Promise<string>; progress: Progress; signal?: AbortSignal; only?: 'source' },
+  opts: { run: Runner; download: Download; python: () => Promise<string>; progress: Progress; signal?: AbortSignal; only?: 'source' },
 ) {
   const { run, progress, signal } = opts
   const plan = findHubPlan(findHubRuntime(l))
   if (plan.source) {
     clearMarker(fhRuntime(l), 'source')
     progress(`Downloading ${FIND_MY_TOOLS.name}`)
-    await fetchCommit(run, opts.git, FIND_MY_TOOLS.repo, FIND_MY_TOOLS.commit, fhSource(l), signal)
+    await opts.download(FIND_MY_TOOLS, fhSource(l), signal)
     writeMarker(fhRuntime(l), { source: FIND_MY_TOOLS.commit })
   }
   if (plan.venv && opts.only !== 'source') {

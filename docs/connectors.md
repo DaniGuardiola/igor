@@ -45,7 +45,7 @@ Uses Proton's [Pass CLI](https://protonpass.github.io/pass-cli/).
 1. Install `pass-cli` (in `~/.local/bin` or anywhere on your PATH).
 2. Run `pass-cli login` in Terminal once.
 3. Press **Set up** on the connector page. It downloads an open-source Proton Pass MCP server from
-   GitHub and builds it on the Mac (needs git, from `xcode-select --install`).
+   GitHub and builds it on the Mac.
 
 Assistants can find logins, read the fields they need and make 2FA codes. Permanent deletes ask first.
 
@@ -61,14 +61,17 @@ The address defaults to `http://localhost:23373`; change it only if you changed 
 
 ## Your own connectors
 
-Any [MCP](https://modelcontextprotocol.io) server works. Press **Add connector** and give it either:
+Any [MCP](https://modelcontextprotocol.io) server works. Press **Add connector** and give it one of:
 
-- **a command** that runs on the Mac (stdio), with arguments and environment variables, or
+- **an npm package** (its name, or the link to its page on npmjs.com), which runs on the Mac. The first
+  start downloads it, so it can take a moment;
+- **a command** that runs on the Mac (stdio), with arguments and environment variables. Your own
+  programs are found in the usual places; `node`, `npm` and `npx` are always there;
 - **a URL** (Streamable HTTP), with headers such as `Authorization`.
 
 Environment and header values are saved in `~/.igor/connectors/<id>/connector.json` (readable only
 by you) and never sent back to the browser. **Test connection** checks it before you save.
-A command connector runs code on your Mac, so only you can add one; assistants can't.
+A package or a command runs code on your Mac, so only you can add one; assistants can't.
 
 ## Not ready yet
 

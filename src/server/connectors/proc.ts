@@ -3,7 +3,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { HOME } from '../config'
+import { HOME, IS_APP, paths } from '../config'
 
 const live = new Set<ChildProcess>()
 let exitHookInstalled = false
@@ -110,12 +110,29 @@ export function run(
   })
 }
 
-/** Resolve a CLI: absolute path as is, else ~/.local/bin, /opt/homebrew/bin, /usr/local/bin, then PATH. */
+/** where people's own programs are (launchd and the Finder give a bare PATH) */
+const USER_DIRS = [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.local/share/fnm/aliases/default/bin')]
+/** more of them; after the app's Node, because a version manager's `node` may not work outside its shell */
+const MORE_USER_DIRS = ['.bun/bin', '.deno/bin', '.cargo/bin', '.volta/bin', '.local/share/mise/shims', '.asdf/shims'].map((d) => path.join(HOME, d))
+const SYSTEM_DIRS = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
+/** node, npm and npx, and nothing else: the docker beside them is for igor's own computer */
+const APP_NODE_DIR = path.join(paths.repo, 'node-bin')
+
+/**
+ * Where connectors' programs are looked for, and their PATH. Many come from npm, so there is always a
+ * Node: in the app the person's own if they have one, else the one it brings; from a checkout the one
+ * igor runs on.
+ */
+export function programDirs(app = IS_APP): string[] {
+  const cur = (process.env.PATH ?? '').split(':').filter(Boolean)
+  const dirs = app ? [...USER_DIRS, APP_NODE_DIR, ...MORE_USER_DIRS, ...SYSTEM_DIRS, ...cur] : [path.dirname(process.execPath), ...USER_DIRS, ...MORE_USER_DIRS, ...SYSTEM_DIRS, ...cur]
+  return [...new Set(dirs)]
+}
+
+/** Resolve a CLI: absolute path as is, else the first in programDirs(). */
 export function resolveBin(name: string): string | null {
   if (path.isAbsolute(name)) return isExecutable(name) ? name : null
-  const dirs = [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', ...(process.env.PATH ?? '').split(':')]
-  for (const d of dirs) {
-    if (!d) continue
+  for (const d of programDirs()) {
     const p = path.join(d, name)
     if (isExecutable(p)) return p
   }
@@ -131,18 +148,13 @@ function isExecutable(p: string) {
   }
 }
 
-/** PATH for children: the usual places for user CLIs first (launchd gives a bare PATH). */
-export function childPath() {
-  const extra = [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
-  const cur = (process.env.PATH ?? '').split(':').filter(Boolean)
-  return [...new Set([path.dirname(process.execPath), ...extra, ...cur])].join(':')
-}
-
 /** Env for connector children: no igor secrets beyond what each connector passes explicitly. */
 export function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const keep = ['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TZ']
   const env: NodeJS.ProcessEnv = {}
   for (const k of keep) if (process.env[k]) env[k] = process.env[k]
-  env.PATH = childPath()
+  env.PATH = programDirs().join(':')
+  // only the app's own npm reads this (its npmrc, scripts/app/build-server.ts): what it downloads stays in igor's home
+  if (IS_APP) env.IGOR_NPM_HOME = path.join(paths.cache, 'npm')
   return { ...env, ...extra }
 }

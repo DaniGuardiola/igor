@@ -244,6 +244,8 @@ export interface ConnectorTool {
  */
 export type CustomTransport =
   | { kind: 'command'; command: string; args: string[]; env: Record<string, string | null> }
+  /** a package on npm, run with npx on the Mac: "@scope/name" or "@scope/name@1.2.3" */
+  | { kind: 'npm'; package: string; args: string[]; env: Record<string, string | null> }
   | { kind: 'url'; url: string; headers: Record<string, string | null> }
 
 export interface ConnectorDetail extends ConnectorInfo {

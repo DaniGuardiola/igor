@@ -3,12 +3,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { execFileSync } from 'node:child_process'
 import {
+  download,
   FIND_MY_TOOLS,
   findHubInstalled,
   findHubPlan,
   findHubRuntime,
   findPython,
+  gitTree,
   installFindHub,
   installPass,
   PASS_MCP,
@@ -17,6 +20,7 @@ import {
   requirementsHash,
   type FindHubLayout,
   type Runner,
+  type Source,
 } from './install'
 import type { RunResult } from './proc'
 
@@ -33,12 +37,16 @@ interface Call {
 }
 
 /**
- * A fake runner: records every command and does what the real one would leave behind (git
- * checkout → files, tsc → dist/server.js, venv → bin/python). `fail` makes the first matching call exit 1.
+ * A fake runner and download: record everything and do what the real ones would leave behind (the
+ * project's files, tsc → dist/server.js, venv → bin/python). `fail` makes the first matching call exit 1.
  */
-function fakeRunner(opts: { commit: string; files: string[]; fail?: (c: Call) => boolean }) {
+function fakeRunner(opts: { files: string[]; fail?: (c: Call) => boolean }) {
   const calls: Call[] = []
   let failed = false
+  const download = async (src: Source, dir: string) => {
+    calls.push({ command: 'download', args: [src.repo, src.commit] })
+    for (const f of opts.files) touch(path.join(dir, f))
+  }
   const run: Runner = async (command, args, o) => {
     const call = { command, args, cwd: o.cwd }
     calls.push(call)
@@ -47,17 +55,41 @@ function fakeRunner(opts: { commit: string; files: string[]; fail?: (c: Call) =>
       failed = true
       return { code: 1, stdout: '', stderr: 'npm ERR! network\nnpm ERR! could not reach the registry' }
     }
-    const dir = args[0] === '-C' ? args[1] : undefined
-    if (args.includes('checkout') && dir) for (const f of opts.files) touch(path.join(dir, f))
-    if (args.includes('rev-parse')) return ok(`${opts.commit}\n`)
     if (args[0]?.endsWith('tsc') && o.cwd) touch(path.join(o.cwd, 'dist', 'server.js'))
     if (args[0] === '-m' && args[1] === 'venv') touch(path.join(args[2], 'bin', 'python'))
     return ok()
   }
-  return { run, calls }
+  return { run, download, calls }
 }
 
 const names = (calls: Call[]) => calls.map((c) => [path.basename(c.command), ...c.args.filter((a) => !a.startsWith('/'))].slice(0, 3).join(' '))
+
+// ── the download ──
+
+test("a project is downloaded without git, and only the pinned tree is accepted", async (t) => {
+  const root = tmp()
+  const project = path.join(root, 'project-abc')
+  touch(path.join(project, 'a', 'empty.txt'))
+  fs.writeFileSync(path.join(project, 'a.txt'), 'hello\n')
+  fs.writeFileSync(path.join(project, 'run.sh'), '#!/bin/sh\n', { mode: 0o755 })
+  fs.symlinkSync('a.txt', path.join(project, 'link'))
+  // what git says: git init; git add -A; git write-tree
+  const tree = '62b579e638c146c1e82a08fa6660d0ca9a0e735d'
+  assert.equal(gitTree(project), tree)
+
+  execFileSync('/usr/bin/tar', ['-czf', path.join(root, 'p.tgz'), '-C', root, 'project-abc'])
+  const asked: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url)
+    return new Response(fs.readFileSync(path.join(root, 'p.tgz')))
+  })
+  const dir = path.join(root, 'out', 'src')
+  await download({ repo: 'someone/project', commit: 'abc', tree }, dir)
+  assert.deepEqual(asked, ['https://codeload.github.com/someone/project/tar.gz/abc'])
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'hello\n')
+  await assert.rejects(download({ repo: 'someone/project', commit: 'abc', tree: 'f'.repeat(40) }, dir), /isn't the expected version/)
+  assert.deepEqual(fs.readdirSync(path.dirname(dir)), [], 'nothing of a refused download stays')
+})
 
 // ── Proton Pass ──
 
@@ -69,12 +101,11 @@ test('pass: nothing installed means it needs setting up', () => {
 test('pass: set up fetches the pinned commit, installs without scripts, builds, prunes', async () => {
   const root = tmp()
   const l = { runtime: path.join(root, 'runtime') }
-  const { run, calls } = fakeRunner({ commit: PASS_MCP.commit, files: ['package.json'] })
+  const { run, download, calls } = fakeRunner({ files: ['package.json'] })
   const steps: string[] = []
-  await installPass(l, { run, git: '/usr/bin/git', node: '/usr/bin/node', npm: '/usr/bin/npm', progress: (s) => steps.push(s) })
-  assert.deepEqual(names(calls), ['git init -q', 'git -C fetch', 'git -C -c', 'git -C rev-parse', 'npm ci --ignore-scripts', 'node node_modules/typescript/bin/tsc -p', 'npm prune --omit=dev'])
-  const fetch = calls[1].args
-  assert.ok(fetch.includes(PASS_MCP.repo) && fetch.includes(PASS_MCP.commit))
+  await installPass(l, { run, download, node: '/usr/bin/node', npm: '/usr/bin/npm', progress: (s) => steps.push(s) })
+  assert.deepEqual(calls[0], { command: 'download', args: [PASS_MCP.repo, PASS_MCP.commit] })
+  assert.deepEqual(names(calls.slice(1)), ['npm ci --ignore-scripts', 'node node_modules/typescript/bin/tsc -p', 'npm prune --omit=dev'])
   assert.ok(calls.filter((c) => path.basename(c.command) === 'npm').every((c) => c.args.includes('--ignore-scripts')))
   assert.equal(passPackage(l), path.join(l.runtime, 'src'))
   assert.equal(readMarker(l.runtime).source, PASS_MCP.commit)
@@ -84,17 +115,9 @@ test('pass: set up fetches the pinned commit, installs without scripts, builds, 
 test('pass: a failed step stops there, says why, and leaves it not installed', async () => {
   const root = tmp()
   const l = { runtime: path.join(root, 'runtime') }
-  const { run, calls } = fakeRunner({ commit: PASS_MCP.commit, files: [], fail: (c) => c.args[0] === 'ci' })
-  await assert.rejects(installPass(l, { run, git: 'git', node: 'node', npm: 'npm', progress: () => {} }), /Installing its packages didn't work: .*could not reach the registry/)
+  const { run, download, calls } = fakeRunner({ files: [], fail: (c) => c.args[0] === 'ci' })
+  await assert.rejects(installPass(l, { run, download, node: 'node', npm: 'npm', progress: () => {} }), /Installing its packages didn't work: .*could not reach the registry/)
   assert.ok(!calls.some((c) => c.args[0]?.endsWith('tsc')))
-  assert.equal(passPackage(l), null)
-})
-
-test('pass: a download of the wrong commit is refused', async () => {
-  const root = tmp()
-  const l = { runtime: path.join(root, 'runtime') }
-  const { run } = fakeRunner({ commit: 'f'.repeat(40), files: [] })
-  await assert.rejects(installPass(l, { run, git: 'git', node: 'node', npm: 'npm', progress: () => {} }), /isn't the expected version/)
   assert.equal(passPackage(l), null)
 })
 
@@ -123,11 +146,11 @@ test('find hub: a fresh Mac needs the source and a venv', async () => {
   assert.equal(findHubInstalled(rt), false)
   assert.deepEqual(findHubPlan(rt), { source: true, venv: true })
 
-  const { run, calls } = fakeRunner({ commit: FIND_MY_TOOLS.commit, files: ['NovaApi/__init__.py'] })
-  await installFindHub(l, { run, git: 'git', python, progress: () => {} })
-  assert.deepEqual(names(calls), ['git init -q', 'git -C fetch', 'git -C -c', 'git -C rev-parse', 'python3.14 -m venv', 'python -m pip'])
-  assert.ok(calls[1].args.includes(FIND_MY_TOOLS.repo) && calls[1].args.includes(FIND_MY_TOOLS.commit))
-  assert.ok(calls[5].args.includes('--require-virtualenv') && calls[5].args.includes(l.requirements))
+  const { run, download, calls } = fakeRunner({ files: ['NovaApi/__init__.py'] })
+  await installFindHub(l, { run, download, python, progress: () => {} })
+  assert.deepEqual(calls[0], { command: 'download', args: [FIND_MY_TOOLS.repo, FIND_MY_TOOLS.commit] })
+  assert.deepEqual(names(calls.slice(1)), ['python3.14 -m venv', 'python -m pip'])
+  assert.ok(calls[2].args.includes('--require-virtualenv') && calls[2].args.includes(l.requirements))
   const after = findHubRuntime(l)
   assert.equal(after.python, path.join(l.dir, 'runtime', 'venv', 'bin', 'python'))
   assert.equal(after.source, path.join(l.dir, 'runtime', 'src'))
@@ -147,24 +170,24 @@ test('find hub: a working venv with an outdated source keeps its venv; only the 
   assert.equal(findHubInstalled(rt), true)
   assert.deepEqual(findHubPlan(rt), { source: true, venv: false })
 
-  const { run, calls } = fakeRunner({ commit: FIND_MY_TOOLS.commit, files: ['NovaApi/__init__.py'] })
-  await installFindHub(l, { run, git: 'git', python, progress: () => {} })
-  assert.ok(calls.every((c) => path.basename(c.command) === 'git'))
+  const { run, download, calls } = fakeRunner({ files: ['NovaApi/__init__.py'] })
+  await installFindHub(l, { run, download, python, progress: () => {} })
+  assert.ok(calls.every((c) => c.command === 'download'))
   assert.deepEqual(findHubPlan(findHubRuntime(l)), { source: false, venv: false })
 })
 
 test("find hub: the source-only fetch on first use doesn't build a venv", async () => {
   const l = fhLayout()
-  const { run, calls } = fakeRunner({ commit: FIND_MY_TOOLS.commit, files: ['NovaApi/__init__.py'] })
-  await installFindHub(l, { run, git: 'git', python, progress: () => {}, only: 'source' })
-  assert.ok(calls.every((c) => path.basename(c.command) === 'git'))
+  const { run, download, calls } = fakeRunner({ files: ['NovaApi/__init__.py'] })
+  await installFindHub(l, { run, download, python, progress: () => {}, only: 'source' })
+  assert.ok(calls.every((c) => c.command === 'download'))
   assert.equal(findHubRuntime(l).python, null)
 })
 
 test('find hub: a failed package install leaves no half-made venv counted as installed', async () => {
   const l = fhLayout()
-  const { run } = fakeRunner({ commit: FIND_MY_TOOLS.commit, files: ['NovaApi/__init__.py'], fail: (c) => c.args.includes('pip') })
-  await assert.rejects(installFindHub(l, { run, git: 'git', python, progress: () => {} }), /Installing its Python packages didn't work/)
+  const { run, download } = fakeRunner({ files: ['NovaApi/__init__.py'], fail: (c) => c.args.includes('pip') })
+  await assert.rejects(installFindHub(l, { run, download, python, progress: () => {} }), /Installing its Python packages didn't work/)
   const rt = findHubRuntime(l)
   assert.equal(rt.python, null) // bin/python exists, but the venv was never marked finished
   assert.ok(rt.source) // the download that did finish is kept

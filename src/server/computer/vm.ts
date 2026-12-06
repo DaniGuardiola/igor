@@ -4,13 +4,17 @@
 // restarted on its own: the owner applies the change (POST /api/computer/apply-vm-config). The one exception
 // is a VM that doesn't share a folder the container needs, when the container isn't running anyway.
 //
-// Shared folders are narrowed to igor's agents/, shared/ and files/ plus the repo's
+// Everything of Colima and Lima lives in <igor home>/vm (COLIMA_HOME, see docker.ts): it can't clash
+// with the person's own Colima, and deleting igor's home removes it.
+//
+// Shared folders are narrowed to igor's agents/, shared/, files/ and history.git plus
 // computer/runtime, so even root in the VM can't read secrets/, providers/, connectors/, the db or
 // settings.json (Colima's default shares the whole home folder).
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { HOME, paths, settings, type Settings } from '../config'
+import { HOME, IS_APP, paths, settings, type Settings } from '../config'
 
 export interface VmSize {
   cpus: number
@@ -27,8 +31,47 @@ export interface VmConfig extends VmSize {
   mounts: VmMount[]
 }
 
-/** helper scripts shipped from the repo (igor-run, browser, guide.md), bound read-only into the computer */
-export const RUNTIME_DIR = path.join(paths.repo, 'computer', 'runtime')
+const RUNTIME_SOURCE = path.join(paths.repo, 'computer', 'runtime')
+
+/** sha256 (12 hex) over the names and contents of a flat folder of files */
+export function folderHash(dir: string): string {
+  const h = createHash('sha256')
+  for (const name of fs.readdirSync(dir).sort()) {
+    if (name === '.DS_Store') continue
+    const bytes = fs.readFileSync(path.join(dir, name))
+    h.update(`${name}\0${bytes.length}\0`).update(bytes)
+  }
+  return h.digest('hex').slice(0, 12)
+}
+
+/**
+ * The helper scripts (igor-run, browser, guide.md) bound read-only into the computer. From a checkout
+ * they are used where they are, so an edit counts at once. The app can be moved, replaced by an update
+ * or run from a place the VM can't share, so it uses a copy in igor's home, named by its content: the
+ * container is only made again when the scripts really changed.
+ */
+export const RUNTIME_DIR = IS_APP ? path.join(paths.runtime, folderHash(RUNTIME_SOURCE)) : RUNTIME_SOURCE
+/** what the VM shares for it: with the app the folder of all copies, so an update needs no VM restart */
+const RUNTIME_SHARE = IS_APP ? paths.runtime : RUNTIME_SOURCE
+
+/** Make sure the app's copy is there (nothing to do from a checkout). */
+export function installRuntime(source = RUNTIME_SOURCE, target = RUNTIME_DIR) {
+  if (source === target || fs.existsSync(target)) return
+  // all or nothing: a copy that was interrupted never gets the final name
+  const tmp = `${target}.${process.pid}.tmp`
+  fs.rmSync(tmp, { recursive: true, force: true })
+  fs.cpSync(source, tmp, { recursive: true, filter: (f) => path.basename(f) !== '.DS_Store' })
+  // an app may be installed read-only; a copy of its folders that way couldn't be deleted again
+  for (const f of ['', ...fs.readdirSync(tmp, { recursive: true, encoding: 'utf8' })]) fs.chmodSync(path.join(tmp, f), fs.statSync(path.join(tmp, f)).mode | 0o200)
+  fs.renameSync(tmp, target)
+}
+
+/** Remove the copies of other versions; for when the container was just made with the current one. */
+export function pruneRuntimes(current = RUNTIME_DIR, source = RUNTIME_SOURCE) {
+  if (current === source) return
+  const dir = path.dirname(current)
+  for (const name of fs.readdirSync(dir)) if (name !== path.basename(current)) fs.rmSync(path.join(dir, name), { recursive: true, force: true })
+}
 
 export const VM_DISK_GIB = 100
 const MAX_MEMORY_GIB = 16
@@ -61,7 +104,8 @@ export function vmMounts(): VmMount[] {
     { location: paths.agents, writable: true },
     { location: paths.shared, writable: true },
     { location: paths.files, writable: true },
-    { location: RUNTIME_DIR, writable: false },
+    { location: paths.history, writable: true },
+    { location: RUNTIME_SHARE, writable: false },
   ]
 }
 
@@ -72,8 +116,15 @@ export function desiredVmConfig(host: HostInfo = hostInfo(), s: Settings = setti
 /** Colima's docker context for a profile ("default" → "colima"). */
 export const contextForProfile = (profile: string) => (profile === 'default' ? 'colima' : `colima-${profile}`)
 
-export const colimaHome = () => process.env.COLIMA_HOME || path.join(HOME, '.colima')
-export const profileConfigPath = (profile: string) => path.join(colimaHome(), profile, 'colima.yaml')
+export const profileConfigPath = (profile: string) => path.join(paths.vm, profile, 'colima.yaml')
+
+/** macOS limits the path of a socket; Lima's longest one is <home>/_lima/<instance>/ssh.sock.<16 digits> */
+const MAX_SOCKET_PATH = 103
+/** Why igor's home can't hold the VM (its path is too long), or null. */
+export function socketPathProblem(profile: string, vmHome = paths.vm): string | null {
+  const over = Buffer.byteLength(path.join(vmHome, '_lima', contextForProfile(profile), `ssh.sock.${'0'.repeat(16)}`)) - MAX_SOCKET_PATH
+  return over > 0 ? `the path of igor's folder (${path.dirname(vmHome)}) is ${over} characters too long for the computer's VM. Use a shorter one.` : null
+}
 
 /** The profile's saved config, or null when the profile doesn't exist yet. */
 export function readProfileConfig(profile: string): VmConfig | null {
@@ -141,8 +192,8 @@ export function vmDifferences(have: VmConfig, want: VmConfig): string[] {
   if (a.size !== b.size || [...a].some((k) => !b.has(k))) {
     out.push(
       have.mounts.length
-        ? 'shared folders: only igor\'s agents, shared and files folders and computer/runtime'
-        : 'shared folders: only igor\'s agents, shared and files folders and computer/runtime (today: the whole home folder)',
+        ? 'shared folders: only the ones igor needs'
+        : 'shared folders: only the ones igor needs (today: the whole home folder)',
     )
   }
   return out
@@ -168,8 +219,8 @@ const mountFlag = (m: VmMount) => ['--mount', m.writable ? `${m.location}:w` : m
 export function colimaCreateArgs(profile: string, want: VmConfig): string[] {
   return [
     'start', profile,
-    // igor always names its context; don't take over the owner's default docker context
-    '--activate=false',
+    // igor always names its context; and nothing of the VM belongs in ~/.ssh/config
+    '--activate=false', '--ssh-config=false',
     '--runtime', 'docker',
     '--vm-type', want.vmType,
     '--mount-type', want.mountType,
@@ -187,7 +238,7 @@ export function colimaCreateArgs(profile: string, want: VmConfig): string[] {
 export function colimaApplyArgs(profile: string, want: VmConfig, have: VmConfig): string[] {
   return [
     'start', profile,
-    '--activate=false',
+    '--activate=false', '--ssh-config=false',
     '--cpus', String(want.cpus),
     '--memory', String(want.memoryGiB),
     '--disk', String(Math.max(want.diskGiB, have.diskGiB)),

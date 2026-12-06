@@ -19,6 +19,7 @@
     "start": "tsx src/server/main.ts",
     "open": "node --import tsx scripts/open.ts",
     "service": "node --import tsx scripts/service.ts",
+    "app:server": "node --import tsx scripts/app/build-server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test 'src/**/*.test.ts' 'scripts/**/*.test.ts'",
     "lint": "oxlint src"
@@ -77,6 +78,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
+    "esbuild": "0.28.2",
     "oxlint": "^1.96.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",

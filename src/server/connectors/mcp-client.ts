@@ -15,7 +15,17 @@ import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/
 import { spawnGroup, stopChild } from './proc'
 
 export type McpLaunch =
-  | { transport: 'stdio'; command: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string }
+  | {
+      transport: 'stdio'
+      command: string
+      args: string[]
+      env: NodeJS.ProcessEnv
+      cwd?: string
+      /** the program is fetched before it runs (npx, uvx): the first start may take minutes */
+      downloads?: boolean
+      /** plain words for a start that failed, from the last lines it printed; null = nothing better to say */
+      explain?(lines: string[]): string | null
+    }
   | { transport: 'http'; url: string; headers?: Record<string, string> }
 
 export interface McpTool {
@@ -45,6 +55,7 @@ export interface McpConnectionOptions {
 
 const MAX_TEXT = 60_000
 const START_TIMEOUT = 30_000
+const DOWNLOAD_START_TIMEOUT = 180_000
 /**
  * `_meta` key igor puts on every tools/call; a server that elicits should echo it in the
  * elicitation's `_meta` so the approval lands on the call that asked (pass-helper/pass.mjs does).
@@ -235,9 +246,11 @@ export class McpConnection {
     }
     const client = new Client({ name: 'igor', version: '0.1.0' }, { capabilities: { elicitation: {} } })
     client.setRequestHandler(ElicitRequestSchema, async (req) => this.elicit(req.params as ElicitParams))
+    const startTimeout = launch.transport === 'stdio' && launch.downloads ? DOWNLOAD_START_TIMEOUT : START_TIMEOUT
+    const stdio = launch.transport === 'stdio' ? new GroupStdioTransport(launch, this.o.log, this.o.id) : null
     const transport: Transport =
       launch.transport === 'stdio'
-        ? new GroupStdioTransport(launch, this.o.log, this.o.id)
+        ? stdio!
         : new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers ?? {} } })
     client.onclose = () => {
       if (this.client !== client) return
@@ -250,7 +263,7 @@ export class McpConnection {
     }
     client.onerror = (e) => this.o.log.debug(`${this.o.id}: transport error`, e.message)
     try {
-      await client.connect(transport, { timeout: START_TIMEOUT })
+      await client.connect(transport, { timeout: startTimeout })
       this.client = client
       await this.fetchTools(client)
       this.o.log.info(`${this.o.id}: connected (${this.tools?.length ?? 0} tools)`)
@@ -260,7 +273,7 @@ export class McpConnection {
       this.client = null
       this.stopping = true
       await client.close().catch(() => {})
-      const msg = this.humanize(e, START_TIMEOUT)
+      const msg = (launch.transport === 'stdio' && e instanceof McpError && e.code === ErrorCode.ConnectionClosed && this.whyStopped(launch, stdio!.lastLines)) || this.humanize(e, startTimeout)
       this.noteFailure(msg)
       this.o.log.warn(`${this.o.id}: failed to start: ${(e as Error).message}`)
       throw new Error(msg)
@@ -305,6 +318,15 @@ export class McpConnection {
     } finally {
       resume()
     }
+  }
+
+  /** a server that ended instead of answering: what it said on its way out */
+  private whyStopped(launch: Extract<McpLaunch, { transport: 'stdio' }>, lines: string[]): string | null {
+    const said = launch.explain?.(lines)
+    if (said) return said
+    // the line that says it, rather than the stack or the help after it
+    const line = lines.find((l) => /\b(error|missing|required|invalid|cannot|can't|not found|failed)\b/i.test(l)) ?? lines.at(-1)
+    return line ? `${this.name} stopped right away. It said: ${line.trim().slice(0, 200)}` : null
   }
 
   private noteFailure(msg: string) {
@@ -354,6 +376,8 @@ class GroupStdioTransport implements Transport {
   private stderrLines = 0
   private stderrWindow = 0
   private suppressed = 0
+  /** the end of what it printed to stderr */
+  readonly lastLines: string[] = []
   onclose?: () => void
   onerror?: (e: Error) => void
   onmessage?: (m: JSONRPCMessage) => void
@@ -407,6 +431,8 @@ class GroupStdioTransport implements Transport {
 
   private stderr(line: string) {
     if (!line.trim()) return
+    this.lastLines.push(line.slice(0, 500))
+    if (this.lastLines.length > 30) this.lastLines.shift()
     const now = Date.now()
     if (now - this.stderrWindow > 60_000) {
       if (this.suppressed) this.log.debug(`${this.id} stderr: (${this.suppressed} lines suppressed)`)

@@ -105,9 +105,10 @@ const transportSchema = (nullable: boolean) =>
     'kind',
     [
       z.object({ kind: z.literal('command'), command: z.string().max(1000), args: z.array(z.string().max(4000)).max(100).default([]), env: envValues(nullable).default({}) }),
+      z.object({ kind: z.literal('npm'), package: z.string().max(1000), args: z.array(z.string().max(4000)).max(100).default([]), env: envValues(nullable).default({}) }),
       z.object({ kind: z.literal('url'), url: z.string().max(4000), headers: envValues(nullable).default({}) }),
     ],
-    { message: 'Choose how the connector runs: a command or an address.' },
+    { message: 'Choose how the connector runs: an npm package, a command or an address.' },
   )
 const newConnectorSchema = z.object({
   name: z.string({ message: 'Give the connector a name.' }).max(200),
@@ -383,7 +384,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   api.get('/connectors', async (c) => c.json(await withTimeout(s.connectors.list(), 15_000, 'Listing connectors')))
   api.post('/connectors/test', async (c) => {
     const input = await json(c.req, testConnectorSchema)
-    return c.json(await connectorCall(s.connectors.test(input), 35_000, 'Testing the connector'))
+    return c.json(await connectorCall(s.connectors.test(input), 95_000, 'Testing the connector'))
   })
   api.post('/connectors', async (c) => {
     const input = await json(c.req, newConnectorSchema)

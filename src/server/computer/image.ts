@@ -1,5 +1,5 @@
 // The computer's image: which one it should run, getting it (pull the prebuilt one from GHCR, or
-// build it here when that fails), testing it before use, adopting it, keeping the previous one for a
+// build it here when that fails, except in the app), testing it before use, adopting it, keeping the previous one for a
 // one-click rollback, and pruning the rest. Recreating the container is computer.ts's job (only
 // when idle). Docker is injected, so the decisions are tested without it.
 import type { RunOptions, RunResult } from './docker'
@@ -84,6 +84,10 @@ export interface ImageDeps {
   imageRepo: string | (() => string)
   /** directory with the Dockerfile */
   imageDir: string
+  /** build the image here when it can't be downloaded (default). The app doesn't: it tries again later. */
+  canBuild?: boolean
+  /** igor is quitting and may have taken docker away: what fails now says nothing about the image */
+  stopping?(): boolean
   getCurrent(): string
   setCurrent(tag: string): void
   store: ImageStore
@@ -254,7 +258,7 @@ export function createImageManager(d: ImageDeps) {
       if (r.code === 0) break
       const why = classifyPullError(r)
       const detail = r.timedOut ? 'the download timed out' : lastLine(r.stderr || r.stdout)
-      if (why === 'network' && attempt < PULL_ATTEMPTS) {
+      if (why === 'network' && attempt < PULL_ATTEMPTS && !d.stopping?.()) {
         d.log.info(`pulling ${remote} failed (${detail}); trying again`)
         set({ progress: `retrying (${detail.slice(0, 80)})` })
         await sleep(attempt * 20_000)
@@ -278,6 +282,7 @@ export function createImageManager(d: ImageDeps) {
       set({ notice: null })
       return { error: null, pulled: true }
     }
+    if (d.canBuild === false) return { error: downloadFailure(p.why, p.detail), pulled: false }
     const remote = remoteRef(repo(), hash)
     if (p.why === 'missing') {
       let u = d.store.get<Unpublished>(K_UNPUBLISHED)
@@ -402,6 +407,7 @@ export function createImageManager(d: ImageDeps) {
       ;({ error, pulled } = got)
     }
     if (!error) error = await test(desired, pulled)
+    if (error && d.stopping?.()) return { ...state }
     if (error) {
       d.log.warn(`computer image ${desired}: ${error}`)
       // never keep an untested or failed image around under the tag igor would use
@@ -469,6 +475,13 @@ export function createImageManager(d: ImageDeps) {
 }
 
 export type ImageManager = ReturnType<typeof createImageManager>
+
+/** why there's no image, where it can only be downloaded */
+export function downloadFailure(why: PullFailure, detail: string): string {
+  if (why === 'network') return `the computer couldn't be downloaded (${detail}). Check this Mac's internet connection; igor tries again by itself.`
+  if (why === 'missing') return "the computer for this version of igor isn't available to download yet. igor tries again by itself."
+  return `the computer couldn't be downloaded: ${detail}`
+}
 
 function formatMinutes(ms: number): string {
   const m = Math.max(1, Math.ceil(ms / 60_000))

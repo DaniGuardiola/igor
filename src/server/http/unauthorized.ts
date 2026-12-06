@@ -1,4 +1,6 @@
 // What a browser without the key gets instead of a bare "Unauthorized".
+import { IS_APP } from '../config'
+
 const page = (title: string, body: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>igor</title>
 <style>
@@ -9,13 +11,18 @@ main{max-width:27rem;padding:24px}h1{font-size:20px;margin:0 0 .6em}p{margin:.6e
 pre{margin:1em 0;padding:12px 14px;border-radius:10px;background:var(--code);color:var(--fg);font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto}
 </style></head><body><main><h1>${title}</h1>${body}</main></body></html>`
 
+/** how to open igor with its key on this Mac */
+const HOW = (app: boolean) =>
+  app
+    ? '<p>igor only answers browsers that have its key. Click igor’s icon in the menu bar of this Mac and choose <b>Open in browser</b>. It opens igor here and this browser remembers the key.</p>'
+    : '<p>igor only answers browsers that have its key. In Terminal, in the folder you installed igor in, run:</p><pre>pnpm open</pre><p>It opens igor here and this browser remembers the key.</p>'
+/** the same for the API, in one line */
+export const noKeyError = (app = IS_APP) => `This browser doesn't have igor's key. ${app ? 'Choose “Open in browser” from igor’s menu bar icon.' : "Run `pnpm open` in igor's folder."}`
+
 /** the page for a browser on this Mac that doesn't have the key yet, or for anyone else */
-export function unauthorizedPage(local: boolean): Response {
+export function unauthorizedPage(local: boolean, app = IS_APP): Response {
   const html = local
-    ? page(
-        'Open igor with its key',
-        '<p>igor only answers browsers that have its key. In Terminal, in the folder you installed igor in, run:</p><pre>pnpm open</pre><p>It opens igor here and this browser remembers the key.</p>',
-      )
+    ? page('Open igor with its key', HOW(app))
     : page('Not signed in', '<p>igor is private. From outside its Mac it is reached through a sign-in (Cloudflare Access), and this request came without one.</p>')
   return new Response(html, {
     status: 401,

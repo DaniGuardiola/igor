@@ -1,10 +1,11 @@
-// The "how it runs" editor for connectors you add (an MCP server on this Mac or at a web address),
+// The "how it runs" editor for connectors you add (an MCP server from npm, on this Mac or at a web address),
 // shared by the Add connector dialog and the connector page, plus the test-result view.
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { CheckCircle2, Eye, EyeOff, Globe, Laptop, Plus, X, XCircle } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, Globe, Package, Plus, SquareTerminal, X, XCircle } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { fromNpx, npmName, npmPackage } from '@shared/npm'
 import type { ConnectorTestResult, CustomTransport } from '@shared/types'
 import { Button } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
@@ -26,7 +27,9 @@ export interface KvRow {
 
 export interface TransportDraft {
   kind: CustomTransport['kind']
+  package: string
   command: string
+  /** of the package or the command (and so is env) */
   args: string
   env: KvRow[]
   url: string
@@ -37,12 +40,13 @@ let rowSeq = 0
 const newRow = (key = '', saved = false): KvRow => ({ id: `kv${++rowSeq}`, key, value: '', saved })
 
 export function draftFromTransport(t: CustomTransport | null): TransportDraft {
-  const base: TransportDraft = { kind: 'command', command: '', args: '', env: [], url: '', headers: [] }
+  const base: TransportDraft = { kind: 'npm', package: '', command: '', args: '', env: [], url: '', headers: [] }
   if (!t) return base
   if (t.kind === 'command') {
     // the Command field reads like a shell word (quoted when it has spaces), so a pasted line can be split
-    return { ...base, command: quoteArg(t.command), args: joinArgs(t.args), env: Object.keys(t.env).map((k) => newRow(k, true)) }
+    return { ...base, kind: 'command', command: quoteArg(t.command), args: joinArgs(t.args), env: Object.keys(t.env).map((k) => newRow(k, true)) }
   }
+  if (t.kind === 'npm') return { ...base, kind: 'npm', package: t.package, args: joinArgs(t.args), env: Object.keys(t.env).map((k) => newRow(k, true)) }
   return { ...base, kind: 'url', url: t.url, headers: Object.keys(t.headers).map((k) => newRow(k, true)) }
 }
 
@@ -50,7 +54,7 @@ export function draftFromTransport(t: CustomTransport | null): TransportDraft {
 export function draftSignature(d: TransportDraft): string {
   const rows = (r: KvRow[]) => r.map((x) => [x.key, x.value, x.saved])
   return JSON.stringify(
-    d.kind === 'command' ? [d.kind, d.command, d.args, rows(d.env)] : [d.kind, d.url, rows(d.headers)],
+    d.kind === 'url' ? [d.kind, d.url, rows(d.headers)] : [d.kind, d.kind === 'npm' ? d.package : d.command, d.args, rows(d.env)],
   )
 }
 
@@ -87,28 +91,45 @@ function mergeRows(rows: KvRow[], pairs: [string, string][]): KvRow[] {
   return out
 }
 
+/** what was pasted, in the form that fits it; from the npm tab an npx line becomes its package */
 function applySetup(d: TransportDraft, p: PastedSetup): TransportDraft {
   if (p.kind === 'url') return { ...d, kind: 'url', url: p.url, headers: mergeRows(d.headers, p.headers) }
-  return { ...d, kind: 'command', command: quoteArg(p.command), args: joinArgs(p.args), env: mergeRows(d.env, p.env) }
+  const env = mergeRows(d.env, p.env)
+  const npm = d.kind === 'npm' ? fromNpx(p.command, p.args) : null
+  if (npm) return { ...d, package: npm.package, args: joinArgs(npm.args), env }
+  return { ...d, kind: 'command', command: quoteArg(p.command), args: joinArgs(p.args), env }
 }
 
 /**
- * Sort out what was pasted into Command: a JSON setup block fills the whole form (and suggests a
- * name), a full command line keeps the program in Command and moves the rest to Arguments and
- * Environment variables. `error`: a setup block we can't use, said plainly.
+ * Sort out what was pasted into Command or Package: a JSON setup block fills the whole form (and
+ * suggests a name), a full command line is split into its fields, a link to a package becomes its name.
+ * `error`: a setup block we can't use, said plainly.
  */
 export function tidyDraft(d: TransportDraft): { draft: TransportDraft; name: string | null; error: string | null } {
-  if (d.kind !== 'command') return { draft: d, name: null, error: null }
-  if (looksLikeJson(d.command)) {
-    const p = parseSetupJson(d.command)
+  const as = (draft: TransportDraft, name: string | null = null) => ({ draft, name, error: null })
+  if (d.kind === 'url') return as(d)
+  const text = d.kind === 'npm' ? d.package : d.command
+  if (looksLikeJson(text)) {
+    const p = parseSetupJson(text)
     if (p && 'error' in p) return { draft: d, name: null, error: p.error }
-    if (p) return { draft: applySetup(d, p), name: p.name, error: null }
+    if (p) return as(applySetup(d.kind === 'npm' ? { ...d, package: '' } : d, p), p.name)
   }
-  const line = splitCommandLine(d.command)
-  if (!line || 'error' in line) return { draft: d, name: null, error: null }
-  const args = [joinArgs(line.args), d.args.trim()].filter(Boolean).join(' ')
-  return { draft: { ...d, command: quoteArg(line.program), args, env: mergeRows(d.env, line.env) }, name: null, error: null }
+  const pkg = d.kind === 'npm' ? npmPackage(text) : null
+  if (pkg) return as(pkg === d.package ? d : { ...d, package: pkg }, nameFromPackage(pkg))
+  const line = splitCommandLine(text)
+  if (!line || 'error' in line) return as(d)
+  const { args } = line
+  if (d.kind === 'npm') {
+    // "@scope/server --flag": the package and its arguments
+    const first = npmPackage(line.program)
+    if (!fromNpx(line.program, args) && first && !line.env.length && first.startsWith('@')) return as({ ...d, package: first, args: withArgs(args, d.args) }, nameFromPackage(first))
+    const next = applySetup({ ...d, package: '' }, { kind: 'command', name: null, command: line.program, args, env: line.env })
+    return as(next, next.kind === 'npm' ? nameFromPackage(next.package) : null)
+  }
+  return as({ ...d, command: quoteArg(line.program), args: withArgs(args, d.args), env: mergeRows(d.env, line.env) })
 }
+
+const withArgs = (pasted: string[], typed: string) => [joinArgs(pasted), typed.trim()].filter(Boolean).join(' ')
 
 /** "server-github" → "Server github" */
 const nameFromKey = (k: string) => {
@@ -116,21 +137,30 @@ const nameFromKey = (k: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** "@modelcontextprotocol/server-github@1" → "github" */
+const nameFromPackage = (pkg: string) => {
+  const last = npmName(pkg).split('/').pop()!
+  return last.split(/[-_.]+/).filter((w) => !/^(mcp|server)$/i.test(w)).join('-') || last
+}
+
 /** The transport to send, or a plain-language reason it isn't ready yet. */
 export function transportFromDraft(input: TransportDraft): { transport: CustomTransport | null; error: string | null } {
   // the same tidying as on paste/blur, so pressing Enter right after pasting a whole line works too
   const { draft: d, error: pasteError } = tidyDraft(input)
   if (pasteError) return { transport: null, error: pasteError }
-  if (d.kind === 'command') {
-    const word = splitArgs(d.command)
+  if (d.kind !== 'url') {
+    const word = splitArgs(d.kind === 'npm' ? '' : d.command)
     if (word.error) return { transport: null, error: `Command: ${word.error}` }
     const command = (word.args[0] ?? '').trim()
-    if (!command) return { transport: null, error: 'Type the command to run.' }
+    const pkg = npmPackage(d.package)
+    if (d.kind === 'npm' && !pkg) return { transport: null, error: d.package.trim() ? "That isn't the name of an npm package." : 'Type the name of the package.' }
+    if (d.kind === 'command' && !command) return { transport: null, error: 'Type the command to run.' }
     const split = splitArgs(d.args)
     if (split.error) return { transport: null, error: split.error }
     const env = rowsToRecord(d.env, 'variable')
     if (env.error) return { transport: null, error: env.error }
-    return { transport: { kind: 'command', command, args: split.args, env: env.record }, error: null }
+    const rest = { args: split.args, env: env.record }
+    return { transport: d.kind === 'npm' ? { kind: 'npm', package: pkg!, ...rest } : { kind: 'command', command, ...rest }, error: null }
   }
   const url = d.url.trim()
   if (!url) return { transport: null, error: 'Type the web address.' }
@@ -146,7 +176,8 @@ export function transportFromDraft(input: TransportDraft): { transport: CustomTr
 }
 
 const KINDS: { value: CustomTransport['kind']; label: string; icon: React.ReactNode }[] = [
-  { value: 'command', label: 'Runs on this Mac', icon: <Laptop /> },
+  { value: 'npm', label: 'From npm', icon: <Package /> },
+  { value: 'command', label: 'Command', icon: <SquareTerminal /> },
   { value: 'url', label: 'Web address', icon: <Globe /> },
 ]
 
@@ -162,16 +193,17 @@ export function TransportEditor({
 }) {
   const id = useId()
   const set = <K extends keyof TransportDraft>(k: K, v: TransportDraft[K]) => onChange({ ...value, [k]: v })
-  const argsError = value.kind === 'command' ? splitArgs(value.args).error : null
-  const pasteError = value.kind === 'command' ? tidyDraft(value).error : null
+  const argsError = value.kind !== 'url' ? splitArgs(value.args).error : null
+  const pasteError = tidyDraft(value).error
 
-  // People paste the whole line, or the JSON block, from a README into "Command": sort it out
-  // right away (and again on blur, for typing).
+  // People paste the whole line, or the JSON block, from a README into "Command" or "Package": sort it
+  // out right away (and again on blur, for typing).
   const tidy = (d: TransportDraft) => {
     const t = tidyDraft(d)
-    if (t.error || t.draft === d) return false
-    onChange(t.draft)
+    if (t.error) return false
     if (t.name) onName?.(nameFromKey(t.name))
+    if (t.draft === d) return false
+    onChange(t.draft)
     return true
   }
   const onPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -180,18 +212,23 @@ export function TransportEditor({
     // only when the paste replaces the whole field (or it was empty)
     if (!text || el.selectionStart !== 0 || el.selectionEnd !== el.value.length) return
     if (value.kind === 'url' && !looksLikeJson(text)) return
-    if (tidy({ ...value, kind: 'command', command: text })) e.preventDefault()
+    if (tidy(value.kind === 'npm' ? { ...value, package: text } : { ...value, kind: 'command', command: text })) e.preventDefault()
   }
 
   return (
     <div className="space-y-4">
       <div>
-        <p className="mb-1.5 text-[13px] font-medium">Where it runs</p>
-        <Segmented aria-label="Where it runs" value={value.kind} onChange={(v) => set('kind', v)} options={KINDS} className="flex w-full" />
+        <p className="mb-1.5 text-[13px] font-medium">How it runs</p>
+        <Segmented aria-label="How it runs" value={value.kind} onChange={(v) => set('kind', v)} options={KINDS} className="flex w-full max-sm:[&_button]:px-2" />
         <Hint>
-          {value.kind === 'command' ? (
+          {value.kind === 'npm' ? (
             <>
-              Any MCP server works. Paste the command from its docs, e.g.{' '}
+              Many MCP servers are packages on npm. Its name is enough, e.g.{' '}
+              <code className="font-mono text-[12.5px] text-foreground/80">@modelcontextprotocol/server-everything</code>. It runs on this Mac.
+            </>
+          ) : value.kind === 'command' ? (
+            <>
+              Any MCP server that runs on this Mac works. Paste the command from its docs, e.g.{' '}
               <code className="font-mono text-[12.5px] text-foreground/80">npx -y @modelcontextprotocol/server-everything</code>, or its whole
               JSON setup block, and the fields fill in.
             </>
@@ -204,17 +241,18 @@ export function TransportEditor({
         </Hint>
       </div>
 
-      {value.kind === 'command' ? (
+      {value.kind !== 'url' ? (
         <>
           <div>
-            <Label htmlFor={`${id}-cmd`}>Command</Label>
+            <Label htmlFor={`${id}-cmd`}>{value.kind === 'npm' ? 'Package' : 'Command'}</Label>
             <Input
+              key={value.kind}
               id={`${id}-cmd`}
-              value={value.command}
-              onChange={(e) => set('command', e.target.value)}
+              value={value.kind === 'npm' ? value.package : value.command}
+              onChange={(e) => set(value.kind === 'npm' ? 'package' : 'command', e.target.value)}
               onPaste={onPaste}
               onBlur={() => tidy(value)}
-              placeholder="npx"
+              placeholder={value.kind === 'npm' ? '@modelcontextprotocol/server-everything' : 'npx'}
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
@@ -229,14 +267,16 @@ export function TransportEditor({
             ) : null}
           </div>
           <div>
-            <Label htmlFor={`${id}-args`}>Arguments</Label>
+            <Label htmlFor={`${id}-args`}>
+              Arguments {value.kind === 'npm' ? <span className="font-normal text-subtle-foreground">(if its docs ask for any)</span> : null}
+            </Label>
             <Textarea
               id={`${id}-args`}
               rows={1}
               value={value.args}
               onChange={(e) => set('args', e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
-              placeholder="-y @modelcontextprotocol/server-everything"
+              placeholder={value.kind === 'npm' ? '--readonly' : '-y @modelcontextprotocol/server-everything'}
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
@@ -376,7 +416,10 @@ function KeyValueRows({
 export function TestResultView({ result, className }: { result: ConnectorTestResult; className?: string }) {
   // the result lands below the fold of a long form: bring it into view
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), [result])
+  // in braces: newer browsers return a promise from it, which React would take for a cleanup function
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [result])
   if (!result.ok) {
     return (
       <div ref={ref} role="status" className={cn('flex items-start gap-2.5 rounded-xl bg-destructive-soft px-3.5 py-3 text-[13.5px] leading-snug text-destructive', className)}>
@@ -504,7 +547,7 @@ export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOp
       open={open}
       onOpenChange={close}
       title="Add a connector"
-      description="Point your assistants at an MCP server: a program on this Mac or a web address."
+      description="Point your assistants at an MCP server: a package from npm, a program on this Mac or a web address."
       className="sm:w-[min(580px,calc(100vw-2rem))]"
       footer={
         <>

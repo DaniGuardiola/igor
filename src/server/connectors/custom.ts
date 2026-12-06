@@ -1,21 +1,23 @@
-// Connectors the owner adds: any MCP server, either a command run on this Mac (stdio) or an address
-// (Streamable HTTP). Name and description live in sqlite (custom_connector); how it runs, secrets
+// Connectors the owner adds: any MCP server, either an npm package or a command run on this Mac (stdio),
+// or an address (Streamable HTTP). Name and description live in sqlite (custom_connector); how it runs, secrets
 // included, lives in ~/.igor/connectors/<id>/connector.json (0600) and never leaves the server with
 // its env/header values. Only the owner's API creates or changes them: a command connector runs
 // code on the Mac, so no agent-facing tool may reach this module's write side.
 import fs from 'node:fs'
 import path from 'node:path'
+import { npmPackage } from '@shared/npm'
 import type { CustomTransport } from '@shared/types'
 import { HOME } from '../config'
 import { getDb } from '../db'
 import { CATALOG } from './catalog'
-import { broken, connectorDir, ConnectorInputError, expandHome, ready, writePrivateJson, type ConnectorDef, type Health } from './common'
+import { broken, connectorDir, ConnectorInputError, expandHome, explainNpm, ready, writePrivateJson, type ConnectorDef, type Health } from './common'
 import type { McpLaunch } from './mcp-client'
 import { childEnv, resolveBin } from './proc'
 
 /** A transport as saved: every env/header value is a string. */
 export type SavedTransport =
   | { kind: 'command'; command: string; args: string[]; env: Record<string, string> }
+  | { kind: 'npm'; package: string; args: string[]; env: Record<string, string> }
   | { kind: 'url'; url: string; headers: Record<string, string> }
 
 export interface CustomRow {
@@ -136,32 +138,42 @@ function entries(
   return out
 }
 
+function checkArgs(args: string[] = []): string[] {
+  if (!Array.isArray(args)) throw new ConnectorInputError('The arguments should be a list.')
+  if (args.length > LIMITS.args) throw new ConnectorInputError(`You can add up to ${LIMITS.args} arguments.`)
+  for (const a of args) {
+    if (typeof a !== 'string') throw new ConnectorInputError('Each argument should be text.')
+    if (a.length > LIMITS.arg) throw new ConnectorInputError(`Each argument can be up to ${LIMITS.arg} characters.`)
+    if (a.includes('\0')) throw new ConnectorInputError("An argument can't contain that character.")
+  }
+  return [...args]
+}
+
+const checkEnv = (env: Record<string, string | null> | undefined, saved: SavedTransport | null) =>
+  entries(env, saved && saved.kind !== 'url' ? saved.env : undefined, {
+    plural: 'environment variables',
+    keyRe: ENV_KEY,
+    badKey: (k) => `"${k}" can't be used as an environment variable name: use letters, digits and _, not starting with a digit.`,
+    badValue: (k, v) => (v.includes('\0') ? `The value of ${k} can't contain that character.` : null),
+  })
+
 /**
  * Validate a transport from the owner and fill null env/header values from the saved transport
  * (null = keep the saved value; keys left out are dropped). Throws ConnectorInputError.
  */
 export function resolveTransport(input: CustomTransport, saved: SavedTransport | null): SavedTransport {
-  if (!input || typeof input !== 'object') throw new ConnectorInputError('Choose how the connector runs: a command or an address.')
+  if (!input || typeof input !== 'object') throw new ConnectorInputError('Choose how the connector runs: an npm package, a command or an address.')
+  if (input.kind === 'npm') {
+    const pkg = npmPackage(typeof input.package === 'string' ? input.package : '')
+    if (!pkg) throw new ConnectorInputError('Enter the name of an npm package, like @modelcontextprotocol/server-everything.')
+    return { kind: 'npm', package: pkg, args: checkArgs(input.args), env: checkEnv(input.env, saved) }
+  }
   if (input.kind === 'command') {
     const command = typeof input.command === 'string' ? input.command.trim() : ''
     if (!command) throw new ConnectorInputError('Enter the command to run.')
     if (command.length > LIMITS.command) throw new ConnectorInputError(`The command can be up to ${LIMITS.command} characters.`)
     if (command.includes('\0')) throw new ConnectorInputError("The command can't contain that character.")
-    const args = input.args ?? []
-    if (!Array.isArray(args)) throw new ConnectorInputError('The arguments should be a list.')
-    if (args.length > LIMITS.args) throw new ConnectorInputError(`You can add up to ${LIMITS.args} arguments.`)
-    for (const a of args) {
-      if (typeof a !== 'string') throw new ConnectorInputError('Each argument should be text.')
-      if (a.length > LIMITS.arg) throw new ConnectorInputError(`Each argument can be up to ${LIMITS.arg} characters.`)
-      if (a.includes('\0')) throw new ConnectorInputError("An argument can't contain that character.")
-    }
-    const env = entries(input.env, saved?.kind === 'command' ? saved.env : undefined, {
-      plural: 'environment variables',
-      keyRe: ENV_KEY,
-      badKey: (k) => `"${k}" can't be used as an environment variable name: use letters, digits and _, not starting with a digit.`,
-      badValue: (k, v) => (v.includes('\0') ? `The value of ${k} can't contain that character.` : null),
-    })
-    return { kind: 'command', command, args: [...args], env }
+    return { kind: 'command', command, args: checkArgs(input.args), env: checkEnv(input.env, saved) }
   }
   if (input.kind === 'url') {
     const url = typeof input.url === 'string' ? input.url.trim() : ''
@@ -183,13 +195,13 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
     })
     return { kind: 'url', url, headers }
   }
-  throw new ConnectorInputError('Choose how the connector runs: a command or an address.')
+  throw new ConnectorInputError('Choose how the connector runs: an npm package, a command or an address.')
 }
 
 /** The transport as the API shows it: env/header keys only, values null. */
 export function maskTransport(t: SavedTransport): CustomTransport {
   const mask = (r: Record<string, string>) => Object.fromEntries(Object.keys(r).map((k) => [k, null]))
-  return t.kind === 'command' ? { kind: 'command', command: t.command, args: [...t.args], env: mask(t.env) } : { kind: 'url', url: t.url, headers: mask(t.headers) }
+  return t.kind === 'url' ? { ...t, headers: mask(t.headers) } : { ...t, args: [...t.args], env: mask(t.env) }
 }
 
 const transportFile = (id: string) => path.join(connectorDir(id), 'connector.json')
@@ -198,8 +210,9 @@ export function readTransport(id: string): SavedTransport | null {
   if (!ID_RE.test(id)) return null
   try {
     const raw = JSON.parse(fs.readFileSync(transportFile(id), 'utf8'))?.transport
-    if (raw?.kind === 'command' && typeof raw.command === 'string')
-      return { kind: 'command', command: raw.command, args: Array.isArray(raw.args) ? raw.args.map(String) : [], env: strings(raw.env) }
+    const args = Array.isArray(raw?.args) ? raw.args.map(String) : []
+    if (raw?.kind === 'command' && typeof raw.command === 'string') return { kind: 'command', command: raw.command, args, env: strings(raw.env) }
+    if (raw?.kind === 'npm' && typeof raw.package === 'string') return { kind: 'npm', package: raw.package, args, env: strings(raw.env) }
     if (raw?.kind === 'url' && typeof raw.url === 'string') return { kind: 'url', url: raw.url, headers: strings(raw.headers) }
   } catch {}
   return null
@@ -235,20 +248,26 @@ export function resolveCommand(command: string): { bin: string } | { error: stri
   return { error: `Can't find "${command}" on this Mac. Check it's installed, or use its full path.` }
 }
 
+/** programs that fetch the server they run */
+const DOWNLOADERS = new Set(['npx', 'npm', 'pnpx', 'pnpm', 'yarn', 'bunx', 'uvx', 'uv', 'pipx', 'deno', 'docker'])
+export const downloads = (t: SavedTransport) => t.kind === 'npm' || (t.kind === 'command' && DOWNLOADERS.has(path.basename(t.command)))
+
 /** How McpConnection starts it; throws a human message when the program can't be found. */
 export function launchFor(t: SavedTransport): McpLaunch {
   if (t.kind === 'url') return { transport: 'http', url: t.url, headers: { ...t.headers } }
-  const r = resolveCommand(t.command)
+  const [command, args, pkg] = t.kind === 'npm' ? ['npx', ['-y', t.package, ...t.args], t.package] : [t.command, t.args]
+  const r = resolveCommand(command)
   if ('error' in r) throw new Error(r.error)
-  return { transport: 'stdio', command: r.bin, args: [...t.args], env: childEnv(t.env), cwd: HOME }
+  return { transport: 'stdio', command: r.bin, args: [...args], env: childEnv(t.env), cwd: HOME, downloads: downloads(t), explain: (lines) => explainNpm(lines, pkg) }
 }
 
 /** Cheap readiness: the program exists / the address is usable. The connection itself is checked by starting it. */
 export function transportHealth(t: SavedTransport | null): Health {
   if (!t) return broken("This connector's settings are missing. Edit it and save again.")
-  if (t.kind === 'command') {
-    const r = resolveCommand(t.command)
-    return 'error' in r ? broken(r.error) : ready
+  if (t.kind !== 'url') {
+    const r = resolveCommand(t.kind === 'npm' ? 'npx' : t.command)
+    if (!('error' in r)) return ready
+    return broken(t.kind === 'npm' ? "Packages from npm need Node.js, and its npx wasn't found on this Mac." : r.error)
   }
   try {
     const u = new URL(t.url)

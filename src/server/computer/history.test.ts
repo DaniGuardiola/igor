@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { cleanWho, commitMessage, createHistory, findGit, ignoredPath, parseLog, parseStatus } from './history'
+import { run } from './docker'
+import { cleanWho, commitMessage, computerGitArgs, createHistory, findGit, type GitRunner, ignoredPath, parseLog, parseStatus } from './history'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -154,4 +155,42 @@ test('history is simply off without git', async () => {
   await h.start()
   assert.equal(h.available(), false)
   assert.deepEqual(await h.versions('shared/USER.md'), [])
+})
+
+test("history turns on with another git once there is one, and a git that can't run never harms the repository", async (t) => {
+  const real = await findGit()
+  if (!real) return t.skip('no git')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-hist-'))
+  // the VM shares this very folder
+  fs.mkdirSync(path.join(home, 'history.git'))
+  const inode = fs.statSync(path.join(home, 'history.git')).ino
+  let other: GitRunner | null = null
+  const make = () => createHistory({ home, git: null, otherGit: () => other })
+  const h = make()
+  await h.start()
+  assert.equal(h.available(), false)
+  other = (args, o) => run(real, args, o)
+  await h.start()
+  assert.equal(h.available(), true)
+  fs.writeFileSync(path.join(home, 'shared', 'USER.md'), 'one')
+  await h.flush()
+  assert.equal((await h.versions('shared/USER.md')).length, 1)
+  h.stop()
+
+  // the VM is off: docker says 125
+  other = async () => ({ code: 125, stdout: '', stderr: 'Cannot connect to the Docker daemon', timedOut: false, aborted: false })
+  const off = make()
+  await off.start()
+  assert.equal(off.available(), false)
+  off.stop()
+  assert.deepEqual(fs.readdirSync(home).filter((n) => n.includes('broken')), [])
+  assert.equal(fs.statSync(path.join(home, 'history.git')).ino, inode)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test("the computer's git sees the history and its folders, nothing else, and no network", () => {
+  const a = computerGitArgs('/h/igor', 'igor-computer:abc', { LC_ALL: 'C' }, ['status'])
+  assert.deepEqual(a.filter((_, i) => a[i - 1] === '--mount'), ['history.git', 'agents', 'shared'].map((d) => `type=bind,source=/h/igor/${d},target=/h/igor/${d}`))
+  assert.equal(a[a.indexOf('--network') + 1], 'none')
+  assert.deepEqual(a.slice(-2), ['igor-computer:abc', 'status'])
 })

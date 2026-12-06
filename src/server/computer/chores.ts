@@ -197,7 +197,7 @@ export function backupsToDelete(names: string[], keep = KEEP_BACKUPS): string[] 
  * Runs the backup: `docker run … tar | zstd` streamed into <dir>/<name>.partial, renamed when it
  * worked; then only the newest four are kept. Resolves with the file, rejects with a readable error.
  */
-export function runBackup(o: { docker: string; context: string; volume: string; image: string; dir: string; at?: Date; timeoutMs?: number }): Promise<{ file: string; sizeBytes: number }> {
+export function runBackup(o: { docker: string; env?: NodeJS.ProcessEnv; context: string; volume: string; image: string; dir: string; at?: Date; timeoutMs?: number }): Promise<{ file: string; sizeBytes: number }> {
   fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 })
   for (const n of backupsToDelete(fs.readdirSync(o.dir).filter((n) => n.endsWith('.partial')))) fs.rmSync(path.join(o.dir, n), { force: true })
   const name = backupName(o.at ?? new Date())
@@ -205,7 +205,7 @@ export function runBackup(o: { docker: string; context: string; volume: string; 
   const partial = `${file}.partial`
   return new Promise((resolve, reject) => {
     const out = fs.createWriteStream(partial, { mode: 0o600 })
-    const child = spawn(o.docker, ['--context', o.context, 'run', ...backupRunArgs(o.volume, o.image)], { stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawn(o.docker, ['--context', o.context, 'run', ...backupRunArgs(o.volume, o.image)], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: o.env })
     let err = ''
     let settled = false
     child.stderr!.on('data', (d: Buffer) => {

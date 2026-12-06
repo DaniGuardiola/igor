@@ -102,7 +102,7 @@ your own connector.
 | Proton Drive | [proton-drive CLI](https://proton.me/download/drive/cli/index.html) in `~/.local/bin`, then `proton-drive auth login` |
 | Proton Pass | [pass-cli](https://protonpass.github.io/pass-cli/), then `pass-cli login`; **Set up** fetches the rest |
 | Beeper | [Beeper Desktop](https://www.beeper.com/download) with MCP on; paste an access token |
-| Your own | Any MCP server, as a command or a URL: **Add connector** |
+| Your own | Any MCP server, from npm, as a command or a URL: **Add connector** |
 
 **Voice notes** become text with a [Groq](https://console.groq.com/keys) API key:
 
@@ -193,9 +193,9 @@ over when nothing is running. To switch sooner, press **Update now** on the Comp
 Stop `pnpm start` if it's running in a terminal. Then, from the `igor` folder:
 
 ```sh
-pnpm service uninstall              # stop igor and remove it from your login items
-colima delete igor --data --force   # delete the computer and everything on it
-mv ~/.igor ~/.Trash/igor-data       # conversations, memory, settings, secrets: to the Trash
+pnpm service uninstall                    # stop igor and remove it from your login items
+COLIMA_HOME=~/.igor/vm colima stop igor   # turn the computer off
+mv ~/.igor ~/.Trash/igor-data             # conversations, memory, settings, the computer: to the Trash
 ```
 
 Then delete the `igor` folder you cloned, and empty the Trash when you're sure. If you set up a tunnel, remove it with
@@ -222,8 +222,10 @@ file with `{ "port": 7421 }` if it isn't there), and start igor again. The compu
 **"Docker and Colima are not installed on this Mac."** Run `brew install colima docker`. igor looks
 for them in `/opt/homebrew/bin` and `/usr/local/bin`.
 
-**"Colima "igor" did not start".** Run `colima start igor` in Terminal to see the full error. If the VM
-is broken, `colima delete igor --data --force` and restart igor; it creates a fresh one.
+**"The computer's VM did not start".** Run `COLIMA_HOME=~/.igor/vm colima start igor` in Terminal to see
+the full error. (igor's VM is in its own folder, apart from any Colima of yours.) If it is broken,
+`COLIMA_HOME=~/.igor/vm colima delete igor --data --force` deletes the computer with everything on it, and
+igor makes a fresh one when it restarts.
 
 **The computer is being built on this Mac.** The prebuilt image couldn't be downloaded (or isn't
 published yet right after a change), so igor builds it: about an hour, once.

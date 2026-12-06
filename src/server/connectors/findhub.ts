@@ -7,19 +7,19 @@ import path from 'node:path'
 import { paths } from '../config'
 import type { ToolContext } from '../tools/types'
 import { broken, connectorDir, errMsg, fail, json, needsSetup, ready, type ConnectorDef, type NativeTool } from './common'
-import { FIND_MY_TOOLS, findGit, findHubInstalled, findHubRuntime, findPython, installFindHub, realRunner, type FindHubLayout, type Progress } from './install'
+import { download, FIND_MY_TOOLS, findHubInstalled, findHubRuntime, findPython, installFindHub, realRunner, type FindHubLayout, type Progress } from './install'
 import { childEnv, run } from './proc'
 import { ownerName } from '../owner'
 
 const ID = 'findhub'
-const HELPER = path.join(paths.repo, 'src/server/connectors/findhub-helper')
+const HELPER = path.join(paths.helpers, 'findhub-helper')
 const WORKER = path.join(HELPER, 'worker.py')
 const layout = (): FindHubLayout => ({ dir: connectorDir(ID), requirements: path.join(HELPER, 'requirements.txt') })
 
 /** one download at a time, shared by Set up and a first call that finds the source missing */
 let installing: Promise<void> | null = null
 function install(progress: Progress, signal?: AbortSignal, only?: 'source'): Promise<void> {
-  installing ??= installFindHub(layout(), { run: realRunner, git: findGit(), python: () => findPython(realRunner), progress, signal, only }).finally(() => {
+  installing ??= installFindHub(layout(), { run: realRunner, download, python: () => findPython(realRunner), progress, signal, only }).finally(() => {
     installing = null
   })
   return installing

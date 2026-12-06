@@ -196,6 +196,13 @@ test('a launch error surfaces as the call result', async () => {
   await assert.rejects(c.listTools(), /isn't installed/)
 })
 
+test('a server that stops instead of answering: its own words, or plain ones', async () => {
+  const dies = (explain?: (lines: string[]) => string | null) =>
+    conn({ launch: () => ({ transport: 'stdio', command: process.execPath, args: ['-e', 'console.error("loading\\nError: API_KEY is required\\n    at main.js:1"); process.exit(1)'], env: childEnv(), explain }) })
+  await assert.rejects(dies().listTools(), { message: 'Fixture stopped right away. It said: Error: API_KEY is required' })
+  await assert.rejects(dies((lines) => (lines[0] === 'loading' ? 'Say this.' : null)).listTools(), { message: 'Say this.' })
+})
+
 test('dispose gives up a start still waiting out its crash backoff, and never starts again', async () => {
   let launches = 0
   let fail = true

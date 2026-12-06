@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { readValues, writeValues } from './common'
-import { ID_RE, maskTransport, resolveTransport, slugId } from './custom'
+import { explainNpm, readValues, writeValues } from './common'
+import { paths } from '../config'
+import { downloads, ID_RE, maskTransport, resolveTransport, slugId } from './custom'
+import { programDirs } from './proc'
 import { toolLabel, toolName } from './connectors'
 
 test('custom connector ids: short slugs, never a built-in, reserved word or taken id', () => {
@@ -41,6 +43,36 @@ test('transports: nulls keep saved values, missing keys go, masks hide values', 
   assert.throws(() => resolveTransport({ kind: 'url', url: 'https://x.example', headers: { 'Bad Header': 'v' } }, null), /header name/)
 })
 
+test('a connector from npm: the package is checked, its values stay when the way it runs changes', () => {
+  const npm = resolveTransport({ kind: 'npm', package: 'https://www.npmjs.com/package/@scope/server', args: ['--ro'], env: { TOKEN: 'secret' } }, null)
+  assert.deepEqual(npm, { kind: 'npm', package: '@scope/server', args: ['--ro'], env: { TOKEN: 'secret' } })
+  assert.deepEqual(maskTransport(npm), { ...npm, env: { TOKEN: null } })
+  assert.throws(() => resolveTransport({ kind: 'npm', package: '--package=evil', args: [], env: {} }, null), /name of an npm package/)
+  const asCommand = resolveTransport({ kind: 'command', command: 'npx', args: ['-y', '@scope/server'], env: { TOKEN: null } }, npm)
+  assert.deepEqual(asCommand.kind === 'command' && asCommand.env, { TOKEN: 'secret' })
+  assert.deepEqual([downloads(npm), downloads(asCommand), downloads({ kind: 'command', command: '/opt/x/server', args: [], env: {} })], [true, true, false])
+})
+
+test("npm's errors in plain words", () => {
+  const say = (line: string, pkg?: string) => explainNpm(['npm warn something', `npm error ${line}`], pkg)
+  assert.equal(say('code E404', '@scope/server@1.2'), "There's no package called @scope/server on npm. Check its name.")
+  assert.match(say('code ETARGET', 'server@9')!, /no version like that on npm: server@9/)
+  assert.match(say('could not determine executable to run', 'left-pad')!, /left-pad isn't something that can be run/)
+  assert.match(say('code ENOTFOUND')!, /internet connection/)
+  assert.equal(say('something new'), null)
+  // the server's own words aren't npm's
+  assert.equal(explainNpm(['Error: 404 E404 from the API']), null)
+})
+
+test('programs: the person\'s own first, then the Node the app brings; from a checkout the one igor runs on', () => {
+  const app = programDirs(true)
+  const at = (d: string) => app.indexOf(d)
+  const node = app.findIndex((d) => d.endsWith('/node-bin'))
+  assert.ok(at('/opt/homebrew/bin') < node && at('/usr/local/bin') < node && node < at('/usr/bin'))
+  assert.ok(!app.some((d) => d === path.join(paths.repo, 'bin')), "igor's own docker isn't for connectors")
+  assert.equal(programDirs(false)[0], path.dirname(process.execPath))
+})
+
 test('tool labels read like words', () => {
   assert.equal(toolLabel('list_calendars'), 'List calendars')
   assert.equal(toolLabel('search-chats'), 'Search chats')
@@ -48,7 +80,6 @@ test('tool labels read like words', () => {
 })
 
 test('writeValues: atomic, private, keeps the rest of config.json', async () => {
-  const { paths } = await import('../config')
   const dir = path.join(paths.connectors, 'unitvalues')
   fs.mkdirSync(dir, { recursive: true, mode: 0o755 })
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ values: { a: '1' }, keep: 42 }))

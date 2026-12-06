@@ -4,11 +4,16 @@
 // pathspecs and an exclude file). A host fs.watch with a ~30 s debounce commits "<who>: <files>":
 // 'you' for edits from the web app, an assistant's name when it was the one working there, else
 // 'auto' (an editor, the shell). It catches every source: the assistants' shells, the memory tools,
-// the web app and the owner's editor. Optional: without git, history is simply not offered.
+// the web app and the owner's editor.
+//
+// The git is the Mac's if it has one (most don't: /usr/bin/git is only an offer to install Apple's
+// developer tools), else the computer's, run in a throwaway container that sees just these folders
+// and the repository, which the VM shares for it. The assistants' own container never does.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FileVersion } from '@shared/types'
-import { run, type RunResult } from './docker'
+import { paths, settings } from '../config'
+import { docker, mountArg, run, type RunOptions, type RunResult } from './docker'
 
 /** folders of igor's home under history */
 export const HISTORY_DIRS = ['agents', 'shared'] as const
@@ -110,11 +115,38 @@ export async function findGit(): Promise<string | null> {
   return null
 }
 
+/** runs `git <args>` in igor's home */
+export type GitRunner = (args: string[], o: RunOptions) => Promise<RunResult>
+
+/** docker's own exit codes: it couldn't run the container (the VM is off, no image yet) or git in it */
+const NOT_RUN = new Set<number | null>([null, 125, 126, 127])
+
+/** arguments of `docker` that run git from the computer's image, on the history and nothing else */
+export function computerGitArgs(home: string, image: string, env: Record<string, string>, args: string[]): string[] {
+  const binds = [path.join(home, 'history.git'), ...HISTORY_DIRS.map((d) => path.join(home, d))]
+  return [
+    'run', '--rm', '-i', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', '1000:1000',
+    '--entrypoint', 'git', '--workdir', home,
+    ...binds.flatMap((b) => ['--mount', mountArg(['type=bind', `source=${b}`, `target=${b}`])]),
+    ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    image,
+    ...args,
+  ]
+}
+
+/** the computer's git, or null while there is no image to run it from */
+export function computerGit(): GitRunner | null {
+  if (!settings().computer.image) return null
+  return (args, { env, ...o }) => docker(computerGitArgs(paths.home, settings().computer.image, env ?? {}, args), o)
+}
+
 export interface HistoryDeps {
   /** igor's home (the work tree) */
   home: string
-  /** the git to use; undefined = look for one at start(); null = none (history off) */
+  /** the git to use; undefined = look for one at start(); null = none on this Mac */
   git?: string | null
+  /** the git to use when the Mac has none; null = not now (start() can be called again) */
+  otherGit?(): GitRunner | null
   /** who probably changed this path when nobody said (an assistant working there), or null = 'auto' */
   guessWho?(rel: string): string | null
   log?: { info(m: string): void; warn(m: string, e?: unknown): void }
@@ -131,20 +163,22 @@ export function createHistory(deps: HistoryDeps) {
   const seen = new Map<string, string>()
   const watchers: fs.FSWatcher[] = []
   let ready = false
-  let gitBin: string | null = deps.git ?? null
+  let starting: Promise<void> | null = null
+  let runGit: GitRunner | null = null
   let timer: NodeJS.Timeout | null = null
   let firstPendingAt = 0
   let chain: Promise<unknown> = Promise.resolve()
 
+  const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
   const git = (args: string[], o: { binary?: boolean; input?: string } = {}): Promise<RunResult> =>
-    run(gitBin!, ['--git-dir', gitDir, '--work-tree', deps.home, '--literal-pathspecs', '-c', 'core.quotepath=off', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=igor', '-c', 'user.email=igor@localhost', ...args], {
+    runGit!(['--git-dir', gitDir, '--work-tree', deps.home, '--literal-pathspecs', '-c', 'core.quotepath=off', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=igor', '-c', 'user.email=igor@localhost', ...args], {
       timeoutMs: 60_000,
       head: 4_000_000,
       tail: 0,
       binary: o.binary,
       maxBytes: 8 * 1024 * 1024,
       input: o.input,
-      env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+      env: GIT_ENV,
     })
 
   /** one git operation at a time (commits and reads never interleave) */
@@ -306,47 +340,60 @@ export function createHistory(deps: HistoryDeps) {
       st = await git(['status', '--porcelain=v1', '-z', '--', ...HISTORY_DIRS])
       if (st.code === 0) return
     }
+    // git itself didn't run: that says nothing about the repository
+    if (NOT_RUN.has(st.code)) throw new Error(st.stderr || "git didn't run")
     const aside = `${gitDir}.broken-${new Date().toISOString().replace(/[:.]/g, '-')}`
-    fs.renameSync(gitDir, aside)
+    // its contents, not the folder: the VM shares that very folder
+    fs.mkdirSync(aside)
+    for (const n of fs.readdirSync(gitDir)) fs.renameSync(path.join(gitDir, n), path.join(aside, n))
     deps.log?.warn(`history: the repository was broken (${st.stderr.trim().split('\n').pop()?.slice(0, 200)}); moved it to ${path.basename(aside)} and started a new one`)
+  }
+
+  async function begin(): Promise<void> {
+    const bin = deps.git === undefined ? await findGit().catch(() => null) : deps.git
+    runGit = bin ? (args, o) => run(bin, args, o) : (deps.otherGit?.() ?? null)
+    if (!runGit) {
+      deps.log?.info(`no git yet: file history is off${deps.otherGit ? " until the computer's can be used" : ''}`)
+      return
+    }
+    try {
+      for (const d of HISTORY_DIRS) fs.mkdirSync(path.join(deps.home, d), { recursive: true })
+      fs.mkdirSync(gitDir, { recursive: true })
+      if (fs.existsSync(path.join(gitDir, 'HEAD'))) await setAsideIfBroken()
+      if (!fs.existsSync(path.join(gitDir, 'HEAD'))) {
+        const init = await runGit(['init', '-q', '--bare', gitDir], { timeoutMs: 30_000, env: GIT_ENV })
+        if (init.code !== 0) throw new Error(init.stderr || 'git init failed')
+        // a bare repo used with a work tree: core.bare off so status/add work
+        await git(['config', 'core.bare', 'false'])
+        await git(['config', 'core.autocrlf', 'false'])
+      }
+      writeExclude()
+      ready = true
+      await serial(() => commitPending({ paths: [], who: 'auto' }))
+      for (const d of HISTORY_DIRS) {
+        try {
+          watchers.push(fs.watch(path.join(deps.home, d), { recursive: true }, (_e, f) => onEvent(d, f)))
+        } catch (e) {
+          deps.log?.warn(`history: can't watch ${d}`, e)
+        }
+      }
+      deps.log?.info(`file history is on${bin ? '' : " (with the computer's git)"}`)
+    } catch (e) {
+      ready = false
+      deps.log?.warn('history is off: git could not set up its repository', e)
+    }
   }
 
   const history = {
     /** history is kept (git found and the repository ready) */
     available: () => ready,
 
-    async start(): Promise<void> {
-      if (ready) return
-      if (deps.git === undefined) gitBin = await findGit().catch(() => null)
-      if (!gitBin) {
-        deps.log?.info('git is not installed: file history is off')
-        return
-      }
-      try {
-        for (const d of HISTORY_DIRS) fs.mkdirSync(path.join(deps.home, d), { recursive: true })
-        if (fs.existsSync(path.join(gitDir, 'HEAD'))) await setAsideIfBroken()
-        if (!fs.existsSync(path.join(gitDir, 'HEAD'))) {
-          const init = await run(gitBin, ['init', '-q', '--bare', gitDir], { timeoutMs: 30_000, env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
-          if (init.code !== 0) throw new Error(init.stderr || 'git init failed')
-          // a bare repo used with a work tree: core.bare off so status/add work
-          await git(['config', 'core.bare', 'false'])
-          await git(['config', 'core.autocrlf', 'false'])
-        }
-        writeExclude()
-        ready = true
-        await serial(() => commitPending({ paths: [], who: 'auto' }))
-        for (const d of HISTORY_DIRS) {
-          try {
-            watchers.push(fs.watch(path.join(deps.home, d), { recursive: true }, (_e, f) => onEvent(d, f)))
-          } catch (e) {
-            deps.log?.warn(`history: can't watch ${d}`, e)
-          }
-        }
-        deps.log?.info('file history is on')
-      } catch (e) {
-        ready = false
-        deps.log?.warn('history is off: git could not set up its repository', e)
-      }
+    /** turn it on if there's a git; call it again when there may be one now (the computer came up) */
+    start(): Promise<void> {
+      starting ??= (ready ? history.flush().then(() => {}) : begin()).finally(() => {
+        starting = null
+      })
+      return starting
     },
 
     stop() {

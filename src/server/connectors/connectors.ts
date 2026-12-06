@@ -30,6 +30,7 @@ import {
   checkDescription,
   checkName,
   customDef,
+  downloads,
   getRow,
   launchFor,
   LIMITS,
@@ -137,8 +138,10 @@ export function withDeadline(name: string, p: Promise<ToolResult>, signal: Abort
 const TEST_LIMIT = 30_000
 /** a connector page for a ready MCP connector whose tools igor hasn't seen yet waits this long for them */
 const DETAIL_LIST_TIMEOUT = 8_000
-/** a new custom connector gets this long to connect before it's saved with an error */
+/** a new (or checked) connector gets this long to connect before the answer is that it's still starting */
 const CREATE_CHECK_TIMEOUT = 25_000
+/** one that downloads its server first gets longer to be tested (under Cloudflare's 100 s per request) */
+const DOWNLOAD_TEST_LIMIT = 90_000
 const UI_DESCRIPTION = 300
 const MAX_SETTING = 20_000
 
@@ -354,7 +357,9 @@ export function createConnectors(s: Services): ConnectorsService {
         try {
           await conn(def).listTools(signal)
         } catch (e) {
-          h = broken(signal?.aborted ? `${def.name} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
+          // still starting (a first download can take minutes): it shows as that until it's up or has failed
+          if (!signal?.aborted || conn(def).state !== 'starting')
+            h = broken(signal?.aborted ? `${def.name} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
         }
       }
     } catch (e) {
@@ -570,22 +575,23 @@ export function createConnectors(s: Services): ConnectorsService {
   async function testTransport(name: string, t: SavedTransport): Promise<ConnectorTestResult> {
     const h = transportHealth(t)
     if (h.state !== 'ready') return { ok: false, tools: [], error: h.detail }
+    const total = downloads(t) ? DOWNLOAD_TEST_LIMIT : TEST_LIMIT
     const c = new McpConnection({
       id: `test-${randomUUID().slice(0, 8)}`,
       name,
       launch: () => launchFor(t),
       requestTimeoutMs: 20_000,
-      idleMs: TEST_LIMIT,
+      idleMs: total,
       log,
     })
     const ac = new AbortController()
-    const limit = TEST_LIMIT - 3_000 // leave time to stop it within the 30 s
+    const limit = total - 3_000 // leave time to stop it
     const timer = setTimeout(() => ac.abort(), limit)
     try {
       const tools = await c.listTools(ac.signal)
       return { ok: true, tools: tools.map((x) => ({ name: x.name, description: trimDescription(x.description, UI_DESCRIPTION) })), error: null }
     } catch (e) {
-      return { ok: false, tools: [], error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.` : errMsg(e) }
+      return { ok: false, tools: [], error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e) }
     } finally {
       clearTimeout(timer)
       // stop() waits for a start still in progress, then closes it: always cleaned up, even after we answer
@@ -669,7 +675,7 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async check(id) {
       const def = defOrThrow(id)
-      await checkDef(def)
+      await checkDef(def, CREATE_CHECK_TIMEOUT)
       changed()
       return info(def)
     },

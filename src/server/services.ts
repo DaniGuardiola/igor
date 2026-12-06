@@ -257,7 +257,8 @@ export interface ComputerService {
   proxyRoutes(): Hono
   handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean
   start(): Promise<void>
-  stop(): Promise<void>
+  /** stop watching the computer; `vm`: shut it down too (quitting the app), which takes up to a minute */
+  stop(opts?: { vm?: boolean }): Promise<void>
 }
 
 export interface ComputerPanels {

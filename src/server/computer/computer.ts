@@ -6,15 +6,15 @@ import path from 'node:path'
 import type { Agent, ComputerHealth, ComputerSetup, ComputerSetupStep, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
 import type { BakeResult } from '@shared/api'
 import { bus } from '../bus'
-import { paths, settings, updateSettings } from '../config'
+import { IS_APP, paths, settings, updateSettings } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import type { ComputerPanels, ComputerService, Services } from '../services'
-import { binds, CDP_PORT, CHROME_PROFILE, colima, computerAbsent, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, killSession, run, runArgs, RUNTIME_MOUNT, spawnExec, VIEW_PORT, volumes } from './docker'
+import { binds, CDP_PORT, CHROME_PROFILE, colima, computerAbsent, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, killSession, run, runArgs, RUNTIME_MOUNT, spawnExec, toolEnv, toolsMissing, VIEW_PORT, volumes } from './docker'
 import { backupSpaceProblem, CLEAR_CACHES_SCRIPT, emptyChores, freeBytesAt, imagesToPrune, listBackups, nextChore, parseFreed, parseMemorySample, runBackup, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
 import { createFiles } from './files'
 import { bakeInto, disksOf, INVENTORY_FILE, isTerminalSession, longLivedOf, packagesWritable, parseInventory, parseSessionList, parseStatus, sessionsOf, STATUS_FILE, summarize, type RawStatus, type SessionLookup } from './health'
-import { createHistory } from './history'
+import { computerGit, createHistory } from './history'
 import { createTerminals } from './terminal'
 import { LOCAL_REPO, PREVIOUS_TAG } from './image'
 import { type BusyCheck, createImageManager, IMAGE_POLL_MS, rolloutDecision } from './image'
@@ -24,7 +24,7 @@ import { pullThroughApi, type PullProgress } from './pull'
 import { ingestTabLists, READ_TAB_LISTS, remapByUrl, staleTabs, type TabMap } from './tabs'
 import { createTakeovers, openTakeover, takeoverFlagArgv } from './takeover'
 import { computerTools } from './tools'
-import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, foldersMissing, readProfileConfig, type VmConfig, vmDifferences, vmMemoryGiB } from './vm'
+import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, foldersMissing, installRuntime, pruneRuntimes, readProfileConfig, RUNTIME_DIR, socketPathProblem, type VmConfig, vmDifferences, vmMemoryGiB } from './vm'
 import { ownerTimezone } from '../owner'
 
 const log = logger('computer')
@@ -61,6 +61,10 @@ export function nightlyWindow(at: Date, timeZone: string): { inWindow: boolean; 
 /** A failure with a message fit for the owner / the agent. */
 class ComputerError extends Error {}
 
+const TOOLS_MISSING = IS_APP
+  ? 'Part of igor is missing from this app. Download igor again and replace the one you have.'
+  : 'Docker and Colima are not installed on this Mac. Run `brew install colima docker`.'
+
 /**
  * Memory cap of the image test's scratch container: it runs next to the live computer in the same VM,
  * so a quarter of the VM, 2-4 GiB.
@@ -85,6 +89,7 @@ function runImageTest(tag: string, onData: (chunk: string) => void, opts: { quic
       DOCKER_CONTEXT: dockerContext(),
       // its scratch bind mount goes under igor's files folder: the VM shares that (not the whole home)
       IGOR_TEST_BIND_PARENT: paths.files,
+      IGOR_TEST_RUNTIME: RUNTIME_DIR,
       IGOR_TEST_MEMORY: `${testMemoryGiB(vmMemoryGiB())}g`,
       IGOR_TEST_CPUS: '2',
       ...(opts.quick ? { IGOR_TEST_QUICK: '1' } : {}),
@@ -129,6 +134,8 @@ export function createComputer(s: Services): ComputerService {
   let started = false
   /** set by stop() (shutdown): waits end early */
   let disposed = false
+  /** aborted when the app quits and takes the VM down with it */
+  const quitting = new AbortController()
   let statusCache: { at: number; value: ComputerStatus } | null = null
   let lastImageCheck = 0
   const busyChecks = new Set<BusyCheck>()
@@ -189,6 +196,9 @@ export function createComputer(s: Services): ComputerService {
     hash: () => imageHash(paths.repo),
     imageRepo: () => imageRepo(process.env, settings().computer.imageRepo),
     imageDir: IMAGE_DIR,
+    // the app only uses published images: building one takes an hour and tools it doesn't bring
+    canBuild: !IS_APP,
+    stopping: () => disposed,
     getCurrent: () => settings().computer.image,
     setCurrent: (tag) => updateSettings({ computer: { image: tag } }),
     store: { get: kvGet, set: kvSet },
@@ -244,44 +254,72 @@ export function createComputer(s: Services): ComputerService {
     return r.code === 0
   }
 
+  /** `colima start`; igor quitting interrupts it, or the VM would come up after igor is gone */
+  let vmStarting: Promise<unknown> | null = null
+  async function startVm(args: string[], timeoutMs: number) {
+    const p = colima(args, { timeoutMs, signal: quitting.signal, killGraceMs: 10_000 })
+    vmStarting = p
+    const r = await p
+    vmStarting = null
+    return r
+  }
+
+  /** shut the VM down, whatever it is doing; everything on it stays for the next start */
+  async function stopVm() {
+    quitting.abort()
+    const interrupted = !!vmStarting
+    await vmStarting
+    const profile = settings().computer.colimaProfile
+    if (!readProfileConfig(profile)) return
+    // a VM still booting doesn't listen to a polite stop
+    let r = interrupted ? null : await colima(['stop', profile], { timeoutMs: 40_000 })
+    if (r?.code !== 0) r = await colima(['stop', '--force', profile], { timeoutMs: 20_000 })
+    if (r.code === 0) log.info('the computer is off')
+    else log.warn(`the computer's VM did not stop: ${lastLine(r.stderr || r.stdout)}`)
+  }
+
   async function ensureDocker() {
     step = 'vm'
     if (await dockerUp()) return
     const profile = settings().computer.colimaProfile
-    if (findBinary('colima') === 'colima' && findBinary('docker') === 'docker') throw new ComputerError('Docker and Colima are not installed on this Mac.')
+    if (toolsMissing()) throw new ComputerError(TOOLS_MISSING)
+    const tooLong = socketPathProblem(profile)
+    if (tooLong) throw new ComputerError(`The computer can't start: ${tooLong}`)
     const existing = readProfileConfig(profile)
     let r
     if (!existing) {
       // fresh install: create the VM, sized for this Mac, sharing only igor's folders
       const want = desiredVmConfig()
-      phase = `Creating the Linux VM (Colima "${profile}", ${want.cpus} CPUs, ${want.memoryGiB} GiB)`
+      phase = `Creating the Linux VM (${want.cpus} CPUs, ${want.memoryGiB} GiB)`
       changed()
       ensureMountDirs(want.mounts)
       log.info(`creating colima profile ${profile}: ${want.cpus} CPUs, ${want.memoryGiB} GiB memory, ${want.diskGiB} GiB disk`)
-      r = await colima(colimaCreateArgs(profile, want), { timeoutMs: 15 * 60_000 })
+      r = await startVm(colimaCreateArgs(profile, want), 15 * 60_000)
+      // the VM's system as downloaded (300 MB); it is on the VM's disk now, and only another new VM would want it
+      if (r.code === 0) fs.rmSync(path.join(paths.cache, 'colima'), { recursive: true, force: true })
     } else {
-      phase = `Starting the Linux VM (Colima "${profile}")`
+      phase = 'Starting the Linux VM'
       changed()
       ensureMountDirs(existing.mounts.filter((m) => m.location.startsWith(paths.home)))
       log.info(`docker context ${dockerContext()} is down; starting colima ${profile}`)
-      r = await colima(['start', profile], { timeoutMs: 5 * 60_000 })
+      r = await startVm(['start', profile], 5 * 60_000)
     }
-    if (r.code !== 0) throw new ComputerError(`Colima "${profile}" did not start: ${lastLine(r.stderr || r.stdout)}`)
-    if (!(await dockerUp())) throw new ComputerError(`Colima "${profile}" started but Docker doesn't answer.`)
+    if (r.code !== 0) throw new ComputerError(`The computer's VM did not start: ${lastLine(r.stderr || r.stdout)}`)
+    if (!(await dockerUp())) throw new ComputerError(`The computer's VM started but Docker in it doesn't answer.`)
   }
 
   /** stop the VM and start it with `want` */
   async function restartVm(profile: string, have: VmConfig, want: VmConfig) {
-    phase = `Restarting the Linux VM (Colima "${profile}") with its new settings`
+    phase = 'Restarting the Linux VM with its new settings'
     step = 'vm'
     changed()
     ensureMountDirs(want.mounts)
     log.info(`applying colima ${profile} settings: ${vmDifferences(have, want).join('; ')}`)
     const stop = await colima(['stop', profile], { timeoutMs: 5 * 60_000 })
-    if (stop.code !== 0) throw new ComputerError(`Colima "${profile}" did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
+    if (stop.code !== 0) throw new ComputerError(`The computer's VM did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
     cdpOk = false
-    const start = await colima(colimaApplyArgs(profile, want, have), { timeoutMs: 15 * 60_000 })
-    if (start.code !== 0) throw new ComputerError(`Colima "${profile}" did not start again: ${lastLine(start.stderr || start.stdout)}`)
+    const start = await startVm(colimaApplyArgs(profile, want, have), 15 * 60_000)
+    if (start.code !== 0) throw new ComputerError(`The computer's VM did not start again: ${lastLine(start.stderr || start.stdout)}`)
   }
 
   /** igor's folder moved since the VM was made: share the new one. Only while no container runs in it. */
@@ -361,9 +399,11 @@ export function createComputer(s: Services): ComputerService {
     step = 'start'
     changed()
     // bind sources must exist, or docker refuses the mount
+    installRuntime()
     for (const b of binds()) fs.mkdirSync(b.source, { recursive: true })
     const r = await docker(['run', ...runArgs(settings().computer.image)], { timeoutMs: 120_000 })
     if (r.code !== 0) throw new ComputerError(`Couldn't start the computer container: ${lastLine(r.stderr)}`)
+    pruneRuntimes()
     markUp()
   }
 
@@ -403,6 +443,8 @@ export function createComputer(s: Services): ComputerService {
 
   async function doEnsure(retryImage = false) {
     phase = 'Connecting to Docker'
+    ensureMountDirs()
+    installRuntime()
     await ensureDocker()
     phase = 'Checking the computer image'
     const info = await inspectContainer()
@@ -435,6 +477,7 @@ export function createComputer(s: Services): ComputerService {
   /** run `fn` as the one start/update in progress (status shows "starting") */
   function exclusive(fn: () => Promise<void>): Promise<void> {
     if (ensuring) return ensuring
+    if (disposed) return Promise.reject(new ComputerError('igor is stopping.'))
     upReached = false
     containerUp = new Promise<void>((r) => {
       markUp = () => {
@@ -442,8 +485,11 @@ export function createComputer(s: Services): ComputerService {
         upReached = true
         upSeenAt = Date.now()
         r()
+        if (!first) return
         // the brains' sign-ins can be read (and done) now
-        if (first) bus.publish({ type: 'brains.changed' })
+        bus.publish({ type: 'brains.changed' })
+        // on a Mac without git, history needs the computer's
+        if (started) void startHistory()
       }
     })
     ensuring = (async () => {
@@ -453,7 +499,8 @@ export function createComputer(s: Services): ComputerService {
         log.info('computer is running')
       } catch (e) {
         lastError = e instanceof Error ? e.message : String(e)
-        log.warn(`computer not ready: ${lastError}`)
+        // what fails while igor stops failed because of that
+        if (!disposed) log.warn(`computer not ready: ${lastError}`)
         throw e instanceof ComputerError ? e : new ComputerError(lastError)
       } finally {
         phase = ''
@@ -703,7 +750,7 @@ export function createComputer(s: Services): ComputerService {
     if (parts[0] === 'agents') return working.find((w) => w.folder === parts[1])?.name || null
     return working.length === 1 ? working[0].name || null : null
   }
-  const history = createHistory({ home: paths.home, guessWho, log })
+  const history = createHistory({ home: paths.home, otherGit: computerGit, guessWho, log })
   const startHistory = () => history.start().catch((e) => log.warn('file history did not start', e))
 
   /** the owner changed files from the web app: history says "you"; AGENTS.md / USER.md refresh the prompt */
@@ -772,6 +819,8 @@ export function createComputer(s: Services): ComputerService {
     return inventoryRegen
   }
   const PACKAGES_DIR = path.join(IMAGE_DIR, 'packages')
+  /** the owner can add tools to the image: only in a checkout, whose images this Mac can build */
+  const canBake = () => !IS_APP && packagesWritable(PACKAGES_DIR)
   const packageLists = () => {
     const read = (l: string) => {
       try {
@@ -840,7 +889,7 @@ export function createComputer(s: Services): ComputerService {
     fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 })
     const space = backupSpaceProblem(freeBytesAt(BACKUP_DIR), listBackups(BACKUP_DIR)[0]?.sizeBytes ?? null)
     if (space) throw new ComputerError(space)
-    const b = await runBackup({ docker: process.env.IGOR_DOCKER_BIN || findBinary('docker'), context: dockerContext(), volume: volumes(container()).config, image, dir: BACKUP_DIR })
+    const b = await runBackup({ docker: process.env.IGOR_DOCKER_BIN || findBinary('docker'), env: toolEnv(), context: dockerContext(), volume: volumes(container()).config, image, dir: BACKUP_DIR })
     log.info(`weekly backup of the computer: ${b.file} (${Math.round(b.sizeBytes / 1e6)} MB)`)
     setChores({ lastBackupAt: new Date().toISOString(), lastError: null })
   }
@@ -900,7 +949,7 @@ export function createComputer(s: Services): ComputerService {
         longLived: longLivedOf(raw),
         image: st.image ?? null,
         canUpdateNow: !!st.image?.updateReady && !ensuring && !images.busy() && !openTakeover() && !workReason(),
-        extras: { generatedAt: inventory.generatedAt, items: inventory.items, bakeable: packagesWritable(PACKAGES_DIR) },
+        extras: { generatedAt: inventory.generatedAt, items: inventory.items, bakeable: canBake() },
         chores: { lastTidyAt: c.lastTidyAt, lastBackupAt: c.lastBackupAt, backups: listBackups(BACKUP_DIR), lastError: c.lastError },
       }
     },
@@ -940,7 +989,7 @@ export function createComputer(s: Services): ComputerService {
     },
 
     async bake(kind, name): Promise<BakeResult> {
-      if (!packagesWritable(PACKAGES_DIR)) throw Object.assign(new ComputerError("igor's checkout can't be changed from here."), { status: 403 })
+      if (!canBake()) throw Object.assign(new ComputerError("igor's checkout can't be changed from here."), { status: 403 })
       let items = parseInventory(await readInventory(true), packageLists()).items
       if (!items.some((i) => i.kind === kind && i.name === name)) {
         await regenInventory(null, true)
@@ -1008,10 +1057,7 @@ export function createComputer(s: Services): ComputerService {
       let value: ComputerStatus
       const info = await inspectContainer()
       if (info === 'docker-down') {
-        const missing = findBinary('docker') === 'docker' && findBinary('colima') === 'colima'
-        value = missing
-          ? { state: 'unavailable', detail: 'Docker and Colima are not installed on this Mac.', ...base }
-          : { state: 'stopped', detail: lastError ?? `Docker (Colima "${settings().computer.colimaProfile}") isn't running.`, ...base }
+        value = toolsMissing() ? { state: 'unavailable', detail: TOOLS_MISSING, ...base } : { state: 'stopped', detail: lastError ?? "The computer's VM isn't running.", ...base }
       } else if (!info) value = { state: 'stopped', detail: lastError ?? "The computer hasn't been created yet.", ...base }
       else if (info.status !== 'running') value = { state: 'stopped', detail: lastError ?? `The computer is ${info.status}.`, ...base }
       else if (!cdpOk) value = { state: 'starting', detail: lastError ?? 'Chrome is starting', ...base }
@@ -1102,8 +1148,7 @@ export function createComputer(s: Services): ComputerService {
       ensureRunning().catch(() => {}) // non-blocking; status() and the tools report problems
     },
 
-    async stop() {
-      // the container is persistent: leave it running, just stop watching it
+    async stop(opts = {}) {
       started = false
       disposed = true
       if (healthTimer) clearInterval(healthTimer)
@@ -1111,6 +1156,8 @@ export function createComputer(s: Services): ComputerService {
       proxy.stop()
       terminals.stop()
       history.stop()
+      // without `vm` the computer keeps running, so the next igor finds it as it was
+      if (opts.vm) await stopVm()
     },
   }
   return service

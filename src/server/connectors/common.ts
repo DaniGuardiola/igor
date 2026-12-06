@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { npmName } from '@shared/npm'
 import type { ConnectorSettingField, ConnectorState, ToolEffect } from '@shared/types'
 import { HOME, paths } from '../config'
 import type { ConnectorEvent } from '../services'
@@ -211,4 +212,15 @@ export async function fetchWithTimeout(url: string | URL, init: RequestInit & { 
     if ((e as Error).name === 'AbortError') throw new Error('Stopped.')
     throw new Error(`Couldn't reach ${what}.`)
   }
+}
+
+/** npm's own errors in plain words (it says them before the server ever runs) */
+export function explainNpm(lines: string[], pkg?: string): string | null {
+  const text = lines.filter((l) => /^npm (error|err!)/i.test(l)).join('\n')
+  if (!text) return null
+  if (/\bE404\b/.test(text)) return pkg ? `There's no package called ${npmName(pkg)} on npm. Check its name.` : "npm doesn't have that package. Check its name."
+  if (/\bETARGET\b|No matching version/i.test(text)) return pkg ? `${npmName(pkg)} has no version like that on npm: ${pkg}.` : "npm doesn't have that version of the package."
+  if (/could not determine executable/i.test(text)) return `${pkg ?? 'That package'} isn't something that can be run. Check its docs for the package of its MCP server.`
+  if (/\b(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH)\b/.test(text)) return "npm couldn't be reached to download it. Check this Mac's internet connection."
+  return null
 }
