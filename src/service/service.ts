@@ -44,7 +44,8 @@ async function until(done: () => boolean | Promise<boolean>, ms: number): Promis
 /** What the igor of this machine says about itself; null when it doesn't answer. */
 export async function ask(): Promise<ServiceStatus | null> {
   const c = thisMachine()
-  if (!c) return null
+  // one that waits for its port would only be asking whoever has it
+  if (!c || runningServer()?.problem) return null
   return request<ServiceStatus>(c, '/api/service', { timeoutMs: 3_000 }).catch(() => null)
 }
 
@@ -109,13 +110,15 @@ const isOther = (s: ServiceStatus) => s.version !== VERSION.version || s.build !
 async function waitForAnswer(): Promise<LocalState> {
   let last = await state()
   let failed = 0
+  // it says itself what keeps it from starting, or it only ever ends: that may be one it recovers from
+  const problem = () => (last.state === 'failing' && runningServer()?.problem) || null
   await until(async () => {
     last = await state()
     failed = last.state === 'failing' ? failed + 1 : 0
-    return last.state === 'running' || failed > 10
+    return last.state === 'running' || problem() !== null || failed > 10
   }, 45_000)
   if (last.state === 'running') return last
-  throw new ServiceError(last.detail ?? "igor was started but doesn't answer yet.", true)
+  throw new ServiceError(last.detail ?? "igor was started but doesn't answer yet.", problem() === null)
 }
 
 async function unload() {

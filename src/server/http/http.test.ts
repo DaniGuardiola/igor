@@ -12,6 +12,7 @@ import { startHttp } from './server'
 import { startLocalView, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
 import { noKeyError, unauthorizedPage } from './unauthorized'
+import { signInLink, takeCode } from './sign-in-link'
 import { openStreams } from './sse'
 import type { Agent, ThreadEvent } from '@shared/types'
 
@@ -169,20 +170,29 @@ test('local requests need the local key; remote ones a valid Access token', asyn
   assert.equal((await api('GET', '/', undefined, remote)).status, 401)
 })
 
-test('GET /?key= on this Mac stores the key in an HttpOnly, SameSite=Strict cookie', async () => {
-  const r = await api('GET', `/?key=${encodeURIComponent(KEY)}`, undefined, { host: 'localhost:7420', ...NOKEY })
+test('a sign-in link gives a browser on this Mac its cookie, once, and nobody else anything', async () => {
+  const link = async () => new URL((await api('POST', '/api/service/sign-in-link')).json.url)
+  const url = await link()
+  assert.doesNotMatch(url.href, new RegExp(KEY), 'the key is never in an address')
+  const here = { host: 'localhost:7420', ...NOKEY }
+  // not through the tunnel: the code would work for a stranger
+  const tunnel = await api('GET', url.pathname + url.search, undefined, { host: 'igor.example.org', ...NOKEY })
+  assert.equal(tunnel.status, 401)
+  assert.equal(tunnel.headers['set-cookie'], undefined)
+  const r = await api('GET', url.pathname + url.search, undefined, here)
   assert.equal(r.status, 302)
   assert.equal(r.headers.location, '/')
   const cookie = r.headers['set-cookie']![0]
-  assert.match(cookie, /^igor_key=/)
-  assert.match(cookie, /HttpOnly/)
-  assert.match(cookie, /SameSite=Strict/)
+  assert.match(cookie, /^igor_key=.*HttpOnly.*SameSite=Strict/)
   assert.equal((await api('GET', '/api/agents', undefined, { cookie: cookie.split(';')[0], ...NOKEY })).status, 200)
-  assert.equal((await api('GET', '/?key=wrong', undefined, { host: 'localhost:7420', ...NOKEY })).status, 401)
-  // not through the tunnel
-  const tunnel = await api('GET', `/?key=${encodeURIComponent(KEY)}`, undefined, { host: 'igor.example.org', ...NOKEY })
-  assert.equal(tunnel.status, 401)
-  assert.equal(tunnel.headers['set-cookie'], undefined)
+  // used, made up, too late
+  assert.equal((await api('GET', url.pathname + url.search, undefined, here)).status, 401)
+  assert.equal((await api('GET', '/?code=wrong', undefined, here)).status, 401)
+  assert.equal((await api('GET', `/?key=${encodeURIComponent(KEY)}`, undefined, here)).status, 401)
+  const late = new URL(signInLink(Date.now() - 61_000)).searchParams.get('code')!
+  assert.equal(takeCode(late), false)
+  // somebody who is in already just goes on (the link was opened twice)
+  assert.equal((await api('GET', url.pathname + url.search, undefined, { host: 'localhost:7420' })).headers.location, '/')
 })
 
 test('the live view host serves only the live view, behind Access', async () => {
@@ -250,7 +260,7 @@ test('a browser without the key is told how to get in', async () => {
   const html = { accept: 'text/html,*/*', ...NOKEY }
   const local = await api('GET', '/settings?x=1', undefined, { ...html, host: 'localhost:7420' })
   assert.equal(local.status, 401)
-  assert.match(local.text, /pnpm open/)
+  assert.match(local.text, /pnpm igor open/)
   const ip = await api('GET', '/settings?x=1', undefined, { ...html, host: '127.0.0.1:7420' })
   assert.equal(ip.status, 302)
   assert.equal(ip.headers.location, 'http://localhost:7420/settings?x=1')
@@ -258,7 +268,7 @@ test('a browser without the key is told how to get in', async () => {
   assert.equal(remote.status, 401)
   assert.doesNotMatch(remote.text, /pnpm/)
   // in the app nobody has a folder to run pnpm in
-  assert.match(await unauthorizedPage(true, true).text(), /Open in browser/)
+  assert.match(await unauthorizedPage(true, true).text(), /Open in Browser/)
   assert.doesNotMatch((await unauthorizedPage(true, true).text()) + noKeyError(true), /pnpm/)
 })
 
@@ -461,9 +471,34 @@ test('memory files: list, read, write, delete, and no escaping the memory folder
   assert.equal((await api('GET', `/api/memory/file?path=${encodeURIComponent(p)}`)).status, 404)
 })
 
-test("the Mac app's status needs the key, and says when an assistant works", async () => {
-  assert.equal((await fetch(base + '/api/app')).status, 401)
-  assert.deepEqual((await api('GET', '/api/app')).json, { app: false, working: false, busy: null, setUp: true })
+test('igor says what it is and where, and from elsewhere only does what works there', async () => {
+  assert.equal((await fetch(base + '/api/service')).status, 401)
+  const { json } = await api('GET', '/api/service')
+  assert.deepEqual({ ...json, version: '', machine: { ...json.machine, name: '' } }, {
+    version: '', build: null, install: 'source', pid: process.pid, background: false, startsAtLogin: null,
+    machine: { name: '', os: process.platform === 'darwin' ? 'mac' : 'other', here: true },
+    address: 'http://localhost:7420', publicUrl: 'https://igor.example.org', viewUrl: `https://${VIEW}/computer/`,
+    working: false, busy: null, setUp: true,
+  })
+  assert.ok(json.version && json.machine.name)
+  const away = { host: 'igor.example.org', 'cf-ray': 'x', 'cf-access-jwt-assertion': await signToken(), ...NOKEY }
+  assert.equal((await api('GET', '/api/service', undefined, away)).json.machine.here, false)
+  assert.equal((await api('POST', '/api/service/sign-in-link', {}, away)).status, 403)
+  assert.equal((await api('POST', '/api/service/open-browser', {}, away)).status, 403)
+  assert.ok((await api('GET', '/api/web-access')).json.lastVisitAt, 'that was a visit from outside')
+  // nothing starts an igor somebody runs in a terminal
+  assert.equal((await api('PATCH', '/api/service', { startsAtLogin: false })).status, 409)
+  assert.equal((await api('GET', '/api/service/command')).json, null)
+  assert.equal((await api('PUT', '/api/web-access', { publicUrl: 'igor.example.org', teamDomain: '', aud: '', viewUrl: '' })).status, 400)
+})
+
+test('igor is told to stop, with or without its computer, after it answered', async () => {
+  const asked: unknown[] = []
+  k.s.stop = (o) => void asked.push(o)
+  assert.equal((await api('POST', '/api/service/stop', {})).status, 400)
+  assert.equal((await api('POST', '/api/service/stop', { computer: true })).status, 200)
+  await waitFor(() => asked.length > 0)
+  assert.deepEqual(asked, [{ computer: true }])
 })
 
 test('stubs for approvals, connectors, brains, computer and takeovers answer sensibly', async () => {

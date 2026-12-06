@@ -63,7 +63,6 @@ async function withStatus(c: Connection, agents: Agent[]) {
 /** "running", or what it is doing about it */
 function computerLine(s: ComputerStatus, health: ComputerHealth | null): string {
   if (s.state === 'running') return health?.summary ?? 'running'
-  if (s.setup) return `${s.detail ?? 'being set up'}${s.setup.progress ? ` (${s.setup.progress})` : ''}`
   return s.detail ?? s.state
 }
 
@@ -134,16 +133,13 @@ async function open(o: { browser?: boolean }) {
 
 // ── this machine's igor ─────────────────────────────────────────────────────
 
-interface Status {
-  state: service.LocalState['state']
-  detail: string | null
-  service: ServiceStatus | null
-}
+/** the Mac app shows the end of the log when igor can't start */
+const withLog = (s: service.LocalState) => ({ ...s, log: s.state === 'failing' ? service.logTail(40) : null })
 
 async function status(o: { json?: boolean; brief?: boolean }) {
-  const s: Status = await service.state()
+  const s = await service.state()
   if (s.state !== 'running' && !o.brief) process.exitCode = 3
-  if (o.json) return json(s)
+  if (o.json) return json(withLog(s))
   if (!s.service) {
     if (s.state === 'starting') return print('igor is starting.')
     if (s.state === 'failing') return print(`igor can't start. ${s.detail ?? ''}\n"${COMMAND} logs" has more.`)
@@ -280,7 +276,7 @@ main(process.argv.slice(2)).then(
     const wantsJson = process.argv.includes('--json')
     if (e instanceof service.ServiceError) {
       const log = e.log ? service.logTail(20) : ''
-      if (wantsJson) json({ state: 'failing', detail: e.message, service: null, log })
+      if (wantsJson) json(withLog({ state: 'failing', detail: e.message, service: null }))
       else note(`${e.message}${log ? `\n\n${dim(log, process.stderr)}\n\n"${COMMAND} logs" has more.` : ''}`)
       process.exit(1)
     }

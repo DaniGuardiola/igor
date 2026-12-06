@@ -10,7 +10,6 @@ func same<T: Equatable>(_ got: T, _ want: T, _ what: String = "", line: Int = #l
 
 let temp = FileManager.default.temporaryDirectory.appendingPathComponent("igor-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: temp.appendingPathComponent("secrets"), withIntermediateDirectories: true)
-let settings = temp.appendingPathComponent("settings.json")
 func write(_ text: String, to file: URL) { try! text.write(to: file, atomically: true, encoding: .utf8) }
 
 // the home
@@ -21,31 +20,29 @@ same(Home(env: ["IGOR_HOME": "/a"], baked: "/b").url.path, "/a")
 same(Home(env: [:], baked: "/b").isTest, true)
 
 let home = Home(env: ["IGOR_HOME": temp.path], baked: nil)
-same(home.key, nil)
+
+// the connection to this Mac's igor
+func found() -> Connection? { Connection.onThisMac(home: temp) { $0 == 7 } }
+same(found(), nil, "nothing there")
+let server = temp.appendingPathComponent("server.json")
+write(#"{"pid":7,"address":"http://localhost:7440","api":"http://127.0.0.1:7440","problem":null}"#, to: server)
+same(found(), nil, "no key yet")
 write("abc\n", to: temp.appendingPathComponent("secrets/local-key"))
-same(home.key, "abc")
+same(found()?.key, "abc")
+same(found()?.address.port, 7440)
+write(#"{"pid":8,"address":"http://localhost:7440","api":"http://127.0.0.1:7440","problem":null}"#, to: server)
+same(found(), nil, "that igor is gone: the key isn't for whoever has its port now")
 
-// its ports, and others when they are taken
-same([home.port, home.viewPort], [7420, 7430])
-same(home.portIsChosen, false)
-write("not json", to: settings)
-same(home.moveToFreePorts { _ in true }, false, "settings that can't be read are kept")
-same(try String(contentsOf: settings, encoding: .utf8), "not json")
-write(#"{"computer":{"container":"x"},"other":[1]}"#, to: settings)
-same(home.moveToFreePorts { $0 > 7441 }, true)
-same([home.port, home.viewPort], [7442, 7430 + 13], "7430 was taken too")
-same(home.portIsChosen, true)
-same(try String(contentsOf: settings, encoding: .utf8).contains(#""container" : "x""#), true, "the rest is kept")
-write(#"{"computer":{"viewPort":8000}}"#, to: settings)
-same(home.moveToFreePorts { $0 != 8000 }, true)
-same([home.port, home.viewPort], [7440, 8000], "a view port somebody chose stays")
+// what the igor command says
+let json = #"{"state":"failing","detail":"Another program uses port 7420.","service":null,"log":"a\nb"}"#
+same(try JSONDecoder().decode(LocalState.self, from: Data(json.utf8)), LocalState(state: .failing, detail: "Another program uses port 7420.", log: "a\nb"))
 
-// the server's environment
-let env = serverEnvironment(["HOME": "/h", "PATH": "/odd", "NODE_OPTIONS": "--x", "DYLD_INSERT_LIBRARIES": "y"], resources: URL(fileURLWithPath: "/r"), home: home)
+// the igor command's environment
+let env = commandEnvironment(["HOME": "/h", "PATH": "/odd", "NODE_OPTIONS": "--x", "DYLD_INSERT_LIBRARIES": "y", "IGOR_DEBUG": "1"], home: home)
 same(env["NODE_OPTIONS"] ?? env["DYLD_INSERT_LIBRARIES"], nil)
-same([env["HOME"], env["PATH"], env["IGOR_APP"], env["IGOR_RESOURCES"], env["IGOR_HOME"]], ["/h", "/usr/bin:/bin:/usr/sbin:/sbin", "1", "/r", temp.path])
-same(serverEnvironment([:], resources: temp, home: Home(env: [:], baked: nil))["IGOR_HOME"], nil)
-same([0, 1, 2, 6, 99].map(restartDelay), [1, 1, 2, 60, 60])
+same([env["HOME"], env["PATH"], env["IGOR_DEBUG"], env["IGOR_HOME"]], ["/h", "/usr/bin:/bin:/usr/sbin:/sbin", "1", temp.path])
+same(commandEnvironment([:], home: Home(env: [:], baked: nil))["IGOR_HOME"], nil)
+same(commandEnvironment(["HOME": "/h"], home: Home(env: [:], baked: "/b"))["HOME"], "/b/user", "a test build keeps away from the person's own")
 
 // links and frames
 func goes(_ url: String, frame: Bool = false) -> Destination { destination(of: URL(string: url)!, mainFrame: !frame, ownPorts: [7420, 7430]) }
@@ -56,11 +53,10 @@ for url in ["https://example.com/", "about:srcdoc", "data:text/html,x"] { same(g
 for url in ["mailto:a@b.c", "some-app://x", "file:///x"] { same(goes(url, frame: true), .nowhere, url) }
 
 // where the app may stay
-for path in ["/Volumes/igor/igor.app", "/Users/a/Downloads/igor.app", "/Users/a/Desktop/x/igor.app", "/private/var/folders/x/AppTranslocation/Y/d/igor.app"] { same(shouldMove(bundle: path, userHome: "/Users/a"), true, path) }
-for path in ["/Applications/igor.app", "/Users/a/Applications/igor.app", "/Users/a/projects/igor/build/igor.app"] { same(shouldMove(bundle: path, userHome: "/Users/a"), false, path) }
-
-// the end of a log
-same(logTail(Data("1\n2\n\n3\n".utf8), lines: 2), "2\n3")
+for path in ["/Volumes/igor/igor.app", "/Users/a/Downloads/igor.app", "/Users/a/Desktop/x/igor.app", "/private/var/folders/x/AppTranslocation/Y/d/igor.app"] { same(place(bundle: path, userHome: "/Users/a") == .fine, false, path) }
+same(place(bundle: "/Volumes/igor/igor.app", userHome: "/Users/a"), .impossible)
+same(place(bundle: "/Users/a/Downloads/igor.app", userHome: "/Users/a"), .better)
+for path in ["/Applications/igor.app", "/Users/a/Applications/igor.app", "/Users/a/projects/igor/build/igor.app"] { same(place(bundle: path, userHome: "/Users/a"), .fine, path) }
 
 // installing an update
 same(mayInstall(busy: true, windowOpen: false, idleSeconds: 9999), false)

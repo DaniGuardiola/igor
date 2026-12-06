@@ -5,7 +5,7 @@ import http from 'node:http'
 import { PassThrough } from 'node:stream'
 import type { ChildProcess } from 'node:child_process'
 import WebSocket from 'ws'
-import { clampSize, createTerminals, parseClientMessage, resizeArgv, takeTtyMark, terminalArgv } from './terminal'
+import { END_MARK, clampSize, createTerminals, parseClientMessage, resizeArgv, takeTtyMark, terminalArgv } from './terminal'
 
 test('the attach command: igor-run → script (a pty) → tmux session "owner", sized first', () => {
   const argv = terminalArgv('term-1a2b', 120, 40)
@@ -136,6 +136,37 @@ test('the process ending tells the browser and closes the socket', async () => {
     child!.emit('exit', 1, null)
     await closed
     assert.deepEqual(text.find((m) => m.type === 'exit'), { type: 'exit', code: 1, reason: 'tmux: server exited' })
+  })
+})
+
+test('?once=1: leaving the shell ends the connection, though the process goes on', async () => {
+  let child: ReturnType<typeof fakeChild> | null = null
+  const killed: string[] = []
+  const terms = createTerminals({
+    spawn: (argv) => {
+      assert.match(argv.at(-1)!, /attach-session -t owner; then printf .*end.*exit 0; else/)
+      return (child = fakeChild())
+    },
+    exec: async () => ({ code: 0 }),
+    kill: async (s) => void killed.push(s),
+    ensureUp: async () => {},
+  })
+  await withServer(terms, async (url) => {
+    const ws = new WebSocket(`${url}${url.includes('?') ? '&' : '?'}once=1`)
+    const text: any[] = []
+    let bytes = ''
+    ws.on('message', (d, binary) => (binary ? (bytes += d) : text.push(JSON.parse(d.toString()))))
+    const closed = new Promise<number>((r) => ws.once('close', r))
+    await until(() => !!child)
+    const out = child!.stdout as PassThrough
+    out.write('\x1b]6973;/dev/pts/7\x07$ exit\r\n[exited]')
+    // the mark may come in pieces
+    out.write(END_MARK.slice(0, 5))
+    await until(() => bytes.includes('[exited]'))
+    out.write(END_MARK.slice(5))
+    assert.equal(await closed, 1000)
+    assert.deepEqual(text.find((m) => m.type === 'exit'), { type: 'exit', code: 0, reason: null })
+    assert.equal(killed.length, 1)
   })
 })
 

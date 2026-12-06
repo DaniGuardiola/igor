@@ -20,31 +20,27 @@ private let themeScript = """
 final class MainWindow: NSObject {
     let window: NSWindow
     let cover = CoverView()
-    private let home: Home
     private let webView: WKWebView
-    let browser: Browser
-    private var loaded = false
+    let browser = Browser()
+    private var shown: Connection?
 
-    init(home: Home) {
-        self.home = home
+    override init() {
         let config = WKWebViewConfiguration()
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         // the computer's screen starts by itself
         config.mediaTypesRequiringUserActionForPlayback = []
         webView = WKWebView(frame: .zero, configuration: config)
-        browser = Browser(home: home)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         super.init()
 
         browser.dress(webView)
         browser.onLoad = { [weak self] in self?.uncover() }
-        browser.onFailedLoad = { [weak self] in self?.reloadSoon() }
         webView.allowsBackForwardNavigationGestures = true
         webView.pageZoom = UserDefaults.standard.object(forKey: "zoom") as? Double ?? 1
         let world = WKContentWorld.world(name: "igor-app")
         config.userContentController.addUserScript(WKUserScript(source: themeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
-        config.userContentController.add(Theme(port: { home.port }) { [weak self] in self?.setTheme($0) }, contentWorld: world, name: "theme")
+        config.userContentController.add(Theme(isIgor: { [browser] in browser.isIgor($0) }) { [weak self] in self?.setTheme($0) }, contentWorld: world, name: "theme")
 
         window.title = "igor"
         window.titlebarAppearsTransparent = true
@@ -65,20 +61,23 @@ final class MainWindow: NSObject {
         setTheme(UserDefaults.standard.string(forKey: "theme") ?? "system")
     }
 
-    /// The web app, signed in. The key goes into the page's cookies, never into an address.
-    func load(path: String = "/", force: Bool = false) {
-        guard force || !loaded else { return }
-        guard let key = home.key, let url = URL(string: "http://localhost:\(home.port)\(path)"),
+    /// igor's web app, signed in. The key goes into the page's cookies, never into an address. Nothing happens
+    /// when it is there already (`path`: go to that page in any case).
+    func show(_ c: Connection, viewPort: Int?, path: String? = nil) {
+        browser.ownPorts = [c.address.port, viewPort].compactMap { $0 }
+        guard path != nil || shown != c else { return }
+        guard let host = c.address.host, let url = URL(string: path ?? "/", relativeTo: c.address),
             let cookie = HTTPCookie(properties: [
-                .name: "igor_key", .value: key, .domain: "localhost", .path: "/", .init("HttpOnly"): "TRUE",
+                .name: "igor_key", .value: c.key, .domain: host, .path: "/", .init("HttpOnly"): "TRUE",
                 .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict, .maximumAge: "31536000",
             ])
         else { return }
-        loaded = true
+        shown = c
         webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [webView] in webView.load(URLRequest(url: url)) }
     }
 
-    func forgetPage() { loaded = false }
+    var hasPage: Bool { shown != nil }
+    func forgetPage() { shown = nil }
 
     func coverUp() {
         cover.alphaValue = 1
@@ -86,16 +85,10 @@ final class MainWindow: NSObject {
     }
 
     private func uncover() {
-        guard !cover.isHidden, loaded else { return }
+        guard !cover.isHidden, hasPage else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; cover.animator().alphaValue = 0 }) { [self] in
             if cover.alphaValue == 0 { cover.isHidden = true }
         }
-    }
-
-    /// It answered a moment ago, so it was just stopped: try again. The server's state says the rest.
-    private func reloadSoon() {
-        loaded = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.load() }
     }
 
     private func setTheme(_ theme: String) {
@@ -105,7 +98,7 @@ final class MainWindow: NSObject {
 
     // MARK: The View menu
 
-    @objc func reloadPage() { if webView.url == nil { load(force: true) } else { webView.reload() } }
+    @objc func reloadPage() { webView.reload() }
     @objc func goBack() { webView.goBack() }
     @objc func goForward() { webView.goForward() }
     @objc func zoomIn() { zoom(webView.pageZoom * 1.1) }
@@ -118,25 +111,24 @@ final class MainWindow: NSObject {
 }
 
 private final class Theme: NSObject, WKScriptMessageHandler {
-    let port: () -> Int
+    let isIgor: (URL?) -> Bool
     let changed: (String) -> Void
-    init(port: @escaping () -> Int, _ changed: @escaping (String) -> Void) { (self.port, self.changed) = (port, changed) }
+    init(isIgor: @escaping (URL?) -> Bool, _ changed: @escaping (String) -> Void) { (self.isIgor, self.changed) = (isIgor, changed) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         // not from a window the page opened: the computer's screen has settings of its own
-        if message.webView?.url?.port == port(), let theme = message.body as? String { changed(theme) }
+        if isIgor(message.webView?.url), let theme = message.body as? String { changed(theme) }
     }
 }
 
 /// The browser's part, for igor's window and the ones it opens (the computer's screen, a PDF).
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSWindowDelegate {
-    private let home: Home
+    /// igor's, and its computer's screen
+    var ownPorts: [Int] = []
     var onLoad: () -> Void = {}
     var onFailedLoad: () -> Void = {}
     var onClose: () -> Void = {}
     private weak var main: WKWebView?
     private var others: [WKWebView: NSWindow] = [:]
-
-    init(home: Home) { self.home = home }
 
     func dress(_ view: WKWebView) {
         main = main ?? view
@@ -152,12 +144,13 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     private func goal(_ action: WKNavigationAction) -> Destination {
         guard let url = action.request.url else { return .nowhere }
-        return destination(of: url, mainFrame: action.targetFrame?.isMainFrame ?? true, ownPorts: [home.port, home.viewPort])
+        return destination(of: url, mainFrame: action.targetFrame?.isMainFrame ?? true, ownPorts: ownPorts)
     }
 
     private func isIgor(_ origin: WKSecurityOrigin) -> Bool {
-        origin.protocol == "http" && origin.host == "localhost" && origin.port == home.port
+        origin.protocol == "http" && origin.host == "localhost" && origin.port == ownPorts.first
     }
+    func isIgor(_ url: URL?) -> Bool { url?.scheme == "http" && url?.host == "localhost" && url?.port != nil && url?.port == ownPorts.first }
 
     // MARK: Where links go
 

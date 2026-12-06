@@ -20,6 +20,11 @@ export const TMUX_SESSION = 'owner'
 /** OSC sequence the attach script prints first: the pty's path, so resizes can `stty -F` it */
 const TTY_MARK_START = '\x1b]6973;'
 const TTY_MARK_END = '\x07'
+/**
+ * What it prints last with `once`. script itself doesn't end with its shell while its stdin is open, and loses
+ * what the shell said just before: igor ends it all when it reads this.
+ */
+export const END_MARK = `${TTY_MARK_START}end${TTY_MARK_END}`
 const MAX_TERMINALS = 6
 /** input this recent counts as "the owner is using the terminal" (holds off container updates) */
 const IN_USE_MS = 10 * 60_000
@@ -50,7 +55,7 @@ export function terminalArgv(session: string, cols: number, rows: number, once =
   const inner =
     `printf '\\033]6973;%s\\007' "$(tty)"; stty cols ${c} rows ${r} 2>/dev/null; ` +
     `n=0; while { tmux has-session -t ${s} 2>/dev/null || tmux -u new-session -d -s ${s} -c /config \\; set-option -t ${s} status off \\; set-option -t ${s} mouse on >/dev/null 2>&1; } ` +
-    `&& [ $n -lt 3 ]; do if tmux -u attach-session -t ${s}; then ${once ? 'exit 0' : 'n=0; clear'}; else n=$((n + 1)); fi; sleep 0.2; done`
+    `&& [ $n -lt 3 ]; do if tmux -u attach-session -t ${s}; then ${once ? `printf '\\033]6973;end\\007'; sleep 10; exit 0` : 'n=0; clear'}; else n=$((n + 1)); fi; sleep 0.2; done`
   return [IGOR_RUN, session, 'bash', '-c', 'exec script -qfec "$1" /dev/null < <(exec 2>/dev/null; cat; exec sleep infinity)', 'igor-terminal', inner]
 }
 
@@ -207,7 +212,15 @@ export function createTerminals(deps: TerminalDeps) {
       }
     }
     child.stdout?.setEncoding('utf8')
+    let last = ''
     child.stdout?.on('data', (d: string) => {
+      if (t.closed) return
+      last = t.once ? (last + d).slice(-END_MARK.length) : ''
+      if (last === END_MARK) {
+        if (d.endsWith(END_MARK)) forward(d.slice(0, -END_MARK.length))
+        send(t, { type: 'exit', code: 0, reason: null })
+        return close(t, 'left')
+      }
       if (marked) return forward(d)
       head += d
       const m = takeTtyMark(head)

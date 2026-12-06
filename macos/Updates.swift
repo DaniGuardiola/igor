@@ -9,7 +9,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         ["SUFeedURL", "SUPublicEDKey"].allSatisfy { !(Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "").isEmpty }
     }
 
-    private let status: (@escaping (Server.Status?) -> Void) -> Void
+    private let status: (@escaping (ServiceStatus?) -> Void) -> Void
     private let isWindowOpen: () -> Bool
     private var controller: SPUStandardUpdaterController!
     private var install: (() -> Void)?
@@ -19,7 +19,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     /// igor quits for an update now: no questions
     private(set) var isInstalling = false
 
-    init?(isBusy status: @escaping (@escaping (Server.Status?) -> Void) -> Void, isWindowOpen: @escaping () -> Bool) {
+    init?(isBusy status: @escaping (@escaping (ServiceStatus?) -> Void) -> Void, isWindowOpen: @escaping () -> Bool) {
         guard Self.isSetUp else { return nil }
         self.status = status
         self.isWindowOpen = isWindowOpen

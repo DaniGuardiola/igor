@@ -6,8 +6,9 @@
 #   IGOR_UPDATE_FEED         https address of the Sparkle feed ┐ both, or the app has no updates
 #   IGOR_UPDATE_PUBLIC_KEY   the feed's EdDSA public key       ┘
 #   IGOR_SERVER_DIR          another folder of the same layout as build/igor
-#   IGOR_TEST_HOME           a test build: always uses this folder as igor's home, is its own app to
-#                            macOS (boo.igor.app.test), and never touches login items or /Applications
+#   IGOR_TEST_HOME           a test build: always uses this folder as igor's home (and "user" in it as the
+#                            person's, for login items), is its own app to macOS (boo.igor.app.test), and never
+#                            touches /Applications
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 server=${IGOR_SERVER_DIR:-build/igor}
@@ -28,8 +29,9 @@ ditto .deps/sparkle/Sparkle.framework "$app/Contents/Frameworks/Sparkle.framewor
 (cd "$app/Contents/Frameworks/Sparkle.framework" && rm -rf XPCServices Headers PrivateHeaders Modules Versions/B/{XPCServices,Headers,PrivateHeaders,Modules})
 cp .deps/sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE.txt"
 
-xcrun actool macos/AppIcon.icon --compile "$app/Contents/Resources" --app-icon AppIcon --platform macosx \
-  --minimum-deployment-target 13.5 --output-partial-info-plist build/swift/icon.plist --errors --warnings >/dev/null
+# whole paths: its helper, which stays running, may have another folder as its own
+xcrun actool "$PWD/macos/AppIcon.icon" --compile "$PWD/$app/Contents/Resources" --app-icon AppIcon --platform macosx \
+  --minimum-deployment-target 13.5 --output-partial-info-plist "$PWD/build/swift/icon.plist" --errors --warnings >/dev/null
 
 python3 - "$app" "$server/version.json" <<'PLIST'
 import json, os, plistlib, sys
@@ -39,7 +41,7 @@ info = dict(
     CFBundleExecutable='igor', CFBundleName='igor', CFBundleIdentifier='boo.igor.app', CFBundleIconFile='AppIcon', CFBundleIconName='AppIcon',
     CFBundleShortVersionString=version['version'], CFBundleVersion=str(version['build']),
     LSMinimumSystemVersion='13.5', LSApplicationCategoryType='public.app-category.productivity',
-    # starts without a Dock icon, so opening at login shows nothing; the app adds one with its window
+    # starts without a Dock icon, which comes and goes with the window
     LSUIElement=True, NSHighResolutionCapable=True, NSPrincipalClass='NSApplication',
     NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True),
     NSMicrophoneUsageDescription='igor listens only while you record a voice note.',

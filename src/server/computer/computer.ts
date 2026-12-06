@@ -303,6 +303,13 @@ export function createComputer(s: Services): ComputerService {
       ensureMountDirs(existing.mounts.filter((m) => m.location.startsWith(paths.home)))
       log.info(`docker context ${dockerContext()} is down; starting colima ${profile}`)
       r = await startVm(['start', profile], 5 * 60_000)
+      if (r.code === 0 && !(await dockerUp())) {
+        // igor was ended (an update, a crash) while colima was starting the VM: it runs, but colima never
+        // finished with it, and says "already running" from then on
+        log.warn('the VM runs without Docker; restarting it')
+        await colima(['stop', '--force', profile], { timeoutMs: 60_000 })
+        r = await startVm(['start', profile], 5 * 60_000)
+      }
     }
     if (r.code !== 0) throw new ComputerError(`The computer's VM did not start: ${lastLine(r.stderr || r.stdout)}`)
     if (!(await dockerUp())) throw new ComputerError(`The computer's VM started but Docker in it doesn't answer.`)
