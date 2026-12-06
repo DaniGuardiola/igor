@@ -1,70 +1,41 @@
 # igor
 
-Personal assistants that run on your Mac. They talk to you in a web app, work across your
-mail, calendar, chats, files and passwords, and have a computer of their own for everything
-else. They do the reversible things on their own, ask before anything that costs money or
-can't be undone, and only speak up when there's something worth saying.
+Personal assistants that live on your Mac, with a computer of their own.
 
-> **Early days.** igor is pre-release software and runs on **macOS only**. Expect rough edges,
-> missing setup steps and breaking changes between versions.
+You chat with them in a web app, like texting a capable friend. They read your mail, keep your
+calendar, find things in your files and passwords, and use their own Linux desktop with Chrome for
+everything else: booking forms, shops, portals. They do the reversible things on their own, ask
+before anything that costs money or can't be undone, and only message you when there's something
+worth saying.
 
-## How it runs
+![Setting up a new assistant by chatting with it](docs/images/setup-chat.png)
 
-- **One process.** A single Node 24 server on the Mac does everything: the assistants, the
-  connectors, reminders, the web app and the computer. It runs as the launchd agent
-  `boo.igor.server`, listens on `127.0.0.1:7420` only, and keeps its data in `~/.igor` (SQLite
-  for conversations and schedules, plain markdown for instructions and memory).
-- **The web app.** Served by the same process on your Mac. To reach it from other devices,
-  put it behind a Cloudflare Tunnel and Cloudflare Access yourself (optional, see
-  [Remote access](docs/architecture.md#remote-access-optional)). Each assistant has one
-  conversation, plus a list of the background work it did.
-- **Matrix.** Chatting with your assistants from a Matrix app is coming soon; there's no way
-  to set up a Matrix bot yet.
-- **The computer.** A persistent Linux desktop in Docker (Colima profile `igor`) with Chrome
-  signed in to your accounts. The assistants drive it themselves; when a captcha or a 2FA
-  prompt needs a human, they send a link and you take over in the browser.
-- **Brains.** Claude (Claude Code) by default, or ChatGPT (Codex), per assistant. Both run
-  inside the computer, so the assistant works there directly: shell, files, browser. No fallback between them: if one is signed out or out
-  of quota, igor pauses and says so once.
-- **Connectors.** Proton Mail, Calendar, Drive and Pass, Beeper, Enable Banking (read-only) and
-  Google Find Hub, each as an MCP server on the Mac, started when needed.
+> **Early days.** igor is pre-release, macOS only, and changes quickly. Expect rough edges.
 
-The whole design is in [docs/architecture.md](docs/architecture.md); how to use it day to day is
-in [docs/using-igor.md](docs/using-igor.md).
+- [Requirements](#requirements)
+- [Install](#install)
+- [First run](#first-run)
+- [Connect your stuff](#connect-your-stuff)
+- [Use it from your phone](#use-it-from-your-phone-optional)
+- [Matrix](#matrix-optional)
+- [Updating](#updating) · [Uninstalling](#uninstalling) · [Troubleshooting](#troubleshooting)
+- [Development](#development)
 
-## What you need
+## Requirements
 
-igor runs on a Mac. The first three are required; everything else is only needed for the
-connector or feature it powers, and you can add it later.
+- **A Mac** with macOS 13.5 (Ventura) or newer. Apple silicon or Intel.
+- **Memory:** 16 GB recommended, 8 GB minimum. The computer's VM takes half your RAM (up to 16 GB).
+- **Disk:** about 20 GB free. The computer's image is a ~2.4 GB download and ~9 GB on disk; the VM
+  disk grows as the assistants use it (up to 100 GB).
+- **A Claude plan** (Pro or Max). ChatGPT (Plus or Pro) works too, per assistant.
+- **[Homebrew](https://brew.sh)**, then:
 
-- **Node 24 and pnpm.** For example `brew install node@24`, then `corepack enable` for pnpm.
-- **Colima and Docker** for the assistants' computer: `brew install colima docker`. igor starts
-  the Colima profile `igor` and builds the computer's image from `computer/` the first time it
-  needs it (a one-off build that takes a while).
-- **A Claude subscription.** Claude Code comes with the computer; sign it in from igor's
-  Settings page ("Sign in to Claude", a link plus a code to paste back).
-- **A ChatGPT plan** (optional), to give an assistant ChatGPT as its brain. Codex comes with the
-  computer; sign it in from igor's Settings page (a phone is enough).
-- **Proton Mail Bridge** for Proton Mail: install [Bridge](https://proton.me/mail/bridge), sign
-  in, and copy the login it shows into the Proton Mail connector's settings.
-- **proton-cal** for Proton Calendar, an unofficial CLI:
-  [github.com/cheeseandcereal/proton-cal](https://github.com/cheeseandcereal/proton-cal). Put it
-  in `~/.local/bin` and run `proton-cal login` once.
-- **proton-drive** for Proton Drive, Proton's
-  [Drive CLI](https://proton.me/download/drive/cli/index.html). Put it in `~/.local/bin` and run
-  `proton-drive auth login` once.
-- **pass-cli** for Proton Pass, Proton's [Pass CLI](https://protonpass.github.io/pass-cli/). Run
-  `pass-cli login` once; the connector's Set up button downloads the rest.
-- **Beeper Desktop** for your chats: install [Beeper](https://www.beeper.com/download), turn on
-  MCP under Settings → Developers, and paste an access token into the Beeper connector's settings.
-- **An Enable Banking app** for read-only bank access: register one at
-  [enablebanking.com](https://enablebanking.com/). Linking banks can't be done from igor yet.
-- **Google Find Hub** needs Python 3.10 or newer; the connector's Set up button downloads the
-  open-source client it uses. Signing in to Google can't be done from igor yet.
-- **A Groq API key** (optional) to turn voice notes into text: save it in
-  `~/.igor/secrets/groq-key` (readable only by you, `chmod 600`).
-- **cloudflared and Cloudflare Access** (optional) to reach igor from your phone; see
-  [Remote access](docs/architecture.md#remote-access-optional).
+  ```sh
+  brew install node pnpm colima docker
+  ```
+
+  That's Node 24 or newer, pnpm, and Colima with the Docker CLI (igor creates and runs its own VM;
+  you don't need Docker Desktop). Already have Node? `npm install -g pnpm` works too.
 
 ## Install
 
@@ -73,60 +44,209 @@ git clone https://github.com/DaniGuardiola/igor.git
 cd igor
 pnpm install
 pnpm build
-node --import tsx scripts/service.ts install
+pnpm start
 ```
 
-Then open it in your browser on the Mac. The first visit needs the local key igor created, which
-it keeps in a cookie afterwards:
+Leave that running. In a second Terminal tab, open the app:
 
 ```sh
 open "http://localhost:7420/?key=$(cat ~/.igor/secrets/local-key)"
 ```
 
-On first run igor knows nothing about you: pick a brain, then chat with your new assistant. It
-asks your name and settles its own name, purpose and picture with you while a profile panel beside
-the chat fills in (or fill the panel yourself and tap Done). Connectors are turned on and set up from the app, each one when you're ready.
+The key link signs this browser in (it's kept in a cookie). After that, plain
+`http://localhost:7420` works. igor only listens on your Mac; nothing is reachable from outside.
 
-## Develop
+### Run it in the background
+
+Once you've seen it work, stop `pnpm start` (Ctrl-C) and install it as a login service, so it runs
+all the time and restarts if it crashes:
+
+```sh
+node --import tsx scripts/service.ts install
+```
+
+This adds a launchd agent (`~/Library/LaunchAgents/boo.igor.server.plist`). Other commands:
+`status`, `restart`, `uninstall`. Logs are in `~/.igor/logs/`.
+
+## First run
+
+1. **The computer downloads.** igor starts setting up its Linux computer right away: it creates a
+   Colima VM (`igor`), downloads the image, tests it and starts it. That takes 5–15 minutes on a
+   good connection. Watch it on the **Computer** page.
+2. **Pick a brain and sign in.** Claude is recommended. Press **Sign in to Claude**, open the link,
+   sign in, and paste the code back. (The page says to paste it into Claude Code: that's the Claude
+   inside igor's computer.) Sign-in needs the computer, so the first one waits until it's ready.
+3. **Chat your first assistant into shape.** It greets you, asks your name, and settles its own
+   name, purpose and picture with you. A profile panel next to the chat fills in as you talk; edit
+   it directly if you prefer. Press **Done** when you're happy.
+
+From then on, each assistant has one conversation. Write like you'd text a person: "remind me at 9
+to call the dentist", "what's on tomorrow", "find the boiler warranty". More in
+[docs/using-igor.md](docs/using-igor.md).
+
+![The Computer page: the assistants' desktop, with Terminal, Files and Health tabs](docs/images/computer.png)
+
+## Connect your stuff
+
+Everything's optional. Turn connectors on from **Connectors** in the app; each page says what's
+missing. Details for each one: [docs/connectors.md](docs/connectors.md).
+
+| Connector | What it needs |
+|---|---|
+| Proton Mail | [Proton Mail Bridge](https://proton.me/mail/bridge) running; paste its login into the connector |
+| Proton Calendar | [proton-cal](https://github.com/cheeseandcereal/proton-cal) (unofficial) in `~/.local/bin`, then `proton-cal login` |
+| Proton Drive | [proton-drive CLI](https://proton.me/download/drive/cli/index.html) in `~/.local/bin`, then `proton-drive auth login` |
+| Proton Pass | [pass-cli](https://protonpass.github.io/pass-cli/), then `pass-cli login`; **Set up** fetches the rest |
+| Beeper | [Beeper Desktop](https://www.beeper.com/download) with MCP on; paste an access token |
+| Banks | An [Enable Banking](https://enablebanking.com/) app, read-only (linking banks isn't in igor yet) |
+| Find Hub | Python 3.10+; **Set up** fetches the client (Google sign-in isn't in igor yet) |
+| Your own | Any MCP server, as a command or a URL: **Add connector** |
+
+**Voice notes** become text with a [Groq](https://console.groq.com/keys) API key:
+
+```sh
+printf '%s' 'YOUR_GROQ_KEY' > ~/.igor/secrets/groq-key && chmod 600 ~/.igor/secrets/groq-key
+```
+
+## Use it from your phone (optional)
+
+igor is local-only until you put it behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
+and [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/). You need
+a domain on Cloudflare. Below, replace `example.com` with yours.
+
+1. **Tunnel.** Install `cloudflared` and create a tunnel with two hostnames, both pointing at igor:
+
+   ```sh
+   brew install cloudflared
+   cloudflared tunnel login
+   cloudflared tunnel create igor
+   cloudflared tunnel route dns igor igor.example.com
+   cloudflared tunnel route dns igor igor-computer.example.com
+   ```
+
+   In `~/.cloudflared/config.yml`:
+
+   ```yaml
+   tunnel: igor
+   credentials-file: /Users/YOU/.cloudflared/TUNNEL_ID.json
+   ingress:
+     - hostname: igor.example.com
+       service: http://127.0.0.1:7420
+     - hostname: igor-computer.example.com
+       service: http://127.0.0.1:7420
+     - service: http_status:404
+   ```
+
+   Run it with `cloudflared tunnel run igor` (or keep it running as its own service).
+2. **Access.** In Cloudflare Zero Trust, add a self-hosted application covering both hostnames,
+   with a policy that allows only your email. Copy its **Application Audience (AUD) tag**.
+3. **Tell igor.** Add this to `~/.igor/settings.json` (create it if it doesn't exist):
+
+   ```json
+   {
+     "publicUrl": "https://igor.example.com",
+     "access": { "teamDomain": "https://YOUR-TEAM.cloudflareaccess.com", "aud": "YOUR_AUD_TAG" },
+     "computer": { "viewHost": "igor-computer.example.com", "viewOrigin": "https://igor-computer.example.com" }
+   }
+   ```
+
+   Then `node --import tsx scripts/service.ts restart`, and open `https://igor.example.com` on your
+   phone. Add it to your home screen for an app-like feel.
+
+The second hostname serves the computer's screen on its own origin, so nothing running in the
+computer can act as the app. It's also what makes the **Screen** tab and "lend a hand" links work.
+
+## Matrix (optional)
+
+Chat with your assistants from Element, Beeper or any Matrix app, in the same conversation as the
+web app.
+
+1. Make a Matrix account for each assistant (for example on matrix.org). Not your own account.
+2. In **Settings → Matrix**, enter your own Matrix ID, then add the assistant's account with its
+   username and password. igor sets up encryption and keeps the session, not the password.
+3. In the assistant's settings, pick that account under **Matrix**. It invites you to an encrypted
+   chat; accept it in your Matrix app.
+
+## Updating
+
+```sh
+cd igor
+git pull
+pnpm install
+pnpm build
+node --import tsx scripts/service.ts restart
+```
+
+The computer updates itself: igor downloads and tests the new image in the background and switches
+over when nothing is running. To do it sooner, press **Update now** on the Computer page's Health tab.
+
+## Uninstalling
+
+```sh
+node --import tsx scripts/service.ts uninstall   # stop igor and remove the login service
+colima delete igor --data --force                # delete the VM, the computer and its data
+rm -rf ~/.igor                                   # delete conversations, memory, settings, secrets
+```
+
+Then delete the `igor` folder you cloned. If you set up a tunnel, remove it with
+`cloudflared tunnel delete igor` and delete the Access application.
+
+## Troubleshooting
+
+**The page says "Unauthorized".** Your browser doesn't have the key yet. Open the key link again:
+`open "http://localhost:7420/?key=$(cat ~/.igor/secrets/local-key)"`. Use `localhost`, not
+`127.0.0.1`: the cookie belongs to the address you opened.
+
+**"Docker and Colima are not installed on this Mac."** Run `brew install colima docker`. igor looks
+for them in `/opt/homebrew/bin` and `/usr/local/bin`.
+
+**"Colima "igor" did not start".** Run `colima start igor` in Terminal to see the full error. If the VM
+is broken, `colima delete igor --data --force` and restart igor; it creates a fresh one.
+
+**Sign in to Claude says it didn't get a link in time.** The computer probably wasn't ready yet. Wait
+until the Computer page says **Running**, then try again.
+
+**The Screen tab or a "lend a hand" link says "Not found".** The computer's screen is only served on
+its own hostname, so it needs [remote access](#use-it-from-your-phone-optional). Without it, use the
+Terminal and Files tabs.
+
+**The computer is "building it on this Mac".** The prebuilt image couldn't be downloaded (or isn't
+published yet right after a change), so igor builds it locally: about an hour, once.
+
+**Nothing answers.**
+
+```sh
+node --import tsx scripts/service.ts status
+tail -n 100 ~/.igor/logs/server.log
+node --import tsx scripts/service.ts restart
+```
+
+If port 7420 is taken, set another one in `~/.igor/settings.json` (`{ "port": 7421 }`) and restart.
+
+## Development
 
 ```sh
 pnpm install
-pnpm dev            # server (watch) + Vite dev server
-pnpm test           # node:test, *.test.ts next to the code
+pnpm dev          # server (watch) + Vite on http://localhost:5173
+pnpm test         # node:test, *.test.ts next to the code
 pnpm typecheck
+pnpm lint
 ```
 
-`src/server` is the server (one folder per module, wired in `main.ts`), `src/web` the web app,
-`src/shared` the types both use, `prompts/` what the assistants are told, `computer/` the
-computer's image. Use a scratch home to try things without touching the real one:
-`IGOR_HOME=/tmp/igor-dev pnpm dev`.
+Use a scratch home to keep your real data out of it: `IGOR_HOME=/tmp/igor-dev pnpm dev`.
 
-## Run it as a service
+To work on the UI without a server, computer or accounts, run the mock API and point Vite at it:
 
 ```sh
-pnpm build
-node --import tsx scripts/service.ts install    # start now and at every login
-node --import tsx scripts/service.ts restart    # after pulling changes
-node --import tsx scripts/service.ts status
-node --import tsx scripts/service.ts uninstall
+node --import tsx src/web/dev/mock-server.ts            # mock API on :7499
+IGOR_API=http://127.0.0.1:7499 pnpm dev:web             # then open http://localhost:5173
 ```
 
-Logs are in `~/.igor/logs/` (`igor.log`, `server.log`). On first run igor knows
-nothing about you: onboarding asks your name and helps you create your first assistant.
-
-### The computer's image
-
-The computer runs `igor-computer:<sha12>`, a hash of `computer/`. igor downloads it prebuilt from
-`ghcr.io/daniguardiola/igor-computer` (published by `.github/workflows/computer-image.yml` after
-each change; right after a push igor waits up to 3 hours for it), tests it, and only then switches
-the computer over, when it is idle. If it can't be downloaded, igor builds it on the Mac instead
-(about an hour, ~7 GB).
-
-A fork that changes `computer/` publishes its own images with the same workflow: make the package
-public once (Packages > igor-computer > Package settings > Change visibility; a package pushed from
-a private repository starts private) and point igor at it with `computer.imageRepo` in
-`~/.igor/settings.json`, e.g. `"computer": { "imageRepo": "ghcr.io/<you>/igor-computer" }`.
+`MOCK_SCENARIO=onboarding` starts it as a fresh install. Where things live: `src/server` (one folder
+per module, wired in `main.ts`), `src/web` (React app), `src/shared` (types), `prompts/` (what the
+assistants are told), `computer/` (the computer's image). The design is in
+[docs/architecture.md](docs/architecture.md).
 
 ## License
 
-[MIT](LICENSE) © 2026 Dani Guardiola
+[MIT](LICENSE) © 2026 Dani Guardiola. Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

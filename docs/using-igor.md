@@ -5,9 +5,10 @@ they check with you first, and what to do when something's off.
 
 ## Talking
 
-Each assistant has one conversation, in the web app. Send text, photos, files or a voice note;
-voice notes become text before the assistant reads them. (Chatting from a Matrix app is coming
-soon, and it will be the same conversation.)
+Each assistant has one conversation: in the web app, and in your Matrix app if you
+[connected one](../README.md#matrix-optional) (same conversation, either place). Send text, photos,
+files or a voice note; voice notes become text before the assistant reads them (with a
+[Groq key](connectors.md#voice-notes)).
 
 - **Write like you'd text a person.** "remind me to call the dentist", "what's on tomorrow",
   "find the boiler warranty". No commands needed.
@@ -70,7 +71,9 @@ for whatever no connector covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
   link. Open it, do the bit, press Done, and they carry on.
-- You can watch or use the computer any time from the Computer page on the web.
+- You can watch or use the computer any time from the Computer page: its screen, a terminal, its
+  files (with the history of every change) and its health. The screen needs
+  [remote access](../README.md#use-it-from-your-phone-optional) set up.
 - They never buy, pay or send anything as you in the browser without your go-ahead for that
   exact thing.
 
@@ -90,7 +93,8 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
   tells you once; it picks up again on its own when the brain is back. Both brains sign in
   inside the computer: sign Claude or ChatGPT in again from Settings.
 - **A connector isn't ready:** the connectors page says why in plain words (often "Proton Mail
-  Bridge isn't running" or "Beeper Desktop is closed").
+  Bridge isn't running" or "Beeper Desktop is closed"). Setup for each one is in
+  [connectors.md](connectors.md).
 - **Nothing answers at all:**
 
   ```sh

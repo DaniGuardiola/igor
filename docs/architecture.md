@@ -47,8 +47,9 @@ src/
     brains/          claude.ts (Agent SDK, CLI in the computer), chatgpt.ts (TanStack AI + Codex in the computer)
     tools/           tool registry, approvals, igor's own tools
     connectors/      connector catalog, MCP client manager (stdio/http), status + health
-    channels/matrix/ Matrix channel (one bot account per agent, E2EE; no setup flow yet)
-    computer/        docker lifecycle, exec helpers, takeover, send_file paths, live-view proxy
+    channels/matrix/ Matrix channel (one account per agent, E2EE; added in Settings → Matrix)
+    computer/        VM + container lifecycle, image pull/build/test, takeover, live-view proxy,
+                     Computer page panels (terminal, files + history, health), chores
     scheduler/       schedules (one-off + recurring), watches, todos
     transcription.ts Groq whisper
   web/               Vite + React 19 SPA (TanStack Router + Query, Tailwind v4)
@@ -106,7 +107,7 @@ logs/                       igor.log, server.log
   files.
 - **thread**: id, agentId, kind (`main` | `task`), title, parentThreadId, brainSessionId (Claude session
   id / codex session id), status, createdAt, updatedAt. Every agent has exactly one `main` thread: the
-  conversation shared by the web app and (once it can be set up) Matrix. `task` threads are
+  conversation shared by the web app and Matrix. `task` threads are
   background runs (reminders, watches, helpers); they show in the UI as collapsible "background
   work" items.
 - **message**: id, threadId, role (`user`|`assistant`|`system`), parts (JSON, see `shared/types.ts`),
@@ -250,13 +251,40 @@ takeover or sign-in), and tab clean-up: after each command `browser` leaves its 
 `/run/igor/tabs/<session>.json`, the tick reads them in one exec and closes agent tabs unused for 2 h
 (tabs the owner opens are never tracked).
 
+**The VM** (`computer/vm.ts`). On a fresh install igor creates the Colima profile itself
+(`--vm-type vz --mount-type virtiofs`, `--activate=false` so the owner's default docker context is
+left alone): half the Mac's memory (2–16 GiB), half its CPUs (1–8), a 100 GiB disk, sharing only
+igor's `agents/`, `shared/` and `files/` folders and `computer/runtime`. Override in `settings.json`
+under `computer.vm`. An existing VM that differs is never restarted on its own; the owner applies the
+change from the Computer page.
+
+**The image** (`computer/image.ts`, `image-hash.ts`). The computer runs `igor-computer:<sha12>`, a
+content hash of `computer/`. igor pulls it prebuilt from `ghcr.io/daniguardiola/igor-computer`
+(amd64 + arm64, published by `.github/workflows/computer-image.yml` after each change; right after a
+push igor waits up to 3 hours for it), runs `computer/test.sh` against it in a scratch container, and
+only then switches the computer over, when it is idle. The previous image is kept for a one-click
+rollback. If it can't be pulled, igor builds it on the Mac (about an hour, ~7 GB). A fork that changes
+`computer/` publishes its own images with the same workflow: make the package public once (a package
+pushed from a private repository starts private) and set `computer.imageRepo` in `settings.json`,
+e.g. `"computer": { "imageRepo": "ghcr.io/<you>/igor-computer" }`.
+
+**The Computer page** has four tabs: **Screen** (the live view, needs the view host), **Terminal**
+(xterm.js over a same-origin WebSocket into one shared tmux session, `owner`, that the agents can
+read), **Files** (one tree over igor's `agents/`, `shared/`, `files/` and the computer's
+`/config/workspace`, with a git-backed history of every edit in `<igor home>/history.git`) and
+**Health** (what `igor-status` reports every 60 s, updates, rollback, and what is running). Chores
+run from the health tick while nothing is busy: recycling a bloated Chrome, a weekly tidy, and a
+weekly backup of `/config` to `<igor home>/backups/` (4 kept).
+
 ## Channels
 
 - **Web**: the SPA. Sends `POST /api/threads/:id/messages` (text + attachments), streams SSE.
-- **Matrix** (`channels/matrix`, coming soon: the channel works, but there's no way to add a bot
-  account yet, so nothing below runs on a new install): `matrix-js-sdk@42.4.0` with Rust crypto, its crypto store kept
-  on disk through a patched `fake-indexeddb@6.2.5`, so E2EE sessions survive restarts.
-  One bot per agent, DM with the owner (the channel row's `config.ownerUserId`). Inbound text/images/files/voice (voice →
+- **Matrix** (`channels/matrix`): `matrix-js-sdk@42.4.0` with Rust crypto, its crypto store kept
+  on disk through a patched `fake-indexeddb@6.2.5`, so E2EE sessions survive restarts. The owner
+  adds accounts in Settings → Matrix (username + password; igor signs in once, sets up
+  cross-signing with the password and keeps only the session token, `accounts.ts`) and picks one per
+  agent in its settings. One account per agent, an encrypted DM with the owner (the channel row's
+  `config.ownerUserId`, from `OwnerProfile.matrixUserId`); the owner's own account is refused. Inbound text/images/files/voice (voice →
   Groq transcription) become user messages in the agent's main thread. Outbound: assistant replies to
   Matrix-originated turns, `send_to_user` messages, approvals, takeover links. Typing while running,
   👀 after 20 s. A bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no
@@ -264,9 +292,12 @@ takeover or sign-in), and tab clean-up: after each command `browser` leaves its 
 
 ## Security
 
-- Server listens on `127.0.0.1:7420` only. Requests with a non-localhost Host must carry a valid
-  `Cf-Access-Jwt-Assertion` (`settings.access`: team domain and aud); with Access not set up, only
-  local callers with the local key get in.
+- Server listens on `127.0.0.1:7420` only. Every request needs the local key
+  (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie that
+  `GET /?key=<key>` sets) or a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
+  Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.
+- The live view is served only on its own host (`computer.viewHost`, behind Access), never on igor's
+  origin (except in development), because the agents control what the container serves.
 - MCP endpoint tokens are random per run and only valid from 127.0.0.1.
 - Connector secrets never enter the computer container.
 
@@ -277,15 +308,19 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
 
 1. Create a tunnel with `cloudflared` that sends a hostname you own, e.g. `igor.example.com`, to
    `http://127.0.0.1:7420`. Add a second hostname for the computer's live view, e.g.
-   `computer.igor.example.com`, pointing at the same port.
-2. Create an Access application covering both hostnames, with a policy that only lets you in.
+   `igor-computer.example.com`, pointing at the same port. (Keep both one level under your domain:
+   Cloudflare's free certificate doesn't cover `computer.igor.example.com`.)
+2. Create one Access application covering both hostnames, with a policy that only lets you in. Both
+   share its audience (AUD) tag.
 3. In `~/.igor/settings.json`, set `publicUrl` (`https://igor.example.com`), `access.teamDomain`
-   (`<team>.cloudflareaccess.com`), `access.aud` (the application's audience tag),
-   `computer.viewHost` (`computer.igor.example.com`) and `computer.viewOrigin`
-   (`https://computer.igor.example.com`).
+   (`https://<team>.cloudflareaccess.com`, with the scheme: it is the JWT issuer), `access.aud` (the
+   application's audience tag), `computer.viewHost` (`igor-computer.example.com`) and
+   `computer.viewOrigin` (`https://igor-computer.example.com`), then restart igor.
 
 igor doesn't run the tunnel itself; run `cloudflared` however you like (for example as its own
-launchd agent).
+launchd agent). Without a view host, the Screen tab and takeover links have nothing to show, since
+the live view is never served on igor's own origin outside development. The step-by-step version is
+in the [README](../README.md#use-it-from-your-phone-optional).
 
 ## Running
 
