@@ -699,7 +699,7 @@ export const mail: ConnectorDef = {
       label: 'Bridge certificate',
       kind: 'multiline', // a public certificate, not a secret: shown back so the owner can see and clear it
       placeholder: '-----BEGIN CERTIFICATE-----',
-      help: 'Optional. Export it from the Bridge app (Settings → Advanced → Export TLS certificates) and paste the cert.pem text here.',
+      help: 'Needed with Bridge, which signs its own certificate. Export it from the Bridge app (Settings → Advanced → Export TLS certificates) and paste the cert.pem text here.',
     },
   ],
   reset: closeSession,

@@ -20,8 +20,8 @@ files or a voice note; voice notes become text before the assistant reads them (
 
 Reminders, watches and longer errands run on their own, out of the way. They only message you
 when there's something worth saying: something done, something changed, or a decision for you.
-A check that finds nothing says nothing. On the web, each conversation has a "background work"
-list where you can open any of these runs and see exactly what happened.
+A check that finds nothing says nothing. On the web, the button at the top of each conversation
+("Background, later & todos") lists these runs; open one to see exactly what happened.
 
 ## What they do on their own, and what they ask
 
@@ -32,8 +32,8 @@ list where you can open any of these runs and see exactly what happened.
   on your behalf from background work. The question comes as a card in the conversation: answer
   with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
 
-You can change how careful each assistant is in its settings: smart (the above), always ask, or
-never ask.
+You can change how careful each assistant is in its settings, under "Asking before acting": ask when
+it matters (the above), always ask first, or never ask.
 
 ## Reminders, watches and todos
 
@@ -50,8 +50,8 @@ Ask in plain words:
   keep at it.
 - "Tell me what he says" sets a watch on the reply. You hear about replies that change something,
   not a bare "ok".
-- See and cancel everything an assistant is keeping track of from its page on the web, or just
-  ask it ("what are you watching?").
+- See and cancel everything an assistant is keeping track of in the same panel (Later and Todos), or
+  just ask it ("what are you watching?").
 
 ## Memory
 
@@ -61,16 +61,17 @@ They don't keep diaries.
 - **What everyone knows about you** is your profile (Settings > You: your name, timezone and "about
   you", which is `~/.igor/shared/USER.md`), plus shared notes in `~/.igor/shared/memory/`. Each
   assistant also has its own notes. igor starts out knowing nothing about you: only what you tell it.
-- **See and edit it all** on the web under Memory. Or just say "remember that…", "forget…", or
+- **See and edit it all** under Memory in an assistant's settings. Or just say "remember that…", "forget…", or
   "that's wrong, it's…".
 
 ## The computer
 
-The assistants have their own Linux desktop with Chrome, signed in to your accounts. They use it
-for whatever no connector covers: booking forms, shops, portals.
+The assistants have their own Linux desktop with Chrome, signed in to whatever you sign in to there.
+They use it for whatever no connector covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
-  link. Open it, do the bit, press Done, and they carry on.
+  link. Open it, do the bit, press Done, and they carry on. (Like the screen below, this needs remote
+  access.)
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
   files (with the history of every change) and its health. The screen needs
   [remote access](../README.md#use-it-from-your-phone-optional) set up.
@@ -79,10 +80,10 @@ for whatever no connector covers: booking forms, shops, portals.
 
 ## Assistants
 
-Create a new one from the web: give it a name and a one-line purpose, pick a starting point
-(everyday helper, planner, mail and messages, researcher) or write your own, choose its brain (Claude or
-ChatGPT) and which connectors it can use. Its role and personality are plain text you can edit
-whenever you like.
+Press **New assistant**, pick its brain (Claude or ChatGPT), and chat it into shape: it settles its
+name, purpose and picture with you. Rather fill in a form? The profile panel next to the chat has
+everything. Its role and personality are plain text you can edit whenever you like, and its settings
+say which connectors it can use.
 
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.

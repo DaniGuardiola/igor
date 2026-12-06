@@ -13,14 +13,15 @@ from background work asks first, paying and deleting for good always ask.
 
 ## Proton Mail
 
-Uses [Proton Mail Bridge](https://proton.me/mail/bridge), which must be running on the Mac.
+Uses [Proton Mail Bridge](https://proton.me/mail/bridge), which must be running on the Mac. Proton
+includes Bridge in its paid plans.
 
 1. Install Bridge and sign in to your Proton account in it.
 2. In Bridge, open your account to see its IMAP/SMTP login.
-3. In igor's Proton Mail connector, fill in the Bridge username and password (the Bridge password,
-   not your Proton password). Ports default to 1143 (IMAP) and 1025 (SMTP).
-4. Optional: export Bridge's certificate (Settings → Advanced → Export TLS certificates) and paste
-   `cert.pem` into the connector, so the connection is verified.
+3. Export Bridge's certificate (Settings → Advanced → Export TLS certificates).
+4. In igor's Proton Mail connector, fill in the address (`127.0.0.1`), the Bridge username and password
+   (the Bridge password, not your Proton password), and the text of `cert.pem`. Bridge signs its own
+   certificate, so igor can't connect without it. Ports default to 1143 (IMAP) and 1025 (SMTP).
 
 ## Proton Calendar
 
