@@ -180,18 +180,19 @@ export function createTerminals(deps: TerminalDeps) {
   }
 
   async function start(t: Term) {
+    let child: ChildProcess
     try {
       await deps.ensureUp()
+      if (t.closed) return
+      child = deps.spawn(terminalArgv(t.id, t.size.cols, t.size.rows, t.once), {
+        cwd: '/config',
+        env: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+      })
     } catch (e) {
       send(t, { type: 'error', message: e instanceof Error ? e.message : String(e) })
       close(t, 'computer not running')
       return
     }
-    if (t.closed) return
-    const child = deps.spawn(terminalArgv(t.id, t.size.cols, t.size.rows, t.once), {
-      cwd: '/config',
-      env: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
-    })
     t.child = child
     let head = ''
     let marked = false

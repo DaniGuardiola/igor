@@ -294,7 +294,17 @@ export function exec(argv: string[], opts: ExecOptions): Promise<RunResult> {
  */
 export function spawnExec(argv: string[], o: { user?: string; cwd?: string; env?: Record<string, string>; secretEnv?: Record<string, string> }): ChildProcess {
   const c = execCommand(argv, { ...o, interactive: true })
-  return spawn(dockerBin(), c.args, { detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...toolEnv(), ...c.env } })
+  return started(spawn(dockerBin(), c.args, { detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...toolEnv(), ...c.env } }))
+}
+
+/**
+ * The child, or an error at once when its program is missing. Its 'error' event would come too early for
+ * whoever awaits the child before listening, and as nobody's event it would be an uncaught exception.
+ */
+export function started(child: ChildProcess): ChildProcess {
+  if (child.pid !== undefined) return child
+  child.on('error', () => {})
+  throw new Error(`${child.spawnfile} could not be started`)
 }
 
 /** `igor-run --kill <session>`: stops a session's process group in the computer (TERM, then KILL). */

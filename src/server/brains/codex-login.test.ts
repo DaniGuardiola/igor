@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { started } from '../computer/docker'
 import { DeviceLogin, outputTail, parseDeviceAuth, stripAnsi, type LoginOutcome } from './codex-login'
 
 // What codex-cli 0.166 prints (code replaced), colours included.
@@ -145,7 +146,7 @@ test('no code in time: rejects and kills the process', async () => {
 })
 
 test('a missing executable rejects cleanly', async () => {
-  const h = harness(() => spawn('/nonexistent/codex', ['login', '--device-auth'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true }))
+  const h = harness(() => started(spawn('/nonexistent/codex', ['login', '--device-auth'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true })))
   await assert.rejects(h.login.start(), /Couldn't start Codex/)
   assert.equal(h.login.busy(), false)
 })
