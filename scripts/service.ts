@@ -204,7 +204,9 @@ async function status() {
   const lastExit = field('last exit code')
   if (up) console.log(`igor is running in the background${pid ? ` (pid ${pid})` : ''}: ${localUrl()}`)
   else console.log(`igor is installed as a service but isn't answering on ${localUrl()}${lastExit && /^[1-9]/.test(lastExit) ? ` (its last run ended with code ${lastExit})` : ''}.`)
-  console.log(`Folder: ${field('working directory') ?? REPO}\nLog: ${field('stdout path') ?? LOG}`)
+  console.log(`Folder: ${field('working directory') ?? REPO}\nLog: ${path.join(paths.logs, 'igor.log')}`)
+  // a crash before igor is up only shows in the service's raw output
+  if (!up) console.log(`If that log says nothing new, see ${field('stdout path') ?? LOG}`)
   if (!up) process.exitCode = 1
 }
 

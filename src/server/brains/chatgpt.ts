@@ -366,7 +366,7 @@ export function createChatgptBrain(s: Services, o: ChatgptBrainOptions = {}): Br
         health.gate.markOk()
       }
       if (health.deadPending) return signedOut("ChatGPT's sign-in stopped working. Sign in again to keep using it.")
-      if (!pr.loggedIn) return signedOut(pr.detail ?? 'ChatGPT is signed out.')
+      if (!pr.loggedIn) return signedOut(pr.detail ?? 'Sign in to ChatGPT to use it.')
       if (health.rateLimitedUntil > Date.now()) return { ...base(), state: 'rate_limited', detail: chatgptErrorMessage('rate_limit', {}) }
       if (!health.login?.down) startCheck()
       return { ...base(), state: 'ready', detail: null }

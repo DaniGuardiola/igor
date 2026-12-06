@@ -311,7 +311,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
             hideNotes={signInCard}
             afterItems={
               stalled ? (
-                <Stalled agent={agent} retrying={retrying} onRetry={() => void retry()} onLeave={() => markReturnToSetup(agent.id)} />
+                <Stalled agent={agent} wrote={thread.state.messages.some((m) => m.role === 'user')} retrying={retrying} onRetry={() => void retry()} onLeave={() => markReturnToSetup(agent.id)} />
               ) : null
             }
             aboveComposer={
@@ -392,14 +392,16 @@ function useBrainBlock(agent: Agent) {
 }
 
 /** What the assistant waits for before it can talk, with the way to fix it right here. */
-function BrainHelp({ brain, onLeave, className }: { brain: BrainStatus; onLeave: () => void; className?: string }) {
+function BrainHelp({ brain, wrote = false, onLeave, className }: { brain: BrainStatus; wrote?: boolean; onLeave: () => void; className?: string }) {
   const computer = useComputerSetup()
   if (brain.state === 'waiting' && computer && computer.state !== 'running') return <ComputerSetupCard status={computer} className={cn('w-full max-w-md', className)} />
   if (brain.state === 'signed_out')
     return (
       <div className={cn('w-full max-w-md rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
         <p className="text-[14.5px] font-semibold">Sign in to {brain.name}</p>
-        <p className="mt-0.5 mb-3.5 text-[13.5px] leading-snug text-muted-foreground">Your assistant thinks with your own {brain.name} plan, and says hello as soon as you’re signed in.</p>
+        <p className="mt-0.5 mb-3.5 text-[13.5px] leading-snug text-muted-foreground">
+          Your assistant thinks with your own {brain.name} plan, and {wrote ? 'answers what you wrote' : 'says hello'} as soon as you’re signed in.
+        </p>
         {brain.id === 'chatgpt' ? <ChatGptSignIn brain={brain} primary /> : <ClaudeSignIn brain={brain} primary />}
       </div>
     )
@@ -446,12 +448,12 @@ function Waiting({ agent, onPick, onLeave }: { agent: Agent; onPick: (text: stri
 }
 
 /** The greeting didn't come through (an error is all the chat shows): how to get it going. */
-function Stalled({ agent, retrying, onRetry, onLeave }: { agent: Agent; retrying: boolean; onRetry: () => void; onLeave: () => void }) {
+function Stalled({ agent, wrote, retrying, onRetry, onLeave }: { agent: Agent; wrote: boolean; retrying: boolean; onRetry: () => void; onLeave: () => void }) {
   const { brain, blocked } = useBrainBlock(agent)
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex flex-col items-center gap-3 text-center">
       {blocked && brain ? (
-        <BrainHelp brain={brain} onLeave={onLeave} />
+        <BrainHelp brain={brain} wrote={wrote} onLeave={onLeave} />
       ) : (
         <>
           <p className="max-w-sm text-[13.5px] text-muted-foreground">Your new assistant didn’t get to say hello.</p>

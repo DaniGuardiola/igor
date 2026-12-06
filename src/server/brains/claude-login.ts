@@ -85,14 +85,25 @@ export function parseLoginError(raw: string): string | null {
   const text = stripTerminal(raw)
   const m = text.match(/OAuth error:\s*([^\n]{1,200})/)
   if (m) return redactTokens(m[1].trim())
+  // the CLI turned the code down by itself, before asking Claude
+  if (/Invalid code/i.test(text)) return 'Invalid code'
   if (/Press Enter to try again/i.test(text)) return 'the sign-in failed'
   return null
 }
 
-/** a pasted sign-in code: one line of printable text, no spaces */
+/** What to tell the owner when the CLI turns a code down. */
+export function refusedMessage(reason: string): string {
+  if (/(?<!status )code|expired|invalid|\b400\b/i.test(reason)) return "Claude didn't accept that code. It may be incomplete, expired or already used. Start again to get a new one."
+  return `Claude couldn't finish the sign-in (${reason.replace(/[.\s]+$/, '')}). Start again.`
+}
+
+/**
+ * A pasted sign-in code: one line of printable text, no spaces, in two parts joined by a "#". Without
+ * the second part (easy to miss when copying by hand) the CLI just sits there: never type it in.
+ */
 export function cleanCode(code: string): string | null {
   const c = String(code ?? '').trim()
-  if (!c || c.length > 2_000 || /[\s\x00-\x1f\x7f]/.test(c)) return null
+  if (!c || c.length > 2_000 || /[\s\x00-\x1f\x7f]/.test(c) || !/^[^#]+#[^#]+$/.test(c)) return null
   return c
 }
 
@@ -156,7 +167,7 @@ export class SetupTokenLogin {
     if (!a || !a.login || a.ended) throw new Error('There is no Claude sign-in waiting for a code. Start again.')
     if (a.waiter) throw new Error('The code is already being checked.')
     const clean = cleanCode(code)
-    if (!clean) throw new Error("That doesn't look like a sign-in code. Copy the whole code from the page and paste it here.")
+    if (!clean) throw new Error("That isn't the whole code: it has two parts with a # in between. Copy all of it from the page and paste it again.")
     const done = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => this.finish(a, 'timeout', new Error("Claude didn't confirm the sign-in in time. Start again.")), this.o.tokenWaitMs ?? TOKEN_WAIT_MS)
       a.waiter = { resolve, reject, timer }
@@ -229,7 +240,7 @@ export class SetupTokenLogin {
           return
         }
         const err = parseLoginError(a.out.slice(-4_000))
-        if (err) this.finish(a, 'failed', new Error(`Claude didn't accept that code (${err}). Start again.`))
+        if (err) this.finish(a, 'failed', new Error(refusedMessage(err)))
       }
       child.stdout?.on('data', onData)
       child.stderr?.on('data', onData)

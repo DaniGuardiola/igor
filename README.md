@@ -203,6 +203,10 @@ Then delete the `igor` folder you cloned, and empty the Trash when you're sure. 
 
 ## Troubleshooting
 
+**`pnpm install` or the first start hangs or times out.** If you use an outbound firewall such as LuLu or
+Little Snitch, look for its prompts: pnpm, Node, Colima and Docker all need to reach the internet. pnpm
+may ask twice, because it downloads the exact version igor uses.
+
 **The page asks for igor's key.** Run `pnpm open` in the `igor` folder.
 
 **Nothing answers.** See what `pnpm service status` says and look at the end of the log

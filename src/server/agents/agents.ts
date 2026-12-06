@@ -89,6 +89,7 @@ const rowToAgent = (r: AgentRow): Agent => ({
   setup: r.setup === 1,
   setupReady: r.setup === 1 && r.setup_ready === 1,
   selfEditedAt: r.self_edited_at ?? null,
+  folder: r.folder ?? r.slug,
   previousSlugs: aliasesOf(r.id),
 })
 

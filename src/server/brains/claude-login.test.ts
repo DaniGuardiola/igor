@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { test } from 'node:test'
-import { cleanCode, parseLoginError, parseSignInUrl, parseToken, SetupTokenLogin, stripTerminal } from './claude-login'
+import { cleanCode, parseLoginError, parseSignInUrl, parseToken, refusedMessage, SetupTokenLogin, stripTerminal } from './claude-login'
 
 const FAKE = path.join(import.meta.dirname, 'fixtures/fake-setup-token.mjs')
 const ESC = '\x1b'
@@ -56,10 +56,31 @@ test('a link or token cut off mid-chunk is not taken until something ends it', (
 test('a pasted code must be one plain line', () => {
   assert.equal(cleanCode('  abc123#state_x-y  '), 'abc123#state_x-y')
   assert.equal(cleanCode(''), null)
+  // half a code: the CLI would never answer
+  assert.equal(cleanCode('not-a-real-code'), null)
+  assert.equal(cleanCode('abc123#'), null)
+  assert.equal(cleanCode('#state'), null)
   assert.equal(cleanCode('two words'), null)
   assert.equal(cleanCode('a\nb'), null)
   assert.equal(cleanCode('x\x1b[2J'), null)
   assert.equal(cleanCode('x'.repeat(3000)), null)
+})
+
+test('a refused code is explained once; other failures keep their reason', () => {
+  const said = refusedMessage("That code wasn't accepted. It may be incomplete, expired, already used. Sign in again to get a new code.")
+  assert.equal(said.match(/incomplete/g)?.length, 1)
+  assert.match(refusedMessage('Request failed with status code 400'), /didn't accept that code/)
+  assert.match(refusedMessage('Request failed with status code 503'), /couldn't finish the sign-in \(Request/)
+  assert.equal(refusedMessage('Network unreachable.'), "Claude couldn't finish the sign-in (Network unreachable). Start again.")
+})
+
+test('sign-in: cancelling while the code is being checked ends it right away', async () => {
+  const { login, ends } = fakeLogin('ok', { enterDelayMs: 60_000 })
+  await login.start()
+  const checking = assert.rejects(login.submit('abc#def'), /cancelled/)
+  await login.cancel()
+  await checking
+  assert.deepEqual(ends, ['cancelled'])
 })
 
 function fakeLogin(mode: string, extra: Partial<ConstructorParameters<typeof SetupTokenLogin>[0]> = {}) {
@@ -86,7 +107,9 @@ test('sign-in: link, code, token saved; the process is stopped and nothing is ke
   assert.ok(Date.parse(l.expiresAt) > Date.now())
   assert.equal(login.current()?.url, l.url)
   assert.equal(await login.start(), l, 'a second start returns the one in progress')
-  await assert.rejects(login.submit('two words'), /doesn't look like a sign-in code/)
+  // refused at once, and the same link still takes the whole code
+  await assert.rejects(login.submit('abc123'), /isn't the whole code/)
+  assert.equal(login.current()?.url, l.url)
   await login.submit('abc123#state456')
   assert.deepEqual(saved, [TOKEN])
   assert.equal(login.current(), null)
@@ -98,7 +121,7 @@ test('sign-in: link, code, token saved; the process is stopped and nothing is ke
 test('sign-in: a refused code fails with the reason and ends the attempt', async () => {
   const { login, saved, ends } = fakeLogin('bad')
   await login.start()
-  await assert.rejects(login.submit('abc123#state456'), /didn't accept that code \(Invalid code\)/)
+  await assert.rejects(login.submit('abc123#state456'), /didn't accept that code\. It may be incomplete/)
   assert.deepEqual(saved, [])
   assert.deepEqual(ends, ['failed'])
   assert.equal(login.current(), null)

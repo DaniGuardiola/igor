@@ -34,6 +34,8 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
   /** the sign-in in view is ending because of this form (finished, cancelled, refused) */
   const expectEnd = useRef(false)
   const hadLink = useRef(false)
+  /** Cancel was pressed while the code was being checked: its failure is no news */
+  const cancelled = useRef(false)
   useEffect(() => {
     if (!signedOut) setError(null)
   }, [signedOut])
@@ -60,6 +62,7 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
   const submit = useMutation({
     mutationFn: (c: string) => api.submitClaudeCode(c),
     onMutate: () => {
+      cancelled.current = false
       expectEnd.current = true
       setError(null)
     },
@@ -71,10 +74,13 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
       toast.success('Claude is signed in.')
     },
     onError: (e) => {
-      // a refused code ends the attempt: offer a fresh one
+      if (cancelled.current) return
+      // a refused code ends the attempt (offer a fresh one); half a code doesn't (paste it again)
       expectEnd.current = true
       setError(humanError(e))
-      void qc.invalidateQueries({ queryKey: keys.claudeLogin })
+      void qc.invalidateQueries({ queryKey: keys.claudeLogin }).then(() => {
+        if (qc.getQueryData(keys.claudeLogin)) expectEnd.current = false
+      })
     },
   })
   const pending = login.data ?? null
@@ -94,6 +100,7 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
   const cancel = useMutation({
     mutationFn: api.cancelClaudeLogin,
     onMutate: () => {
+      cancelled.current = true
       expectEnd.current = true
       setError(null)
     },
@@ -190,7 +197,7 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
       <button
         type="button"
         onClick={() => cancel.mutate()}
-        disabled={submit.isPending}
+        disabled={cancel.isPending}
         className="mt-3 rounded text-[13px] text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         Cancel

@@ -38,9 +38,9 @@ import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Segmented } from '@web/components/ui/segmented'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, ApiError, humanError } from '@web/lib/api'
-import { keys, useComputer, useFileRoots, useFiles } from '@web/lib/queries'
+import { keys, useAgents, useComputer, useFileRoots, useFiles } from '@web/lib/queries'
 import { setUnsaved, unsavedFile } from '@web/lib/unsaved'
-import { cn, formatBytes, formatRelative, readLocal, writeLocal } from '@web/lib/utils'
+import { agentName, cn, formatBytes, formatRelative, readLocal, writeLocal } from '@web/lib/utils'
 import { StartComputerButton } from './computer-off'
 import { FileHistoryView } from './file-history'
 
@@ -206,6 +206,17 @@ function Tree({ roots, loc, onOpen }: { roots: FileRootInfo[]; loc: Location; on
   )
 }
 
+/** An assistant's folder goes by the assistant's name (a chat-made one is "assistant-x1y2z3" on disk). */
+function useFolderLabel(): (path: string, name: string) => string {
+  const agents = useAgents()
+  return (path, name) => {
+    const [root, folder, ...rest] = path.split('/')
+    if ((root !== 'agents' && root !== 'workspace') || rest.length) return name
+    const agent = agents.data?.find((a) => a.folder === folder)
+    return agent ? agentName(agent) : name
+  }
+}
+
 function TreeChildren({
   path,
   depth,
@@ -222,6 +233,7 @@ function TreeChildren({
   onOpen: (l: Location) => void
 }) {
   const q = useFiles(path)
+  const labelOf = useFolderLabel()
   if (q.isLoading)
     return (
       <div className="py-1.5" style={{ paddingLeft: 12 + depth * 14 }}>
@@ -242,7 +254,8 @@ function TreeChildren({
           <TreeRow
             depth={depth}
             icon={fileIcon(e)}
-            label={e.name}
+            label={labelOf(e.path, e.name)}
+            title={e.name}
             dir={e.kind === 'dir'}
             expanded={open.has(e.path)}
             active={loc.path === e.path}
@@ -318,7 +331,14 @@ function TreeRow({
 function Crumbs({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; onOpen: (l: Location) => void }) {
   const parts = path.split('/').filter(Boolean)
   const root = roots.find((r) => r.id === parts[0])
-  const items = [{ label: 'All files', path: '' }, ...parts.map((p, i) => ({ label: i === 0 ? (root?.label ?? p) : p, path: parts.slice(0, i + 1).join('/') }))]
+  const labelOf = useFolderLabel()
+  const items = [
+    { label: 'All files', path: '' },
+    ...parts.map((p, i) => {
+      const at = parts.slice(0, i + 1).join('/')
+      return { label: i === 0 ? (root?.label ?? p) : labelOf(at, p), path: at }
+    }),
+  ]
   return (
     <ol className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-[13px] whitespace-nowrap scrollbar-none" aria-label="Where you are">
       {items.map((it, i) => {
@@ -534,11 +554,15 @@ function RootList({ roots, onOpen }: { roots: FileRootInfo[]; onOpen: (l: Locati
 
 function EntryRow({ entry: e, onOpen }: { entry: FileEntry; onOpen: () => void }) {
   const Icon = fileIcon(e)
+  const label = useFolderLabel()(e.path, e.name)
   return (
     <li>
       <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/60">
         <Icon className={cn('size-[18px] shrink-0', e.kind === 'dir' ? 'text-brand' : 'text-muted-foreground')} strokeWidth={1.75} />
-        <span className="min-w-0 flex-1 truncate text-[14px]">{e.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[14px]">
+          {label}
+          {label !== e.name ? <span className="text-[12.5px] text-subtle-foreground"> · {e.name}</span> : null}
+        </span>
         <span className="hidden shrink-0 text-[12.5px] text-subtle-foreground tabular-nums sm:block">{e.kind === 'file' ? formatBytes(e.size) : ''}</span>
         <span className="min-w-20 shrink-0 text-right text-[12.5px] whitespace-nowrap text-subtle-foreground">{formatRelative(e.modifiedAt)}</span>
       </button>

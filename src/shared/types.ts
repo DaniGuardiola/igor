@@ -35,6 +35,8 @@ export interface Agent {
    * panel to show the "changed since you looked" dot. Owner edits never touch it.
    */
   selfEditedAt: string | null
+  /** its folder under agents/ and in the computer's workspace: fixed when it's made, so not always like its name */
+  folder?: string
   /** slugs this assistant had before renames (the slug follows the name); /a/<old> redirects to /a/<slug> */
   previousSlugs: string[]
 }

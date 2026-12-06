@@ -150,7 +150,7 @@ function reset(scenario: string) {
   if (fresh) connectors = connectors.filter((x) => !x.custom && x.id !== 'bank' && x.id !== 'findhub')
   if (fresh) for (const x of connectors) Object.assign(x, { found: x.state === 'ready' && x.id === 'calendar', state: 'disabled', stateDetail: null })
   Object.assign(claudeBrain(), fresh ? { state: 'signed_out', detail: 'Sign in to Claude to use it.' } : { state: 'ready', detail: null })
-  Object.assign(chatgptBrain(), { state: 'signed_out', detail: fresh ? 'ChatGPT is signed out.' : "ChatGPT's sign-in stopped working. Sign in again to keep using it." })
+  Object.assign(chatgptBrain(), { state: 'signed_out', detail: fresh ? 'Sign in to ChatGPT to use it.' : "ChatGPT's sign-in stopped working. Sign in again to keep using it." })
 }
 reset(process.env.MOCK_SCENARIO ?? 'normal')
 
@@ -1067,7 +1067,7 @@ app.post('/api/connectors/:id/check', async (c) => {
   return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
 })
 app.get('/api/brains', (c) => c.json(brainsNow()))
-// Claude: a link, then any code works
+// Claude: a link, then any code with a # in it works
 app.get('/api/brains/claude/login', (c) => c.json(claudeLogin))
 app.post('/api/brains/claude/login', async (c) => {
   await sleep(600)
@@ -1075,6 +1075,8 @@ app.post('/api/brains/claude/login', async (c) => {
   return c.json(claudeLogin)
 })
 app.post('/api/brains/claude/login/code', async (c) => {
+  const { code } = (await c.req.json()) as { code: string }
+  if (!/^[^#\s]+#[^#\s]+$/.test(code)) return c.json({ error: "That isn't the whole code: it has two parts with a # in between. Copy all of it from the page and paste it again." }, 400)
   await sleep(600)
   claudeLogin = null
   Object.assign(claudeBrain(), { state: 'ready', detail: null })
