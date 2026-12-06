@@ -95,10 +95,5 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
 - **A connector isn't ready:** the connectors page says why in plain words (often "Proton Mail
   Bridge isn't running" or "Beeper Desktop is closed"). Setup for each one is in
   [connectors.md](connectors.md).
-- **Nothing answers at all:** from the `igor` folder,
-
-  ```sh
-  pnpm service status
-  tail -n 50 ~/.igor/logs/igor.log
-  pnpm service restart
-  ```
+- **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
+  `igor logs` shows what happened, and `igor restart` starts it again (from source: `pnpm igor …`).

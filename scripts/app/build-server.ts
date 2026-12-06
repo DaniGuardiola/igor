@@ -31,8 +31,9 @@ function copy(from: string, to: string) {
 }
 
 /**
- * The server and the `igor` command as plain JavaScript, in a few files: the parts main.ts loads later stay separate, so starting
- * stays quick. The Claude and Codex programs themselves aren't in it: those run inside the computer.
+ * The server and the `igor` command as plain JavaScript, in a few files: what either loads later stays
+ * separate, so starting stays quick. The Claude and Codex programs themselves aren't in it: those run inside
+ * the computer.
  */
 async function server(used: Set<string>) {
   const { metafile } = await esbuild({

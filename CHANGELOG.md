@@ -9,5 +9,8 @@ here: it becomes the release's notes and what the update window shows. See
 The first igor you can download: drag it to Applications and open it. There's nothing else to install.
 
 - igor opens in its own window and sets up the assistants' computer by itself.
-- It keeps working from the menu bar when you close the window, and opens when you log in.
+- Your assistants keep working in the background, also with the app closed, and start again when you log in.
+  The menu bar icon says what they're doing, and stops them when you want that.
+- Use igor in your browser, too, and from your phone: Settings has a section for it.
+- `igor` in the terminal: `igor ask "what's on tomorrow?"`, or `igor help` for the rest.
 - Updates arrive by themselves, when no assistant is working.

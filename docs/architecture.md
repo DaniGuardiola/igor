@@ -1,7 +1,7 @@
 # igor — architecture
 
-igor is a personal assistant app. One Node 24 process on the owner's Mac runs everything: the
-assistants' brains, the connectors (mail, calendar, chats, passwords, bank, …), the scheduler,
+igor is a personal assistant app. One Node 24 process on the owner's Mac, kept running in the background,
+runs everything: the assistants' brains, the connectors (mail, calendar, chats, passwords, bank, …), the scheduler,
 the web app (local by default; optionally reachable from other devices, see
 [Remote access](#remote-access-optional)), and the agents' computer (a persistent Linux desktop in
 Docker).
@@ -32,7 +32,11 @@ Docker).
 
 ```
 src/
-  shared/            types used by both web and server (domain + API)
+  shared/            types used by web, server and command (domain + API); the client for the API
+                     (client.ts); what a thread's events mean (thread-reducer.ts)
+  service/           igor of this machine: in the background (launchd.ts), start/stop/state (service.ts), where the
+                     running server left its address and key (local.ts), the link to the command (command.ts)
+  cli/               the `igor` command
   server/
     main.ts          boot + wiring (createX(deps) for every module)
     config.ts        paths (IGOR_HOME=~/.igor), ports, settings file
@@ -55,8 +59,8 @@ src/
   web/               Vite + React 19 SPA (TanStack Router + Query, Tailwind v4)
 computer/            Dockerfile + scripts for the agents' computer image
 prompts/             base system prompt and house rules (markdown)
-scripts/             `pnpm service` (launchd agent), `pnpm open`
-scripts/app/         builds what igor.app carries (see "The app's folder")
+macos/               the Mac app
+scripts/app/         builds and releases igor.app (see "The app's folder")
 ```
 
 ## Home folder: `~/.igor` (override `IGOR_HOME`)
@@ -78,7 +82,10 @@ vm/                         Colima's and Lima's home with the computer's VM and 
 docker/                     the docker CLI's config (the context of that VM)
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
 runtime/<hash>/             igor.app's copy of computer/runtime, which the VM shares
-logs/                       igor.log, server.log (the service's raw output: crashes before igor is up)
+logs/                       igor.log: everything igor says, and what Node says when it crashes
+server.json                 the running server's pid and addresses, or what keeps it from starting
+server.lock                 held by the running server: one per home
+boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 ```
 
 ## Owner profile (`src/server/owner.ts`)
@@ -317,8 +324,10 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
 ## Security
 
 - Server listens on `127.0.0.1:7420` only. Every request needs the local key
-  (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie that
-  `GET /?key=<key>` sets) or a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
+  (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie) or
+  a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
+  The key is never in an address, a command line or a log: a browser gets its cookie from a sign-in link
+  (`POST /api/service/sign-in-link`, with the key), which works once, within a minute, on this machine.
   Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.
 - The live view is served only on origins of its own (`127.0.0.1:7430` with the local key,
   `computer.viewHost` behind Access), never on igor's, because the agents control what the container
@@ -339,35 +348,84 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
    Cloudflare's free certificate doesn't cover `computer.igor.example.com`.)
 2. Create one Access application covering both hostnames, with a policy that only lets you in. Both
    share its audience (AUD) tag.
-3. In `~/.igor/settings.json`, set `publicUrl` (`https://igor.example.com`), `access.teamDomain`
-   (`https://<team>.cloudflareaccess.com`, with the scheme: it is the JWT issuer), `access.aud` (the
-   application's audience tag), `computer.viewHost` (`igor-computer.example.com`) and
-   `computer.viewOrigin` (`https://igor-computer.example.com`), then restart igor.
+3. In Settings → Web access (`src/server/web-access.ts`), enter the address, the team domain, the audience tag
+   and the address for the live view. They are `publicUrl`, `access.teamDomain` (with the scheme: it is the JWT
+   issuer), `access.aud`, `computer.viewHost` and `computer.viewOrigin` in `settings.json`, and count at once.
+   All or none: without Access igor answers nobody from outside, so half of them is refused. **Check** asks the
+   addresses like a stranger would: Access has to answer with its sign-in for that very application. Whether the
+   tunnel reaches igor is known when somebody came through it ("Last opened").
 
 igor doesn't run the tunnel itself; run `cloudflared` however you like (for example as its own
 launchd agent). Without a view host, the computer's screen can be shown on the Mac but not from
 outside. The step-by-step version is in the [README](../README.md#use-it-from-your-phone-optional).
 
+## Clients and the service
+
+The service (the server process) has all the state and all the rules. The web app, the Mac app and the `igor`
+command are clients: they use the HTTP API with an address and a credential (`Connection` in `shared/client.ts`
+and `macos/Logic.swift`), and nothing in the API or the web app assumes they are on the same machine. What they say
+about the machine ("this Mac", its name) comes from `GET /api/service`. One small part per client finds the igor of
+its own machine without being told: `src/service/local.ts` and `Connection.onThisMac`, which read `server.json` and
+the key.
+
+Managing the igor of this machine is something else, kept apart: `src/service`, which the command uses and the Mac
+app reaches by running the command (`macos/LocalService.swift`).
+
+## In the background
+
+- A launchd agent of the person's own, written and loaded by `src/service/launchd.ts`: one mechanism for the app,
+  the command and a checkout. Not `SMAppService`, which only an app can register, and which ties the job to one
+  bundle and its signature. `AssociatedBundleIdentifiers` makes Login Items show it as igor.
+- The label is `boo.igor.server` for `~/.igor` and has a hash of the folder for any other `IGOR_HOME`, so a test
+  never meets the real one.
+- Starts at login = the plist is in `~/Library/LaunchAgents`; otherwise it is in igor's home and launchd is given
+  it from there. `settings.startAtLogin` (true by default), changed with `PATCH /api/service`.
+- A server that ends with 0 was stopped and stays so; with anything else launchd starts it again. `SIGTERM` (a
+  restart, an update, logging out) leaves the VM on, so the assistants' computer is as it was. `igor stop` and the
+  app's Stop turn it off, too (`POST /api/service/stop {computer: true}`).
+- One server per home (`lock.ts`: a SQLite lock, dropped by the system however the process ends). In the background
+  a server waits for the home or its port and says why in `server.json`; in a terminal it says so and exits with 3.
+  When nobody chose the port and another program has it, the one in the background takes a free one and saves it.
+- The server watches its own files (`server/replaced.ts`), so it doesn't matter who changes them (Sparkle, Homebrew,
+  somebody in the Finder): another version in its place, and it starts again from it once nothing is working; the
+  app moved, and that one takes over; the app deleted, and it turns the computer off, removes its plist and ends.
+
+## The `igor` command (`src/cli`)
+
+`main.ts` has the client's commands (`ask`, `assistants`, `computer`, `status`, `open`) apart from the managing ones
+(`start`, `stop`, `restart`, `logs`, `uninstall`). `ask` posts to the assistant's main thread and follows its events
+like the web app, with the same reducer; the answer is on stdout, everything else on stderr. Approvals are asked on
+the terminal and can be answered anywhere. Text from assistants is printed without control characters. Exit codes:
+0 fine, 1 failed, 2 used wrongly, 3 igor isn't running, 130 interrupted.
+
+In the app it is `Contents/Resources/igor/bin/igor`, a script that runs `server/cli.mjs` on the bundled Node. The
+Homebrew cask links it; without Homebrew, Settings does (`src/service/command.ts`): into the first folder on
+everybody's PATH that can be written without a password, else `~/.local/bin`.
+
 ## The Mac app (`macos/`)
 
-A small Swift shell around the web app; every screen lives in the web app. `App.swift` is the lifecycle, the
-menus and the menu bar icon; `Window.swift` the WKWebView and what a browser would give the page (links to other
-sites, downloads, file pickers, dialogs, the microphone); `Look.swift` the cover shown until igor answers;
-`Server.swift` runs the bundled server; `Install.swift` the one-app-per-home lock and moving to Applications;
-`Updates.swift` is Sparkle, which holds an update while `GET /api/app` says igor is busy.
+A small Swift shell around the web app; every screen lives in the web app, and igor runs without it. `App.swift` is
+the lifecycle, the menus and the menu bar icon; `Igor.swift` follows whether igor answers; `Connection.swift` is the
+client; `LocalService.swift` runs the `igor` command to start and stop; `Window.swift` the WKWebView and what a
+browser would give the page (links to other sites, downloads, file pickers, dialogs, the microphone); `Look.swift`
+the cover shown while igor doesn't answer; `Install.swift` moves the app to Applications; `Updates.swift` is
+Sparkle, which holds an update while `GET /api/service` says igor is busy.
 
 `bash scripts/app/build-app.sh` makes `build/igor.app` (its header lists the options). With
-`IGOR_TEST_HOME=/tmp/x` it is a separate app to macOS that uses that folder and never touches login items or
-/Applications. What can be decided without a window is in `Logic.swift`, tested by `macos/tests/main.swift` as
-part of `pnpm test`.
+`IGOR_TEST_HOME=/tmp/x` it is a separate app to macOS that uses that folder as igor's home, and `user` in it as the
+person's, and never touches their login items or /Applications. What can be decided without a window is in
+`Logic.swift`, tested by `macos/tests/main.swift` as part of `pnpm test`.
+
+To try the background service without meeting a real igor, give it all of its own: `HOME`, a short `IGOR_HOME`
+(sockets), and in that home's `settings.json` `port`, `computer.viewPort`, `computer.colimaProfile` and
+`computer.container`; `IGOR_COMPUTER_PORT`, too. Then `igor uninstall --data --yes` cleans up.
 
 ## Running
 
 - `pnpm dev` (server with watch + Vite dev server proxying `/api` and `/mcp`).
-- `pnpm build && pnpm start` in production. The first time, in a terminal, it opens the browser.
-- `pnpm service install|status|restart|uninstall`: the launchd agent `boo.igor.server`
-  (`scripts/service.ts`). With Homebrew's Node it uses the path that survives `brew upgrade`.
-- `pnpm open`: opens the browser with the local key.
+- `pnpm build && pnpm start` in a terminal. The first time, it opens the browser.
+- `pnpm igor start|stop|restart|status|…`: in the background, from the checkout. With Homebrew's Node the job uses
+  the path that survives `brew upgrade`.
 
 ## The app's folder
 
@@ -375,10 +433,10 @@ part of `pnpm test`.
 `Contents/Resources/igor`. It runs on an Apple silicon Mac with nothing installed:
 
 ```
-bin/            node npm npx, limactl lima colima docker
+bin/            igor (the command), node npm npx, limactl lima colima docker
 node-bin/       links to node, npm and npx: what connectors get on their PATH
 lib/ share/     npm itself; Lima's templates and guest agent
-server/         the server as a few .mjs files (esbuild); no TypeScript, no node_modules
+server/         the server (main.mjs) and the command (cli.mjs) as a few .mjs files (esbuild); no TypeScript, no node_modules
 dist/web/       the web app
 prompts/ computer/ connectors/    read by the server at run time
 version.json    {version, build, commit}
@@ -393,7 +451,6 @@ It is started with `IGOR_APP=1 IGOR_RESOURCES=<folder> bin/node server/main.mjs`
 - Only the bundled docker, colima and limactl are used, and only published images of the computer:
   when one can't be downloaded igor says so and tries again, it never builds.
 - Claude Code and Codex aren't in it; they run inside the computer.
-- The server exits with 3 when its port is taken, so whoever started it can tell that from a crash.
 
 Node, Lima, Colima and the Docker CLI come from their projects' release files, pinned with checksums in
 `scripts/app/deps.ts`. `THIRD-PARTY-NOTICES` has the licence of every npm package whose code is in a

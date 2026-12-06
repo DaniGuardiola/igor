@@ -2,9 +2,9 @@
 
 Personal assistants that live on your Mac, with a computer of their own.
 
-You chat with them in a web app, like texting a capable friend. They read your mail, keep your
-calendar, find things in your files and passwords, and use their own Linux desktop with Chrome for
-everything else: booking forms, shops, portals. They do the reversible things on their own, ask
+You chat with them in an app, in your browser or from your phone, like texting a capable friend. They
+read your mail, keep your calendar, find things in your files and passwords, and use their own Linux
+desktop with Chrome for everything else: booking forms, shops, portals. They do the reversible things on their own, ask
 before anything that costs money or can't be undone, and only message you when there's something
 worth saying.
 
@@ -19,7 +19,8 @@ ChatGPT, through the plan you already have, so what an assistant works on is sen
 - [Requirements](#requirements)
 - [Install](#install)
 - [First run](#first-run)
-- [Keep it running](#keep-it-running)
+- [It keeps running](#it-keeps-running)
+- [In the terminal](#in-the-terminal)
 - [Connect your stuff](#connect-your-stuff)
 - [Use it from your phone](#use-it-from-your-phone-optional)
 - [Matrix](#matrix-optional)
@@ -28,21 +29,32 @@ ChatGPT, through the plan you already have, so what an assistant works on is sen
 
 ## Requirements
 
-- **A Mac** with macOS 13.5 (Ventura) or newer. Apple silicon or Intel.
+- **A Mac** with Apple silicon (M1 or newer) and macOS 13.5 (Ventura) or newer. On an Intel Mac,
+  [run it from source](#from-source).
 - **Memory:** 16 GB recommended, 8 GB minimum. The computer's VM takes half your RAM (up to 16 GB).
 - **Disk:** about 20 GB free. The computer's image is a ~2.4 GB download and ~9 GB on disk; the VM
   disk grows as the assistants use it (up to 100 GB).
 - **A Claude plan** (Pro or Max). ChatGPT (Plus or Pro) works too, per assistant.
-- **[Homebrew](https://brew.sh)**, then:
-
-  ```sh
-  brew install node pnpm colima docker
-  ```
-
-  That's Node 24 or newer, pnpm, and Colima with the Docker CLI (igor creates and runs its own VM;
-  you don't need Docker Desktop). Already have Node 24+? Leave `node` out.
 
 ## Install
+
+Download the [latest release](https://github.com/DaniGuardiola/igor/releases/latest), drag igor to Applications
+and open it. Or with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask daniguardiola/tap/igor
+```
+
+There's nothing else to install. It keeps itself up to date.
+
+### From source
+
+Instead of the app, to change igor or on an Intel Mac. You need Node 24 or newer, pnpm, and Colima with the
+Docker CLI (igor creates and runs its own VM; you don't need Docker Desktop):
+
+```sh
+brew install node pnpm colima docker
+```
 
 Clone it somewhere it can stay: igor runs from this folder.
 
@@ -51,11 +63,12 @@ git clone https://github.com/DaniGuardiola/igor.git
 cd igor
 pnpm install
 pnpm build
-pnpm start
+pnpm igor start
+pnpm igor open
 ```
 
-igor opens in your browser. It only listens on your Mac, and only answers a browser that has its key;
-`pnpm open` opens it with the key whenever you need to.
+Where this page says `igor …`, it is `pnpm igor …` in that folder. (`pnpm start` runs igor in the terminal
+instead of the background.)
 
 ## First run
 
@@ -76,17 +89,32 @@ their files, and the computer's health.
 
 ![The Computer page: the assistants' desktop, with Terminal, Files and Health tabs](docs/images/computer.jpg)
 
-## Keep it running
+## It keeps running
 
-Reminders and watches only work while igor runs, so let it run in the background. In another terminal,
-from the `igor` folder:
+igor works in the background from the moment you first open it, and starts again when you log in: reminders,
+and anything your assistants keep an eye on, don't need a window. Closing the window, or quitting the app,
+changes nothing for them.
+
+To stop igor, with the assistants' computer, choose **Stop igor** from its menu bar icon or run `igor stop`.
+**Settings** has a switch for starting at login.
+
+It also works in your browser: choose **Open in browser** from the menu bar icon, or run
+`igor open --browser`. igor only listens on your Mac, and only answers browsers that were opened that way.
+
+## In the terminal
+
+The `igor` command comes with Homebrew's igor. If you downloaded the app, **Settings** has a button that adds it.
 
 ```sh
-pnpm service install
+igor ask "what's on tomorrow?"        # asks your first assistant; igor ask juniper "…" asks that one
+git diff | igor ask "anything odd here?"
+igor status                           # also: assistants, computer, logs -f
+igor computer shell                   # a shell in the assistants' computer
+igor help
 ```
 
-It takes over from `pnpm start`, starts when you log in, and restarts if it crashes. There's also
-`pnpm service status`, `restart` and `uninstall`.
+When an assistant needs your OK for something, it asks right there. `--json` gives scripts something to read.
+It works over SSH, too.
 
 ## Connect your stuff
 
@@ -139,25 +167,13 @@ a domain on Cloudflare. Below, replace `example.com` with yours.
      - service: http_status:404
    ```
 
-   Run it with `cloudflared tunnel run igor` (or keep it running as its own service).
+   (**Settings → Web access** says igor's address for `service`, if yours isn't on port 7420.) Run it with
+   `cloudflared tunnel run igor`, or keep it running as its own service.
 2. **Access.** In Cloudflare Zero Trust, add a self-hosted application covering both hostnames,
    with a policy that allows only your email. Copy its **Application Audience (AUD) tag**.
-3. **Tell igor.** Add these to `~/.igor/settings.json`. igor keeps its own settings there too, so merge
-   them in: put the two `computer` lines inside the `computer` block that's already there.
-
-   ```json
-   {
-     "publicUrl": "https://igor.example.com",
-     "access": { "teamDomain": "https://YOUR-TEAM.cloudflareaccess.com", "aud": "YOUR_AUD_TAG" },
-     "computer": {
-       "viewHost": "igor-computer.example.com",
-       "viewOrigin": "https://igor-computer.example.com"
-     }
-   }
-   ```
-
-   Then `pnpm service restart`, and open `https://igor.example.com` on your
-   phone. Add it to your home screen for an app-like feel.
+3. **Tell igor.** In **Settings → Web access**, press **Set up** and fill in igor's address, your Access team
+   domain, the audience tag, and the address for the computer's screen. igor checks them and says what is
+   missing. Then open `https://igor.example.com` on your phone. Add it to your home screen for an app-like feel.
 
 The second hostname serves the computer's screen on its own origin, so nothing running in the
 computer can act as the app.
@@ -175,13 +191,14 @@ web app.
 
 ## Updating
 
-From the `igor` folder:
+The app updates itself while it's open: it downloads a new version and installs it when no assistant is working.
+**Check for updates** is in its menu bar icon. From source, in the `igor` folder:
 
 ```sh
 git pull
 pnpm install
 pnpm build
-pnpm service restart
+pnpm igor restart
 ```
 
 The computer updates itself: igor downloads and tests the new image in the background and switches
@@ -190,36 +207,43 @@ over when nothing is running. To switch sooner, press **Update now** on the Comp
 
 ## Uninstalling
 
-Stop `pnpm start` if it's running in a terminal. Then, from the `igor` folder:
-
 ```sh
-pnpm service uninstall                    # stop igor and remove it from your login items
-COLIMA_HOME=~/.igor/vm colima stop igor   # turn the computer off
-mv ~/.igor ~/.Trash/igor-data             # conversations, memory, settings, the computer: to the Trash
+igor uninstall
 ```
 
-Then delete the `igor` folder you cloned, and empty the Trash when you're sure. If you set up a tunnel, remove it with
-`cloudflared tunnel delete igor` and delete the Access application.
+It says exactly what goes, and asks first. Your assistants, conversations, files and settings stay in `~/.igor`;
+`igor uninstall --data` puts them in the Trash, with the computer. Installed with Homebrew? Then
+`brew uninstall --cask igor` does it (`--zap` takes `~/.igor`, too). From source, delete the `igor` folder
+afterwards.
+
+Without the command, throwing the app away is enough: igor notices, stops, and turns the computer off.
+
+If you set up a tunnel, remove it with `cloudflared tunnel delete igor` and delete the Access application.
 
 ## Troubleshooting
 
-**`pnpm install` or the first start hangs or times out.** If you use an outbound firewall such as LuLu or
-Little Snitch, look for its prompts: pnpm, Node, Colima and Docker all need to reach the internet. pnpm
-may ask twice, because it downloads the exact version igor uses.
+**Something hangs or times out, at the start or later.** If you use an outbound firewall such as LuLu or
+Little Snitch, look for its prompts: igor's own programs (Node, Lima, Colima, Docker) need to reach the internet,
+and from source pnpm, too. pnpm may ask twice, because it downloads the exact version igor uses.
 
-**The page asks for igor's key.** Run `pnpm open` in the `igor` folder.
+**The page asks for igor's key.** This browser wasn't let in yet: choose **Open in browser** from igor's menu bar
+icon, or run `igor open --browser`.
 
-**Nothing answers.** See what `pnpm service status` says and look at the end of the log
-(`tail -n 50 ~/.igor/logs/igor.log`), then `pnpm service restart`.
+**Nothing answers.** `igor status` says why, if igor knows. `igor logs` shows what happened, and `igor restart`
+starts it again. The log is `~/.igor/logs/igor.log`.
 
-**You moved the `igor` folder, or removed the Node version it used** (nvm, fnm…). Run
-`pnpm service install` again from the `igor` folder.
+**igor doesn't start at login.** Check that it is allowed in System Settings, under General, Login Items &
+Extensions.
 
-**Port 7420 is taken.** Set another one in `~/.igor/settings.json`, such as `"port": 7421` (create the
-file with `{ "port": 7421 }` if it isn't there), and start igor again. The computer's screen uses port
+**From source: you moved the `igor` folder, or removed the Node version it used** (nvm, fnm…). Run
+`pnpm igor start` in the folder.
+
+**Port 7420 is taken.** In the background, igor takes a free one by itself. To choose it, set one in
+`~/.igor/settings.json`, such as `"port": 7421` (create the file with `{ "port": 7421 }` if it isn't there),
+and start igor again. The computer's screen uses port
 7430; to change that one, add `"viewPort": 7431` inside `"computer"`.
 
-**"Docker and Colima are not installed on this Mac."** Run `brew install colima docker`. igor looks
+**"Docker and Colima are not installed on this Mac."** (From source.) Run `brew install colima docker`. igor looks
 for them in `/opt/homebrew/bin` and `/usr/local/bin`.
 
 **"The computer's VM did not start".** Run `COLIMA_HOME=~/.igor/vm colima start igor` in Terminal to see
@@ -227,7 +251,7 @@ the full error. (igor's VM is in its own folder, apart from any Colima of yours.
 `COLIMA_HOME=~/.igor/vm colima delete igor --data --force` deletes the computer with everything on it, and
 igor makes a fresh one when it restarts.
 
-**The computer is being built on this Mac.** The prebuilt image couldn't be downloaded (or isn't
+**The computer is being built on this Mac.** (From source.) The prebuilt image couldn't be downloaded (or isn't
 published yet right after a change), so igor builds it: about an hour, once.
 
 ## Development
@@ -240,10 +264,10 @@ pnpm typecheck
 pnpm lint
 ```
 
-Run `pnpm open` once to give your browser the key, then use port 5173.
+Run `pnpm igor open` once to give your browser the key, then use port 5173.
 
-Already using igor on this Mac? Stop it first (`pnpm service uninstall`; your data stays). `pnpm dev`
-uses the same port, data and computer, and `IGOR_HOME` alone only changes the data folder. To work on the server without a computer or accounts, run it with a fake brain:
+Already using igor on this Mac? Stop it first (`igor stop`). `pnpm dev` uses the same port, data and
+computer, and `IGOR_HOME` alone only changes the data folder. To work on the server without a computer or accounts, run it with a fake brain:
 `node --import tsx src/server/dev-core.ts` (port 7421, data in `~/.igor-dev-core`).
 
 To work on the UI without a server, computer or accounts, run the mock API and point Vite at it:
@@ -254,9 +278,11 @@ IGOR_API=http://127.0.0.1:7499 pnpm dev:web             # then open http://local
 ```
 
 `MOCK_SCENARIO=onboarding` starts it as a fresh install. Where things live: `src/server` (one folder
-per module, wired in `main.ts`), `src/web` (React app), `src/shared` (types), `prompts/` (what the
-assistants are told), `computer/` (the computer's image). The design is in
-[docs/architecture.md](docs/architecture.md).
+per module, wired in `main.ts`), `src/web` (React app), `src/cli` (the `igor` command), `src/service`
+(igor in the background), `src/shared` (types, and the client for the API), `macos/` (the app),
+`prompts/` (what the assistants are told), `computer/` (the computer's image). The design is in
+[docs/architecture.md](docs/architecture.md), and how a version is released in
+[docs/releasing.md](docs/releasing.md).
 
 ## License
 
