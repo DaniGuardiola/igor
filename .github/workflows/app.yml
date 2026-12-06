@@ -1,0 +1,61 @@
+# Checks a pull request: types, tests, and the Mac app built and packaged like a release, only signed
+# ad hoc. It needs no secrets, so it works for pull requests from forks too.
+name: app
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Release scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: shellcheck scripts/app/*.sh
+      - name: A version that could be released, with its notes
+        run: node scripts/app/release.ts check
+
+  app:
+    name: Mac app
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .deps # pinned downloads; the scripts hold the versions
+          key: app-deps-${{ hashFiles('scripts/app/**') }}
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: node --import tsx scripts/app/build-server.ts
+      - run: bash scripts/app/build-app.sh
+      - run: pnpm test # after the build: one test uses Sparkle's own tools
+      - run: scripts/app/release-package.sh --ad-hoc
+      # macOS blocks it until "Open Anyway" in System Settings, as it isn't notarized
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: igor-dmg
+          path: build/release/igor.dmg
+          retention-days: 3
