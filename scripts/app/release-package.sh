@@ -21,7 +21,7 @@ if [[ $ad_hoc == false ]]; then
 fi
 rm -rf "$out" && mkdir -p "$out"
 
-temporary=$(mktemp -d)
+temporary=$(mktemp -d) # only this user can look inside
 keychain=$temporary/release.keychain-db
 previous_keychains=()
 cleanup() {
@@ -33,7 +33,6 @@ trap cleanup EXIT
 
 identity=-
 if [[ $ad_hoc == false ]]; then
-  umask 077
   base64 --decode <<<"$APPLE_CERTIFICATE" > "$temporary/certificate.p12"
   printf '%s\n' "$APPLE_API_KEY" > "$temporary/AuthKey.p8"
   password=$(openssl rand -hex 32)

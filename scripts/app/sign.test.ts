@@ -46,7 +46,7 @@ test('signs from the inside out, each thing once', { skip: process.platform !== 
   for (const [to, from] of [['B', 'Versions/Current'], ['Versions/Current/S', 'S'], ['Versions/Current/Resources', 'Resources'], ['Versions/Current/U.app', 'U.app']])
     fs.symlinkSync(to!, path.join(app, framework, from!))
   const order = signingOrder(app).map((p) => path.relative(app, p))
-  assert.deepEqual([...order.slice(0, 3)].sort(), [`${framework}/Versions/B/helper`, 'Contents/Resources/igor/bin/node', 'Contents/Resources/igor/node_modules/not.app/addon.node'].sort())
+  assert.deepEqual(order.slice(0, 3).sort(), [`${framework}/Versions/B/helper`, 'Contents/Resources/igor/bin/node', 'Contents/Resources/igor/node_modules/not.app/addon.node'].sort())
   assert.deepEqual(order.slice(3), [`${framework}/Versions/B/U.app`, framework, ''])
 })
 

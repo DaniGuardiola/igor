@@ -35,10 +35,10 @@ export function isNewer(version: string, than: string): boolean {
 /** The version's section of CHANGELOG.md: "## 1.2.3", anything after the number (a date) is fine. */
 export function notesFor(changelog: string, version: string): string {
   const lines = changelog.split('\n')
-  const start = lines.findIndex((l) => /^## /.test(l) && l.slice(3).trim().split(/\s/)[0] === version)
+  const start = lines.findIndex((l) => l.startsWith('## ') && l.slice(3).trim().split(/\s/)[0] === version)
   const missing = `CHANGELOG.md needs a "## ${version}" section that says what changed.`
   if (start === -1) throw new ReleaseError(missing)
-  const length = lines.slice(start + 1).findIndex((l) => /^## /.test(l))
+  const length = lines.slice(start + 1).findIndex((l) => l.startsWith('## '))
   const notes = lines.slice(start + 1, length === -1 ? undefined : start + 1 + length).join('\n').trim()
   if (!notes) throw new ReleaseError(missing)
   return notes
