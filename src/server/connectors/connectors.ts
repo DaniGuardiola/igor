@@ -196,10 +196,21 @@ export function createConnectors(s: Services): ConnectorsService {
 
   const isCustom = (def: ConnectorDef) => !catalogById.has(def.id)
 
-  function enabled(id: string): boolean {
+  /** the owner's choice, or null: a built-in nobody has turned on or off yet */
+  function choice(id: string): boolean | null {
     const row = getDb().prepare('SELECT enabled FROM connector_setting WHERE id = ?').get(id) as { enabled: number } | undefined
-    return row ? row.enabled === 1 : true
+    return row ? row.enabled === 1 : null
   }
+
+  /** built-ins are off until the owner turns them on; what the owner added is on */
+  const enabled = (id: string): boolean => choice(id) ?? !catalogById.has(id)
+
+  function writeEnabled(id: string, on: boolean) {
+    getDb().prepare('INSERT INTO connector_setting (id, enabled) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled').run(id, on ? 1 : 0)
+  }
+
+  /** built-ins that can't be connected from igor yet are listed only once they are there */
+  const listed = (def: ConnectorDef) => !def.connected || choice(def.id) === true || def.connected()
 
   // ── per-tool policies: connector_setting.config = {"tools": {"<upstream name>": "ask"|"allow"|"off"}} ──
   function readConfig(id: string): Record<string, unknown> {
@@ -223,8 +234,8 @@ export function createConnectors(s: Services): ConnectorsService {
     const config: Record<string, unknown> = { ...readConfig(id), tools: map }
     if (!Object.keys(map).length) delete config.tools
     getDb()
-      .prepare('INSERT INTO connector_setting (id, config) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET config = excluded.config')
-      .run(id, JSON.stringify(config))
+      .prepare('INSERT INTO connector_setting (id, enabled, config) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET config = excluded.config')
+      .run(id, enabled(id) ? 1 : 0, JSON.stringify(config))
   }
 
   /** why a tool handed out earlier can't run any more (connector removed or off, tool turned off), or null */
@@ -441,7 +452,11 @@ export function createConnectors(s: Services): ConnectorsService {
       configurable: custom || !!def.settings?.length,
       ...(def.install && { installable: true, install: installOf(def) }),
     }
-    if (!enabled(def.id)) return { ...base, state: 'disabled', stateDetail: null }
+    if (!enabled(def.id)) {
+      // never decided, but its app is here and signed in: worth offering
+      const found = choice(def.id) === null && (await healthOf(def, fresh)).state === 'ready'
+      return { ...base, state: 'disabled', stateDetail: null, ...(found && { found }) }
+    }
     if (base.install?.state === 'installing') return { ...base, state: 'starting', stateDetail: `Setting up: ${base.install.step ?? 'starting'}…` }
     const h = await healthOf(def, fresh)
     if (h.state !== 'ready') return { ...base, state: h.state, stateDetail: h.detail }
@@ -623,7 +638,7 @@ export function createConnectors(s: Services): ConnectorsService {
   }
 
   return {
-    list: () => Promise.all(allDefs().map((d) => info(d))),
+    list: () => Promise.all(allDefs().filter(listed).map((d) => info(d))),
 
     async get(id) {
       const def = defById(id)
@@ -637,9 +652,7 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async setEnabled(id, on) {
       const def = defOrThrow(id)
-      getDb()
-        .prepare('INSERT INTO connector_setting (id, enabled) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled')
-        .run(id, on ? 1 : 0)
+      writeEnabled(id, on)
       if (!on) dropConnection(id)
       bump(id)
       changed()
@@ -649,6 +662,7 @@ export function createConnectors(s: Services): ConnectorsService {
     async install(id) {
       const def = defOrThrow(id)
       if (!def.install) throw new ConnectorInputError(`${def.name} has nothing to download.`)
+      if (choice(id) === null) writeEnabled(id, true) // setting it up is wanting it
       startInstall(def)
       return detailOf(def)
     },
@@ -711,6 +725,7 @@ export function createConnectors(s: Services): ConnectorsService {
         next[k] = value
       }
       writeValues(id, next)
+      if (choice(id) === null) writeEnabled(id, true) // setting it up is wanting it
       dropConnection(id)
       bump(id)
       try {
@@ -809,7 +824,7 @@ export function createConnectors(s: Services): ConnectorsService {
     revision: (id) => revisions.get(id) ?? 0,
 
     async readyIds() {
-      const all = await Promise.all(allDefs().map((d) => info(d)))
+      const all = await Promise.all(allDefs().filter(listed).map((d) => info(d)))
       return all.filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)
     },
 
@@ -826,8 +841,8 @@ export function createConnectors(s: Services): ConnectorsService {
       // first run ever: learn each MCP connector's tool list once so the UI and agents see it
       void Promise.all(
         defs.map(async (d) => {
-          const h = await healthOf(d)
-          if (d.mcp && h.state === 'ready' && enabled(d.id) && !cachedTools(d)) await conn(d).listTools()
+          if (!d.mcp || !enabled(d.id) || cachedTools(d)) return
+          if ((await healthOf(d)).state === 'ready') await conn(d).listTools()
         }),
       ).catch((e) => log.debug('warm-up', errMsg(e)))
     },

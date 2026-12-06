@@ -7,7 +7,8 @@
 //   contains "captcha" or "book" → asks for your hands (takeover)
 //   anything else → thinking, two tool steps, streamed answer
 // POST /__mock/scenario/onboarding|normal resets the state. "onboarding" (MOCK_SCENARIO=onboarding) starts
-// fresh: no assistants, no owner profile and no Matrix accounts, so the first run starts at /new.
+// fresh: no assistants, no owner profile, no Matrix accounts, nobody signed in, connectors off, and the
+// computer being set up (about 40 s; POST /__mock/computer/failed or /on ends it), so it starts at /new.
 //
 // New assistants (POST /api/agents { setup: true }) are drafts with a scripted fake assistant that sets
 // itself up as you chat: it greets you, asks your name on a first run (set_owner_profile), picks its
@@ -27,6 +28,7 @@ import type {
   ActionPart,
   Agent,
   Approval,
+  ComputerSetup,
   ConnectorDetail,
   ConnectorTestResult,
   CustomTransport,
@@ -93,6 +95,32 @@ const appListeners = new Set<(ev: unknown) => void>()
 let chatgptLogin: { url: string; code: string; expiresAt: string } | null = null
 let chatgptTimer: NodeJS.Timeout | undefined
 const chatgptBrain = () => data.brains.find((b) => b.id === 'chatgpt')!
+const claudeBrain = () => data.brains.find((b) => b.id === 'claude')!
+let claudeLogin: { url: string; expiresAt: string } | null = null
+
+/** the computer's first start: when it began, or 'failed'; null once it's done */
+let setupAt: number | 'failed' | null = null
+const SETUP: { step: ComputerSetup['step']; ms: number }[] = [
+  { step: 'vm', ms: 6_000 },
+  { step: 'download', ms: 24_000 },
+  { step: 'test', ms: 6_000 },
+  { step: 'start', ms: 4_000 },
+]
+function mockSetup(): ComputerSetup | null {
+  if (typeof setupAt !== 'number') return null
+  let t = (Date.now() - setupAt) / SPEED
+  for (const { step, ms } of SETUP) {
+    if (t < ms) return { step, fraction: step === 'download' ? t / ms : null, progress: step === 'download' ? `${((2.4 * t) / ms).toFixed(1)} of 2.4 GB` : null }
+    t -= ms
+  }
+  setupAt = null
+  return null
+}
+/** nobody can sign in before the computer is there */
+const brainsNow = () => {
+  const waiting = !!mockSetup() || setupAt === 'failed'
+  return data.brains.map((b) => (waiting && b.state === 'signed_out' ? { ...b, state: 'waiting', detail: "igor's computer isn't up yet. You can sign in once it is." } : b))
+}
 
 function reset(scenario: string) {
   for (const t of threads.values()) t.running?.abort()
@@ -116,7 +144,13 @@ function reset(scenario: string) {
   clearTimeout(chatgptTimer)
   chatgptLogin = null
   resetComputerMock()
-  Object.assign(chatgptBrain(), { state: 'signed_out', detail: "ChatGPT's sign-in stopped working. Sign in again to keep using it." })
+  claudeLogin = null
+  const fresh = scenario === 'onboarding'
+  setupAt = fresh ? Date.now() : null
+  if (fresh) connectors = connectors.filter((x) => !x.custom && x.id !== 'bank' && x.id !== 'findhub')
+  if (fresh) for (const x of connectors) Object.assign(x, { found: x.state === 'ready' && x.id === 'calendar', state: 'disabled', stateDetail: null })
+  Object.assign(claudeBrain(), fresh ? { state: 'signed_out', detail: 'Sign in to Claude to use it.' } : { state: 'ready', detail: null })
+  Object.assign(chatgptBrain(), { state: 'signed_out', detail: fresh ? 'ChatGPT is signed out.' : "ChatGPT's sign-in stopped working. Sign in again to keep using it." })
 }
 reset(process.env.MOCK_SCENARIO ?? 'normal')
 
@@ -459,7 +493,7 @@ const agentById = (id: string) => agents.find((a) => a.id === id)
 
 app.post('/__mock/scenario/:name', (c) => {
   reset(c.req.param('name'))
-  appEvent({ type: 'agents.changed' })
+  for (const type of ['agents.changed', 'computer.changed', 'connectors.changed', 'profile.changed']) appEvent({ type })
   return c.json({ ok: true })
 })
 
@@ -901,6 +935,7 @@ app.patch('/api/connectors/:id', async (c) => {
     const orig = data.connectors.find((k) => k.id === x.id)
     x.state = body.enabled ? (orig && orig.state !== 'disabled' ? orig.state : 'ready') : 'disabled'
     if (body.enabled && orig) x.stateDetail = orig.stateDetail
+    x.found = undefined
   }
   if (body.transport !== undefined) {
     const t = parseTransport(body.transport, true)
@@ -1032,7 +1067,26 @@ app.post('/api/connectors/:id/check', async (c) => {
   const x = connectorById(c.req.param('id'))
   return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
 })
-app.get('/api/brains', (c) => c.json(data.brains))
+app.get('/api/brains', (c) => c.json(brainsNow()))
+// Claude: a link, then any code works
+app.get('/api/brains/claude/login', (c) => c.json(claudeLogin))
+app.post('/api/brains/claude/login', async (c) => {
+  await sleep(600)
+  claudeLogin ??= { url: 'https://claude.com/cai/oauth/authorize?code=true', expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
+  return c.json(claudeLogin)
+})
+app.post('/api/brains/claude/login/code', async (c) => {
+  await sleep(600)
+  claudeLogin = null
+  Object.assign(claudeBrain(), { state: 'ready', detail: null })
+  appEvent({ type: 'brains.changed' })
+  for (const a of agents) greet(a)
+  return c.json(claudeBrain())
+})
+app.delete('/api/brains/claude/login', (c) => {
+  claudeLogin = null
+  return c.json({ ok: true })
+})
 app.get('/api/brains/chatgpt/login', (c) => c.json(chatgptLogin))
 app.post('/api/brains/chatgpt/login', async (c) => {
   if (chatgptBrain().state !== 'signed_out') return c.json({ error: 'ChatGPT is already signed in.' }, 409)
@@ -1102,17 +1156,26 @@ app.delete('/api/matrix/accounts/:id', async (c) => {
 
 app.get('/api/computer', (c) => {
   const active = [...takeovers.values()].find((t) => t.status === 'requested' || t.status === 'active') ?? null
+  const setup = mockSetup()
+  if (setup) return c.json({ state: 'starting', detail: 'Getting the computer ready (first time only)', setup, viewUrl: null, takeover: null, image: mockImageStatus() })
+  if (setupAt === 'failed') return c.json({ state: 'stopped', detail: "The computer image isn't ready: couldn't download it (no internet connection).", viewUrl: null, takeover: null })
   if (!mockComputerOn()) return c.json({ state: 'stopped', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() })
   return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: active, image: mockImageStatus() })
 })
 /** screenshots of the computer being off: POST /__mock/computer/off (or on) */
 app.post('/__mock/computer/:state', (c) => {
-  setMockComputerOn(c.req.param('state') !== 'off')
+  const state = c.req.param('state')
+  setupAt = state === 'failed' ? 'failed' : null
+  setMockComputerOn(state !== 'off')
   appEvent({ type: 'computer.changed' })
   return c.json({ ok: true })
 })
 app.post('/api/computer/start', (c) => {
   setMockComputerOn(true)
+  if (setupAt === 'failed') {
+    setupAt = Date.now()
+    return c.json({ state: 'starting', detail: null, setup: mockSetup(), viewUrl: null, takeover: null })
+  }
   return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() })
 })
 app.post('/api/computer/rollback', (c) => c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() }))

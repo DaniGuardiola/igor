@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { settings, updateSettings } from '../config'
-import { liveViewUrl, nightlyWindow, testMemoryGiB } from './computer'
-
-// deployment settings (empty by default): the public host and the live view's own host
-updateSettings({
-  publicUrl: 'https://igor.example.org',
-  computer: { ...settings().computer, viewHost: 'igor-computer.example.org', viewOrigin: 'https://igor-computer.example.org' },
-})
+import { nightlyWindow, testMemoryGiB } from './computer'
+import { computerAbsent } from './docker'
 
 test('nightlyWindow: 04:30–05:30 Paris time, with the local date', () => {
   // Dec: Paris = UTC+1
@@ -19,10 +13,16 @@ test('nightlyWindow: 04:30–05:30 Paris time, with the local date', () => {
   assert.equal(nightlyWindow(new Date('2026-07-01T02:45:00Z'), 'Europe/Paris').inWindow, true)
 })
 
-test('the live view is embedded from its own origin, never igor\'s', () => {
-  assert.equal(liveViewUrl(), `${settings().computer.viewOrigin}/computer/`)
-  assert.match(liveViewUrl(), /^https:\/\/[^/]+\/computer\/$/)
-  assert.notEqual(new URL(liveViewUrl()).origin, new URL(settings().publicUrl).origin)
+test("docker not reaching the computer isn't the command in it failing", () => {
+  for (const s of [
+    'Error response from daemon: No such container: igor-computer',
+    'Error response from daemon: container 0a1b is not running',
+    'Cannot connect to the Docker daemon at unix:///x/docker.sock. Is the docker daemon running?',
+    // before the first start Colima hasn't made the docker context
+    'Failed to initialize: unable to resolve docker endpoint: context "colima-igor": context not found: open /x/meta.json: no such file or directory',
+  ])
+    assert.ok(computerAbsent(s), s)
+  for (const s of ['', 'exec: "claude": executable file not found in $PATH', 'cat: /x: No such file or directory']) assert.ok(!computerAbsent(s), s)
 })
 
 test('the image test container gets a quarter of the VM, 2-4 GiB (it runs beside the live computer)', () => {

@@ -2,6 +2,7 @@
 // through Enable Banking. No payment capability exists.
 // State: ~/.igor/connectors/bank/banking.json ({ app: { id, privateKey }, banks: [...], cursors }).
 import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { connectorDir, fail, json, needsSetup, ready, type ConnectorDef, type Health, type NativeTool } from './common'
@@ -311,7 +312,7 @@ async function health(): Promise<Health> {
   } catch {
     return needsSetup("The saved bank settings can't be read.")
   }
-  if (!data.app || data.banks.length === 0) return needsSetup(`Banking isn't connected yet: no banks are linked (${connectorDir(ID)}).`)
+  if (!data.app || data.banks.length === 0) return needsSetup(`Banking isn't connected yet: no banks are linked.`)
   const expired = data.banks.filter((b) => b.needsReconnect || Date.parse(b.expiresAt) <= Date.now())
   if (expired.length === data.banks.length) return needsSetup(`Bank access ended for ${expired.map((b) => b.aspsp.name).join(', ')}; it needs re-linking.`)
   return ready
@@ -324,6 +325,7 @@ export const bank: ConnectorDef = {
   icon: 'landmark',
   capabilities: ['See accounts and balances', 'Read transactions', 'No payments'],
   health,
+  connected: () => existsSync(path.join(connectorDir(ID), 'banking.json')),
   native: { tools: bankTools },
   setupHint:
     "Your banks are linked through Enable Banking, read-only: assistants can see balances and transactions but can't pay. Linking a bank, or re-linking one when its access ends (about every 180 days), can't be done from igor yet.",

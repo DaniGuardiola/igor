@@ -173,12 +173,11 @@ test('a sign-in failure becomes one clear RUN_ERROR and status turns signed_out 
 
 test('a computer that is down is one clear error, not a sign-in problem', async () => {
   const down = createChatgptBrain(s, { check: async () => 'ok', probe: async () => ({ mtime: null, loggedIn: false, detail: null, models: null, down: 'Error response from daemon: container x is not running' }) })
-  // nothing known yet: signed out, in plain words (no Docker text), and signing in starts the computer
+  // nothing known yet: waiting, in plain words (no Docker text)
   const st = await down.status()
-  assert.equal(st.state, 'signed_out')
-  assert.equal(st.detail, "igor's computer isn't up yet. Signing in starts it.")
+  assert.equal(st.state, 'waiting')
+  assert.equal(st.detail, "igor's computer isn't up yet. You can sign in once it is.")
   await down.stop?.()
-
 })
 
 test('a sign-in while the computer was down starts it and asks again: no new sign-in when Codex is signed in', async () => {
@@ -194,7 +193,7 @@ test('a sign-in while the computer was down starts it and asks again: no new sig
       throw new Error('should not start')
     },
   })
-  assert.equal((await brain.status()).state, 'signed_out')
+  assert.equal((await brain.status()).state, 'waiting')
   await assert.rejects(brain.login!.start(), /already signed in/)
   assert.equal(ensured, 1)
   assert.equal(spawned, 0)

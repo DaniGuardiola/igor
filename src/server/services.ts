@@ -233,6 +233,8 @@ export interface ComputerService {
    * when the computer can't run.
    */
   ensureUp(opts?: { signal?: AbortSignal; onStarting?: () => void }): Promise<void>
+  /** a start is in progress and nothing can run in the computer yet (a first setup takes minutes) */
+  settingUp?(): boolean
   /** a harness found the computer gone: the next ensureUp checks it again (and starts it if needed) */
   markSuspect(): void
   tools(agent: Agent): ToolDef[]

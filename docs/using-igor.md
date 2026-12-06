@@ -70,11 +70,10 @@ The assistants have their own Linux desktop with Chrome, signed in to whatever y
 They use it for whatever no connector covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
-  link. Open it, do the bit, press Done, and they carry on. (Like the screen below, this needs remote
-  access.)
+  link. Open it, do the bit, press Done, and they carry on. To open it from your phone, set up
+  [remote access](../README.md#use-it-from-your-phone-optional).
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
-  files (with the history of every change) and its health. The screen needs
-  [remote access](../README.md#use-it-from-your-phone-optional) set up.
+  files (with the history of every change) and its health.
 - They never buy, pay or send anything as you in the browser without your go-ahead for that
   exact thing.
 
@@ -96,10 +95,10 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
 - **A connector isn't ready:** the connectors page says why in plain words (often "Proton Mail
   Bridge isn't running" or "Beeper Desktop is closed"). Setup for each one is in
   [connectors.md](connectors.md).
-- **Nothing answers at all:**
+- **Nothing answers at all:** from the `igor` folder,
 
   ```sh
-  node --import tsx scripts/service.ts status
-  tail -n 100 ~/.igor/logs/server.log
-  node --import tsx scripts/service.ts restart
+  pnpm service status
+  tail -n 50 ~/.igor/logs/server.log
+  pnpm service restart
   ```

@@ -4,12 +4,13 @@ import type { Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES, type BakeResult } from '@shared/api'
-import type { AgentSees } from '@shared/types'
+import type { AgentSees, ComputerStatus } from '@shared/types'
 import { kvGet } from '../db'
 import { seenTools, seesKey, type StoredSees } from '../agents/sees'
 import type { Services } from '../services'
 import { FileOpError, looksLikeText, parseTreePath } from '../computer/files'
 import { HttpError } from './routes'
+import { viewUrlFor } from './view'
 
 /** a panel failure → an HTTP error (FileOpError and errors with a `status` keep theirs; others are 409) */
 function asHttp(e: unknown, fallback: 400 | 404 | 409 | 503 = 409): never {
@@ -46,7 +47,7 @@ const writeSchema = z.object({ path: treePath, content: z.string().max(FILE_TEXT
 const createSchema = z.object({ path: treePath, kind: z.enum(['file', 'dir']) })
 const renameSchema = z.object({ from: treePath, to: treePath })
 const restoreSchema = z.object({ path: treePath })
-const emptyTrashSchema = z.object({ root: z.enum(['agents', 'shared', 'files', 'workspace']) })
+const emptyTrashSchema = z.object({ root: z.enum(['agents', 'shared', 'files', 'workspace', 'home']) })
 const revertSchema = z.object({ path: treePath, commit: z.string().regex(/^[0-9a-f]{7,40}$/, 'Not a version.') })
 const bakeSchema = z.object({ kind: z.enum(['apt', 'uv', 'npm', 'pipx', 'bin']), name: z.string().min(1).max(200) })
 
@@ -70,13 +71,16 @@ const historyRel = (raw: string) => {
   return t.path
 }
 
+/** the computer's status, with the live view's address for the browser that asks */
+export const withView = (c: Context, st: ComputerStatus): ComputerStatus => ({ ...st, viewUrl: viewUrlFor((n) => c.req.header(n)) })
+
 export function computerPanelRoutes(api: Hono, s: Services) {
   const panels = () => s.computer.panels
   const files = () => s.computer.panels.files
 
   // ── health ──
   api.get('/computer/health', async (c) => c.json(await guard(() => panels().health(), 503)))
-  api.post('/computer/update', async (c) => c.json(await guard(() => panels().updateNow())))
+  api.post('/computer/update', async (c) => c.json(withView(c, await guard(() => panels().updateNow()))))
   api.post('/computer/sessions/:session/stop', async (c) => {
     await guard(() => panels().stopSession(c.req.param('session')))
     return c.json({ ok: true as const })

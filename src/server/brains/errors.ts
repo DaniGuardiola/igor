@@ -66,6 +66,9 @@ function resetPhrase(resetsAt: number | undefined, timezone: string): string {
  * The computer under a brain isn't answering. `reason` is the computer service's own sentence (fit for
  * the owner); Docker's raw output stays in the log.
  */
+/** a brain's status while igor's computer isn't up and its sign-in isn't known */
+export const WAITING_DETAIL = "igor's computer isn't up yet. You can sign in once it is."
+
 export function computerDownMessage(brain: string, reason?: string): string {
   const why = reason?.trim().replace(/\s+/g, ' ').slice(0, 240)
   return why

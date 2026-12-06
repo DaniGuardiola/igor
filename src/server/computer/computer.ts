@@ -3,14 +3,14 @@
 // agents' computer tools, takeovers and the live-view proxy.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Agent, ComputerHealth, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
+import type { Agent, ComputerHealth, ComputerSetup, ComputerSetupStep, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
 import type { BakeResult } from '@shared/api'
 import { bus } from '../bus'
-import { IS_DEV, paths, settings, updateSettings } from '../config'
+import { paths, settings, updateSettings } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import type { ComputerPanels, ComputerService, Services } from '../services'
-import { binds, CDP_PORT, CHROME_PROFILE, colima, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, killSession, run, runArgs, RUNTIME_MOUNT, spawnExec, VIEW_PORT, volumes } from './docker'
+import { binds, CDP_PORT, CHROME_PROFILE, colima, computerAbsent, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, killSession, run, runArgs, RUNTIME_MOUNT, spawnExec, VIEW_PORT, volumes } from './docker'
 import { backupSpaceProblem, CLEAR_CACHES_SCRIPT, emptyChores, freeBytesAt, imagesToPrune, listBackups, nextChore, parseFreed, parseMemorySample, runBackup, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
 import { createFiles } from './files'
 import { bakeInto, disksOf, INVENTORY_FILE, isTerminalSession, longLivedOf, packagesWritable, parseInventory, parseSessionList, parseStatus, sessionsOf, STATUS_FILE, summarize, type RawStatus, type SessionLookup } from './health'
@@ -19,7 +19,8 @@ import { createTerminals } from './terminal'
 import { LOCAL_REPO, PREVIOUS_TAG } from './image'
 import { type BusyCheck, createImageManager, IMAGE_POLL_MS, rolloutDecision } from './image'
 import { imageHash, imageRepo } from './image-hash'
-import { createProxy, VIEW_PREFIX } from './proxy'
+import { createProxy } from './proxy'
+import { pullThroughApi, type PullProgress } from './pull'
 import { ingestTabLists, READ_TAB_LISTS, remapByUrl, staleTabs, type TabMap } from './tabs'
 import { createTakeovers, openTakeover, takeoverFlagArgv } from './takeover'
 import { computerTools } from './tools'
@@ -27,16 +28,6 @@ import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, re
 import { ownerTimezone } from '../owner'
 
 const log = logger('computer')
-
-/**
- * Where the web app embeds the live view: its own origin (settings().computer.viewOrigin, e.g.
- * https://igor-computer.example.org/computer/), so the container's pages never run as igor's origin.
- * In development, or with no view host set, igor's host serves it locally.
- */
-export const liveViewUrl = () => {
-  const origin = settings().computer.viewOrigin.replace(/\/+$/, '')
-  return IS_DEV || !origin ? VIEW_PREFIX : `${origin}${VIEW_PREFIX}`
-}
 
 const HEALTH_EVERY_MS = 60_000
 /** the container was seen running this recently: a harness start skips the check (it fails loudly anyway) */
@@ -124,6 +115,8 @@ export function createComputer(s: Services): ComputerService {
   }
   let ensuring: Promise<void> | null = null
   let phase = ''
+  /** the part of the start/update in progress that `phase` belongs to */
+  let step: ComputerSetupStep = 'vm'
   let lastError: string | null = null
   let cdpOk = false
   let cdpFailures = 0
@@ -169,8 +162,29 @@ export function createComputer(s: Services): ComputerService {
     return `${phase}: ${what}${img.progress ? ` (${img.progress})` : ''}`
   }
 
+  const SETUP_STEPS = { idle: 'download', checking: 'download', pulling: 'download', building: 'build', testing: 'test' } as const
+  /** the start/update in progress, for the progress shown while igor is set up */
+  const setup = (): ComputerSetup => {
+    if (step !== 'download') return { step, fraction: null, progress: null }
+    const img = images.state()
+    return { step: SETUP_STEPS[img.phase], fraction: img.fraction, progress: img.progress }
+  }
+
+  /** the download through Docker's API (it says how far it is), or with the CLI where that can't work */
+  async function pullImage(ref: string, o: { timeoutMs: number; onProgress(p: PullProgress): void }) {
+    const ctx = await docker(['context', 'inspect', dockerContext(), '--format', '{{.Endpoints.docker.Host}}'], { timeoutMs: 15_000 })
+    const socket = ctx.stdout.trim().match(/^unix:\/\/(\/.+)$/)?.[1]
+    if (ctx.code === 0 && socket) {
+      const r = await pullThroughApi(socket, ref, o)
+      // a private image: the API has no credentials, the CLI may (docker login)
+      if (r.code === 0 || !/denied|unauthorized|ENOENT|ECONNREFUSED/i.test(r.stderr)) return r
+    }
+    return docker(['pull', ref], { timeoutMs: o.timeoutMs })
+  }
+
   const images = createImageManager({
     docker,
+    pull: pullImage,
     runTest: runImageTest,
     hash: () => imageHash(paths.repo),
     imageRepo: () => imageRepo(process.env, settings().computer.imageRepo),
@@ -231,6 +245,7 @@ export function createComputer(s: Services): ComputerService {
   }
 
   async function ensureDocker() {
+    step = 'vm'
     if (await dockerUp()) return
     const profile = settings().computer.colimaProfile
     if (findBinary('colima') === 'colima' && findBinary('docker') === 'docker') throw new ComputerError('Docker and Colima are not installed on this Mac.')
@@ -283,7 +298,8 @@ export function createComputer(s: Services): ComputerService {
       refreshImage(retry)
       return null
     }
-    phase = 'Getting the computer ready (first time only, takes a few minutes)'
+    phase = 'Getting the computer ready (first time only)'
+    step = 'download'
     changed()
     lastImageCheck = Date.now()
     const st = await images.ensure(retry)
@@ -317,6 +333,7 @@ export function createComputer(s: Services): ComputerService {
 
   async function createContainer() {
     phase = 'Creating the computer'
+    step = 'start'
     changed()
     // bind sources must exist, or docker refuses the mount
     for (const b of binds()) fs.mkdirSync(b.source, { recursive: true })
@@ -331,6 +348,7 @@ export function createComputer(s: Services): ComputerService {
   async function recreate(why: string) {
     log.info(`recreating the computer container (${why}); the volumes are kept`)
     phase = 'Updating the computer'
+    step = 'start'
     changed()
     await docker(['rm', '-f', container()], { timeoutMs: 60_000 })
     await createContainer()
@@ -372,6 +390,7 @@ export function createComputer(s: Services): ComputerService {
     else if (decision === 'recreate') await recreate('new image or settings')
     else if (decision === 'start' || (decision === 'wait' && info?.status !== 'running')) {
       phase = 'Starting the computer'
+      step = 'start'
       changed()
       const r = await docker(['start', container()], { timeoutMs: 60_000 })
       if (r.code !== 0) throw new ComputerError(`Couldn't start the computer container: ${lastLine(r.stderr)}`)
@@ -379,6 +398,7 @@ export function createComputer(s: Services): ComputerService {
     // harnesses can start now; Chrome (the browser, not the brains) may take a while longer
     markUp()
     phase = 'Waiting for Chrome'
+    step = 'start'
     changed()
     cdpOk = await waitForChrome(120_000)
     if (!cdpOk) throw new ComputerError('The computer is up but Chrome is not answering yet.')
@@ -391,9 +411,12 @@ export function createComputer(s: Services): ComputerService {
     upReached = false
     containerUp = new Promise<void>((r) => {
       markUp = () => {
+        const first = !upReached
         upReached = true
         upSeenAt = Date.now()
         r()
+        // the brains' sign-ins can be read (and done) now
+        if (first) bus.publish({ type: 'brains.changed' })
       }
     })
     ensuring = (async () => {
@@ -927,7 +950,8 @@ export function createComputer(s: Services): ComputerService {
   // ── service ──────────────────────────────────────────────────────────────────
   const service: ComputerService = {
     async status(): Promise<ComputerStatus> {
-      const base = { viewUrl: liveViewUrl(), takeover: openTakeover() }
+      // viewUrl depends on where the request comes from: routes.ts fills it in (http/view.ts)
+      const base = { viewUrl: null, takeover: openTakeover() }
       const extra = async (info: Awaited<ReturnType<typeof inspectContainer>> | null) => {
         const img = images.state()
         let updateReady = false
@@ -952,7 +976,7 @@ export function createComputer(s: Services): ComputerService {
           vm: { restartNeeded: changes.length > 0, changes },
         }
       }
-      if (ensuring) return { state: 'starting', detail: phaseText() || 'Starting', ...base, ...(await extra(null)) }
+      if (ensuring) return { state: 'starting', detail: phaseText() || 'Starting', setup: setup(), ...base, ...(await extra(null)) }
       if (statusCache && Date.now() - statusCache.at < 5_000) return { ...statusCache.value, takeover: base.takeover }
       let value: ComputerStatus
       const info = await inspectContainer()
@@ -1000,6 +1024,7 @@ export function createComputer(s: Services): ComputerService {
       const applying = exclusive(async () => {
         if (have) {
           phase = `Restarting the Linux VM (Colima "${profile}") with its new settings`
+          step = 'vm'
           changed()
           ensureMountDirs(want.mounts)
           log.info(`applying colima ${profile} settings: ${vmDifferences(have, want).join('; ')}`)
@@ -1018,6 +1043,7 @@ export function createComputer(s: Services): ComputerService {
 
     ensureRunning,
     ensureUp,
+    settingUp: () => !!ensuring && !upReached,
 
     markSuspect() {
       // a harness found the computer gone: the next ensureUp checks (and starts it) instead of trusting it
@@ -1085,9 +1111,6 @@ function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
     signal.removeEventListener('abort', onAbort),
   )
 }
-
-/** docker says the container isn't there or isn't running (so nothing runs in it) */
-const computerAbsent = (stderr: string) => /no such container|is not running|is restarting|cannot connect to the docker daemon/i.test(stderr)
 
 function lastLine(s: string): string {
   const lines = s.trim().split('\n').filter(Boolean)

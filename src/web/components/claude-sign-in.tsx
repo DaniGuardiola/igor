@@ -16,7 +16,8 @@ const POLL_MS = 5_000
 /** how long "Sign out of Claude" waits for the second tap */
 const CONFIRM_MS = 4_000
 
-export function ClaudeSignIn({ brain, className, allowSignOut = false }: { brain: BrainStatus; className?: string; allowSignOut?: boolean }) {
+/** `primary`: signing in is what this page is for right now */
+export function ClaudeSignIn({ brain, className, allowSignOut = false, primary = false }: { brain: BrainStatus; className?: string; allowSignOut?: boolean; primary?: boolean }) {
   const qc = useQueryClient()
   const signedOut = brain.id === 'claude' && brain.state === 'signed_out'
   const login = useQuery({
@@ -106,7 +107,7 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false }: { brain
 
   if (brain.id !== 'claude') return null
   if (!signedOut) {
-    if (!allowSignOut || brain.state === 'unavailable') return null
+    if (!allowSignOut || brain.state === 'unavailable' || brain.state === 'waiting') return null
     // two taps: signing back in takes the whole claude.ai round trip
     return (
       <button
@@ -131,7 +132,7 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false }: { brain
   if (!pending) {
     return (
       <div className={cn('space-y-2', className)}>
-        <Button variant="outline" size="sm" loading={start.isPending} onClick={() => start.mutate()}>
+        <Button variant={primary ? 'primary' : 'outline'} size={primary ? 'md' : 'sm'} loading={start.isPending} onClick={() => start.mutate()}>
           {start.isPending ? 'Getting the sign-in link…' : error ? 'Try again' : 'Sign in to Claude'}
         </Button>
         {error ? <p className="text-[13px] text-destructive">{error}</p> : null}

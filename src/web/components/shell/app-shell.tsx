@@ -100,7 +100,7 @@ function BackToSetup() {
   }, [id, agents.data, draft])
   if (!draft?.setup) return null
   return (
-    <div className="flex w-full items-center gap-2 border-t border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
+    <div className="mb-2.5 flex w-full items-center gap-2 border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
       <Link
         to="/new/$agentId"
         params={{ agentId: draft.id }}

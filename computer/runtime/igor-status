@@ -20,7 +20,14 @@ proc_json() { jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
   {pid:(.[0]|tonumber), user:.[1], ageSeconds:(.[2]|tonumber), rssBytes:((.[3]|tonumber)*1024), name:.[4], command:.[5]})'; }
 top=$(head -n 5 <<<"$procs" | proc_json)
 old=$(awk -F'\t' '$3 > 86400 && $4 > 204800' <<<"$procs" | proc_json)
-chrome_kb=$(awk -F'\t' '$6 ~ /--user-data-dir=\/config\/chrome/ {s+=$4} END {print s+0}' <<<"$procs")
+# Chrome's processes share most of their memory (RSS counts it once each, and the binary's file pages):
+# their own proportional share, so it adds up with the total. Only the desktop user may read it.
+as_abc() { if [ "$(id -un)" = abc ]; then "$@"; else s6-setuidgid abc "$@"; fi; }
+chrome_pids=$(awk -F'\t' '$6 ~ /--user-data-dir=\/config\/chrome/ {print $1}' <<<"$procs")
+chrome_kb=$(for p in $chrome_pids; do echo "/proc/$p/smaps_rollup"; done | as_abc xargs -r cat 2>/dev/null |
+  awk '/^Pss_(Anon|Shmem):/ {s+=$2} END {print s+0}')
+# a kernel without it: the sum of the RSS is better than nothing
+[ -n "$chrome_pids" ] && [ "${chrome_kb:-0}" -eq 0 ] && chrome_kb=$(awk -F'\t' '$6 ~ /--user-data-dir=\/config\/chrome/ {s+=$4} END {print s+0}' <<<"$procs")
 
 # /cache is a volume on the VM's own disk: df would report the whole disk, so measure the folder itself
 # (size 0 = "no size of its own")

@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { AgentDetail, UpdateAgentInput } from '@shared/api'
-import type { Agent, OwnerProfile, SetupState } from '@shared/types'
+import type { Agent, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
 import { AvatarPicker } from '@web/components/avatar-picker'
 import { ConnectorIcon } from '@web/components/icons'
 import { BrainMark, brainState } from '@web/components/status'
@@ -19,7 +19,7 @@ import { Pill } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
-import { keys, useAgentAvatars, useBrains, useConnectors, useMatrixAccounts, useProfile, useSetup } from '@web/lib/queries'
+import { keys, useAgentAvatars, useBrains, useConnectorToggle, useConnectors, useMatrixAccounts, useProfile, useSetup } from '@web/lib/queries'
 import { agentName, browserTimezone, cn } from '@web/lib/utils'
 import { markReturnToSetup } from '@web/lib/return-to-setup'
 import { useChangeGlow, useLiveField, type FlushRegistry } from './live-field'
@@ -315,8 +315,8 @@ function BrainField({ agent, patch }: { agent: Agent; patch: Patch }) {
               <BrainMark id={b.id} className="size-8 rounded-lg [&_svg]:size-4" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] font-medium">{b.name}</span>
-                <span className={cn('block truncate text-[11.5px]', st.tone === 'success' ? 'text-muted-foreground' : 'text-warning-foreground')}>
-                  {st.label}
+                <span className={cn('block truncate text-[11.5px]', st.tone === 'success' || b.state === 'waiting' ? 'text-muted-foreground' : 'text-warning-foreground')}>
+                  {b.state === 'waiting' ? 'Waiting' : st.label}
                 </span>
               </span>
             </button>
@@ -339,11 +339,13 @@ function BrainField({ agent, patch }: { agent: Agent; patch: Patch }) {
         </Select>
       ) : null}
       {brain && brain.state !== 'ready' && brain.state !== 'rate_limited' ? (
-        <p className="text-[12.5px] leading-snug text-warning-foreground">
-          {brain.name} isn’t ready yet.{' '}
-          <Link to="/settings" hash="brains" className="font-medium underline underline-offset-2">
-            Sign in
-          </Link>
+        <p className="text-[12.5px] leading-snug text-muted-foreground">
+          {brain.state === 'waiting' ? 'Waiting for the computer to be ready.' : `${brain.name} isn’t ready yet.`}{' '}
+          {brain.state === 'waiting' ? null : (
+            <Link to="/settings" hash="brains" onClick={() => markReturnToSetup(agent.id)} className="font-medium underline underline-offset-2">
+              {brain.state === 'signed_out' ? 'Sign in' : 'See why'}
+            </Link>
+          )}
         </p>
       ) : null}
     </div>
@@ -465,8 +467,21 @@ function useConnectorToggles(agent: Agent, patch: Patch) {
 function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
   const connectors = useConnectors()
   const toggles = useConnectorToggles(agent, patch)
+  const turnOn = useConnectorToggle()
   if (!connectors.data) return <Skeleton className="h-32 rounded-2xl" />
-  const list = connectors.data.filter((c) => c.state !== 'disabled')
+  // what's on, and what was found on this Mac: switching one of those on here turns it on altogether
+  const list = connectors.data.filter((c) => c.state !== 'disabled' || c.found)
+  const set = async (c: ConnectorInfo, on: boolean) => {
+    if (on && c.state === 'disabled') {
+      try {
+        await turnOn.mutateAsync({ id: c.id, enabled: true })
+      } catch (e) {
+        toast.error(humanError(e))
+        return
+      }
+    }
+    toggles.toggle(c.id, on)
+  }
   const name = agent.name.trim() || 'them'
   return (
     <div>
@@ -481,15 +496,18 @@ function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
                 <ConnectorIcon name={c.icon} className="size-[17px] shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{c.name}</span>
-                  {c.state !== 'ready' ? (
+                  {c.state === 'disabled' ? (
+                    <span className="block truncate text-[12px] text-muted-foreground">Found on this Mac</span>
+                  ) : c.state !== 'ready' ? (
                     <Link to="/connectors/$id" params={{ id: c.id }} onClick={() => markReturnToSetup(agent.id)} className="block truncate text-[12px] text-warning-foreground hover:underline">
                       Needs setting up
                     </Link>
                   ) : null}
                 </span>
                 <Switch
-                  checked={on}
-                  onCheckedChange={(v) => toggles.toggle(c.id, v)}
+                  checked={on && c.state !== 'disabled'}
+                  disabled={turnOn.isPending && turnOn.variables?.id === c.id}
+                  onCheckedChange={(v) => void set(c, v)}
                   aria-label={`Let ${name} use ${c.name}`}
                 />
               </li>
@@ -499,11 +517,10 @@ function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
       )}
       <Link
         to="/connectors"
-        search={{ add: 1 }}
         onClick={() => markReturnToSetup(agent.id)}
         className="mt-2 inline-flex items-center gap-1 rounded text-[12.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
       >
-        <Plus className="size-3.5" /> Connect something else
+        <Plus className="size-3.5" /> {list.length ? 'Connect something else' : 'Connect mail, chats and more'}
       </Link>
     </div>
   )

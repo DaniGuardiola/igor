@@ -17,12 +17,12 @@ test('nothing happens while busy or during a takeover', () => {
   assert.equal(nextChore(base), null)
 })
 
-test('Chrome is recycled above 3 GB after 10 idle minutes, at most hourly', () => {
+test('Chrome is recycled above 2 GB after 10 idle minutes, at most hourly', () => {
   const big = { ...base, chromeRssBytes: 3.5 * 1024 ** 3 }
   assert.equal(nextChore({ ...big, idleMs: CHROME_IDLE_MS - 1 }), null)
   assert.equal(nextChore({ ...big, idleMs: CHROME_IDLE_MS }), 'recycle-chrome')
   assert.equal(nextChore({ ...big, state: { ...fresh, lastChromeRecycleAt: ago(30 * 60_000) } }), null)
-  assert.equal(nextChore({ ...base, chromeRssBytes: 2.9 * 1024 ** 3 }), null)
+  assert.equal(nextChore({ ...base, chromeRssBytes: 1.9 * 1024 ** 3 }), null)
 })
 
 test('weekly tidy, then weekly backup, after 30 quiet minutes; a failure waits a day', () => {

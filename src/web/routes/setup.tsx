@@ -4,20 +4,24 @@
 // the same conversation continues.
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useParams } from '@tanstack/react-router'
-import { Check, PanelRight, RotateCcw, Trash2, X } from 'lucide-react'
+import { Cable, Check, Cpu, MenuIcon, Monitor, PanelRight, RotateCcw, Settings, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
-import type { Agent, SetupState } from '@shared/types'
+import type { Agent, BrainStatus, SetupState } from '@shared/types'
 import { useNavigateAction, type ActionHandler } from '@web/components/chat/action-card'
 import type { ComposerHandle } from '@web/components/chat/composer'
+import { ChatGptSignIn } from '@web/components/chatgpt-sign-in'
+import { ClaudeSignIn } from '@web/components/claude-sign-in'
+import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { ThreadView } from '@web/components/chat/thread-view'
 import type { FlushRegistry } from '@web/components/setup/live-field'
 import { ProfilePanel } from '@web/components/setup/profile-panel'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { BottomSheet, Confirm } from '@web/components/ui/dialog'
+import { Menu } from '@web/components/ui/menu'
 import { Tooltip } from '@web/components/ui/tooltip'
 import { api, humanError } from '@web/lib/api'
 import { keys, useAgentDetail, useAgents, useBrains, useProfile } from '@web/lib/queries'
@@ -117,6 +121,12 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
   }
   const focusName = () => focusField(() => nameRef.current)
   const focusBlocker = () => focusField(() => (!hasName ? nameRef.current : document.getElementById('setup-you')))
+
+  /** a page elsewhere in the app: it offers a way straight back here */
+  const leave = (to: '/computer' | '/connectors' | '/settings') => {
+    markReturnToSetup(agent.id)
+    void navigate({ to })
+  }
 
   const onAction: ActionHandler = (part) => {
     // while it's being set up, its settings are the panel right here
@@ -235,7 +245,21 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
               </Link>
             </Tooltip>
           ) : (
-            <span className="w-1" />
+            // the first one: there's nothing to go back to yet, but the rest of igor is there to look at
+            <Menu
+              align="start"
+              trigger={
+                <Button variant="quiet" size="icon" aria-label="Menu">
+                  <MenuIcon strokeWidth={1.75} />
+                </Button>
+              }
+              items={[
+                { label: 'Pick another brain', icon: <Cpu />, onSelect: () => void navigate({ to: '/new' }) },
+                { label: 'Computer', icon: <Monitor />, onSelect: () => leave('/computer') },
+                { label: 'Connectors', icon: <Cable />, onSelect: () => leave('/connectors') },
+                { label: 'Settings', icon: <Settings />, onSelect: () => leave('/settings') },
+              ]}
+            />
           )}
           <AgentAvatar name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
           <div className="min-w-0 flex-1 leading-tight">
@@ -360,23 +384,39 @@ function useBrainBlock(agent: Agent) {
   const brains = useBrains()
   const brain = brains.data?.find((b) => b.id === agent.brain)
   const blocked = !!brain && brain.state !== 'ready' && brain.state !== 'rate_limited'
-  return { brain, blocked, until: brain?.state === 'signed_out' ? 'signed in' : 'working again' }
+  return { brain, blocked }
 }
 
-function SignInNotice({ name, until, onLeave, className }: { name: string; until: string; onLeave: () => void; className?: string }) {
+/** What the assistant waits for before it can talk, with the way to fix it right here. */
+function BrainHelp({ brain, onLeave, className }: { brain: BrainStatus; onLeave: () => void; className?: string }) {
+  const computer = useComputerSetup()
+  if (brain.state === 'waiting' && computer && computer.state !== 'running') return <ComputerSetupCard status={computer} className={cn('w-full max-w-md', className)} />
+  if (brain.state === 'signed_out')
+    return (
+      <div className={cn('w-full max-w-md rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
+        <p className="text-[14.5px] font-semibold">Sign in to {brain.name}</p>
+        <p className="mt-0.5 mb-3.5 text-[13.5px] leading-snug text-muted-foreground">Your assistant thinks with your own {brain.name} plan, and says hello as soon as you’re signed in.</p>
+        {brain.id === 'chatgpt' ? <ChatGptSignIn brain={brain} primary /> : <ClaudeSignIn brain={brain} primary />}
+      </div>
+    )
   return (
-    <p className={cn('max-w-sm rounded-xl bg-warning-soft px-3 py-2 text-[13.5px] text-warning-foreground', className)}>
-      They’ll say hello once {name} is {until}.{' '}
-      <Link to="/settings" hash="brains" onClick={onLeave} className="font-medium underline underline-offset-2">
-        Open Settings
-      </Link>
+    <p className={cn('max-w-sm rounded-xl bg-warning-soft px-3 py-2 text-[13.5px] break-words text-warning-foreground', className)}>
+      They’ll say hello once {brain.name} {brain.state === 'waiting' ? 'answers' : 'works again'}.{' '}
+      {brain.state === 'waiting' ? null : (
+        <>
+          {brain.detail}{' '}
+          <Link to="/settings" hash="brains" onClick={onLeave} className="font-medium underline underline-offset-2">
+            Open Settings
+          </Link>
+        </>
+      )}
     </p>
   )
 }
 
 /** Before the first words arrive (or while the brain can't answer yet): a calm hello and two openers. */
 function Waiting({ agent, onPick, onLeave }: { agent: Agent; onPick: (text: string) => void; onLeave: () => void }) {
-  const { brain, blocked, until } = useBrainBlock(agent)
+  const { brain, blocked } = useBrainBlock(agent)
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex min-h-[50dvh] flex-col items-center justify-center px-2 text-center">
       <AgentAvatar name={agent.name} src={agent.avatar} size={64} />
@@ -384,7 +424,7 @@ function Waiting({ agent, onPick, onLeave }: { agent: Agent; onPick: (text: stri
       <p className="mt-1 max-w-sm text-[15px] text-muted-foreground">
         Tell your new assistant what you’d like help with. They’ll pick a name and set themselves up as you talk.
       </p>
-      {blocked && brain ? <SignInNotice name={brain.name} until={until} onLeave={onLeave} className="mt-4" /> : null}
+      {blocked && brain ? <BrainHelp brain={brain} onLeave={onLeave} className="mt-5" /> : null}
       <div className="mt-6 flex w-full max-w-md flex-col gap-2">
         {['Hi! Let’s get you set up.', 'I need help with my mail and calendar.'].map((s) => (
           <button
@@ -403,11 +443,11 @@ function Waiting({ agent, onPick, onLeave }: { agent: Agent; onPick: (text: stri
 
 /** The greeting didn't come through (an error is all the chat shows): how to get it going. */
 function Stalled({ agent, retrying, onRetry, onLeave }: { agent: Agent; retrying: boolean; onRetry: () => void; onLeave: () => void }) {
-  const { brain, blocked, until } = useBrainBlock(agent)
+  const { brain, blocked } = useBrainBlock(agent)
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex flex-col items-center gap-3 text-center">
       {blocked && brain ? (
-        <SignInNotice name={brain.name} until={until} onLeave={onLeave} />
+        <BrainHelp brain={brain} onLeave={onLeave} />
       ) : (
         <>
           <p className="max-w-sm text-[13.5px] text-muted-foreground">Your new assistant didn’t get to say hello.</p>

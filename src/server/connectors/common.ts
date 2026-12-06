@@ -75,6 +75,8 @@ export interface ConnectorDef {
   deepCheck?(): Promise<Health>
   mcp?: McpSpec
   native?: { tools(): NativeTool[]; stop?(): Promise<void> }
+  /** for one that can't be connected from igor yet: whether its account is there anyway. Not listed until then. */
+  connected?(): boolean
   events?: EventSource
   /** fields the owner can edit on the connector page */
   settings?: SettingDef[]

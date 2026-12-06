@@ -19,6 +19,7 @@ ChatGPT, through the plan you already have, so what an assistant works on is sen
 - [Requirements](#requirements)
 - [Install](#install)
 - [First run](#first-run)
+- [Keep it running](#keep-it-running)
 - [Connect your stuff](#connect-your-stuff)
 - [Use it from your phone](#use-it-from-your-phone-optional)
 - [Matrix](#matrix-optional)
@@ -43,8 +44,7 @@ ChatGPT, through the plan you already have, so what an assistant works on is sen
 
 ## Install
 
-Set aside about half an hour, most of it waiting for a download. Clone it somewhere it can stay: igor
-runs from this folder.
+Clone it somewhere it can stay: igor runs from this folder.
 
 ```sh
 git clone https://github.com/DaniGuardiola/igor.git
@@ -54,37 +54,16 @@ pnpm build
 pnpm start
 ```
 
-Leave that running. When it says `igor is up`, open the app from a second Terminal tab:
-
-```sh
-open "http://localhost:7420/?key=$(cat ~/.igor/secrets/local-key)"
-```
-
-The key link signs this browser in (it's kept in a cookie). After that, plain
-`http://localhost:7420` works; before that, it just says "Unauthorized". igor only listens on your Mac;
-nothing is reachable from outside.
-
-### Run it in the background
-
-Once you're through the [first run](#first-run), stop `pnpm start` (Ctrl-C) and install igor as a login
-service, so it runs all the time and restarts if it crashes. From the `igor` folder:
-
-```sh
-node --import tsx scripts/service.ts install
-```
-
-This adds a launchd agent (`~/Library/LaunchAgents/boo.igor.server.plist`). Other commands:
-`status`, `restart`, `uninstall`. Logs are in `~/.igor/logs/`.
+igor opens in your browser. It only listens on your Mac, and only answers a browser that has its key;
+`pnpm open` opens it with the key whenever you need to.
 
 ## First run
 
-1. **The computer downloads.** igor starts setting up its Linux computer right away: it creates a
-   Colima VM (`igor`), downloads the image, tests it and starts it. That takes 5–15 minutes on a
-   good connection. It's ready when the Terminal running igor says `computer is running`.
-2. **Pick a brain and sign in.** Wait for the computer first: the sign-in happens inside it. Claude is
-   recommended. Press **Sign in to Claude**, open the link, sign in, and paste the code back. (The page
-   says to paste it into Claude Code: that's the Claude inside igor's computer.) Then **Continue**.
-3. **Chat your first assistant into shape.** It greets you, asks your name, and settles its own
+1. **Pick a brain and sign in.** Claude is recommended. The sign-in happens inside the assistants' own
+   computer, which igor sets up first: a few minutes on a fast connection (it's a ~2.4 GB download),
+   with the progress on screen. Then press **Sign in to Claude**, open the link, sign in, and paste the
+   code back. (Claude's page says to paste it into Claude Code: that's the Claude in igor's computer.)
+2. **Chat your first assistant into shape.** It greets you, asks your name, and settles its own
    name, purpose and picture with you. A profile panel next to the chat fills in as you talk; edit
    it directly if you prefer. Press **Done** when you're happy.
 
@@ -92,17 +71,29 @@ From then on, each assistant has one conversation. Write like you'd text a perso
 to call the dentist", "what's on tomorrow", "find the boiler warranty". More in
 [docs/using-igor.md](docs/using-igor.md).
 
-The **Computer** page shows the assistants' desktop, a terminal, their files and the computer's health.
-The live desktop (the Screen tab) only works once you've set up [remote access](#use-it-from-your-phone-optional);
-the other tabs work right away.
+The **Computer** page shows the assistants' desktop live (click and type in it any time), a terminal,
+their files, and the computer's health.
 
 ![The Computer page: the assistants' desktop, with Terminal, Files and Health tabs](docs/images/computer.png)
 
+## Keep it running
+
+Reminders and watches only work while igor runs. Stop `pnpm start` (Ctrl-C) and let it run in the
+background instead:
+
+```sh
+pnpm service install
+```
+
+It now starts when you log in and restarts if it crashes. There's also `pnpm service status`,
+`restart` and `uninstall`. The log is `~/.igor/logs/server.log`.
+
 ## Connect your stuff
 
-Everything's optional. Turn connectors on from **Connectors** in the app; each page says what's
-missing. Details for each one: [docs/connectors.md](docs/connectors.md). Not on Proton? Add an MCP server
-for your mail or calendar as your own connector.
+Everything's optional, and off until you turn it on in **Connectors**. The ones igor already finds on
+your Mac are marked; turn on any other and it says what's missing. Details for each one:
+[docs/connectors.md](docs/connectors.md). Not on Proton? Add an MCP server for your mail or calendar as
+your own connector.
 
 | Connector | What it needs |
 |---|---|
@@ -111,8 +102,6 @@ for your mail or calendar as your own connector.
 | Proton Drive | [proton-drive CLI](https://proton.me/download/drive/cli/index.html) in `~/.local/bin`, then `proton-drive auth login` |
 | Proton Pass | [pass-cli](https://protonpass.github.io/pass-cli/), then `pass-cli login`; **Set up** fetches the rest |
 | Beeper | [Beeper Desktop](https://www.beeper.com/download) with MCP on; paste an access token |
-| Banks | An [Enable Banking](https://enablebanking.com/) app, read-only (linking banks isn't in igor yet) |
-| Find Hub | Python 3.10+; **Set up** fetches the client (Google sign-in isn't in igor yet) |
 | Your own | Any MCP server, as a command or a URL: **Add connector** |
 
 **Voice notes** become text with a [Groq](https://console.groq.com/keys) API key:
@@ -167,11 +156,11 @@ a domain on Cloudflare. Below, replace `example.com` with yours.
    }
    ```
 
-   Then `node --import tsx scripts/service.ts restart`, and open `https://igor.example.com` on your
+   Then `pnpm service restart`, and open `https://igor.example.com` on your
    phone. Add it to your home screen for an app-like feel.
 
 The second hostname serves the computer's screen on its own origin, so nothing running in the
-computer can act as the app. It's also what makes the **Screen** tab and "lend a hand" links work.
+computer can act as the app.
 
 ## Matrix (optional)
 
@@ -186,29 +175,27 @@ web app.
 
 ## Updating
 
+From the `igor` folder:
+
 ```sh
-cd igor
 git pull
 pnpm install
 pnpm build
-node --import tsx scripts/service.ts restart
+pnpm service restart
 ```
 
 The computer updates itself: igor downloads and tests the new image in the background and switches
 over when nothing is running. To switch sooner, press **Update now** on the Computer page's Health tab
 (it's there once an update is ready).
 
-The login service remembers the exact Node it was installed with. After `brew upgrade` brings a new
-Node, run `node --import tsx scripts/service.ts install` again.
-
 ## Uninstalling
 
-From the `igor` folder:
+Stop `pnpm start` if it's running in a terminal. Then, from the `igor` folder:
 
 ```sh
-node --import tsx scripts/service.ts uninstall   # stop igor and remove the login service
-colima delete igor --data --force                # delete the VM, the computer and its data
-rm -rf ~/.igor                                   # delete conversations, memory, settings, secrets
+pnpm service uninstall              # stop igor and remove it from your login items
+colima delete igor --data --force   # delete the computer and everything on it
+rm -rf ~/.igor                      # delete conversations, memory, settings, secrets
 ```
 
 Then delete the `igor` folder you cloned. If you set up a tunnel, remove it with
@@ -216,9 +203,15 @@ Then delete the `igor` folder you cloned. If you set up a tunnel, remove it with
 
 ## Troubleshooting
 
-**The page says "Unauthorized".** Your browser doesn't have the key yet. Open the key link again:
-`open "http://localhost:7420/?key=$(cat ~/.igor/secrets/local-key)"`. Use `localhost`, not
-`127.0.0.1`: the cookie belongs to the address you opened.
+**The page asks for igor's key.** Run `pnpm open` in the `igor` folder.
+
+**Nothing answers.** See what `pnpm service status` says and look at the end of the log
+(`tail -n 50 ~/.igor/logs/server.log`), then `pnpm service restart`. If your Node comes from a version
+manager (nvm, fnm…) and you removed the version igor used, run `pnpm service install` again.
+
+**Port 7420 is taken.** Set another one in `~/.igor/settings.json`, such as `"port": 7421` (create the
+file with `{ "port": 7421 }` if it isn't there), and start igor again. The computer's screen uses port
+7430; to change that one, add `"viewPort": 7431` inside `"computer"`.
 
 **"Docker and Colima are not installed on this Mac."** Run `brew install colima docker`. igor looks
 for them in `/opt/homebrew/bin` and `/usr/local/bin`.
@@ -226,28 +219,8 @@ for them in `/opt/homebrew/bin` and `/usr/local/bin`.
 **"Colima "igor" did not start".** Run `colima start igor` in Terminal to see the full error. If the VM
 is broken, `colima delete igor --data --force` and restart igor; it creates a fresh one.
 
-**Sign in to Claude "took too long", or didn't show a link in time.** The computer wasn't ready yet. Wait
-until igor's log says `computer is running`, then try again. If it says `computer not ready`, the reason
-is next to it.
-
-**The Screen tab or a "lend a hand" link says "Not found".** The computer's screen is only served on
-its own hostname, so it needs [remote access](#use-it-from-your-phone-optional). Without it, use the
-Terminal and Files tabs.
-
-**The computer is "building it on this Mac".** The prebuilt image couldn't be downloaded (or isn't
-published yet right after a change), so igor builds it locally: about an hour, once.
-
-**Nothing answers.** If you installed the login service, from the `igor` folder:
-
-```sh
-node --import tsx scripts/service.ts status
-tail -n 100 ~/.igor/logs/server.log
-node --import tsx scripts/service.ts restart
-```
-
-If it doesn't start after a Node upgrade, run `install` again (see [Updating](#updating)). If port 7420 is
-taken, set another in `~/.igor/settings.json` (if there's no such file yet, create it with
-`{ "port": 7421 }`), restart, and use that port in the key link.
+**The computer is being built on this Mac.** The prebuilt image couldn't be downloaded (or isn't
+published yet right after a change), so igor builds it: about an hour, once.
 
 ## Development
 
@@ -259,10 +232,9 @@ pnpm typecheck
 pnpm lint
 ```
 
-Sign the browser in once with the key link on port 7420 (as in [Install](#install)), then use port 5173.
+Run `pnpm open` once to give your browser the key, then use port 5173.
 
-Already using igor on this Mac? Stop it first (`node --import tsx scripts/service.ts uninstall`; your data
-stays). `pnpm dev` uses the same port, data and computer, and `IGOR_HOME` alone only changes the data
+Already using igor on this Mac? Stop it first (`pnpm service uninstall`; your data stays). `pnpm dev` uses the same port, data and computer, and `IGOR_HOME` alone only changes the data
 folder. To work on the server without a computer or accounts, run it with a fake brain:
 `node --import tsx src/server/dev-core.ts` (port 7421, data in `~/.igor-dev-core`).
 

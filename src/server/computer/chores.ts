@@ -11,8 +11,8 @@ const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 export const WEEK = 7 * DAY
 
-/** Chrome is recycled above this RSS … */
-export const CHROME_RECYCLE_BYTES = 3 * 1024 ** 3
+/** Chrome is recycled above this much memory of its own … */
+export const CHROME_RECYCLE_BYTES = 2 * 1024 ** 3
 /** … once the computer has been idle this long (no turn, no live harness, no takeover) */
 export const CHROME_IDLE_MS = 10 * MIN
 /** and not more often than this */

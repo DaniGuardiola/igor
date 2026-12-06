@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { buildPlist, LABEL } from './service'
+import { buildPlist, LABEL, lastingNode } from './service'
 
 const opts = {
   node: '/Users/me/.local/share/fnm/node-versions/v24.21.0/installation/bin/node',
@@ -27,6 +27,12 @@ test('plist runs main.ts with tsx from the checkout, kept alive, logging to serv
   assert.match(plist, /<key>PATH<\/key><string>\/Users\/me\/\.local\/share\/fnm\/node-versions\/v24\.21\.0\/installation\/bin:\/Users\/me\/\.local\/bin:\/opt\/homebrew\/bin:/)
   assert.doesNotMatch(plist, /IGOR_HOME/)
   assert.match(buildPlist({ ...opts, igorHome: '/tmp/x' }), /<key>IGOR_HOME<\/key><string>\/tmp\/x<\/string>/)
+})
+
+test("Homebrew's Node keeps working after brew upgrade; others stay as they are", () => {
+  assert.equal(lastingNode('/opt/homebrew/Cellar/node/26.11.1/bin/node'), '/opt/homebrew/opt/node/bin/node')
+  assert.equal(lastingNode('/usr/local/Cellar/node@24/24.21.0_1/bin/node'), '/usr/local/opt/node@24/bin/node')
+  assert.equal(lastingNode(opts.node), opts.node)
 })
 
 test('plist is valid for launchd', { skip: process.platform !== 'darwin' }, () => {

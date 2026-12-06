@@ -10,13 +10,15 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@10.0.0",
+  "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "concurrently -k -n server,web \"pnpm dev:server\" \"pnpm dev:web\"",
     "dev:server": "IGOR_DEV=1 tsx watch src/server/main.ts",
     "dev:web": "vite",
-    "build": "vite build",
+    "build": "vite build --logLevel warn && echo 'Built the web app.'",
     "start": "tsx src/server/main.ts",
+    "open": "node --import tsx scripts/open.ts",
+    "service": "node --import tsx scripts/service.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test 'src/**/*.test.ts' 'scripts/**/*.test.ts'",
     "lint": "oxlint src"
@@ -84,6 +86,9 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
+    ],
+    "ignoredBuiltDependencies": [
+      "fake-indexeddb"
     ],
     "patchedDependencies": {
       "fake-indexeddb@6.2.5": "patches/fake-indexeddb@6.2.5.patch"

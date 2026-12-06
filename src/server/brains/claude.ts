@@ -14,13 +14,13 @@ import { translateSdkStream, type AgentSdkMessage } from '@tanstack/ai-claude-co
 import type { BrainStatus } from '@shared/types'
 import { bus } from '../bus'
 import { paths, readSecret, settings, writeSecret } from '../config'
-import { exec, IGOR_RUN, killSession, spawnExec, workspaceDir } from '../computer/docker'
+import { computerAbsent, exec, IGOR_RUN, killSession, spawnExec, workspaceDir } from '../computer/docker'
 import { browserSession } from '../computer/tools'
 import { logger } from '../log'
 import type { Services } from '../services'
 import type { AguiEvent, Brain, BrainInput, BrainSession, CodeLogin, OpenSessionOptions } from './types'
 import { AsyncQueue } from './queue'
-import { claudeErrorMessage, classifyClaudeCode, classifyText, type BrainErrorClass } from './errors'
+import { claudeErrorMessage, classifyClaudeCode, classifyText, WAITING_DETAIL, type BrainErrorClass } from './errors'
 import { igorSdkServer } from './claude-mcp'
 import { SetupTokenLogin } from './claude-login'
 import { appendStderr, CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, claudeExec, claudeSessionName, redactTokens, stderrText, TOKEN_ENV, TOKEN_SECRET } from './claude-spawn'
@@ -113,12 +113,24 @@ interface Health {
   rateLimitedUntil: number
   /** a turn failed for its sign-in; until a new sign-in (or a turn that works) the status says signed out */
   signedOutSeen: boolean
-  auth: { at: number; loggedIn: boolean; detail: string | null; missing?: boolean } | null
+  auth: ({ at: number } & AuthStatus) | null
   models: { id: string; name: string }[] | null
 }
 
+interface AuthStatus {
+  loggedIn: boolean
+  detail: string | null
+  /** Claude Code isn't in the computer */
+  missing?: boolean
+  /** the computer isn't up, so nobody could be asked */
+  waiting?: boolean
+}
+
+/** the computer isn't running (or Docker isn't): a saved token is assumed good until a turn says otherwise */
+const whileDown = (token: boolean): AuthStatus => ({ loggedIn: token, detail: token ? null : WAITING_DETAIL, waiting: true })
+
 /** Asks the computer's Claude Code whether it is signed in (with the saved token, if any). */
-async function runAuthStatus(): Promise<{ loggedIn: boolean; detail: string | null; missing?: boolean }> {
+async function runAuthStatus(): Promise<AuthStatus> {
   const token = readToken()
   const r = await exec([CLAUDE_IN_COMPUTER, 'auth', 'status', '--json'], {
     timeoutMs: 20_000,
@@ -133,9 +145,10 @@ async function runAuthStatus(): Promise<{ loggedIn: boolean; detail: string | nu
       log.error(`Claude Code in the computer reports an API key (${j.authMethod}), not the owner's subscription`)
     return { loggedIn: j.loggedIn === true, detail: j.loggedIn === true ? null : 'Sign in to Claude to use it.' }
   } catch {}
+  if (computerAbsent(r.stderr)) return whileDown(!!token)
   if (r.code === 126 || r.code === 127 || /executable file not found|no such file or directory/i.test(r.stderr))
     return { loggedIn: false, missing: true, detail: "Claude Code isn't installed in the computer. Update the computer on the Computer page." }
-  // the computer isn't running (or Docker isn't): a saved token is assumed good until a turn says otherwise
+  // no answer: a saved token is assumed good until a turn says otherwise
   log.debug(`claude auth status didn't answer: ${redactTokens(r.stderr, token).slice(0, 300)}`)
   return token ? { loggedIn: true, detail: null } : { loggedIn: false, detail: 'Sign in to Claude to use it.' }
 }
@@ -156,11 +169,13 @@ export function createClaudeBrain(s: Services): Brain {
     for (const session of live) session.retireIfIdle()
   }
 
-  async function authStatus(force = false) {
+  async function authStatus(force = false): Promise<AuthStatus> {
     if (!force && health.auth && Date.now() - health.auth.at < 60_000) return health.auth
+    if (s.computer?.settingUp?.()) return whileDown(!!readToken())
     const r = await runAuthStatus()
-    health.auth = { at: Date.now(), ...r }
-    return health.auth
+    // asked again next time: the computer may be up by then
+    health.auth = r.waiting ? null : { at: Date.now(), ...r }
+    return r
   }
 
   const signedIn = () => {
@@ -219,6 +234,7 @@ export function createClaudeBrain(s: Services): Brain {
         return { ...base, state: 'signed_out', detail: readToken() ? "Claude's sign-in stopped working. Sign in again." : 'Sign in to Claude to use it.' }
       const auth = await authStatus()
       if (auth.missing) return { ...base, state: 'unavailable', detail: auth.detail }
+      if (auth.waiting && !auth.loggedIn) return { ...base, state: 'waiting', detail: auth.detail }
       if (!auth.loggedIn) return { ...base, state: 'signed_out', detail: auth.detail ?? 'Sign in to Claude to use it.' }
       if (health.rateLimitedUntil > Date.now()) {
         return { ...base, state: 'rate_limited', detail: claudeErrorMessage('rate_limit', { timezone: ownerTimezone(), resetsAt: health.rateLimitedUntil }) }

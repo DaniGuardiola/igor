@@ -81,7 +81,7 @@ test('host roots: list, read, atomic write, create, rename, trash; owner changes
   const changed: string[][] = []
   const files = createFiles({ workspace: fakeWorkspace().ws, onOwnerChange: (p) => changed.push(p) })
   const top = await files.list(undefined)
-  assert.deepEqual(top.entries.map((e) => e.name), ['agents', 'shared', 'files', 'workspace'])
+  assert.deepEqual(top.entries.map((e) => e.name), ['agents', 'shared', 'files', 'workspace', 'home'])
   const agents = await files.list('agents')
   assert.equal(agents.writable, false) // assistants' folders are igor's
   assert.ok(agents.entries.some((e) => e.name === 'helper' && e.kind === 'dir'))
@@ -224,6 +224,19 @@ test('workspace: every operation goes through igor-files with the computer path;
   assert.equal(await status(files.rename('workspace/helper/x.md', 'workspace/helper/y.md')), 403)
   assert.equal(await files.trash('workspace/helper/x.md'), 'workspace/.trash/20261206-120000-x.md')
   assert.deepEqual(parseWsRows('f\t1\t2.5\ta\tb\0'), [{ type: 'f', size: 1, mtimeMs: 2500, name: 'a\tb' }])
+})
+
+test('home: the computer\'s home folder, with its own confinement, without Chrome\'s profile or the workspaces', async () => {
+  const { ws, calls } = fakeWorkspace((args) => {
+    if (args[1] === 'list') return ok('d\t1\t1\tDownloads\0d\t1\t1\tchrome\0d\t1\t1\tssl\0d\t1\t1\tworkspace\0')
+    if (args[1] === 'trash') return ok('/config/.trash/20261206-120000-a.csv\n')
+    return ok()
+  })
+  const files = createFiles({ workspace: ws })
+  assert.deepEqual((await files.list('home')).entries.map((e) => e.path), ['home/Downloads'])
+  assert.deepEqual(calls[0].args, ['--home', 'list', '/config'])
+  assert.equal(await files.trash('home/Downloads/a.csv'), 'home/.trash/20261206-120000-a.csv')
+  for (const p of ['home/chrome/Default/Cookies', 'home/ssl', 'home/workspace/x', 'home/.config/x']) assert.equal(await status(files.list(p)), 404)
 })
 
 test('workspace: a stopped computer says so', async () => {

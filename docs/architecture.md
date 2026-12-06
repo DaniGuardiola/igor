@@ -41,7 +41,7 @@ src/
     db.ts            node:sqlite + schema/migrations
     bus.ts           in-process event bus (thread events, app events)
     log.ts           tiny structured logger
-    http/            Hono app: auth (Cloudflare Access JWT), REST, SSE, static, /computer proxy
+    http/            Hono app: auth (local key, Cloudflare Access JWT), REST, SSE, static, the live view
     agents/          agent store (db rows + files under ~/.igor/agents/<slug>/), prompt builder
     threads/         threads, message store, event log, conversation actor (run queue, steering)
     brains/          claude.ts (Agent SDK, CLI in the computer), chatgpt.ts (TanStack AI + Codex in the computer)
@@ -55,7 +55,7 @@ src/
   web/               Vite + React 19 SPA (TanStack Router + Query, Tailwind v4)
 computer/            Dockerfile + scripts for the agents' computer image
 prompts/             base system prompt and house rules (markdown)
-scripts/             install/service scripts
+scripts/             `pnpm service` (launchd agent), `pnpm open`
 ```
 
 ## Home folder: `~/.igor` (override `IGOR_HOME`)
@@ -139,6 +139,8 @@ ping). Besides brain events, igor emits `CUSTOM` events:
 
 Interface in `brains/types.ts`. One `BrainSession` per thread, opened lazily, closed after 10 min
 idle (resume via stored session id). Max 4 live sessions; the least recently used is closed first.
+Both brains sign in inside the computer, so until it is up their state is `waiting` (the app shows the
+computer's setup progress there), not `signed_out`.
 
 - **Claude (default)**: `@anthropic-ai/claude-agent-sdk` `query()` in streaming-input mode on the
   Mac; the CLI process itself runs in the computer. `spawnClaudeCodeProcess` (`brains/claude-spawn.ts`)
@@ -211,7 +213,9 @@ to the main thread), `ask_agent` (hand a message to another agent), `computer_re
 ## Connectors (`src/server/connectors`)
 
 Catalog of connector definitions (id, name, icon, description, how to launch the MCP server, which
-credentials it uses, health check, per-tool effects). Each enabled connector's MCP server runs once,
+credentials it uses, health check, per-tool effects). Built-ins are off until the owner turns them on
+(setting one up counts); one whose app is already there and signed in is offered as "found". Banks and
+Find Hub can't be linked from igor yet, so they are listed only once their credentials exist. Each enabled connector's MCP server runs once,
 shared by all agents, started lazily, restarted with backoff, stopped after 15 min idle. Each keeps its
 config and credentials in `~/.igor/connectors/<id>/`:
 
@@ -234,8 +238,9 @@ One long-lived Docker container `igor-computer` on Colima profile `igor`, from
 `computer/Dockerfile` (FROM `lscr.io/linuxserver/webtop:debian-xfce`, + Google Chrome/Chromium with a
 persistent profile and remote debugging on 9222, + `agent-browser`, + xdotool/scrot). Volume
 `igor-computer-config` mounted at `/config` keeps everything (home, browser profile, installed tools).
-Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, proxied by igor at
-`https://<settings.computer.viewHost>/computer/` (HTTP + WebSocket): its own origin, behind Access.
+Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, proxied by igor (HTTP +
+WebSocket) on an origin of its own (`http/view.ts`): `http://localhost:7430/computer/` on the Mac
+(`computer.viewPort`, with the local key) and `https://<computer.viewHost>/computer/` behind Access.
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
 around agent-browser, screenshots with `import -window root` + reading the image). igor adds one tool:
@@ -262,16 +267,17 @@ change from the Computer page.
 content hash of `computer/`. igor pulls it prebuilt from `ghcr.io/daniguardiola/igor-computer`
 (amd64 + arm64, published by `.github/workflows/computer-image.yml` after each change; right after a
 push igor waits up to 3 hours for it), runs `computer/test.sh` against it in a scratch container, and
-only then switches the computer over, when it is idle. The previous image is kept for a one-click
+only then switches the computer over, when it is idle. Pulls go through the Docker Engine API
+(`computer/pull.ts`), whose byte counts give the first run its progress bar. The previous image is kept for a one-click
 rollback. If it can't be pulled, igor builds it on the Mac (about an hour, ~7 GB). A fork that changes
 `computer/` publishes its own images with the same workflow: make the package public once (a package
 pushed from a private repository starts private) and set `computer.imageRepo` in `settings.json`,
 e.g. `"computer": { "imageRepo": "ghcr.io/<you>/igor-computer" }`.
 
-**The Computer page** has four tabs: **Screen** (the live view, needs the view host), **Terminal**
+**The Computer page** has four tabs: **Screen** (the live view), **Terminal**
 (xterm.js over a same-origin WebSocket into one shared tmux session, `owner`, that the agents can
 read), **Files** (one tree over igor's `agents/`, `shared/`, `files/` and the computer's
-`/config/workspace`, with a git-backed history of every edit in `<igor home>/history.git`) and
+`/config/workspace` and home folder, `/config`, with a git-backed history of every edit in `<igor home>/history.git`) and
 **Health** (what `igor-status` reports every 60 s, updates, rollback, and what is running). Chores
 run from the health tick while nothing is busy: recycling a bloated Chrome, a weekly tidy, and a
 weekly backup of `/config` to `<igor home>/backups/` (4 kept).
@@ -296,8 +302,11 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
   (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie that
   `GET /?key=<key>` sets) or a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
   Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.
-- The live view is served only on its own host (`computer.viewHost`, behind Access), never on igor's
-  origin (except in development), because the agents control what the container serves.
+- The live view is served only on origins of its own (`127.0.0.1:7430` with the local key,
+  `computer.viewHost` behind Access), never on igor's, because the agents control what the container
+  serves. Cookies don't separate ports, so igor also refuses requests that another origin's page makes
+  (`Sec-Fetch-Site`, `Origin`) and can't be framed (`frame-ancestors 'none'`), and its cookies are
+  stripped before anything reaches the container.
 - MCP endpoint tokens are random per run and only valid from 127.0.0.1.
 - Connector secrets never enter the computer container.
 
@@ -318,11 +327,13 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
    `computer.viewOrigin` (`https://igor-computer.example.com`), then restart igor.
 
 igor doesn't run the tunnel itself; run `cloudflared` however you like (for example as its own
-launchd agent). Without a view host, the Screen tab and takeover links have nothing to show, since
-the live view is never served on igor's own origin outside development. The step-by-step version is
-in the [README](../README.md#use-it-from-your-phone-optional).
+launchd agent). Without a view host, the computer's screen can be shown on the Mac but not from
+outside. The step-by-step version is in the [README](../README.md#use-it-from-your-phone-optional).
 
 ## Running
 
-- `pnpm dev` (server with watch + Vite dev server proxying `/api`, `/mcp`, `/computer`).
-- `pnpm build && pnpm start` in production; launchd agent `boo.igor.server` (see `scripts/service.ts`).
+- `pnpm dev` (server with watch + Vite dev server proxying `/api` and `/mcp`).
+- `pnpm build && pnpm start` in production. The first time, in a terminal, it opens the browser.
+- `pnpm service install|status|restart|uninstall`: the launchd agent `boo.igor.server`
+  (`scripts/service.ts`). With Homebrew's Node it uses the path that survives `brew upgrade`.
+- `pnpm open`: opens the browser with the local key.

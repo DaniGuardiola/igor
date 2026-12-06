@@ -11,10 +11,11 @@ test('the attach command: igor-run → script (a pty) → tmux session "owner", 
   const argv = terminalArgv('term-1a2b', 120, 40)
   assert.deepEqual(argv.slice(0, 4), ['/opt/igor/runtime/igor-run', 'term-1a2b', 'bash', '-c'])
   // stdin to script never ends (an EOF would type ^D into the owner's shell)
-  assert.equal(argv[4], '{ cat; exec sleep infinity; } | script -qfec "$1" /dev/null')
+  assert.equal(argv[4], 'exec script -qfec "$1" /dev/null < <(exec 2>/dev/null; cat; exec sleep infinity)')
   assert.match(argv[6], /^printf '\\033\]6973;%s\\007' "\$\(tty\)"; stty cols 120 rows 40/)
   assert.match(argv[6], /tmux has-session -t owner 2>\/dev\/null \|\| tmux -u new-session -d -s owner/)
-  assert.match(argv[6], /exec tmux -u attach-session -t owner$/)
+  // `exit` ends the session: the loop makes a new one
+  assert.match(argv[6], /while \{ .* \} && .*; do if tmux -u attach-session -t owner; .*; done$/)
   assert.deepEqual(clampSize(9999, -3), { cols: 500, rows: 4 })
   assert.deepEqual(clampSize('x', undefined), { cols: 100, rows: 30 })
   assert.deepEqual(resizeArgv('/dev/pts/3', 80, 24), ['stty', '-F', '/dev/pts/3', 'cols', '80', 'rows', '24'])

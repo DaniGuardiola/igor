@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import type { Agent, BrainId, BrainStatus } from '@shared/types'
 import { ChatGptSignIn } from '@web/components/chatgpt-sign-in'
 import { ClaudeSignIn } from '@web/components/claude-sign-in'
+import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { Logo } from '@web/components/shell/logo'
 import { BrainMark, brainState } from '@web/components/status'
 import { AgentAvatar } from '@web/components/ui/avatar'
@@ -57,6 +58,10 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
   const [brain, setBrain] = useState<BrainId>(() => defaultBrain(brains))
   const [creating, setCreating] = useState(false)
   const picked = brains.find((b) => b.id === brain)
+  const computer = useComputerSetup()
+  // the sign-ins happen on the computer: the first time, it's what everything waits for
+  const settingUp = computer && computer.state !== 'running' && (firstRun || brains.some((b) => b.state === 'waiting')) ? computer : null
+  const canAnswer = picked?.state === 'ready' || picked?.state === 'rate_limited'
 
   const create = async () => {
     setCreating(true)
@@ -142,9 +147,14 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
               <BrainOption key={b.id} brain={b} selected={b.id === brain} onSelect={() => setBrain(b.id)} />
             ))}
           </div>
-          {picked && picked.state !== 'ready' ? (
+          {settingUp ? <ComputerSetupCard status={settingUp} className="mt-4" /> : null}
+          {picked && !canAnswer ? (
             <p className="mt-4 text-[13.5px] text-muted-foreground">
-              You can still pick it. Your assistant says hello as soon as {picked.name} is {picked.state === 'signed_out' ? 'signed in' : 'back'}.
+              {picked.state === 'waiting'
+                ? `You can sign in to ${picked.name} as soon as the computer is up.`
+                : picked.state === 'signed_out'
+                  ? `Your assistant says hello as soon as ${picked.name} is signed in.`
+                  : `Your assistant says hello as soon as ${picked.name} works again.`}
             </p>
           ) : null}
 
@@ -154,8 +164,8 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
               <p className="flex-1 text-[13px] leading-snug text-subtle-foreground max-sm:text-center">
                 Next, you’ll chat with them to set things up. Rather fill in a form? That’s right there too.
               </p>
-              <Button size="lg" onClick={() => void create()} loading={creating}>
-                Continue <ArrowRight />
+              <Button size="lg" variant={canAnswer ? 'primary' : 'outline'} onClick={() => void create()} loading={creating}>
+                {canAnswer || picked?.state === 'unavailable' ? 'Continue' : 'Continue without signing in'} <ArrowRight />
               </Button>
             </div>
           </div>
@@ -205,14 +215,14 @@ function BrainOption({ brain: b, selected, onSelect }: { brain: BrainStatus; sel
           <Pill tone={st.tone} dot>
             {st.label}
           </Pill>
-          {b.state !== 'ready' && b.detail ? <span className="text-[13px] text-muted-foreground">{b.detail}</span> : null}
+          {b.state !== 'ready' && b.state !== 'waiting' && b.detail ? <span className="min-w-0 text-[13px] break-words text-muted-foreground">{b.detail}</span> : null}
         </div>
       </button>
-      {/* outside the radio button: its own buttons and link must not pick the brain */}
-      {b.id === 'chatgpt' ? (
-        <ChatGptSignIn brain={b} className="mr-4 mb-4 ml-[68px] sm:mr-5 sm:mb-5 sm:ml-[72px]" />
+      {/* the sign-in of the picked one; outside the radio button, which must not hold buttons */}
+      {!selected ? null : b.id === 'chatgpt' ? (
+        <ChatGptSignIn brain={b} primary className="mr-4 mb-4 ml-[68px] sm:mr-5 sm:mb-5 sm:ml-[72px]" />
       ) : (
-        <ClaudeSignIn brain={b} className="mr-4 mb-4 ml-[68px] sm:mr-5 sm:mb-5 sm:ml-[72px]" />
+        <ClaudeSignIn brain={b} primary className="mr-4 mb-4 ml-[68px] sm:mr-5 sm:mb-5 sm:ml-[72px]" />
       )}
     </div>
   )

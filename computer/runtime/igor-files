@@ -1,7 +1,8 @@
 #!/bin/bash
 # igor-files: the Files panel's operations on /config/workspace, run by igor with one bounded exec each.
 # Every path is resolved here too (symlinks included) and must stay inside /config/workspace; igor
-# checks the names first. Runs as the desktop user.
+# checks the names first. Runs as the desktop user. `igor-files --home <op> …` does the same for the
+# whole home folder, /config (with its own /config/.trash).
 #
 #   igor-files list <dir>              entries, NUL-separated: "<type>\t<size>\t<mtime>\t<name>" (≤ 2001;
 #                                      symlinks show what they point to; l = a broken link)
@@ -18,6 +19,7 @@
 # Exit codes: 2 usage, 3 not found, 4 outside the workspace, 5 exists, 6 wrong kind (file vs folder).
 set -u
 ROOT=/config/workspace
+[ "${1:-}" = --home ] && { ROOT=/config; shift; }
 fail() { echo "igor-files: $2" >&2; exit "$1"; }
 inside() { case "$1" in "$ROOT" | "$ROOT"/*) return 0 ;; esac; return 1; }
 
@@ -112,5 +114,5 @@ case "$op" in
     mv -T -- "$e" "$dest" || fail 3 "can't move it to the trash"
     printf '%s' "${e#"$ROOT"/}" > "$ROOT/.trash/.origin/$(basename -- "$dest")" 2>/dev/null
     printf '%s\n' "$dest" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

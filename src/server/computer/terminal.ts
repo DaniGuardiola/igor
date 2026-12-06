@@ -39,17 +39,18 @@ export const clampSize = (cols: unknown, rows: unknown) => ({
  * The command run in the computer for one terminal: igor-run (its own process group, so closing it is
  * sure) → script (a pty) → the shell prints the pty path as an OSC mark, sets the size, makes the
  * session if needed (no status bar, mouse on so scrolling reaches tmux's scrollback) and attaches.
- * script's stdin never ends (`cat`, then `sleep`): an EOF would be typed into the pane as ^D and end
- * the owner's shell. igor-run --kill stops the whole pipeline.
+ * `exit` ends the session: the loop makes a new one, so there's always a shell. script's stdin never
+ * ends (`cat`, then `sleep`): an EOF would be typed into the pane as ^D and end the owner's shell. It
+ * isn't a pipeline, which would wait for that `sleep` when tmux fails. igor-run --kill stops it all.
  */
 export function terminalArgv(session: string, cols: number, rows: number): string[] {
   const { cols: c, rows: r } = clampSize(cols, rows)
   const s = TMUX_SESSION
   const inner =
     `printf '\\033]6973;%s\\007' "$(tty)"; stty cols ${c} rows ${r} 2>/dev/null; ` +
-    `tmux has-session -t ${s} 2>/dev/null || tmux -u new-session -d -s ${s} -c /config \\; set-option -t ${s} status off \\; set-option -t ${s} mouse on >/dev/null 2>&1; ` +
-    `exec tmux -u attach-session -t ${s}`
-  return [IGOR_RUN, session, 'bash', '-c', '{ cat; exec sleep infinity; } | script -qfec "$1" /dev/null', 'igor-terminal', inner]
+    `n=0; while { tmux has-session -t ${s} 2>/dev/null || tmux -u new-session -d -s ${s} -c /config \\; set-option -t ${s} status off \\; set-option -t ${s} mouse on >/dev/null 2>&1; } ` +
+    `&& [ $n -lt 3 ]; do if tmux -u attach-session -t ${s}; then n=0; clear; else n=$((n + 1)); fi; sleep 0.2; done`
+  return [IGOR_RUN, session, 'bash', '-c', 'exec script -qfec "$1" /dev/null < <(exec 2>/dev/null; cat; exec sleep infinity)', 'igor-terminal', inner]
 }
 
 /** The `stty` that resizes a terminal's pty (tmux follows: the kernel sends it SIGWINCH). */

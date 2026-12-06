@@ -1,7 +1,7 @@
-// Live view proxy: igor serves the computer's Selkies web client at /computer/ on its own origin
-// (https://igor-computer.example.org, settings().computer.viewHost; same Cloudflare Access app), never on
-// igor's origin: the agents control what the container serves, so its pages must not run as the API's
-// origin. The web app embeds it in an iframe; responses may only be framed by igor (CSP
+// Live view proxy: igor serves the computer's Selkies web client at /computer/ on an origin of its own
+// (http://localhost:7430 on this Mac, https://igor-computer.example.org through the tunnel; see
+// http/view.ts), never on igor's: the agents control what the container serves, so its pages must not
+// run as the API's origin. The web app embeds it in an iframe; responses may only be framed by igor (CSP
 // frame-ancestors). HTTP goes through node:http with streaming; WebSocket upgrades are piped raw over
 // TCP (protocol-agnostic, nothing buffered). Selkies runs with SUBFOLDER=/computer/, so paths are
 // forwarded unchanged. Access credentials and igor's local key never reach the container.
@@ -10,7 +10,7 @@ import net from 'node:net'
 import { Readable } from 'node:stream'
 import type { Duplex } from 'node:stream'
 import { Hono } from 'hono'
-import { settings } from '../config'
+import { IS_DEV, settings } from '../config'
 import { LOCAL_KEY_COOKIE, LOCAL_KEY_HEADER } from '../http/auth'
 import { logger } from '../log'
 
@@ -58,6 +58,7 @@ export function frameAncestors(): string {
     list.push(new URL(publicUrl).origin)
   } catch {}
   list.push(`http://localhost:${port}`, `http://127.0.0.1:${port}`)
+  if (IS_DEV) list.push('http://localhost:5173') // vite
   return `frame-ancestors ${list.join(' ')}`
 }
 

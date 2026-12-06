@@ -36,24 +36,22 @@ export function isLocalRequest(get: HeaderGetter): boolean {
 export const isLoopback = (addr: string | undefined | null) =>
   !!addr && (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1')
 
-/** A cookie's value from a Cookie header, if present. */
-export function cookieValue(cookieHeader: string | undefined | null, name: string): string | null {
-  if (!cookieHeader) return null
-  for (const part of cookieHeader.split(';')) {
+/** Every value of a cookie in a Cookie header (a page of another port can add one of the same name). */
+export function cookieValues(cookieHeader: string | undefined | null, name: string): string[] {
+  const values: string[] = []
+  for (const part of (cookieHeader ?? '').split(';')) {
     const i = part.indexOf('=')
     if (i < 0) continue
     if (part.slice(0, i).trim() !== name) continue
     try {
-      return decodeURIComponent(part.slice(i + 1).trim())
-    } catch {
-      return null
-    }
+      values.push(decodeURIComponent(part.slice(i + 1).trim()))
+    } catch {}
   }
-  return null
+  return values
 }
 
 /** The CF_Authorization cookie value, if any. */
-export const accessCookie = (cookieHeader: string | undefined | null) => cookieValue(cookieHeader, 'CF_Authorization')
+export const accessCookie = (cookieHeader: string | undefined | null) => cookieValues(cookieHeader, 'CF_Authorization')[0] ?? null
 
 export const LOCAL_KEY_FILE = 'local-key'
 export const LOCAL_KEY_HEADER = 'x-igor-key'
@@ -94,8 +92,11 @@ export function isLocalKey(candidate: string | null | undefined, key = localKey(
   return crypto.timingSafeEqual(a, b)
 }
 
-/** The local key a request presents (header or cookie), if any. */
-export const presentedKey = (get: HeaderGetter) => get(LOCAL_KEY_HEADER) || cookieValue(get('cookie'), LOCAL_KEY_COOKIE)
+/** Does the request present the local key (header or cookie)? */
+export const hasLocalKey = (get: HeaderGetter) => {
+  const header = get(LOCAL_KEY_HEADER)
+  return header ? isLocalKey(header) : cookieValues(get('cookie'), LOCAL_KEY_COOKIE).some((v) => isLocalKey(v))
+}
 
 export interface AccessVerifier {
   /** resolves to the signed-in email (or 'ok'), or null when the token is missing or invalid */
@@ -134,7 +135,7 @@ export async function hasAccessToken(get: HeaderGetter, verifier: AccessVerifier
 
 /** How a request got in: 'key' (presented the local key), 'access' (valid Access JWT), or null. */
 export async function authenticate(get: HeaderGetter, verifier: AccessVerifier): Promise<'key' | 'access' | null> {
-  if (isLocalKey(presentedKey(get))) return 'key'
+  if (hasLocalKey(get)) return 'key'
   return (await hasAccessToken(get, verifier)) ? 'access' : null
 }
 
@@ -147,6 +148,15 @@ export async function isAuthorized(get: HeaderGetter, verifier: AccessVerifier):
 export const isViewHost = (host: string | undefined | null) => {
   const h = hostName(host)
   return !!h && h === settings().computer.viewHost.toLowerCase()
+}
+
+/**
+ * A page of another site or port asking for igor's data with the owner's cookies. The local live view
+ * shares igor's host name, so a same-site cookie reaches igor from there. Following a link is fine.
+ */
+export function fromElsewhere(get: HeaderGetter): boolean {
+  const site = get('sec-fetch-site')
+  return (site === 'same-site' || site === 'cross-site') && get('sec-fetch-mode') !== 'navigate'
 }
 
 /** Cross-site request guard for state-changing requests: an Origin, when sent, must match Host. */

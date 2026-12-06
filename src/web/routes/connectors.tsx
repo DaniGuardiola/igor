@@ -19,6 +19,7 @@ import { cn } from '@web/lib/utils'
 export function ConnectorsPage() {
   const connectors = useConnectors()
   const ready = connectors.data?.filter((c) => c.state === 'ready').length ?? 0
+  const on = connectors.data?.filter((c) => c.state !== 'disabled').length ?? 0
   const [adding, setAdding] = useState(false)
   // /connectors?add=1 (from an assistant's card) opens the dialog once
   const { add } = useSearch({ from: '/shell/connectors' })
@@ -45,9 +46,11 @@ export function ConnectorsPage() {
           <div className="mb-6 pt-2 sm:pt-6">
             <h2 className="text-[24px] font-semibold tracking-[-0.02em]">What your assistants can reach</h2>
             <p className="mt-1 text-[15px] text-muted-foreground">
-              {connectors.data
-                ? `${ready} of ${connectors.data.length} ready. Open one to set it up, or turn it off to take it away from every assistant.`
-                : 'Mail, calendar, chats, passwords and more.'}
+              {!connectors.data
+                ? 'Mail, calendar, chats, passwords and more.'
+                : on === 0
+                  ? 'Nothing yet: turn on what they should be able to use. You choose which assistants get it.'
+                  : `${on} on, ${ready} of them ready. Turning one off takes it away from every assistant.`}
             </p>
           </div>
           {connectors.isLoading ? (
@@ -96,7 +99,7 @@ function ConnectorCard({ connector: c }: { connector: ConnectorInfo }) {
     <article
       className={cn(
         'group relative flex flex-col rounded-2xl border bg-card p-4 shadow-soft transition-[opacity,border-color] has-[a:hover]:border-border-strong has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-ring sm:p-5',
-        !enabled && 'opacity-75',
+        !enabled && !c.found && 'opacity-75',
       )}
     >
       <div className="flex items-start gap-3">

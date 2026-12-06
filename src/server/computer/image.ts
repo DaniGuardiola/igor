@@ -4,6 +4,7 @@
 // when idle). Docker is injected, so the decisions are tested without it.
 import type { RunOptions, RunResult } from './docker'
 import { IMAGE_NAME } from './image-hash'
+import { pullText, type PullProgress } from './pull'
 
 /** local repository of the computer images: igor-computer:<sha12>, igor-computer:previous */
 export const LOCAL_REPO = IMAGE_NAME
@@ -27,6 +28,8 @@ export const FIRST_RETRY_MS = 10 * 60_000
 export const PUBLISH_GRACE_MS = 3 * 60 * 60_000
 /** pull attempts on a network error (a retry resumes from the layers already fetched) */
 export const PULL_ATTEMPTS = 3
+/** a download's progress is shown at most this often */
+const PROGRESS_EVERY_MS = 1_000
 
 export type ImagePhase = 'idle' | 'checking' | 'pulling' | 'building' | 'testing'
 
@@ -38,8 +41,10 @@ export interface ImageState {
   /** an image to roll back to exists */
   previous: boolean
   phase: ImagePhase
-  /** a line about the phase's progress ("step 5/14", "3/9 layers") */
+  /** a line about the phase's progress ("step 5/14", "1.1 of 2.4 GB") */
   progress: string | null
+  /** how much of the download is done, 0–1; null when that isn't known */
+  fraction: number | null
   /** why the last attempt failed (shown until an attempt succeeds) */
   error: string | null
   /** something the owner should know that isn't a failure (waiting for the prebuilt image, can't pull it) */
@@ -69,6 +74,8 @@ export interface ImageStore {
 
 export interface ImageDeps {
   docker(args: string[], opts: RunOptions): Promise<RunResult>
+  /** download an image, saying how far it is; default: `docker pull`, which only counts layers */
+  pull?(ref: string, opts: { timeoutMs: number; onProgress(p: PullProgress): void }): Promise<RunResult>
   /** computer/test.sh <tag>; quick = only the offline checks (a pulled image passed the full suite in CI) */
   runTest(tag: string, onData: (chunk: string) => void, opts: { quick: boolean }): Promise<RunResult>
   /** content hash (12 hex) of computer/** */
@@ -184,14 +191,36 @@ export function testFailure(stdout: string, stderr = ''): string {
 
 export function createImageManager(d: ImageDeps) {
   const now = () => d.now?.() ?? Date.now()
-  const state: ImageState = { current: d.getCurrent(), desired: null, previous: false, phase: 'idle', progress: null, error: null, notice: null, heldBack: null }
+  const state: ImageState = { current: d.getCurrent(), desired: null, previous: false, phase: 'idle', progress: null, fraction: null, error: null, notice: null, heldBack: null }
   let job: Promise<ImageState> | null = null
   const repo = () => (typeof d.imageRepo === 'function' ? d.imageRepo() : d.imageRepo)
   const sleep = (ms: number) => (d.sleep ? d.sleep(ms) : new Promise<void>((r) => setTimeout(r, ms)))
 
   const set = (patch: Partial<ImageState>) => {
-    Object.assign(state, patch)
+    // the fraction belongs to one progress line
+    Object.assign(state, 'progress' in patch ? { fraction: null, ...patch } : patch)
     d.onChange()
+  }
+
+  /** shows a download's progress about once a second, and logs it every 25 % */
+  function pullReporter() {
+    let shownAt = 0
+    let shown = ''
+    let logged = 0
+    return (p: PullProgress) => {
+      const text = pullText(p)
+      if (text === shown || (now() - shownAt < PROGRESS_EVERY_MS && !p.unpacking)) return
+      shownAt = now()
+      shown = text
+      const fraction = p.totalBytes ? Math.min(1, p.doneBytes / p.totalBytes) : null
+      set({ progress: text, fraction })
+      const quarter = Math.floor((fraction ?? 0) * 4)
+      if (p.unpacking) d.log.info('downloaded the computer image; unpacking it')
+      else if (quarter > logged) {
+        logged = quarter
+        d.log.info(`downloading the computer image: ${text}`)
+      }
+    }
   }
 
   async function present(ref: string): Promise<string | null> {
@@ -208,13 +237,15 @@ export function createImageManager(d: ImageDeps) {
       d.log.info(`pulling ${remote}${attempt > 1 ? ` (attempt ${attempt})` : ''}`)
       const layers = new Set<string>()
       const done = new Set<string>()
-      const r = await d.docker(['pull', remote], {
-        timeoutMs: 60 * 60_000,
-        onData: (chunk) => {
-          const p = pullProgress(chunk, layers, done)
-          if (p) set({ progress: p })
-        },
-      })
+      const r = d.pull
+        ? await d.pull(remote, { timeoutMs: 60 * 60_000, onProgress: pullReporter() })
+        : await d.docker(['pull', remote], {
+            timeoutMs: 60 * 60_000,
+            onData: (chunk) => {
+              const p = pullProgress(chunk, layers, done)
+              if (p) set({ progress: p })
+            },
+          })
       if (r.code === 0) break
       const why = classifyPullError(r)
       const detail = r.timedOut ? 'the download timed out' : lastLine(r.stderr || r.stdout)

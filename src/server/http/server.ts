@@ -1,6 +1,7 @@
 // HTTP server: Hono app (auth, API, SSE, /mcp, avatars, the web app) on 127.0.0.1, plus the live view
 // on its own host (settings().computer.viewHost): the same tunnel and Access app, but only the
-// computer's web client is served there and the computer's web client is not served on igor's host.
+// computer's web client is served there, and it is never served on igor's host. On this Mac the live
+// view has its own port (view.ts).
 import fs from 'node:fs'
 import type { Server } from 'node:http'
 import { Hono } from 'hono'
@@ -13,48 +14,35 @@ import { avatarFile } from '../agents/agents'
 import { MatrixAccountError } from '../channels/matrix/errors'
 import { createSetup } from '../setup'
 import { logger } from '../log'
-import { IS_DEV } from '../config'
 import {
   type AccessVerifier,
   authenticate,
   createAccessVerifier,
   hasAccessToken,
+  fromElsewhere,
   isLocalKey,
   isLocalRequest,
   isLoopback,
   isViewHost,
   LOCAL_KEY_COOKIE,
   localKey,
-  presentedKey,
   sameOrigin,
 } from './auth'
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
 import { fileResponse, serveWeb } from './static'
+import { unauthorizedPage } from './unauthorized'
+import { viewApp } from './view'
 import { TERMINAL_PATH } from '@shared/api'
 
 const log = logger('http')
 
 export interface AppOptions {
   verifier?: AccessVerifier
-  /**
-   * Also serve the live view at /computer/ on igor's own host, for local requests with the local key
-   * (development only: there the computer's pages run as igor's origin). Default: IGOR_DEV=1.
-   */
-  localComputerView?: boolean
 }
-
-type HeaderGetter = (name: string) => string | undefined
-
-/** /computer/… on igor's host is the live view; exact /computer is the web app's Computer page. */
-const isViewSubpath = (p: string) => p.startsWith('/computer/')
-
-/** May this request use the live view on igor's own host? (dev only: local + the local key) */
-const localViewAllowed = (get: HeaderGetter, enabled: boolean) => enabled && isLocalRequest(get) && isLocalKey(presentedKey(get))
 
 export function createApp(s: Services, opts: AppOptions = {}) {
   const verifier = opts.verifier ?? createAccessVerifier()
-  const localComputerView = opts.localComputerView ?? IS_DEV
   const app = new Hono<{ Bindings: HttpBindings }>()
 
   app.onError((err, c) => {
@@ -69,19 +57,8 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     return c.json({ error: err.message || 'Something went wrong.' }, status as 400)
   })
 
-  // The live view's host: Access sign-in, then only the computer's web client (paths kept: the image
-  // runs Selkies with SUBFOLDER=/computer/). Nothing of igor (no /api, no web app) is served there.
-  const view = new Hono<{ Bindings: HttpBindings }>()
-  view.use('*', async (c, next) => {
-    const get = (n: string) => c.req.header(n)
-    if (!(await hasAccessToken(get, verifier))) return c.text('Unauthorized', 401)
-    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(get)) return c.text('Cross-site request refused.', 403)
-    await next()
-  })
-  view.get('/', (c) => c.redirect('/computer/'))
-  view.all('/computer', (c) => c.redirect('/computer/'))
-  view.route('/', s.computer.proxyRoutes())
-  view.all('*', (c) => c.text('Not found', 404))
+  // the live view's host: an Access sign-in, then only the computer's web client
+  const view = viewApp(s, (get) => hasAccessToken(get, verifier))
   app.use('*', async (c, next) => {
     if (isViewHost(c.req.header('host'))) return view.fetch(c.req.raw, c.env)
     await next()
@@ -101,7 +78,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     const key = c.req.query('key')
     const get = (n: string) => c.req.header(n)
     if (c.req.method !== 'GET' || key === undefined || !isLocalRequest(get)) return next()
-    if (!isLocalKey(key)) return c.text('Unauthorized', 401)
+    if (!isLocalKey(key)) return unauthorizedPage(true)
     return new Response(null, {
       status: 302,
       headers: {
@@ -117,20 +94,25 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   app.use('*', async (c, next) => {
     const get = (n: string) => c.req.header(n)
     if (!(await authenticate(get, verifier))) {
-      return c.req.path.startsWith('/api/') ? c.json({ error: 'Sign in through Cloudflare Access.' }, 401) : c.text('Unauthorized', 401)
+      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? "This browser doesn't have igor's key. Run `pnpm open` in igor's folder." : 'Sign in through Cloudflare Access.' }, 401)
+      if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
+      // the cookie is for localhost; 127.0.0.1 is another host to the browser
+      const url = new URL(c.req.url)
+      if (isLocalRequest(get) && url.hostname === '127.0.0.1') return c.redirect(`http://localhost${url.port ? `:${url.port}` : ''}${url.pathname}${url.search}`)
+      return unauthorizedPage(isLocalRequest(get))
     }
+    if (c.req.path.startsWith('/api/') && fromElsewhere(get)) return c.json({ error: 'Cross-site request refused.' }, 403)
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(get)) return c.json({ error: 'Cross-site request refused.' }, 403)
     await next()
   })
 
   app.route('/api', apiRoutes(s, createSetup(s)))
 
-  // the live view is not served on igor's host (only in development, locally with the key)
+  // the live view is never served on igor's host; exact /computer is the web app's Computer page
   app.use('/computer/*', async (c, next) => {
-    if (isViewSubpath(c.req.path) && !localViewAllowed((n) => c.req.header(n), localComputerView)) return c.text('Not found', 404)
+    if (c.req.path.startsWith('/computer/')) return c.text('Not found', 404)
     await next()
   })
-  app.route('/', s.computer.proxyRoutes())
 
   // /avatars/<folder>/<file> (and the older /avatars/<slug>.<ext>). SVGs are sanitized when saved; the
   // CSP keeps one opened on its own from loading or running anything anyway.
@@ -152,12 +134,11 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   return app
 }
 
-/** Start listening on 127.0.0.1:<port>. WebSocket upgrades for /computer go to the computer service. */
+/** Start listening on 127.0.0.1:<port>. Live view WebSockets (on its host) go to the computer service. */
 export async function startHttp(s: Services, port: number, opts: AppOptions = {}): Promise<Server> {
   const verifier = opts.verifier ?? createAccessVerifier()
-  const localComputerView = opts.localComputerView ?? IS_DEV
   localKey() // create ~/.igor/secrets/local-key (0600) on first start
-  const app = createApp(s, { verifier, localComputerView })
+  const app = createApp(s, { verifier })
   const server = createServer(getRequestListener(app.fetch))
   server.headersTimeout = 30_000
   server.requestTimeout = 0 // SSE streams are long-lived
@@ -187,13 +168,12 @@ export async function startHttp(s: Services, port: number, opts: AppOptions = {}
       return
     }
     if (!url.startsWith('/computer')) return socket.destroy()
-    // same rule as HTTP: the view host with Access; igor's host only in development, locally with the key
-    const viewHost = isViewHost(get('host'))
-    if (!viewHost && !localViewAllowed(get, localComputerView)) {
+    // same rule as HTTP: only on the view host, with Access
+    if (!isViewHost(get('host'))) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return
     }
-    ;(viewHost ? hasAccessToken(get, verifier) : Promise.resolve(true))
+    hasAccessToken(get, verifier)
       .then((ok) => {
         if (!ok) {
           socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')

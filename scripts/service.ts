@@ -1,25 +1,25 @@
 // Runs igor as a macOS launchd agent (boo.igor.server): starts at login, restarts if it dies.
 //
-//   node --import tsx scripts/service.ts install    write the plist and start it
-//   node --import tsx scripts/service.ts uninstall  stop it and remove the plist
-//   node --import tsx scripts/service.ts restart    restart it (after pulling or building)
-//   node --import tsx scripts/service.ts status     is it loaded, running and answering?
-//   node --import tsx scripts/service.ts plist      print the plist without installing
+//   pnpm service install    write the plist and start it
+//   pnpm service uninstall  stop it and remove the plist
+//   pnpm service restart    restart it (after pulling or building)
+//   pnpm service status     is it installed, running and answering?
+//   pnpm service plist      print the plist without installing
 //
 // It runs the checkout this script lives in, with the Node binary that runs this script.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { paths } from '../src/server/config'
+import { answering, localUrl, waitAnswering } from '../src/server/open'
 
 export const LABEL = 'boo.igor.server'
 
 const HOME = os.homedir()
 const REPO = path.resolve(import.meta.dirname, '..')
-const IGOR_HOME = process.env.IGOR_HOME ?? path.join(HOME, '.igor')
-const LOG = path.join(IGOR_HOME, 'logs', 'server.log')
+const LOG = path.join(paths.logs, 'server.log')
 const PLIST = path.join(HOME, 'Library/LaunchAgents', `${LABEL}.plist`)
-const PORT = readPort()
 
 export interface PlistOptions {
   node: string
@@ -73,22 +73,6 @@ ${Object.entries(env)
 `
 }
 
-function readPort(): number {
-  try {
-    const s = JSON.parse(fs.readFileSync(path.join(IGOR_HOME, 'settings.json'), 'utf8'))
-    if (typeof s.port === 'number') return s.port
-  } catch {}
-  return 7420
-}
-
-function readLocalKey(): string | null {
-  try {
-    return fs.readFileSync(path.join(IGOR_HOME, 'secrets', 'local-key'), 'utf8').trim() || null
-  } catch {
-    return null
-  }
-}
-
 const domain = () => `gui/${process.getuid?.() ?? 501}`
 
 function launchctl(args: string[], opts: { quiet?: boolean } = {}): { ok: boolean; out: string } {
@@ -104,11 +88,22 @@ function launchctl(args: string[], opts: { quiet?: boolean } = {}): { ok: boolea
 
 const isLoaded = (label = LABEL) => launchctl(['print', `${domain()}/${label}`], { quiet: true }).ok
 
+/**
+ * Where a Node binary will still be after an update, if that can be known: Homebrew deletes a version's
+ * folder when it upgrades, but <prefix>/opt/<formula> always points to the current one.
+ */
+export function lastingNode(real: string): string {
+  const m = real.match(/^(.*)\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/)
+  return m ? `${m[1]}/opt/${m[2]}/bin/node` : real
+}
+
 /** Node 24+, resolved through version-manager shims (fnm's per-shell paths disappear) */
 function nodeBinary(): string {
   const major = Number(process.versions.node.split('.')[0])
   if (major < 24) throw new Error(`igor needs Node 24 or newer; this is ${process.versions.node}.`)
-  return fs.realpathSync(process.execPath)
+  const real = fs.realpathSync(process.execPath)
+  const lasting = lastingNode(real)
+  return fs.existsSync(lasting) ? lasting : real
 }
 
 async function waitFor(check: () => boolean, ms: number): Promise<boolean> {
@@ -129,6 +124,7 @@ function rotateLog() {
 
 async function install() {
   if (!fs.existsSync(path.join(REPO, 'node_modules/tsx'))) throw new Error(`Dependencies aren't installed in ${REPO}: run pnpm install first.`)
+  if (!isLoaded() && (await answering())) throw new Error('igor is already running in a terminal. Stop it there first (Ctrl+C), then run this again.')
   fs.mkdirSync(path.dirname(LOG), { recursive: true })
   fs.mkdirSync(path.dirname(PLIST), { recursive: true })
   rotateLog()
@@ -140,8 +136,7 @@ async function install() {
   fs.writeFileSync(PLIST, plist, { mode: 0o644 })
   launchctl(['enable', `${domain()}/${LABEL}`], { quiet: true })
   if (!launchctl(['bootstrap', domain(), PLIST]).ok) throw new Error('launchd did not accept the service; see the message above.')
-  console.log(`installed ${LABEL}: runs ${REPO}\nlogs: ${LOG}`)
-  await status()
+  await report('igor is running in the background. It starts again by itself when you log in.\nOpen it with "pnpm open".')
 }
 
 async function uninstall() {
@@ -150,48 +145,38 @@ async function uninstall() {
     await waitFor(() => !isLoaded(), 35_000)
   }
   fs.rmSync(PLIST, { force: true })
-  console.log(`${LABEL} stopped and removed (data in ${IGOR_HOME} is untouched)`)
+  console.log(`igor is stopped and no longer starts by itself. Your data in ${paths.home} is untouched.`)
 }
 
 async function restart() {
-  if (!isLoaded()) throw new Error(`${LABEL} isn't installed; run: node --import tsx scripts/service.ts install`)
+  if (!isLoaded()) throw new Error('igor isn\'t installed as a service; run "pnpm service install" first.')
   rotateLog()
   if (!launchctl(['kickstart', '-k', `${domain()}/${LABEL}`]).ok) throw new Error('restart failed; see the message above.')
-  console.log(`restarted ${LABEL}`)
-  await status()
+  // the old one may still answer while it stops
+  await new Promise((r) => setTimeout(r, 1_000))
+  await report('igor restarted and is running in the background.')
 }
 
-async function answering(): Promise<boolean> {
-  try {
-    // igor trusts no local caller without its local key (~/.igor/secrets/local-key)
-    const key = readLocalKey()
-    const res = await fetch(`http://127.0.0.1:${PORT}/api/setup`, { headers: key ? { 'x-igor-key': key } : {}, signal: AbortSignal.timeout(3000) })
-    return res.status < 500
-  } catch {
-    return false
-  }
+/** waits for a fresh start to answer; a first start has little to do before that */
+async function report(up: string) {
+  if (await waitAnswering(30_000)) console.log(up)
+  else throw new Error(`igor was started but isn't answering on ${localUrl()} yet. Its log says why:\n  ${LOG}`)
 }
 
 async function status() {
   if (!isLoaded()) {
-    console.log(`${LABEL}: not installed`)
+    console.log((await answering()) ? `igor is running in a terminal (${localUrl()}), not as a service.` : 'igor isn\'t installed as a service. "pnpm service install" does that.')
     return
   }
+  const up = await waitAnswering(10_000)
   const { out } = launchctl(['print', `${domain()}/${LABEL}`], { quiet: true })
   const field = (name: string) => new RegExp(`^\\s*${name} = (.+)$`, 'm').exec(out)?.[1]?.trim()
-  const state = field('state') ?? 'unknown'
   const pid = field('pid')
   const lastExit = field('last exit code')
-  console.log(`${LABEL}: ${state}${pid ? ` (pid ${pid})` : ''}${lastExit && lastExit !== '0' ? `, last exit: ${lastExit}` : ''}`)
-  // give a freshly started server a moment before saying it's not answering
-  const up = await (async () => {
-    for (let i = 0; i < 10; i++) {
-      if (await answering()) return true
-      await new Promise((r) => setTimeout(r, 1000))
-    }
-    return false
-  })()
-  console.log(up ? `answering on http://127.0.0.1:${PORT}` : `not answering on port ${PORT} yet; check ${LOG}`)
+  if (up) console.log(`igor is running in the background${pid ? ` (pid ${pid})` : ''}: ${localUrl()}`)
+  else console.log(`igor is installed as a service but isn't answering on ${localUrl()}${lastExit && /^[1-9]/.test(lastExit) ? ` (its last run ended with code ${lastExit})` : ''}.`)
+  console.log(`Folder: ${field('working directory') ?? REPO}\nLog: ${field('stdout path') ?? LOG}`)
+  if (!up) process.exitCode = 1
 }
 
 async function main() {
@@ -209,7 +194,7 @@ async function main() {
     case 'plist':
       return void process.stdout.write(buildPlist({ node: nodeBinary(), repo: REPO, home: HOME, log: LOG, igorHome: process.env.IGOR_HOME }))
     default:
-      console.log('usage: node --import tsx scripts/service.ts install | uninstall | restart | status | plist')
+      console.log('usage: pnpm service install | status | restart | uninstall')
       process.exitCode = 2
   }
 }

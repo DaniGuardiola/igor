@@ -665,6 +665,7 @@ async function pollMail(emit: (e: any) => void, signal: AbortSignal) {
 async function health(): Promise<Health> {
   const cfg = config()
   if (!cfg) return needsSetup("Proton Mail isn't connected yet: add the login from the Proton Mail Bridge app in this connector's settings.")
+  if (!cfg.certificate) return needsSetup("Proton Mail still needs Bridge's certificate: paste it in this connector's settings.")
   if (!(await portOpen(cfg.host, cfg.port))) return broken(BRIDGE_DOWN)
   return ready
 }
@@ -699,7 +700,8 @@ export const mail: ConnectorDef = {
       label: 'Bridge certificate',
       kind: 'multiline', // a public certificate, not a secret: shown back so the owner can see and clear it
       placeholder: '-----BEGIN CERTIFICATE-----',
-      help: 'Needed with Bridge, which signs its own certificate. Export it from the Bridge app (Settings → Advanced → Export TLS certificates) and paste the cert.pem text here.',
+      required: true,
+      help: 'Bridge signs its own certificate, so igor needs to know it. Export it from the Bridge app (Settings → Advanced → Export TLS certificates) and paste the cert.pem text here.',
     },
   ],
   reset: closeSession,

@@ -4,9 +4,10 @@ Connectors give assistants your mail, calendar, chats, files, passwords and more
 Mac (not in the computer), each one only when an assistant needs it, and keep their settings in
 `~/.igor/connectors/<id>/`. Their secrets never reach the computer.
 
-Turn one on from **Connectors** in the web app, then choose which assistants may use it in each
-assistant's settings. The connector's page always says what's missing, in plain words, with a
-**Check again** once you've fixed it.
+They're off until you turn them on in **Connectors** in the web app. One that says "Found on this Mac"
+has its app installed and signed in: turning it on is all it takes. Any other says what's missing once
+it's on, in plain words, with a **Check again** for when you've fixed it. Which assistants may use each
+one is in the assistant's settings.
 
 What an assistant may do with each tool is set per tool: reading never asks, sending on your behalf
 from background work asks first, paying and deleting for good always ask.
@@ -58,22 +59,6 @@ Your chats on WhatsApp, Signal, Telegram, iMessage and more, through
 
 The address defaults to `http://localhost:23373`; change it only if you changed it in Beeper.
 
-## Banks
-
-A read-only view of your bank accounts through [Enable Banking](https://enablebanking.com/):
-balances and transactions, no payments. You need your own Enable Banking application. Linking a
-bank, or re-linking it when its access ends (about every 180 days), can't be done from igor yet.
-
-## Find Hub
-
-Your Google Find Hub tracker tags (unofficial).
-
-1. Make sure Python 3.10 or newer is installed (`brew install python`).
-2. Press **Set up**. It downloads the open-source GoogleFindMyTools client and its Python packages
-   into igor's connectors folder.
-
-It also needs a Google sign-in, which can't be done from igor yet.
-
 ## Your own connectors
 
 Any [MCP](https://modelcontextprotocol.io) server works. Press **Add connector** and give it either:
@@ -84,6 +69,12 @@ Any [MCP](https://modelcontextprotocol.io) server works. Press **Add connector**
 Environment and header values are saved in `~/.igor/connectors/<id>/connector.json` (readable only
 by you) and never sent back to the browser. **Test connection** checks it before you save.
 A command connector runs code on your Mac, so only you can add one; assistants can't.
+
+## Not ready yet
+
+igor has connectors for your banks (read-only, through [Enable Banking](https://enablebanking.com/)) and for
+Google Find Hub tracker tags, but no way to link a bank or sign in to Google yet. They stay out of the
+list until there is.
 
 ## Voice notes
 

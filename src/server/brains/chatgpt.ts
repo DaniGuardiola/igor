@@ -15,7 +15,7 @@ import type { ChatGptLogin } from '@shared/api'
 import type { Agent, BrainStatus, Effort, Message } from '@shared/types'
 import { bus } from '../bus'
 import { paths, settings } from '../config'
-import { exec, IGOR_RUN, workspaceDir } from '../computer/docker'
+import { computerAbsent, exec, IGOR_RUN, workspaceDir } from '../computer/docker'
 import { browserSession } from '../computer/tools'
 import { logger } from '../log'
 import type { Services } from '../services'
@@ -23,7 +23,7 @@ import type { ToolContext, ToolDef } from '../tools/types'
 import { CheckGate, runCheck, type CheckOutcome } from './codex-check'
 import { DeviceLogin } from './codex-login'
 import { CODEX_BIN, CODEX_HOME, computerProcesses, dockerSandbox, redact, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
-import { chatgptErrorMessage, classifyText, computerDownMessage, type BrainErrorClass } from './errors'
+import { chatgptErrorMessage, classifyText, computerDownMessage, WAITING_DETAIL, type BrainErrorClass } from './errors'
 import type { AguiEvent, Brain, BrainInput, BrainSession, OpenSessionOptions } from './types'
 import { ownerTimezone } from '../owner'
 
@@ -91,11 +91,6 @@ export function codexEnv(agent: Pick<Agent, 'slug' | 'mainThreadId'>, threadId: 
   }
 }
 
-/** docker failed to reach the computer (container stopped, VM down), as opposed to Codex failing. */
-export function computerDown(text: string): boolean {
-  return /No such container|is not running|is restarting|Cannot connect to the Docker daemon|error during connect|context "[^"]*" (?:does not exist|not found)|docker: command not found|ENOENT.*docker/i.test(text)
-}
-
 /** What the computer says about Codex's sign-in (one exec). */
 export interface Probe {
   /** auth.json mtime (ms), null when there is none */
@@ -126,7 +121,7 @@ export function parseProbe(r: { code: number | null; stdout: string; stderr: str
   }
   if (!fields.has('mtime')) {
     const why = (r.stderr || r.stdout).trim().split('\n').pop() || `exit code ${r.code}`
-    if (r.code === null || computerDown(r.stderr)) return { mtime: null, loggedIn: false, detail: null, models: null, down: why.slice(0, 300) }
+    if (r.code === null || computerAbsent(r.stderr)) return { mtime: null, loggedIn: false, detail: null, models: null, down: why.slice(0, 300) }
     return { mtime: null, loggedIn: false, detail: `Couldn't ask Codex for its sign-in: ${why.slice(0, 300)}`, models: null, down: null }
   }
   const m = Number(fields.get('mtime'))
@@ -343,6 +338,7 @@ export function createChatgptBrain(s: Services, o: ChatgptBrainOptions = {}): Br
       const base = () => ({ id: 'chatgpt' as const, name: 'ChatGPT', models: health.models ?? FALLBACK_MODELS, defaultModel: cfg.codex.defaultModel })
       const signedOut = (detail: string): BrainStatus => ({ ...base(), state: 'signed_out', detail })
       if (deviceLogin.busy()) return signedOut('Signing in to ChatGPT…')
+      if (s.computer?.settingUp?.() && !health.lastUp?.loggedIn) return { ...base(), state: 'waiting', detail: WAITING_DETAIL }
       const doubtful = health.signedOutSeen || health.deadPending || health.deadAuthMtime !== null || !health.login?.loggedIn
       const fresh = PROBE_FRESH_MS
       if (!health.login || doubtful || Date.now() - health.login.at > fresh) {
@@ -358,8 +354,7 @@ export function createChatgptBrain(s: Services, o: ChatgptBrainOptions = {}): Br
         // publishes the real answer).
         const known = health.lastUp
         if (!known?.loggedIn) {
-          if (!pr) return { ...base(), state: 'unavailable', detail: 'Checking ChatGPT on the computer…' }
-          return signedOut("igor's computer isn't up yet. Signing in starts it.")
+          return { ...base(), state: 'waiting', detail: pr ? WAITING_DETAIL : 'Checking ChatGPT on the computer…' }
         }
         pr = { ...known, at: pr?.at ?? 0 }
       }
@@ -600,7 +595,7 @@ export class ChatgptSession implements BrainSession {
 
   private errorEvent(raw: string): AguiEvent {
     const detail = redact(raw)
-    if (computerDown(detail)) {
+    if (computerAbsent(detail)) {
       // Docker's text goes to the log only; the next turn checks the computer again (and starts it)
       log.warn(`chatgpt turn failed: the computer is not answering: ${detail.slice(0, 300)}`)
       this.s.computer?.markSuspect()

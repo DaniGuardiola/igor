@@ -284,6 +284,15 @@ export function killSession(session: string): Promise<RunResult> {
   return exec([IGOR_RUN, '--kill', session], { timeoutMs: 20_000, cwd: '/' })
 }
 
+/**
+ * docker couldn't reach the computer (no container, not running, the VM or its docker context isn't
+ * there), as opposed to the command in it failing. Before the first start there's no context yet:
+ * "context not found: open …/meta.json: no such file or directory".
+ */
+export function computerAbsent(text: string): boolean {
+  return /no such container|is not running|is restarting|cannot connect to the docker daemon|error during connect|unable to resolve docker endpoint|context (?:"[^"]*" )?(?:does not exist|not found)|docker: command not found|ENOENT.*docker/i.test(text)
+}
+
 /** Single-quote a string for bash. */
 export function shq(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`

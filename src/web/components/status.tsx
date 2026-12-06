@@ -8,6 +8,8 @@ export function brainState(b: BrainStatus): { label: string; tone: 'success' | '
       return { label: 'Ready', tone: 'success' }
     case 'signed_out':
       return { label: 'Signed out', tone: 'warning' }
+    case 'waiting':
+      return { label: 'Waiting for the computer', tone: 'neutral' }
     case 'rate_limited':
       return { label: 'Resting', tone: 'warning' }
     default:
@@ -46,7 +48,7 @@ export function connectorTone(c: ConnectorInfo) {
     case 'error':
       return { label: 'Not working', tone: 'danger' as const }
     default:
-      return { label: 'Off', tone: 'neutral' as const }
+      return c.found ? { label: 'Found on this Mac', tone: 'brand' as const } : { label: 'Off', tone: 'neutral' as const }
   }
 }
 

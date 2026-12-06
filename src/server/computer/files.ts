@@ -4,9 +4,10 @@
 //   shared/…     <igor home>/shared      (USER.md, shared memory)                    on the Mac
 //   files/…      <igor home>/files       (files sent and received, downloads)        on the Mac
 //   workspace/…  /config/workspace       (the assistants' working folders)           in the computer
+//   home/…       /config                 (the computer's home: Desktop, Downloads…)  in the computer
 //
 // agents/, shared/ and files/ are the same absolute paths inside the computer, so a path means the
-// same file everywhere; igor reads and writes them directly. The workspace is reached through
+// same file everywhere; igor reads and writes them directly. The computer's folders are reached through
 // computer/runtime/igor-files with one bounded exec per operation (it resolves symlinks again).
 // Every path is checked here first: no "..", no absolute paths, no odd characters, and once symlinks
 // are followed it must still be inside its root (memory.ts isConfined). Deleting moves to the root's
@@ -31,8 +32,15 @@ export class FileOpError extends Error {
   }
 }
 
-export const ROOT_IDS: FileRoot[] = ['agents', 'shared', 'files', 'workspace']
-const LABELS: Record<FileRoot, string> = { agents: 'Assistants', shared: 'Shared', files: 'Files', workspace: 'Workspaces' }
+export const ROOT_IDS: FileRoot[] = ['agents', 'shared', 'files', 'workspace', 'home']
+const LABELS: Record<FileRoot, string> = { agents: 'Assistants', shared: 'Shared', files: 'Files', workspace: 'Workspaces', home: 'Computer home' }
+/** the roots that live in the computer, and their folders there */
+const COMPUTER_DIRS = { workspace: WORKSPACE, home: '/config' } as const
+type ComputerRoot = keyof typeof COMPUTER_DIRS
+type HostRoot = Exclude<FileRoot, ComputerRoot>
+const inComputer = (root: FileRoot): root is ComputerRoot => root in COMPUTER_DIRS
+/** in the home folder but not files of anyone's: Chrome's profile (logins), the desktop stream's keys, and Workspaces (its own root) */
+const HOME_HIDDEN = new Set(['chrome', 'ssl', 'workspace'])
 export const TRASH = '.trash'
 /** inside a trash: one small file per trashed entry holding where it was (for "Put back") */
 const ORIGINS = '.origin'
@@ -42,7 +50,7 @@ const MAX_ENTRIES = 2000
 export const IGOR_FILES = `${RUNTIME_MOUNT}/igor-files`
 
 /** host folder of a host root */
-export function hostRootDir(root: Exclude<FileRoot, 'workspace'>): string {
+export function hostRootDir(root: HostRoot): string {
   return root === 'agents' ? paths.agents : root === 'shared' ? paths.shared : paths.files
 }
 
@@ -88,7 +96,7 @@ export function parseTreePath(raw: string): TreePath {
   const parts = all.slice(1)
   for (const [i, p] of parts.entries()) {
     if (!readableName(p)) throw new FileOpError(400, 'Path has invalid characters.')
-    if (p.startsWith('.') && !(i === 0 && p === TRASH)) throw new FileOpError(404, 'Hidden files are not shown here.')
+    if ((p.startsWith('.') && !(i === 0 && p === TRASH)) || (root === 'home' && i === 0 && HOME_HIDDEN.has(p))) throw new FileOpError(404, 'Hidden files are not shown here.')
   }
   return { root, parts, path: [root, ...parts].join('/'), inTrash: parts[0] === TRASH }
 }
@@ -114,15 +122,15 @@ function entryMovable(t: TreePath): boolean {
 
 /** Absolute path of a host tree path, confined to its root (symlinks followed). */
 export function hostPath(t: TreePath): string {
-  if (t.root === 'workspace') throw new Error('not a host path')
+  if (inComputer(t.root)) throw new Error('not a host path')
   const dir = hostRootDir(t.root)
   const abs = path.join(dir, ...t.parts)
   if (!isConfined(dir, abs)) throw new FileOpError(403, 'That path leads outside its folder.')
   return abs
 }
 
-/** Path inside the computer of a workspace tree path (igor-files checks symlinks there). */
-export const workspacePath = (t: TreePath) => [WORKSPACE, ...t.parts].join('/')
+/** Path inside the computer of a workspace/ or home/ tree path (igor-files checks symlinks there). */
+export const computerPath = (t: TreePath) => [COMPUTER_DIRS[t.root as ComputerRoot], ...t.parts].join('/')
 
 // ── kinds of files ───────────────────────────────────────────────────────────
 
@@ -277,7 +285,7 @@ function wsError(r: RunResult, what: string): FileOpError {
     case 3:
       return new FileOpError(404, 'Not found.')
     case 4:
-      return new FileOpError(403, 'That path leads outside the workspace.')
+      return new FileOpError(403, 'That path leads outside its folder.')
     case 5:
       return new FileOpError(409, 'Something with that name is already there.')
     case 6:
@@ -318,8 +326,11 @@ export function createFiles(deps: FilesDeps) {
     } catch {}
   }
 
-  async function wsRun(args: string[], what: string, o: { input?: Buffer; binary?: boolean; maxBytes?: number; timeoutMs?: number } = {}) {
-    const r = await ws.exec([IGOR_FILES, ...args], { timeoutMs: o.timeoutMs ?? 30_000, input: o.input, binary: o.binary, maxBytes: o.maxBytes, head: 2_000_000, tail: 0 })
+  /** igor-files for this root: it confines every path to the workspace, or with --home to the home folder */
+  const tool = (root: FileRoot) => (root === 'home' ? [IGOR_FILES, '--home'] : [IGOR_FILES])
+
+  async function wsRun(root: FileRoot, args: string[], what: string, o: { input?: Buffer; binary?: boolean; maxBytes?: number; timeoutMs?: number } = {}) {
+    const r = await ws.exec([...tool(root), ...args], { timeoutMs: o.timeoutMs ?? 30_000, input: o.input, binary: o.binary, maxBytes: o.maxBytes, head: 2_000_000, tail: 0 })
     if (r.code !== 0) throw wsError(r, what)
     return r
   }
@@ -328,13 +339,13 @@ export function createFiles(deps: FilesDeps) {
    * A streamed igor-files command (cat, tar) as its own igor-run session, so a cancelled download
    * also stops it inside the computer (killing the docker client alone doesn't).
    */
-  function wsStream(args: string[], okCodes: number[]): ReadableStream {
+  function wsStream(root: FileRoot, args: string[], okCodes: number[]): ReadableStream {
     const session = `files-${randomBytes(4).toString('hex')}`
-    return childStream(ws.spawn([IGOR_RUN, session, IGOR_FILES, ...args]), { okCodes, onCancel: () => void ws.kill?.(session)?.catch(() => {}) })
+    return childStream(ws.spawn([IGOR_RUN, session, ...tool(root), ...args]), { okCodes, onCancel: () => void ws.kill?.(session)?.catch(() => {}) })
   }
 
   async function wsStat(t: TreePath): Promise<FileEntry> {
-    const r = await wsRun(['stat', workspacePath(t)], 'read it')
+    const r = await wsRun(t.root, ['stat', computerPath(t)], 'read it')
     const row = parseWsRows(r.stdout)[0]
     if (!row) throw new FileOpError(404, 'Not found.')
     return makeEntry(t, row.type === 'd' ? 'dir' : 'file', row.size, row.mtimeMs)
@@ -354,7 +365,7 @@ export function createFiles(deps: FilesDeps) {
     return makeEntry(t, st.isDirectory() ? 'dir' : 'file', st.size, st.mtimeMs, st.isFile() ? previewOf(name, sniff) : undefined)
   }
 
-  const stat = (t: TreePath) => (t.root === 'workspace' ? wsStat(t) : Promise.resolve(hostStat(t)))
+  const stat = (t: TreePath) => (inComputer(t.root) ? wsStat(t) : Promise.resolve(hostStat(t)))
 
   function writeHostAtomic(abs: string, data: Buffer | string) {
     const dir = path.dirname(abs)
@@ -385,9 +396,9 @@ export function createFiles(deps: FilesDeps) {
         id,
         label: LABELS[id],
         path: id,
-        absPath: id === 'workspace' ? WORKSPACE : hostRootDir(id),
-        available: id === 'workspace' ? up : true,
-        detail: id === 'workspace' && !up ? "The computer isn't running." : null,
+        absPath: inComputer(id) ? COMPUTER_DIRS[id] : hostRootDir(id),
+        available: inComputer(id) ? up : true,
+        detail: inComputer(id) && !up ? "The computer isn't running." : null,
         trashPath: `${id}/${TRASH}`,
         history: !!deps.historyFor?.(id),
       }))
@@ -401,11 +412,11 @@ export function createFiles(deps: FilesDeps) {
       const t = parseTreePath(raw)
       let entries: FileEntry[] = []
       let truncated = false
-      if (t.root === 'workspace') {
+      if (inComputer(t.root)) {
         if (!(await ws.isUp().catch(() => false))) throw new FileOpError(503, "The computer isn't running.")
         let r: RunResult
         try {
-          r = await wsRun(['list', workspacePath(t)], 'list it')
+          r = await wsRun(t.root, ['list', computerPath(t)], 'list it')
         } catch (e) {
           // the trash that was never used
           if (t.inTrash && t.parts.length === 1 && e instanceof FileOpError && e.status === 404) return { path: t.path, entries: [], truncated: false, writable: false }
@@ -414,7 +425,7 @@ export function createFiles(deps: FilesDeps) {
         const rows = parseWsRows(r.stdout)
         truncated = rows.length > MAX_ENTRIES
         for (const row of rows.slice(0, MAX_ENTRIES)) {
-          if (row.name.startsWith('.') || !readableName(row.name)) continue
+          if (row.name.startsWith('.') || !readableName(row.name) || (t.root === 'home' && !t.parts.length && HOME_HIDDEN.has(row.name))) continue
           if (row.type === 'l') continue // a broken link
           entries.push(makeEntry(join(t, row.name), row.type === 'd' ? 'dir' : 'file', row.size, row.mtimeMs))
         }
@@ -435,7 +446,7 @@ export function createFiles(deps: FilesDeps) {
           if (d.name.startsWith('.') || !readableName(d.name)) continue
           const ct = join(t, d.name)
           const p = path.join(abs, d.name)
-          if (d.isSymbolicLink() && !isConfined(hostRootDir(t.root as Exclude<FileRoot, 'workspace'>), p)) continue
+          if (d.isSymbolicLink() && !isConfined(hostRootDir(t.root as HostRoot), p)) continue
           let st: fs.Stats
           try {
             st = fs.statSync(p)
@@ -463,8 +474,8 @@ export function createFiles(deps: FilesDeps) {
       if (entry.kind !== 'file') throw new FileOpError(400, "That's a folder.")
       if (entry.size > FILE_TEXT_MAX_BYTES) throw new FileOpError(413, 'This file is too big to open here (2 MB at most). Download it instead.')
       let buf: Buffer
-      if (t.root === 'workspace') {
-        const r = await wsRun(['cat', workspacePath(t), String(FILE_TEXT_MAX_BYTES + 1)], 'read it', { binary: true, maxBytes: FILE_TEXT_MAX_BYTES + 16 })
+      if (inComputer(t.root)) {
+        const r = await wsRun(t.root, ['cat', computerPath(t), String(FILE_TEXT_MAX_BYTES + 1)], 'read it', { binary: true, maxBytes: FILE_TEXT_MAX_BYTES + 16 })
         buf = r.bytes ?? Buffer.alloc(0)
       } else buf = fs.readFileSync(hostPath(t))
       if (buf.length > FILE_TEXT_MAX_BYTES) throw new FileOpError(413, 'This file is too big to open here (2 MB at most). Download it instead.')
@@ -492,8 +503,8 @@ export function createFiles(deps: FilesDeps) {
       }
       if (expectedModifiedAt && before?.modifiedAt && before.modifiedAt !== expectedModifiedAt)
         throw new FileOpError(409, 'This file changed since you opened it (an assistant may have edited it). Reload it to see the new version.')
-      if (t.root === 'workspace') {
-        const r = await wsRun(['write', workspacePath(t)], 'save it', { input: data })
+      if (inComputer(t.root)) {
+        const r = await wsRun(t.root, ['write', computerPath(t)], 'save it', { input: data })
         const row = parseWsRows(r.stdout)[0]
         return row ? makeEntry(t, 'file', row.size, row.mtimeMs) : wsStat(t)
       }
@@ -513,7 +524,7 @@ export function createFiles(deps: FilesDeps) {
       const entry = await stat(t)
       if (entry.kind !== 'file') throw new FileOpError(400, "That's a folder.")
       const mime = mimeOf(entry.name)
-      if (t.root === 'workspace') return { entry, mime, body: wsStream(['cat', workspacePath(t)], [0]) }
+      if (inComputer(t.root)) return { entry, mime, body: wsStream(t.root, ['cat', computerPath(t)], [0]) }
       return { entry, mime, body: Readable.toWeb(fs.createReadStream(hostPath(t))) as unknown as ReadableStream }
     },
 
@@ -524,7 +535,7 @@ export function createFiles(deps: FilesDeps) {
       if (entry.kind !== 'dir') throw new FileOpError(400, "That's not a folder.")
       const name = `${entry.name}.tar.gz`
       // tar's exit 1: a file changed while it was read (the archive is still whole)
-      if (t.root === 'workspace') return { name, body: wsStream(['tar', workspacePath(t)], [0, 1]) }
+      if (inComputer(t.root)) return { name, body: wsStream(t.root, ['tar', computerPath(t)], [0, 1]) }
       const abs = hostPath(t)
       const child = spawn('tar', ['-czf', '-', '--exclude', 'node_modules', '--exclude', '.git', '--exclude', '.trash', '-C', path.dirname(abs), '--', path.basename(abs)], { stdio: ['ignore', 'pipe', 'ignore'] })
       return { name, body: childStream(child, { okCodes: [0, 1] }) }
@@ -542,8 +553,8 @@ export function createFiles(deps: FilesDeps) {
         const name = freeName(checkNewName(path.basename(String(f.name || 'upload').replace(/\\/g, '/'))), (n) => taken.has(n.toLowerCase()))
         taken.add(name.toLowerCase())
         const t = join(dir, name)
-        if (t.root === 'workspace') {
-          const r = await wsRun(['write', workspacePath(t)], 'save it', { input: f.data, timeoutMs: 120_000 })
+        if (inComputer(t.root)) {
+          const r = await wsRun(t.root, ['write', computerPath(t)], 'save it', { input: f.data, timeoutMs: 120_000 })
           const row = parseWsRows(r.stdout)[0]
           out.push(row ? makeEntry(t, 'file', row.size, row.mtimeMs) : await wsStat(t))
         } else {
@@ -561,8 +572,8 @@ export function createFiles(deps: FilesDeps) {
       if (!t.parts.length) throw new FileOpError(400, 'Pick a name.')
       requireFolderWritable(parentOf(t))
       checkNewName(t.parts[t.parts.length - 1])
-      if (t.root === 'workspace') {
-        const r = await wsRun([kind === 'dir' ? 'mkdir' : 'touch', workspacePath(t)], kind === 'dir' ? 'make the folder' : 'make the file')
+      if (inComputer(t.root)) {
+        const r = await wsRun(t.root, [kind === 'dir' ? 'mkdir' : 'touch', computerPath(t)], kind === 'dir' ? 'make the folder' : 'make the file')
         const row = parseWsRows(r.stdout)[0]
         return row ? makeEntry(t, kind, row.size, row.mtimeMs) : wsStat(t)
       }
@@ -588,8 +599,8 @@ export function createFiles(deps: FilesDeps) {
       requireFolderWritable(parentOf(b))
       checkNewName(b.parts[b.parts.length - 1])
       if (b.path === a.path || b.path.startsWith(`${a.path}/`)) throw new FileOpError(400, "Something can't be moved into itself.")
-      if (a.root === 'workspace') {
-        const r = await wsRun(['rename', workspacePath(a), workspacePath(b)], 'rename it')
+      if (inComputer(a.root)) {
+        const r = await wsRun(a.root, ['rename', computerPath(a), computerPath(b)], 'rename it')
         const row = parseWsRows(r.stdout)[0]
         return row ? makeEntry(b, row.type === 'd' ? 'dir' : 'file', row.size, row.mtimeMs) : wsStat(b)
       }
@@ -611,10 +622,11 @@ export function createFiles(deps: FilesDeps) {
     async trash(raw: string): Promise<string> {
       const t = parseTreePath(raw)
       if (!entryMovable(t)) throw new FileOpError(403, "That can't be deleted.")
-      if (t.root === 'workspace') {
-        const r = await wsRun(['trash', workspacePath(t)], 'delete it')
+      if (inComputer(t.root)) {
+        const r = await wsRun(t.root, ['trash', computerPath(t)], 'delete it')
         const dest = r.stdout.trim()
-        return dest.startsWith(`${WORKSPACE}/`) ? `workspace/${dest.slice(WORKSPACE.length + 1)}` : ''
+        const dir = COMPUTER_DIRS[t.root]
+        return dest.startsWith(`${dir}/`) ? `${t.root}/${dest.slice(dir.length + 1)}` : ''
       }
       const abs = hostPath(t)
       try {
@@ -622,7 +634,7 @@ export function createFiles(deps: FilesDeps) {
       } catch {
         throw new FileOpError(404, 'Not found.')
       }
-      const trashDir = path.join(hostRootDir(t.root as Exclude<FileRoot, 'workspace'>), TRASH)
+      const trashDir = path.join(hostRootDir(t.root as HostRoot), TRASH)
       if (t.inTrash) {
         fs.rmSync(abs, { recursive: true, force: true })
         if (t.parts.length === 2) fs.rmSync(path.join(trashDir, ORIGINS, t.parts[1]), { force: true })
@@ -654,9 +666,9 @@ export function createFiles(deps: FilesDeps) {
       const trashName = t.parts[1]
       const rootT: TreePath = { root: t.root, parts: [], path: t.root, inTrash: false }
       const fallback = untrashedName(trashName)
-      if (t.root === 'workspace') {
-        const originFile = `${WORKSPACE}/${TRASH}/${ORIGINS}/${trashName}`
-        const origin = await wsRun(['cat', originFile, '4096'], 'read where it was').then((r) => r.stdout.trim(), () => '')
+      if (inComputer(t.root)) {
+        const originFile = `${COMPUTER_DIRS[t.root]}/${TRASH}/${ORIGINS}/${trashName}`
+        const origin = await wsRun(t.root, ['cat', originFile, '4096'], 'read where it was').then((r) => r.stdout.trim(), () => '')
         let dest = originTarget(rootT, origin, fallback)
         if (parentOf(dest).parts.length) {
           try {
@@ -669,8 +681,8 @@ export function createFiles(deps: FilesDeps) {
         const listing = await service.list(parentOf(dest).path)
         const taken = new Set(listing.entries.map((e) => e.name.toLowerCase()))
         dest = join(parentOf(dest), freeName(dest.parts[dest.parts.length - 1], (n) => taken.has(n.toLowerCase())))
-        const r = await wsRun(['rename', workspacePath(t), workspacePath(dest)], 'put it back')
-        await wsRun(['trash', originFile], 'tidy the trash').catch(() => {})
+        const r = await wsRun(t.root, ['rename', computerPath(t), computerPath(dest)], 'put it back')
+        await wsRun(t.root, ['trash', originFile], 'tidy the trash').catch(() => {})
         const row = parseWsRows(r.stdout)[0]
         return row ? makeEntry(dest, row.type === 'd' ? 'dir' : 'file', row.size, row.mtimeMs) : wsStat(dest)
       }
@@ -680,7 +692,7 @@ export function createFiles(deps: FilesDeps) {
       } catch {
         throw new FileOpError(404, 'Not found.')
       }
-      const rootDir = hostRootDir(t.root as Exclude<FileRoot, 'workspace'>)
+      const rootDir = hostRootDir(t.root as HostRoot)
       const originFile = path.join(rootDir, TRASH, ORIGINS, trashName)
       let origin = ''
       try {
@@ -708,9 +720,9 @@ export function createFiles(deps: FilesDeps) {
     /** Deletes everything in a root's trash for good. */
     async emptyTrash(root: FileRoot): Promise<void> {
       if (!ROOT_IDS.includes(root)) throw new FileOpError(404, 'No such folder.')
-      if (root === 'workspace') {
+      if (inComputer(root)) {
         if (!(await ws.isUp().catch(() => false))) throw new FileOpError(503, "The computer isn't running.")
-        await wsRun(['trash', `${WORKSPACE}/${TRASH}`], 'empty the trash').catch((e) => {
+        await wsRun(root, ['trash', `${COMPUTER_DIRS[root]}/${TRASH}`], 'empty the trash').catch((e) => {
           if (!(e instanceof FileOpError && e.status === 404)) throw e
         })
         return

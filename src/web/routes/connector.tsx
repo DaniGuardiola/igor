@@ -119,7 +119,11 @@ function ConnectorView({ c }: { c: ConnectorDetail }) {
             <Button variant="outline" size="sm" onClick={check} loading={checking} disabled={!enabled}>
               {checking ? null : <RefreshCw />} Check again
             </Button>
-            {!enabled ? <span className="text-[13px] text-muted-foreground">Off for every assistant.</span> : null}
+            {!enabled ? (
+              <span className="text-[13px] text-muted-foreground">
+                {c.found ? 'It’s on this Mac and signed in. Turn it on to let your assistants use it.' : 'Off for every assistant. Turn it on to see what it needs.'}
+              </span>
+            ) : null}
           </div>
           <InstallNotice c={c} className="mt-4" />
           <StatusNotice c={c} className="mt-4" />

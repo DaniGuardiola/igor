@@ -195,6 +195,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE run ADD COLUMN mem_peak_bytes INTEGER;
   ALTER TABLE run ADD COLUMN mem_peak_delta_bytes INTEGER;
   `,
+  /* 5 */ `
+  -- built-in connectors are off until the owner turns them on; the ones an assistant has stay on
+  INSERT OR IGNORE INTO connector_setting (id, enabled) SELECT DISTINCT j.value, 1 FROM agent, json_each(agent.connectors) j;
+  `,
 ]
 
 let db: DatabaseSync | null = null

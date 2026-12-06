@@ -3,10 +3,11 @@ import { Activity, FolderOpen, Hand, Maximize2, Monitor, MousePointerClick, Refr
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ComputerStatus, ComputerTab } from '@shared/types'
 import { ComputerOff } from '@web/components/computer/computer-off'
+import { NO_VIEW } from '@web/components/computer/no-view'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { Confirm } from '@web/components/ui/dialog'
-import { Skeleton } from '@web/components/ui/misc'
+import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Pill, type Tone } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { useAgents, useComputer } from '@web/lib/queries'
@@ -75,7 +76,7 @@ export function ComputerPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         actions={
-          tab === 'screen' && running ? (
+          tab === 'screen' && running && c.viewUrl ? (
             <>
               <Button variant="quiet" size="icon" aria-label="Reload the view" onClick={() => setFrameKey((k) => k + 1)}>
                 <RefreshCw strokeWidth={1.75} />
@@ -93,7 +94,7 @@ export function ComputerPage() {
             {st.label}
           </Pill>
         ) : null}
-        {tab === 'screen' && running ? (
+        {tab === 'screen' && running && c.viewUrl ? (
           <span className="hidden items-center gap-1.5 text-[12.5px] text-muted-foreground xl:flex">
             <MousePointerClick className="size-3.5" /> Click and type right in the view. You and the assistants share it.
           </span>
@@ -121,10 +122,10 @@ export function ComputerPage() {
       <div className="relative min-h-0 flex-1 px-3 pb-3 sm:px-4 sm:pb-4" role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)}>
         <Suspense fallback={<PanelLoading />}>
           {tab === 'screen' ? (
-            <div className={cn('relative h-full overflow-hidden rounded-2xl border shadow-soft', running ? 'bg-[#101010]' : 'bg-card')}>
+            <div className={cn('relative h-full overflow-hidden rounded-2xl border shadow-soft', running && c.viewUrl ? 'bg-[#101010]' : 'bg-card')}>
               {computer.isLoading ? (
                 <Skeleton className="h-full w-full rounded-none" />
-              ) : running ? (
+              ) : running && c.viewUrl ? (
                 <iframe
                   key={frameKey}
                   src={c.viewUrl}
@@ -132,6 +133,10 @@ export function ComputerPage() {
                   className="absolute inset-0 size-full border-0"
                   allow="clipboard-read; clipboard-write; fullscreen; autoplay"
                 />
+              ) : running ? (
+                <Empty icon={<Monitor />} title="No screen here" className="flex h-full flex-col items-center justify-center">
+                  {NO_VIEW}
+                </Empty>
               ) : (
                 <ComputerOff status={c} error={computer.error} />
               )}

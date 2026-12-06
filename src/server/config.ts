@@ -55,7 +55,9 @@ export interface Settings {
     memory: string
     /** Size of the Colima VM; 0 = sized for this Mac (half its memory up to 16 GiB, half its CPUs up to 8, 100 GiB disk) */
     vm: { cpus: number; memoryGiB: number; diskGiB: number }
-    /** Host the live view is served on (its own origin, so container content never runs as igor's origin) */
+    /** Port of the live view on this Mac (127.0.0.1): its own origin too, beside igor's */
+    viewPort: number
+    /** Host the live view is served on through the tunnel (its own origin, so container content never runs as igor's origin) */
     viewHost: string
     /** Origin of the live view (https://<viewHost>); the web app embeds `${viewOrigin}/computer/` */
     viewOrigin: string
@@ -89,6 +91,7 @@ const defaults: Settings = {
     imageRepo: '',
     memory: '',
     vm: { cpus: 0, memoryGiB: 0, diskGiB: 0 },
+    viewPort: 7430,
     viewHost: '',
     viewOrigin: '',
   },
@@ -120,7 +123,7 @@ export function settings(): Settings {
     file = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
   } catch {}
   const merged = deepMerge(defaults, file)
-  if (!merged.publicUrl) merged.publicUrl = `http://127.0.0.1:${merged.port}`
+  if (!merged.publicUrl) merged.publicUrl = `http://localhost:${merged.port}`
   cached = merged
   return merged
 }

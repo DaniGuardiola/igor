@@ -8,7 +8,8 @@ import http, { type Server } from 'node:http'
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
-import { createApp, startHttp } from './server'
+import { startHttp } from './server'
+import { startLocalView, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
 import { openStreams } from './sse'
 import type { Agent, ThreadEvent } from '@shared/types'
@@ -205,19 +206,64 @@ test('the live view host serves only the live view, behind Access', async () => 
   assert.equal((await api('POST', '/computer/x', {}, { ...signed, origin: 'https://evil.example' })).status, 403)
 })
 
-test('the live view is not served on igor’s host (only in development, locally with the key)', async () => {
+test('the live view is not served on igor’s host', async () => {
   const token = await signToken()
   assert.equal((await api('GET', '/computer/', undefined, { host: 'igor.example.org', ...NOKEY, 'cf-access-jwt-assertion': token })).status, 404)
   assert.equal((await api('GET', '/computer/', undefined, { host: 'localhost:7420' })).status, 404)
   assert.equal((await api('GET', '/computer/vnc.html')).status, 404)
   // exact /computer is the web app's Computer page
   assert.equal((await api('GET', '/computer', undefined, { host: 'igor.example.org', ...NOKEY, 'cf-access-jwt-assertion': token })).status, 200)
+})
 
-  const dev = createApp(k.s, { verifier, localComputerView: true })
-  assert.equal((await dev.request('/computer/', { headers: { host: 'localhost:7420', ...K } })).status, 503, 'proxied (stub)')
-  assert.equal((await dev.request('/computer/', { headers: { host: 'localhost:7420' } })).status, 401)
-  assert.equal((await dev.request('/computer/', { headers: { host: 'igor.example.org', 'cf-access-jwt-assertion': token } })).status, 404)
-  assert.equal((await dev.request('/computer/', { headers: { host: 'igor.example.org', ...K } })).status, 404, 'not through the tunnel')
+test('on this Mac the live view has a port of its own, with the local key', async () => {
+  const view = (await startLocalView(k.s, 0))!
+  const port = (view.address() as AddressInfo).port
+  const get = async (p: string, headers: Record<string, string> = {}) => (await fetch(`http://127.0.0.1:${port}${p}`, { headers, redirect: 'manual' })).status
+  try {
+    const cookie = `igor_key=${encodeURIComponent(KEY)}`
+    assert.equal(await get('/computer/', { cookie }), 503, 'proxied to the (stub) computer')
+    assert.equal(await get('/computer/'), 401)
+    assert.equal(await get('/computer/', { cookie: 'igor_key=wrong' }), 401)
+    // a page on that port can add a cookie of the same name: the real one still counts
+    assert.equal(await get('/computer/', { cookie: `igor_key=tossed; ${cookie}` }), 503)
+    assert.equal(await get('/computer/', { cookie, 'cf-ray': 'x' }), 401, 'not through the tunnel')
+    for (const p of ['/api/agents', '/mcp/abc', '/settings']) assert.equal(await get(p, { cookie }), 404, p)
+
+    // the app embeds it from where the browser is
+    const st = (host: string, extra = {}) => api('GET', '/api/computer', undefined, { host, ...extra }).then((r) => r.json.viewUrl)
+    assert.equal(await st('localhost:7420'), `http://localhost:${port}/computer/`)
+    assert.equal(await st('igor.example.org', { ...NOKEY, 'cf-access-jwt-assertion': await signToken() }), `https://${VIEW}/computer/`)
+
+    // a taken port costs the Screen tab, not igor
+    assert.equal(await startLocalView(k.s, port), null)
+  } finally {
+    view.closeAllConnections()
+    await new Promise((r) => view.close(r))
+  }
+  updateSettings({ computer: { viewOrigin: '' } })
+  assert.equal(viewUrlFor(() => 'localhost:7420'), null, 'nothing to embed, instead of a page that is not there')
+  updateSettings({ computer: { viewOrigin: `https://${VIEW}` } })
+})
+
+test('a browser without the key is told how to get in', async () => {
+  const html = { accept: 'text/html,*/*', ...NOKEY }
+  const local = await api('GET', '/settings?x=1', undefined, { ...html, host: 'localhost:7420' })
+  assert.equal(local.status, 401)
+  assert.match(local.text, /pnpm open/)
+  const ip = await api('GET', '/settings?x=1', undefined, { ...html, host: '127.0.0.1:7420' })
+  assert.equal(ip.status, 302)
+  assert.equal(ip.headers.location, 'http://localhost:7420/settings?x=1')
+  const remote = await api('GET', '/', undefined, { ...html, host: 'igor.example.org' })
+  assert.equal(remote.status, 401)
+  assert.doesNotMatch(remote.text, /pnpm/)
+})
+
+test('pages of other origins get nothing with the owner’s cookies, and can’t frame igor', async () => {
+  for (const site of ['same-site', 'cross-site']) {
+    assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': site, 'sec-fetch-mode': 'no-cors' })).status, 403)
+    assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': site, 'sec-fetch-mode': 'navigate' })).status, 200, 'a link')
+  }
+  assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' })).status, 200)
 })
 
 test('live view WebSockets follow the same host rule', async () => {

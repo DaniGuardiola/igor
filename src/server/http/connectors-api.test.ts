@@ -59,31 +59,56 @@ async function api<T = any>(method: string, p: string, body?: unknown): Promise<
 
 const fileMode = (p: string) => fs.statSync(p).mode & 0o777
 
-test('built-ins list in catalog order with the new flags', async () => {
+test('built-ins are listed in catalog order, off until the owner turns them on', async () => {
   const r = await api<ConnectorInfo[]>('GET', '/api/connectors')
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.map((c) => c.id),
-    ['mail', 'calendar', 'beeper', 'drive', 'pass', 'bank', 'findhub'],
+    ['mail', 'calendar', 'beeper', 'drive', 'pass'],
+    "banks and Find Hub can't be connected from igor yet: not listed",
   )
+  assert.ok(r.json.every((c) => c.state === 'disabled'))
+  assert.deepEqual(await connectors.readyIds(), [], 'a new assistant starts with none')
   const byId = Object.fromEntries(r.json.map((c) => [c.id, c]))
   assert.equal(byId.mail.custom, false)
   assert.equal(byId.mail.configurable, true)
-  assert.equal(byId.bank.configurable, false)
-  assert.equal(byId.findhub.configurable, false)
-  assert.equal(byId.mail.state, 'needs_setup')
+  assert.equal(byId.mail.found, undefined, 'nothing to find')
+  assert.equal((await api<ConnectorInfo>('PATCH', '/api/connectors/mail', { enabled: true })).json.state, 'needs_setup')
+  getDb().prepare('DELETE FROM connector_setting').run()
+})
+
+test('one that is there already is offered, not turned on; a tool rule does not turn it on either', async () => {
+  const dir = path.join(paths.connectors, 'bank')
+  fs.mkdirSync(dir, { recursive: true })
+  const bank = { id: 'b', aspsp: { name: 'Test Bank', country: 'FR' }, sessionId: 's', accounts: [], expiresAt: new Date(Date.now() + 1e9).toISOString() }
+  fs.writeFileSync(path.join(dir, 'banking.json'), JSON.stringify({ app: { id: 'a', privateKey: 'k' }, banks: [bank], cursors: {} }))
+  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'bank')!
+  const found = await get()
+  assert.deepEqual([found.state, found.found, found.configurable], ['disabled', true, false])
+  const tool = (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json.tools[0].name
+  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'ask' })
+  assert.equal((await get()).state, 'disabled')
+  await api('PATCH', '/api/connectors/bank', { enabled: true })
+  assert.equal((await get()).state, 'ready')
+  assert.deepEqual(await connectors.readyIds(), ['bank'])
+  await api('PATCH', '/api/connectors/bank', { enabled: false })
+  assert.equal((await get()).found, undefined, 'turned off by the owner: not offered again')
+  fs.rmSync(dir, { recursive: true })
+  getDb().prepare('DELETE FROM connector_setting').run()
 })
 
 test('connectors built on a downloaded helper say so until Set up has run; others have nothing to set up', async () => {
   const list = (await api<ConnectorInfo[]>('GET', '/api/connectors')).json
   const byId = Object.fromEntries(list.map((c) => [c.id, c]))
-  assert.equal(byId.findhub.installable, true)
+  const findhub = (await api<ConnectorInfo>('PATCH', '/api/connectors/findhub', { enabled: true })).json
+  assert.equal(findhub.installable, true)
+  assert.equal(findhub.configurable, false)
   assert.equal(byId.pass.installable, true)
   assert.equal(byId.mail.installable, undefined)
   // a fresh home has no Find Hub runtime
-  assert.deepEqual(byId.findhub.install, { state: 'needed', step: null, error: null })
-  assert.equal(byId.findhub.state, 'needs_setup')
-  assert.match(byId.findhub.stateDetail ?? '', /one-time download/)
+  assert.deepEqual(findhub.install, { state: 'needed', step: null, error: null })
+  assert.equal(findhub.state, 'needs_setup')
+  assert.match(findhub.stateDetail ?? '', /one-time download/)
   const r = await api('POST', '/api/connectors/mail/install')
   assert.equal(r.status, 400)
   assert.match(r.json.error, /nothing to download/)
@@ -118,7 +143,7 @@ test('built-in settings: saved privately, secrets never sent back, null keeps, "
   assert.deepEqual([f('password').value, f('password').isSet], [null, true])
   assert.deepEqual([f('certificate').value, f('certificate').isSet], ['CERT-PUBLIC-TEXT', true], 'the certificate is public: shown so it can be seen and cleared')
   assert.deepEqual([f('smtpPort').value, f('smtpPort').isSet], [null, false])
-  // fresh health check: Bridge isn't listening on port 1
+  // setting it up turned it on; fresh health check: Bridge isn't listening on port 1
   assert.equal(saved.json.state, 'error')
   assert.match(saved.json.stateDetail ?? '', /Bridge/)
   assert.ok(events.some((e) => e.type === 'connectors.changed'))
@@ -137,6 +162,7 @@ test('built-in settings: saved privately, secrets never sent back, null keeps, "
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).values.certificate, 'CERT-PUBLIC-TEXT')
   const cleared = await api<ConnectorDetail>('PUT', '/api/connectors/mail/settings', { values: { certificate: '' } })
   assert.equal(cleared.json.settings.find((x) => x.key === 'certificate')?.isSet, false)
+  assert.match(cleared.json.stateDetail ?? '', /certificate/, 'Bridge needs it')
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).values.certificate, undefined)
 })
 
@@ -154,6 +180,7 @@ test('settings are checked', async () => {
 })
 
 test('tool policies: off hides the tool from agents, ask/allow ride on the tool', async () => {
+  await api('PUT', '/api/connectors/mail/settings', { values: { certificate: 'CERT-PUBLIC-TEXT' } })
   // mail is configured (but unreachable) from the test above: its tools are listed for agents
   const names = async () => (await connectors.tools(['mail'])).map((t) => t.name)
   assert.ok((await names()).includes('mail_send'))

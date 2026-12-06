@@ -319,7 +319,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
               <Skeleton className="h-40 rounded-2xl" />
             ) : (
               <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
-                {connectors.data?.map((c) => {
+                {connectors.data?.filter((c) => c.state !== 'disabled' || draft.connectors.includes(c.id)).map((c) => {
                   const on = draft.connectors.includes(c.id)
                   const st = connectorTone(c)
                   return (
@@ -339,6 +339,11 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
                     </li>
                   )
                 })}
+                <li>
+                  <Link to="/connectors" className="block px-4 py-3 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:bg-accent">
+                    Connect something else…
+                  </Link>
+                </li>
               </ul>
             )}
           </Section>

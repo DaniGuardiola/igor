@@ -27,7 +27,7 @@ export default defineConfig({
       '/api': { target: api, changeOrigin: false, ws: true },
       '/mcp': { target: api },
       '/avatars': { target: api },
-      // Only /computer/… is the live view; the bare /computer path is the SPA's Computer page.
+      // The mock API's stand-in for the live view (the real one has its own port). The bare /computer is the SPA's page.
       '^/computer/.*': { target: api, ws: true },
     },
   },

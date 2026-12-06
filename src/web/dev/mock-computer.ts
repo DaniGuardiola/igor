@@ -60,11 +60,13 @@ const ROOTS: { id: FileRoot; label: string; absPath: string }[] = [
   { id: 'shared', label: 'Shared', absPath: `${HOME}/shared` },
   { id: 'files', label: 'Files', absPath: `${HOME}/files` },
   { id: 'workspace', label: 'Workspaces', absPath: '/config/workspace' },
+  { id: 'home', label: 'Computer home', absPath: '/config' },
 ]
 
 const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 const nameOf = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 const rootOf = (p: string) => p.split('/')[0] as FileRoot
+const inComputer = (r: FileRoot) => r === 'workspace' || r === 'home'
 const hasHistory = (p: string) => rootOf(p) === 'agents' || rootOf(p) === 'shared'
 
 function previewOf(name: string): FilePreview {
@@ -183,6 +185,8 @@ export function resetComputerMock() {
     ago(60 * 7),
   )
   put('workspace/juniper/train-search/results.json', '{\n  "from": "Lisbon",\n  "to": "Porto",\n  "date": "2026-01-16",\n  "cheapest": 24.9\n}\n', ago(60 * 6))
+  put('home/Downloads/timetable-winter.csv', 'from,to,departs,price\nLisbon,Porto,09:30,24.90\n', ago(60 * 7))
+  put('home/Documents/packing.md', '# Packing\n\n- Charger\n- Rain jacket\n', ago(60 * 30))
   put('workspace/wren/laptop-compare/notes.md', '# Laptops under €1500\n\n| Model | Weight | Battery |\n| --- | --- | --- |\n| A | 1.2 kg | 14 h |\n| B | 1.4 kg | 18 h |\n', ago(60 * 20))
   resetHealth()
 }
@@ -191,8 +195,8 @@ function rootInfo(): FileRootInfo[] {
   return ROOTS.map((r) => ({
     ...r,
     path: r.id,
-    available: r.id !== 'workspace' || workspaceUp,
-    detail: r.id === 'workspace' && !workspaceUp ? 'They live in the computer, which is off. Start it to see them.' : null,
+    available: !inComputer(r.id) || workspaceUp,
+    detail: inComputer(r.id) && !workspaceUp ? 'It lives in the computer, which is off. Start it to see what’s there.' : null,
     trashPath: `${r.id}/.trash`,
     history: r.id === 'agents' || r.id === 'shared',
   }))
@@ -409,7 +413,7 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
   app.get('/api/computer/files', (c) => {
     const path = c.req.query('path') ?? ''
     if (!path) return c.json({ path: '', entries: ROOTS.map((r) => entry(r.id)), truncated: false, writable: false })
-    if (rootOf(path) === 'workspace' && !workspaceUp) return fail(c, bad('The computer is off.', 409))
+    if (inComputer(rootOf(path)) && !workspaceUp) return fail(c, bad('The computer is off.', 409))
     const n = nodes.get(path)
     if (!n || n.kind !== 'dir') return fail(c, bad("That folder doesn't exist.", 404))
     return c.json(listing(path))

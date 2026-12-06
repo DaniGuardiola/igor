@@ -60,6 +60,7 @@ export function serveWeb(urlPath: string, method: string): Response | null {
       file,
       {
         'Content-Type': TYPES[ext] ?? 'application/octet-stream',
+        ...(ext === '.html' ? { 'Content-Security-Policy': "frame-ancestors 'none'" } : {}),
         'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : ext === '.html' ? 'no-cache' : 'public, max-age=3600',
       },
       method,
@@ -69,5 +70,6 @@ export function serveWeb(urlPath: string, method: string): Response | null {
   if (rel.startsWith('/assets/') || /\.(js|css|map|png|svg|ico|woff2?)$/.test(rel)) return new Response('Not found', { status: 404 })
   const index = path.join(root, 'index.html')
   if (!fs.existsSync(index)) return new Response(NOT_BUILT, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } })
-  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }, method)
+  // nobody frames igor: not even the live view, which is another port of the same host on this Mac
+  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "frame-ancestors 'none'" }, method)
 }

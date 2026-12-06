@@ -95,6 +95,7 @@ export const findhub: ConnectorDef = {
   capabilities: ['List trackers', 'See where a tracker was last seen', 'Ring a tracker'],
   installed: () => findHubInstalled(findHubRuntime(layout())),
   install: async (progress, signal) => install(progress, signal),
+  connected: () => fs.existsSync(path.join(connectorDir(ID), 'credentials.json')),
   async health() {
     try {
       const creds = JSON.parse(fs.readFileSync(path.join(connectorDir(ID), 'credentials.json'), 'utf8'))

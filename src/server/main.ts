@@ -1,4 +1,4 @@
-import { ensureHome, settings } from './config'
+import { ensureHome, IS_DEV, paths, settings } from './config'
 import { openDb } from './db'
 import { logger } from './log'
 import type { Services } from './services'
@@ -16,6 +16,8 @@ import { createScheduler } from './scheduler/scheduler'
 import { createMatrix } from './channels/matrix/matrix'
 import { createTranscription } from './transcription'
 import { startHttp } from './http/server'
+import { startLocalView } from './http/view'
+import { localUrl, openBrowser } from './open'
 import { bus } from './bus'
 
 const log = logger('main')
@@ -48,6 +50,7 @@ async function main() {
   s.tools.addProvider('connectors', (agent) => s.connectors.tools(agent.connectors))
 
   const server = await startHttp(s, settings().port)
+  const view = await startLocalView(s, settings().computer.viewPort)
   await s.connectors.start()
   s.scheduler.start()
   s.computer.start().catch((e) => log.warn('computer did not start', e))
@@ -57,7 +60,10 @@ async function main() {
     if (e.type === 'brains.changed') void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
   })
   void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
-  log.info(`igor is up on http://127.0.0.1:${settings().port}`)
+  log.info(`igor is up: run "pnpm open" to open it (${localUrl()})`)
+  // the first time, in a terminal: straight to the setup
+  if (process.stdout.isTTY && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().some((a) => !a.setup) && (await openBrowser()))
+    log.info('opened igor in your browser')
 
   let stopping = false
   const stop = async (sig: string) => {
@@ -74,8 +80,10 @@ async function main() {
       log.warn('scheduler did not stop cleanly', e)
     }
     await Promise.allSettled([s.matrix.stop(), s.conversation.shutdown(), s.connectors.stop(), s.computer.stop(), s.brains.stop()])
-    server.closeAllConnections()
-    server.close()
+    for (const srv of [server, view]) {
+      srv?.closeAllConnections()
+      srv?.close()
+    }
     process.exit(0)
   }
   process.on('SIGINT', () => void stop('SIGINT'))
@@ -85,6 +93,8 @@ async function main() {
 }
 
 main().catch((e) => {
-  log.error('fatal', e)
+  if (e?.code === 'EADDRINUSE') {
+    log.error(`port ${settings().port} is in use. Is igor already running? "pnpm open" opens it. If something else has the port, set another "port" in ${paths.settings}`)
+  } else log.error('fatal', e)
   process.exit(1)
 })

@@ -182,6 +182,8 @@ export interface ConnectorInfo {
   /** what an agent can do with it, plain words */
   capabilities: string[]
   toolCount: number
+  /** off, but its app is on this Mac and signed in: turning it on is all it takes (until the owner decides) */
+  found?: boolean
   /** added by the owner (an MCP server they pointed igor at); can be edited and removed */
   custom: boolean
   /** has owner-editable settings (built-ins with settings fields, and every custom connector) */
@@ -270,7 +272,8 @@ export interface ConnectorTestResult {
 export interface BrainStatus {
   id: BrainId
   name: string
-  state: 'ready' | 'signed_out' | 'unavailable' | 'rate_limited'
+  /** waiting: igor's computer isn't up (being set up, starting, stopped) and nothing is known about the sign-in yet */
+  state: 'ready' | 'signed_out' | 'waiting' | 'unavailable' | 'rate_limited'
   detail: string | null
   models: { id: string; name: string }[]
   defaultModel: string
@@ -321,13 +324,29 @@ export interface Todo {
 export interface ComputerStatus {
   state: 'running' | 'starting' | 'stopped' | 'unavailable'
   detail: string | null
-  /** URL of the live view (iframe src); absolute (settings computer.viewOrigin) when served through the tunnel */
-  viewUrl: string
+  /**
+   * URL of the live view (iframe src), for where this request came from: igor's own local address on
+   * this Mac, settings computer.viewOrigin through the tunnel. null: it can't be shown there.
+   */
+  viewUrl: string | null
   takeover: Takeover | null
+  /** what a start or update in progress is doing (the first one takes minutes) */
+  setup?: ComputerSetup | null
   /** the computer's image: in use, wanted, being fetched/tested, rollback */
   image?: ComputerImageStatus
   /** the Linux VM: settings that differ from what igor wants (applying them restarts the VM) */
   vm?: { restartNeeded: boolean; changes: string[] }
+}
+
+export type ComputerSetupStep = 'vm' | 'download' | 'build' | 'test' | 'start'
+
+export interface ComputerSetup {
+  /** the Linux VM, the image (downloaded, or built on this Mac), its test, the computer itself */
+  step: ComputerSetupStep
+  /** how much of the step is done, 0–1, when that's known (the download) */
+  fraction: number | null
+  /** "1.1 of 2.4 GB", "step 5/14" */
+  progress: string | null
 }
 
 export interface ComputerImageStatus {
@@ -466,17 +485,17 @@ export type TerminalServerMessage =
   | { type: 'pong' }
 
 /** Roots of the Files tree. Tree paths are "<root>/<rel>": "agents/helper/memory/travel.md", "workspace/helper/app.py". */
-export type FileRoot = 'agents' | 'shared' | 'files' | 'workspace'
+export type FileRoot = 'agents' | 'shared' | 'files' | 'workspace' | 'home'
 
 export interface FileRootInfo {
   id: FileRoot
-  /** "Assistants" | "Shared" | "Files" | "Workspaces" */
+  /** "Assistants" | "Shared" | "Files" | "Workspaces" | "Computer home" */
   label: string
   /** tree path of the root (= id) */
   path: string
-  /** the real folder (same absolute path for the owner, igor and the assistants; workspace: in the computer) */
+  /** the real folder (same absolute path for the owner, igor and the assistants; workspace and home: in the computer) */
   absPath: string
-  /** workspace: false while the computer isn't running */
+  /** workspace and home: false while the computer isn't running */
   available: boolean
   detail: string | null
   /** tree path of this root's trash folder (deleted things go there; listable like any folder) */
@@ -602,6 +621,7 @@ export interface ComputerHealth {
   /** when the computer wrote the snapshot (status.json, every 60 s); null when there is none */
   generatedAt: string | null
   memory: { currentBytes: number; peakBytes: number | null; maxBytes: number | null } | null
+  /** Chrome's own share of it (proportional, so it never adds up to more) */
   chromeRssBytes: number | null
   uptimeSeconds: number | null
   disks: HealthDisk[]

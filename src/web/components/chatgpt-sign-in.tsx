@@ -13,7 +13,8 @@ import { cn } from '@web/lib/utils'
 
 const POLL_MS = 3_000
 
-export function ChatGptSignIn({ brain, className }: { brain: BrainStatus; className?: string }) {
+/** `primary`: signing in is what this page is for right now */
+export function ChatGptSignIn({ brain, className, primary = false }: { brain: BrainStatus; className?: string; primary?: boolean }) {
   const qc = useQueryClient()
   const signedOut = brain.id === 'chatgpt' && brain.state === 'signed_out'
   const login = useQuery({
@@ -75,7 +76,7 @@ export function ChatGptSignIn({ brain, className }: { brain: BrainStatus; classN
   if (!pending) {
     return (
       <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', className)}>
-        <Button variant="outline" size="sm" loading={start.isPending} onClick={() => start.mutate()}>
+        <Button variant={primary ? 'primary' : 'outline'} size={primary ? 'md' : 'sm'} loading={start.isPending} onClick={() => start.mutate()}>
           {ended ? 'Get a new code' : 'Sign in to ChatGPT'}
         </Button>
         {ended ? <span className="text-[13px] text-muted-foreground">The last code ran out before sign-in finished.</span> : null}

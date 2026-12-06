@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import type { Takeover } from '@shared/types'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { NO_VIEW } from '@web/components/computer/no-view'
 import { Logo } from '@web/components/shell/logo'
 import { api, humanError } from '@web/lib/api'
 import { keys, useAgents, useComputer } from '@web/lib/queries'
@@ -56,7 +57,7 @@ export function TakeoverPage() {
     }
   }
 
-  // The live view lives on its own origin (ComputerStatus.viewUrl, absolute); wait for it.
+  // The live view lives on its own origin (ComputerStatus.viewUrl, absolute).
   const viewUrl = computer.data?.viewUrl || null
 
   return (
@@ -70,7 +71,7 @@ export function TakeoverPage() {
         />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center text-[14px] text-white/60">
-          {computer.error ? humanError(computer.error) : 'Connecting to the computer…'}
+          <p className="max-w-md px-6 text-center">{computer.error ? humanError(computer.error) : computer.data ? NO_VIEW : 'Connecting to the computer…'}</p>
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-[max(10px,env(safe-area-inset-top))]">

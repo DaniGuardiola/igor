@@ -1,4 +1,4 @@
-// One tree over igor's folders: Assistants (agents/), Shared, Files and the Workspaces in the computer.
+// One tree over igor's folders: Assistants (agents/), Shared, Files, and the Workspaces and home folder in the computer.
 // View, edit, upload, download, rename and trash; per-file history with diffs for agents/ and shared/.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -16,6 +16,7 @@ import {
   FolderOpen,
   FolderPlus,
   History,
+  House,
   Image as ImageIcon,
   MoreHorizontal,
   Pencil,
@@ -47,7 +48,7 @@ const MAX_UPLOAD = 25 * 1024 * 1024
 const LAST_KEY = 'igor.computer.files.path'
 const VIEW_KEY = 'igor.computer.files.markdown'
 
-const ROOT_ICON: Record<FileRoot, LucideIcon> = { agents: Bot, shared: Share2, files: Folder, workspace: Code2 }
+const ROOT_ICON: Record<FileRoot, LucideIcon> = { agents: Bot, shared: Share2, files: Folder, workspace: Code2, home: House }
 
 export const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 export const nameOf = (p: string) => p.slice(p.lastIndexOf('/') + 1)
@@ -426,8 +427,8 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
         {path === '' ? (
           <RootList roots={roots} onOpen={onOpen} />
         ) : root && !root.available ? (
-          <Empty icon={<Code2 />} title={`${root.label} aren't reachable right now`} className="pt-16">
-            {computer.data?.state === 'starting' ? 'The computer is waking up…' : (root.detail ?? 'They live in the computer.')}
+          <Empty icon={<Code2 />} title={root.id === 'home' ? "The computer's home folder isn't reachable right now" : `${root.label} aren't reachable right now`} className="pt-16">
+            {computer.data?.state === 'starting' ? 'The computer is waking up…' : (root.detail ?? 'The computer is off.')}
             <StartComputerButton status={computer.data} size="sm" className="mx-auto mt-3 flex" />
           </Empty>
         ) : listing.isLoading ? (
@@ -502,6 +503,7 @@ function RootList({ roots, onOpen }: { roots: FileRootInfo[]; onOpen: (l: Locati
     shared: 'What every assistant knows about you',
     files: 'Things sent, received and downloaded',
     workspace: 'Projects the assistants work on, in the computer',
+    home: 'The computer’s Desktop, Documents, Downloads…',
   }
   return (
     <ul className="divide-y">
