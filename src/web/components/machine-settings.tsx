@@ -100,4 +100,4 @@ function Command() {
   )
 }
 
-const Code = ({ children }: { children: ReactNode }) => <code className="rounded bg-muted px-1 py-px text-[12.5px] break-all text-foreground">{children}</code>
+const Code = ({ children }: { children: ReactNode }) => <code className="rounded bg-muted px-1 py-px text-[12.5px] break-words text-foreground">{children}</code>
