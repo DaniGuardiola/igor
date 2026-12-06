@@ -1,5 +1,6 @@
 // Turning brain failures into one clear sentence for the owner. No fallback: the message says what broke
 // and how to fix it; the run stops.
+import { localParts, shortDay } from '../scheduler/time'
 
 export type BrainErrorClass = 'auth' | 'rate_limit' | 'quota' | 'model' | 'overloaded' | 'network' | 'context' | 'computer' | 'interrupted' | 'unknown'
 
@@ -55,11 +56,9 @@ function resetPhrase(resetsAt: number | undefined, timezone: string): string {
   if (!resetsAt) return ''
   const d = new Date(resetsAt)
   if (Number.isNaN(d.getTime())) return ''
-  const dayOf = (x: Date) => x.toLocaleDateString('en-GB', { timeZone: timezone })
-  const sameDay = dayOf(new Date()) === dayOf(d)
-  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone })
-  const day = sameDay ? '' : ` on ${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: timezone })}`
-  return ` It resets at ${time}${day}.`
+  const p = localParts(d, timezone)
+  const day = p.date === localParts(new Date(), timezone).date ? '' : ` on ${shortDay(d, timezone)}`
+  return ` It resets at ${p.time}${day}.`
 }
 
 /**

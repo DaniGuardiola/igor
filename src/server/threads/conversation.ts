@@ -12,6 +12,7 @@ import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { RunFold } from './fold'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
+import { localParts, shortDay } from '../scheduler/time'
 
 const log = logger('conversation')
 
@@ -166,17 +167,7 @@ class Slots {
 
 function formatShort(d: Date, timezone: string): string {
   try {
-    return new Intl.DateTimeFormat('en-GB', {
-      timeZone: timezone,
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    })
-      .format(d)
-      .replace(',', '')
+    return `${shortDay(d, timezone)} ${localParts(d, timezone).time}`
   } catch {
     return d.toISOString()
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatLocal, looksLikeCron, nextCronRun, parseLocalTime, parseWhen, tzOffsetMs, validateCron } from './time'
+import { formatLocal, localParts, looksLikeCron, nextCronRun, parseLocalTime, parseWhen, tzOffsetMs, validateCron } from './time'
 
 const TZ = 'Europe/Paris'
 
@@ -64,7 +64,9 @@ test('parseWhen infers one-off vs recurring and rejects the past', () => {
 test('formatLocal and looksLikeCron', () => {
   const now = new Date('2026-12-06T10:00:00Z')
   assert.equal(formatLocal(new Date('2026-12-07T08:00:00Z'), TZ, now), 'Mon 7 Dec 09:00')
-  assert.match(formatLocal(new Date('2027-01-04T08:00:00Z'), TZ, now), /2027/)
+  assert.equal(formatLocal(new Date('2027-01-04T08:00:00Z'), TZ, now), 'Mon 4 Jan 2027 09:00')
+  assert.equal(formatLocal(new Date('2026-09-04T22:05:00Z'), TZ, now), 'Sat 5 Sep 00:05')
+  assert.equal(localParts(new Date('2026-09-04T22:05:00Z'), TZ).date, '2026-09-05')
   assert.ok(looksLikeCron('0 9 * * 1-5'))
   assert.ok(!looksLikeCron('2026-12-07T09:00'))
 })

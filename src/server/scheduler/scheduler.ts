@@ -9,7 +9,7 @@ import { logger } from '../log'
 import type { ConnectorEvent, SchedulerService, Services } from '../services'
 import { errorResult, text, type ToolDef, type ToolResult } from '../tools/types'
 import { keysHelp, matches, SOURCES, validateMatch } from './match'
-import { formatLocal, nextCronRun, parseLocalTime, parseWhen } from './time'
+import { formatLocal, localParts, nextCronRun, parseLocalTime, parseWhen } from './time'
 import { ownerName, ownerTimezone } from '../owner'
 
 const log = logger('scheduler')
@@ -452,7 +452,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
           const open = all.filter((t) => !t.done)
           const done = all.filter((t) => t.done).slice(-20)
           if (!open.length && !done.length) return text('No todos.')
-          const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date())
+          const today = localParts(new Date(), zone).date
           const line = (t: Todo) => `${t.id} · ${t.done ? '[done] ' : ''}${t.text}${t.due ? ` · due ${t.due}${!t.done && t.due.slice(0, 10) < today ? ' (overdue)' : ''}` : ''}`
           return text([...open.map(line), ...(done.length ? ['— done —', ...done.map(line)] : [])].join('\n'))
         },

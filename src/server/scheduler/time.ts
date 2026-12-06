@@ -46,20 +46,30 @@ export function parseLocalTime(s: string, tz: string): Date | null {
   return new Date(t)
 }
 
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/**
+ * A moment on the calendar and the clock in `tz`. Only numbers come from Intl: how it writes a date in words
+ * ("7 Dec, 09:00", "7 Dec at 09:00") changes with the system's language data. Throws for an unknown zone.
+ */
+export function localParts(d: Date, tz: string) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]))
+  const date = `${p.year}-${p.month}-${p.day}`
+  return { weekday: DAYS[new Date(date).getUTCDay()], day: Number(p.day), month: MONTHS[Number(p.month) - 1], year: p.year, time: `${p.hour}:${p.minute}`, date }
+}
+
+/** "Sun 7 Dec" */
+export function shortDay(d: Date, tz: string): string {
+  const p = localParts(d, tz)
+  return `${p.weekday.slice(0, 3)} ${p.day} ${p.month.slice(0, 3)}`
+}
+
 /** "Sun 7 Dec 09:00" in `tz` (year added when it isn't the current one). */
 export function formatLocal(d: Date, tz: string, now = new Date()): string {
-  const sameYear = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric' }).format(d) === new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric' }).format(now)
-  const f = new Intl.DateTimeFormat('en-GB', {
-    timeZone: tz,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(sameYear ? {} : { year: 'numeric' }),
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  })
-  return f.format(d).replace(',', '')
+  const p = localParts(d, tz)
+  return `${shortDay(d, tz)}${p.year === localParts(now, tz).year ? '' : ` ${p.year}`} ${p.time}`
 }
 
 export function looksLikeCron(s: string) {

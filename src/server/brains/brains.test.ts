@@ -65,7 +65,7 @@ test('error classification and messages', () => {
   // a command that couldn't start isn't a stopped computer
   assert.equal(classifyText('OCI runtime exec failed: exec failed: unable to start container process: exec: "claude": executable file not found in $PATH'), 'unknown')
   const reset = Date.parse('2030-01-01T17:00:00Z')
-  assert.match(claudeErrorMessage('rate_limit', { ...o, resetsAt: reset }), /resets at 18:00 on Tue,? 1 Jan\.$/)
+  assert.match(claudeErrorMessage('rate_limit', { ...o, resetsAt: reset }), /resets at 18:00 on Tue 1 Jan\.$/)
 })
 
 test("a steered message is labelled as the owner's only when they wrote it", () => {

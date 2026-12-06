@@ -20,6 +20,7 @@ import {
   FALLBACK_TASK_THREAD_RULES,
 } from './defaults'
 import { OWNER_ABOUT_MAX, isValidTimezone, ownerName, ownerProfile, ownerTimezone, patchOwnerProfile } from '../owner'
+import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
 import { MatrixAccountError } from '../channels/matrix/errors'
 import { SVG_MAX_BYTES, sanitizeSvg } from './svg'
@@ -168,17 +169,8 @@ function listMarkdown(dir: string, max = 200): string[] {
 /** "Sunday, 6 December 2026 at 10:42 (Europe/London)" */
 export function formatNow(timezone: string, d = new Date()): string {
   try {
-    const s = new Intl.DateTimeFormat('en-GB', {
-      timeZone: timezone,
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(d)
-    return `${s} (${timezone})`
+    const p = localParts(d, timezone)
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year} at ${p.time} (${timezone})`
   } catch {
     return d.toISOString()
   }

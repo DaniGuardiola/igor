@@ -26,6 +26,7 @@ import { createTakeovers, openTakeover, takeoverFlagArgv } from './takeover'
 import { computerTools } from './tools'
 import { colimaApplyArgs, colimaCreateArgs, desiredVmConfig, ensureMountDirs, foldersMissing, installRuntime, pruneRuntimes, readProfileConfig, RUNTIME_DIR, socketPathProblem, type VmConfig, vmDifferences, vmMemoryGiB } from './vm'
 import { ownerTimezone } from '../owner'
+import { localParts } from '../scheduler/time'
 
 const log = logger('computer')
 
@@ -49,13 +50,8 @@ const CHROME_MATCH = `--user-data-dir=${CHROME_PROFILE}`
 
 /** "is it 04:30–05:30 in the owner's timezone", plus the local date (one nightly restart per date) */
 export function nightlyWindow(at: Date, timeZone: string): { inWindow: boolean; date: string } {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-      .formatToParts(at)
-      .map((p) => [p.type, p.value]),
-  )
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute)
-  return { inWindow: minutes >= 4 * 60 + 30 && minutes < 5 * 60 + 30, date: `${parts.year}-${parts.month}-${parts.day}` }
+  const { time, date } = localParts(at, timeZone)
+  return { inWindow: time >= '04:30' && time < '05:30', date }
 }
 
 /** A failure with a message fit for the owner / the agent. */
