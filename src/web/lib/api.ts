@@ -3,6 +3,15 @@ import type {
   AddMatrixAccountInput,
   AgentAvatarOption,
   AgentDetail,
+  AgentSees,
+  BakeResult,
+  ComputerHealth,
+  FileContent,
+  FileEntry,
+  FileHistory,
+  FileListing,
+  FileRootInfo,
+  InstalledExtra,
   ChatGptLogin,
   ClaudeLogin,
   CreateAgentInput,
@@ -215,6 +224,42 @@ export const api = {
   startComputer: () => request<ComputerStatus>('/api/computer/start', { method: 'POST', timeout: 120_000 }),
   rollbackComputer: () => request<ComputerStatus>('/api/computer/rollback', { method: 'POST', timeout: 60_000 }),
   applyComputerVmConfig: () => request<ComputerStatus>('/api/computer/apply-vm-config', { method: 'POST', timeout: 60_000 }),
+  computerHealth: () => request<ComputerHealth>('/api/computer/health', { timeout: 30_000 }),
+  /** 409 { error } (why) while busy or when there's nothing to apply */
+  updateComputer: () => request<ComputerStatus>('/api/computer/update', { method: 'POST', timeout: 120_000 }),
+  stopSession: (session: string) => request<{ ok: true }>(`/api/computer/sessions/${enc(session)}/stop`, { method: 'POST', timeout: 30_000 }),
+  stopProcess: (pid: number) => request<{ ok: true }>(`/api/computer/processes/${pid}/stop`, { method: 'POST', timeout: 30_000 }),
+  clearCaches: () => request<{ freedBytes: number }>('/api/computer/caches/clear', { method: 'POST', timeout: 120_000 }),
+  bakeExtra: (kind: InstalledExtra['kind'], name: string) =>
+    request<BakeResult>('/api/computer/extras/bake', { body: { kind, name } }),
+
+  fileRoots: () => request<FileRootInfo[]>('/api/computer/files/roots'),
+  files: (path: string) => request<FileListing>(`/api/computer/files${q({ path })}`, { timeout: 30_000 }),
+  fileContent: (path: string) => request<FileContent>(`/api/computer/files/content${q({ path })}`, { timeout: 30_000 }),
+  saveFile: (path: string, content: string, expectedModifiedAt?: string | null) =>
+    request<FileEntry>('/api/computer/files/content', {
+      method: 'PUT',
+      body: { path, content, expectedModifiedAt: expectedModifiedAt ?? undefined },
+      timeout: 30_000,
+    }),
+  fileRawUrl: (path: string, download = false) => `/api/computer/files/raw${q({ path, download: download ? 1 : undefined })}`,
+  uploadFiles: (dir: string, files: File[], signal?: AbortSignal) => {
+    const form = new FormData()
+    for (const f of files) form.append('file', f, f.name)
+    return request<FileEntry[]>(`/api/computer/files/upload${q({ path: dir })}`, { form, timeout: 300_000, signal })
+  },
+  createFile: (path: string, kind: 'file' | 'dir') => request<FileEntry>('/api/computer/files', { body: { path, kind } }),
+  renameFile: (from: string, to: string) => request<FileEntry>('/api/computer/files/rename', { body: { from, to } }),
+  deleteFile: (path: string) =>
+    request<{ ok: true; trashedTo: string }>(`/api/computer/files${q({ path })}`, { method: 'DELETE', timeout: 30_000 }),
+  restoreFile: (path: string) => request<FileEntry>('/api/computer/files/restore', { body: { path }, timeout: 30_000 }),
+  emptyTrash: (root: FileRootInfo['id']) => request<{ ok: true }>('/api/computer/files/trash/empty', { body: { root }, timeout: 60_000 }),
+  fileHistory: (path: string) => request<FileHistory>(`/api/computer/files/history${q({ path })}`),
+  fileDiff: (path: string, commit: string) => request<{ patch: string }>(`/api/computer/files/diff${q({ path, commit })}`),
+  revertFile: (path: string, commit: string) => request<FileEntry>('/api/computer/files/revert', { body: { path, commit } }),
+
+  agentSees: (id: string) => request<AgentSees>(`/api/agents/${enc(id)}/sees`),
+
   takeover: (token: string) => request<Takeover>(`/api/takeovers/${enc(token)}`),
   finishTakeover: (token: string, outcome: 'done' | 'cant', note?: string) =>
     request<Takeover>(`/api/takeovers/${enc(token)}/done`, { body: { outcome, note } }),

@@ -435,6 +435,9 @@ export class ClaudeSession implements BrainSession {
     }
     if (m.type === 'system' && m.subtype === 'init') {
       this.initInfo = { tools: m.tools ?? [], mcpServers: m.mcp_servers ?? [], cwd: m.cwd, model: m.model }
+      try {
+        this.opts.onInit?.({ tools: m.tools ?? [], model: m.model })
+      } catch {}
       if (!this.health.models) void this.loadModels()
       const igor = m.mcp_servers?.find((x) => x.name === MCP_SERVER)
       if (igor && igor.status !== 'connected') log.warn(`igor's tool server is "${igor.status}" for Claude in thread ${this.opts.threadId}`)

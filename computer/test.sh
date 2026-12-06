@@ -274,6 +274,7 @@ if [ "${IGOR_TEST_QUICK:-}" != 1 ]; then
   check "baked packages not recorded" "clean" ab 'grep -Exq "ffmpeg|git|google-chrome-stable" /config/.igor/apt-packages.txt && echo "baked package listed" || echo clean'
   check "user installs persist (npm/uv)" "cowsay" ab 'npm i -g cowsay@1.6.0 >/dev/null 2>&1 && uv tool install pycowsay==0.0.0.2 >/dev/null 2>&1 && ls /config/.local/bin | xargs'
   check "inventory" "hello" ab '/opt/igor/runtime/igor-inventory && jq -c "{apt: [.apt[].name], uv: [.uv[].name], npm: [.npm[].name]}" /config/.igor/inventory.json'
+  check "inventory: tool links not listed twice" "clean" ab 'if jq -e "[.localBin[].name] | any(. == \"cowsay\" or . == \"pycowsay\")" /config/.igor/inventory.json >/dev/null; then jq -c "[.localBin[].name]" /config/.igor/inventory.json; else echo clean; fi'
   # a name apt can't install (renamed, gone from Debian) must not cost the others or drop out
   root 'echo igor-no-such-package >> /config/.igor/apt-packages.txt'
   # an image upgrade = a new container on the same volumes

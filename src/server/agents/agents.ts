@@ -887,6 +887,11 @@ export function createAgents(s: Services): AgentsService {
     restoreNotes,
 
     revision: (id) => revisions.get(id) ?? 0,
+    memoryIndex: (agent) => memoryIndex(agent),
+    promptEdited(id) {
+      if (id) bump(id)
+      else for (const a of getDb().prepare('SELECT id FROM agent').all() as { id: string }[]) bump(a.id)
+    },
 
     buildSystemPrompt(agent, opts) {
       const base = readText(promptFile('base.md')) ?? FALLBACK_BASE_PROMPT

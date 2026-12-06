@@ -22,9 +22,13 @@ top=$(head -n 5 <<<"$procs" | proc_json)
 old=$(awk -F'\t' '$3 > 86400 && $4 > 204800' <<<"$procs" | proc_json)
 chrome_kb=$(awk -F'\t' '$6 ~ /--user-data-dir=\/config\/chrome/ {s+=$4} END {print s+0}' <<<"$procs")
 
-disks=$(for m in /config /cache /; do
+# /cache is a volume on the VM's own disk: df would report the whole disk, so measure the folder itself
+# (size 0 = "no size of its own")
+disks=$({ for m in /config /; do
   df -PB1 "$m" 2>/dev/null | awk -v m="$m" 'NR==2 {printf "%s\t%s\t%s\t%s\n", m, $2, $3, $4}'
-done | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
+done
+  if [ -d /cache ]; then cu=$(timeout 20 du -sb /cache 2>/dev/null | awk '{print $1}'); printf '/cache\t0\t%s\t0\n' "${cu:-0}"; fi
+} | jq -R -s -c 'split("\n") | map(select(length>0) | split("\t") |
   {mount:.[0], sizeBytes:(.[1]|tonumber), usedBytes:(.[2]|tonumber), freeBytes:(.[3]|tonumber)})')
 
 sessions=$(for f in /run/igor/sessions/*.pid; do

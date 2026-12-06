@@ -23,6 +23,10 @@ bins=$(find /config/.local/bin -maxdepth 1 \( -type f -o -type l \) -printf '%f\
   while IFS=$'\t' read -r name day; do
     if [ -e "/proot-apps/$name" ] && cmp -s "/proot-apps/$name" "/config/.local/bin/$name"; then continue; fi
     if [ "$name" = bwrap ] && [ "$(readlink "/config/.local/bin/bwrap")" = proot ]; then continue; fi
+    # an npm global, uv tool or pipx app's own link: already listed under its package
+    case "$(readlink -f "/config/.local/bin/$name" 2>/dev/null)" in
+      /config/.local/lib/node_modules/* | /config/.local/share/uv/tools/* | /config/.local/share/pipx/* | /config/.local/pipx/*) continue ;;
+    esac
     shadow=
     for d in /opt/igor/runtime /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
       if [ -x "$d/$name" ]; then shadow="$d/$name"; break; fi

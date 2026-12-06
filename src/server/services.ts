@@ -69,6 +69,10 @@ export interface AgentsService {
   restoreNotes(id: string, notes: Record<string, string>): void
   /** goes up when the owner edits what the system prompt shows (name, description, instructions) */
   revision(id: string): number
+  /** the memory index as the system prompt shows it */
+  memoryIndex?(agent: Agent): string
+  /** the owner edited what the prompt shows outside the settings (AGENTS.md or USER.md in Files): null = every agent */
+  promptEdited?(id: string | null): void
   /** full system prompt for a run (base prompt + agent + USER.md + memory index + team + now) */
   buildSystemPrompt(agent: Agent, opts: { threadKind: 'main' | 'task'; trigger: MessageSource }): string
   /** absolute dir of the agent's files (agents/<folder>) */
@@ -243,11 +247,29 @@ export interface ComputerService {
   rollback(): Promise<ComputerStatus>
   /** restart the Linux VM with the size and shared folders igor wants (refused while busy) */
   applyVmConfig(): Promise<ComputerStatus>
+  /** the Computer page's Terminal, Files and Health (the advanced layer) */
+  panels: ComputerPanels
+  /** the container's cgroup memory (peak since it started, current); null when it isn't known to run */
+  memorySample?(): Promise<{ peak: number; current: number } | null>
   /** Hono handler for /computer/* (HTTP); WebSocket upgrades are handled by `handleUpgrade` */
   proxyRoutes(): Hono
   handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean
   start(): Promise<void>
   stop(): Promise<void>
+}
+
+export interface ComputerPanels {
+  health(): Promise<import('@shared/types').ComputerHealth>
+  /** apply the ready update now (throws a readable error when busy or there is none) */
+  updateNow(): Promise<ComputerStatus>
+  stopSession(session: string): Promise<void>
+  stopProcess(pid: number): Promise<void>
+  clearCaches(): Promise<{ freedBytes: number }>
+  bake(kind: import('@shared/types').InstalledExtra['kind'], name: string): Promise<import('@shared/api').BakeResult>
+  files: import('./computer/files').FilesService
+  history: import('./computer/history').History
+  /** a terminal WebSocket (the HTTP server already checked the owner's auth and the origin) */
+  terminalUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): void
 }
 
 // ── scheduler (schedules, watches, todos) ───────────────────────────────────

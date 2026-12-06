@@ -88,6 +88,9 @@ computer restarts; stop them yourself when you are done (`pkill -f …`), and do
 - Heavy builds and big dependency trees are much faster in `/config/scratch` or your workspace than in
   igor's shared folders.
 - `DISPLAY=:1` is set, so GUI apps open on the screen the owner sees.
+- **The owner's terminal** is the tmux session `owner` (the Computer page's Terminal tab). When they
+  ask you to look at it, read it with `tmux capture-pane -t owner -p` (add `-S -200` for scrollback);
+  don't type into it unless they ask.
 
 ## Takeovers
 

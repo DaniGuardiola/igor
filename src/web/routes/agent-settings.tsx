@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowLeft, Brain, Check, FileText, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Brain, Check, FileText, FolderOpen, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -9,6 +9,7 @@ import type { Agent, ApprovalMode, BrainId, Effort, MemoryFile } from '@shared/t
 import { AvatarPicker } from '@web/components/avatar-picker'
 import { ConnectorIcon } from '@web/components/icons'
 import { MovedRedirect } from '@web/components/moved-redirect'
+import { WhatItSees } from '@web/components/what-it-sees'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { BrainMark, brainState, connectorTone } from '@web/components/status'
 import { Button, buttonVariants } from '@web/components/ui/button'
@@ -384,6 +385,8 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
             <MemoryBrowser agent={agent} />
           </Section>
 
+          <WhatItSees agentId={agent.id} name={agent.name} />
+
           <Section title="Danger zone">
             <div className="flex flex-col gap-3 rounded-2xl border border-destructive/25 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
@@ -475,6 +478,8 @@ function MemoryBrowser({ agent }: { agent: Agent }) {
   if (memory.isLoading) return <Skeleton className="h-32 rounded-2xl" />
   if (memory.error) return <p className="text-[13.5px] text-muted-foreground">{humanError(memory.error)}</p>
   const files = memory.data ?? []
+  // its folder (agents/<folder>/memory) from a note's path: the folder doesn't follow renames like the slug
+  const memoryDir = files.find((f) => f.scope === 'agent')?.path.split('/').slice(0, 3).join('/')
   const groups: { label: string; files: MemoryFile[] }[] = [
     { label: `${agent.name}'s notes`, files: files.filter((f) => f.scope === 'agent') },
     { label: 'Shared', files: files.filter((f) => f.scope === 'shared') },
@@ -509,9 +514,16 @@ function MemoryBrowser({ agent }: { agent: Agent }) {
           )}
         </div>
       ))}
-      <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
-        <Plus /> New note
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+          <Plus /> New note
+        </Button>
+        {memoryDir ? (
+          <Link to="/computer" search={{ tab: 'files', path: memoryDir }} className={buttonVariants({ variant: 'quiet', size: 'sm' })}>
+            <FolderOpen /> Open in Files
+          </Link>
+        ) : null}
+      </div>
       {editing ? <MemoryEditor path={editing} agentId={agent.id} onClose={() => setEditing(null)} /> : null}
       {creating ? <NewNote agent={agent} onClose={() => setCreating(false)} onCreated={(p) => (setCreating(false), setEditing(p))} /> : null}
     </div>

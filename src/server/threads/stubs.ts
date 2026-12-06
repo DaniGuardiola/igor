@@ -4,6 +4,7 @@ import type { Agent } from '@shared/types'
 import type {
   ApprovalsService,
   BrainsService,
+  ComputerPanels,
   ComputerService,
   ConnectorsService,
   MatrixService,
@@ -15,6 +16,9 @@ import type {
 import type { Brain } from '../brains/types'
 import type { ToolDef } from '../tools/types'
 import { text } from '../tools/types'
+import { paths } from '../config'
+import { createFiles } from '../computer/files'
+import { createHistory } from '../computer/history'
 
 export function stubTools(): ToolsService & { mcpOpen: number } {
   const providers: { origin: string; fn: (a: Agent) => ToolDef[] | Promise<ToolDef[]> }[] = []
@@ -204,6 +208,7 @@ export function stubComputer(): ComputerService {
     addBusyCheck() {
       return () => {}
     },
+    panels: stubPanels(),
     async rollback() {
       throw new Error('No computer in this build.')
     },
@@ -220,6 +225,34 @@ export function stubComputer(): ComputerService {
     },
     async start() {},
     async stop() {},
+  }
+}
+
+/** Terminal, Health and the workspace are unavailable; Files works on igor's own folders, without history. */
+export function stubPanels(): ComputerPanels {
+  const none = async (): Promise<never> => {
+    throw new Error('No computer in this build.')
+  }
+  return {
+    health: none,
+    updateNow: none,
+    stopSession: none,
+    stopProcess: none,
+    clearCaches: none,
+    bake: none,
+    files: createFiles({
+      workspace: {
+        exec: async () => ({ code: 1, stdout: '', stderr: 'no such container', timedOut: false, aborted: false }),
+        spawn: () => {
+          throw new Error('No computer in this build.')
+        },
+        isUp: async () => false,
+      },
+    }),
+    history: createHistory({ home: paths.home, git: null }),
+    terminalUpgrade(_req, socket) {
+      socket.destroy()
+    },
   }
 }
 

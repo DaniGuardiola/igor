@@ -3,13 +3,20 @@
 // agents' computer tools, takeovers and the live-view proxy.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Agent, ComputerStatus, Takeover } from '@shared/types'
+import type { Agent, ComputerHealth, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
+import type { BakeResult } from '@shared/api'
 import { bus } from '../bus'
 import { IS_DEV, paths, settings, updateSettings } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { logger } from '../log'
-import type { ComputerService, Services } from '../services'
-import { binds, CDP_PORT, CHROME_PROFILE, colima, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, run, runArgs, VIEW_PORT } from './docker'
+import type { ComputerPanels, ComputerService, Services } from '../services'
+import { binds, CDP_PORT, CHROME_PROFILE, colima, configHash, docker, dockerContext, exec, findBinary, IGOR_RUN, IMAGE_DIR, killSession, run, runArgs, RUNTIME_MOUNT, spawnExec, VIEW_PORT, volumes } from './docker'
+import { backupSpaceProblem, CLEAR_CACHES_SCRIPT, emptyChores, freeBytesAt, imagesToPrune, listBackups, nextChore, parseFreed, parseMemorySample, runBackup, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
+import { createFiles } from './files'
+import { bakeInto, disksOf, INVENTORY_FILE, isTerminalSession, longLivedOf, packagesWritable, parseInventory, parseSessionList, parseStatus, sessionsOf, STATUS_FILE, summarize, type RawStatus, type SessionLookup } from './health'
+import { createHistory } from './history'
+import { createTerminals } from './terminal'
+import { LOCAL_REPO, PREVIOUS_TAG } from './image'
 import { type BusyCheck, createImageManager, IMAGE_POLL_MS, rolloutDecision } from './image'
 import { imageHash, imageRepo } from './image-hash'
 import { createProxy, VIEW_PREFIX } from './proxy'
@@ -121,6 +128,8 @@ export function createComputer(s: Services): ComputerService {
   let cdpOk = false
   let cdpFailures = 0
   let lastActivity = 0
+  /** when igor started: right after a restart nothing is known about recent use, so chores wait */
+  const bootAt = Date.now()
   let lastNightly = ''
   let healthTimer: NodeJS.Timeout | null = null
   let ticking = false
@@ -189,9 +198,16 @@ export function createComputer(s: Services): ComputerService {
     return null
   }
 
+  /** the owner is using the computer themselves (a takeover, the terminal), or null */
+  function ownerBusy(): string | null {
+    if (openTakeover()) return 'a takeover is open'
+    return terminals.inUse() ? 'the terminal is in use' : null
+  }
+
   /** why the container shouldn't be recreated right now (a turn, a takeover, recent use), or null */
   function busyReason(): string | null {
-    if (openTakeover()) return 'a takeover is open'
+    const owner = ownerBusy()
+    if (owner) return owner
     const work = workReason()
     if (work) {
       lastActivity = Date.now()
@@ -398,22 +414,30 @@ export function createComputer(s: Services): ComputerService {
     return ensuring
   }
 
-  /** an outdated container (new tested image, new shape) is recreated once nothing is busy */
-  async function applyPendingUpdate() {
-    if (ensuring || images.busy()) return
+  /**
+   * an outdated container (new tested image, new shape) is recreated once nothing is busy. `now`: the
+   * owner asked ("Update now"): the quiet period after the last use is skipped, a turn or a takeover
+   * still wait. Returns whether it was applied.
+   */
+  async function applyPendingUpdate(now = false): Promise<boolean> {
+    if (ensuring || images.busy()) return false
     const image = await imageId(settings().computer.image)
-    if (!image) return
+    if (!image) return false
     const info = await inspectContainer()
-    if (!info || info === 'docker-down' || info.status !== 'running' || !isOutdated(info, image)) return
-    const busy = busyReason()
-    if (busy) return
+    if (!info || info === 'docker-down' || info.status !== 'running' || !isOutdated(info, image)) return false
+    const busy = now ? (openTakeover() ? 'a takeover is open' : workReason()) : busyReason()
+    if (busy) return false
+    let ok = true
     await exclusive(async () => {
       await recreate('update ready and the computer is idle')
       phase = 'Waiting for Chrome'
       changed()
       cdpOk = await waitForChrome(120_000)
       if (!cdpOk) throw new ComputerError('The computer was updated but Chrome is not answering yet.')
-    }).catch(() => {})
+    }).catch(() => {
+      ok = false
+    })
+    return ok
   }
 
   /** start the computer if needed; `retryImage` (the owner's Start) retries a failed image now */
@@ -590,6 +614,8 @@ export function createComputer(s: Services): ComputerService {
       await collectTabs()
       // agents work in the computer through their harnesses: that is its use (nightly restart, updates)
       if (workReason()) lastActivity = Date.now()
+      await readSnapshot().catch(() => null)
+      await choreTick()
       const night = nightlyWindow(new Date(), ownerTimezone())
       if (night.inWindow && lastNightly !== night.date && Date.now() - lastActivity > IDLE_MS) {
         lastNightly = night.date
@@ -600,6 +626,302 @@ export function createComputer(s: Services): ComputerService {
     } finally {
       ticking = false
     }
+  }
+
+  // ── panels: terminal, files + history, health, chores ──────────────────────
+  /** the container was seen running lately (Files and samples never start it) */
+  const upFresh = () => upSeenAt > 0 && Date.now() - upSeenAt < UP_FRESH_MS
+  async function isUp(): Promise<boolean> {
+    if (upFresh()) return true
+    const info = await inspectContainer()
+    return !!info && info !== 'docker-down' && info.status === 'running'
+  }
+
+  const terminals = createTerminals({
+    spawn: (argv, o) => spawnExec(argv, o),
+    exec: (argv) => exec(argv, { timeoutMs: 10_000, cwd: '/' }),
+    kill: (session) => killSession(session),
+    ensureUp: () => ensureUp(),
+  })
+
+  /** who probably changed a file of agents/ or shared/: the assistant working there right now */
+  function guessWho(rel: string): string | null {
+    const working = getDb()
+      .prepare(`SELECT DISTINCT a.name AS name, COALESCE(a.folder, a.slug) AS folder FROM run r JOIN thread t ON t.id = r.thread_id JOIN agent a ON a.id = t.agent_id WHERE r.status = 'running'`)
+      .all() as { name: string; folder: string }[]
+    const parts = rel.split('/')
+    if (parts[0] === 'agents') return working.find((w) => w.folder === parts[1])?.name || null
+    return working.length === 1 ? working[0].name || null : null
+  }
+  const history = createHistory({ home: paths.home, guessWho, log })
+  const startHistory = () => history.start().catch((e) => log.warn('file history did not start', e))
+
+  /** the owner changed files from the web app: history says "you"; AGENTS.md / USER.md refresh the prompt */
+  function ownerChanged(treePaths: string[]) {
+    const rels = treePaths.filter((p) => p.startsWith('agents/') || p.startsWith('shared/'))
+    if (rels.length) history.note(rels, 'you')
+    for (const p of rels) {
+      const m = p.match(/^agents\/([^/]+)\/AGENTS\.md$/)
+      if (m) {
+        const row = getDb().prepare('SELECT id FROM agent WHERE COALESCE(folder, slug) = ?').get(m[1]) as { id: string } | undefined
+        if (row) s.agents.promptEdited?.(row.id)
+      } else if (p === 'shared/USER.md') s.agents.promptEdited?.(null)
+    }
+  }
+
+  const files = createFiles({
+    workspace: {
+      exec: (argv, o) => exec(argv, { ...o, cwd: '/' }),
+      spawn: (argv) => spawnExec(argv, { cwd: '/' }),
+      kill: (session) => killSession(session),
+      isUp,
+    },
+    onOwnerChange: ownerChanged,
+    historyFor: (root) => (root === 'agents' || root === 'shared') && history.available(),
+  })
+
+  /** the last status.json read (every health tick) and igor-run's live sessions */
+  let snapshot: { at: number; raw: RawStatus | null; live: Map<string, number> } | null = null
+  async function readSnapshot(): Promise<{ raw: RawStatus | null; live: Map<string, number> }> {
+    const r = await exec(['bash', '-c', `cat ${STATUS_FILE} 2>/dev/null; printf '\\036'; ${IGOR_RUN} --list`], { timeoutMs: 15_000, cwd: '/', head: 400_000, tail: 0 })
+    if (r.code !== 0) throw new ComputerError(lastLine(r.stderr || r.stdout))
+    const [json, list] = r.stdout.split('\x1e')
+    snapshot = { at: Date.now(), raw: parseStatus(json ?? ''), live: parseSessionList(list ?? '') }
+    return snapshot
+  }
+
+  let inventoryCache: { at: number; text: string } | null = null
+  async function readInventory(force = false): Promise<string> {
+    if (!force && inventoryCache && Date.now() - inventoryCache.at < 5 * 60_000) return inventoryCache.text
+    const r = await exec(['cat', INVENTORY_FILE], { timeoutMs: 15_000, cwd: '/', head: 2_000_000, tail: 0 })
+    inventoryCache = { at: Date.now(), text: r.code === 0 ? r.stdout : '' }
+    return inventoryCache.text
+  }
+  /**
+   * The computer writes the inventory once a day; when the file is older than INVENTORY_STALE_MS it
+   * is made again (one bounded exec, one at a time, at most every INVENTORY_STALE_MS), so a tool
+   * installed an hour ago shows up under extras. Never throws.
+   */
+  const INVENTORY_STALE_MS = 10 * 60_000
+  let inventoryRegen: Promise<void> | null = null
+  let inventoryRegenAt = 0
+  function regenInventory(generatedAt: string | null, force = false): Promise<void> {
+    if (inventoryRegen) return inventoryRegen
+    const age = generatedAt ? Date.now() - Date.parse(generatedAt) : Infinity
+    if (!force && (age < INVENTORY_STALE_MS || Date.now() - inventoryRegenAt < INVENTORY_STALE_MS)) return Promise.resolve()
+    inventoryRegenAt = Date.now()
+    inventoryRegen = exec([`${RUNTIME_MOUNT}/igor-inventory`], { timeoutMs: 60_000, cwd: '/' })
+      .then((r) => {
+        if (r.code === 0) inventoryCache = null
+        else log.warn(`could not refresh the installed-extras list: ${lastLine(r.stderr || r.stdout)}`)
+      })
+      .catch(() => {})
+      .finally(() => {
+        inventoryRegen = null
+      })
+    return inventoryRegen
+  }
+  const PACKAGES_DIR = path.join(IMAGE_DIR, 'packages')
+  const packageLists = () => {
+    const read = (l: string) => {
+      try {
+        return fs.readFileSync(path.join(PACKAGES_DIR, `${l}.txt`), 'utf8')
+      } catch {
+        return ''
+      }
+    }
+    return { apt: read('apt'), uv: read('uv'), npm: read('npm') }
+  }
+
+  const lookup: SessionLookup = {
+    thread: (id) => {
+      const t = s.threads.get(id)
+      return t ? { id: t.id, agentId: t.agentId, title: t.title, kind: t.kind } : null
+    },
+    threadByCompactPrefix: (prefix) => {
+      const row = getDb()
+        .prepare(`SELECT id, agent_id AS agentId, title, kind FROM thread WHERE replace(replace(id, '-', ''), '_', '') LIKE ? ORDER BY updated_at DESC LIMIT 1`)
+        .get(`${prefix.replace(/[%_]/g, '')}%`) as { id: string; agentId: string; title: string; kind: 'main' | 'task' } | undefined
+      return row ?? null
+    },
+    agentById: (id) => {
+      const a = s.agents.get(id)
+      return a ? { id: a.id, name: a.name } : null
+    },
+    agentBySlug: (slug) => (getDb().prepare('SELECT id, name FROM agent WHERE slug = ? OR folder = ? LIMIT 1').get(slug, slug) as { id: string; name: string } | undefined) ?? null,
+  }
+
+  const CHORES_KEY = 'computer.chores'
+  const chores = (): ChoreState => ({ ...emptyChores(), ...(kvGet<ChoreState>(CHORES_KEY) ?? {}) })
+  const setChores = (patch: Partial<ChoreState>) => kvSet(CHORES_KEY, { ...chores(), ...patch })
+  let choreRunning: Chore | null = null
+  const BACKUP_DIR = path.join(paths.home, 'backups')
+
+  /** prunes old computer images (all but the one in use and :previous); never while one is being made */
+  async function pruneImages() {
+    if (images.busy()) return
+    const r = await docker(['images', LOCAL_REPO, '--format', '{{.Repository}}:{{.Tag}}'], { timeoutMs: 30_000 })
+    if (r.code !== 0) return
+    for (const ref of imagesToPrune(r.stdout, [settings().computer.image, PREVIOUS_TAG], LOCAL_REPO)) {
+      await docker(['rmi', ref], { timeoutMs: 120_000 })
+    }
+    await docker(['image', 'prune', '-f'], { timeoutMs: 5 * 60_000 })
+  }
+
+  async function runChore(chore: Chore) {
+    const at = new Date().toISOString()
+    if (chore === 'recycle-chrome') {
+      setChores({ lastChromeRecycleAt: at })
+      await restartChrome(`it used ${Math.round((snapshot?.raw?.chromeRssBytes ?? 0) / 1024 ** 3)} GB while idle`)
+      return
+    }
+    if (chore === 'tidy') {
+      setChores({ tidyTriedAt: at })
+      const r = await exec(['bash', '-c', TIDY_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 15 * 60_000 })
+      if (r.code !== 0) throw new ComputerError(`the weekly tidy failed: ${lastLine(r.stderr || r.stdout)}`)
+      await pruneImages()
+      log.info(`weekly tidy done (${Math.round(parseFreed(r.stdout) / 1e6)} MB freed in the computer)`)
+      setChores({ lastTidyAt: new Date().toISOString(), lastError: null })
+      return
+    }
+    setChores({ backupTriedAt: at })
+    const image = settings().computer.image
+    if (!image) throw new ComputerError('the backup needs the computer image')
+    fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 })
+    const space = backupSpaceProblem(freeBytesAt(BACKUP_DIR), listBackups(BACKUP_DIR)[0]?.sizeBytes ?? null)
+    if (space) throw new ComputerError(space)
+    const b = await runBackup({ docker: process.env.IGOR_DOCKER_BIN || findBinary('docker'), context: dockerContext(), volume: volumes(container()).config, image, dir: BACKUP_DIR })
+    log.info(`weekly backup of the computer: ${b.file} (${Math.round(b.sizeBytes / 1e6)} MB)`)
+    setChores({ lastBackupAt: new Date().toISOString(), lastError: null })
+  }
+
+  /** one chore when it's due and the computer is idle (the backup runs on its own, not in the tick) */
+  async function choreTick() {
+    if (choreRunning || ensuring || disposed) return
+    const busy = workReason() ?? ownerBusy() ?? (images.busy() ? 'a new image is being made' : null)
+    const chore = nextChore({ now: Date.now(), state: chores(), busy, takeover: !!openTakeover(), idleMs: Date.now() - Math.max(lastActivity, bootAt), chromeRssBytes: snapshot?.raw?.chromeRssBytes ?? null })
+    if (!chore) return
+    choreRunning = chore
+    const done = runChore(chore)
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : String(e)
+        log.warn(`computer chore ${chore} failed: ${msg}`)
+        setChores({ lastError: msg })
+      })
+      .finally(() => {
+        choreRunning = null
+      })
+    if (chore !== 'backup') await done
+  }
+
+  const panels: ComputerPanels = {
+    async health(): Promise<ComputerHealth> {
+      const st = await service.status()
+      let raw: RawStatus | null = null
+      let live = new Map<string, number>()
+      if (st.state === 'running' || (st.state === 'starting' && upFresh())) {
+        try {
+          ;({ raw, live } = await readSnapshot())
+        } catch {
+          if (snapshot) ({ raw, live } = snapshot)
+        }
+      }
+      const disks = raw ? disksOf(raw) : []
+      const { summary, level } = summarize({ state: st.state, detail: st.detail, raw, disks, image: st.image })
+      let inventory = { generatedAt: null as string | null, items: [] as InstalledExtra[] }
+      if (raw) {
+        inventory = parseInventory(await readInventory().catch(() => ''), packageLists())
+        // a stale list is made again in the background: the next look has it
+        void regenInventory(inventory.generatedAt).then(() => {
+          if (!inventoryCache) changed()
+        })
+      }
+      const c = chores()
+      return {
+        summary,
+        level,
+        state: st.state,
+        generatedAt: raw?.generatedAt ?? null,
+        memory: raw?.memory.currentBytes != null ? { currentBytes: raw.memory.currentBytes, peakBytes: raw.memory.peakBytes, maxBytes: raw.memory.maxBytes } : null,
+        chromeRssBytes: raw?.chromeRssBytes ?? null,
+        uptimeSeconds: raw?.uptimeSeconds ?? null,
+        disks,
+        sessions: sessionsOf(raw, live, lookup),
+        longLived: longLivedOf(raw),
+        image: st.image ?? null,
+        canUpdateNow: !!st.image?.updateReady && !ensuring && !images.busy() && !openTakeover() && !workReason(),
+        extras: { generatedAt: inventory.generatedAt, items: inventory.items, bakeable: packagesWritable(PACKAGES_DIR) },
+        chores: { lastTidyAt: c.lastTidyAt, lastBackupAt: c.lastBackupAt, backups: listBackups(BACKUP_DIR), lastError: c.lastError },
+      }
+    },
+
+    async updateNow() {
+      const st = await service.status()
+      if (!st.image?.updateReady) throw new ComputerError('There is no update waiting.')
+      const busy = ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : openTakeover() ? 'a takeover is open' : workReason()
+      if (busy) throw new ComputerError(`Not now: ${busy}. It updates by itself once the computer is idle.`)
+      const applied = await applyPendingUpdate(true)
+      if (!applied) throw new ComputerError(lastError ?? "The update couldn't be applied right now.")
+      return service.status()
+    },
+
+    async stopSession(session) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(session) || isTerminalSession(session)) throw new ComputerError('Not an assistant session.')
+      const r = await killSession(session)
+      if (r.code !== 0) throw new ComputerError(`Couldn't stop it: ${lastLine(r.stderr || r.stdout)}`)
+      changed()
+    },
+
+    async stopProcess(pid) {
+      const { raw } = await readSnapshot()
+      if (!raw?.longLived.some((p) => p.pid === pid)) throw new ComputerError('That process was not found.')
+      const script = `kill -TERM ${pid} 2>/dev/null || exit 0; for i in $(seq 1 50); do kill -0 ${pid} 2>/dev/null || exit 0; sleep 0.1; done; kill -KILL ${pid} 2>/dev/null; exit 0`
+      const r = await exec(['bash', '-c', script], { user: 'root', cwd: '/', timeoutMs: 20_000 })
+      if (r.code !== 0) throw new ComputerError(`Couldn't stop it: ${lastLine(r.stderr || r.stdout)}`)
+    },
+
+    async clearCaches() {
+      if (!(await isUp())) throw new ComputerError("The computer isn't running.")
+      const busy = choreRunning ? 'a maintenance chore is running' : images.busy() ? 'a new image is being made' : workReason()
+      if (busy) throw new ComputerError(`Not now: ${busy}. Try again once it is done.`)
+      const r = await exec(['bash', '-c', CLEAR_CACHES_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 10 * 60_000 })
+      if (r.code !== 0) throw new ComputerError(`Couldn't clear the caches: ${lastLine(r.stderr || r.stdout)}`)
+      return { freedBytes: parseFreed(r.stdout) }
+    },
+
+    async bake(kind, name): Promise<BakeResult> {
+      if (!packagesWritable(PACKAGES_DIR)) throw Object.assign(new ComputerError("igor's checkout can't be changed from here."), { status: 403 })
+      let items = parseInventory(await readInventory(true), packageLists()).items
+      if (!items.some((i) => i.kind === kind && i.name === name)) {
+        await regenInventory(null, true)
+        items = parseInventory(await readInventory(true), packageLists()).items
+      }
+      const item = items.find((i) => i.kind === kind && i.name === name)
+      if (!item) throw Object.assign(new ComputerError('That install was not found in the computer.'), { status: 404 })
+      let res
+      try {
+        res = bakeInto(PACKAGES_DIR, item)
+      } catch (e) {
+        throw Object.assign(new ComputerError((e as Error).message), { status: 400 })
+      }
+      inventoryCache = null
+      if (res.added) {
+        log.info(`baked ${kind} ${name} into ${res.file}`)
+        refreshImage(true)
+        changed()
+      }
+      return {
+        file: res.file,
+        line: res.line,
+        note: res.added
+          ? `Added to ${res.file} in igor's checkout. A new computer image with it is being built on this Mac now, tested, and used once the computer is idle; until then nothing changes. From now on this Mac builds its own computer images instead of using the prebuilt ones, also after igor updates (undo the line to go back).`
+          : `It's already in ${res.file}: the next computer image has it.`,
+      }
+    },
+
+    files,
+    history,
+    terminalUpgrade: (req, socket, head) => terminals.handleUpgrade(req, socket, head),
   }
 
   // ── service ──────────────────────────────────────────────────────────────────
@@ -715,6 +1037,14 @@ export function createComputer(s: Services): ComputerService {
       return takeovers.finish(token, outcome, note)
     },
 
+    panels,
+
+    async memorySample() {
+      if (!upFresh()) return null
+      const r = await exec(['cat', '/sys/fs/cgroup/memory.peak', '/sys/fs/cgroup/memory.current'], { timeoutMs: 5_000, cwd: '/' })
+      return r.code === 0 ? parseMemorySample(r.stdout) : null
+    },
+
     proxyRoutes: () => proxy.routes(),
     handleUpgrade: (req, socket, head) => proxy.handleUpgrade(req, socket, head),
 
@@ -726,6 +1056,7 @@ export function createComputer(s: Services): ComputerService {
       healthTimer.unref()
       // first, before any brain can start something there: what a crashed igor left running goes
       void sweepOrphans()
+      void startHistory()
       ensureRunning().catch(() => {}) // non-blocking; status() and the tools report problems
     },
 
@@ -736,6 +1067,8 @@ export function createComputer(s: Services): ComputerService {
       if (healthTimer) clearInterval(healthTimer)
       healthTimer = null
       proxy.stop()
+      terminals.stop()
+      history.stop()
     },
   }
   return service

@@ -491,3 +491,54 @@ test('drafts: created with a greeting, edited, finished; pictures and Matrix acc
   assert.equal((await api('POST', '/api/matrix/accounts', { password: 'x' })).status, 400)
   assert.equal((await api('DELETE', '/api/agents/' + draft.id)).json.ok, true)
 })
+
+test('the terminal WebSocket: the owner only, same origin only, never on the live view host', async () => {
+  const token = await signToken()
+  const T = '/api/computer/terminal?cols=80&rows=24'
+  assert.equal(await upgrade(T, { host: '127.0.0.1:7420' }), 401)
+  assert.equal(await upgrade(T, { host: 'igor.example.org', 'cf-access-jwt-assertion': await signToken('other-aud') }), 401)
+  // a page on another site can't open it with the owner's cookies
+  assert.equal(await upgrade(T, { host: 'igor.example.org', 'cf-access-jwt-assertion': token, origin: 'https://evil.example' }), 403)
+  assert.equal(await upgrade(T, { host: VIEW, 'cf-access-jwt-assertion': token }), 404)
+  // signed in (Access, or the local key) and same-origin: handed to the computer (the stub closes it)
+  assert.equal(await upgrade(T, { host: 'igor.example.org', 'cf-access-jwt-assertion': token, origin: 'https://igor.example.org' }), -1)
+  assert.equal(await upgrade(T, { host: '127.0.0.1:7420', ...K }), -1)
+})
+
+test('Files over HTTP: igor folders read and write, paths confined, previews safe, no history without git', async () => {
+  const w = await api('PUT', '/api/computer/files/content', { path: 'shared/notes.md', content: '# Notes\n' })
+  assert.equal(w.status, 200, w.text)
+  assert.equal(w.json.path, 'shared/notes.md')
+  const r = await api('GET', '/api/computer/files/content?path=shared/notes.md')
+  assert.equal(r.json.content, '# Notes\n')
+  assert.equal((await api('GET', '/api/computer/files?path=shared')).json.entries.some((e: any) => e.name === 'notes.md'), true)
+  assert.equal((await api('GET', '/api/computer/files/content?path=shared/../secrets/local-key')).status, 400)
+  assert.equal((await api('GET', '/api/computer/files/content?path=secrets/local-key')).status, 404)
+  assert.equal((await api('GET', '/api/computer/files?path=workspace')).status, 503, 'no computer in tests')
+  assert.equal((await api('GET', '/api/computer/files/content?path=shared/notes.md', undefined, NOKEY)).status, 401)
+  assert.equal((await api('PUT', '/api/computer/files/content', { path: 'shared/x.md', content: '' }, { origin: 'https://evil.example' })).status, 403)
+
+  await api('PUT', '/api/computer/files/content', { path: 'shared/pic.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' })
+  const raw = await api('GET', '/api/computer/files/raw?path=shared/pic.svg')
+  assert.equal(raw.headers['content-type'], 'image/svg+xml')
+  assert.match(String(raw.headers['content-security-policy']), /sandbox/)
+  assert.equal(raw.headers['x-content-type-options'], 'nosniff')
+  const dl = await api('GET', '/api/computer/files/raw?path=shared/notes.md')
+  assert.match(String(dl.headers['content-disposition']), /^attachment/)
+  assert.equal(dl.headers['content-type'], 'application/octet-stream')
+
+  const del = await api('DELETE', '/api/computer/files?path=shared/notes.md')
+  assert.match(del.json.trashedTo, /^shared\/\.trash\//)
+  assert.deepEqual((await api('GET', '/api/computer/files/history?path=shared/pic.svg')).json, { available: false, versions: [] })
+  assert.equal((await api('GET', '/api/computer/files/history?path=files/x')).status, 400)
+  assert.equal((await api('GET', '/api/computer/health')).status, 503)
+})
+
+test('What it sees: empty until a session opened', async () => {
+  const agent = (await api('POST', '/api/agents', { name: 'Seer', description: 'x', instructions: '', brain: 'claude' })).json
+  const r = await api('GET', `/api/agents/${agent.id}/sees`)
+  assert.equal(r.status, 200)
+  assert.equal(r.json.systemPrompt, null)
+  assert.match(r.json.memoryIndex, /memory/i)
+  assert.equal((await api('GET', '/api/agents/nope/sees')).status, 404)
+})

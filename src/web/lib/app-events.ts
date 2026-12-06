@@ -29,6 +29,8 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       break
     case 'computer.changed':
       inv(keys.computer)
+      inv(keys.computerHealth)
+      inv(keys.fileRoots)
       // ChatGPT's sign-in is read from the computer: it can be answered once the computer is up
       inv(keys.brains)
       inv(keys.setup)

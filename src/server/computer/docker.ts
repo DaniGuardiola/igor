@@ -84,7 +84,8 @@ export interface RunResult {
 export interface RunOptions {
   timeoutMs: number
   signal?: AbortSignal
-  input?: string
+  /** stdin (text or bytes: an upload) */
+  input?: string | Buffer
   /** collect stdout as bytes (screenshots, files); capped at maxBytes */
   binary?: boolean
   maxBytes?: number

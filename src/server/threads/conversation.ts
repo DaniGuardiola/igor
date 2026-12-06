@@ -6,10 +6,11 @@ import { IgorEvent } from '@shared/types'
 import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import type { ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
-import { getDb, now } from '../db'
+import { getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { RunFold } from './fold'
+import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
 
 const log = logger('conversation')
@@ -310,14 +311,47 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
     }
   }
 
+  /** the computer's memory peak when each run started (a run that raised it shows as a positive delta) */
+  const memAtStart = new Map<string, Promise<{ peak: number; current: number } | null>>()
+  const sampleMemory = () => (s.computer.memorySample ? s.computer.memorySample().catch(() => null) : Promise.resolve(null))
+
   function insertRun(id: string, threadId: string, trigger: MessageSource) {
     db()
       .prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)`)
       .run(id, threadId, trigger, now())
+    memAtStart.set(id, sampleMemory())
   }
 
   function endRun(id: string, status: 'done' | 'error' | 'interrupted', error: string | null) {
     db().prepare('UPDATE run SET status = ?, error = ?, ended_at = ? WHERE id = ?').run(status, error, now(), id)
+    const start = memAtStart.get(id)
+    memAtStart.delete(id)
+    // per-turn container memory (leaks show up as a trend); best effort, never holds the run up
+    if (start)
+      void Promise.all([start, sampleMemory()]).then(([a, b]) => {
+        if (!b) return
+        try {
+          db().prepare('UPDATE run SET mem_peak_bytes = ?, mem_peak_delta_bytes = ? WHERE id = ?').run(b.peak, a ? Math.max(0, b.peak - a.peak) : null, id)
+        } catch (e) {
+          log.debug('could not store the run memory', e)
+        }
+      })
+  }
+
+  /** "What it sees": the prompt and tools of the session that just opened (the prompt holds no secrets) */
+  function storeSees(agent: Agent, systemPrompt: string, tools: { name: string; origin: string; effect: StoredSees['tools'][number]['effect'] }[]) {
+    try {
+      const rec: StoredSees = { systemPrompt: redactSecrets(systemPrompt), openedAt: now(), brain: agent.brain, model: agent.model, tools, reported: null }
+      kvSet(seesKey(agent.id), rec)
+    } catch (e) {
+      log.debug('could not store what the agent sees', e)
+    }
+  }
+  function storeReported(agent: Agent, info: { tools: string[]; model?: string }) {
+    try {
+      const rec = kvGet<StoredSees>(seesKey(agent.id))
+      if (rec) kvSet(seesKey(agent.id), { ...rec, reported: info.tools, model: info.model || rec.model } satisfies StoredSees)
+    } catch {}
   }
 
   function storeInput(threadId: string, msg: IncomingMessage, role: 'user' | 'system'): QueuedInput {
@@ -404,6 +438,8 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
     const mcp = s.tools.openMcp(tools, () => entry?.ctx ?? null)
     try {
       const prev = s.threads.getSession(thread.id)
+      const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger })
+      storeSees(agent, systemPrompt, tools.map((t) => ({ name: t.name, origin: t.origin, effect: t.effect })))
       const session = await withTimeout(
         Promise.resolve().then(() =>
           brain.open({
@@ -412,9 +448,10 @@ export function createConversation(s: Services, opts: ConversationOptions = {}):
             resumeSessionId: prev.brain === agent.brain ? prev.sessionId : null,
             model: agent.model,
             effort: agent.effort,
-            systemPrompt: s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger }),
+            systemPrompt,
             tools,
             mcpUrl: mcp.url,
+            onInit: (info) => storeReported(agent, info),
             onSessionId: (id) => {
               try {
                 s.threads.setSession(thread.id, agent.brain, id)

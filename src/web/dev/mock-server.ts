@@ -38,6 +38,7 @@ import type {
   ThreadEvent,
   ToolPolicy,
 } from '../../shared/types'
+import { attachMockTerminal, mockComputerOn, mockImageStatus, registerComputerMock, resetComputerMock, setMockComputerOn } from './mock-computer'
 import * as data from './mock-data'
 
 const PORT = Number(process.env.PORT ?? 7499)
@@ -114,6 +115,7 @@ function reset(scenario: string) {
   installFailedOnce = false
   clearTimeout(chatgptTimer)
   chatgptLogin = null
+  resetComputerMock()
   Object.assign(chatgptBrain(), { state: 'signed_out', detail: "ChatGPT's sign-in stopped working. Sign in again to keep using it." })
 }
 reset(process.env.MOCK_SCENARIO ?? 'normal')
@@ -1100,9 +1102,22 @@ app.delete('/api/matrix/accounts/:id', async (c) => {
 
 app.get('/api/computer', (c) => {
   const active = [...takeovers.values()].find((t) => t.status === 'requested' || t.status === 'active') ?? null
-  return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: active })
+  if (!mockComputerOn()) return c.json({ state: 'stopped', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() })
+  return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: active, image: mockImageStatus() })
 })
-app.post('/api/computer/start', (c) => c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null }))
+/** screenshots of the computer being off: POST /__mock/computer/off (or on) */
+app.post('/__mock/computer/:state', (c) => {
+  setMockComputerOn(c.req.param('state') !== 'off')
+  appEvent({ type: 'computer.changed' })
+  return c.json({ ok: true })
+})
+app.post('/api/computer/start', (c) => {
+  setMockComputerOn(true)
+  return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() })
+})
+app.post('/api/computer/rollback', (c) => c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() }))
+// Terminal (WebSocket, attached below) · Files · Health · What it sees
+registerComputerMock(app, (id) => agentById(id)?.name ?? null, () => appEvent({ type: 'agents.changed' }))
 app.get('/api/takeovers/:token', (c) => {
   const t = takeovers.get(c.req.param('token'))
   if (t) return c.json(t)
@@ -1186,6 +1201,7 @@ body{background:radial-gradient(120% 90% at 20% 10%,#3b4a6b 0%,#1d2333 55%,#1215
 <div class="win"><div class="chrome"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><div class="url">https://trains.example.com/journeys</div></div>
 <div class="page"><div class="h">Porto → Lisbon · 16 Jan</div><div class="row"></div><div class="row" style="width:45%"></div><div class="row" style="width:52%"></div><br><div class="cap"><div class="box"></div>I'm not a robot</div></div></div></body></html>`
 
-serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => {
+const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => {
   console.log(`mock igor API on http://127.0.0.1:${PORT}`)
 })
+attachMockTerminal(server as unknown as import('node:http').Server)

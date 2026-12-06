@@ -198,6 +198,41 @@ export interface UploadedFile {
  * POST   /api/computer/start                → ComputerStatus
  * POST   /api/computer/rollback             → ComputerStatus   (back to the previous image; 409 if none)
  * POST   /api/computer/apply-vm-config      → ComputerStatus   (restart the VM with igor's size/mounts; 409 while busy)
+ *
+ * Computer panels (the advanced layer of /computer: Terminal · Files · Health):
+ * GET    /api/computer/terminal             → WebSocket (TerminalClientMessage / TerminalServerMessage;
+ *                                             same-origin only; re-attaches the tmux session "owner")
+ * GET    /api/computer/health               → ComputerHealth
+ * POST   /api/computer/update               → ComputerStatus   (apply the ready update now; 409 { error } with
+ *                                             why while busy, or when there is none)
+ * POST   /api/computer/sessions/:session/stop → { ok: true }    (stops a live assistant process; igor-run --kill)
+ * POST   /api/computer/processes/:pid/stop  → { ok: true }      (TERM, then KILL after 5 s; 404 when gone)
+ * POST   /api/computer/caches/clear         → { freedBytes: number }  (empties /cache; 409 while an assistant works)
+ * POST   /api/computer/extras/bake  { kind: InstalledExtra['kind']; name: string } → BakeResult
+ *                                             (403 when the checkout isn't writable; 400 for a loose binary)
+ *
+ * Files (tree paths "<root>/<rel>", see FileRoot; every path is confined to its root, symlinks included):
+ * GET    /api/computer/files/roots          → FileRootInfo[]
+ * GET    /api/computer/files?path=<dir>     → FileListing      ("" or absent = the roots as folders)
+ * GET    /api/computer/files/content?path=  → FileContent      (text ≤ 2 MB; 415 not text, 413 too big)
+ * PUT    /api/computer/files/content  { path, content, expectedModifiedAt?: string } → FileEntry
+ *                                             (atomic write; creates it when missing; 409 when the file changed
+ *                                             since expectedModifiedAt)
+ * GET    /api/computer/files/raw?path=&download=1 → bytes      (images/PDFs inline for previews; anything with
+ *                                             download=1 as an attachment; a folder downloads as .tar.gz)
+ * POST   /api/computer/files/upload?path=<dir>  multipart (file, one or more) → FileEntry[]  (25 MB per file;
+ *                                             an existing name gets " (2)")
+ * POST   /api/computer/files    { path, kind: 'file' | 'dir' } → FileEntry (201; 409 when it exists)
+ * POST   /api/computer/files/rename { from, to } → FileEntry   (same root; 409 when `to` exists)
+ * DELETE /api/computer/files?path=          → { ok: true; trashedTo: string }  (moved to the root's trash;
+ *                                             inside the trash: deleted for good, trashedTo "")
+ * POST   /api/computer/files/restore { path } → FileEntry      (out of the trash, back where it was; " (2)" when taken)
+ * POST   /api/computer/files/trash/empty { root: FileRoot } → { ok: true }  (the root's trash deleted for good)
+ * GET    /api/computer/files/history?path=  → FileHistory
+ * GET    /api/computer/files/diff?path=&commit= → { patch: string }  (unified diff of that version vs. the one before)
+ * POST   /api/computer/files/revert { path, commit } → FileEntry   (writes that version's content as a new version)
+ *
+ * GET    /api/agents/:id/sees               → AgentSees        (What <name> sees: read-only)
  * GET    /api/takeovers/:token              → Takeover
  * POST   /api/takeovers/:token/done { note?: string; outcome: 'done' | 'cant' } → Takeover
  *
@@ -247,11 +282,38 @@ export interface ClaudeLogin {
   expiresAt: string
 }
 
+/** POST /api/computer/extras/bake */
+export interface BakeResult {
+  /** e.g. "computer/packages/apt.txt" */
+  file: string
+  /** the line added (or already there) */
+  line: string
+  /** plain words: what happens next ("The computer image will rebuild on this Mac with it…") */
+  note: string
+}
+
 export interface AgentDetail {
   agent: Agent
   instructions: string
   matrix: { botUserId: string; roomId: string | null; state: 'connected' | 'error' | 'off'; detail: string | null } | null
 }
+
+export type {
+  AgentSees,
+  ComputerHealth,
+  ComputerTab,
+  FileContent,
+  FileEntry,
+  FileHistory,
+  FileListing,
+  FileRootInfo,
+  FileVersion,
+  HealthSession,
+  HealthProcess,
+  InstalledExtra,
+  TerminalClientMessage,
+  TerminalServerMessage,
+} from './types'
 
 export type {
   ActionEventValue,
@@ -273,3 +335,10 @@ export type {
   Todo,
   Watch,
 }
+
+/** WebSocket path of the Computer page's terminal (same origin) */
+export const TERMINAL_PATH = '/api/computer/terminal'
+/** largest upload into the Files tree, per file */
+export const FILE_UPLOAD_MAX_BYTES = 25 * 1024 * 1024
+/** largest text file the Files viewer opens (and saves) */
+export const FILE_TEXT_MAX_BYTES = 2 * 1024 * 1024

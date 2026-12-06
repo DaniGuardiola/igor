@@ -435,3 +435,218 @@ export interface ThreadEvent {
   /** the AG-UI event object */
   data: Record<string, unknown>
 }
+
+// ── Computer panels: Screen · Terminal · Files · Health (the advanced layer of /computer) ────────
+
+/** Tabs of the Computer page (the web remembers the last one) */
+export type ComputerTab = 'screen' | 'terminal' | 'files' | 'health'
+
+/**
+ * Terminal WebSocket (GET /api/computer/terminal, upgrade; same-origin, the owner's auth like any
+ * /api route). One shared tmux session ("owner") in the computer as the desktop user: reconnecting,
+ * reloading or opening it on another device re-attaches to the same session.
+ *   client → server: text frames, JSON TerminalClientMessage
+ *   server → client: binary frames = raw terminal output (write them to xterm as Uint8Array);
+ *                    text frames = JSON TerminalServerMessage
+ * Send a `resize` right after `open` and whenever the size changes. Closing the socket detaches
+ * (the tmux session and what runs in it keep going).
+ */
+export type TerminalClientMessage =
+  | { type: 'input'; data: string }
+  | { type: 'resize'; cols: number; rows: number }
+  /** keepalive; answered with { type: 'pong' } */
+  | { type: 'ping' }
+
+export type TerminalServerMessage =
+  /** attached to the tmux session */
+  | { type: 'ready'; session: string }
+  /** the attach process ended (the computer stopped, tmux exited); reconnect to start again */
+  | { type: 'exit'; code: number | null; reason: string | null }
+  | { type: 'error'; message: string }
+  | { type: 'pong' }
+
+/** Roots of the Files tree. Tree paths are "<root>/<rel>": "agents/helper/memory/travel.md", "workspace/helper/app.py". */
+export type FileRoot = 'agents' | 'shared' | 'files' | 'workspace'
+
+export interface FileRootInfo {
+  id: FileRoot
+  /** "Assistants" | "Shared" | "Files" | "Workspaces" */
+  label: string
+  /** tree path of the root (= id) */
+  path: string
+  /** the real folder (same absolute path for the owner, igor and the assistants; workspace: in the computer) */
+  absPath: string
+  /** workspace: false while the computer isn't running */
+  available: boolean
+  detail: string | null
+  /** tree path of this root's trash folder (deleted things go there; listable like any folder) */
+  trashPath: string
+  /** per-file history (git) is kept for this root: agents and shared, when git is installed */
+  history: boolean
+}
+
+/** What the viewer can show for a file */
+export type FilePreview = 'markdown' | 'text' | 'image' | 'pdf' | 'none'
+
+export interface FileEntry {
+  /** tree path ("shared/USER.md") */
+  path: string
+  name: string
+  kind: 'file' | 'dir'
+  /** bytes (0 for folders) */
+  size: number
+  modifiedAt: string | null
+  preview: FilePreview
+  /** a text file that can be edited and saved here */
+  editable: boolean
+}
+
+export interface FileListing {
+  /** the folder's tree path; "" = the list of roots as folders */
+  path: string
+  /** folders first, then files, by name; dotfiles hidden (the trash is reached by FileRootInfo.trashPath) */
+  entries: FileEntry[]
+  /** more than 2000 entries: only the first 2000 */
+  truncated: boolean
+  /** uploads, new files/folders, rename and delete are allowed here */
+  writable: boolean
+}
+
+/** GET /api/computer/files/content: a text file (≤ 2 MB) */
+export interface FileContent {
+  entry: FileEntry
+  content: string
+}
+
+/** One version of a file in the agents/shared history */
+export interface FileVersion {
+  /** commit id */
+  commit: string
+  /** who changed it: 'you' (the web app), an assistant's name, or 'auto' (anything else: an editor, the shell) */
+  who: string
+  /** the commit message ("you: shared/USER.md") */
+  message: string
+  at: string
+  /** this version deleted the file */
+  deleted: boolean
+}
+
+export interface FileHistory {
+  /** false when history isn't kept for this path (workspace, files) or git isn't installed: hide the History UI */
+  available: boolean
+  /** newest first, ≤ 100 */
+  versions: FileVersion[]
+}
+
+// ── Health ───────────────────────────────────────────────────────────────────
+
+export interface HealthDisk {
+  /** '/config' (home: logins, workspaces, Chrome profile) | '/cache' (safe to wipe) | 'vm' (the Linux VM's disk) */
+  id: 'config' | 'cache' | 'vm'
+  label: string
+  sizeBytes: number
+  usedBytes: number
+  freeBytes: number
+  /** below 15 GB free on the VM, or above 80% used */
+  warn: boolean
+}
+
+/** A live assistant process in the computer (igor-run session) */
+export interface HealthSession {
+  /** igor-run session name (POST /api/computer/sessions/:session/stop) */
+  session: string
+  kind: 'claude' | 'codex' | 'sign-in' | 'other'
+  agentId: string | null
+  agentName: string | null
+  threadId: string | null
+  /** "Main chat" or the task's title */
+  threadTitle: string | null
+  pid: number
+  ageSeconds: number
+  rssBytes: number
+}
+
+/** A long-running process (older than 24 h and over 200 MB). Reported, never stopped automatically. */
+export interface HealthProcess {
+  pid: number
+  user: string
+  name: string
+  /** command line, ≤ 200 chars */
+  command: string
+  ageSeconds: number
+  rssBytes: number
+}
+
+/** Something installed on top of the image (from /config/.igor/inventory.json) */
+export interface InstalledExtra {
+  kind: 'apt' | 'uv' | 'npm' | 'pipx' | 'bin'
+  name: string
+  version: string | null
+  /** install date (apt) or last change (bin), YYYY-MM-DD */
+  date: string | null
+  /** a baked tool of the same name this one hides (bin), e.g. "/usr/local/bin/claude" */
+  shadows: string | null
+  /** computer/packages/<list>.txt it can be baked into; null: can't be baked (a loose binary) */
+  bakeInto: 'apt' | 'uv' | 'npm' | null
+  /** already in that list (baked, or waiting for the next image) */
+  baked: boolean
+}
+
+export interface ComputerHealth {
+  /** one calm line: "Healthy · 6.2 of 14 GB memory · 41 GB free · up to date" */
+  summary: string
+  /** 'ok' | 'warn' (worth a look: low disk, an update failed…) | 'down' (not running) */
+  level: 'ok' | 'warn' | 'down'
+  /** the computer's state (ComputerStatus.state) */
+  state: ComputerStatus['state']
+  /** when the computer wrote the snapshot (status.json, every 60 s); null when there is none */
+  generatedAt: string | null
+  memory: { currentBytes: number; peakBytes: number | null; maxBytes: number | null } | null
+  chromeRssBytes: number | null
+  uptimeSeconds: number | null
+  disks: HealthDisk[]
+  sessions: HealthSession[]
+  longLived: HealthProcess[]
+  image: ComputerImageStatus | null
+  /** POST /api/computer/update would apply the update right now (updateReady and nothing busy) */
+  canUpdateNow: boolean
+  extras: {
+    generatedAt: string | null
+    items: InstalledExtra[]
+    /** the igor checkout's computer/packages is writable: show "Bake into image" */
+    bakeable: boolean
+  }
+  chores: {
+    lastTidyAt: string | null
+    lastBackupAt: string | null
+    /** <igor home>/backups/computer-<date>.tar.zst, newest first (4 kept) */
+    backups: { name: string; sizeBytes: number; createdAt: string }[]
+    /** the last chore that failed, in plain words */
+    lastError: string | null
+  }
+}
+
+// ── What it sees (per assistant, read-only) ─────────────────────────────────
+
+export interface AgentSeenTool {
+  /** the name the model sees, e.g. "Bash", "mcp__igor__send_to_user" or "send_to_user" */
+  name: string
+  /** human label ("Send to you") */
+  label: string
+  /** 'native' = the brain's own (Bash, Read…); otherwise "igor" | "computer" | a connector id */
+  origin: string
+  effect: ToolEffect | null
+}
+
+export interface AgentSees {
+  /** the system prompt sent when its last session opened (no secrets in it); null = no session yet */
+  systemPrompt: string | null
+  /** when that session opened */
+  openedAt: string | null
+  brain: BrainId | null
+  model: string | null
+  /** tools reported by the brain at session start (Claude's init message), else the tools igor gave it */
+  tools: AgentSeenTool[]
+  /** the memory index as it appears in the prompt */
+  memoryIndex: string
+}

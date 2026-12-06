@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet, redirect } from '@tanstack/react-router'
+import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { IndexRedirect } from './routes/index-redirect'
 
@@ -72,9 +73,16 @@ const connectorRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/connector'), 'ConnectorPage'),
 })
 
+const COMPUTER_TABS = ['screen', 'terminal', 'files', 'health'] as const satisfies readonly ComputerTab[]
+
 const computerRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/computer',
+  // ?tab=files&path=shared/USER.md opens a file (file chips, links from chat); no tab = the last one used
+  validateSearch: (s: Record<string, unknown>): { tab?: ComputerTab; path?: string } => ({
+    ...(typeof s.tab === 'string' && (COMPUTER_TABS as readonly string[]).includes(s.tab) ? { tab: s.tab as ComputerTab } : {}),
+    ...(typeof s.path === 'string' && s.path ? { path: s.path } : {}),
+  }),
   component: lazyRouteComponent(() => import('./routes/computer'), 'ComputerPage'),
 })
 

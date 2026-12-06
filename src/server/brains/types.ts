@@ -34,6 +34,8 @@ export interface OpenSessionOptions {
   mcpUrl: string
   /** called whenever the brain reports its session id (store it for resume) */
   onSessionId(id: string): void
+  /** the brain reported what it has at start (Claude's init message: every tool name, the model) */
+  onInit?(info: { tools: string[]; model?: string }): void
 }
 
 export interface BrainSession {

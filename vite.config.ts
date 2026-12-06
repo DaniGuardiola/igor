@@ -23,7 +23,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': { target: api, changeOrigin: false },
+      // ws: the Computer page's terminal (/api/computer/terminal)
+      '/api': { target: api, changeOrigin: false, ws: true },
       '/mcp': { target: api },
       '/avatars': { target: api },
       // Only /computer/… is the live view; the bare /computer path is the SPA's Computer page.

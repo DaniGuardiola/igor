@@ -35,6 +35,12 @@ export const keys = {
   chatgptLogin: ['chatgptLogin'] as const,
   claudeLogin: ['claudeLogin'] as const,
   computer: ['computer'] as const,
+  computerHealth: ['computerHealth'] as const,
+  fileRoots: ['fileRoots'] as const,
+  files: (path: string) => ['files', path] as const,
+  fileContent: (path: string) => ['fileContent', path] as const,
+  fileHistory: (path: string) => ['fileHistory', path] as const,
+  agentSees: (id: string) => ['agentSees', id] as const,
   takeover: (token: string) => ['takeover', token] as const,
   memory: (agentId: string) => ['memory', agentId] as const,
   memoryFile: (path: string) => ['memoryFile', path] as const,
@@ -140,6 +146,12 @@ export const useConnector = (id: string) => {
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
 export const useComputer = (refetchInterval?: number) =>
   useQuery({ queryKey: keys.computer, queryFn: api.computer, refetchInterval })
+export const useComputerHealth = (refetchInterval?: number) =>
+  useQuery({ queryKey: keys.computerHealth, queryFn: api.computerHealth, refetchInterval })
+export const useFileRoots = () => useQuery({ queryKey: keys.fileRoots, queryFn: api.fileRoots })
+export const useFiles = (path: string) => useQuery({ queryKey: keys.files(path), queryFn: () => api.files(path) })
+export const useAgentSees = (id: string | undefined, enabled = true) =>
+  useQuery({ queryKey: keys.agentSees(id ?? ''), queryFn: () => api.agentSees(id!), enabled: !!id && enabled })
 export const useMemory = (agentId: string | undefined) =>
   useQuery({ queryKey: keys.memory(agentId ?? ''), queryFn: () => api.memory(agentId!), enabled: !!agentId })
 

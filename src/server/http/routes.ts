@@ -21,6 +21,7 @@ import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ow
 import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/common'
 import { MatrixAccountError } from '../channels/matrix/accounts'
 import { canonicalMemoryPath } from '../agents/folder'
+import { computerPanelRoutes } from './computer-api'
 
 const log = logger('http')
 
@@ -501,6 +502,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   })
 
   // ── computer, takeovers ──
+  computerPanelRoutes(api, s)
   api.get('/computer', async (c) => c.json(await withTimeout(s.computer.status(), 15_000, 'Checking the computer')))
   api.post('/computer/start', async (c) => {
     // starting can take minutes (first image build): wait a little, then report whatever state it's in
@@ -538,6 +540,12 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   })
 
   // ── memory ──
+  /** file history credits edits from the memory editor and settings to "you" */
+  const noteOwnerEdit = (rel: string) => {
+    try {
+      s.computer.panels?.history.note([rel.split('/').filter((x) => x && x !== '.').join('/')], 'you')
+    } catch {}
+  }
   api.get('/memory', (c) => {
     const agentId = c.req.query('agentId')
     return c.json(listMemory(agentId ? agentOr404(agentId) : null))
@@ -552,12 +560,14 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const body = await json(c.req, z.object({ path: z.string().max(500), content: z.string().max(600_000) }))
     // a new note named after the agent's slug goes to its folder (they differ after a rename)
     const file = writeMemory(canonicalMemoryPath(body.path), body.content)
+    noteOwnerEdit(file.path)
     if (file.path === 'shared/USER.md') bus.publish({ type: 'profile.changed' }) // the profile's "about"
     return c.json(file)
   })
   api.delete('/memory/file', (c) => {
     const p = c.req.query('path') ?? ''
     if (!deleteMemory(p)) throw notFound('Memory file')
+    noteOwnerEdit(p)
     if (p === 'shared/USER.md') bus.publish({ type: 'profile.changed' })
     return c.json({ ok: true })
   })

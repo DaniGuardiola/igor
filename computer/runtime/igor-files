@@ -1,0 +1,116 @@
+#!/bin/bash
+# igor-files: the Files panel's operations on /config/workspace, run by igor with one bounded exec each.
+# Every path is resolved here too (symlinks included) and must stay inside /config/workspace; igor
+# checks the names first. Runs as the desktop user.
+#
+#   igor-files list <dir>              entries, NUL-separated: "<type>\t<size>\t<mtime>\t<name>" (≤ 2001;
+#                                      symlinks show what they point to; l = a broken link)
+#   igor-files stat <path>             one entry like `list` (name = the path's own)
+#   igor-files cat <path> [maxBytes]   the file's bytes (at most maxBytes when given)
+#   igor-files tar <dir>               the folder as .tar.gz on stdout
+#   igor-files write <path>            stdin → the file, atomically (a temp file in the folder, then mv)
+#   igor-files mkdir <path>            a new folder (fails when it exists)
+#   igor-files touch <path>            a new empty file (fails when it exists)
+#   igor-files rename <from> <to>      fails when <to> exists
+#   igor-files trash <path>            moved to /config/workspace/.trash/<time>-<name> (where it was is kept
+#                                      in .trash/.origin/<that name>); prints where. In the trash: deleted
+#
+# Exit codes: 2 usage, 3 not found, 4 outside the workspace, 5 exists, 6 wrong kind (file vs folder).
+set -u
+ROOT=/config/workspace
+fail() { echo "igor-files: $2" >&2; exit "$1"; }
+inside() { case "$1" in "$ROOT" | "$ROOT"/*) return 0 ;; esac; return 1; }
+
+# the entry itself (a symlink stays a link): its real folder + its name; the folder must be inside
+entry() {
+  local parent name real
+  [ "$1" = "$ROOT" ] && { printf '%s' "$ROOT"; return; }
+  parent=$(dirname -- "$1"); name=$(basename -- "$1")
+  case "$name" in '' | . | ..) fail 2 "bad name" ;; esac
+  real=$(realpath -e -- "$parent" 2>/dev/null) || fail 3 "not found: $parent"
+  inside "$real" || fail 4 "outside the workspace"
+  printf '%s/%s' "$real" "$name"
+}
+# what a path really is (symlinks followed): must exist and be inside
+target() {
+  local real
+  real=$(realpath -e -- "$1" 2>/dev/null) || fail 3 "not found: $1"
+  inside "$real" || fail 4 "outside the workspace"
+  printf '%s' "$real"
+}
+# a name cut to at most $2 bytes (on a character boundary), keeping a short extension
+fit() {
+  local n=$1 max=$2 ext=
+  [ "$(printf '%s' "$n" | wc -c)" -le "$max" ] && { printf '%s' "$n"; return; }
+  case "$n" in ?*.*) ext=".${n##*.}" ;; esac
+  [ "$(printf '%s' "$ext" | wc -c)" -gt 17 ] && ext=
+  printf '%s' "${n%"$ext"}" | head -c $((max - $(printf '%s' "$ext" | wc -c))) | iconv -c -f UTF-8 -t UTF-8 2>/dev/null
+  printf '%s' "$ext"
+}
+row() { find -L "$1" -maxdepth 0 -printf '%y\t%s\t%T@\t%f\0' 2>/dev/null; }
+
+op=${1:-}
+case "$op" in
+  list)
+    [ $# -eq 2 ] || fail 2 "usage: list <dir>"
+    mkdir -p "$ROOT"
+    d=$(target "$2") || exit; [ -d "$d" ] || fail 6 "not a folder"
+    find -L "$d" -mindepth 1 -maxdepth 1 -printf '%y\t%s\t%T@\t%f\0' 2>/dev/null | head -z -n 2001 ;;
+  stat)
+    [ $# -eq 2 ] || fail 2 "usage: stat <path>"
+    e=$(entry "$2") || exit; [ -e "$e" ] || [ -L "$e" ] || fail 3 "not found"
+    if [ -L "$e" ]; then target "$e" > /dev/null || exit; fi; row "$e" ;;
+  cat)
+    [ $# -ge 2 ] || fail 2 "usage: cat <path> [maxBytes]"
+    f=$(target "$2") || exit; [ -f "$f" ] || fail 6 "not a file"
+    if [ -n "${3:-}" ]; then head -c "$3" -- "$f"; else cat -- "$f"; fi ;;
+  tar)
+    [ $# -eq 2 ] || fail 2 "usage: tar <dir>"
+    d=$(target "$2") || exit; [ -d "$d" ] || fail 6 "not a folder"
+    tar -czf - -C "$(dirname -- "$d")" --exclude=node_modules --exclude=.git -- "$(basename -- "$d")" ;;
+  write)
+    [ $# -eq 2 ] || fail 2 "usage: write <path>"
+    e=$(entry "$2") || exit
+    if [ -L "$e" ]; then e=$(target "$e") || exit; fi
+    [ -d "$e" ] && fail 6 "a folder has that name"
+    tmp=$(mktemp "$(dirname -- "$e")/.igor-write.XXXXXX") || fail 3 "can't write there"
+    if cat > "$tmp"; then
+      [ -e "$e" ] && chmod --reference="$e" "$tmp" 2>/dev/null || chmod 644 "$tmp"
+      mv -f -- "$tmp" "$e" || { rm -f -- "$tmp"; fail 3 "can't write there"; }
+    else rm -f -- "$tmp"; fail 3 "write failed"; fi
+    row "$e" ;;
+  mkdir)
+    [ $# -eq 2 ] || fail 2 "usage: mkdir <path>"
+    e=$(entry "$2") || exit; { [ -e "$e" ] || [ -L "$e" ]; } && fail 5 "it exists"
+    mkdir -- "$e" || fail 3 "can't create it"; row "$e" ;;
+  touch)
+    [ $# -eq 2 ] || fail 2 "usage: touch <path>"
+    e=$(entry "$2") || exit; { [ -e "$e" ] || [ -L "$e" ]; } && fail 5 "it exists"
+    (set -C; : > "$e") 2>/dev/null || fail 5 "it exists"; row "$e" ;;
+  rename)
+    [ $# -eq 3 ] || fail 2 "usage: rename <from> <to>"
+    a=$(entry "$2") || exit; b=$(entry "$3") || exit
+    [ "$a" = "$ROOT" ] && fail 4 "can't rename the workspace"
+    { [ -e "$a" ] || [ -L "$a" ]; } || fail 3 "not found"
+    { [ -e "$b" ] || [ -L "$b" ]; } && fail 5 "it exists"
+    mv -n -T -- "$a" "$b" || fail 3 "can't rename it"; row "$b" ;;
+  trash)
+    [ $# -eq 2 ] || fail 2 "usage: trash <path>"
+    e=$(entry "$2") || exit; [ "$e" = "$ROOT" ] && fail 4 "can't delete the workspace"
+    { [ -e "$e" ] || [ -L "$e" ]; } || fail 3 "not found"
+    case "$e" in
+      "$ROOT/.trash" | "$ROOT/.trash/"*)
+        rm -rf -- "$e"
+        case "$e" in "$ROOT/.trash/"*/*) ;; "$ROOT/.trash/"*) rm -f -- "$ROOT/.trash/.origin/$(basename -- "$e")" ;; esac
+        echo "deleted"; exit 0 ;;
+    esac
+    mkdir -p "$ROOT/.trash/.origin"
+    # stamp (16 bytes, 20 with a counter) + name stays within 255 bytes
+    base=$(fit "$(basename -- "$e")" 230)
+    dest="$ROOT/.trash/$(date -u +%Y%m%d-%H%M%S)-$base"
+    n=1; while [ -e "$dest" ]; do n=$((n + 1)); dest="$ROOT/.trash/$(date -u +%Y%m%d-%H%M%S)-$n-$base"; done
+    mv -T -- "$e" "$dest" || fail 3 "can't move it to the trash"
+    printf '%s' "${e#"$ROOT"/}" > "$ROOT/.trash/.origin/$(basename -- "$dest")" 2>/dev/null
+    printf '%s\n' "$dest" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

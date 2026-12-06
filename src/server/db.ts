@@ -189,6 +189,12 @@ const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  /* 4 */ `
+  -- per-turn memory of the computer: its cgroup peak when the run ended, and how much the run raised
+  -- it (0 = it stayed under an earlier peak). Leaks show up as a trend.
+  ALTER TABLE run ADD COLUMN mem_peak_bytes INTEGER;
+  ALTER TABLE run ADD COLUMN mem_peak_delta_bytes INTEGER;
+  `,
 ]
 
 let db: DatabaseSync | null = null

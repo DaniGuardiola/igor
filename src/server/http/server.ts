@@ -31,6 +31,7 @@ import {
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
 import { fileResponse, serveWeb } from './static'
+import { TERMINAL_PATH } from '@shared/api'
 
 const log = logger('http')
 
@@ -165,11 +166,27 @@ export async function startHttp(s: Services, port: number, opts: AppOptions = {}
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy())
     const url = req.url ?? '/'
-    if (!url.startsWith('/computer')) return socket.destroy()
     const get = (n: string) => {
       const v = req.headers[n]
       return Array.isArray(v) ? v[0] : v
     }
+    // the Computer page's terminal: igor's own host, the owner's auth (local key or Access) and a
+    // same-origin Origin (a page elsewhere can't open it with the owner's cookies)
+    if (url.split('?')[0] === TERMINAL_PATH) {
+      if (isViewHost(get('host'))) return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      authenticate(get, verifier)
+        .then((how) => {
+          if (!how) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+          if (!sameOrigin(get)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+          s.computer.panels.terminalUpgrade(req, socket, head)
+        })
+        .catch((e) => {
+          log.warn('terminal upgrade failed', e)
+          socket.destroy()
+        })
+      return
+    }
+    if (!url.startsWith('/computer')) return socket.destroy()
     // same rule as HTTP: the view host with Access; igor's host only in development, locally with the key
     const viewHost = isViewHost(get('host'))
     if (!viewHost && !localViewAllowed(get, localComputerView)) {

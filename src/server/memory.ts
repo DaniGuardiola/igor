@@ -55,14 +55,20 @@ export function resolveMemoryPath(rel: string): { rel: string; abs: string; scop
 
   const abs = path.join(root, ...parts)
   // Symlinks must not lead outside the memory root.
-  const realRoot = safeRealpath(root) ?? root
-  let probe = abs
-  while (!fs.existsSync(probe) && probe.startsWith(root) && probe !== root) probe = path.dirname(probe)
-  const realProbe = safeRealpath(probe) ?? probe
-  if (realProbe !== realRoot && !realProbe.startsWith(realRoot + path.sep)) {
-    throw new MemoryPathError('Memory path points outside igor\'s folder.')
-  }
+  if (!isConfined(root, abs)) throw new MemoryPathError('Memory path points outside igor\'s folder.')
   return { rel: norm, abs, scope, slug }
+}
+
+/**
+ * `abs` (which may not exist yet) stays inside `dir` once symlinks are followed: its nearest existing
+ * ancestor (itself, when it exists) resolves to `dir` or below. Shared by the Files panel.
+ */
+export function isConfined(dir: string, abs: string): boolean {
+  const realRoot = safeRealpath(dir) ?? dir
+  let probe = abs
+  while (!fs.existsSync(probe) && probe.startsWith(dir) && probe !== dir) probe = path.dirname(probe)
+  const realProbe = safeRealpath(probe) ?? probe
+  return realProbe === realRoot || realProbe.startsWith(realRoot + path.sep)
 }
 
 function safeRealpath(p: string): string | null {
