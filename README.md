@@ -64,8 +64,8 @@ From then on, just write to it. What else it can do is in the [guide](docs/using
 
 ## Connect your stuff
 
-Everything is off until you turn it on in **Connectors**. Each one says what it needs, and the ones igor finds ready on your
-Mac are marked.
+Everything is off until you turn it on in **Connectors**. One that igor finds ready on your Mac is marked; any other says what
+it needs once it's on.
 
 | | What it needs |
 |---|---|
@@ -106,14 +106,18 @@ igor status
 igor help
 ```
 
-**A Mac without a screen.** Everything works over SSH. These two ports bring igor to the browser in front of you, for the
-first run and whenever you like:
+**A Mac without a screen.** igor works over SSH, too. Connect like this, and igor can be opened in the browser in front of you:
 
 ```sh
 ssh -L 7420:localhost:7420 -L 7430:localhost:7430 your-mac
+```
+
+Then, on that Mac:
+
+```sh
 brew install --cask daniguardiola/tap/igor
 igor start
-igor open    # prints a link: open it in your own browser
+igor open    # prints a link for your own browser
 ```
 
 igor starts when its user logs in on that Mac, so turn on automatic login there (System Settings, Users & Groups), or run
@@ -139,6 +143,10 @@ If you never added the command, it is there all the same, inside the app:
 ```sh
 /Applications/igor.app/Contents/Resources/igor/bin/igor uninstall
 ```
+
+Or do it by hand: quit igor, drag it to the Trash, and delete `~/.igor` if you want nothing to stay. igor, which still runs in
+the background, notices and turns the computer off. (If you had stopped it before, also delete
+`~/Library/LaunchAgents/boo.igor.server.plist`.)
 
 ## Troubleshooting
 
