@@ -197,6 +197,10 @@ export interface ConnectorsService {
   check(id: string): Promise<ConnectorInfo>
   /** start the one-time download of a connector's helper (Set up); answers at once, progress comes as connectors.changed */
   install(id: string): Promise<ConnectorDetail>
+  /** ask in the app itself whether igor may come in (Connect); answers at once, the result comes as connectors.changed */
+  connect(id: string): Promise<ConnectorDetail>
+  /** stop waiting for that answer */
+  cancelConnect(id: string): Promise<ConnectorDetail>
   /** custom connectors only. Transport env/header values: null = keep the saved one; keys left out are removed. */
   update(id: string, patch: { name?: string; description?: string; transport?: CustomTransport }): Promise<ConnectorDetail>
   /** built-ins only. null/absent = keep (secrets included), "" = clear; unknown keys are refused */

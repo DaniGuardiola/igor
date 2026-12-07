@@ -1,5 +1,5 @@
 // What igor says about itself and its machine, and what can be done about it from outside (src/shared/api.ts).
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import os from 'node:os'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
@@ -8,6 +8,7 @@ import { CommandError, commandStatus, linkCommand } from '../../service/command'
 import { VERSION } from '../../service/install'
 import { setStartsAtLogin, startsAtLogin } from '../../service/service'
 import { IS_APP, IS_SERVICE } from '../config'
+import { browser } from '../open-browser'
 import type { Services } from '../services'
 import { checkRemoteAccess, remoteAccess, saveRemoteAccess, webAccess, WebAccessError } from '../web-access'
 import { isLocalRequest } from './auth'
@@ -26,15 +27,6 @@ function machineName(): string {
     } catch {}
   }
   return (name ||= os.hostname().replace(/\.local$/, ''))
-}
-
-/** Open an address in the browser of igor's own machine. */
-export function openInBrowser(url: string): Promise<boolean> {
-  const child = spawn(process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [url], { stdio: 'ignore' })
-  return new Promise((resolve) => {
-    child.on('error', () => resolve(false))
-    child.on('close', (code) => resolve(code === 0))
-  })
 }
 
 const remoteSchema = z.object({ publicUrl: z.string().max(500), teamDomain: z.string().max(500), aud: z.string().max(500), viewUrl: z.string().max(500) })
@@ -84,7 +76,7 @@ export function serviceRoutes(api: Hono, s: Services) {
   })
   api.post('/service/open-browser', async (c) => {
     onlyHere(c)
-    if (!(await openInBrowser(signInLink()))) throw new HttpError(503, "The browser couldn't be opened.")
+    if (!(await browser.open(signInLink()))) throw new HttpError(503, "The browser couldn't be opened.")
     return c.json({ ok: true })
   })
   api.get('/service/command', (c) => c.json(commandStatus()))

@@ -443,6 +443,8 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the connector'))
   })
   api.post('/connectors/:id/install', async (c) => c.json(await connectorCall(s.connectors.install(c.req.param('id')), 20_000, 'Starting the setup')))
+  api.post('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.connect(c.req.param('id')), 20_000, 'Connecting')))
+  api.delete('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.cancelConnect(c.req.param('id')), 20_000, 'Cancelling')))
   api.get('/brains', async (c) => c.json(await withTimeout(s.brains.status(), 15_000, 'Checking the brains')))
   // Claude: `claude setup-token` in the computer; the owner opens the link and pastes the code back
   const claudeLogin = () => {

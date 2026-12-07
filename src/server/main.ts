@@ -8,7 +8,7 @@ import { keepDefinition } from '../service/service'
 import { turnOffComputer } from './computer/off'
 import { ensureHome, IS_APP, IS_DEV, IS_SERVICE, paths, rereadSettings, settings } from './config'
 import { NewerDataError, openDb } from './db'
-import { openInBrowser } from './http/service-api'
+import { browser } from './open-browser'
 import { localAddress, signInLink } from './http/sign-in-link'
 import { logger, trimLog } from './log'
 import { isTaken, separatePorts, settlePorts } from './ports'
@@ -81,7 +81,7 @@ async function main() {
   log.info(`igor ${version} is up on ${localAddress()}${IS_SERVICE ? '' : `. "${COMMAND} open" opens it`}`)
   if (IS_SERVICE) background(s)
   // the first time, in a terminal: straight to the setup
-  else if (process.stdout.isTTY && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().some((a) => !a.setup) && (await openInBrowser(signInLink())))
+  else if (process.stdout.isTTY && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().some((a) => !a.setup) && (await browser.open(signInLink())))
     log.info('opened igor in your browser')
 
   setInterval(() => trimLog(), 60 * 60_000).unref()

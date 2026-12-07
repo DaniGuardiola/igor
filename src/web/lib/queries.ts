@@ -147,7 +147,7 @@ export const useConnector = (id: string) => {
       return removingConnectors.has(id) && shown ? shown : api.connector(id)
     },
     // progress also arrives as connectors.changed; this covers a missed event while it sets up
-    refetchInterval: (q) => (q.state.data?.install?.state === 'installing' ? 3_000 : false),
+    refetchInterval: (q) => (q.state.data?.install?.state === 'installing' || q.state.data?.connect?.state === 'waiting' ? 3_000 : false),
   })
 }
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
@@ -175,6 +175,15 @@ export function useConnectorInstall() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.installConnector(id),
+    onSuccess: (detail) => storeConnector(qc, detail),
+  })
+}
+
+/** Connect: ask in the app itself, or stop waiting for the answer (the page then follows `connect`). */
+export function useConnectorConnect() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, cancel }: { id: string; cancel?: boolean }) => (cancel ? api.cancelConnect(id) : api.connectConnector(id)),
     onSuccess: (detail) => storeConnector(qc, detail),
   })
 }

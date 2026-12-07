@@ -138,6 +138,12 @@ export function stubConnectors(): ConnectorsService {
     async install(id) {
       throw new Error(`Unknown connector ${id}`)
     },
+    async connect(id) {
+      throw new Error(`Unknown connector ${id}`)
+    },
+    async cancelConnect(id) {
+      throw new Error(`Unknown connector ${id}`)
+    },
     async update(id) {
       throw new Error(`Unknown connector ${id}`)
     },

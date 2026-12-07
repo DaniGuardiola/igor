@@ -1074,6 +1074,10 @@ app.put('/api/connectors/:id/settings', async (c) => {
   if (x.state !== 'disabled') {
     x.state = missing ? 'needs_setup' : 'ready'
     x.stateDetail = missing ? `Add the ${missing.label.toLowerCase()} to connect.` : null
+    if (x.id === 'beeper') {
+      const connected = x.settings.some((f) => f.key === 'accessToken' && f.isSet)
+      Object.assign(x, { state: connected ? 'ready' : 'needs_setup', stateDetail: connected ? null : "Beeper isn't connected yet.", connect: connected ? null : { state: 'needed', error: null } })
+    }
   }
   changed()
   return c.json(x)
@@ -1166,6 +1170,31 @@ app.post('/api/connectors/:id/install', async (c) => {
     }
     set({ state: 'installed', step: null, error: null }, { state: 'needs_setup', stateDetail: `${x.name} is signed out of Google.`, setupHint: "Signing in to Google can't be done from igor yet." })
   })()
+  return c.json(x)
+})
+// Connect: the OK arrives after a while. Clearing Beeper's access token shows the button again.
+let connecting = 0
+app.post('/api/connectors/:id/connect', async (c) => {
+  const x = connectorById(c.req.param('id'))
+  if (!x?.connect) return c.json({ error: 'No such connector.' }, 404)
+  const mine = ++connecting
+  x.connect = { state: 'waiting', error: null }
+  changed()
+  void sleep(6000).then(() => {
+    if (mine !== connecting) return
+    const token = x.settings.find((f) => f.key === 'accessToken')
+    if (token) token.isSet = true
+    Object.assign(x, { connect: null, state: 'ready', stateDetail: null })
+    changed()
+  })
+  return c.json(x)
+})
+app.delete('/api/connectors/:id/connect', (c) => {
+  const x = connectorById(c.req.param('id'))
+  if (!x) return c.json({ error: 'No such connector.' }, 404)
+  connecting++
+  if (x.connect) x.connect = { state: 'needed', error: null }
+  changed()
   return c.json(x)
 })
 app.post('/api/connectors/:id/check', async (c) => {

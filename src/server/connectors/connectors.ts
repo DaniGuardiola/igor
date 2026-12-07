@@ -5,7 +5,7 @@
 // feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import type { ConnectorDetail, ConnectorInfo, ConnectorInstall, ConnectorSettingField, ConnectorTestResult, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
+import type { ConnectorConnect, ConnectorDetail, ConnectorInfo, ConnectorInstall, ConnectorSettingField, ConnectorTestResult, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
 import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
@@ -132,6 +132,8 @@ const TEST_LIMIT = 30_000
 const DETAIL_LIST_TIMEOUT = 8_000
 /** a new (or checked) connector gets this long to connect before the answer is that it's still starting */
 const CREATE_CHECK_TIMEOUT = 25_000
+/** how long Connect waits for the person's OK in the other app */
+const CONNECT_TIMEOUT = 5 * 60_000
 /** one that downloads its server first gets longer to be tested (under Cloudflare's 100 s per request) */
 const DOWNLOAD_TEST_LIMIT = 90_000
 const UI_DESCRIPTION = 300
@@ -166,6 +168,8 @@ export function createConnectors(s: Services): ConnectorsService {
   const pollFailing = new Map<string, string>()
   /** one-time helper downloads running now, or the last one that failed (cleared when one starts) */
   const installs = new Map<string, { status: ConnectorInstall; abort: AbortController | null }>()
+  /** apps being asked now whether igor may come in, or why the last try failed */
+  const connects = new Map<string, { status: ConnectorConnect; abort: AbortController | null }>()
   /** bumped on every owner change that alters what agents get from a connector (see revision()) */
   const revisions = new Map<string, number>()
   /** bumped when a custom connector is created or removed: tools handed out before belong to the old one */
@@ -347,6 +351,54 @@ export function createConnectors(s: Services): ConnectorsService {
       })
   }
 
+  /** save a built-in's settings and start over with them */
+  async function applyValues(def: ConnectorDef, values: Record<string, string>) {
+    connects.get(def.id)?.abort?.abort()
+    connects.delete(def.id)
+    writeValues(def.id, values)
+    if (choice(def.id) === null) writeEnabled(def.id, true) // setting it up is wanting it
+    dropConnection(def.id)
+    bump(def.id)
+    try {
+      await def.reset?.()
+    } catch (e) {
+      log.warn(`${def.id}: reset after a settings change failed`, errMsg(e))
+    }
+    changed()
+  }
+
+  /** ask in the background; the answer arrives as connectors.changed */
+  function startConnect(def: ConnectorDef) {
+    if (connects.get(def.id)?.abort) return
+    const abort = new AbortController()
+    const entry: { status: ConnectorConnect; abort: AbortController | null } = { status: { state: 'waiting', error: null }, abort }
+    connects.set(def.id, entry)
+    changed()
+    let late = false
+    const timer = setTimeout(() => {
+      late = true
+      abort.abort()
+    }, CONNECT_TIMEOUT)
+    timer.unref()
+    void def.connect!(abort.signal)
+      .then(async (values) => {
+        if (connects.get(def.id) !== entry) return
+        entry.abort = null
+        await applyValues(def, { ...readValues(def.id), ...values })
+        log.info(`${def.id}: connected`)
+        await checkDef(def, CREATE_CHECK_TIMEOUT)
+        changed()
+      })
+      .catch((e) => {
+        if (connects.get(def.id) !== entry) return
+        const error = late ? `${def.name} didn't get an answer from you. Press Connect to ask again.` : errMsg(e)
+        log.warn(`${def.id}: connecting failed: ${error}`)
+        connects.set(def.id, { status: { state: 'needed', error }, abort: null })
+        changed()
+      })
+      .finally(() => clearTimeout(timer))
+  }
+
   /** thorough check: deepCheck (or health), then start the MCP server and list its tools */
   async function checkDef(def: ConnectorDef, timeoutMs?: number) {
     let h: Health
@@ -456,6 +508,7 @@ export function createConnectors(s: Services): ConnectorsService {
       configurable: custom || !!def.settings?.length,
       ...(def.install && { installable: true, install: installOf(def) }),
     }
+    const asking = connects.get(def.id)
     if (!enabled(def.id)) {
       // never decided, but its app is here and signed in: worth offering
       const found = choice(def.id) === null && (await healthOf(def, fresh)).state === 'ready'
@@ -463,11 +516,12 @@ export function createConnectors(s: Services): ConnectorsService {
     }
     if (base.install?.state === 'installing') return { ...base, state: 'starting', stateDetail: `Setting up: ${base.install.step ?? 'starting'}…` }
     const h = await healthOf(def, fresh)
-    if (h.state !== 'ready') return { ...base, state: h.state, stateDetail: h.detail }
+    const connect = def.connect && { connect: h.connect || asking?.abort ? (asking?.status ?? { state: 'needed' as const, error: null }) : null }
+    if (h.state !== 'ready') return { ...base, ...connect, state: h.state, stateDetail: h.detail }
     const c = def.mcp ? conns.get(def.id) : undefined
-    if (c?.state === 'starting') return { ...base, state: 'starting', stateDetail: null }
-    if (c?.state === 'error') return { ...base, state: 'error', stateDetail: c.lastError }
-    return { ...base, state: 'ready', stateDetail: null }
+    if (c?.state === 'starting') return { ...base, ...connect, state: 'starting', stateDetail: null }
+    if (c?.state === 'error') return { ...base, ...connect, state: 'error', stateDetail: c.lastError }
+    return { ...base, ...connect, state: 'ready', stateDetail: null }
   }
 
   function settingsOf(def: ConnectorDef): ConnectorSettingField[] {
@@ -667,7 +721,11 @@ export function createConnectors(s: Services): ConnectorsService {
     async setEnabled(id, on) {
       const def = defOrThrow(id)
       writeEnabled(id, on)
-      if (!on) dropConnection(id)
+      if (!on) {
+        connects.get(id)?.abort?.abort()
+        connects.delete(id)
+        dropConnection(id)
+      }
       bump(id)
       changed()
       return info(def)
@@ -678,6 +736,25 @@ export function createConnectors(s: Services): ConnectorsService {
       if (!def.install) throw new ConnectorInputError(`${def.name} has nothing to download.`)
       if (choice(id) === null) writeEnabled(id, true) // setting it up is wanting it
       startInstall(def)
+      return detailOf(def)
+    },
+
+    async connect(id) {
+      const def = defOrThrow(id)
+      if (!def.connect) throw new ConnectorInputError(`${def.name} isn't connected this way.`)
+      if (!enabled(id)) writeEnabled(id, true) // connecting it is wanting it
+      startConnect(def)
+      return detailOf(def)
+    },
+
+    async cancelConnect(id) {
+      const def = defOrThrow(id)
+      const cur = connects.get(id)
+      if (cur?.abort) {
+        connects.delete(id)
+        cur.abort.abort()
+        changed()
+      }
       return detailOf(def)
     },
 
@@ -737,16 +814,7 @@ export function createConnectors(s: Services): ConnectorsService {
         if (bad) throw new ConnectorInputError(bad)
         next[k] = value
       }
-      writeValues(id, next)
-      if (choice(id) === null) writeEnabled(id, true) // setting it up is wanting it
-      dropConnection(id)
-      bump(id)
-      try {
-        await def.reset?.()
-      } catch (e) {
-        log.warn(`${id}: reset after a settings change failed`, errMsg(e))
-      }
-      changed()
+      await applyValues(def, next)
       return detailOf(def, true)
     },
 
@@ -871,7 +939,7 @@ export function createConnectors(s: Services): ConnectorsService {
       for (const t of pollTimers.values()) clearTimeout(t)
       pollTimers.clear()
       for (const ac of pollAborts.values()) ac.abort()
-      for (const i of installs.values()) i.abort?.abort()
+      for (const i of [...installs.values(), ...connects.values()]) i.abort?.abort()
       await Promise.allSettled([...[...conns.values()].map((c) => c.stop()), ...CATALOG.map((d) => d.native?.stop?.())])
     },
   }

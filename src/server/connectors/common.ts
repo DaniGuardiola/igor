@@ -14,10 +14,13 @@ export interface Health {
   state: Extract<ConnectorState, 'ready' | 'needs_setup' | 'error'>
   /** human, actionable: "Proton Mail Bridge isn't running — open the Bridge app" */
   detail: string | null
+  /** what's missing is its person's OK: the Connect button gets it (ConnectorDef.connect) */
+  connect?: boolean
 }
 
 export const ready: Health = { state: 'ready', detail: null }
 export const needsSetup = (detail: string): Health => ({ state: 'needs_setup', detail })
+export const needsConnecting = (detail: string): Health => ({ state: 'needs_setup', detail, connect: true })
 export const broken = (detail: string): Health => ({ state: 'error', detail })
 
 /** How to set up a connector that works through a program for the Terminal. `command` in backticks: the page offers to copy it. */
@@ -96,6 +99,8 @@ export interface ConnectorDef {
   installed?(): boolean
   /** download and prepare that helper (the Set up button); `progress` gets short plain steps; throws a human message */
   install?(progress: (step: string) => void, signal: AbortSignal): Promise<void>
+  /** the Connect button: get the person's OK in the app itself (approve.ts); the settings to save. Throws a human message. */
+  connect?(signal: AbortSignal): Promise<Record<string, string>>
 }
 
 /** A request the owner can fix (bad input): the HTTP layer answers 400 with the message. */

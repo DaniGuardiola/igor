@@ -6,32 +6,37 @@ import path from 'node:path'
 import { kvGet, kvSet } from '../db'
 import type { ConnectorEvent } from '../services'
 import type { ToolResult } from '../tools/types'
-import { broken, downloadDir, fetchWithTimeout, needsSetup, readValues, ready, safeFileName, type ConnectorDef } from './common'
+import { approve } from './approve'
+import { broken, downloadDir, fetchWithTimeout, needsConnecting, needsSetup, readValues, ready, safeFileName, type ConnectorDef } from './common'
 import { ownerName } from '../owner'
 
 const ID = 'beeper'
 const DOWN = "Beeper Desktop isn't running — open Beeper on the Mac"
+const REFUSED = "Beeper doesn't let igor in any more. Connect it again."
 const CHECKPOINT_KEY = 'connector.beeper.watch'
 /** how far back each poll looks (bridges can deliver late); the seen-set dedupes the overlap */
 const OVERLAP_MS = 15 * 60_000
 
-function config(): { base: URL; token: string } | null {
-  const v = readValues(ID)
-  if (!v?.accessToken) return null
+function address(): URL | null {
   try {
-    const base = new URL(v.baseUrl || 'http://localhost:23373')
-    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) return null
-    return { base, token: v.accessToken }
+    const base = new URL(readValues(ID)?.baseUrl || 'http://localhost:23373')
+    return ['http:', 'https:'].includes(base.protocol) && !base.username && !base.password ? base : null
   } catch {
     return null
   }
+}
+
+function config(): { base: URL; token: string } | null {
+  const token = readValues(ID)?.accessToken
+  const base = address()
+  return token && base ? { base, token } : null
 }
 
 async function api<T>(path: string, timeoutMs = 10_000, signal?: AbortSignal): Promise<T> {
   const cfg = config()
   if (!cfg) throw new Error("Beeper isn't set up (no Desktop API token).")
   const res = await fetchWithTimeout(new URL(path, cfg.base), { headers: { Authorization: `Bearer ${cfg.token}` }, timeoutMs, what: 'Beeper Desktop', signal })
-  if (res.status === 401) throw new Error('Beeper refused the access token; create a new one in Beeper Desktop → Settings → Developers.')
+  if (res.status === 401) throw new Error(REFUSED)
   if (!res.ok) throw new Error(`Beeper API request failed (HTTP ${res.status}).`)
   return (await res.json()) as T
 }
@@ -226,13 +231,18 @@ export function copyDownload(r: ToolResult, dest: () => string = () => downloadD
 
 async function health() {
   const cfg = config()
-  if (!cfg) return needsSetup("Beeper isn't connected yet: add an access token from Beeper Desktop in this connector's settings.")
+  if (!cfg) return needsConnecting("Beeper isn't connected yet.")
   try {
     const info = await api<{ server?: { mcp_enabled?: boolean } }>('/v1/info', 2500)
-    if (info.server?.mcp_enabled === false) return needsSetup('Turn on MCP in Beeper Desktop → Settings → Developers.')
+    if (info.server?.mcp_enabled === false) return needsSetup('Turn on MCP in Beeper Desktop, in Settings → Integrations.')
+    // Beeper answers the one above to anybody; only a refusal counts here, as an older one may not have this
+    await api('/oauth/userinfo', 2500).catch((e) => {
+      if ((e as Error).message === REFUSED) throw e
+    })
     return ready
   } catch (e) {
     const m = (e as Error).message
+    if (m === REFUSED) return needsConnecting(m)
     return broken(/reach|answer/.test(m) ? DOWN : m)
   }
 }
@@ -244,6 +254,13 @@ export const beeper: ConnectorDef = {
   icon: 'messages-square',
   capabilities: ['Find chats and read messages', 'Send messages and react', 'Download attachments', 'Notice new messages for watches'],
   health,
+  async connect(signal) {
+    try {
+      return { accessToken: await approve({ app: 'Beeper', base: address()!, scope: 'read write', signal }) }
+    } catch (e) {
+      throw /Couldn't reach/.test((e as Error).message) ? new Error(`${DOWN}, then press Connect.`) : e
+    }
+  },
   mcp: {
     launch() {
       const cfg = config()
@@ -305,6 +322,11 @@ export const beeper: ConnectorDef = {
         }
       },
     },
-    { key: 'accessToken', label: 'Access token', kind: 'secret', required: true, help: 'Create one in Beeper Desktop → Settings → Developers.' },
+    {
+      key: 'accessToken',
+      label: 'Access token',
+      kind: 'secret',
+      help: 'Connect gets one by itself. To make one by hand: in Beeper Desktop, Settings → Integrations, press + next to Approved connections.',
+    },
   ],
 }

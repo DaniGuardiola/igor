@@ -13,6 +13,7 @@ The first igor you can download: drag it to Applications and open it. There's no
 - Your assistants keep working in the background, also with the app closed, and start again when you log in.
   The menu bar icon says what they're doing, and stops them when you want that.
 - A notification tells you when an assistant needs your OK or writes to you by itself.
+- Beeper connects with one button: allow igor when Beeper asks. No token to copy.
 - Voice notes: paste a Groq key, which is free, in Settings.
 - Use igor in your browser, too, and from your phone: Settings has a section for it.
 - `igor` in the terminal: `igor ask "what's on tomorrow?"`, or `igor help` for the rest.

@@ -141,7 +141,14 @@ export const connectors: ConnectorDetail[] = [
     setupHint: null,
     settings: [
       field({ key: 'baseUrl', label: 'Beeper Desktop address', kind: 'text', value: null, placeholder: 'http://localhost:23373' }),
-      field({ key: 'accessToken', label: 'Access token', kind: 'secret', value: null, isSet: true, required: true, help: 'From Beeper Desktop → Settings → Developers.' }),
+      field({
+        key: 'accessToken',
+        label: 'Access token',
+        kind: 'secret',
+        value: null,
+        isSet: true,
+        help: 'Connect gets one by itself. To make one by hand: in Beeper Desktop, Settings → Integrations, press + next to Approved connections.',
+      }),
     ],
     toolsKnown: true,
     transport: null,

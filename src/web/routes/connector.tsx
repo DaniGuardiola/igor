@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, Banknote, Download, Eye, Info, PencilLine, RefreshCw, Send, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Banknote, Download, Eye, Info, PencilLine, Plug, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Agent, ConnectorDetail, ConnectorInfo, ConnectorSettingField, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
@@ -18,7 +18,7 @@ import { Pill } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
-import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorInstall, useConnectorToggle, useMachine } from '@web/lib/queries'
+import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorConnect, useConnectorInstall, useConnectorToggle, useMachine } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 import { cn } from '@web/lib/utils'
 
@@ -120,6 +120,7 @@ function ConnectorView({ c }: { c: ConnectorDetail }) {
             ) : null}
           </div>
           <InstallNotice c={c} className="mt-4" />
+          <ConnectNotice c={c} className="mt-4" />
           <StatusNotice c={c} className="mt-4" />
         </header>
 
@@ -169,6 +170,47 @@ function InstallNotice({ c, className }: { c: ConnectorDetail; className?: strin
   )
 }
 
+/** An app that asks its person whether igor may come in: the Connect button, then the wait for the answer. */
+function ConnectNotice({ c, className }: { c: ConnectorDetail; className?: string }) {
+  const machine = useMachine()
+  const connect = useConnectorConnect()
+  if (!c.connect || c.state === 'disabled') return null
+  const waiting = c.connect.state === 'waiting'
+  const failed = !waiting && !!c.connect.error
+  const go = (cancel = false) => connect.mutate({ id: c.id, cancel }, { onError: (e) => toast.error(humanError(e)) })
+  const tone = failed ? 'bg-destructive-soft text-destructive' : 'bg-brand-soft text-brand'
+  return (
+    <div role="status" aria-live="polite" className={cn('rounded-xl px-3.5 py-3 text-[13.5px] leading-snug', tone, className)}>
+      <div className="flex items-start gap-2.5">
+        {waiting ? <Spinner className="mt-0.5 size-4 shrink-0" /> : failed ? <AlertTriangle className="mt-0.5 size-4 shrink-0" /> : <Plug className="mt-0.5 size-4 shrink-0" />}
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-medium break-words">{waiting ? `Waiting for your OK in ${c.name}…` : failed ? c.connect.error : c.stateDetail}</p>
+          {waiting ? (
+            <p className="opacity-90">
+              {c.name} asks you on {machine} if igor may connect.
+            </p>
+          ) : failed ? null : (
+            <p className="opacity-90">
+              Press Connect, then allow igor in {c.name} on {machine}.
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="mt-3 pl-6.5">
+        {waiting ? (
+          <Button size="sm" variant="outline" onClick={() => go(true)} disabled={connect.isPending}>
+            Cancel
+          </Button>
+        ) : (
+          <Button size="sm" onClick={() => go()} loading={connect.isPending}>
+            {connect.isPending ? null : <Plug />} Connect
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /** What to do, with its addresses to click and its `commands` to copy */
 function SetupHint({ text }: { text: string }) {
   return (
@@ -195,6 +237,8 @@ function StatusNotice({ c, className }: { c: ConnectorDetail; className?: string
   if (c.state === 'ready' || c.state === 'disabled') return null
   // the setup notice above says what's needed until the download is done
   if (c.installable && c.install && c.install.state !== 'installed') return null
+  // the notice above has the way in
+  if (c.connect) return null
   if (!c.stateDetail && !c.setupHint) return null
   const tone = c.state === 'error' ? 'bg-destructive-soft text-destructive' : c.state === 'starting' ? 'bg-brand-soft text-brand' : 'bg-warning-soft text-warning-foreground'
   return (

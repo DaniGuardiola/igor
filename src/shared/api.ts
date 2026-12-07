@@ -186,6 +186,8 @@ export interface UploadedFile {
  * DELETE /api/connectors/:id                → { ok: true } (custom only; also leaves every agent)
  * POST   /api/connectors/:id/check          → ConnectorInfo
  * POST   /api/connectors/:id/install        → ConnectorDetail (starts the one-time download of its helper; `install` shows progress)
+ * POST   /api/connectors/:id/connect        → ConnectorDetail (asks in the app itself, on igor's machine; `connect` shows where it stands)
+ * DELETE /api/connectors/:id/connect        → ConnectorDetail (stops waiting for the answer)
  *
  * GET    /api/brains                        → BrainStatus[]
  * GET    /api/brains/claude/login           → ClaudeLogin | null    (the sign-in in progress, if any)

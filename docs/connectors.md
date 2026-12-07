@@ -54,8 +54,10 @@ Assistants can find logins, read the fields they need and make 2FA codes. Perman
 Your chats on WhatsApp, Signal, Telegram, iMessage and more, through
 [Beeper Desktop](https://www.beeper.com/download), which must be running.
 
-1. In Beeper Desktop, go to Settings → Developers and turn on MCP.
-2. Create an access token there and paste it into igor's Beeper connector.
+Press **Connect** on the connector page, and allow igor when Beeper asks. That's all.
+
+To take the access back, go to Settings → Integrations in Beeper Desktop and press **Revoke** next to igor. A token for igor
+can also be made by hand there, with the **+** next to Approved connections.
 
 The address defaults to `http://localhost:23373`; change it only if you changed it in Beeper.
 

@@ -186,6 +186,15 @@ export interface ConnectorInfo {
   installable?: boolean
   /** where that download stands; only for installable connectors */
   install?: ConnectorInstall
+  /** the Connect button, for an app that asks its person whether igor may come in: where that stands; null when there's nothing to ask */
+  connect?: ConnectorConnect | null
+}
+
+/** POST /api/connectors/:id/connect asks, DELETE stops waiting for the answer. */
+export interface ConnectorConnect {
+  state: 'needed' | 'waiting'
+  /** why the last try didn't work, in plain words */
+  error: string | null
 }
 
 /** The one-time download of a connector's helper (POST /api/connectors/:id/install starts it). */
