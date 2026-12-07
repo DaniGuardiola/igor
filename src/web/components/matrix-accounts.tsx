@@ -1,12 +1,12 @@
 // Settings → Matrix: the owner's own Matrix ID (whom the assistants write to) and the Matrix accounts
 // the assistants use, one each. Adding one signs in once; igor keeps the session, never the password.
 import { useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, MessageSquare, Plus, Trash2 } from 'lucide-react'
+import { MessageSquare, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { MatrixAccountNeeds, MatrixEncryption } from '@shared/api'
 import type { MatrixAccount, OwnerProfile } from '@shared/types'
-import { Button, buttonVariants } from '@web/components/ui/button'
+import { Button } from '@web/components/ui/button'
 import { CopyButton } from '@web/components/ui/copy-button'
 import { Confirm, Dialog } from '@web/components/ui/dialog'
 import { Hint, Input, Label } from '@web/components/ui/input'
@@ -163,7 +163,13 @@ function AddAccountDialog({ onClose }: { onClose: () => void }) {
       const next = e instanceof ApiError ? (e.body.needs as MatrixAccountNeeds | undefined) : undefined
       if (next) {
         // the first time it's a question; asked again, something was wrong with the answer
-        setError(next.kind !== needs?.kind ? null : next.kind === 'approval' ? `${host} doesn't have your OK yet.` : humanError(e))
+        setError(
+          next.kind !== needs?.kind
+            ? null
+            : next.kind === 'approval'
+              ? `${host} has no OK for ${username.trim()} yet. If you gave one, it was for the account that was signed in on that page.`
+              : humanError(e),
+        )
         setNeeds(next)
         return
       }
@@ -327,16 +333,14 @@ function EncryptionDialog({
       >
         <div className="space-y-4 pb-1">
           <ol className="list-decimal space-y-1.5 pl-5 text-[14px] leading-relaxed text-muted-foreground">
-            <li>Open the page below, and allow the reset there.</li>
+            <li>Copy the address, and open it in a private window of your browser. (In a normal one you may be signed in as yourself, and the OK would be for your own account.)</li>
             <li>
-              It has to be <span className="font-medium text-foreground">{account}</span> that is signed in on it, not you. If it’s you, use a private window.
+              Sign in there as <span className="font-medium text-foreground">{account}</span>, and allow the reset.
             </li>
             <li>Come back here within 10 minutes.</li>
           </ol>
-          <div className="flex items-center gap-2">
-            <a href={needs.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              <ExternalLink /> Open the page
-            </a>
+          <div className="flex items-center gap-1 rounded-xl border py-1 pr-1 pl-3">
+            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground select-all">{needs.url}</span>
             <CopyButton text={needs.url} what="address" />
           </div>
           {problem}
