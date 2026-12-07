@@ -1,16 +1,18 @@
 // Settings → Matrix: the owner's own Matrix ID (whom the assistants write to) and the Matrix accounts
 // the assistants use, one each. Adding one signs in once; igor keeps the session, never the password.
 import { useQueryClient } from '@tanstack/react-query'
-import { MessageSquare, Plus, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ExternalLink, MessageSquare, Plus, Trash2 } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
+import type { MatrixAccountNeeds, MatrixEncryption } from '@shared/api'
 import type { MatrixAccount, OwnerProfile } from '@shared/types'
-import { Button } from '@web/components/ui/button'
+import { Button, buttonVariants } from '@web/components/ui/button'
+import { CopyButton } from '@web/components/ui/copy-button'
 import { Confirm, Dialog } from '@web/components/ui/dialog'
 import { Hint, Input, Label } from '@web/components/ui/input'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
-import { api, humanError } from '@web/lib/api'
+import { api, ApiError, humanError } from '@web/lib/api'
 import { keys, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 
@@ -139,24 +141,35 @@ function AddAccountDialog({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** what's still to decide after the sign-in, for an account that has encryption from another app */
+  const [needs, setNeeds] = useState<MatrixAccountNeeds | null>(null)
+  const [recoveryKey, setRecoveryKey] = useState('')
   const passwordRef = useRef<HTMLInputElement>(null)
   const ready = username.trim() !== '' && password !== '' && homeserver.trim() !== ''
 
-  const submit = async () => {
+  const submit = async (encryption?: MatrixEncryption) => {
     if (!ready || busy) return
     setBusy(true)
     setError(null)
     try {
-      const account = await api.addMatrixAccount({ homeserver: homeserver.trim(), username: username.trim(), password })
+      const account = await api.addMatrixAccount({ homeserver: homeserver.trim(), username: username.trim(), password, encryption })
       qc.setQueryData(keys.matrixAccounts, (list: MatrixAccount[] | undefined) => [...(list ?? []).filter((a) => a.id !== account.id), account])
       void qc.invalidateQueries({ queryKey: keys.matrixAccounts })
       void qc.invalidateQueries({ queryKey: keys.setup })
       toast.success(`Added ${account.userId}`)
       onClose()
     } catch (e) {
-      setError(humanError(e))
-      setPassword('')
       setBusy(false)
+      const next = e instanceof ApiError ? (e.body.needs as MatrixAccountNeeds | undefined) : undefined
+      if (next) {
+        // the first time it's a question; asked again, something was wrong with the answer
+        setError(next.kind !== needs?.kind ? null : next.kind === 'approval' ? `${host} doesn't have your OK yet.` : humanError(e))
+        setNeeds(next)
+        return
+      }
+      setError(humanError(e))
+      setNeeds(null)
+      setPassword('')
       // back where you'd type again (the Sign in button just turned off)
       requestAnimationFrame(() => passwordRef.current?.focus())
     }
@@ -170,6 +183,27 @@ function AddAccountDialog({ onClose }: { onClose: () => void }) {
       return homeserver
     }
   })()
+
+  const problem = error ? (
+    <p id="matrix-add-error" role="alert" className="rounded-xl bg-destructive-soft px-3 py-2 text-[13.5px] text-destructive">
+      {error}
+    </p>
+  ) : null
+
+  if (needs)
+    return (
+      <EncryptionDialog
+        needs={needs}
+        account={username.trim()}
+        host={host}
+        busy={busy}
+        problem={problem}
+        recoveryKey={recoveryKey}
+        onRecoveryKey={setRecoveryKey}
+        onAnswer={(how) => void submit(how)}
+        onClose={onClose}
+      />
+    )
 
   return (
     <Dialog
@@ -242,11 +276,129 @@ function AddAccountDialog({ onClose }: { onClose: () => void }) {
           />
           <Hint>Used once to sign in. igor keeps the session, not the password.</Hint>
         </div>
-        {error ? (
-          <p id="matrix-add-error" role="alert" className="rounded-xl bg-destructive-soft px-3 py-2 text-[13.5px] text-destructive">
-            {error}
-          </p>
+        {problem}
+      </form>
+    </Dialog>
+  )
+}
+
+/** The account was open in an app like Element before, which gave it keys: use those, or make new ones. */
+function EncryptionDialog({
+  needs,
+  account,
+  host,
+  busy,
+  problem,
+  recoveryKey,
+  onRecoveryKey,
+  onAnswer,
+  onClose,
+}: {
+  needs: MatrixAccountNeeds
+  account: string
+  host: string
+  busy: boolean
+  problem: ReactNode
+  recoveryKey: string
+  onRecoveryKey: (v: string) => void
+  onAnswer: (how: MatrixEncryption) => void
+  onClose: () => void
+}) {
+  const shell = { open: true, onOpenChange: (o: boolean) => void (!o && !busy && onClose()), filled: true }
+  const cancel = (
+    <Button variant="ghost" onClick={onClose} disabled={busy}>
+      Cancel
+    </Button>
+  )
+  if (needs.kind === 'approval')
+    return (
+      <Dialog
+        {...shell}
+        title={`Allow it on ${host}`}
+        description={`${host} wants your OK before ${account} gets new encryption keys.`}
+        footer={
+          <>
+            {cancel}
+            <Button onClick={() => onAnswer({ startOver: true })} loading={busy}>
+              {busy ? 'Checking…' : 'I allowed it'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4 pb-1">
+          <ol className="list-decimal space-y-1.5 pl-5 text-[14px] leading-relaxed text-muted-foreground">
+            <li>Open the page below, and allow the reset there.</li>
+            <li>
+              It has to be <span className="font-medium text-foreground">{account}</span> that is signed in on it, not you. If it’s you, use a private window.
+            </li>
+            <li>Come back here within 10 minutes.</li>
+          </ol>
+          <div className="flex items-center gap-2">
+            <a href={needs.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              <ExternalLink /> Open the page
+            </a>
+            <CopyButton text={needs.url} what="address" />
+          </div>
+          {problem}
+        </div>
+      </Dialog>
+    )
+  const startOver = (
+    <Button variant="outline" size="sm" onClick={() => onAnswer({ startOver: true })} disabled={busy}>
+      Start over
+    </Button>
+  )
+  return (
+    <Dialog
+      {...shell}
+      title="This account was used before"
+      description={`Another app, like Element, set up the encryption of ${account}.${needs.recoveryKey ? ' igor needs its recovery key to join in.' : ''}`}
+      footer={
+        <>
+          {cancel}
+          {needs.recoveryKey ? (
+            <Button type="submit" form="matrix-recovery" loading={busy} disabled={!recoveryKey.trim()}>
+              {busy ? 'Setting up…' : 'Continue'}
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <form
+        id="matrix-recovery"
+        className="space-y-4 pb-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (recoveryKey.trim()) onAnswer({ recoveryKey: recoveryKey.trim() })
+        }}
+      >
+        {needs.recoveryKey ? (
+          <div>
+            <Label htmlFor="matrix-recovery-key">Recovery key</Label>
+            <Input
+              id="matrix-recovery-key"
+              type="password"
+              value={recoveryKey}
+              onChange={(e) => onRecoveryKey(e.target.value)}
+              placeholder="EsTc …"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              aria-invalid={problem ? true : undefined}
+              aria-describedby={problem ? 'matrix-add-error' : undefined}
+            />
+            <Hint>The long code that app gave you to keep. igor uses it once and forgets it.</Hint>
+          </div>
         ) : null}
+        {problem}
+        <div className="rounded-xl border px-3.5 py-3">
+          <p className="text-[14px] font-medium">{needs.recoveryKey ? 'Don’t have it?' : 'Give it new encryption'}</p>
+          <p className="mt-0.5 mb-3 text-[13.5px] leading-relaxed text-muted-foreground">
+            Start over with new keys. The account’s old encrypted messages can’t be read any more, and other apps it’s signed in to lose their trust. For an account that’s only for your assistant,
+            that’s fine.
+          </p>
+          {startOver}
+        </div>
       </form>
     </Dialog>
   )

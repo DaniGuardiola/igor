@@ -30,6 +30,8 @@ export class HttpError extends Error {
   constructor(
     public status: 400 | 401 | 403 | 404 | 409 | 413 | 500 | 502 | 503,
     message: string,
+    /** goes along in the answer, next to `error` */
+    public more: Record<string, unknown> = {},
   ) {
     super(message)
   }
@@ -85,6 +87,7 @@ const matrixAccountSchema = z.object({
   homeserver: z.string().max(300).optional(),
   username: z.string({ message: 'Enter the username of the Matrix account.' }).max(300),
   password: z.string({ message: 'Enter the password of the Matrix account.' }).max(1000),
+  encryption: z.union([z.object({ recoveryKey: z.string().min(1).max(1000) }), z.object({ startOver: z.literal(true) })]).optional(),
 })
 const profileSchema = z.object({
   name: z.string({ message: 'Please enter your name.' }).trim().min(1, 'Please enter your name.').max(OWNER_NAME_MAX, `The name can be up to ${OWNER_NAME_MAX} characters.`),
@@ -508,7 +511,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     try {
       return await p
     } catch (e) {
-      if (e instanceof MatrixAccountError) throw new HttpError(e.message === 'Matrix account not found.' ? 404 : e.status, e.message)
+      if (e instanceof MatrixAccountError) throw new HttpError(e.message === 'Matrix account not found.' ? 404 : e.status, e.message, e.needs && { needs: e.needs })
       throw e
     }
   }

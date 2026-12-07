@@ -20,6 +20,9 @@ It's the same conversation as in igor, end-to-end encrypted.
 3. In the assistant's settings, choose that account under **Matrix**, and save. It invites you to a chat: accept the invitation
    in your Matrix app.
 
+Was the account open in an app like Element before? Then igor asks for its recovery key, the long code that app gave you.
+Without it, start over: the account gets new encryption keys, which matrix.org asks you to allow on its own page first.
+
 ## A web address
 
 A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) leads from an address of

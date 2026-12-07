@@ -87,7 +87,19 @@ export interface AddMatrixAccountInput {
   username: string
   /** used once to sign in; never stored */
   password: string
+  /** for an account that has encryption from another app: the answer to an error with `needs` */
+  encryption?: MatrixEncryption
 }
+
+/** its recovery key (used once, never stored), or new keys: its other apps and old encrypted messages are then cut off */
+export type MatrixEncryption = { recoveryKey: string } | { startOver: true }
+
+/** POST /api/matrix/accounts answers 409 { error, needs } when there's something to decide; then send it again. */
+export type MatrixAccountNeeds =
+  /** the account has encryption from another app; `recoveryKey`: whether that key can be used */
+  | { kind: 'encryption'; recoveryKey: boolean }
+  /** new keys have to be allowed on this page of its server, signed in there as that account */
+  | { kind: 'approval'; url: string }
 
 export interface OwnerProfileInput {
   /** required, trimmed, 1-60 characters */

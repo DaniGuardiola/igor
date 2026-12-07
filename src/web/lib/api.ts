@@ -55,6 +55,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** everything in the answer, for the few errors that carry more than words */
+    readonly body: Record<string, unknown> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -66,10 +68,12 @@ const DEFAULT_TIMEOUT = 20_000
 /** Turn whatever the server or the network said into one human sentence. */
 async function errorFrom(res: Response): Promise<ApiError> {
   let detail = ''
+  let body: Record<string, unknown> = {}
   try {
     const text = await res.text()
     try {
       const json = JSON.parse(text) as { error?: unknown; message?: unknown }
+      if (json && typeof json === 'object') body = json as Record<string, unknown>
       const m = json.error ?? json.message
       detail = typeof m === 'string' ? m : ''
     } catch {
@@ -85,7 +89,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
     else if (res.status === 502 || res.status === 503 || res.status === 504) detail = "igor isn't answering right now. Is it running?"
     else detail = `Something went wrong (${res.status}).`
   }
-  return new ApiError(detail, res.status)
+  return new ApiError(detail, res.status, body)
 }
 
 interface RequestOptions {

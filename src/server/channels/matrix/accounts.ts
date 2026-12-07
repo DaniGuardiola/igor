@@ -10,6 +10,7 @@ import { paths } from '../../config'
 import { logger } from '../../log'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
 import type { MatrixChannelConfig } from './store'
+import { setupCrossSigning } from './cross-signing'
 import { MatrixAccountError } from './errors'
 
 const log = logger('matrix')
@@ -119,39 +120,6 @@ export async function logout(homeserver: string, token: string, fetchImpl: Fetch
 }
 
 /**
- * New cross-signing keys for the account, approved with its password, and this device signed with
- * them: the account vouches for igor's device, so the owner's app shows it as trusted. An account
- * made just for an assistant has no other devices to lose trust in.
- */
-export async function setupCrossSigning(session: MatrixSession, password: string): Promise<void> {
-  const crypto = session.client.getCrypto()
-  if (!crypto) throw new MatrixAccountError('Encryption is not available for this account.')
-  await crypto.bootstrapCrossSigning({
-    setupNewCrossSigning: true,
-    authUploadDeviceSigningKeys: async (makeRequest) => {
-      try {
-        // first keys of an account: many servers take them without asking again
-        await makeRequest(null)
-      } catch (e: any) {
-        if (e?.httpStatus !== 401) throw e
-        const flows: { stages?: string[] }[] = e.data?.flows ?? []
-        if (flows.length && !flows.some((f) => f.stages?.length === 1 && f.stages[0] === 'm.login.password')) {
-          // e.g. an account whose encryption was set up elsewhere, on a server that wants a reset approved in the browser
-          const url = e.data?.params?.['org.matrix.cross_signing_reset']?.url
-          throw new MatrixAccountError(`This account's encryption was set up somewhere else.${url ? ` Allow a reset at ${url} and try again, or` : ''} use a new account made just for your assistant.`)
-        }
-        await makeRequest({
-          type: 'm.login.password',
-          identifier: { type: 'm.id.user', user: session.userId },
-          password,
-          ...(e.data?.session ? { session: e.data.session } : {}),
-        } as any)
-      }
-    },
-  })
-}
-
-/**
  * The device shows as cross-signed once the client has fetched its own keys again (the server lists
  * the account as changed in the next sync after the signatures went up).
  */
@@ -205,7 +173,7 @@ export async function signInAccount(input: AddMatrixAccountInput, deps: AddAccou
     await chmod(dataDir, 0o700)
     await writeFile(path.join(dataDir, 'token'), login.token, { mode: 0o600 })
     session = await (deps.openSession ?? openMatrixSession)({ dataDir, server: login.homeserver, token: login.token })
-    await (deps.crossSign ?? setupCrossSigning)(session, input.password)
+    await (deps.crossSign ?? setupCrossSigning)(session, input.password, input.encryption)
     if (!(await (deps.verified ?? waitUntilVerified)(session))) throw new MatrixAccountError("Couldn't set up encryption for this account. Try again in a moment.")
     await session.close()
     session = null

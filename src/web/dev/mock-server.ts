@@ -1259,6 +1259,7 @@ function listMatrix(): MatrixAccount[] {
   })
 }
 app.get('/api/matrix/accounts', (c) => c.json(listMatrix()))
+let matrixApprovals = 0
 app.post('/api/matrix/accounts', async (c) => {
   const input = (await c.req.json()) as AddMatrixAccountInput
   const username = input.username?.trim()
@@ -1276,6 +1277,15 @@ app.post('/api/matrix/accounts', async (c) => {
   const domain = server.host === 'matrix-client.matrix.org' ? 'matrix.org' : server.host.replace(/^matrix\./, '')
   const userId = username.startsWith('@') ? username : `@${username}:${domain}`
   if (matrixAccounts.some((m) => m.userId === userId)) return c.json({ error: 'That Matrix account is already added.' }, 409)
+  // a name with "used" in it has encryption from another app (its recovery key: "right"); starting over wants an OK once
+  if (username.includes('used')) {
+    const how = input.encryption
+    if (!how) return c.json({ error: 'This account was used in another app before, which set up its encryption.', needs: { kind: 'encryption', recoveryKey: !username.includes('nokey') } }, 409)
+    if ('recoveryKey' in how && how.recoveryKey !== 'right')
+      return c.json({ error: "That isn't the recovery key of this account. Check it and try again.", needs: { kind: 'encryption', recoveryKey: true } }, 409)
+    if ('startOver' in how && ++matrixApprovals % 3)
+      return c.json({ error: 'The server wants your OK for new encryption keys.', needs: { kind: 'approval', url: 'https://account.matrix.org/account/?action=org.matrix.cross_signing_reset' } }, 409)
+  }
   const account: MatrixAccount = { id: nid('mx-'), userId, homeserver: server.origin, agentId: null, inUseBy: null, state: 'off', detail: null }
   matrixAccounts.push(account)
   appEvent({ type: 'agents.changed' })

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { access } from 'node:fs/promises'
 import path from 'node:path'
 import { createClient, ClientEvent, SyncState, type MatrixClient } from 'matrix-js-sdk'
+import type { CryptoCallbacks } from 'matrix-js-sdk/lib/crypto-api'
 import { logger as sdkLogger, type Logger as SdkLogger } from 'matrix-js-sdk/lib/logger.js'
 import { logger } from '../../log'
 import { openCryptoStore, storedCryptoPrefix } from './crypto-store'
@@ -63,6 +64,8 @@ export interface MatrixSession {
   client: MatrixClient
   userId: string
   deviceId: string
+  /** who gives the SDK the key to the account's stored secrets; empty, so it can't get at them (see cross-signing.ts) */
+  secretKeys: Pick<CryptoCallbacks, 'getSecretStorageKey'>
   /** write the crypto snapshot now */
   flush(): Promise<void>
   /** stop the client, final flush, drop in-memory crypto dbs, release the lock. Safe to call twice. */
@@ -123,7 +126,9 @@ export async function openMatrixSession(opts: { dataDir: string; server: string;
   } catch (e) {
     throw new ChannelError((e as Error).message, 'config')
   }
+  const secretKeys: MatrixSession['secretKeys'] = {}
   const client = createClient({
+    cryptoCallbacks: secretKeys,
     baseUrl: server,
     accessToken: token,
     userId: account.user_id,
@@ -155,7 +160,7 @@ export async function openMatrixSession(opts: { dataDir: string; server: string;
     if (error instanceof ChannelError) throw error
     throw new ChannelError(`Matrix connection failed: ${(error as Error).message}`, 'transient')
   }
-  return { client, userId: account.user_id, deviceId: account.device_id, flush: () => store.flush(), close }
+  return { client, userId: account.user_id, deviceId: account.device_id, secretKeys, flush: () => store.flush(), close }
 }
 
 function waitForSync(client: MatrixClient, timeoutMs: number) {

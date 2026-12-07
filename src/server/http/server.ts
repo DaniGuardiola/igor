@@ -43,7 +43,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     else if (/not found\.?$/i.test(err.message)) status = 404
     else if (c.req.method !== 'GET') status = 400 // service validation ("The agent needs a name.")
     if (status === 500) log.error(`${c.req.method} ${c.req.path} failed`, err)
-    return c.json({ error: err.message || 'Something went wrong.' }, status as 400)
+    return c.json({ ...(err instanceof HttpError && err.more), error: err.message || 'Something went wrong.' }, status as 400)
   })
 
   // the live view's host: an Access sign-in, then only the computer's web client
