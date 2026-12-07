@@ -4,7 +4,7 @@ Connectors give assistants your mail, calendar, chats, files, passwords and more
 Mac (not in the computer), each one only when an assistant needs it, and keep their settings in
 `~/.igor/connectors/<id>/`. Their secrets never reach the computer.
 
-They're off until you turn them on in **Connectors** in the web app. One that says "Found on this Mac"
+They're off until you turn them on in **Connectors**. One that says "Found on this Mac"
 has its app installed and signed in: turning it on is all it takes. Any other says what's missing once
 it's on, in plain words, with a **Check again** for when you've fixed it. Which assistants may use each
 one is in the assistant's settings.

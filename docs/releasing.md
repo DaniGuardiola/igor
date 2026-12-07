@@ -39,7 +39,8 @@ doesn't take it out of the update feed.
 
 ## One-time setup
 
-Needed once, by the owner of the repository. Until then a new version on `main` only leaves a warning.
+Needed once, by the owner of the repository. Steps 1 to 3 were done in December 2026. Until the first release is made by hand
+(step 5), a push to `main` releases nothing.
 
 **1. Make a place for the secrets** that only `main` can use:
 
@@ -131,7 +132,7 @@ go up with every release. The workflow refuses one that doesn't, so never rewrit
 
 ## Try it without releasing
 
-On your Mac, the same steps without Apple and without publishing:
+On your Mac, the same steps without Apple and without publishing (more in [development](development.md#build-the-app)):
 
 ```sh
 bun app:server

@@ -155,10 +155,17 @@ test('assistants, computer and status, for people and for scripts', async () => 
   assert.deepEqual([state, service.pid], ['running', process.pid])
 })
 
-test('over SSH there is no browser to open', async () => {
+test('over SSH there is no browser to open, so it gives a link for the one at the other end', async () => {
   const r = await start(['open'], { env: { SSH_CONNECTION: '1 2 3 4' } })
   assert.equal(r.code, 0)
+  const { service } = JSON.parse((await start(['status', '--json'])).out)
+  const port = new URL(service.address).port
   assert.match(r.out, /only opens on .* itself/)
+  assert.ok(r.out.includes(`-L ${port}:localhost:${port}`), r.out)
+  const link = /http:\/\/localhost:\d+\/\?code=\S+/.exec(r.out)![0]
+  const first = await fetch(link, { redirect: 'manual' })
+  assert.match(first.headers.get('set-cookie') ?? '', /^igor_key=/)
+  assert.equal((await fetch(link, { redirect: 'manual' })).headers.get('set-cookie'), null, 'it works once')
 })
 
 test("igor isn't running: said plainly, with the code scripts can tell it by", async () => {

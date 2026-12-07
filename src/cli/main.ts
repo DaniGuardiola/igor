@@ -113,13 +113,26 @@ async function ask(words: string[], o: { json?: boolean }) {
   else if (end.status !== 'done') process.exitCode = 1
 }
 
+/** There is no browser here, but the person has one where they are, and SSH can take it to igor. */
+async function openOverSsh(c: Connection) {
+  const s = await request<ServiceStatus>(c, '/api/service')
+  if (s.publicUrl) return print(`igor is at ${s.publicUrl}`)
+  const ports = [s.address, s.viewUrl].filter((u) => u !== null).map((u) => new URL(u).port)
+  const { url } = await request<{ url: string }>(c, '/api/service/sign-in-link', { method: 'POST' })
+  print(`igor only opens on ${plain(s.machine.name)} itself, and through this SSH connection if it was made with
+
+  ssh ${ports.map((p) => `-L ${p}:localhost:${p}`).join(' ')} …
+
+If it was, open this in your browser now. It works once, for a minute:
+
+  ${url}
+
+If not, connect again like that, and run "${COMMAND} open" there.`)
+}
+
 async function open(o: { browser?: boolean }) {
   const bundle = IS_APP ? appBundle() : null
-  if (overSsh()) {
-    const s = await request<ServiceStatus>(connect(), '/api/service')
-    print(s.publicUrl ? `igor is at ${s.publicUrl}` : `igor only opens on ${plain(s.machine.name)} itself. Settings, Web access, says how to reach it from elsewhere.`)
-    return
-  }
+  if (overSsh()) return openOverSsh(connect())
   const run = (args: string[]) =>
     new Promise<boolean>((resolve) =>
       spawn('/usr/bin/open', args, { stdio: 'ignore' })

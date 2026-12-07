@@ -16,7 +16,7 @@ import { keys, useMachine, useService, useWebAccess } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 import { formatRelative } from '@web/lib/utils'
 
-const GUIDE = 'https://github.com/DaniGuardiola/igor#use-it-from-your-phone-optional'
+const GUIDE = 'https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md#a-web-address'
 
 export function WebAccessSection() {
   const service = useService()

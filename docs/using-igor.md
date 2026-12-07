@@ -5,10 +5,9 @@ they check with you first, and what to do when something's off.
 
 ## Talking
 
-Each assistant has one conversation: in the web app, and in your Matrix app if you
-[connected one](../README.md#matrix-optional) (same conversation, either place). Send text, photos,
-files or a voice note; voice notes become text before the assistant reads them (with a
-[Groq key](connectors.md#voice-notes)).
+Each assistant has one conversation. It is the same one in igor's window, in your browser, and in your
+Matrix app if you [connected one](phone.md#matrix). Send text, photos, files or a voice note; voice notes
+become text before the assistant reads them (with a [Groq key](connectors.md#voice-notes)).
 
 - **Write like you'd text a person.** "remind me to call the dentist", "what's on tomorrow",
   "find the boiler warranty". No commands needed.
@@ -16,12 +15,26 @@ files or a voice note; voice notes become text before the assistant reads them (
 - **A reaction is often the whole answer.** Say thanks and you'll get a 👍, not a paragraph.
 - **You see when it's busy.** A line shows what it's doing. It won't send "on it" messages.
 
+You can also ask from a terminal, and pipe something in. It is the same conversation:
+
+```sh
+igor ask "what's on tomorrow?"
+igor ask juniper "did the plumber answer?"     # an assistant by name; otherwise it's your first one
+git diff | igor ask "anything odd here?"
+```
+
+When it needs your OK, it asks right there. `--json` is for scripts, and `igor help` has the rest.
+
 ## Background work
 
 Reminders, watches and longer errands run on their own, out of the way. They only message you
 when there's something worth saying: something done, something changed, or a decision for you.
-A check that finds nothing says nothing. On the web, the button at the top of each conversation
+A check that finds nothing says nothing. The button at the top of each conversation
 ("Background, later & todos") lists these runs; open one to see exactly what happened.
+
+It all goes on with igor's window closed, as long as your Mac is on and awake. While the app runs (its icon
+is in the menu bar), a notification tells you when an assistant needs your OK or writes to you by itself.
+macOS asks whether it may show them the first time there is one.
 
 ## What they do on their own, and what they ask
 
@@ -71,7 +84,7 @@ They use it for whatever no connector covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
   link. Open it, do the bit, press Done, and they carry on. To open it from your phone, set up
-  [remote access](../README.md#use-it-from-your-phone-optional).
+  [a web address](phone.md#a-web-address).
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
   files (with the history of every change) and its health.
 - They never buy, pay or send anything as you in the browser without your go-ahead for that
@@ -96,4 +109,4 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
   Bridge isn't running" or "Beeper Desktop is closed"). Setup for each one is in
   [connectors.md](connectors.md).
 - **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
-  `igor logs` shows what happened, and `igor restart` starts it again (from source: `bun igor …`).
+  More in the README, under [Troubleshooting](../README.md#troubleshooting).

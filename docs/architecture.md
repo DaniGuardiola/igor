@@ -364,7 +364,7 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
 
 igor doesn't run the tunnel itself; run `cloudflared` however you like (for example as its own
 launchd agent). Without a view host, the computer's screen can be shown on the Mac but not from
-outside. The step-by-step version is in the [README](../README.md#use-it-from-your-phone-optional).
+outside. The step-by-step version is in [phone.md](phone.md#a-web-address).
 
 ## Clients and the service
 
@@ -405,6 +405,9 @@ like the web app, with the same reducer; the answer is on stdout, everything els
 the terminal and can be answered anywhere. Text from assistants is printed without control characters. Exit codes:
 0 fine, 1 failed, 2 used wrongly, 3 igor isn't running, 130 interrupted.
 
+Over SSH there is no browser to open, so `open` prints a sign-in link (above, "Security") for the browser at the other end,
+and the two ports SSH has to forward for it: igor's and the live view's.
+
 In the app it is `Contents/Resources/igor/bin/igor`, a script that runs `server/cli.mjs` on the bundled Bun. The
 Homebrew cask links it; without Homebrew, Settings does (`src/service/command.ts`): into the first folder on
 everybody's PATH that can be written without a password, else `~/.local/bin`.
@@ -442,24 +445,12 @@ What the two know of each other is this, and a shell for another system would do
 - **Menu commands go to the page** as a cancelable `igor:command` event (`src/web/lib/desktop.ts`): `sidebar`, `search`
   or a page's address. The page goes there without loading again; if nothing takes an address, the shell loads it.
 
-To look at it without a real igor, give a test build (below) a `server.json` with the address of `bun dev:web` on the mock
-API, and a `bin/igor` that prints `{"state":"running"}`.
+What can be decided without a window is in `Logic.swift`, tested by `macos/tests/main.swift` as part of `bun run test`.
+Building the app, test builds, and trying any of this without meeting a real igor:
+[development.md](development.md#build-the-app).
 
-`bash scripts/app/build-app.sh` makes `build/igor.app` (its header lists the options). With
-`IGOR_TEST_HOME=/tmp/x` it is a separate app to macOS that uses that folder as igor's home, and `user` in it as the
-person's, and never touches their login items or /Applications. What can be decided without a window is in
-`Logic.swift`, tested by `macos/tests/main.swift` as part of `bun run test`.
-
-To try the background service without meeting a real igor, give it all of its own: `HOME`, a short `IGOR_HOME`
-(sockets), and in that home's `settings.json` `port`, `computer.viewPort`, `computer.colimaProfile`,
-`computer.streamPort` and `computer.container`. Then `igor uninstall --data --yes` cleans up.
-
-## Running
-
-- `bun dev` (server with watch + Vite dev server proxying `/api` and `/mcp`).
-- `bun run build && bun start` in a terminal. The first time, it opens the browser.
-- `bun igor start|stop|restart|status|…`: in the background, from the checkout. With Homebrew's Bun the job uses
-  the path that survives `brew upgrade`.
+From source, igor is `bun start` in a terminal (the first time, it opens the browser) or `bun igor start` in the background;
+with Homebrew's Bun the job uses the path that survives `brew upgrade`.
 
 ## The app's folder
 
