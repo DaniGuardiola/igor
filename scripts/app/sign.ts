@@ -133,7 +133,13 @@ function checkApp(app: string, identity: string): void {
     teams.add(/^TeamIdentifier=(.*)$/m.exec(details)?.[1] ?? '')
   }
   if (teams.size > 1) throw new Error(`Signed by more than one team: ${[...teams].join(', ')}`)
-  // The programs that need an entitlement to even start (Bun's JIT) or that igor starts first.
+}
+
+/**
+ * The programs that need an entitlement to even start (Bun's JIT) or that igor starts first. Only signed ad hoc, which
+ * has the same entitlements: a release is signed where the secrets are, and nothing that was built is run there.
+ */
+function tryPrograms(app: string): void {
   const bin = path.join(app, 'Contents/Resources/igor/bin')
   const js = 'new WebAssembly.Module(Buffer.from("0061736d01000000","hex")); let n = 0; for (let i = 0; i < 1e6; i++) n += i'
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-sign-home-')) // some write to it even for --version
@@ -156,6 +162,7 @@ if (import.meta.main) {
     const app = fs.realpathSync(target)
     const count = signApp(app, identity)
     checkApp(app, identity)
+    if (identity === '-') tryPrograms(app)
     console.log(`Signed ${count} programs and bundles in ${target}${identity === '-' ? ' (ad hoc)' : ''}.`)
   } catch (err) {
     console.error(err instanceof Error ? err.message : err)

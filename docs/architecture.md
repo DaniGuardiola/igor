@@ -334,7 +334,8 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
   `computer.viewHost` behind Access), never on igor's, because the agents control what the container
   serves. Cookies don't separate ports, so igor also refuses requests that another origin's page makes
   (`Sec-Fetch-Site`, `Origin`) and can't be framed (`frame-ancestors 'none'`), and its cookies are
-  stripped before anything reaches the container.
+  stripped before anything reaches the container. The frame it is in is sandboxed (`components/computer/view.ts`):
+  what the container serves can't open windows or take the page somewhere else.
 - The container's own server for its screen (`computer.streamPort`, 7431) gives whoever gets in a keyboard and the files
   shared with it, and any account or web page on the Mac can reach the port. So it wants a password that only igor has
   (`secrets/screen-password`) and an origin no page has; the proxy adds both. igor shows nothing as the screen before
@@ -415,7 +416,11 @@ the lifecycle, the menus and the menu bar icon; `Igor.swift` follows whether igo
 client; `LocalService.swift` runs the `igor` command to start and stop; `Window.swift` the WKWebView and what a
 browser would give the page (links to other sites, downloads, file pickers, dialogs, the microphone); `TitleBar.swift`
 what makes it the window's own (below); `Look.swift` the cover shown while igor doesn't answer; `Install.swift`
-moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says igor is busy.
+moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says igor is busy;
+`Notices.swift` tells the person what happened while they weren't looking: an assistant waits for their OK, or wrote by
+itself. It asks `GET /api/news` (`http/news.ts`) every few seconds, so the service needn't know who listens, and macOS
+asks for permission only once there is something to tell.
+
 Nobody may have the app open for weeks, so the server opens it once a day with `--look-for-update` (`lookForUpdates` in
 `server/replaced.ts`): nothing shows, and it ends once there is no update or the update is in place.
 

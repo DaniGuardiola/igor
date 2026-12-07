@@ -1,4 +1,4 @@
-# Releases igor for Mac when the version in package.json changes on main. How to release, and the
+# Releases igor for Mac when main has a version in package.json that isn't out yet. How to release, and the
 # one-time setup: docs/releasing.md.
 #
 # Any other push that touches package.json stops after the first job. Without the secrets of the
@@ -21,6 +21,9 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Dependencies and tests are other people's code. They run in "build", which has no secrets and may only read. What has
+# secrets or may write runs this repository's own scripts, on a machine of its own, and starts nothing that was built.
+# Nothing comes from a cache that another workflow could have written.
 jobs:
   plan:
     name: Is there something to release?
@@ -34,7 +37,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # the version before this push
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -44,14 +46,80 @@ jobs:
         run: bun scripts/app/release.ts plan
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE_SHA: ${{ github.event.before }}
 
-  release:
-    name: Release
+  setup:
+    name: Is everything set up?
     needs: plan
     if: needs.plan.outputs.action != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      ready: ${{ steps.setup.outputs.ready }}
+      update-key: ${{ steps.setup.outputs.update-key }} # the public one: the app is built with it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      - id: setup
+        run: bun scripts/app/release.ts setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+
+  build:
+    name: Test and build
+    needs: [plan, setup]
+    if: needs.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
     runs-on: macos-26 # Apple silicon, like the app
-    timeout-minutes: 150
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the build number counts commits
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun app:server
+      - run: bash scripts/app/build-app.sh
+        env:
+          IGOR_UPDATE_FEED: ${{ env.UPDATE_FEED }}
+          IGOR_UPDATE_PUBLIC_KEY: ${{ needs.setup.outputs.update-key }}
+      # an artifact by itself forgets links and which files are programs
+      - run: tar -cf build/app.tar -C build igor.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: build/app.tar
+          retention-days: 3
+          overwrite: true
+
+  release:
+    name: Sign and publish
+    needs: [plan, setup, build]
+    if: ${{ !cancelled() && needs.setup.outputs.ready == 'true' && (needs.build.result == 'success' || needs.plan.outputs.action == 'feed') }}
+    runs-on: macos-26
+    timeout-minutes: 120
     environment: release
     permissions:
       contents: write # the release, its tag, and the feed on the "updates" branch
@@ -62,42 +130,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # the build number counts commits
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
           no-cache: true
-      - name: Is everything set up?
-        id: setup
-        run: bun scripts/app/release.ts setup
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-
-      # The steps that run other people's code (dependencies, tests) aren't given any secret or
-      # GitHub token, and nothing comes from a cache that another workflow could have written.
-      - name: Test and build
-        if: steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
+      - name: Fetch the app
+        if: needs.plan.outputs.action == 'build'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: build
+      - name: Sign, notarize and package
+        if: needs.plan.outputs.action == 'build'
         run: |
-          bun install --frozen-lockfile
-          bun run check
-          bun app:server
-          bash scripts/app/build-app.sh
+          tar -xf build/app.tar -C build
+          scripts/app/release-package.sh
         env:
           GH_TOKEN: ''
-          IGOR_UPDATE_FEED: ${{ env.UPDATE_FEED }}
-          IGOR_UPDATE_PUBLIC_KEY: ${{ steps.setup.outputs.update-key }}
-      - name: Sign, notarize and package
-        if: steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
-        run: scripts/app/release-package.sh
-        env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -106,7 +156,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
       - name: Keep Apple's answers
-        if: always() && steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
+        if: always() && needs.plan.outputs.action == 'build'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notarization
@@ -115,14 +165,12 @@ jobs:
           overwrite: true
 
       - name: Fetch the published files
-        if: steps.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'feed'
+        if: needs.plan.outputs.action == 'feed'
         run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir build/release
 
       - name: Sign the update feed
-        if: steps.setup.outputs.ready == 'true'
         run: bun scripts/app/release.ts feed "build/release/igor-$VERSION-arm64.dmg" build/release/appcast.xml
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
       - name: Publish
-        if: steps.setup.outputs.ready == 'true'
         run: scripts/app/release-publish.sh

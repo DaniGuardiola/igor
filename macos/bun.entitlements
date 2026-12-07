@@ -1,16 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Bun: compiles JavaScript as it runs, and loads native add-ons that others signed (connectors from npm).
-     These are the ones of Bun's own releases. -->
+     Fewer than Bun's own releases have: igor works without the others, which let code in that nobody signed. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.cs.allow-jit</key>
-	<true/>
-	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-	<true/>
-	<key>com.apple.security.cs.allow-dyld-environment-variables</key>
-	<true/>
-	<key>com.apple.security.cs.disable-executable-page-protection</key>
 	<true/>
 	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>

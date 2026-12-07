@@ -18,8 +18,9 @@ does the rest: tests, builds, signs, notarizes and publishes the app, and tells 
 3. Get both onto `main`. The [release workflow](../.github/workflows/release.yml) starts by itself and takes
    about half an hour, mostly waiting for Apple.
 
-For the very first release the version doesn't have to change: after the [setup](#one-time-setup), run the
-workflow by hand.
+What counts is whether that version is out, not which push changed it: one that a failed run left behind goes out with
+the next push that touches `package.json`. The very first release isn't made by a push: after the
+[setup](#one-time-setup), run the workflow by hand.
 
 ```sh
 gh workflow run release.yml
@@ -104,16 +105,19 @@ above), and change the date here. The update key stays: it has nothing to do wit
 
 ## How it works
 
-`.github/workflows/release.yml` runs these, in this order:
+`.github/workflows/release.yml` runs these, in this order, in four jobs:
 
-| Step | Where | What |
-|---|---|---|
-| Is there something to release? | `scripts/app/release.ts plan` | Did the version change, is it higher, does it have notes, is it out already |
-| Is everything set up? | `release.ts setup` | Every secret, Pages, and that the key is the one the published feed is signed with |
-| Build | `build-server.ts`, `build-app.sh` | `build/igor.app`. These steps run dependencies' code and get no secrets |
-| Sign, notarize, package | `release-package.sh` (`sign.ts`, `make-dmg.sh`) | Every program inside, from the inside out, with the hardened runtime and its entitlements from `macos/*.entitlements`; then the DMG. Apple's ticket is attached to both |
-| Sign the update feed | `release.ts feed` | `appcast.xml`: the published one, plus this version |
-| Publish | `release-publish.sh` | A draft, then public, then the feed |
+| Job | Step | Where | What |
+|---|---|---|---|
+| `plan` | Is there something to release? | `scripts/app/release.ts plan` | Is this version out already, is it higher than what is, does it have notes |
+| `setup` | Is everything set up? | `release.ts setup` | Every secret, Pages, and that the key is the one the published feed is signed with |
+| `build` | Test and build | `build-server.ts`, `build-app.sh` | `build/igor.app`, signed ad hoc, and its programs are tried |
+| `release` | Sign, notarize, package | `release-package.sh` (`sign.ts`, `make-dmg.sh`) | Every program inside, from the inside out, with the hardened runtime and its entitlements from `macos/*.entitlements`; then the DMG. Apple's ticket is attached to both |
+| | Sign the update feed | `release.ts feed` | `appcast.xml`: the published one, plus this version |
+| | Publish | `release-publish.sh` | A draft, then public, then the feed |
+
+Only `build` runs other people's code (dependencies, tests), and it has no secrets and can't write anything. `release`
+gets the app from it on a fresh machine, installs no dependencies, and doesn't start anything that was built.
 
 A release has `igor-<version>-arm64.dmg`, `igor.dmg` (the same file, for the link that always gets the newest:
 `https://github.com/DaniGuardiola/igor/releases/latest/download/igor.dmg`) and `SHA256SUMS`.

@@ -4,43 +4,23 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import {
-  addToFeed,
-  checkApp,
-  feedHas,
-  isNewer,
-  notesFor,
-  notesHtml,
-  plan,
-  pushWithoutRelease,
-  ReleaseError,
-  SECRETS,
-  setupState,
-  updateKey,
-  verifiedFeed,
-  type FeedItem,
-  type ReleaseState,
-} from './release'
+import { addToFeed, checkApp, feedHas, isNewer, notesFor, notesHtml, plan, ReleaseError, SECRETS, setupState, updateKey, verifiedFeed, type FeedItem, type ReleaseState } from './release'
 
 const CHANGELOG = '# Changelog\n\n## 0.2.0 (tomorrow)\n\n- New: `x` & <y>\n  goes on\n\n## 0.1.0\n\nFirst.\n\n## 0.0.9\n'
 
-test('only a push that changes the version asks for a release', () => {
-  assert.match(pushWithoutRelease('push', '0.1.0', '0.1.0')!, /still 0\.1\.0/)
-  assert.match(pushWithoutRelease('push', '0.1.0', null)!, /by hand/)
-  assert.equal(pushWithoutRelease('push', '0.2.0', '0.1.0'), null)
-  assert.equal(pushWithoutRelease('workflow_dispatch', '0.1.0', null), null)
-})
-
 test('plan: builds what is new, finishes what is half done, refuses the rest', () => {
   const state: ReleaseState = { version: '0.2.0', changelog: CHANGELOG, released: false, tagged: false, inFeed: false, latest: '0.1.0' }
-  assert.equal(plan(state).action, 'build')
-  assert.equal(plan({ ...state, latest: null }).action, 'build')
-  assert.equal(plan({ ...state, released: true, tagged: true, latest: '0.2.0' }).action, 'feed')
-  assert.equal(plan({ ...state, released: true, tagged: true, inFeed: true, latest: '0.2.0' }).action, 'none')
-  assert.throws(() => plan({ ...state, latest: '0.10.0' }), /must be higher/)
-  assert.throws(() => plan({ ...state, tagged: true }), /tag v0\.2\.0 exists/)
-  assert.throws(() => plan({ ...state, version: '0.3.0' }), /needs a "## 0\.3\.0" section/)
-  assert.throws(() => plan({ ...state, version: '0.2.0-beta.1' }), /must look like/)
+  for (const event of ['push', 'workflow_dispatch']) {
+    assert.equal(plan(state, event).action, 'build')
+    assert.equal(plan({ ...state, released: true, tagged: true, latest: '0.2.0' }, event).action, 'feed')
+    assert.equal(plan({ ...state, released: true, tagged: true, inFeed: true, latest: '0.2.0' }, event).action, 'none')
+    assert.throws(() => plan({ ...state, latest: '0.10.0' }, event), /must be higher/)
+    assert.throws(() => plan({ ...state, tagged: true }, event), /tag v0\.2\.0 exists/)
+    assert.throws(() => plan({ ...state, version: '0.3.0' }, event), /needs a "## 0\.3\.0" section/)
+    assert.throws(() => plan({ ...state, version: '0.2.0-beta.1' }, event), /must look like/)
+  }
+  assert.equal(plan({ ...state, latest: null }, 'workflow_dispatch').action, 'build')
+  assert.equal(plan({ ...state, latest: null }, 'push').action, 'none', 'the first one is made by hand')
 })
 
 test('setup: a push before the one-time setup only says so; anything else is an error naming what is missing', () => {

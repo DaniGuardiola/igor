@@ -95,13 +95,6 @@ export interface ReleaseState {
   latest: string | null
 }
 
-/** Why a push doesn't ask for a release, or null when it does. Running the workflow by hand always does. */
-export function pushWithoutRelease(event: string, version: string, versionBefore: string | null): string | null {
-  if (event !== 'push') return null
-  if (versionBefore === null) return "Can't tell what changed in this push. To release, run this workflow by hand."
-  return versionBefore === version ? `The version is still ${version}.` : null
-}
-
 /**
  * none: nothing to do. build: make and publish this version. feed: the release is public but the last
  * run stopped before the update feed, so only finish that, with the files people already download.
@@ -111,8 +104,11 @@ export interface Plan {
   why: string
 }
 
-export function plan(s: ReleaseState): Plan {
+export function plan(s: ReleaseState, event: string): Plan {
   parseVersion(s.version)
+  // everything is compared with what is out, so a version that a failed run left behind goes out with the next push.
+  // Before there is anything, that would be any push
+  if (event === 'push' && !s.latest) return { action: 'none', why: 'There is no release yet. The first one is made by running this workflow by hand.' }
   if (s.released && s.inFeed) return { action: 'none', why: `igor ${s.version} is already out.` }
   if (s.released) return { action: 'feed', why: `igor ${s.version} is out, but not in the update feed yet.` }
   if (s.latest && !isNewer(s.version, s.latest)) throw new ReleaseError(`igor ${s.latest} is already out, so the version must be higher than that, not ${s.version}.`)
@@ -291,17 +287,6 @@ async function github(route: string, accept = 'application/vnd.github+json'): Pr
 
 const publishedFeed = () => github('contents/appcast.xml?ref=updates', 'application/vnd.github.raw+json')
 
-/** package.json's version before this push; null when that can't be told. */
-function versionBefore(): string | null {
-  const before = process.env.BEFORE_SHA ?? ''
-  if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) return null
-  try {
-    return JSON.parse(execFileSync('git', ['show', `${before}:package.json`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).version
-  } catch {
-    return null // a force-push: the old commit is gone
-  }
-}
-
 function output(values: Record<string, string>): void {
   const lines = Object.entries(values).map(([k, v]) => `${k}=${v}\n`)
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join(''))
@@ -325,24 +310,22 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   async plan() {
     if (need('GITHUB_REF') !== 'refs/heads/main') throw new ReleaseError('Releases are made from main.')
     const version = currentVersion()
-    const skip = pushWithoutRelease(need('GITHUB_EVENT_NAME'), version, versionBefore())
-    if (skip) {
-      say(skip)
-      return output({ action: 'none', version })
-    }
     const latest = await github('releases/latest')
     // The feed as apps see it, not the file on the branch: GitHub Pages may not have picked that up. Right
     // after a release this can be a few minutes old; finishing the feed once more does no harm.
     const feed = await fetch(need('UPDATE_FEED')).then((res) => (res.ok ? res.text() : ''))
-    const decision = plan({
-      version,
-      changelog: read('CHANGELOG.md'),
-      // by tag, GitHub only answers with public releases, never drafts
-      released: (await github(`releases/tags/v${version}`)) !== null,
-      tagged: (await github(`git/ref/tags/v${version}`)) !== null,
-      inFeed: feedHas(feed, version),
-      latest: latest && (JSON.parse(latest).tag_name as string).replace(/^v/, ''),
-    })
+    const decision = plan(
+      {
+        version,
+        changelog: read('CHANGELOG.md'),
+        // by tag, GitHub only answers with public releases, never drafts
+        released: (await github(`releases/tags/v${version}`)) !== null,
+        tagged: (await github(`git/ref/tags/v${version}`)) !== null,
+        inFeed: feedHas(feed, version),
+        latest: latest && (JSON.parse(latest).tag_name as string).replace(/^v/, ''),
+      },
+      need('GITHUB_EVENT_NAME'),
+    )
     say(decision.why)
     output({ action: decision.action, version })
   },
