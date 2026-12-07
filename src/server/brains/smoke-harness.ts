@@ -131,6 +131,7 @@ export function stubServices(agent: Agent, home: string, events: { threadId: str
       console.log(`  [deliver → ${threadId}]`, JSON.stringify(m.parts))
       return { id: 'msg-' + Date.now(), threadId, role: 'assistant', parts: m.parts, source: 'web', runId: null, createdAt: new Date().toISOString() }
     },
+    onOutbound: () => () => {},
   } as unknown as Services['conversation']
   return s
 }
