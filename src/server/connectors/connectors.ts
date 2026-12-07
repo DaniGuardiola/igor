@@ -162,6 +162,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
 export function createConnectors(s: Services): ConnectorsService {
   const conns = new Map<string, McpConnection>()
   const health = new Map<string, { at: number; h: Health }>()
+  /** bumped when what's known of a connector is forgotten: a check that started before then is about the old one */
+  const forgotten = new Map<string, number>()
   const listeners = new Set<(e: ConnectorEvent) => void>()
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
@@ -281,15 +283,22 @@ export function createConnectors(s: Services): ConnectorsService {
   }
 
   // ── health ──
+  function forgetHealth(id: string) {
+    health.delete(id)
+    forgotten.set(id, (forgotten.get(id) ?? 0) + 1)
+  }
+
   async function healthOf(def: ConnectorDef, fresh = false): Promise<Health> {
     const c = health.get(def.id)
     if (!fresh && c && Date.now() - c.at < HEALTH_TTL) return c.h
+    const since = forgotten.get(def.id)
     let h: Health
     try {
       h = notInstalled(def) ?? (await def.health())
     } catch (e) {
       h = broken(errMsg(e))
     }
+    if (forgotten.get(def.id) !== since) return healthOf(def)
     const prev = health.get(def.id)?.h
     health.set(def.id, { at: Date.now(), h })
     if (prev && (prev.state !== h.state || prev.detail !== h.detail)) changed()
@@ -321,7 +330,7 @@ export function createConnectors(s: Services): ConnectorsService {
     const abort = new AbortController()
     const entry: { status: ConnectorInstall; abort: AbortController | null } = { status: { state: 'installing', step: 'Starting', error: null }, abort }
     installs.set(def.id, entry)
-    health.delete(def.id)
+    forgetHealth(def.id)
     changed()
     log.info(`${def.id}: setting up`)
     const progress = (step: string) => {
@@ -401,9 +410,11 @@ export function createConnectors(s: Services): ConnectorsService {
 
   /** thorough check: deepCheck (or health), then start the MCP server and list its tools */
   async function checkDef(def: ConnectorDef, timeoutMs?: number) {
+    const since = forgotten.get(def.id)
     let h: Health
     try {
       h = notInstalled(def) ?? (def.deepCheck ? await def.deepCheck() : await def.health())
+      if (forgotten.get(def.id) !== since) return
       if (h.state === 'ready' && def.mcp) {
         const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined
         try {
@@ -416,7 +427,7 @@ export function createConnectors(s: Services): ConnectorsService {
     } catch (e) {
       h = broken(errMsg(e))
     }
-    health.set(def.id, { at: Date.now(), h })
+    if (forgotten.get(def.id) === since) health.set(def.id, { at: Date.now(), h })
   }
 
   // ── MCP connections ──
@@ -452,7 +463,7 @@ export function createConnectors(s: Services): ConnectorsService {
   function dropConnection(id: string) {
     const c = conns.get(id)
     conns.delete(id)
-    health.delete(id)
+    forgetHealth(id)
     c?.dispose().catch((e) => log.debug(`${id}: stopping the old connection failed`, errMsg(e)))
   }
 

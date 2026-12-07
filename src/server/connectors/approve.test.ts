@@ -20,6 +20,9 @@ let base = ''
 let good = ''
 let redirects: string[] = []
 let challenge = ''
+/** what Beeper waits for before it says whether a token is good, and how often it was asked */
+let hold: Promise<void> | null = null
+let asked = 0
 const opened: string[] = []
 const realOpen = browser.open
 
@@ -43,7 +46,12 @@ before(async () => {
       return right ? send({ access_token: good, token_type: 'Bearer', scope: 'read write' }) : send({ error: 'invalid_grant' }, 400)
     }
     if (req.url === '/v1/info') return send({ server: { mcp_enabled: true } })
-    if (req.url === '/oauth/userinfo') return good && req.headers.authorization === `Bearer ${good}` ? send({}) : send({}, 401)
+    if (req.url === '/oauth/userinfo') {
+      const right = good && req.headers.authorization === `Bearer ${good}`
+      asked++
+      await hold
+      return right ? send({}) : send({}, 401)
+    }
     send({}, 404)
   })
   await new Promise<void>((r) => beeper.listen(0, '127.0.0.1', r))
@@ -133,6 +141,25 @@ test('access taken back in the app offers Connect again', async () => {
   const d = (await connectors.detail('beeper'))!
   assert.equal(d.state, 'needs_setup')
   assert.equal(d.connect?.state, 'needed')
+})
+
+test('a check that was still running when the settings changed doesn’t bring the old state back', async () => {
+  const looks = [() => connectors.check('beeper'), () => connectors.setEnabled('beeper', true)]
+  for (const look of looks) {
+    good = 'token-1'
+    await connectors.saveSettings('beeper', { accessToken: 'token-1' })
+    if (look !== looks[0]) await connectors.setEnabled('beeper', false) // forgets what it knew
+    let release!: () => void
+    hold = new Promise((r) => (release = r))
+    asked = 0
+    const looking = look()
+    while (!asked) await new Promise((r) => setTimeout(r, 5))
+    await connectors.saveSettings('beeper', { accessToken: '' })
+    release()
+    hold = null
+    assert.equal((await looking).state, 'needs_setup')
+    assert.deepEqual((await connectors.detail('beeper'))!.connect, { state: 'needed', error: null })
+  }
 })
 
 test('an app that isn’t running says so', async () => {
