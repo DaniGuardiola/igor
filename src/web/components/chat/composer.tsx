@@ -1,12 +1,16 @@
 import { ArrowUp, Check, FileText, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { toast } from 'sonner'
 import type { UploadedFile } from '@shared/api'
 import { api, humanError } from '@web/lib/api'
-import { useVoiceRecorder } from '@web/lib/use-voice-recorder'
+import { microphoneHelp } from '@web/lib/desktop'
+import { useVoiceNotes } from '@web/lib/queries'
+import { MicrophoneBlocked, useVoiceRecorder } from '@web/lib/use-voice-recorder'
 import { cn, formatBytes, formatDuration, readLocal, writeLocal } from '@web/lib/utils'
 import { Button } from '../ui/button'
+import { Confirm } from '../ui/dialog'
 import { Spinner } from '../ui/spinner'
 import { Tooltip } from '../ui/tooltip'
 
@@ -50,7 +54,11 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
   const fileInput = useRef<HTMLInputElement>(null)
   const filesRef = useRef(files)
   filesRef.current = files
-  const voice = useVoiceRecorder()
+  const navigate = useNavigate()
+  const voiceNotes = useVoiceNotes()
+  const [askSetUp, setAskSetUp] = useState(false)
+  /** a recording that couldn't become text: it can be tried again */
+  const [kept, setKept] = useState<Blob | null>(null)
 
   // Persist the draft (debounced), so a reload or a phone switching apps doesn't lose it.
   useEffect(() => {
@@ -162,17 +170,9 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
     }
   }
 
-  const startVoice = async () => {
-    try {
-      await voice.start()
-    } catch (e) {
-      toast.error(humanError(e))
-    }
-  }
-
-  const finishVoice = async () => {
-    const blob = await voice.stop()
-    if (!blob || blob.size < 1200) return
+  const transcribe = async (blob: Blob) => {
+    if (blob.size < 1200) return
+    setKept(null)
     setTranscribing(true)
     try {
       const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm'
@@ -182,9 +182,21 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
         requestAnimationFrame(() => taRef.current?.focus())
       } else toast("Didn't catch anything in that recording.")
     } catch (e) {
+      setKept(blob)
       toast.error(humanError(e))
     } finally {
       setTranscribing(false)
+    }
+  }
+  const voice = useVoiceRecorder(transcribe)
+
+  const startVoice = async () => {
+    if (voiceNotes.data && !voiceNotes.data.isSetUp) return setAskSetUp(true)
+    try {
+      await voice.start()
+    } catch (e) {
+      if (e instanceof MicrophoneBlocked) toast.error(...microphoneHelp())
+      else toast.error(humanError(e))
     }
   }
 
@@ -258,6 +270,18 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
         />
       )}
 
+      {kept && !recording ? (
+        <div role="status" className="mx-2 mb-2 flex items-center gap-2 rounded-2xl bg-muted py-1.5 pr-1.5 pl-3.5 text-[13.5px]">
+          <span className="min-w-0 flex-1">Your recording is still here.</span>
+          <Button variant="outline" size="sm" onClick={() => void transcribe(kept)}>
+            Try again
+          </Button>
+          <Button variant="quiet" size="icon-sm" aria-label="Delete the recording" onClick={() => setKept(null)}>
+            <X />
+          </Button>
+        </div>
+      ) : null}
+
       <div className="flex items-center gap-1 px-2 pb-2">
         {recording ? (
           <>
@@ -265,7 +289,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
               Cancel
             </Button>
             <div className="flex-1" />
-            <Button variant="primary" size="icon" onClick={finishVoice} aria-label="Finish voice note">
+            <Button variant="primary" size="icon" onClick={voice.stop} aria-label="Finish voice note">
               <Check strokeWidth={2.25} />
             </Button>
           </>
@@ -316,6 +340,14 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
           </>
         )}
       </div>
+      <Confirm
+        open={askSetUp}
+        onOpenChange={setAskSetUp}
+        title="Voice notes need a key first"
+        description="Another service, Groq, turns what you say into text. igor needs a key from them, which is free and takes a minute."
+        confirmLabel="Set it up"
+        onConfirm={() => void navigate({ to: '/settings', hash: 'voice' })}
+      />
     </div>
   )
 }

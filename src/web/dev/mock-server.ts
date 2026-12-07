@@ -32,6 +32,7 @@ import type {
   MessagePart,
   OwnerProfile,
   RemoteAccess,
+  News,
   ServiceStatus,
   Takeover,
   ThreadEvent,
@@ -531,6 +532,14 @@ const serviceStatus = (): ServiceStatus => {
   }
 }
 app.get('/api/service', (c) => c.json(serviceStatus()))
+app.get('/api/news', (c) =>
+  c.json(
+    [...approvals.values()].flatMap(({ approval: a }) => {
+      const agent = agents.find((x) => x.id === a.agentId)
+      return agent && a.status === 'pending' ? [{ id: a.id, kind: 'approval', from: agent.name, text: a.title, path: `/a/${agent.slug}`, at: a.createdAt } satisfies News] : []
+    }),
+  ),
+)
 app.patch('/api/service', async (c) => {
   startsAtLogin = ((await c.req.json()) as { startsAtLogin: boolean }).startsAtLogin
   return c.json(serviceStatus())
@@ -866,6 +875,15 @@ app.get('/api/files/:id', (c) => {
   const f = files.get(c.req.param('id'))
   if (!f) return c.json({ error: 'No such file.' }, 404)
   return new Response(f.bytes as BodyInit, { headers: { 'content-type': f.mime } })
+})
+let voiceKey = ''
+app.get('/api/voice-notes', (c) => c.json({ isSetUp: !!voiceKey }))
+app.put('/api/voice-notes', async (c) => {
+  const { key } = (await c.req.json()) as { key: string }
+  await new Promise((r) => setTimeout(r, 500 * SPEED))
+  if (key && !key.startsWith('gsk_')) return c.json({ error: "Groq doesn't accept this key. Copy it again, or make a new one." }, 400)
+  voiceKey = key
+  return c.json({ isSetUp: !!voiceKey })
 })
 app.post('/api/transcribe', async (c) => {
   await new Promise((r) => setTimeout(r, 800))

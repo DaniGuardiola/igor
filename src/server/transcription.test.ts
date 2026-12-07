@@ -30,14 +30,41 @@ test('posts multipart to Groq with the right model and name', async () => {
 test('clear errors', async () => {
   const status = (code: number, body: unknown = {}) => make(async () => new Response(JSON.stringify(body), { status: code }))
   await assert.rejects(status(429).transcribe(audio, 'audio/ogg'), /rate-limiting/)
-  await assert.rejects(status(401).transcribe(audio, 'audio/ogg'), /rejected the API key/)
+  await assert.rejects(status(401).transcribe(audio, 'audio/ogg'), /no longer accepts the key/)
   await assert.rejects(status(400, { error: { message: 'bad audio' } }).transcribe(audio, 'audio/ogg'), /couldn't read this audio: bad audio/)
   await assert.rejects(status(500).transcribe(audio, 'audio/ogg'), /HTTP 500/)
   await assert.rejects(make(async () => new Response(JSON.stringify({ text: '  ' }))).transcribe(audio, 'audio/ogg'), /No speech/)
   await assert.rejects(make(async () => Promise.reject(new TypeError('fetch failed'))).transcribe(audio, 'audio/ogg'), /Couldn't reach Groq/)
-  await assert.rejects(make(async () => new Response('{}'), null).transcribe(audio, 'audio/ogg'), /isn't set up/)
+  await assert.rejects(make(async () => new Response('{}'), null).transcribe(audio, 'audio/ogg'), /aren't set up/)
   assert.equal(make(async () => new Response('{}'), null).available(), false)
   await assert.rejects(make(async () => new Response('{}')).transcribe(path.join(dir, 'missing'), 'audio/ogg'), /Couldn't read/)
+})
+
+test('a key is tried before it is kept, and nobody gets it back', async () => {
+  const asked: string[] = []
+  let kept = ''
+  const trying = (status: number) =>
+    createTranscription({} as Services, {
+      fetch: (async (url: string, init: RequestInit) => {
+        asked.push(`${url} ${(init.headers as Record<string, string>).Authorization}`)
+        if (!status) throw new TypeError('fetch failed')
+        return new Response('{}', { status })
+      }) as unknown as typeof fetch,
+      key: () => kept,
+      saveKey: (k) => void (kept = k),
+    })
+  await assert.rejects(trying(401).setKey('gsk_bad'), /doesn't accept this key/)
+  await assert.rejects(trying(0).setKey('gsk_x'), /Couldn't reach Groq/)
+  await assert.rejects(trying(500).setKey('gsk_x'), /Nothing is saved/)
+  assert.equal(asked[0], 'https://api.groq.com/openai/v1/models/whisper-large-v3-turbo Bearer gsk_bad')
+  await assert.rejects(trying(200).setKey('gsk_x\ngsk_y'), /isn't a key/)
+  assert.equal(asked.length, 3, 'nothing is sent that is no key')
+  assert.equal(kept, '')
+  const t = trying(200)
+  await t.setKey(' gsk_good\n')
+  assert.deepEqual([kept, t.available()], ['gsk_good', true])
+  await t.setKey('')
+  assert.deepEqual([t.available(), asked.length], [false, 4])
 })
 
 test('times out', async () => {

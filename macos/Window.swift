@@ -120,8 +120,9 @@ final class MainWindow: NSObject {
 
     /// igor's web app, signed in. The key goes into the page's cookies, never into an address. Nothing happens
     /// when it is there already (`path`: go to that page in any case).
-    func show(_ c: Connection, viewPort: Int?, path: String? = nil) {
-        browser.ownPorts = [c.address.port, viewPort].compactMap { $0 }
+    func show(_ c: Connection, screen: URL?, path: String? = nil) {
+        browser.igor = Origin(c.address)
+        browser.screen = Origin(screen)
         guard path != nil || shown != c else { return }
         guard let host = c.address.host, let url = URL(string: path ?? "/", relativeTo: c.address),
             let cookie = HTTPCookie(properties: [
@@ -153,16 +154,18 @@ final class MainWindow: NSObject {
         window.appearance = ["light": NSAppearance(named: .aqua), "dark": NSAppearance(named: .darkAqua)][theme] ?? nil
     }
 
-    // MARK: The View menu
+    // MARK: The View menu, for the window in front
 
-    @objc func reloadPage() { webView.reload() }
-    @objc func goBack() { webView.goBack() }
-    @objc func goForward() { webView.goForward() }
-    @objc func zoomIn() { zoom(webView.pageZoom * 1.1) }
-    @objc func zoomOut() { zoom(webView.pageZoom / 1.1) }
+    private var front: WKWebView { browser.front ?? webView }
+    @objc func reloadPage() { front.reload() }
+    @objc func goBack() { front.goBack() }
+    @objc func goForward() { front.goForward() }
+    @objc func zoomIn() { zoom(front.pageZoom * 1.1) }
+    @objc func zoomOut() { zoom(front.pageZoom / 1.1) }
     @objc func actualSize() { zoom(1) }
     private func zoom(_ value: Double) {
-        webView.pageZoom = min(max(value, 0.5), 3)
+        front.pageZoom = min(max(value, 0.5), 3)
+        guard front === webView else { return }
         UserDefaults.standard.set(webView.pageZoom, forKey: "zoom")
         describeWindow()
     }
@@ -179,8 +182,9 @@ private final class Listener: NSObject, WKScriptMessageHandler {
 
 /// The browser's part, for igor's window and the ones it opens (the computer's screen, a PDF).
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSWindowDelegate {
-    /// igor's, and its computer's screen
-    var ownPorts: [Int] = []
+    var igor: Origin?
+    /// its computer's
+    var screen: Origin?
     var onLoad: () -> Void = {}
     var onFailedLoad: () -> Void = {}
     var onClose: () -> Void = {}
@@ -199,20 +203,19 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         #endif
     }
 
-    private func goal(_ action: WKNavigationAction) -> Destination {
+    private func goal(_ action: WKNavigationAction, in view: WKWebView) -> Destination {
         guard let url = action.request.url else { return .nowhere }
-        return destination(of: url, mainFrame: action.targetFrame?.isMainFrame ?? true, ownPorts: ownPorts)
+        let opening: Opening = action.targetFrame?.isMainFrame == false ? .frame : view === main && action.targetFrame != nil ? .main : .window
+        return destination(of: url, in: opening, from: view.url, igor: igor, screen: screen)
     }
 
-    private func isIgor(_ origin: WKSecurityOrigin) -> Bool {
-        origin.protocol == "http" && origin.host == "localhost" && origin.port == ownPorts.first
-    }
-    func isIgor(_ url: URL?) -> Bool { url?.scheme == "http" && url?.host == "localhost" && url?.port != nil && url?.port == ownPorts.first }
+    private func isIgor(_ origin: WKSecurityOrigin) -> Bool { igor != nil && Origin(origin.protocol, origin.host, origin.port) == igor }
+    func isIgor(_ url: URL?) -> Bool { igor != nil && Origin(url) == igor }
 
     // MARK: Where links go
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        switch goal(action) {
+        switch goal(action, in: view) {
         case .here: decisionHandler(action.shouldPerformDownload ? .download : .allow)
         case .browser:
             if let url = action.request.url { NSWorkspace.shared.open(url) }
@@ -228,10 +231,10 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     /// target=_blank and window.open
     func webView(_ view: WKWebView, createWebViewWith config: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        switch goal(action) {
+        switch goal(action, in: view) {
         case .browser: if let url = action.request.url { NSWorkspace.shared.open(url) }
         case .nowhere: break
-        case .here: return openWindow(config, beside: view.window, isScreen: action.request.url?.path.hasPrefix("/computer") == true)
+        case .here: return openWindow(config, beside: view.window, isScreen: screen != nil && Origin(action.request.url) == screen)
         }
         return nil
     }
@@ -269,6 +272,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     }
 
     var hasWindows: Bool { !others.isEmpty }
+    /// the one the person is in, when that isn't igor's own window
+    var front: WKWebView? { others.first { $0.value.isKeyWindow }?.key }
     func closeWindows() { others.values.forEach { $0.close() } }
 
     // MARK: Loading
@@ -318,19 +323,9 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     func webView(_ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         // voice notes; macOS asks the person itself the first time. Never for what the computer shows.
-        guard type == .microphone, isIgor(origin), frame.isMainFrame else { return decisionHandler(.deny) }
-        if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) {
-            decisionHandler(.deny)
-            let alert = NSAlert()
-            alert.messageText = "igor can't use the microphone"
-            alert.informativeText = "Allow it in System Settings, under Privacy & Security, Microphone. Then record again."
-            alert.addButton(withTitle: "Open System Settings")
-            alert.addButton(withTitle: "Cancel")
-            return show(alert, on: view.window) {
-                if $0 == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
-            }
-        }
-        decisionHandler(.grant)
+        // When the person said no, the page gets to know and says what to do about it.
+        let blocked = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
+        decisionHandler(type == .microphone && isIgor(origin) && frame.isMainFrame && !blocked ? .grant : .deny)
     }
 
     private func dialog(_ message: String, _ frame: WKFrameInfo, cancel: Bool = true) -> NSAlert {

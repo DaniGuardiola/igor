@@ -422,6 +422,25 @@ export interface ServiceStatus {
   setUp: boolean
 }
 
+/** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */
+export interface News {
+  id: string
+  /** an approval is gone once it is answered; a message stays until newer ones take its place */
+  kind: 'approval' | 'message'
+  /** the assistant's name */
+  from: string
+  /** what it wants to do, or what it wrote */
+  text: string
+  /** the page in igor where it is */
+  path: string
+  at: string
+}
+
+/** Whether voice notes can become text (GET and PUT /api/voice-notes) */
+export interface VoiceNotes {
+  isSetUp: boolean
+}
+
 /** The `igor` command in a terminal (GET and POST /api/service/command; the app only) */
 export interface CommandStatus {
   /** where `igor` is, or null when it isn't anywhere terminals look (or would be told to look) */

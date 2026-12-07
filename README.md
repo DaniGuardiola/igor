@@ -132,11 +132,8 @@ your own connector.
 | Beeper | [Beeper Desktop](https://www.beeper.com/download) with MCP on; paste an access token |
 | Your own | Any MCP server, from npm, as a command or a URL: **Add connector** |
 
-**Voice notes** become text with a [Groq](https://console.groq.com/keys) API key:
-
-```sh
-printf '%s' 'YOUR_GROQ_KEY' > ~/.igor/secrets/groq-key && chmod 600 ~/.igor/secrets/groq-key
-```
+**Voice notes** become text with a [Groq](https://console.groq.com/keys) key, which is free: paste it in Settings, under
+Voice notes.
 
 ## Use it from your phone (optional)
 

@@ -20,6 +20,10 @@ export const ready: Health = { state: 'ready', detail: null }
 export const needsSetup = (detail: string): Health => ({ state: 'needs_setup', detail })
 export const broken = (detail: string): Health => ({ state: 'error', detail })
 
+/** How to set up a connector that works through a program for the Terminal. `command` in backticks: the page offers to copy it. */
+export const terminalSteps = (o: { program: string; from: string; login: string }) =>
+  `1. Get ${o.program} from ${o.from} and put it in ~/.local/bin.\n2. Run \`${o.login}\` in the Terminal and sign in.\n3. Check again here.`
+
 /** A tool implemented in-process (no MCP server). `name` is without the connector prefix. */
 export interface NativeTool {
   name: string

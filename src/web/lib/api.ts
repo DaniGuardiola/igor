@@ -46,6 +46,7 @@ import type {
   Todo,
   ToolPolicy,
   Watch,
+  VoiceNotes,
   WebAccess,
   WebAccessCheck,
 } from '@shared/types'
@@ -174,6 +175,8 @@ export const api = {
     return request<UploadedFile>('/api/files', { form, timeout: 120_000, signal })
   },
   fileUrl: (id: string) => `/api/files/${enc(id)}`,
+  voiceNotes: () => request<VoiceNotes>('/api/voice-notes'),
+  setVoiceKey: (key: string) => request<VoiceNotes>('/api/voice-notes', { method: 'PUT', body: { key }, timeout: 30_000 }),
   transcribe: (audio: Blob, name = 'voice-note.webm') => {
     const form = new FormData()
     form.append('file', audio, name)

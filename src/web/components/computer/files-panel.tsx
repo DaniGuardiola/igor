@@ -31,6 +31,7 @@ import { toast } from 'sonner'
 import type { FileEntry, FileRoot, FileRootInfo } from '@shared/types'
 import { Markdown } from '@web/components/chat/markdown'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { UNSAVED } from '@web/components/shell/unsaved-guard'
 import { Confirm, Dialog } from '@web/components/ui/dialog'
 import { Input, Label } from '@web/components/ui/input'
 import { Menu } from '@web/components/ui/menu'
@@ -39,7 +40,7 @@ import { Segmented } from '@web/components/ui/segmented'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, ApiError, humanError } from '@web/lib/api'
 import { keys, useAgents, useComputer, useFileRoots, useFiles } from '@web/lib/queries'
-import { setUnsaved, unsavedFile } from '@web/lib/unsaved'
+import { forgetUnsaved, hasUnsaved, useUnsaved } from '@web/lib/unsaved'
 import { agentName, cn, formatBytes, formatRelative, readLocal, writeLocal } from '@web/lib/utils'
 import { StartComputerButton } from './computer-off'
 import { FileHistoryView } from './file-history'
@@ -118,8 +119,7 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
 
   // leaving an unsaved edit asks first (the tree, the crumbs, back, cancel)
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
-  const guard: Guard = (fn) => (unsavedFile() ? setPending({ run: fn }) : fn())
-  useEffect(() => () => setUnsaved(null), [])
+  const guard: Guard = (fn) => (hasUnsaved() ? setPending({ run: fn }) : fn())
 
   const go = (next: Location, opts: { edit?: boolean } = {}) =>
     guard(() => {
@@ -150,14 +150,11 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
       <Confirm
         open={!!pending}
         onOpenChange={(o) => !o && setPending(null)}
-        title="Discard your changes?"
-        description={`What you typed in ${unsavedFile() ?? 'the file'} isn't saved yet.`}
-        confirmLabel="Discard"
-        destructive
+        {...UNSAVED}
         onConfirm={() => {
           const p = pending
           setPending(null)
-          setUnsaved(null)
+          forgetUnsaved()
           p?.run()
         }}
       />
@@ -711,14 +708,12 @@ function Editor({ path, initial, modifiedAt, onCancel, onSaved }: { path: string
   const [text, setText] = useState(initial)
   const [saving, setSaving] = useState(false)
   const dirty = text !== initial
-  // leaving with unsaved text asks first (here, the Computer tabs, closing the page)
-  useEffect(() => setUnsaved(dirty ? nameOf(path) : null), [dirty, path])
-  useEffect(() => () => setUnsaved(null), [])
+  useUnsaved(dirty)
   const save = async () => {
     setSaving(true)
     try {
       await api.saveFile(path, text, modifiedAt)
-      setUnsaved(null)
+      forgetUnsaved()
       toast.success('Saved.')
       onSaved()
     } catch (e) {

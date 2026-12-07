@@ -25,6 +25,8 @@ final class Client {
 
     func status(_ c: Connection, _ done: @escaping (ServiceStatus?) -> Void) { send(c, "GET", "/api/service", nil, done) }
 
+    func news(_ c: Connection, _ done: @escaping ([News]?) -> Void) { send(c, "GET", "/api/news", nil, done) }
+
     func setStartsAtLogin(_ c: Connection, _ on: Bool, _ done: @escaping (ServiceStatus?) -> Void) {
         send(c, "PATCH", "/api/service", ["startsAtLogin": on], done)
     }

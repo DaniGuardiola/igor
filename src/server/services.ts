@@ -307,6 +307,8 @@ export interface MatrixService {
 
 export interface TranscriptionService {
   available(): boolean
+  /** try the key and keep it; empty: voice notes are off. Throws in plain words, and then nothing changed. */
+  setKey(key: string): Promise<void>
   transcribe(file: string, mime: string): Promise<string>
 }
 

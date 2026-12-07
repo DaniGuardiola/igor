@@ -10,6 +10,7 @@ import { PageHeader } from '@web/components/shell/app-shell'
 import { connectorTone } from '@web/components/status'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { CopyButton } from '@web/components/ui/copy-button'
 import { Confirm } from '@web/components/ui/dialog'
 import { Hint, Input, Label, Select, Textarea } from '@web/components/ui/input'
 import { Empty, Section, Skeleton } from '@web/components/ui/misc'
@@ -18,6 +19,7 @@ import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
 import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorInstall, useConnectorToggle, useMachine } from '@web/lib/queries'
+import { useUnsaved } from '@web/lib/unsaved'
 import { cn } from '@web/lib/utils'
 
 export function ConnectorPage() {
@@ -153,7 +155,7 @@ function InstallNotice({ c, className }: { c: ConnectorDetail; className?: strin
           ) : failed && i.error ? (
             <p className="break-words opacity-90">{i.error}</p>
           ) : null}
-          {!busy && c.setupHint ? <p className="break-words whitespace-pre-line opacity-90">{c.setupHint}</p> : null}
+          {!busy && c.setupHint ? <SetupHint text={c.setupHint} /> : null}
         </div>
       </div>
       {busy ? null : (
@@ -164,6 +166,28 @@ function InstallNotice({ c, className }: { c: ConnectorDetail; className?: strin
         </div>
       )}
     </div>
+  )
+}
+
+/** What to do, with its addresses to click and its `commands` to copy */
+function SetupHint({ text }: { text: string }) {
+  return (
+    <p className="break-words whitespace-pre-line opacity-90">
+      {text.split(/(`[^`]+`|https?:\/\/[^\s`]*[^\s`.,;:)])/).map((part, i) =>
+        part.startsWith('`') ? (
+          <span key={i} className="inline-flex max-w-full items-center rounded-md bg-background/60 pl-1.5 align-middle">
+            <code className="min-w-0 text-[12.5px] break-words">{part.slice(1, -1)}</code>
+            <CopyButton text={part.slice(1, -1)} what="command" />
+          </span>
+        ) : /^https?:/.test(part) ? (
+          <a key={i} href={part} target="_blank" rel="noopener" className="underline underline-offset-2">
+            {part.replace(/^https?:\/\//, '')}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
   )
 }
 
@@ -178,7 +202,7 @@ function StatusNotice({ c, className }: { c: ConnectorDetail; className?: string
       {c.state === 'starting' ? <Info className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />}
       <div className="min-w-0 space-y-1">
         {c.stateDetail ? <p className="font-medium break-words">{c.stateDetail}</p> : null}
-        {c.setupHint ? <p className="break-words whitespace-pre-line opacity-90">{c.setupHint}</p> : null}
+        {c.setupHint ? <SetupHint text={c.setupHint} /> : null}
       </div>
     </div>
   )
@@ -217,6 +241,7 @@ function SettingsSection({ c }: { c: ConnectorDetail }) {
     return out
   }, [draft, c.settings])
   const dirty = Object.keys(changes).length > 0
+  useUnsaved(dirty)
 
   const setValue = (key: string, v: string) => setDraft((d) => ({ ...d, values: { ...d.values, [key]: v } }))
   const setCleared = (key: string, on: boolean) =>
@@ -355,6 +380,7 @@ function ConnectionSection({ c }: { c: ConnectorDetail }) {
   const sig = draftSignature(draft)
   const transportDirty = sig !== draftSignature(initial.transport)
   const dirty = transportDirty || name.trim() !== initial.name || description.trim() !== initial.description
+  useUnsaved(dirty)
   const result = test.resultFor(sig)
 
   const save = async () => {
@@ -606,7 +632,7 @@ function DangerSection({ c }: { c: ConnectorDetail }) {
     try {
       await api.deleteConnector(c.id)
       qc.setQueryData(keys.connectors, (list: ConnectorInfo[] | undefined) => list?.filter((x) => x.id !== c.id))
-      await navigate({ to: '/connectors', replace: true })
+      await navigate({ to: '/connectors', replace: true, ignoreBlocker: true })
       qc.removeQueries({ queryKey: keys.connector(c.id) })
       removingConnectors.delete(c.id)
       void qc.invalidateQueries({ queryKey: keys.connectors })

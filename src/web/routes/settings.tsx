@@ -15,16 +15,18 @@ import { Pill } from '@web/components/ui/pill'
 import { Segmented } from '@web/components/ui/segmented'
 import { MachineSection } from '@web/components/machine-settings'
 import { MatrixSection } from '@web/components/matrix-accounts'
+import { VoiceSection } from '@web/components/voice-settings'
 import { WebAccessSection } from '@web/components/web-access'
 import { humanError } from '@web/lib/api'
 import { useBrains, useProfile, useSaveProfile } from '@web/lib/queries'
 import { setThemePref, useThemePref } from '@web/lib/theme'
+import { useUnsaved } from '@web/lib/unsaved'
 import { browserTimezone } from '@web/lib/utils'
 
 export function SettingsPage() {
   const brains = useBrains()
   const theme = useThemePref()
-  // /settings#brains, /settings#matrix, /settings#web (assistants and the Mac app link here): scroll there once the page has content
+  // /settings#brains, /settings#voice, /settings#matrix, /settings#web (assistants and the Mac app link here): scroll there once the page has content
   const hash = useRouterState({ select: (s) => s.location.hash })
   const ready = !brains.isLoading
   useEffect(() => {
@@ -70,6 +72,7 @@ export function SettingsPage() {
               </ul>
             )}
           </Section>
+          <VoiceSection />
           <MatrixSection />
           <WebAccessSection />
           <MachineSection />
@@ -113,6 +116,7 @@ function YouForm({ profile }: { profile: OwnerProfile | null }) {
   const [about, setAbout] = useState(profile?.about ?? '')
   const [timezone, setTimezone] = useState(profile?.timezone || browserTimezone())
   const dirty = !profile || name.trim() !== profile.name || about.trim() !== profile.about.trim() || timezone !== profile.timezone
+  useUnsaved(dirty && !!(name.trim() || about.trim()))
   return (
     <form
       className="space-y-4 rounded-2xl border bg-card p-4 shadow-soft sm:p-5"

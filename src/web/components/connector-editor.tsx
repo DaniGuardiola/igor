@@ -440,6 +440,8 @@ export function useConnectionTest() {
   return { testing, run, resultFor: (sig: string) => (state && state.sig === sig ? state.result : null), clear: () => setState(null) }
 }
 
+const EMPTY = draftSignature(draftFromTransport(null))
+
 export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const machine = useMachine()
   const qc = useQueryClient()
@@ -504,7 +506,7 @@ export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOp
       else toast.success(`${created.name} is added.`)
       onOpenChange(false)
       reset()
-      void navigate({ to: '/connectors/$id', params: { id: created.id } })
+      void navigate({ to: '/connectors/$id', params: { id: created.id }, ignoreBlocker: true })
     } catch (e) {
       toast.error(humanError(e))
     } finally {
@@ -516,6 +518,7 @@ export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOp
     <Dialog
       open={open}
       onOpenChange={close}
+      filled={!!name.trim() || !!description.trim() || sig !== EMPTY}
       title="Add a connector"
       description={`Point your assistants at an MCP server: a package from npm, a program on ${machine} or a web address.`}
       className="sm:w-[min(580px,calc(100vw-2rem))]"

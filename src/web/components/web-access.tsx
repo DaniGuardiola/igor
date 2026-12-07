@@ -13,6 +13,7 @@ import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { api, humanError } from '@web/lib/api'
 import { keys, useMachine, useService, useWebAccess } from '@web/lib/queries'
+import { useUnsaved } from '@web/lib/unsaved'
 import { formatRelative } from '@web/lib/utils'
 
 const GUIDE = 'https://github.com/DaniGuardiola/igor#use-it-from-your-phone-optional'
@@ -108,6 +109,7 @@ function RemoteForm({ service, saved }: { service: ServiceStatus; saved: RemoteA
   const isOn = saved.publicUrl !== ''
   const [open, setOpen] = useState(isOn)
   const dirty = (Object.keys(NONE) as (keyof RemoteAccess)[]).some((k) => values[k].trim() !== saved[k])
+  useUnsaved(dirty)
   // both say what went wrong beside the fields, so there's no toast
   const onError = () => {}
   const check = useMutation({ mutationFn: api.checkWebAccess, onError })

@@ -1,10 +1,17 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet, redirect } from '@tanstack/react-router'
 import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
+import { PageError } from './components/shell/page-error'
+import { UnsavedGuard } from './components/shell/unsaved-guard'
 import { IndexRedirect } from './routes/index-redirect'
 
 const rootRoute = createRootRoute({
-  component: Outlet,
+  component: () => (
+    <>
+      <Outlet />
+      <UnsavedGuard />
+    </>
+  ),
   notFoundComponent: () => <Navigate to="/" replace />,
 })
 
@@ -104,6 +111,7 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  defaultErrorComponent: PageError,
   defaultPendingMs: 400,
   scrollRestoration: false,
 })

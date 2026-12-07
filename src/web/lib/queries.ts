@@ -49,6 +49,7 @@ export const keys = {
   service: ['service'] as const,
   command: ['command'] as const,
   webAccess: ['webAccess'] as const,
+  voiceNotes: ['voiceNotes'] as const,
 }
 
 export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.setup })
@@ -118,6 +119,7 @@ export function useMachine(): string {
   return m.here ? (m.os === 'mac' ? 'this Mac' : 'this machine') : m.name
 }
 export const useCommand = () => useQuery({ queryKey: keys.command, queryFn: api.command })
+export const useVoiceNotes = () => useQuery({ queryKey: keys.voiceNotes, queryFn: api.voiceNotes })
 export const useWebAccess = () => useQuery({ queryKey: keys.webAccess, queryFn: api.webAccess })
 
 export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: keys.agent(id ?? ''), queryFn: () => api.agent(id!), enabled: !!id })

@@ -3,12 +3,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { HOME } from '../config'
-import { broken, expandHome, needsSetup, readValues, ready, type ConnectorDef } from './common'
+import { expandHome, needsSetup, readValues, ready, terminalSteps, type ConnectorDef } from './common'
 import { childEnv, resolveBin } from './proc'
 import { ownerTimezone } from '../owner'
 
 const ID = 'calendar'
-const NOT_INSTALLED = "proton-cal isn't installed (expected in ~/.local/bin). Get it from https://github.com/cheeseandcereal/proton-cal."
+const NOT_INSTALLED = "Proton Calendar needs a program called proton-cal, which isn't here."
+const STEPS = terminalSteps({ program: 'proton-cal', from: 'https://github.com/cheeseandcereal/proton-cal', login: 'proton-cal login' })
 
 function setup() {
   const v = readValues(ID) ?? {}
@@ -22,13 +23,13 @@ const sessionFile = (dir: string) => path.join(dir || path.join(HOME, 'Library/A
 export const calendar: ConnectorDef = {
   id: ID,
   name: 'Proton Calendar',
-  description: 'Your Proton calendars (unofficial proton-cal CLI).',
+  description: 'Your Proton calendars. For advanced users: it works through proton-cal, a program for the Terminal that isn’t from Proton.',
   icon: 'calendar',
   capabilities: ['See calendars and events', 'Create, move and edit events', 'Delete events (asks first)'],
   async health() {
     const { bin, sessionDir } = setup()
-    if (!bin) return broken(NOT_INSTALLED)
-    if (!fs.existsSync(sessionFile(sessionDir))) return needsSetup('Proton Calendar is signed out — run `proton-cal login` on the Mac.')
+    if (!bin) return needsSetup(NOT_INSTALLED)
+    if (!fs.existsSync(sessionFile(sessionDir))) return needsSetup('Proton Calendar is signed out.')
     return ready
   },
   settings: [
@@ -41,7 +42,7 @@ export const calendar: ConnectorDef = {
       help: 'Where proton-cal keeps its sign-in. Leave empty for the usual place.',
     },
   ],
-  setupHint: 'Proton Calendar signs in on the Mac itself: run `proton-cal login` in Terminal once, then check again here.',
+  setupHint: STEPS,
   mcp: {
     launch() {
       const { bin, sessionDir } = setup()

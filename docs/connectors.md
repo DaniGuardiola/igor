@@ -83,8 +83,5 @@ list until there is.
 ## Voice notes
 
 Not a connector: voice notes are turned into text with
-[Groq](https://console.groq.com/keys). Save a Groq API key, readable only by you:
-
-```sh
-printf '%s' 'YOUR_GROQ_KEY' > ~/.igor/secrets/groq-key && chmod 600 ~/.igor/secrets/groq-key
-```
+[Groq](https://console.groq.com/keys). Make a key there, which is free, and paste it in **Settings → Voice notes**. The
+recordings go to Groq; the key stays in `secrets/groq-key` in igor's folder.

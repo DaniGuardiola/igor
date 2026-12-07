@@ -52,6 +52,48 @@ struct LocalState: Decodable, Equatable {
     var log: String?
 }
 
+/// What igor is doing, as the app shows it
+enum IgorState: Equatable {
+    case starting, running, stopping, stopped
+    case failed(detail: String, log: String)
+}
+
+/// What to show after a look at an igor that doesn't answer. `asked`: the person just started or stopped it.
+func nextState(after shown: IgorState, _ found: LocalState, asked: Bool) -> IgorState {
+    switch found.state {
+    case .running, .starting: return .starting
+    case .failing: return .failed(detail: found.detail ?? "It stopped right after it started, and is tried again by itself.", log: found.log ?? "")
+    case .stopped:
+        // why it couldn't start stays there to be read, until somebody does something about it
+        if case .failed = shown, !asked { return shown }
+        return .stopped
+    }
+}
+
+/// GET /api/news, the part the app uses
+struct News: Decodable, Equatable {
+    enum Kind: String, Decodable { case approval, message }
+    var id: String, kind: Kind, from: String, text: String, path: String
+    var headline: String { kind == .approval ? "\(from) needs your OK" : from }
+}
+
+/// What of the news the person doesn't know yet.
+struct Unread {
+    private var known: Set<String> = []
+    private(set) var items: [News] = []
+    /// the most pressing: somebody waits for an answer
+    var first: News? { items.first { $0.kind == .approval } ?? items.last }
+
+    /// What to tell them now, and which notifications are over: the person came to look, or answered elsewhere.
+    mutating func take(_ news: [News], isLooking: Bool) -> (tell: [News], over: [String]) {
+        let new = news.filter { !known.contains($0.id) }, before = items
+        known = Set(news.map(\.id))
+        // an OK is needed until it is given, whoever has seen that
+        items = news.filter { item in item.kind == .approval || !isLooking && (new + before).contains { $0.id == item.id } }
+        return (isLooking ? [] : new, before.map(\.id).filter { id in isLooking || !items.contains { $0.id == id } })
+    }
+}
+
 /// The igor command's environment: nothing of the app's own but what it needs.
 func commandEnvironment(_ app: [String: String], home: Home) -> [String: String] {
     var env = app.filter { ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR"].contains($0.key) || $0.key.hasPrefix("IGOR_") }
@@ -62,18 +104,38 @@ func commandEnvironment(_ app: [String: String], home: Home) -> [String: String]
     return env
 }
 
-enum Destination { case here, browser, nowhere }
+/// Whose page it is, as browsers tell sites apart
+struct Origin: Equatable {
+    var scheme: String, host: String, port: Int
+    /// `port`: 0 or nil for the usual one
+    init?(_ scheme: String?, _ host: String?, _ port: Int?) {
+        guard let scheme = scheme?.lowercased(), ["http", "https"].contains(scheme), let host = host?.lowercased(), !host.isEmpty else { return nil }
+        self.scheme = scheme
+        self.host = host
+        self.port = port.flatMap { $0 == 0 ? nil : $0 } ?? (scheme == "https" ? 443 : 80)
+    }
+    init?(_ url: URL?) { self.init(url?.scheme, url?.host, url?.port) }
+}
 
-/// Where a page's link or frame goes. igor and its computer's screen stay in the app; the rest of the
-/// web opens in the person's browser. What the computer shows is up to the assistants, so a frame can
-/// never start another app.
-func destination(of url: URL, mainFrame: Bool, ownPorts: [Int]) -> Destination {
-    let scheme = url.scheme?.lowercased() ?? ""
-    let web = scheme == "http" || scheme == "https"
-    if scheme == "http", url.host == "localhost", let port = url.port, ownPorts.contains(port) { return .here }
-    if !mainFrame { return web || ["about", "blob", "data"].contains(scheme) ? .here : .nowhere }
+enum Destination { case here, browser, nowhere }
+/// igor's own window, a frame in any page, or a window that a page opened
+enum Opening { case main, frame, window }
+
+/// where the person lets igor use the microphone: igor's page leads there (src/web/lib/desktop.ts)
+let microphoneSettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+
+/// Where a page's link or frame goes. igor stays in the app; the rest of the web opens in the person's browser.
+/// What its computer's screen shows is up to the assistants, so that stays in its frame or a window of its own: it can
+/// take the place of igor's page no more than start another app.
+func destination(of url: URL, in opening: Opening, from page: URL?, igor: Origin?, screen: Origin?) -> Destination {
+    let scheme = url.scheme?.lowercased() ?? "", origin = Origin(url)
+    if let origin, origin == igor { return .here }
+    if opening == .frame { return origin != nil || ["about", "blob", "data"].contains(scheme) ? .here : .nowhere }
+    if let origin, origin == screen { return opening == .window ? .here : .nowhere }
     if url.absoluteString == "about:blank" || scheme == "blob" { return .here }
-    return web || scheme == "mailto" || scheme == "tel" ? .browser : .nowhere
+    if let from = Origin(page), from == screen { return .nowhere }
+    if opening == .main, url.absoluteString == microphoneSettings { return .browser }
+    return origin != nil || scheme == "mailto" || scheme == "tel" ? .browser : .nowhere
 }
 
 enum Place { case fine, better, impossible }
@@ -83,6 +145,12 @@ enum Place { case fine, better, impossible }
 func place(bundle: String, userHome: String) -> Place {
     if bundle.hasPrefix("/Volumes/") || bundle.contains("/AppTranslocation/") { return .impossible }
     return ["Downloads", "Desktop"].contains { bundle.hasPrefix("\(userHome)/\($0)/") } ? .better : .fine
+}
+
+/// Is this build older than that one? (CFBundleVersion: goes up with every build)
+func isOlder(_ build: String?, than other: String?) -> Bool {
+    guard let build = build.flatMap(Int.init), let other = other.flatMap(Int.init) else { return false }
+    return build < other
 }
 
 /// May a downloaded update be installed now? It restarts igor, so not under anybody's hands.

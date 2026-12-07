@@ -285,6 +285,7 @@ export function stubMatrix(): MatrixService & { attached: [string, string][]; de
 export function stubTranscription(): TranscriptionService {
   return {
     available: () => false,
+    async setKey() {},
     async transcribe() {
       throw new Error('Transcription is not set up.')
     },

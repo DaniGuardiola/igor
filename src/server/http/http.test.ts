@@ -263,6 +263,8 @@ test('a browser without the key is told how to get in', async () => {
   assert.doesNotMatch(remote.text, /bun igor/)
   // in the app nobody has a folder to run bun in
   assert.match(await unauthorizedPage(true, true).text(), /Open in Browser/)
+  assert.match((await unauthorizedPage(true, true, true).text()) + noKeyError(true, true), /igor open --browser.*igor open --browser/s)
+  assert.doesNotMatch((await unauthorizedPage(true, true, false).text()) + noKeyError(true, false), /igor open/, 'nobody without the command is told to run it')
   assert.doesNotMatch((await unauthorizedPage(true, true).text()) + noKeyError(true), /bun igor/)
 })
 
@@ -439,6 +441,9 @@ test('files upload, download with safe headers, and the size cap', async () => {
   assert.match((await r.json()).error, /25 MB/)
   assert.equal((await api('GET', '/api/files/nope')).status, 404)
   assert.equal((await fetch(base + '/api/transcribe', { method: 'POST', body: form, headers: K })).status, 503)
+  assert.deepEqual((await api('GET', '/api/voice-notes')).json, { isSetUp: false })
+  assert.deepEqual((await api('PUT', '/api/voice-notes', { key: 'gsk_x' })).json, { isSetUp: false })
+  assert.equal((await api('PUT', '/api/voice-notes', {})).status, 400)
 })
 
 test('memory files: list, read, write, delete, and no escaping the memory folders', async () => {
@@ -494,6 +499,29 @@ test('igor says what it is and where, and from elsewhere only does what works th
   assert.equal((await api('PATCH', '/api/service', { startsAtLogin: false })).status, 409)
   assert.equal((await api('GET', '/api/service/command')).json, null)
   assert.equal((await api('PUT', '/api/web-access', { publicUrl: 'igor.example.org', teamDomain: '', aud: '', viewUrl: '' })).status, 400)
+})
+
+test('the news: what waits for an OK, and what assistants wrote by themselves', async () => {
+  assert.deepEqual((await api('GET', '/api/news')).json, [])
+  const reply = (text: string, push: boolean) => k.s.conversation.deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text }], source: 'schedule', push })
+  reply('an answer in an open chat', false)
+  const { id, createdAt } = reply(`Call the dentist.\n\n${'x'.repeat(400)}`, true)
+  const pending = k.s.approvals.pending
+  const asked = { id: 'a1', agentId: agent.id, title: 'Send an email to Ana', createdAt: '2999-01-01T00:00:00.000Z' }
+  k.s.approvals.pending = () => [asked, { ...asked, agentId: 'deleted' }] as any
+  try {
+    const { slug } = k.s.agents.get(agent.id)!
+    const [message, approval, ...more] = (await api('GET', '/api/news')).json
+    assert.deepEqual({ ...message, text: message.text.slice(0, 20) }, { id, kind: 'message', from: agent.name, text: 'Call the dentist. xx', path: `/a/${slug}`, at: createdAt })
+    assert.equal(message.text.length, 300)
+    assert.deepEqual(approval, { id: 'a1', kind: 'approval', from: agent.name, text: 'Send an email to Ana', path: `/a/${slug}`, at: asked.createdAt })
+    assert.deepEqual(more, [])
+  } finally {
+    k.s.approvals.pending = pending
+  }
+  for (let i = 0; i < 30; i++) reply(`${i}`, true)
+  const all = (await api('GET', '/api/news')).json
+  assert.deepEqual([all.length, all.at(-1).text], [20, '29'])
 })
 
 test('igor is told to stop, with or without its computer, after it answered', async () => {

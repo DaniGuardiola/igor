@@ -6,13 +6,14 @@
 import path from 'node:path'
 import { BUN_FLAGS } from '../../service/install'
 import { paths } from '../config'
-import { broken, connectorDir, expandHome, readValues, ready, type ConnectorDef } from './common'
+import { broken, connectorDir, expandHome, needsSetup, readValues, ready, terminalSteps, type ConnectorDef } from './common'
 import { download, installPass, PASS_MCP, passPackage, realRunner, type PassLayout } from './install'
 import { childEnv, resolveBin, run } from './proc'
 import { ownerName } from '../owner'
 
 const ID = 'pass'
-const NOT_INSTALLED = "pass-cli isn't installed (expected in ~/.local/bin). Get it from https://protonpass.github.io/pass-cli/."
+const NOT_INSTALLED = "Proton Pass needs a program called pass-cli, which isn't here."
+const STEPS = terminalSteps({ program: 'pass-cli', from: 'https://protonpass.github.io/pass-cli/', login: 'pass-cli login' })
 const SERVER = path.join(paths.helpers, 'pass-helper/pass.mjs')
 const layout = (): PassLayout => ({ runtime: path.join(connectorDir(ID), 'runtime') })
 
@@ -22,31 +23,29 @@ const passBin = () => resolveBin(expandHome(readValues(ID)?.executable?.trim() |
 export const pass: ConnectorDef = {
   id: ID,
   name: 'Proton Pass',
-  description: 'Your saved logins, passwords and 2FA codes (official pass-cli).',
+  description: 'Your saved logins, passwords and 2FA codes. For advanced users: it works through pass-cli, Proton’s program for the Terminal.',
   icon: 'key-round',
   capabilities: ['Find logins and read the fields needed', 'Generate 2FA codes', 'Save new logins and notes', 'Edit and trash items (permanent deletes ask first)'],
   installed: () => passPackage(layout()) !== null,
   install: async (progress, signal) => installPass(layout(), { run: realRunner, download, bun: process.execPath, progress, signal }),
   async health() {
-    if (!passBin()) return broken(NOT_INSTALLED)
+    if (!passBin()) return needsSetup(NOT_INSTALLED)
     return ready
   },
   async deepCheck() {
     const bin = passBin()
-    if (!bin) return broken(NOT_INSTALLED)
+    if (!bin) return needsSetup(NOT_INSTALLED)
     try {
       const r = await run(bin, ['vault', 'list', '--output', 'json'], { timeoutMs: 30_000, env: childEnv() })
       if (r.code === 0) return ready
-      return { state: 'needs_setup', detail: 'Proton Pass is signed out — run `pass-cli login` on the Mac.' }
+      return needsSetup('Proton Pass is signed out.')
     } catch (e) {
       return broken(`pass-cli failed: ${(e as Error).message}`)
     }
   },
   settings: [{ key: 'executable', label: 'pass-cli program', kind: 'text', placeholder: 'pass-cli', help: 'Leave empty to find it in the usual places (like ~/.local/bin).' }],
   setupHint: () =>
-    passPackage(layout())
-      ? 'Proton Pass signs in on the Mac itself: run `pass-cli login` in Terminal once, then check again here.'
-      : `Set up downloads ${PASS_MCP.name} ${PASS_MCP.version}, an open-source Proton Pass server, from its GitHub project and builds it on this Mac. Proton Pass itself signs in on the Mac: run \`pass-cli login\` in Terminal once.`,
+    passPackage(layout()) ? STEPS : `Set up downloads ${PASS_MCP.name} ${PASS_MCP.version}, an open-source Proton Pass server, from its GitHub project and builds it here. Besides that:\n${STEPS}`,
   mcp: {
     launch() {
       const bin = passBin()

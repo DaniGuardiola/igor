@@ -41,15 +41,22 @@ final class LogoView: NSView {
     }
 }
 
-let menuBarIcon: NSImage = {
+/// `news`: with a dot in the corner
+func menuBarIcon(news: Bool) -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
         drawRing(in: rect, radius: 22, width: 6.5, dot: 7, ring: .black, center: .black)
+        guard news, let context = NSGraphicsContext.current?.cgContext else { return true }
+        let dot = NSRect(x: 11.5, y: 11.5, width: 6, height: 6)
+        context.setBlendMode(.clear)
+        context.fillEllipse(in: dot.insetBy(dx: -1.5, dy: -1.5))
+        context.setBlendMode(.normal)
+        context.fillEllipse(in: dot)
         return true
     }
     image.isTemplate = true
-    image.accessibilityDescription = "igor"
+    image.accessibilityDescription = news ? "igor, with news" : "igor"
     return image
-}()
+}
 
 /// The web app's button (src/web/components/ui/button.tsx): the first one filled, the others outlined.
 final class PillButton: NSButton {

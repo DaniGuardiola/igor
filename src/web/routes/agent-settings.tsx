@@ -22,6 +22,7 @@ import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
 import { keys, useAgentAvatars, useAgentBySlug, useAgentDetail, useBrains, useConnectors, useMatrixAccounts, useMemory } from '@web/lib/queries'
+import { useUnsaved } from '@web/lib/unsaved'
 import { cn, formatBytes, formatRelative } from '@web/lib/utils'
 
 export function AgentSettingsPage() {
@@ -150,6 +151,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
     return out
   }, [draft, initial, matrixAccounts.data])
   const dirty = Object.keys(changes).length > 0
+  useUnsaved(dirty)
   const valid = draft.name.trim().length > 0
 
   const save = async () => {
@@ -162,7 +164,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
       if (changes.matrixBotId !== undefined) void qc.invalidateQueries({ queryKey: keys.matrixAccounts })
       if (changes.avatar !== undefined) void qc.invalidateQueries({ queryKey: keys.avatars(agent.id) })
       toast.success('Saved.')
-      if (updated.agent.slug !== agent.slug) void navigate({ to: '/a/$slug/settings', params: { slug: updated.agent.slug }, replace: true })
+      if (updated.agent.slug !== agent.slug) void navigate({ to: '/a/$slug/settings', params: { slug: updated.agent.slug }, replace: true, ignoreBlocker: true })
     } catch (e) {
       toast.error(humanError(e))
     } finally {
@@ -177,7 +179,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
       await qc.invalidateQueries({ queryKey: keys.agents })
       void qc.invalidateQueries({ queryKey: keys.setup })
       toast(`${agent.name} is gone.`)
-      void navigate({ to: '/', replace: true })
+      void navigate({ to: '/', replace: true, ignoreBlocker: true })
     } catch (e) {
       toast.error(humanError(e))
       setDeleting(false)
@@ -625,6 +627,7 @@ function MemoryEditor({ path, agentId, onClose }: { path: string; agentId: strin
       <Dialog
         open={!confirm}
         onOpenChange={(o) => !o && onClose()}
+        filled={content !== null && content !== original}
         title={
           <span className="flex items-center gap-2">
             <Brain className="size-4 text-muted-foreground" />

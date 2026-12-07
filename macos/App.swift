@@ -10,13 +10,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// by somebody, not only to look for an update
     private var isOpen = false
     private var updates: Updates?
+    private lazy var notices = Notices { [unowned self] in openPage($0) }
+    private var unread = Unread()
+    /// a page to show as soon as igor runs
+    private var wanted: String?
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let browserMenuItem = NSMenuItem(title: "Open in browser", action: nil, keyEquivalent: "")
     private let copyMenuItem = NSMenuItem(title: "Copy web address", action: nil, keyEquivalent: "")
     private let loginMenuItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
-    private let stopMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    /// in the menu bar icon's menu and in the app's
+    private let stopMenuItems = [NSMenuItem(title: "Stop igor…", action: nil, keyEquivalent: ""), NSMenuItem(title: "Stop igor…", action: nil, keyEquivalent: "")]
     private let updateMenuItem = NSMenuItem(title: "", action: #selector(installUpdate), keyEquivalent: "")
 
     private let defaults = UserDefaults.standard
@@ -33,9 +38,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let other = otherInstances().first { return handOver(to: other) }
 
         begin()
-        // after an update nobody was watching, the window stays closed
-        if !defaults.bool(forKey: Updates.reopenQuietly) { openWindow() }
-        defaults.removeObject(forKey: Updates.reopenQuietly)
+        // after an update nobody was watching, everything is as it was
+        switch defaults.string(forKey: Updates.window) {
+        case "closed": break
+        case "behind": openWindowBehind()
+        default: openWindow()
+        }
+        defaults.removeObject(forKey: Updates.window)
     }
 
     private func begin() {
@@ -43,6 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         makeUpdates()
         makeStatusItem()
         igor.onChange = { [unowned self] in igorChanged() }
+        igor.onNews = { [unowned self] in take($0) }
+        // now: macOS may have opened the app because somebody clicked a notification
+        _ = notices
         igor.start(insist: false)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(checkStatus), name: NSWorkspace.didWakeNotification, object: nil)
     }
@@ -64,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in DispatchQueue.main.async { NSApp.terminate(nil) } }
     }
 
+    func applicationDidBecomeActive(_ note: Notification) { if isOpen { checkStatus() } }
+
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !isOpen { begin() }
         openWindow()
@@ -82,12 +96,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func openWindow() {
+        staying()
         NSApp.setActivationPolicy(.regular)
         let isNew = !hasWindow
         main.window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         if isNew { igorChanged() }
     }
+
+    private func openWindowBehind() {
+        NSApp.setActivationPolicy(.regular)
+        main.window.orderBack(nil)
+        igorChanged()
+    }
+
+    /// for a question: the window, if the person is there. From the menu bar icon they may be in another app, and
+    /// the window behind it or on another desktop.
+    private var windowInUse: NSWindow? { hasWindow && NSApp.isActive && main.window.isVisible && main.window.isOnActiveSpace ? main.window : nil }
 
     func windowWillEnterFullScreen(_ note: Notification) { main.isFullScreen = true }
     func windowWillExitFullScreen(_ note: Notification) { main.isFullScreen = false }
@@ -114,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// A quiet word at the menu bar icon
+    private var said: NSPopover?
     private func say(_ words: String, seconds: TimeInterval = 8) {
         guard let button = statusItem.button else { return }
         let text = NSTextField(wrappingLabelWithString: words)
@@ -124,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let popover = NSPopover()
         popover.contentViewController = content
         popover.behavior = .transient
+        said = popover
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { popover.close() }
     }
@@ -139,7 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard !main.hasPage else { return }
             main.coverUp()
             main.cover.wait("Starting igor…")
-        case .running: showPage()
+        case .running:
+            showPage(wanted)
+            wanted = nil
         case .stopping:
             main.forgetPage()
             main.coverUp()
@@ -153,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func showPage(_ path: String? = nil) {
         guard igor.state == .running, let connection = igor.connection else { return }
-        main.show(connection, viewPort: igor.status?.viewUrl?.port, path: path)
+        main.show(connection, screen: igor.status?.viewUrl, path: path)
     }
 
     /// It answered a moment ago, so it was just stopped: look what it does now, and try again.
@@ -179,9 +208,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.informativeText = (working ? "Stopping interrupts it. " : "") + "Your assistants and their computer stop, and reminders don't arrive, until you start igor again\(igor.status?.startsAtLogin == true ? " or log in the next time" : ""). Just quitting the app leaves them working."
         alert.addButton(withTitle: "Stop igor")
         alert.addButton(withTitle: "Cancel")
-        show(alert, on: hasWindow ? main.window : nil) { [self] in
+        show(alert, on: windowInUse) { [self] in
             guard $0 == .alertFirstButtonReturn else { return }
-            igor.stop { [self] problem in if let problem { tell("igor didn't stop properly", problem, on: hasWindow ? main.window : nil) } }
+            igor.stop { [self] problem in if let problem { tell("igor didn't stop properly", problem, on: windowInUse) } }
         }
     }
 
@@ -193,24 +222,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .stopping: return "igor is stopping…"
         case .stopped: return "igor is stopped"
         case .failed: return "igor can't start"
-        case .running: return igor.status?.working == true ? "An assistant is working" : "igor is running"
+        case .running:
+            if let news = unread.first { return news.kind == .approval ? news.headline : "\(news.from) wrote to you" }
+            return igor.status?.working == true ? "An assistant is working" : "igor is running"
         }
     }
+
+    private func take(_ news: [News]) {
+        let (tell, over) = unread.take(news, isLooking: windowInUse != nil)
+        notices.show(tell)
+        notices.withdraw(over)
+        updateMenu()
+    }
+
+    @objc private func openNews() { if let news = unread.first { openPage(news.path) } }
 
     // MARK: The menu bar icon
 
     private func makeStatusItem() {
-        statusItem.button?.image = menuBarIcon
         let menu = NSMenu()
         menu.delegate = self
         menu.items = [
             statusLine, updateMenuItem, .separator(),
             NSMenuItem(title: "Open igor", action: #selector(openWindow), keyEquivalent: ""), browserMenuItem, copyMenuItem, .separator(),
-            loginMenuItem, stopMenuItem, .separator(),
+            loginMenuItem, stopMenuItems[0], .separator(),
         ]
         if updates != nil || Updates.isSetUp { menu.addItem(withTitle: "Check for updates…", action: #selector(checkForUpdates), keyEquivalent: "") }
         menu.addItem(withTitle: "Quit igor", action: #selector(NSApplication.terminate), keyEquivalent: "")
-        statusLine.isEnabled = false
         statusItem.menu = menu
         statusItem.isVisible = true
         updateMenu()
@@ -223,7 +261,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func updateMenu() {
         let up = igor.state == .running
+        let news = up && unread.first != nil
         statusLine.title = statusText()
+        statusLine.action = news ? #selector(openNews) : nil
+        statusItem.button?.image = menuBarIcon(news: news)
         statusItem.button?.appearsDisabled = !up
         statusItem.button?.toolTip = statusText()
         // an item without an action is greyed out
@@ -232,8 +273,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         loginMenuItem.action = igor.status?.startsAtLogin == nil ? nil : #selector(toggleLogin)
         loginMenuItem.state = igor.status?.startsAtLogin == true ? .on : .off
         let canStop = up || igor.state == .starting || igor.state == .stopping
-        stopMenuItem.title = canStop ? "Stop igor…" : "Start igor"
-        stopMenuItem.action = igor.state == .stopping ? nil : canStop ? #selector(stopIgor) : #selector(startIgor)
+        for item in stopMenuItems {
+            item.title = canStop ? "Stop igor…" : "Start igor"
+            item.action = igor.state == .stopping ? nil : canStop ? #selector(stopIgor) : #selector(startIgor)
+        }
         updateMenuItem.isHidden = updates?.waiting == nil
         updateMenuItem.title = "Update to \(updates?.waiting ?? "") now"
     }
@@ -252,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func toggleLogin() {
         igor.setStartsAtLogin(igor.status?.startsAtLogin != true) { [self] in
-            if !$0 { tell("That couldn't be changed", "igor didn't answer. Try again in a moment.", on: hasWindow ? main.window : nil) }
+            if !$0 { tell("That couldn't be changed", "igor didn't answer. Try again in a moment.", on: windowInUse) }
             updateMenu()
         }
     }
@@ -273,9 +316,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NSApp.setActivationPolicy(.accessory)
         say("The app is closed. Your assistants keep working; to stop them, open igor again.", seconds: 6)
-        // a timer: while AppKit waits for the answer, the main dispatch queue may not run
-        RunLoop.main.add(Timer(timeInterval: 6, repeats: false) { _ in app.reply(toApplicationShouldTerminate: true) }, forMode: .common)
-        return .terminateLater
+        // not .terminateLater: whoever opens igor again meanwhile finds an app that still does everything
+        quitting = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { _ in app.terminate(nil) }
+        return .terminateCancel
+    }
+
+    private var quitting: Timer?
+    private func staying() {
+        guard quitting?.isValid == true else { return }
+        quitting?.invalidate()
+        said?.close()
     }
 
     // MARK: The app's menus
@@ -295,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var first = [item("About igor", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))]
         if Updates.isSetUp { first.append(item("Check for Updates…", #selector(checkForUpdates))) }
         first += [
-            .separator(), item("Settings…", #selector(openSettings), ","), item("Use igor in the Terminal…", #selector(openCommandSettings)), .separator(),
+            .separator(), item("Settings…", #selector(openSettings), ","), item("Use igor in the Terminal…", #selector(openCommandSettings)), .separator(), stopMenuItems[1], .separator(),
             item("Hide igor", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(), item("Quit igor", #selector(NSApplication.terminate(_:)), "q"),
         ]
@@ -341,9 +391,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openComputer() { openPage("/computer") }
     @objc private func newAssistant() { openPage("/new") }
     private func openPage(_ path: String) {
-        let hadPage = hasWindow && main.hasPage
+        let canTell = hasWindow && main.hasPage && igor.state == .running
+        if !canTell { wanted = path }
         openWindow()
-        if hadPage { main.tellPage(path) { [self] in showPage(path) } } else { showPage(path) }
+        if canTell { main.tellPage(path) { [self] in showPage(path) } } else { igorChanged() }
     }
     @objc private func toggleSidebar() { main.tellPage("sidebar") }
     @objc private func search() { main.tellPage("search") }

@@ -4,7 +4,8 @@ import AppKit
 import Sparkle
 
 final class Updates: NSObject, SPUUpdaterDelegate {
-    static let reopenQuietly = "reopenQuietly"
+    /// how the window was when an update closed the app: "closed", "behind" other apps, or nothing (in front)
+    static let window = "windowBeforeUpdate"
     static var isSetUp: Bool {
         ["SUFeedURL", "SUPublicEDKey"].allSatisfy { !(Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "").isEmpty }
     }
@@ -89,7 +90,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         isInstalling = true
         // nobody has the app open: it needn't come back, and Sparkle installs the update as it ends
         if !isAppOpen() { return NSApp.terminate(nil) }
-        UserDefaults.standard.set(!isWindowOpen(), forKey: Self.reopenQuietly)
+        UserDefaults.standard.set(!isWindowOpen() ? "closed" : NSApp.isActive ? nil : "behind", forKey: Self.window)
         install()
     }
 }

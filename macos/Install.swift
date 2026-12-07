@@ -21,6 +21,8 @@ enum Mover {
             try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         let here = Bundle.main.bundleURL, there = folder.appendingPathComponent("igor.app")
+        let installed = Bundle(url: there)?.infoDictionary?["CFBundleVersion"] as? String
+        if isOlder(Bundle.main.infoDictionary?["CFBundleVersion"] as? String, than: installed) { return openNewer(there) }
         let alert = NSAlert()
         alert.messageText = "Move igor to your Applications folder?"
         alert.informativeText = files.fileExists(atPath: there.path)
@@ -34,18 +36,38 @@ enum Mover {
             return place == .impossible
         }
         do {
-            otherInstances().forEach { $0.terminate() }
+            let others = otherInstances(), deadline = Date() + 10
+            others.forEach { $0.terminate() }
+            // the one opened next would only bring one that is still there to the front
+            while others.contains(where: { !$0.isTerminated }), Date() < deadline { RunLoop.current.run(mode: .default, before: Date() + 0.1) }
             try move(here, to: there)
         } catch {
             tell("igor couldn't be moved", "\(error.localizedDescription)\n\nYou can drag it to Applications yourself, and open it there.", on: nil)
             if place == .impossible { NSApp.terminate(nil) }
             return place == .impossible
         }
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        config.environment = env.filter { $0.key.hasPrefix("IGOR_") }
-        NSWorkspace.shared.openApplication(at: there, configuration: config) { _, _ in DispatchQueue.main.async { NSApp.terminate(nil) } }
+        open(there)
         return true
+    }
+
+    /// An old download: it never takes the place of a newer igor, whose data it might not understand.
+    private static func openNewer(_ there: URL) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "You have a newer igor already"
+        alert.informativeText = "It is in your Applications folder. You can throw this older one away."
+        alert.addButton(withTitle: "Open the Newer One")
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { open(there) } else { NSApp.terminate(nil) }
+        return true
+    }
+
+    private static func open(_ app: URL) {
+        let config = NSWorkspace.OpenConfiguration()
+        // or macOS would show this one, which has the same name
+        config.createsNewApplicationInstance = true
+        config.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("IGOR_") }
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { _, _ in DispatchQueue.main.async { NSApp.terminate(nil) } }
     }
 
     private static func move(_ here: URL, to there: URL) throws {

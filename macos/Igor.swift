@@ -3,13 +3,9 @@
 import Foundation
 
 final class Igor {
-    enum State: Equatable {
-        case starting, running, stopping, stopped
-        case failed(detail: String, log: String)
-    }
-
-    private(set) var state = State.starting { didSet { if state != oldValue { onChange() } } }
+    private(set) var state = IgorState.starting { didSet { if state != oldValue { onChange() } } }
     var onChange: () -> Void = {}
+    var onNews: ([News]) -> Void = { _ in }
     /// what it last said; nil while it doesn't answer
     private(set) var status: ServiceStatus?
     private(set) var connection: Connection?
@@ -31,7 +27,7 @@ final class Igor {
         state = .starting
         service.start(insist: insist) { [self] in
             isActing = false
-            take($0)
+            take($0, asked: true)
         }
     }
 
@@ -40,13 +36,13 @@ final class Igor {
         state = .stopping
         service.stop { [self] problem in
             isActing = false
-            check()
+            check(asked: true)
             done(problem)
         }
     }
 
     /// Ask now; the timer asks again, sooner while something is going on.
-    func check(_ done: @escaping (ServiceStatus?) -> Void = { _ in }) {
+    func check(asked: Bool = false, _ done: @escaping (ServiceStatus?) -> Void = { _ in }) {
         ask { [self] answer in
             defer { done(answer) }
             guard !isActing else { return }
@@ -56,7 +52,7 @@ final class Igor {
             }
             // stopped, and nothing has changed about that
             if state == .stopped, connection == nil { return plan() }
-            service.state { [self] in if !isActing { take($0) } }
+            service.state { [self] in if !isActing { take($0, asked: asked) } }
         }
     }
 
@@ -66,22 +62,19 @@ final class Igor {
         client.status(connection) { [self] in
             status = $0
             done($0)
+            if $0 != nil { client.news(connection) { [self] in if let news = $0 { onNews(news) } } }
         }
     }
 
-    private func take(_ now: LocalState) {
-        switch now.state {
-        case .running: return ask { [self] in state = $0 == nil ? .starting : .running; plan() }
-        case .starting: state = .starting
-        case .stopped: state = .stopped
-        case .failing: state = .failed(detail: now.detail ?? "It stopped right after it started, and is tried again by itself.", log: now.log ?? "")
-        }
+    private func take(_ now: LocalState, asked: Bool) {
+        if now.state == .running { return ask { [self] in state = $0 == nil ? .starting : .running; plan() } }
+        state = nextState(after: state, now, asked: asked)
         plan()
     }
 
     private func plan() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: state == .running ? 15 : 3, repeats: false) { [unowned self] _ in if !isActing { check() } }
+        timer = Timer.scheduledTimer(withTimeInterval: state == .running ? 10 : 3, repeats: false) { [unowned self] _ in if !isActing { check() } }
         timer?.tolerance = 1
     }
 

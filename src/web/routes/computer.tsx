@@ -3,15 +3,13 @@ import { Activity, FolderOpen, Hand, Maximize2, Monitor, MousePointerClick, Refr
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ComputerStatus, ComputerTab } from '@shared/types'
 import { ComputerOff } from '@web/components/computer/computer-off'
-import { NO_VIEW } from '@web/components/computer/no-view'
+import { NO_VIEW, VIEW_FRAME } from '@web/components/computer/view'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { Confirm } from '@web/components/ui/dialog'
 import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Pill, type Tone } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { useAgents, useComputer } from '@web/lib/queries'
-import { setUnsaved, unsavedFile } from '@web/lib/unsaved'
 import { cn, readLocal, writeLocal } from '@web/lib/utils'
 
 // xterm is the big one: load each panel when its tab is first opened
@@ -61,16 +59,8 @@ export function ComputerPage() {
   const takeover = c?.takeover && (c.takeover.status === 'requested' || c.takeover.status === 'active') ? c.takeover : null
   const who = takeover ? agents.data?.find((a) => a.id === takeover.agentId)?.name.trim() || 'Your assistant' : null
 
-  const [leaving, setLeaving] = useState<ComputerTab | null>(null)
-  const show = (t: ComputerTab) => {
-    writeLocal(TAB_KEY, t)
-    void navigate({ search: (s) => ({ ...s, tab: t, path: t === 'files' ? s.path : undefined }), replace: true })
-  }
-  // an edit in Files that isn't saved yet: ask before the tab (and the editor) goes away
-  const pick = (t: ComputerTab) => {
-    if (t !== tab && tab === 'files' && unsavedFile()) setLeaving(t)
-    else show(t)
-  }
+  useEffect(() => writeLocal(TAB_KEY, tab), [tab])
+  const pick = (t: ComputerTab) => void navigate({ search: (s) => ({ ...s, tab: t, path: t === 'files' ? s.path : undefined }), replace: true })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -122,7 +112,7 @@ export function ComputerPage() {
               {computer.isLoading ? (
                 <Skeleton className="h-full w-full rounded-none" />
               ) : running && c.viewUrl ? (
-                <iframe key={frameKey} src={c.viewUrl} title="The assistants' computer" className="absolute inset-0 size-full border-0" allow="clipboard-read; clipboard-write; fullscreen; autoplay" />
+                <iframe key={frameKey} src={c.viewUrl} title="The assistants' computer" className="absolute inset-0 size-full border-0" {...VIEW_FRAME} />
               ) : running ? (
                 <Empty icon={<Monitor />} title="No screen here" className="flex h-full flex-col items-center justify-center">
                   {NO_VIEW}
@@ -146,20 +136,6 @@ export function ComputerPage() {
           {tab === 'health' ? <HealthPanel /> : null}
         </Suspense>
       </div>
-      <Confirm
-        open={!!leaving}
-        onOpenChange={(o) => !o && setLeaving(null)}
-        title="Discard your changes?"
-        description={`What you typed in ${unsavedFile() ?? 'the file'} isn't saved yet.`}
-        confirmLabel="Discard"
-        destructive
-        onConfirm={() => {
-          const t = leaving
-          setLeaving(null)
-          setUnsaved(null)
-          if (t) show(t)
-        }}
-      />
     </div>
   )
 }

@@ -125,6 +125,7 @@ export interface UploadedFile {
  *
  * GET    /api/setup                         → SetupState
  * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
+ * GET    /api/news                          → News[]           (what waits for the person's OK, and what assistants wrote to them by themselves; oldest first)
  * PATCH  /api/service          { startsAtLogin: boolean } → ServiceStatus
  * POST   /api/service/stop     { computer: boolean } → { ok: true }  (igor answers, then stops; `computer`: its VM too)
  * POST   /api/service/sign-in-link          → { url }          (opens igor signed in, in a browser on its own machine;
@@ -166,6 +167,8 @@ export interface UploadedFile {
  *
  * POST   /api/files                 multipart (file) → UploadedFile
  * GET    /api/files/:id                     → bytes (Content-Type from file)
+ * GET    /api/voice-notes                   → VoiceNotes
+ * PUT    /api/voice-notes      { key }      → VoiceNotes       (a Groq key, tried first; empty = off; it is never sent back)
  * POST   /api/transcribe            multipart (file: audio) → { text: string }
  *
  * GET    /api/approvals?agentId=<id>        → Approval[] (pending)

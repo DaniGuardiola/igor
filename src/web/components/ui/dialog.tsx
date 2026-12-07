@@ -1,6 +1,7 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentProps, type PointerEvent, type ReactNode } from 'react'
+import { useUnsaved } from '@web/lib/unsaved'
 import { cn } from '@web/lib/utils'
 import { Button } from './button'
 
@@ -17,15 +18,26 @@ interface DialogProps {
   className?: string
   /** hide the visible title (still announced) */
   hideTitle?: boolean
+  /** there is something in it that would be lost: only its buttons close it, not a click beside it or Escape */
+  filled?: boolean
 }
 
 /** Centered modal; becomes a bottom sheet on phones. */
-export function Dialog({ open, onOpenChange, title, description, children, footer, className, hideTitle }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, className, hideTitle, filled = false }: DialogProps) {
+  const body = useRef<HTMLDivElement>(null)
+  useUnsaved(open && filled)
   return (
-    <BaseDialog.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
+    <BaseDialog.Root
+      open={open}
+      onOpenChange={(o, { reason }) => {
+        if (!filled || (reason !== 'outside-press' && reason !== 'escape-key')) onOpenChange(o)
+      }}
+    >
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={backdrop} />
         <BaseDialog.Popup
+          // the first field, not the close button above it. On a touch screen that would bring up the keyboard.
+          initialFocus={(how) => (how !== 'touch' && body.current?.querySelector<HTMLElement>('input:not([hidden], [type=hidden], [type=file]), textarea, select')) || true}
           className={cn(
             'fixed z-50 flex max-h-[min(88dvh,800px)] flex-col overflow-hidden bg-popover text-popover-foreground shadow-pop outline-none',
             'inset-x-0 bottom-0 rounded-t-2xl pb-safe transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:translate-y-full data-starting-style:translate-y-full',
@@ -42,7 +54,9 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               <X />
             </BaseDialog.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 scrollbar-thin">{children}</div>
+          <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-5 py-3 scrollbar-thin">
+            {children}
+          </div>
           {footer ? <div className="flex justify-end gap-2 border-t px-5 py-3.5">{footer}</div> : null}
         </BaseDialog.Popup>
       </BaseDialog.Portal>

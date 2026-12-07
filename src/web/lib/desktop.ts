@@ -1,6 +1,6 @@
 // The web app inside the desktop app (macos/Window.swift). It is the same app: the shell marks <html> with
-// `data-desktop` before the first paint, and styles.css does the rest ("In the desktop app"). This is the one other
-// thing between them: what the person picked in the shell's menus.
+// `data-desktop` before the first paint, and styles.css does the rest ("In the desktop app"). The other
+// things between them are here.
 import { useEffect, useEffectEvent } from 'react'
 
 /** 'sidebar', 'search', or the address of a page in igor ('/settings') */
@@ -16,4 +16,17 @@ export function useDesktopCommand(onCommand: (command: Command) => boolean) {
     window.addEventListener('igor:command', on)
     return () => window.removeEventListener('igor:command', on)
   }, [])
+}
+
+/** What to say when the microphone is blocked: the web app's browser decides that, the desktop app's Mac does. */
+export function microphoneHelp(): [string, { description: string; action?: { label: string; onClick: () => void } }] {
+  if (!document.documentElement.hasAttribute('data-desktop')) return ['The microphone is blocked', { description: 'Allow it for igor in your browser, then record again.' }]
+  return [
+    'igor can’t use the microphone',
+    {
+      description: 'Allow it in System Settings, under Privacy & Security, Microphone. Then record again.',
+      // the one address of the Mac's own that the shell opens (macos/Logic.swift)
+      action: { label: 'Open', onClick: () => location.assign('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone') },
+    },
+  ]
 }

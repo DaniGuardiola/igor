@@ -189,7 +189,7 @@ export const connectors: ConnectorDetail[] = [
     toolCount: 0,
     custom: false,
     configurable: false,
-    setupHint: 'Open Terminal on the Mac, run pass-cli login and sign in. Then press Check again.',
+    setupHint: '1. Get pass-cli from https://protonpass.github.io/pass-cli/ and put it in ~/.local/bin.\n2. Run `pass-cli login` in the Terminal and sign in.\n3. Check again here.',
     settings: [],
     toolsKnown: false,
     transport: null,

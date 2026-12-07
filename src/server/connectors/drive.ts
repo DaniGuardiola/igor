@@ -4,12 +4,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { HOME } from '../config'
 import type { ToolContext } from '../tools/types'
-import { broken, checkLocalFile, downloadDir, errMsg, expandHome, fail, json, needsSetup, readValues, ready, type ConnectorDef, type NativeTool } from './common'
+import { broken, checkLocalFile, downloadDir, errMsg, expandHome, fail, json, needsSetup, readValues, ready, terminalSteps, type ConnectorDef, type NativeTool } from './common'
 import { childEnv, resolveBin, run } from './proc'
 import { ownerName } from '../owner'
 
 const ID = 'drive'
-const NOT_INSTALLED = "proton-drive isn't installed (expected in ~/.local/bin). Get it from https://proton.me/download/drive/cli/index.html."
+const NOT_INSTALLED = "Proton Drive needs a program called proton-drive, which isn't here."
+const STEPS = terminalSteps({ program: 'proton-drive', from: 'https://proton.me/download/drive/cli/index.html', login: 'proton-drive auth login' })
 const TIMEOUT = 180_000
 /** uploads (up to 2 GB) and downloads: the CLI call and the tool's deadline */
 const TRANSFER_TIMEOUT = 30 * 60_000
@@ -191,12 +192,12 @@ export const driveTools = (): NativeTool[] => [
 export const drive: ConnectorDef = {
   id: ID,
   name: 'Proton Drive',
-  description: 'Your files in Proton Drive (official proton-drive CLI).',
+  description: 'Your files in Proton Drive. For advanced users: it works through proton-drive, Proton’s program for the Terminal.',
   icon: 'hard-drive',
   capabilities: ['Browse folders', 'Download and read files', 'Upload, organise and rename', 'Trash and restore'],
   async health() {
-    if (!bin()) return broken(NOT_INSTALLED)
-    if (!fs.existsSync(path.join(HOME, 'Library/Application Support/proton-drive-cli'))) return needsSetup('Proton Drive is signed out — run `proton-drive auth login` on the Mac.')
+    if (!bin()) return needsSetup(NOT_INSTALLED)
+    if (!fs.existsSync(path.join(HOME, 'Library/Application Support/proton-drive-cli'))) return needsSetup('Proton Drive is signed out.')
     return ready
   },
   async deepCheck() {
@@ -205,10 +206,10 @@ export const drive: ConnectorDef = {
       return ready
     } catch (e) {
       const m = errMsg(e)
-      return /signed out/.test(m) ? needsSetup(m) : broken(m)
+      return /signed out/.test(m) ? needsSetup('Proton Drive is signed out.') : broken(m)
     }
   },
   native: { tools: driveTools },
   settings: [{ key: 'executable', label: 'proton-drive program', kind: 'text', placeholder: 'proton-drive', help: 'Leave empty to find it in the usual places (like ~/.local/bin).' }],
-  setupHint: 'Proton Drive signs in on the Mac itself: run `proton-drive auth login` in Terminal once, then check again here.',
+  setupHint: STEPS,
 }

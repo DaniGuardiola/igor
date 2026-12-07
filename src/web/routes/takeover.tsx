@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import type { Takeover } from '@shared/types'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { NO_VIEW } from '@web/components/computer/no-view'
+import { NO_VIEW, VIEW_FRAME } from '@web/components/computer/view'
 import { Logo } from '@web/components/shell/logo'
 import { api, humanError } from '@web/lib/api'
 import { keys, useAgents, useComputer } from '@web/lib/queries'
@@ -62,7 +62,7 @@ export function TakeoverPage() {
   return (
     <div className="below-lights fixed inset-0 flex flex-col bg-[#0e0e0e]">
       {viewUrl ? (
-        <iframe src={viewUrl} title="The assistants' computer" className="min-h-0 w-full flex-1 border-0" allow="clipboard-read; clipboard-write; fullscreen; autoplay" />
+        <iframe src={viewUrl} title="The assistants' computer" className="min-h-0 w-full flex-1 border-0" {...VIEW_FRAME} />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center text-[14px] text-white/60">
           <p className="max-w-md px-6 text-center">{computer.error ? humanError(computer.error) : computer.data ? NO_VIEW : 'Connecting to the computer…'}</p>

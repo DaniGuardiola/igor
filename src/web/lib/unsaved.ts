@@ -1,17 +1,34 @@
-// Unsaved text in an editor (the Files panel's), so leaving it can ask first: the panel's own
-// navigation, the Computer tabs and closing or reloading the page.
-let unsaved: string | null = null
+// Text that was typed and not saved. Leaving it asks first, whichever way: links, menus, back (UnsavedGuard in
+// components/shell/unsaved-guard.tsx), and closing or reloading the page.
+import { useEffect, useId } from 'react'
+
+const places = new Set<string>()
 
 const onBeforeUnload = (e: BeforeUnloadEvent) => {
   e.preventDefault()
   e.returnValue = ''
 }
 
-/** `what`: the file with unsaved changes, or null when everything is saved */
-export function setUnsaved(what: string | null) {
-  if (what && !unsaved) window.addEventListener('beforeunload', onBeforeUnload)
-  if (!what && unsaved) window.removeEventListener('beforeunload', onBeforeUnload)
-  unsaved = what
+function mark(place: string, dirty: boolean) {
+  const before = places.size
+  if (dirty) places.add(place)
+  else places.delete(place)
+  if (!before && places.size) window.addEventListener('beforeunload', onBeforeUnload)
+  if (before && !places.size) window.removeEventListener('beforeunload', onBeforeUnload)
 }
 
-export const unsavedFile = () => unsaved
+/** `dirty`: there are changes here that would be lost */
+export function useUnsaved(dirty: boolean) {
+  const place = useId()
+  useEffect(() => {
+    mark(place, dirty)
+    return () => mark(place, false)
+  }, [place, dirty])
+}
+
+export const hasUnsaved = () => places.size > 0
+
+/** The person said so, or it was just saved: go on without asking. */
+export function forgetUnsaved() {
+  for (const place of places) mark(place, false)
+}

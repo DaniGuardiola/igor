@@ -14,7 +14,10 @@ function pickMime(): string | undefined {
   return undefined
 }
 
-export function useVoiceRecorder() {
+export class MicrophoneBlocked extends Error {}
+
+/** `onRecorded`: it ended, by `stop` or because it got too long. Not after `cancel`. */
+export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
   const [state, setState] = useState<RecorderState>('idle')
   const [elapsed, setElapsed] = useState(0)
   const [level, setLevel] = useState(0)
@@ -26,8 +29,9 @@ export function useVoiceRecorder() {
     tick?: ReturnType<typeof setInterval>
     limit?: ReturnType<typeof setTimeout>
     chunks: Blob[]
-    resolve?: (b: Blob | null) => void
   }>({ chunks: [] })
+  const recorded = useRef(onRecorded)
+  useEffect(() => void (recorded.current = onRecorded), [onRecorded])
 
   const release = useCallback(() => {
     const r = res.current
@@ -54,7 +58,7 @@ export function useVoiceRecorder() {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
     } catch (e) {
       release()
-      throw new Error(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone access is blocked. Allow it in the browser to record voice notes.' : "Couldn't start the microphone.")
+      throw e instanceof DOMException && e.name === 'NotAllowedError' ? new MicrophoneBlocked() : new Error("Couldn't start the microphone.")
     }
     const mimeType = pickMime()
     const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
@@ -66,10 +70,9 @@ export function useVoiceRecorder() {
       if (ev.data.size > 0) r.chunks.push(ev.data)
     }
     recorder.onstop = () => {
-      const blob = r.chunks.length ? new Blob(r.chunks, { type: recorder.mimeType || 'audio/webm' }) : null
-      const resolve = r.resolve
+      const { chunks } = r
       release()
-      resolve?.(blob)
+      if (chunks.length) recorded.current(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }))
     }
     recorder.start(250)
     const startedAt = Date.now()
@@ -98,25 +101,14 @@ export function useVoiceRecorder() {
     setState('recording')
   }, [state, release])
 
-  /** Stop and return the recording (null if nothing was captured). */
-  const stop = useCallback(
-    () =>
-      new Promise<Blob | null>((resolve) => {
-        const r = res.current
-        if (!r.recorder || r.recorder.state === 'inactive') {
-          release()
-          resolve(null)
-          return
-        }
-        r.resolve = resolve
-        r.recorder.stop()
-      }),
-    [release],
-  )
+  const stop = useCallback(() => {
+    const { recorder } = res.current
+    if (recorder && recorder.state !== 'inactive') recorder.stop()
+    else release()
+  }, [release])
 
   const cancel = useCallback(() => {
     const r = res.current
-    r.resolve = undefined
     if (r.recorder && r.recorder.state !== 'inactive') {
       r.recorder.onstop = null
       r.recorder.stop()

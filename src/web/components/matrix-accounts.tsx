@@ -12,6 +12,7 @@ import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { api, humanError } from '@web/lib/api'
 import { keys, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
+import { useUnsaved } from '@web/lib/unsaved'
 
 export const DEFAULT_HOMESERVER = 'https://matrix-client.matrix.org'
 const MATRIX_ID = /^@[^:\s]+:[^\s:]+(:\d+)?$/
@@ -40,6 +41,7 @@ function MatrixIdForm({ profile }: { profile: OwnerProfile | null }) {
   const trimmed = value.trim()
   const invalid = trimmed !== '' && !MATRIX_ID.test(trimmed)
   const canSave = !!profile && trimmed !== saved && !invalid
+  useUnsaved(trimmed !== saved)
   return (
     <form
       className="rounded-2xl border bg-card p-4 shadow-soft sm:p-5"
@@ -173,6 +175,7 @@ function AddAccountDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       onOpenChange={(o) => !o && !busy && onClose()}
+      filled={!!username || !!password}
       title="Add a Matrix account"
       description="Sign in to the account your assistant will chat from. Use a separate account, not your own."
       footer={
