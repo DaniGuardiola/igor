@@ -1,6 +1,7 @@
 // Small subprocess helpers shared by connectors: every child runs in its own process group, has a
-// deadline, and is killed with its whole group on timeout/abort/igor exit.
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+// deadline, and is killed with its whole group on timeout/abort/igor exit. The ones that stay (connectors' servers) are
+// also written down, for the igor that starts after a crash.
+import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { HOME, paths } from '../config'
@@ -9,7 +10,7 @@ import { BUN_ENV } from '../../service/install'
 const live = new Set<ChildProcess>()
 let exitHookInstalled = false
 
-/** Track a detached child so it dies with igor even on a crash. */
+/** Track a detached child so it dies with igor. (Not when igor itself is killed: see endLeftovers.) */
 export function trackChild(child: ChildProcess) {
   live.add(child)
   child.once('exit', () => live.delete(child))
@@ -45,10 +46,58 @@ export function stopChild(child: ChildProcess, graceMs = 3000): Promise<void> {
   })
 }
 
-export function spawnGroup(command: string, args: string[], opts: SpawnOptions = {}): ChildProcess {
+function spawnTracked(command: string, args: string[], opts: SpawnOptions = {}): ChildProcess {
   const child = spawn(command, args, { ...opts, detached: true })
   trackChild(child)
   return child
+}
+
+/** pid → when it started, of the programs that stay */
+const staying = new Map<number, number>()
+const STAYING = path.join(paths.home, 'connectors.pids')
+const writeStaying = () => {
+  try {
+    fs.writeFileSync(STAYING, JSON.stringify([...staying]), { mode: 0o600 })
+  } catch {} // igor's folder was thrown away
+}
+
+/** For a program that stays until igor stops it. */
+export function spawnGroup(command: string, args: string[], opts: SpawnOptions = {}): ChildProcess {
+  const child = spawnTracked(command, args, opts)
+  const { pid } = child
+  if (pid === undefined) return child
+  staying.set(pid, Date.now())
+  writeStaying()
+  child.once('exit', () => {
+    staying.delete(pid)
+    writeStaying()
+  })
+  return child
+}
+
+/**
+ * End the connectors of an igor that was killed: one that doesn't mind its closed input would run on beside the new one.
+ * A number may be another program's by now, so it only counts with the time it started at.
+ */
+export function endLeftovers(file = STAYING): number[] {
+  const ended: number[] = []
+  let before: [number, number][] = []
+  try {
+    before = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {}
+  for (const [pid, at] of before) {
+    try {
+      // how long it has been running: [[days-]hours:]minutes:seconds
+      const age = execFileSync('/bin/ps', ['-p', String(pid), '-o', 'etime='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+      const [, days = 0, hours = 0, minutes, seconds] = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(age)!.map(Number)
+      const started = Date.now() - (((days || 0) * 24 + (hours || 0)) * 3600 + minutes * 60 + seconds) * 1_000
+      if (Math.abs(started - at) > 3_000) continue
+      process.kill(-pid, 'SIGKILL')
+      ended.push(pid)
+    } catch {} // gone, as it should be
+  }
+  fs.rmSync(file, { force: true })
+  return ended
 }
 
 export interface RunResult {
@@ -72,7 +121,7 @@ export function run(command: string, args: string[], opts: { timeoutMs: number; 
   return new Promise((resolve, reject) => {
     let child: ChildProcess
     try {
-      child = spawnGroup(command, args, { env: opts.env ?? process.env, cwd: opts.cwd, stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
+      child = spawnTracked(command, args, { env: opts.env ?? process.env, cwd: opts.cwd, stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
     } catch (e) {
       return reject(new RunError(`Could not start ${path.basename(command)}: ${(e as Error).message}`, 'spawn'))
     }

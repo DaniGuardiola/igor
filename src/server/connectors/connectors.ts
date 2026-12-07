@@ -33,6 +33,7 @@ import {
   type SavedTransport,
 } from './custom'
 import { McpConnection, type ElicitParams, type McpTool } from './mcp-client'
+import { endLeftovers } from './proc'
 
 const log = logger('connectors')
 const HEALTH_TTL = 20_000
@@ -851,6 +852,8 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async start() {
       stopped = false
+      const left = endLeftovers()
+      if (left.length) log.info(`ended ${left.length} connector program(s) left over from an igor that crashed`)
       const defs = allDefs()
       let i = 0
       for (const def of defs) if (def.events) schedulePoll(def, 5_000 + 2_000 * i++)
