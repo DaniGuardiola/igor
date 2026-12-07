@@ -20,6 +20,7 @@ import {
   socketPathProblem,
   type VmMount,
   vmDifferences,
+  vmFailure,
   vmMemoryGiB,
   vmMounts,
   vmSize,
@@ -226,4 +227,13 @@ test("foldersMissing: what a VM made for another igor folder doesn't share", () 
   assert.deepEqual(foldersMissing(vm([want[0], { location: '/Users/me/old/igor/computer/runtime', writable: false }]), want), [want[1].location])
   assert.deepEqual(foldersMissing(vm([{ location: '/Users/me', writable: true }]), want), [])
   assert.deepEqual(foldersMissing(vm([{ location: '/Users/me', writable: false }]), want), [want[0].location])
+})
+
+test('why the VM did not start, without its own words', () => {
+  const offline = `time="2026-12-07T00:33:48+01:00" level=fatal msg="error starting vm: error at 'creating and starting': error getting qcow image: error during image download: error resolving download URL 'https://github.com/abiosoft/colima-core/releases/x.raw': exit status 6"`
+  assert.match(vmFailure(offline), /internet connection.*LuLu/)
+  assert.match(vmFailure('dial tcp: lookup github.com: no such host'), /internet connection/)
+  assert.match(vmFailure('write /x/disk: no space left on device'), /free space/)
+  assert.match(vmFailure('Error Domain=VZErrorDomain Code=2 "Virtualization is not available on this hardware."'), /virtual machine/)
+  for (const said of [offline, 'level=fatal msg="exit status 1"', '']) assert.ok(!/level=|fatal|exit status|VM\b/.test(vmFailure(said)), said)
 })

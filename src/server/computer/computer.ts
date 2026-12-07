@@ -91,6 +91,7 @@ import {
   socketPathProblem,
   type VmConfig,
   vmDifferences,
+  vmFailure,
   vmMemoryGiB,
 } from './vm'
 import { ownerTimezone } from '../owner'
@@ -351,6 +352,13 @@ export function createComputer(s: Services): ComputerService {
     else log.warn(`the computer's VM did not stop: ${lastLine(r.stderr || r.stdout)}`)
   }
 
+  /** plain words for the person, all the others for the log */
+  function vmProblem(r: { stdout: string; stderr: string; timedOut: boolean }) {
+    const said = `${r.stdout}\n${r.stderr}`.trim()
+    if (!disposed) log.warn(`the computer's VM did not start${r.timedOut ? ' in time' : ''}:\n${said.slice(-3_000)}`)
+    return new ComputerError(vmFailure(said))
+  }
+
   async function ensureDocker() {
     step = 'vm'
     if (await dockerUp()) return
@@ -384,7 +392,7 @@ export function createComputer(s: Services): ComputerService {
         r = await startVm(['start', profile], 5 * 60_000)
       }
     }
-    if (r.code !== 0) throw new ComputerError(`The computer's VM did not start: ${lastLine(r.stderr || r.stdout)}`)
+    if (r.code !== 0) throw vmProblem(r)
     if (!(await dockerUp())) throw new ComputerError(`The computer's VM started but Docker in it doesn't answer.`)
   }
 
@@ -399,7 +407,7 @@ export function createComputer(s: Services): ComputerService {
     if (stop.code !== 0) throw new ComputerError(`The computer's VM did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
     cdpOk = false
     const start = await startVm(colimaApplyArgs(profile, want, have), 15 * 60_000)
-    if (start.code !== 0) throw new ComputerError(`The computer's VM did not start again: ${lastLine(start.stderr || start.stdout)}`)
+    if (start.code !== 0) throw vmProblem(start)
   }
 
   /** igor's folder moved since the VM was made: share the new one. Only while no container runs in it. */

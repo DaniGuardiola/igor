@@ -7,7 +7,7 @@ import { lockHome } from '../service/lock'
 import { keepDefinition } from '../service/service'
 import { turnOffComputer } from './computer/off'
 import { ensureHome, IS_APP, IS_DEV, IS_SERVICE, paths, rereadSettings, settings } from './config'
-import { openDb } from './db'
+import { NewerDataError, openDb } from './db'
 import { openInBrowser } from './http/service-api'
 import { localAddress, signInLink } from './http/sign-in-link'
 import { logger, trimLog } from './log'
@@ -186,6 +186,14 @@ ensureHome()
 trimLog()
 await claim()
 main().catch((e) => {
-  log.error('igor could not start', e)
-  process.exit(1)
+  if (!(e instanceof NewerDataError)) {
+    log.error('igor could not start', e)
+    process.exit(1)
+  }
+  log.error(e.message)
+  if (!IS_SERVICE) process.exit(EXIT_TAKEN)
+  // starting again doesn't help, only another igor does: stay, to say so
+  announce(settings().port, e.message)
+  setInterval(() => {}, 60_000)
+  if (IS_APP) watchFiles({ updated: () => process.exit(EXIT_RESTART), moved: handOver, gone: () => (forget(), unload()) })
 })

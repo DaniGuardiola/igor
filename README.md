@@ -216,7 +216,9 @@ It says exactly what goes, and asks first. Your assistants, conversations, files
 `brew uninstall --cask igor` does it (`--zap` takes `~/.igor`, too). From source, delete the `igor` folder
 afterwards.
 
-Without the command, throwing the app away is enough: igor notices, stops, and turns the computer off.
+Without the command, throwing the app away is enough while igor runs: it notices, stops, and turns the computer off.
+If you had stopped igor before, one small file stays, which looks for igor at every login and does nothing else:
+delete `~/Library/LaunchAgents/boo.igor.server.plist`, too.
 
 If you set up a tunnel, remove it with `cloudflared tunnel delete igor` and delete the Access application.
 
@@ -244,7 +246,8 @@ and start igor again. The computer's screen uses port
 **"Docker and Colima are not installed on this Mac."** (From source.) Run `brew install colima docker`. igor looks
 for them in `/opt/homebrew/bin` and `/usr/local/bin`.
 
-**"The computer's VM did not start".** Run `COLIMA_HOME=~/.igor/vm colima start igor` in Terminal to see
+**The assistants' computer doesn't start.** `igor logs` has what its virtual machine said. From source, or with Colima
+installed, run `COLIMA_HOME=~/.igor/vm colima start igor` in Terminal to see
 the full error. (igor's VM is in its own folder, apart from any Colima of yours.) If it is broken,
 `COLIMA_HOME=~/.igor/vm colima delete igor --data --force` deletes the computer with everything on it, and
 igor makes a fresh one when it restarts.

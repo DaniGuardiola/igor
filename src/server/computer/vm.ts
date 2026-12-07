@@ -277,3 +277,18 @@ export function vmMemoryGiB(profile = settings().computer.colimaProfile): number
 function clamp(n: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, n))
 }
+
+/** Why the VM didn't start, for people, from what Colima and Lima said (the log has that). */
+export function vmFailure(said: string): string {
+  if (/no space left on device|disc quota exceeded|not enough (free )?(disk )?space/i.test(said))
+    return "There isn't enough free space on this Mac for the assistants' computer. It needs about 20 GB; igor tries again by itself."
+  if (/virtualization (is )?(not (available|supported)|unavailable)|VZErrorDomain[^\n]*Code=(1|2)\b|hypervisor|nested virtualization/i.test(said))
+    return "This Mac can't run the assistants' computer, which is a virtual machine. If this Mac is one itself, it can't have another inside."
+  if (
+    /error (during|resolving)[^\n]*download|error downloading|no such host|could not resolve|dial tcp|i\/o timeout|network is unreachable|connection reset|TLS handshake|curl: \(\d+\)|lookup [^\n]+: /i.test(
+      said,
+    )
+  )
+    return "igor couldn't download what its computer needs. Check your internet connection and, if you use a firewall such as LuLu or Little Snitch, that it lets igor's programs through. igor tries again by itself."
+  return "The assistants' computer couldn't start. igor tries again by itself; its log says more."
+}

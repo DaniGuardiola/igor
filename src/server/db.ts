@@ -203,11 +203,21 @@ const MIGRATIONS: string[] = [
 
 let db: DatabaseSync | null = null
 
+/** An older igor doesn't know what a newer one wrote, and could ruin it. */
+export class NewerDataError extends Error {
+  override message = 'A newer igor has been used here, and this older one could damage what it saved. Install the newest igor.'
+}
+
 export function openDb(file = paths.db): DatabaseSync {
   if (db) return db
   db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;')
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  if (version > MIGRATIONS.length) {
+    db.close()
+    db = null
+    throw new NewerDataError()
+  }
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.exec('BEGIN')
     try {
