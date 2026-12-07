@@ -9,7 +9,10 @@
   </p>
 </div>
 
-![A conversation with an assistant in igor's window](docs/images/chat.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.webp">
+  <img src="docs/images/chat-light.webp" alt="igor's window: an assistant found a train and asks before it deletes an event">
+</picture>
 
 Talk to them like you'd text a capable friend: "remind me at 9 to call the dentist", "find the boiler warranty",
 "tell me when the landlord answers".
@@ -45,14 +48,17 @@ An Intel Mac can [run igor from source](docs/development.md#run-it-from-source).
 
 ## First run
 
-1. **igor sets up the assistants' computer** by itself, with the progress on screen. It downloads 2.4 GB, so it takes a few
-   minutes, once.
+1. **igor sets up the assistants' computer** by itself, with the progress on screen. It downloads 2.4 GB: a few
+   minutes on a good connection, and only this once.
 2. **Sign in to Claude or ChatGPT.** Press **Sign in to Claude**, open the link, and paste the code from that page back into
    igor. (The page says to paste it into Claude Code: that's the Claude in igor's computer.)
 3. **Say hello.** Your first assistant asks your name, and you settle its name, its job and its picture together. Press
    **Done** when you like it.
 
-![Setting up an assistant by chatting with it](docs/images/setup.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark.webp">
+  <img src="docs/images/setup-light.webp" alt="Setting up an assistant by chatting with it, with its profile next to the chat">
+</picture>
 
 From then on, just write to it. What else it can do is in the [guide](docs/using-igor.md).
 
@@ -80,7 +86,10 @@ app, and your assistants go on working, as long as the Mac is on and awake. To s
 tells you when an assistant needs your OK or writes to you by itself. **Computer** shows the assistants' desktop: watch them,
 or click and type in it yourself.
 
-![The assistants' computer in igor's window](docs/images/computer.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/computer-dark.webp">
+  <img src="docs/images/computer-light.webp" alt="The assistants' desktop, live in igor's window">
+</picture>
 
 **Your browser.** Choose **Open in browser** from the menu bar icon. igor only answers on your Mac, and only browsers that
 were opened this way.
