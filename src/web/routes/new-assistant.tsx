@@ -22,8 +22,8 @@ import { agentName, browserTimezone, cn } from '@web/lib/utils'
 import { Splash } from './index-redirect'
 
 const BRAIN_BLURB: Record<BrainId, string> = {
-  claude: 'Anthropic’s Claude, through your Claude plan. Thoughtful and careful with words.',
-  chatgpt: 'OpenAI’s models, through your ChatGPT plan. Quick and capable.',
+  claude: 'Anthropic’s models, with your Claude plan.',
+  chatgpt: 'OpenAI’s models, with your ChatGPT plan.',
 }
 
 /** Claude when it's ready (or nothing is), otherwise the first brain that is. */
@@ -105,13 +105,10 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
 
       <main className="flex flex-1 flex-col items-center px-4 pb-6 sm:px-6">
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }} className="flex w-full max-w-[560px] flex-1 flex-col">
-          <div className="mb-6 pt-4 sm:pt-12">
-            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] sm:text-[30px]">{firstRun ? 'Welcome to igor' : 'A new assistant'}</h1>
-            <p className="mt-2 text-[15.5px] leading-relaxed text-muted-foreground">
-              {firstRun
-                ? 'Let’s set up your first assistant. Start by picking the brain they think with. You can switch any time.'
-                : 'Start by picking the brain they think with. You can switch any time.'}
-            </p>
+          {/* with the computer's card, all of it fits the app's window as it first opens */}
+          <div className={cn('mb-6 pt-4 sm:pt-12', settingUp && 'desktop:pt-[clamp(0.5rem,100dvh-49.5rem,3rem)]')}>
+            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] sm:text-[30px]">{firstRun ? 'Your first assistant' : 'A new assistant'}</h1>
+            <p className="mt-2 text-[15.5px] leading-relaxed text-muted-foreground">Start by picking the brain they think with. You can switch any time.</p>
           </div>
 
           {drafts.length > 0 ? (
@@ -167,7 +164,7 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
           ) : null}
 
           <div className="flex-1" />
-          <div className="mt-8 pb-[max(8px,env(safe-area-inset-bottom))]">
+          <div className="mt-8 desktop:mt-5 pb-[max(8px,env(safe-area-inset-bottom))]">
             <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center">
               <p className="flex-1 text-[13px] leading-snug text-subtle-foreground max-sm:text-center">Next, you’ll chat with them to set things up. Rather fill in a form? That’s right there too.</p>
               <Button size="lg" variant={canAnswer ? 'primary' : 'outline'} onClick={() => void create()} loading={creating}>
@@ -197,10 +194,7 @@ function BrainOption({ brain: b, selected, onSelect }: { brain: BrainStatus; sel
         <div className="flex items-center gap-3">
           <BrainMark id={b.id} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[16px] font-semibold">{b.name}</span>
-              {b.id === 'claude' ? <span className="text-[12px] text-subtle-foreground">recommended</span> : null}
-            </div>
+            <p className="text-[16px] font-semibold">{b.name}</p>
             <p className="mt-0.5 text-[13.5px] leading-snug text-muted-foreground">{BRAIN_BLURB[b.id]}</p>
           </div>
           <span

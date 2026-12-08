@@ -23,6 +23,13 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      input: {
+        index: path.resolve(import.meta.dirname, 'index.html'),
+        // the Mac app's first page, which the app shows itself: no server runs yet
+        welcome: path.resolve(import.meta.dirname, 'welcome.html'),
+      },
+    },
   },
   server: {
     port: 5173,

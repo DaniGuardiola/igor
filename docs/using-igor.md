@@ -100,6 +100,25 @@ say which connectors it can use.
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.
 
+## An igor that runs somewhere else
+
+igor can live on one Mac and have its window on another, for example on a Mac mini at home and on your laptop. The app on the
+laptop is then only the window: assistants, conversations and the computer are where that igor runs.
+
+1. Open the app on the laptop. The first time, press **Use an igor that runs somewhere else**. Later it is **Connect to
+   Another igor…** in the igor menu, or **Settings**, where it says which igor **This window** shows.
+2. Enter igor's address and press **Connect**:
+   - Its [web address](phone.md#a-web-address), like `igor.example.com`. You sign in as you do on your phone, in the window.
+   - Or, without one, over SSH: connect as in the README, under [A Mac without a screen](../README.md#ways-in), run `igor open` on
+     the other Mac, and paste the link it prints within a minute. The window works while that SSH connection is open. (Not next to
+     an igor that runs on the laptop itself: both want the same port.)
+
+Notifications come to the laptop, too, while the app runs there. If the laptop has an igor of its own, that one keeps
+running, and you can go back to it the same way.
+
+The `igor` command is always about the Mac it runs on, so for the other igor use it there, over SSH. Only `igor open` opens the app with
+whichever igor its window shows. And on a Mac that is only the window, the app updates while it is open.
+
 ## When something's off
 
 - **An assistant says its brain is unavailable:** it's signed out or out of quota. It pauses and

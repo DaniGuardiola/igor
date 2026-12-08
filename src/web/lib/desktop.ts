@@ -3,6 +3,11 @@
 // things between them are here.
 import { useEffect, useEffectEvent } from 'react'
 
+export const isDesktopApp = () => document.documentElement.hasAttribute('data-desktop')
+
+/** The Mac app's own page for choosing which igor its window shows (src/web/welcome) */
+export const CHOOSE_IGOR = 'igor-app://choose'
+
 /** 'sidebar', 'search', or the address of a page in igor ('/settings') */
 type Command = 'sidebar' | 'search' | `/${string}`
 
@@ -20,7 +25,7 @@ export function useDesktopCommand(onCommand: (command: Command) => boolean) {
 
 /** What to say when the microphone is blocked: the web app's browser decides that, the desktop app's Mac does. */
 export function microphoneHelp(): [string, { description: string; action?: { label: string; onClick: () => void } }] {
-  if (!document.documentElement.hasAttribute('data-desktop')) return ['The microphone is blocked', { description: 'Allow it for igor in your browser, then record again.' }]
+  if (!isDesktopApp()) return ['The microphone is blocked', { description: 'Allow it for igor in your browser, then record again.' }]
   return [
     'igor can’t use the microphone',
     {

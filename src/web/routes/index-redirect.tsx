@@ -1,5 +1,6 @@
 import { Navigate } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
+import { useState, type CSSProperties } from 'react'
 import { Button } from '@web/components/ui/button'
 import { Logo } from '@web/components/shell/logo'
 import { humanError } from '@web/lib/api'
@@ -35,10 +36,14 @@ export function IndexRedirect() {
   return <Navigate to="/a/$slug" params={{ slug: agent.slug }} replace />
 }
 
+let started: number | undefined
+
+/** The mark draws itself while the page waits. One after another (a page, then its data) they go on as the same one. */
 export function Splash() {
+  const [drawn] = useState(() => performance.now() - (started ??= performance.now()))
   return (
-    <div className="flex h-dvh items-center justify-center">
-      <Logo className="size-10 animate-pulse" />
+    <div className="flex h-dvh items-center justify-center" style={{ '--drawn': `${drawn}ms` } as CSSProperties}>
+      <Logo className="splash size-10" />
     </div>
   )
 }

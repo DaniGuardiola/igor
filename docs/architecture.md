@@ -375,6 +375,9 @@ about the machine ("this Mac", its name) comes from `GET /api/service`. One smal
 its own machine without being told: `src/service/local.ts` and `Connection.onThisMac`, which read `server.json` and
 the key.
 
+The Mac app can show an igor that runs somewhere else instead ([below](#which-igor)). Its credential is then what a browser
+there would have: the cookies of its sign-in.
+
 Managing the igor of this machine is something else, kept apart: `src/service`, which the command uses and the Mac
 app reaches by running the command (`macos/LocalService.swift`).
 
@@ -416,10 +419,10 @@ everybody's PATH that can be written without a password, else `~/.local/bin`.
 
 A small Swift shell around the web app; every screen lives in the web app, and igor runs without it. `App.swift` is
 the lifecycle, the menus and the menu bar icon; `Igor.swift` follows whether igor answers; `Connection.swift` is the
-client; `LocalService.swift` runs the `igor` command to start and stop; `Window.swift` the WKWebView and what a
+client; `Welcome.swift` the page for choosing an igor; `LocalService.swift` runs the `igor` command to start and stop; `Window.swift` the WKWebView and what a
 browser would give the page (links to other sites, downloads, file pickers, dialogs, the microphone); `TitleBar.swift`
-what makes it the window's own (below); `Look.swift` the cover shown while igor doesn't answer; `Install.swift`
-moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says igor is busy;
+what makes it the window's own (below); `Look.swift` the cover shown while igor doesn't answer, with the splash; `Install.swift`
+moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says this Mac's igor is busy;
 `Notices.swift` tells the person what happened while they weren't looking: an assistant waits for their OK, or wrote by
 itself. It asks `GET /api/news` (`http/news.ts`) every few seconds, so the service needn't know who listens, and macOS
 asks for permission only once there is something to tell.
@@ -427,10 +430,36 @@ asks for permission only once there is something to tell.
 Nobody may have the app open for weeks, so the server opens it once a day with `--look-for-update` (`lookForUpdates` in
 `server/replaced.ts`): nothing shows, and it ends once there is no update or the update is in place.
 
+### Which igor
+
+The choice is in the app's defaults (`igor`): nothing, `here`, or an address. With nothing chosen, an igor that is on this Mac
+already (its home has a database, or it runs) is the choice. Otherwise, and when the one that was `here` is gone, the window
+asks. Until somebody answers, nothing is started, downloaded or written to `~/.igor`, there's no menu bar icon, and closing the
+window quits the app.
+
+- **The question is a page of the web app** (`welcome.html`, `src/web/welcome`), for which no server runs yet. So the shell serves
+  it from the web app's files in the bundle, as `igor-app://welcome/`, in a web view of its own. Only that view has the message
+  handler the page uses (`src/web/welcome/shell.ts`), and igor's page stays as it was behind it, for who changes their mind.
+  **Connect to Another igor…** opens it again, and so does `igor-app://choose`, which only igor's own page may open.
+- **Here**: the app starts igor, and gives the window its key as a cookie. The key is for this Mac's igor only. Cookies don't know
+  ports, so it is taken out of the window before that shows another igor with an address on this machine (SSH leads to it).
+- **Elsewhere**: what somebody typed is cut down to its origin: https, or http on this machine and private networks. A code from a
+  sign-in link is used once by the window, and kept nowhere. Before the window goes there, the app asks `GET /api/service`, and says
+  what's wrong if it isn't igor that answers (`Answer` in `Logic.swift`).
+- **Following it**: `Igor` asks the same every 30 seconds, with the window's cookies and without following redirects. A redirect to
+  another host, 401 and 403 mean that it's there, behind a sign-in: the window goes to igor's address, which leads to it. When a
+  session ends with the page open, that page loads again, and is usually back at once. A 401 of igor's own means that nothing in
+  front of it signs anybody in: over SSH it takes a new link, and a cover says so. When nobody answers, an open page stays as it is
+  and connects again by itself; without one, or when it breaks off or hangs while it loads, there's a cover for that, too.
+- **Signing in** happens in the window (`SignIn` in `Logic.swift`): where igor's address leads stays in it until igor's page is there,
+  and only then links to other sites go to the browser again. Those pages get nothing from the shell. They are below a title
+  bar, which names the site, and the user agent is Safari's, because some sign-ins refuse an app's web view.
+- What manages an igor (start, stop, at login, logs, the command) is in the menus only for this Mac's. That one goes on running when
+  the window shows another, and an update waits for it.
+
 ### The window
 
-There is one interface, the web app; the app has no screens of its own, and the web app has no desktop build or
-components. The window has no title bar: the web app goes to its top edge, with the traffic lights in its top bars.
+There is one interface, the web app; the app has no screens of its own, and the web app has no desktop build. The window has no title bar: the web app goes to its top edge, with the traffic lights in its top bars.
 What the two know of each other is this, and a shell for another system would do the same:
 
 - **The shell marks `<html>`** before the first paint, and again when something changes: `data-desktop="mac"`,
@@ -442,6 +471,9 @@ What the two know of each other is this, and a shell for another system would do
   under the lights, has `below-lights` (the takeover page).
 - **Whatever is in the first `--top-bar` pixels and can't be pressed moves the window**, and a double click there does
   what System Settings says. It's a rule, not a list, so new screens have it, too.
+- **The splash is the cover and the page together**: the mark on the cover (`LogoView`) and the page's are in the same place, so one
+  becomes the other. Before the page for choosing an igor it draws itself, with the numbers of `.splash` in `styles.css`, and that page
+  waits for it. No other start is held up, so there the mark is complete and only fades in.
 - **Menu commands go to the page** as a cancelable `igor:command` event (`src/web/lib/desktop.ts`): `sidebar`, `search`
   or a page's address. The page goes there without loading again; if nothing takes an address, the shell loads it.
 

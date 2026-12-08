@@ -2,11 +2,12 @@
 // Whoever looks at this may be somewhere else, so every word about the machine comes from what igor says of itself.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { Button } from '@web/components/ui/button'
+import { Button, buttonVariants } from '@web/components/ui/button'
 import { CopyButton } from '@web/components/ui/copy-button'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
+import { CHOOSE_IGOR, isDesktopApp } from '@web/lib/desktop'
 import { keys, useCommand, useService } from '@web/lib/queries'
 
 export function MachineSection() {
@@ -18,6 +19,18 @@ export function MachineSection() {
         <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
           {s.startsAtLogin === null ? <Row title="Started in a terminal">igor stops when that terminal does. Run bun igor start to keep it running.</Row> : <AtLogin on={s.startsAtLogin} />}
           <Command />
+          {isDesktopApp() ? (
+            <Row
+              title="This window"
+              action={
+                <a href={CHOOSE_IGOR} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                  Change…
+                </a>
+              }
+            >
+              Shows igor on {s.machine.name}.
+            </Row>
+          ) : null}
           <Row title="Version">
             {s.version}
             {s.build === null ? ', from source' : ` (${s.build})`}

@@ -31,6 +31,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func withdraw(_ ids: [String]) { if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) } }
+    func withdrawAll() { center.removeAllDeliveredNotifications() }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         done([.banner, .list, .sound])

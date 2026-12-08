@@ -20,30 +20,23 @@ private let themeScript = """
 final class MainWindow: NSObject {
     let window: NSWindow
     let cover = CoverView()
-    private let webView: PageView
+    private var webView: PageView!
+    /// igor's page, and the cover over it. The page for choosing an igor takes the place of both.
+    private let stage = NSView()
+    private var welcome: Welcome?
     private let world = WKContentWorld.world(name: "igor-app")
     let browser = Browser()
-    private var shown: Connection?
+    private var shown: Connection? { didSet { patience?.invalidate() } }
+    private var patience: Timer?
+    private(set) var isCovered = true
 
     override init() {
         // what is typed stays as typed, like in a browser: curly quotes and long dashes break commands and arguments
         UserDefaults.standard.register(defaults: ["WebAutomaticQuoteSubstitutionEnabled": false, "WebAutomaticDashSubstitutionEnabled": false])
-        let config = WKWebViewConfiguration()
-        config.preferences.isElementFullscreenEnabled = true
-        config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        // the computer's screen starts by itself
-        config.mediaTypesRequiringUserActionForPlayback = []
-        webView = PageView(frame: .zero, configuration: config)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
         super.init()
 
-        browser.dress(webView)
-        browser.onLoad = { [weak self] in self?.uncover() }
-        webView.allowsBackForwardNavigationGestures = true
-        webView.pageZoom = UserDefaults.standard.object(forKey: "zoom") as? Double ?? 1
-        listen("theme") { [weak self] in self?.setTheme($0) }
-        listen("topBar") { [weak self] in self?.topBar($0) }
-
+        browser.onArrival = { [weak self] in self?.arrived() }
         window.title = "igor"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -55,13 +48,10 @@ final class MainWindow: NSObject {
         window.tabbingMode = .disallowed
         window.collectionBehavior = .fullScreenPrimary
         window.minSize = NSSize(width: 400, height: 520)
-        let content = NSView()
-        window.contentView = content
-        for view in [webView, cover] {
-            view.frame = content.bounds
-            view.autoresizingMask = [.width, .height]
-            content.addSubview(view)
-        }
+        window.contentView = NSView()
+        fill(window.contentView!, with: stage)
+        fill(stage, with: cover)
+        makePage()
         window.center()
         window.setFrameAutosaveName("igor")
         setTheme(UserDefaults.standard.string(forKey: "theme") ?? "system")
@@ -71,40 +61,143 @@ final class MainWindow: NSObject {
         }
     }
 
-    private func listen(_ name: String, _ heard: @escaping (String) -> Void) {
-        webView.configuration.userContentController.add(Listener(isIgor: { [browser] in browser.isIgor($0) }, heard), contentWorld: world, name: name)
+    private func fill(_ parent: NSView, with view: NSView, below: NSView? = nil) {
+        view.frame = parent.bounds
+        view.autoresizingMask = [.width, .height]
+        parent.addSubview(view, positioned: below == nil ? .above : .below, relativeTo: below)
+    }
+
+    /// A new one for every igor, so nothing of the one before goes on in it or is behind its Back.
+    private func makePage() {
+        let config = WKWebViewConfiguration()
+        config.preferences.isElementFullscreenEnabled = true
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // without it the Tab key goes to text fields only
+        config.preferences.tabFocusesLinks = true
+        // the computer's screen starts by itself
+        config.mediaTypesRequiringUserActionForPlayback = []
+        listen("theme", config.userContentController) { [weak self] in self?.setTheme($1) }
+        listen("topBar", config.userContentController) { [weak self] in self?.topBar($1, in: $0) }
+        webView = PageView(frame: .zero, configuration: config)
+        browser.dress(webView, isMain: true)
+        webView.allowsBackForwardNavigationGestures = true
+        webView.pageZoom = UserDefaults.standard.object(forKey: "zoom") as? Double ?? 1
+        fill(stage, with: webView, below: cover)
+    }
+
+    private func listen(_ name: String, _ scripts: WKUserContentController, _ heard: @escaping (PageView, String) -> Void) {
+        scripts.add(Listener(isOurs: { [browser] in browser.isIgor($0) || Welcome.isItsPage($0) }, heard), contentWorld: world, name: name)
+    }
+
+    // MARK: Choosing an igor
+
+    var isChoosing: Bool { welcome != nil }
+
+    func choose(_ heard: @escaping (Welcome.Ask, @escaping Welcome.Reply) -> Void) {
+        if isChoosing { return }
+        let scripts = WKUserContentController()
+        listen("topBar", scripts) { [weak self] in self?.topBar($1, in: $0) }
+        let welcome = Welcome(scripts, heard)
+        browser.paint(welcome.view)
+        welcome.view.pageZoom = webView.pageZoom
+        // not hidden: it has to paint before anybody sees it
+        welcome.view.alphaValue = 0
+        fill(window.contentView!, with: welcome.view)
+        welcome.onFailedLoad = { [weak self] in
+            self?.stopChoosing()
+            self?.cover.show(title: "igor can't start", detail: "Some of its own files are missing. Download igor again.", log: "", buttons: [])
+        }
+        self.welcome = welcome
+        describeWindow()
+        welcome.load()
+    }
+
+    /// The page has asked for its state, so it is about to paint: show it then, and the first time not before the splash is over.
+    /// It has the same mark in the same place, which moves when it gets the `answer`.
+    func showChooser(first: Bool, _ answer: @escaping () -> Void) {
+        guard let welcome else { return }
+        if !first { answer() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, first ? cover.splashLeft : 0)) { [self] in
+            guard self.welcome === welcome else { return }
+            window.makeFirstResponder(welcome.view)
+            NSAnimationContext.runAnimationGroup({ $0.duration = first ? 0 : 0.2; welcome.view.animator().alphaValue = 1 }) { [self] in
+                // what is under it can't be seen, so it isn't there for the keyboard either
+                if self.welcome === welcome { stage.isHidden = true }
+                if first { answer() }
+            }
+        }
+    }
+
+    func stopChoosing() {
+        guard let welcome else { return }
+        self.welcome = nil
+        makeRoom()
+        stage.isHidden = false
+        window.makeFirstResponder(webView)
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; welcome.view.animator().alphaValue = 0 }) {
+            welcome.view.configuration.userContentController.removeAllScriptMessageHandlers()
+            welcome.view.removeFromSuperview()
+        }
     }
 
     // MARK: The top bar (TitleBar.swift)
 
     /// from when it begins, which is when the traffic lights go away, to when they come back
     var isFullScreen = false { didSet { describeWindow() } }
-    /// where they end, from the left
-    private var lights: CGFloat = 0
+    /// the height of the top bar, and where the traffic lights end, from the left
+    private var bar: CGFloat = 0, lights: CGFloat = 0
 
     /// Now, and before anything is painted in the pages to come
     @objc private func describeWindow() {
         guard let first = window.standardWindowButton(.closeButton), let last = window.standardWindowButton(.zoomButton) else { return }
         // in full screen they are in a window of their own, and the bar stays as high as it was
         if !window.styleMask.contains(.fullScreen) {
-            webView.topBar = (window.frame.height - first.convert(first.bounds, to: nil).midY) * 2
+            bar = (window.frame.height - first.convert(first.bounds, to: nil).midY) * 2
             lights = last.convert(last.bounds, to: nil).maxX
         }
-        let window = describe(topBar: webView.topBar, lights: isFullScreen ? 0 : lights, zoom: webView.pageZoom, active: window.isMainWindow)
-        let scripts = webView.configuration.userContentController
-        scripts.removeAllUserScripts()
-        for source in [window, topBarScript, themeScript] { scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)) }
-        webView.evaluateJavaScript(window, in: nil, in: world)
+        cover.zoom = webView.pageZoom
+        describe(to: webView, at: browser.igor?.name, [topBarScript, themeScript])
+        if let view = welcome?.view { describe(to: view, at: "welcome", [topBarScript]) }
+        makeRoom()
     }
 
-    private func topBar(_ what: String) {
+    /// `host`: of the pages this is for. A sign-in's get nothing from the app.
+    private func describe(to view: PageView, at host: String?, _ more: [String]) {
+        view.topBar = bar
+        let window = igor.describe(topBar: bar, lights: isFullScreen ? 0 : lights, zoom: view.pageZoom, active: window.isMainWindow)
+        let scripts = view.configuration.userContentController
+        scripts.removeAllUserScripts()
+        guard let host else { return }
+        func only(_ script: String) -> String { "if (location.host === '\(host)') {\n\(script)\n}" }
+        for source in [window] + more { scripts.addUserScript(WKUserScript(source: only(source), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)) }
+        view.evaluateJavaScript(only(window), in: nil, in: world)
+    }
+
+    /// A sign-in's page knows nothing of a window without a title bar. So it is below one, which says whose page it is.
+    private func makeRoom() {
+        let host = browser.signIn.isOpen ? webView.url?.host : nil, isSeen = host != nil && !isChoosing && !isCovered
+        window.title = isSeen ? host! : "igor"
+        window.titleVisibility = isSeen ? .visible : .hidden
+        // when the computer's screen fills the display, the web view is in a window of WebKit's
+        guard webView.superview === stage else { return }
+        webView.frame = stage.bounds
+        if host != nil, !isFullScreen { webView.frame.size.height -= bar }
+    }
+
+    private func arrived() {
+        makeRoom()
+        // a page of somebody else may never be done loading
+        if browser.signIn.isOpen { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in if browser.signIn.isOpen { uncover() } } }
+    }
+
+    private func topBar(_ what: String, in page: PageView) {
         if isFullScreen { return }
         switch what {
         case "drag":
-            guard let press = webView.press, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+            guard let press = page.press, NSEvent.pressedMouseButtons & 1 == 1 else { return }
             window.performDrag(with: press)
             // the window keeps the button's release for itself, and the page would think it is still down
-            if let release = NSEvent.mouseEvent(with: .leftMouseUp, location: press.locationInWindow, modifierFlags: [], timestamp: press.timestamp, windowNumber: press.windowNumber, context: nil, eventNumber: press.eventNumber, clickCount: 1, pressure: 0) { webView.mouseUp(with: release) }
+            if let release = NSEvent.mouseEvent(with: .leftMouseUp, location: press.locationInWindow, modifierFlags: [], timestamp: press.timestamp, windowNumber: press.windowNumber, context: nil, eventNumber: press.eventNumber, clickCount: 1, pressure: 0) { page.mouseUp(with: release) }
         case "doubleClick": doubleClickTitleBar(of: window)
         default: break
         }
@@ -118,34 +211,83 @@ final class MainWindow: NSObject {
         }
     }
 
-    /// igor's web app, signed in. The key goes into the page's cookies, never into an address. Nothing happens
+    /// igor's web app. This Mac's is signed in: the key goes into the page's cookies, never into an address. Nothing happens
     /// when it is there already (`path`: go to that page in any case).
     func show(_ c: Connection, screen: URL?, path: String? = nil) {
-        browser.igor = Origin(c.address)
+        if browser.igor != Origin(c.address) {
+            browser.igor = Origin(c.address)
+            describeWindow()
+        }
+        browser.signIn.isPossible = !c.isHere
         browser.screen = Origin(screen)
         guard path != nil || shown != c else { return }
-        guard let host = c.address.host, let url = URL(string: path ?? "/", relativeTo: c.address),
-            let cookie = HTTPCookie(properties: [
-                .name: "igor_key", .value: c.key, .domain: host, .path: "/", .init("HttpOnly"): "TRUE",
-                .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict, .maximumAge: "31536000",
-            ])
-        else { return }
+        guard let host = c.address.host, let url = URL(string: path ?? "/", relativeTo: c.address) else { return }
         shown = c
-        webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [webView] in webView.load(URLRequest(url: url)) }
+        watchLoad()
+        // a dead address doesn't keep anybody waiting
+        let load = { [webView] in _ = webView!.load(URLRequest(url: url, timeoutInterval: 20)) }
+        let cookies = webView.configuration.websiteDataStore.httpCookieStore
+        guard let key = c.key else {
+            // another igor that has an address on this machine must not get the key of this Mac's
+            let mine = Home.current.key
+            return cookies.getAllCookies { all in
+                let keys = all.filter { isKey($0, mine) }, group = DispatchGroup()
+                for cookie in keys { group.enter(); cookies.delete(cookie) { group.leave() } }
+                group.notify(queue: .main, execute: load)
+            }
+        }
+        guard let cookie = HTTPCookie(properties: [
+            .name: "igor_key", .value: key, .domain: host, .path: "/", .init("HttpOnly"): "TRUE",
+            .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict, .maximumAge: "31536000",
+        ]) else { return }
+        cookies.setCookie(cookie, completionHandler: load)
     }
 
+    /// The rest of a page that has begun may never come, and nobody says so.
+    private func watchLoad(_ before: Double = -1) {
+        patience = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [unowned self] _ in
+            guard isCovered, webView.isLoading else { return }
+            let now = webView.estimatedProgress
+            if now != before { return watchLoad(now) }
+            webView.stopLoading()
+            browser.onFailedLoad()
+        }
+    }
+
+    /// it may still be on its way, under the cover
     var hasPage: Bool { shown != nil }
+    var showsPage: Bool { hasPage && !isCovered }
     func forgetPage() { shown = nil }
 
-    func coverUp() {
-        cover.alphaValue = 1
-        cover.isHidden = false
+    /// Another igor is next
+    func leavePage() {
+        shown = nil
+        browser.closeWindows()
+        browser.leave()
+        webView.stopLoading()
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView.removeFromSuperview()
+        makePage()
+        describeWindow()
     }
 
-    private func uncover() {
-        guard !cover.isHidden, hasPage else { return }
+    /// The sign-in is over: igor's page leads to the next one, or only says who this is again and comes back. What was
+    /// being written to an assistant is still there then. One that is under way isn't disturbed.
+    func signInAgain() { if !browser.signIn.isOpen { webView.reload() } }
+
+    func coverUp() {
+        isCovered = true
+        cover.alphaValue = 1
+        cover.isHidden = false
+        makeRoom()
+    }
+
+    func uncover() {
+        guard isCovered, hasPage else { return }
+        isCovered = false
+        makeRoom()
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; cover.animator().alphaValue = 0 }) { [self] in
-            if cover.alphaValue == 0 { cover.isHidden = true }
+            if !isCovered { cover.isHidden = true }
         }
     }
 
@@ -156,7 +298,7 @@ final class MainWindow: NSObject {
 
     // MARK: The View menu, for the window in front
 
-    private var front: WKWebView { browser.front ?? webView }
+    private var front: WKWebView { browser.front ?? welcome?.view ?? webView }
     @objc func reloadPage() { front.reload() }
     @objc func goBack() { front.goBack() }
     @objc func goForward() { front.goForward() }
@@ -165,18 +307,19 @@ final class MainWindow: NSObject {
     @objc func actualSize() { zoom(1) }
     private func zoom(_ value: Double) {
         front.pageZoom = min(max(value, 0.5), 3)
-        guard front === webView else { return }
+        guard browser.front == nil else { return }
+        for view in [webView, welcome?.view] { view?.pageZoom = front.pageZoom }
         UserDefaults.standard.set(webView.pageZoom, forKey: "zoom")
         describeWindow()
     }
 }
 
 private final class Listener: NSObject, WKScriptMessageHandler {
-    let isIgor: (URL?) -> Bool
-    let heard: (String) -> Void
-    init(isIgor: @escaping (URL?) -> Bool, _ heard: @escaping (String) -> Void) { (self.isIgor, self.heard) = (isIgor, heard) }
+    let isOurs: (URL?) -> Bool
+    let heard: (PageView, String) -> Void
+    init(isOurs: @escaping (URL?) -> Bool, _ heard: @escaping (PageView, String) -> Void) { (self.isOurs, self.heard) = (isOurs, heard) }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if isIgor(message.webView?.url), let text = message.body as? String { heard(text) }
+        if let page = message.webView as? PageView, isOurs(page.url), let text = message.body as? String { heard(page, text) }
     }
 }
 
@@ -185,16 +328,26 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     var igor: Origin?
     /// its computer's
     var screen: Origin?
+    var signIn = SignIn()
+    /// another page is in the window, and then it is complete
+    var onArrival: () -> Void = {}
     var onLoad: () -> Void = {}
     var onFailedLoad: () -> Void = {}
     var onClose: () -> Void = {}
+    /// the person wants to choose another igor
+    var onChoose: () -> Void = {}
     private weak var main: WKWebView?
     private var others: [WKWebView: NSWindow] = [:]
 
-    func dress(_ view: WKWebView) {
-        main = main ?? view
+    func dress(_ view: WKWebView, isMain: Bool = false) {
+        if isMain { main = view }
         view.navigationDelegate = self
         view.uiDelegate = self
+        view.customUserAgent = userAgent
+        paint(view)
+    }
+
+    func paint(_ view: WKWebView) {
         // no white before the page paints
         view.setValue(false, forKey: "drawsBackground")
         view.underPageBackgroundColor = .page
@@ -203,10 +356,16 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         #endif
     }
 
+    /// what is in the window isn't igor's any more
+    func leave() { (igor, screen, signIn) = (nil, nil, SignIn()) }
+
     private func goal(_ action: WKNavigationAction, in view: WKWebView) -> Destination {
         guard let url = action.request.url else { return .nowhere }
         let opening: Opening = action.targetFrame?.isMainFrame == false ? .frame : view === main && action.targetFrame != nil ? .main : .window
-        return destination(of: url, in: opening, from: view.url, igor: igor, screen: screen)
+        let goal = destination(of: url, in: opening, from: view.url, igor: igor, screen: screen, signingIn: signIn.includes(isClick: action.navigationType == .linkActivated))
+        // back to a sign-in that is over
+        if goal == .browser, action.navigationType == .backForward { return .nowhere }
+        return goal == .chooser && !action.sourceFrame.isMainFrame ? .nowhere : goal
     }
 
     private func isIgor(_ origin: WKSecurityOrigin) -> Bool { igor != nil && Origin(origin.protocol, origin.host, origin.port) == igor }
@@ -220,11 +379,19 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         case .browser:
             if let url = action.request.url { NSWorkspace.shared.open(url) }
             decisionHandler(.cancel)
+        case .chooser:
+            decisionHandler(.cancel)
+            onChoose()
         case .nowhere: decisionHandler(.cancel)
         }
     }
 
     func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        // the way to an igor elsewhere is there, and igor isn't: that is somebody else's page about it
+        if view === main, response.isForMainFrame, signIn.isPossible, isIgor(response.response.url), let code = (response.response as? HTTPURLResponse)?.statusCode, code >= 500 {
+            decisionHandler(.cancel)
+            return onFailedLoad()
+        }
         let header = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
         decisionHandler(response.canShowMIMEType && !header.lowercased().hasPrefix("attachment") ? .allow : .download)
     }
@@ -233,7 +400,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     func webView(_ view: WKWebView, createWebViewWith config: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         switch goal(action, in: view) {
         case .browser: if let url = action.request.url { NSWorkspace.shared.open(url) }
-        case .nowhere: break
+        case .nowhere, .chooser: break
         case .here: return openWindow(config, beside: view.window, isScreen: screen != nil && Origin(action.request.url) == screen)
         }
         return nil
@@ -278,11 +445,24 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     // MARK: Loading
 
+    func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { if view === main { signIn.started(isIgor: isIgor(view.url)) } }
+    func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+        guard view === main else { return }
+        signIn.arrived(isIgor: isIgor(view.url))
+        onArrival()
+    }
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { if view === main { onLoad() } }
-    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(view, error) }
+    /// it broke off half way
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(view, error) }
+    private func failed(_ view: WKWebView, _ error: Error) {
+        guard view === main else { return }
+        signIn.failed()
+        // from a sign-in's page to another of its own: the one before is still there, and igor has no part in it
+        if signIn.isOpen, !isIgor((error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL) { return }
         // cancelled: another page, the person's browser or a download took its place
         let code = (error as NSError).code
-        if view === main, code != NSURLErrorCancelled, code != 102 { onFailedLoad() }
+        if code != NSURLErrorCancelled, code != 102 { onFailedLoad() }
     }
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { view.reload() }
 
@@ -330,7 +510,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     private func dialog(_ message: String, _ frame: WKFrameInfo, cancel: Bool = true) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = isIgor(frame.securityOrigin) ? "igor" : "A page in igor's computer says"
+        let origin = frame.securityOrigin
+        alert.messageText = isIgor(origin) ? "igor" : signIn.isOpen ? "\(origin.host) says" : "A page in igor's computer says"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         if cancel { alert.addButton(withTitle: "Cancel") }

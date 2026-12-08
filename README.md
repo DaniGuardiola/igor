@@ -48,11 +48,13 @@ An Intel Mac can [run igor from source](docs/development.md#run-it-from-source).
 
 ## First run
 
-1. **igor sets up the assistants' computer** by itself, with the progress on screen. It downloads 2.4 GB: a few
+1. **Press Set up igor on this Mac.** Nothing starts or downloads before that. Is your igor on another Mac already? Then
+   choose the other button, and [this app is its window](docs/using-igor.md#an-igor-that-runs-somewhere-else).
+2. **igor sets up the assistants' computer** by itself, with the progress on screen. It downloads 2.4 GB: a few
    minutes on a good connection, and only this once.
-2. **Sign in to Claude or ChatGPT.** Press **Sign in to Claude**, open the link, and paste the code from that page back into
+3. **Sign in to Claude or ChatGPT.** Press **Sign in to Claude**, open the link, and paste the code from that page back into
    igor. (The page says to paste it into Claude Code: that's the Claude in igor's computer.)
-3. **Say hello.** Your first assistant asks your name, and you settle its name, its job and its picture together. Press
+4. **Say hello.** Your first assistant asks your name, and you settle its name, its job and its picture together. Press
    **Done** when you like it.
 
 <picture>
@@ -78,7 +80,7 @@ The steps for each are in [docs/connectors.md](docs/connectors.md), and those fo
 
 ## Ways in
 
-igor runs in the background from the first time you open it, and starts again when you log in. Close the window or quit the
+igor runs in the background once you set it up, and starts again when you log in. Close the window or quit the
 app, and your assistants go on working, as long as the Mac is on and awake. To stop them and their computer, choose
 **Stop igor** from the menu bar icon or the igor menu.
 
@@ -119,6 +121,8 @@ brew install --cask daniguardiola/tap/igor
 igor start
 igor open    # prints a link for your own browser
 ```
+
+The igor app on your own Mac can be its window, too: press **Use an igor that runs somewhere else** there, and paste that link.
 
 igor starts when its user logs in on that Mac, so turn on automatic login there (System Settings, Users & Groups), or run
 `igor start` again after a restart.

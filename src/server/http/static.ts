@@ -5,7 +5,6 @@ import { Readable } from 'node:stream'
 import { paths } from '../config'
 
 const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -53,15 +52,15 @@ export function serveWeb(urlPath: string, method: string): Response | null {
     return new Response('Bad path', { status: 400 })
   }
   const file = path.resolve(root, '.' + path.posix.normalize('/' + rel))
-  if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-    const ext = path.extname(file).toLowerCase()
+  const ext = path.extname(file).toLowerCase()
+  // index.html is the only page (below): welcome.html is the Mac app's, for before there is a server
+  if (ext !== '.html' && file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
     const immutable = rel.startsWith('/assets/')
     return fileResponse(
       file,
       {
         'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-        ...(ext === '.html' ? { 'Content-Security-Policy': "frame-ancestors 'none'" } : {}),
-        'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600',
       },
       method,
     )

@@ -41,7 +41,7 @@ let topBarScript = """
   (() => {
     const page = document.documentElement
     const controls = 'a, button, input, textarea, select, label, summary, iframe, [contenteditable], [role=button], [role=tab], [role=menuitem], [role=option], [role=switch], [role=radio]'
-    const isFree = (e) => e.button === 0 && !e.ctrlKey && e.clientY < parseFloat(page.style.getPropertyValue('--top-bar')) && e.target instanceof Element && !e.target.closest(controls)
+    const isFree = (e) => e.isTrusted && e.button === 0 && !e.ctrlKey && e.clientY < parseFloat(page.style.getPropertyValue('--top-bar')) && e.target instanceof Element && !e.target.closest(controls)
     const tell = (what) => webkit.messageHandlers.topBar.postMessage(what)
     let from = null, dragged = false
     addEventListener('mousedown', (e) => {

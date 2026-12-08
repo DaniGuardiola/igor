@@ -31,13 +31,100 @@ private func drawRing(in rect: NSRect, radius: CGFloat, width: CGFloat, dot: CGF
     NSBezierPath(ovalIn: NSRect(x: middle.x, y: middle.y, width: 0, height: 0).insetBy(dx: -dot * scale, dy: -dot * scale)).fill()
 }
 
+/// The mark, which can draw itself: the splash. The web app's `.splash` (src/web/styles.css) has the same numbers.
 final class LogoView: NSView {
-    override var intrinsicContentSize: NSSize { NSSize(width: 40, height: 40) }
-    override func draw(_ dirtyRect: NSRect) {
-        let corner = 18 * bounds.width / 64
-        NSColor.mark.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: corner, yRadius: corner).fill()
-        drawRing(in: bounds, radius: 13, width: 5, dot: 4.5, ring: .brand, center: .page)
+    private let tile = CALayer(), ring = CAShapeLayer(), dot = CAShapeLayer()
+    private var isDone = Date.distantPast
+    /// seconds until the mark is complete
+    var splashLeft: TimeInterval { max(0, isDone.timeIntervalSinceNow) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        ring.lineCap = .round
+        ring.fillColor = nil
+        for part in [tile, ring, dot] { layer?.addSublayer(part) }
+        arrange()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// the page's, which has the same mark
+    var zoom: CGFloat = 1 {
+        didSet {
+            guard zoom != oldValue else { return }
+            arrange()
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    private func arrange() {
+        CATransaction.setDisableActions(true)
+        let size = intrinsicContentSize.width, unit = size / 64, middle = CGPoint(x: size / 2, y: size / 2)
+        tile.frame = CGRect(x: 0, y: 0, width: size, height: size)
+        tile.cornerRadius = 18 * unit
+        let circle = CGMutablePath()
+        circle.addArc(center: CGPoint.zero, radius: 13 * unit, startAngle: .pi / 2, endAngle: -1.5 * .pi, clockwise: true)
+        ring.path = circle
+        ring.lineWidth = 5 * unit
+        dot.path = CGPath(ellipseIn: CGRect.zero.insetBy(dx: -4.5 * unit, dy: -4.5 * unit), transform: nil)
+        for part in [ring, dot] { part.position = middle }
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 40 * zoom, height: 40 * zoom) }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        CATransaction.setDisableActions(true)
+        tile.backgroundColor = NSColor.mark.cgColor
+        ring.strokeColor = NSColor.brand.cgColor
+        dot.fillColor = NSColor.page.cgColor
+    }
+    override func viewDidChangeBackingProperties() {
+        for part in [tile, ring, dot] { part.contentsScale = window?.backingScaleFactor ?? 2 }
+    }
+
+    private var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private let easeOut = CAMediaTimingFunction(controlPoints: 0, 0, 0.58, 1)
+
+    /// Once, when the window opens. `draws`: there's time for it. Otherwise the page may take over any moment, so the mark is
+    /// complete from the start and only fades in.
+    func splash(draws: Bool) {
+        let draws = draws && !isCalm
+        isDone = Date() + (draws ? 1.2 : 0.3)
+        if !draws { return animate(layer!, "opacity", from: 0, 0, 0.3, easeOut) }
+        animate(tile, "opacity", from: 0, 0, 0.3, easeOut)
+        animate(ring, "strokeEnd", from: 0, 0.15, 0.95, CAMediaTimingFunction(controlPoints: 0.3, 0.1, 0.2, 1))
+        let settle = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+        animate(dot, "opacity", from: 0, 0.7, 1.1, settle)
+        animate(dot, "transform.scale", from: 0.5, 0.7, 1.1, settle)
+    }
+
+    /// Barely, while something takes long
+    var breathes = false {
+        didSet {
+            guard breathes != oldValue else { return }
+            ring.removeAnimation(forKey: "breath")
+            if !breathes || isCalm { return }
+            let breath = CABasicAnimation(keyPath: "opacity")
+            (breath.fromValue, breath.toValue) = (1, 0.6)
+            breath.duration = 1.8
+            breath.autoreverses = true
+            breath.repeatCount = .infinity
+            breath.beginTime = ring.convertTime(CACurrentMediaTime(), from: nil) + 1.8
+            breath.timingFunction = CAMediaTimingFunction(controlPoints: 0.42, 0, 0.58, 1)
+            // it waits behind a window that is closed or on another desktop, too
+            breath.isRemovedOnCompletion = false
+            ring.add(breath, forKey: "breath")
+        }
+    }
+
+    private func animate(_ part: CALayer, _ what: String, from: Double, _ start: Double, _ end: Double, _ curve: CAMediaTimingFunction) {
+        let animation = CABasicAnimation(keyPath: what)
+        animation.fromValue = from
+        animation.beginTime = part.convertTime(CACurrentMediaTime(), from: nil) + start
+        animation.duration = end - start
+        animation.timingFunction = curve
+        animation.fillMode = .backwards
+        part.add(animation, forKey: what)
     }
 }
 
@@ -91,7 +178,8 @@ final class PillButton: NSButton {
 /// What covers the page while igor starts, and when it can't.
 final class CoverView: NSView {
     private let logo = LogoView()
-    private let title = NSTextField(labelWithString: "")
+    /// may have an address in it, which can be long
+    private let title = NSTextField(wrappingLabelWithString: "")
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
     private let log = NSTextView()
@@ -107,6 +195,7 @@ final class CoverView: NSView {
         wantsLayer = true
         title.font = .systemFont(ofSize: 17, weight: .semibold)
         title.textColor = .ink
+        title.alignment = .center
         detail.font = .systemFont(ofSize: 13.5)
         detail.textColor = .quietInk
         detail.alignment = .center
@@ -139,10 +228,10 @@ final class CoverView: NSView {
         NSLayoutConstraint.activate([
             column.centerXAnchor.constraint(equalTo: centerXAnchor),
             column.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
-            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
+            title.widthAnchor.constraint(lessThanOrEqualToConstant: 460), detail.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
             logWidth, logBox.heightAnchor.constraint(equalToConstant: 220),
         ])
-        wait("Starting igor…")
+        wait(nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -155,11 +244,20 @@ final class CoverView: NSView {
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.backgroundColor = NSColor.page.cgColor }
 
-    /// Just the logo at first: most starts are over before there's anything to read.
-    func wait(_ text: String, after seconds: TimeInterval = 1.5) {
-        show(title: "", detail: text, log: "", buttons: [])
+    var zoom: CGFloat { get { logo.zoom } set { logo.zoom = newValue } }
+    func splash(draws: Bool) { logo.splash(draws: draws) }
+    var splashLeft: TimeInterval { logo.splashLeft }
+
+    /// it has nothing to tell, and nothing to press
+    var isWaiting: Bool { logo.breathes }
+
+    /// Just the logo at first: most starts are over before there's anything to read. Nil: there isn't.
+    func wait(_ text: String?, after seconds: TimeInterval = 1.5) {
+        show(title: "", detail: text ?? "", log: "", buttons: [])
+        logo.breathes = true
         allInTheMiddle.isActive = false
         logoInTheMiddle.isActive = true
+        if text == nil { return }
         spinner.isHidden = false
         for view in [spinner, detail] { view.alphaValue = 0 }
         let show = DispatchWorkItem { [self] in
@@ -172,6 +270,7 @@ final class CoverView: NSView {
 
     func show(title: String, detail: String, log text: String, buttons: [PillButton]) {
         late?.cancel()
+        logo.breathes = false
         logoInTheMiddle.isActive = false
         allInTheMiddle.isActive = true
         spinner.stopAnimation(nil)

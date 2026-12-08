@@ -81,6 +81,9 @@ In **Settings → Web access**, press **Set up**, and fill in:
 Save. igor checks them at once and says what's missing. Then open `https://igor.example.com` on your phone. Added to the home
 screen, it looks like an app.
 
+The igor app on another Mac can open this address as well:
+[an igor that runs somewhere else](using-igor.md#an-igor-that-runs-somewhere-else).
+
 ### Turning it off
 
 Press **Turn off** in **Settings → Web access**. Then delete the Access application, and the tunnel with

@@ -75,7 +75,8 @@ You rarely need the whole thing:
   IGOR_API=http://127.0.0.1:7499 bun dev:web    # then open http://localhost:5173
   ```
 
-  `MOCK_SCENARIO=onboarding` starts it as a fresh install.
+  `MOCK_SCENARIO=onboarding` starts it as a fresh install. The Mac app's first page is at
+  http://localhost:5173/welcome.html, with a stand-in for the app (`src/web/dev/fake-shell.ts` says what it can pretend).
 - **The server**, without a computer or accounts, with a brain that only pretends: `bun src/server/dev-core.ts` (port 7421,
   its data in `~/.igor-dev-core`).
 

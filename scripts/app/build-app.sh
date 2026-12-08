@@ -45,7 +45,7 @@ info = dict(
     LSUIElement=True, NSHighResolutionCapable=True, NSPrincipalClass='NSApplication',
     NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True),
     NSMicrophoneUsageDescription='igor listens only while you record a voice note.',
-    NSLocalNetworkUsageDescription='Some connectors talk to programs and devices on your network.',
+    NSLocalNetworkUsageDescription='Some connectors talk to programs and devices on your network, and the igor you connect to may be there.',
     NSHumanReadableCopyright='MIT license. Free and open source.',
 )
 feed, key, home = (os.environ.get(n, '') for n in ('IGOR_UPDATE_FEED', 'IGOR_UPDATE_PUBLIC_KEY', 'IGOR_TEST_HOME'))

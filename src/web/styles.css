@@ -144,6 +144,28 @@
   }
 }
 
+@keyframes splash-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes splash-ring {
+  from {
+    stroke-dashoffset: 82;
+  }
+}
+@keyframes splash-dot {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+@keyframes splash-breath {
+  to {
+    opacity: 0.6;
+  }
+}
+
 @keyframes shimmer {
   from {
     background-position: 100% 0;
@@ -226,6 +248,44 @@
     .shimmer-text {
       animation: none;
       color: var(--muted-foreground);
+    }
+  }
+
+  /* igor's mark (Logo) draws itself, then rests, and breathes when the wait is long. The Mac app has the same on the cover
+     over its window (macos/Look.swift), so there the page's is complete from the start. --drawn: how far it is. */
+  .splash {
+    --at: calc(0s - var(--drawn, 0s));
+    > rect {
+      animation: splash-in 0.3s var(--at) ease-out both;
+    }
+    > circle {
+      transform-origin: 32px 32px;
+    }
+    > circle:nth-of-type(1) {
+      rotate: -90deg;
+      stroke-linecap: round;
+      /* its length is 81.7 */
+      stroke-dasharray: 82;
+      animation:
+        splash-ring 0.8s calc(var(--at) + 0.15s) cubic-bezier(0.3, 0.1, 0.2, 1) both,
+        splash-breath 1.8s calc(var(--at) + 1.8s) ease-in-out infinite alternate;
+    }
+    > circle:nth-of-type(2) {
+      animation: splash-dot 0.4s calc(var(--at) + 0.7s) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+  }
+  [data-desktop] .splash > :is(rect, circle:nth-of-type(n)) {
+    animation-delay: -2s, calc(var(--at) + 1.8s);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .splash {
+      animation: splash-in 0.3s var(--at) ease-out both;
+    }
+    .splash > * {
+      animation: none !important;
+    }
+    [data-desktop] .splash {
+      animation: none;
     }
   }
 
