@@ -225,7 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             main.showChooser(first: igor == nil) { reply(.success(state)) }
         case .here:
             reply(.success(true))
-            take(.here)
+            // a new one would say welcome, too
+            take(.here, path: home.hasIgor ? nil : "/new")
         case .elsewhere(let typed):
             do { try connect(Address(typed: typed), reply) } catch { reply(.failure(error as? Complaint ?? Complaint(text: error.localizedDescription))) }
         case .back:

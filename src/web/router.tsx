@@ -1,9 +1,10 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet, redirect } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet } from '@tanstack/react-router'
 import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { PageError } from './components/shell/page-error'
 import { UnsavedGuard } from './components/shell/unsaved-guard'
 import { IndexRedirect } from './routes/index-redirect'
+import { WelcomePage } from './routes/welcome'
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -17,13 +18,10 @@ const rootRoute = createRootRoute({
 
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: IndexRedirect })
 
-// the old step-by-step onboarding: making an assistant is now always the chat-first flow
 const welcomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/welcome',
-  beforeLoad: () => {
-    throw redirect({ to: '/new', replace: true })
-  },
+  component: WelcomePage,
 })
 
 /** Step 1: pick a brain (makes a draft) */

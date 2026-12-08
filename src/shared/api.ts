@@ -285,8 +285,8 @@ export interface UploadedFile {
  * Changes made by these tools publish `agents.changed` (and set Agent.selfEditedAt for profile/instructions).
  *
  * Web routes: /new (pick a brain → POST draft) and /new/<agentId> (the split-view setup of that draft;
- * reload-safe); Done → PATCH { setup: false } → /a/<slug>. /welcome redirects to /new; the index goes to
- * /new when SetupState.hasAgents is false. /a/<previous slug> redirects to /a/<slug>.
+ * reload-safe); Done → PATCH { setup: false } → /a/<slug>. The index goes to /welcome
+ * when there are no assistants, which leads to /new. /a/<previous slug> redirects to /a/<slug>.
  */
 
 /**

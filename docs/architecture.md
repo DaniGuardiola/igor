@@ -441,6 +441,8 @@ window quits the app.
   it from the web app's files in the bundle, as `igor-app://welcome/`, in a web view of its own. Only that view has the message
   handler the page uses (`src/web/welcome/shell.ts`), and igor's page stays as it was behind it, for who changes their mind.
   **Connect to Another igor…** opens it again, and so does `igor-app://choose`, which only igor's own page may open.
+  An igor without assistants says welcome with the same screen, in a browser, too (`/welcome`). Which igor isn't a question there:
+  its address was the answer. Who has just set one up in the app goes on at `/new`.
 - **Here**: the app starts igor, and gives the window its key as a cookie. The key is for this Mac's igor only. Cookies don't know
   ports, so it is taken out of the window before that shows another igor with an address on this machine (SSH leads to it).
 - **Elsewhere**: what somebody typed is cut down to its origin: https, or http on this machine and private networks. A code from a

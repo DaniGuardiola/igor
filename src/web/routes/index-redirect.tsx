@@ -9,7 +9,7 @@ import { readLocal } from '@web/lib/utils'
 
 export const LAST_AGENT_KEY = 'igor.lastAgent'
 
-/** "/" → making the first assistant on first run (resuming its setup), otherwise the one you used last. */
+/** "/" → the welcome on first run (or the assistant whose setup was begun), otherwise the one you used last. */
 export function IndexRedirect() {
   const setup = useSetup()
   const agents = useAgents()
@@ -29,7 +29,7 @@ export function IndexRedirect() {
   const finished = agents.data.filter((a) => !a.setup)
   if (!setup.data.hasAgents || finished.length === 0) {
     const draft = agents.data.find((a) => a.setup)
-    return draft ? <Navigate to="/new/$agentId" params={{ agentId: draft.id }} replace /> : <Navigate to="/new" replace />
+    return draft ? <Navigate to="/new/$agentId" params={{ agentId: draft.id }} replace /> : <Navigate to="/welcome" replace />
   }
   const last = readLocal(LAST_AGENT_KEY)
   const agent = finished.find((a) => a.slug === last) ?? finished[0]
@@ -37,10 +37,12 @@ export function IndexRedirect() {
 }
 
 let started: number | undefined
+/** for how many milliseconds the mark has been drawing itself */
+export const splashSince = () => performance.now() - (started ??= performance.now())
 
 /** The mark draws itself while the page waits. One after another (a page, then its data) they go on as the same one. */
 export function Splash() {
-  const [drawn] = useState(() => performance.now() - (started ??= performance.now()))
+  const [drawn] = useState(splashSince)
   return (
     <div className="flex h-dvh items-center justify-center" style={{ '--drawn': `${drawn}ms` } as CSSProperties}>
       <Logo className="splash size-10" />
