@@ -402,7 +402,7 @@ function ownerNameFrom(text: string): string {
 }
 
 async function setupRun(threadId: string, agent: Agent, text: string | null) {
-  setupThreads.add(threadId)
+  if (agent.setup) setupThreads.add(threadId)
   const t = log(threadId)
   t.running?.abort()
   const ctrl = new AbortController()
@@ -433,9 +433,11 @@ async function setupRun(threadId: string, agent: Agent, text: string | null) {
     await sleep(700, signal)
     if (text === null) {
       await say(
-        owner
-          ? `Hi ${owner.name}! I’m your new assistant, fresh out of the box. What would you like a hand with? Once I know, we can pick a name for me.`
-          : 'Hi! I’m your new assistant. I don’t have a name yet, and I’d like to get to know you first. What should I call you?',
+        !agent.setup
+          ? `Hi ${owner?.name ?? 'there'}, I’m ${agent.name}. Want me to look at your week and tell you what needs a bit of preparation?`
+          : owner
+            ? `Hi ${owner.name}! I’m your new assistant, fresh out of the box. What would you like a hand with? Once I know, we can pick a name for me.`
+            : 'Hi! I’m your new assistant. I don’t have a name yet, and I’d like to get to know you first. What should I call you?',
       )
     } else if (!owner) {
       const name = ownerNameFrom(text)
@@ -660,6 +662,8 @@ app.post('/api/agents', async (c) => {
   agents.push(agent)
   await new Promise((r) => setTimeout(r, 700))
   appEvent({ type: 'agents.changed' })
+  // made in one go: it writes first
+  if (input.hello) void setupRun(agent.mainThreadId, agent, null)
   return c.json(agent)
 })
 const detail = (a: Agent) => {

@@ -503,6 +503,30 @@ export function createAgents(s: Services): AgentsService {
     return rows.map(rowToAgent)
   }
 
+  /** What there is to connect to, and what of it the assistant can use. */
+  async function connectionLines(agent: Agent): Promise<string[]> {
+    try {
+      const connectors = await s.connectors.list()
+      if (!connectors.length) return []
+      return ['Connections in igor (id: name, state):', ...connectors.map((c) => `- ${c.id}: ${c.name}, ${c.state.replace(/_/g, ' ')}${agent.connectors.includes(c.id) ? ', you can use it' : ''}`)]
+    } catch (e) {
+      log.debug('kickoff: no connector list', e)
+      return []
+    }
+  }
+
+  /** The first words of an assistant that was made in one go (the first run), so its chat doesn't start empty. */
+  async function hello(agent: Agent) {
+    // an error would be the first thing in it; the empty chat says hello, too
+    if ((await s.brains.get(agent.brain).status()).state !== 'ready') return
+    const others = list().filter((a) => a.id !== agent.id && !a.setup)
+    const lines = [
+      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello first, in two or three short sentences: your name, and one concrete thing you could do for them right away, with what you are for and what you can use. Offer it, don't start on it. Don't list what you can do or explain the app.]`,
+      ...(await connectionLines(agent)),
+    ]
+    s.conversation.kickoff(agent.mainThreadId, lines.join('\n'))
+  }
+
   /** What a draft is told when it starts: who it's talking to and what it could connect to. */
   async function kickoffText(agent: Agent): Promise<string> {
     const owner = ownerProfile()
@@ -529,18 +553,7 @@ export function createAgents(s: Services): AgentsService {
       lines.push(
         `You'll work for ${owner.name} (you know their name: use it, don't ask for it). ${others.length ? `They have ${others.length} other assistant${others.length > 1 ? 's' : ''}.` : 'You will be their first assistant.'}`,
       )
-    try {
-      const connectors = await s.connectors.list()
-      if (connectors.length) {
-        lines.push('Connections in igor (id: name, state):')
-        for (const c of connectors) {
-          const on = agent.connectors.includes(c.id) ? ', you can use it' : ''
-          lines.push(`- ${c.id}: ${c.name}, ${c.state.replace(/_/g, ' ')}${on}`)
-        }
-      }
-    } catch (e) {
-      log.debug('kickoff: no connector list', e)
-    }
+    lines.push(...(await connectionLines(agent)))
     try {
       const accounts = s.matrix.accounts()
       const free = accounts.filter((a) => !a.agentId)
@@ -761,7 +774,9 @@ export function createAgents(s: Services): AgentsService {
         }
       }
       bus.publish({ type: 'agents.changed' })
-      return get(id)!
+      const agent = get(id)!
+      if (input.hello) await hello(agent).catch((e) => log.warn(`${slug} could not say hello`, e))
+      return agent
     },
 
     async createDraft(input: CreateDraftInput) {

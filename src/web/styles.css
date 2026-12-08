@@ -478,11 +478,20 @@
 }
 
 /* ---------------------------------------------------------------------------------------------
-   From the welcome to what comes next, the mark goes to its new place while the rest changes around it. Browsers that
-   can't do this just change the screen.
+   In the first run, what the next screen has, too, goes to its place there while the rest changes around it: the mark, the
+   picked provider's logo, the new assistant's face. Browsers that can't do this just change the screen.
    --------------------------------------------------------------------------------------------- */
 .mark {
   view-transition-name: mark;
+}
+.provider-claude {
+  view-transition-name: provider-claude;
+}
+.provider-chatgpt {
+  view-transition-name: provider-chatgpt;
+}
+.face {
+  view-transition-name: face;
 }
 ::view-transition {
   background: var(--background);
@@ -493,19 +502,39 @@
 ::view-transition-new(root) {
   animation: splash-in 0.45s 0.25s ease-out both;
 }
-::view-transition-group(mark) {
+::view-transition-group(mark),
+::view-transition-group(provider-claude),
+::view-transition-group(provider-chatgpt),
+::view-transition-group(face) {
   animation-duration: 0.7s;
   animation-timing-function: cubic-bezier(0.5, 0, 0.1, 1);
 }
-/* It looks the same in both places, so the old one goes all the way. Fading between them, Safari's is gone for a moment. */
-::view-transition-old(mark) {
+/* They look the same in both places, so the old one goes all the way. Fading between them, Safari's is gone for a moment. */
+::view-transition-old(mark),
+::view-transition-old(provider-claude),
+::view-transition-old(provider-chatgpt),
+::view-transition-old(face) {
   animation: none;
 }
-::view-transition-new(mark) {
+::view-transition-new(mark),
+::view-transition-new(provider-claude),
+::view-transition-new(provider-chatgpt),
+::view-transition-new(face) {
   display: none;
 }
+/* Not on the next screen: it goes with the rest. The other way round Safari doesn't draw it until the end, so on the new
+   screen nothing may have a name that the old one hasn't. */
+::view-transition-old(mark):only-child,
+::view-transition-old(provider-claude):only-child,
+::view-transition-old(provider-chatgpt):only-child,
+::view-transition-old(face):only-child {
+  animation: fade-out 0.2s ease-out both;
+}
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(mark) {
+  ::view-transition-group(mark),
+  ::view-transition-group(provider-claude),
+  ::view-transition-group(provider-chatgpt),
+  ::view-transition-group(face) {
     animation: none;
   }
 }

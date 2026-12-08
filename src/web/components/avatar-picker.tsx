@@ -23,12 +23,12 @@ export async function imageToDataUrl(file: File, size = 256): Promise<string> {
   }
 }
 
-export function AvatarPicker({ name, value, onChange, size = 72 }: { name: string; value: string | null; onChange: (v: string | null) => void; size?: number }) {
+export function AvatarPicker({ name, value, onChange, size = 72, className }: { name: string; value: string | null; onChange: (v: string | null) => void; size?: number; className?: string }) {
   const input = useRef<HTMLInputElement>(null)
   return (
     <div className="flex shrink-0 flex-col items-center gap-1.5">
       <button type="button" onClick={() => input.current?.click()} aria-label="Upload a picture" className="group relative rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
-        <AgentAvatar name={name} src={value} size={size} />
+        <AgentAvatar name={name} src={value} size={size} className={className} />
         <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
           <ImagePlus className="size-5" strokeWidth={1.75} />
         </span>

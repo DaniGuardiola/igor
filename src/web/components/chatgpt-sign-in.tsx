@@ -14,8 +14,8 @@ import { cn } from '@web/lib/utils'
 
 const POLL_MS = 3_000
 
-/** `primary`: signing in is what this page is for right now */
-export function ChatGptSignIn({ brain, className, primary = false }: { brain: BrainStatus; className?: string; primary?: boolean }) {
+/** `primary`: signing in is what this page is for right now. `auto`: it's all the page is for, so the code is fetched unasked. */
+export function ChatGptSignIn({ brain, className, primary = false, auto = false }: { brain: BrainStatus; className?: string; primary?: boolean; auto?: boolean }) {
   const qc = useQueryClient()
   const signedOut = brain.id === 'chatgpt' && brain.state === 'signed_out'
   const login = useQuery({
@@ -63,18 +63,33 @@ export function ChatGptSignIn({ brain, className, primary = false }: { brain: Br
         qc.setQueryData(keys.brains, list)
         void qc.invalidateQueries({ queryKey: keys.setup })
         const state = list.find((b) => b.id === 'chatgpt')?.state
-        if (state === 'ready') toast.success('ChatGPT is signed in.')
-        else if (state === 'signed_out' && live) setEnded(true)
+        if (state === 'ready') {
+          if (!auto) toast.success('ChatGPT is signed in.')
+        } else if (state === 'signed_out' && live) setEnded(true)
       })
-      .catch(() => {})
+      .catch(() => live && auto && setEnded(true))
     return () => {
       live = false
     }
-  }, [pending, qc])
+  }, [pending, qc, auto])
+
+  const asked = useRef(false)
+  const none = auto && signedOut && login.isSuccess && !login.data
+  const some = !!login.data
+  useEffect(() => {
+    // also one that was there already: when it ends, that's said, and it isn't quietly replaced
+    if (some) asked.current = true
+    if (!none || asked.current) return
+    asked.current = true
+    start.mutate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [none, some])
 
   if (!signedOut) return null
 
-  if (!pending) {
+  // fetched unasked: the code's place is there already
+  const fetching = auto && !pending && !ended && !start.isError
+  if (!pending && !fetching) {
     return (
       <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', className)}>
         <Button variant={primary ? 'primary' : 'outline'} size={primary ? 'md' : 'sm'} loading={start.isPending} onClick={() => start.mutate()}>
@@ -88,19 +103,27 @@ export function ChatGptSignIn({ brain, className, primary = false }: { brain: Br
   return (
     <div className={cn('flex w-full max-w-sm flex-col gap-3', className)}>
       <div className="flex items-center justify-between gap-2 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
-        <code aria-label="Sign-in code" className="font-mono text-[24px] leading-none font-semibold tracking-[0.12em] text-foreground select-all">
-          {pending.code}
+        <code aria-label="Sign-in code" className="flex h-8 items-center font-mono text-[24px] leading-none font-semibold tracking-[0.12em] text-foreground select-all">
+          {pending ? pending.code : <Spinner className="size-5" />}
         </code>
-        <CopyButton what="code" text={pending.code} />
+        {pending ? <CopyButton what="code" text={pending.code} /> : null}
       </div>
-      <a href={pending.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'primary' })}>
-        <span className="truncate">Enter it at {hostOf(pending.url)}</span>
-        <ExternalLink />
-      </a>
-      <p className="flex items-center justify-center gap-2 text-[13px] text-muted-foreground">
-        <Spinner className="size-3.5" />
-        Waiting for you to sign in
-      </p>
+      {pending ? (
+        <a href={pending.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'primary', size: auto ? 'lg' : 'md' })}>
+          <span className="truncate">Enter it at {hostOf(pending.url)}</span>
+          <ExternalLink />
+        </a>
+      ) : (
+        <Button size="lg" disabled>
+          Enter it at ChatGPT
+        </Button>
+      )}
+      {auto ? null : (
+        <p className="flex items-center justify-center gap-2 text-[13px] text-muted-foreground">
+          <Spinner className="size-3.5" />
+          Waiting for you to sign in
+        </p>
+      )}
     </div>
   )
 }

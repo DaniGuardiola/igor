@@ -5,6 +5,7 @@ import { Check, RotateCcw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { ComputerSetupStep, ComputerStatus } from '@shared/types'
+import { StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@web/lib/api'
@@ -13,7 +14,7 @@ import { cn } from '@web/lib/utils'
 
 /** a build on igor's machine takes the download's place */
 const STEPS: { ids: ComputerSetupStep[]; label: (s: ComputerSetupStep, machine: string) => string }[] = [
-  { ids: ['vm'], label: (_, machine) => `Create a small Linux machine on ${machine}` },
+  { ids: ['vm'], label: () => 'Create a small Linux machine' },
   { ids: ['download', 'build'], label: (s, machine) => (s === 'build' ? `Build its software on ${machine} (this takes a while)` : 'Download its software') },
   { ids: ['test'], label: () => 'Check that everything works' },
   { ids: ['start'], label: () => 'Start it' },
@@ -27,7 +28,8 @@ export function useComputerSetup() {
   return c.data
 }
 
-export function ComputerSetupCard({ status: c, className }: { status: ComputerStatus; className?: string }) {
+/** `page`: it has the screen to itself, with the title and without the card */
+export function ComputerSetupCard({ status: c, page = false, className }: { status: ComputerStatus; page?: boolean; className?: string }) {
   const machine = useMachine()
   const qc = useQueryClient()
   const [retrying, setRetrying] = useState(false)
@@ -45,7 +47,15 @@ export function ComputerSetupCard({ status: c, className }: { status: ComputerSt
   }
   // "Try again" answers once it has been going for a while: show what it does meanwhile
   if (failed && !c.setup && !retrying)
-    return (
+    return page ? (
+      <div className={className} role="status">
+        <StepTitle>The computer isn’t ready</StepTitle>
+        {c.detail ? <p className="mx-auto mt-4 max-w-sm text-center text-[14.5px] leading-relaxed break-words text-muted-foreground">{c.detail}</p> : null}
+        <Button size="lg" className="mx-auto mt-7 flex" onClick={() => void retry()}>
+          Try again
+        </Button>
+      </div>
+    ) : (
       <div className={cn('rounded-2xl border border-warning/40 bg-warning-soft/60 p-4 text-left sm:p-5', className)} role="status">
         <p className="flex items-center gap-2 text-[14.5px] font-semibold">
           <TriangleAlert className="size-4 shrink-0 text-warning-foreground" /> Your assistants’ computer isn’t ready
@@ -60,14 +70,14 @@ export function ComputerSetupCard({ status: c, className }: { status: ComputerSt
   const step = c.setup?.step ?? (c.state === 'starting' ? 'start' : 'vm')
   const at = STEPS.findIndex((s) => s.ids.includes(step))
   return (
-    <div className={cn('rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
-      <p className="text-[14.5px] font-semibold">Getting your assistants’ computer ready</p>
-      <ol className="mt-3.5 space-y-2.5">
+    <div className={cn(!page && 'rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
+      {page ? <StepTitle>Setting up the computer</StepTitle> : <p className="text-[14.5px] font-semibold">Getting your assistants’ computer ready</p>}
+      <ol className={page ? 'mx-auto mt-9 max-w-xs space-y-4' : 'mt-3.5 space-y-2.5'}>
         {STEPS.map((s, i) => {
           const now = i === at
           const pct = now && c.setup?.fraction != null ? Math.round(c.setup.fraction * 100) : null
           return (
-            <li key={s.ids[0]} aria-current={now ? 'step' : undefined} className={cn('flex gap-2.5 text-[13.5px] leading-5', i > at && 'text-subtle-foreground')}>
+            <li key={s.ids[0]} aria-current={now ? 'step' : undefined} className={cn('flex gap-2.5 leading-5', page ? 'text-[15px]' : 'text-[13.5px]', i > at && 'text-subtle-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center">
                 {i < at ? (
                   <Check className="size-4 text-success" strokeWidth={2.5} aria-label="Done" />

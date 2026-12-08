@@ -16,8 +16,20 @@ const POLL_MS = 5_000
 /** how long "Sign out of Claude" waits for the second tap */
 const CONFIRM_MS = 4_000
 
-/** `primary`: signing in is what this page is for right now */
-export function ClaudeSignIn({ brain, className, allowSignOut = false, primary = false }: { brain: BrainStatus; className?: string; allowSignOut?: boolean; primary?: boolean }) {
+/** `primary`: signing in is what this page is for right now. `auto`: it's all the page is for, so the link is fetched unasked. */
+export function ClaudeSignIn({
+  brain,
+  className,
+  allowSignOut = false,
+  primary = false,
+  auto = false,
+}: {
+  brain: BrainStatus
+  className?: string
+  allowSignOut?: boolean
+  primary?: boolean
+  auto?: boolean
+}) {
   const qc = useQueryClient()
   const signedOut = brain.id === 'claude' && brain.state === 'signed_out'
   const login = useQuery({
@@ -71,7 +83,7 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
       qc.setQueryData(keys.claudeLogin, null)
       setCode('')
       refresh(status)
-      toast.success('Claude is signed in.')
+      if (!auto) toast.success('Claude is signed in.')
     },
     onError: (e) => {
       if (cancelled.current) return
@@ -106,6 +118,17 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
     },
     onSettled: () => qc.setQueryData(keys.claudeLogin, null),
   })
+  const asked = useRef(false)
+  const none = auto && signedOut && login.isSuccess && !login.data
+  const some = !!login.data
+  useEffect(() => {
+    // also one that was there already: when it ends, that's said, and it isn't quietly replaced
+    if (some) asked.current = true
+    if (!none || asked.current) return
+    asked.current = true
+    start.mutate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [none, some])
   const signOut = useMutation({
     mutationFn: api.signOutClaude,
     onSuccess: (status) => refresh(status),
@@ -136,9 +159,11 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
     )
   }
 
-  if (!pending) {
+  // fetched unasked: the form is there already, its link comes
+  const fetching = auto && !pending && !error
+  if (!pending && !fetching) {
     return (
-      <div className={cn('space-y-2', className)}>
+      <div className={cn('flex flex-col items-center gap-3', !primary && 'items-start gap-2', className)}>
         <Button variant={primary ? 'primary' : 'outline'} size={primary ? 'md' : 'sm'} loading={start.isPending} onClick={() => start.mutate()}>
           {start.isPending ? 'Getting the sign-in link…' : error ? 'Try again' : 'Sign in to Claude'}
         </Button>
@@ -150,10 +175,16 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
   const value = code.trim()
   return (
     <div className={cn('flex w-full max-w-sm flex-col gap-3', className)}>
-      <a href={pending.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: value ? 'outline' : 'primary' })}>
-        <span className="truncate">Open {hostOf(pending.url)}</span>
-        <ExternalLink />
-      </a>
+      {pending ? (
+        <a href={pending.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: value ? 'outline' : 'primary', size: auto ? 'lg' : 'md' })}>
+          <span className="truncate">{auto ? 'Sign in to Claude' : `Open ${hostOf(pending.url)}`}</span>
+          <ExternalLink />
+        </a>
+      ) : (
+        <Button size="lg" loading>
+          Sign in to Claude
+        </Button>
+      )}
       <form
         className="flex items-center gap-2"
         onSubmit={(e) => {
@@ -172,19 +203,21 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
           spellCheck={false}
           className="min-w-0 flex-1 sm:text-[13px]"
         />
-        <Button type="submit" variant={value ? 'primary' : 'outline'} loading={submit.isPending} disabled={!value}>
+        <Button type="submit" variant={value ? 'primary' : 'outline'} size={auto ? 'lg' : 'md'} loading={submit.isPending} disabled={!value || !pending}>
           Finish
         </Button>
       </form>
       {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
-      <button
-        type="button"
-        onClick={() => cancel.mutate()}
-        disabled={cancel.isPending}
-        className="self-center rounded text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        Cancel
-      </button>
+      {auto ? null : (
+        <button
+          type="button"
+          onClick={() => cancel.mutate()}
+          disabled={cancel.isPending}
+          className="self-center rounded text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
+          Cancel
+        </button>
+      )}
     </div>
   )
 }

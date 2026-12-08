@@ -110,8 +110,8 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   Default agent instructions (written to AGENTS.md) name no person.
 - The Matrix owner (who a bot talks to) is `OwnerProfile.matrixUserId` (Settings → Matrix); each channel row's
   `config.ownerUserId` follows it, never a default.
-- Web: on first run the new assistant asks for the name in its setup chat (`set_owner_profile`), or
-  the owner types it in the setup panel; when assistants exist but no name is saved, the app asks
+- Web: the first run asks for the name in a step of its own (`routes/first-run.tsx`) and saves the browser's timezone
+  with it; when assistants exist but no name is saved, the app asks
   once per visit in a small dialog (`components/owner-prompt.tsx`).
 
 ## Data model (see `src/server/db.ts` for the authoritative schema)
@@ -442,7 +442,8 @@ window quits the app.
   handler the page uses (`src/web/welcome/shell.ts`), and igor's page stays as it was behind it, for who changes their mind.
   **Connect to Another igor…** opens it again, and so does `igor-app://choose`, which only igor's own page may open.
   An igor without assistants says welcome with the same screen, in a browser, too (`/welcome`). Which igor isn't a question there:
-  its address was the answer. Who has just set one up in the app goes on at `/new`.
+  its address was the answer. Who has just set one up in the app goes on at `/new`, which without any assistant is the rest of
+  the first run (`src/web/routes/first-run.tsx`): provider, computer, sign-in, apps, their name, the assistant.
 - **Here**: the app starts igor, and gives the window its key as a cookie. The key is for this Mac's igor only. Cookies don't know
   ports, so it is taken out of the window before that shows another igor with an address on this machine (SSH leads to it).
 - **Elsewhere**: what somebody typed is cut down to its origin: https, or http on this machine and private networks. A code from a

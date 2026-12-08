@@ -3,6 +3,7 @@ import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { PageError } from './components/shell/page-error'
 import { UnsavedGuard } from './components/shell/unsaved-guard'
+import { firstRunSearch } from './lib/first-run'
 import { IndexRedirect } from './routes/index-redirect'
 import { WelcomePage } from './routes/welcome'
 
@@ -24,10 +25,11 @@ const welcomeRoute = createRoute({
   component: WelcomePage,
 })
 
-/** Step 1: pick a brain (makes a draft) */
+/** The first run, one step at a time; after that: pick a provider, which makes a draft */
 const newAgentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/new',
+  validateSearch: firstRunSearch,
   component: lazyRouteComponent(() => import('./routes/new-assistant'), 'NewAssistantPage'),
 })
 

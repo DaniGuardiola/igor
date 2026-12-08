@@ -415,6 +415,28 @@ test("a draft whose brain isn't ready waits quietly, then greets once it is (and
   }
 })
 
+test('an assistant made in one go says hello when asked to, and nothing otherwise', async () => {
+  const k = services(() => [{ text: 'Hi, I am Juno.' }])
+  try {
+    const quiet = await k.s.agents.create({ name: 'Quiet', description: '', instructions: '', brain: 'claude' })
+    assert.equal(k.s.conversation.isRunning(quiet.mainThreadId), false)
+    const before = k.brain.stats.inputs.length
+    const juno = await k.s.agents.create({ name: 'Juno', description: 'Plans the week', instructions: '', brain: 'claude', hello: true })
+    assert.equal(juno.setup, false)
+    await waitFor(() => k.brain.stats.inputs.length === before + 1, 3000, 'hello')
+    await idle(k, juno.mainThreadId)
+    assert.match(k.brain.stats.inputs.at(-1)!.text, /just made you/)
+    const said = k.s.threads.messages(juno.mainThreadId).messages
+    assert.deepEqual(
+      said.map((m) => m.role),
+      ['assistant'],
+      'only its own words are in the chat',
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
 test("the owner's change notes survive a turn that fails", async () => {
   const k = services()
   try {

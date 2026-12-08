@@ -37,6 +37,8 @@ import { endLeftovers } from './proc'
 
 const log = logger('connectors')
 const HEALTH_TTL = 20_000
+/** signing in with what didn't work isn't tried again all the time */
+const DOUBTED_TTL = 60_000
 const MAX_DESCRIPTION = 1500
 const NATIVE_DEADLINE = 240_000
 const MCP_TIMEOUT = 120_000
@@ -285,20 +287,26 @@ export function createConnectors(s: Services): ConnectorsService {
   // ── health ──
   function forgetHealth(id: string) {
     health.delete(id)
+    doubted.delete(id)
     forgotten.set(id, (forgotten.get(id) ?? 0) + 1)
   }
 
+  /** the last thorough check failed (signed out, a wrong password): the quick one, which doesn't look at that, can't overrule it */
+  const doubted = new Set<string>()
+
   async function healthOf(def: ConnectorDef, fresh = false): Promise<Health> {
     const c = health.get(def.id)
-    if (!fresh && c && Date.now() - c.at < HEALTH_TTL) return c.h
+    const thorough = def.deepCheck && doubted.has(def.id)
+    if (!fresh && c && Date.now() - c.at < (thorough ? DOUBTED_TTL : HEALTH_TTL)) return c.h
     const since = forgotten.get(def.id)
     let h: Health
     try {
-      h = notInstalled(def) ?? (await def.health())
+      h = notInstalled(def) ?? (thorough ? await def.deepCheck!() : await def.health())
     } catch (e) {
       h = broken(errMsg(e))
     }
     if (forgotten.get(def.id) !== since) return healthOf(def)
+    if (h.state === 'ready') doubted.delete(def.id)
     const prev = health.get(def.id)?.h
     health.set(def.id, { at: Date.now(), h })
     if (prev && (prev.state !== h.state || prev.detail !== h.detail)) changed()
@@ -352,10 +360,11 @@ export function createConnectors(s: Services): ConnectorsService {
           entry.abort = null
         },
       )
-      .finally(() => {
+      .finally(async () => {
         // whatever it started with (a server that couldn't launch, a cached "needs setup") is stale now
         dropConnection(def.id)
         bump(def.id)
+        if (enabled(def.id) && !installs.has(def.id)) await checkDef(def, CREATE_CHECK_TIMEOUT)
         changed()
       })
   }
@@ -427,7 +436,10 @@ export function createConnectors(s: Services): ConnectorsService {
     } catch (e) {
       h = broken(errMsg(e))
     }
-    if (forgotten.get(def.id) === since) health.set(def.id, { at: Date.now(), h })
+    if (forgotten.get(def.id) !== since) return
+    if (h.state === 'ready') doubted.delete(def.id)
+    else doubted.add(def.id)
+    health.set(def.id, { at: Date.now(), h })
   }
 
   // ── MCP connections ──
@@ -826,7 +838,9 @@ export function createConnectors(s: Services): ConnectorsService {
         next[k] = value
       }
       await applyValues(def, next)
-      return detailOf(def, true)
+      // whether they're the right ones, too
+      if (enabled(id)) await checkDef(def, CREATE_CHECK_TIMEOUT)
+      return detailOf(def)
     },
 
     async setToolPolicy(id, tool, policy) {

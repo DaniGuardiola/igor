@@ -50,15 +50,15 @@ An Intel Mac can [run igor from source](docs/development.md#run-it-from-source).
 
 1. **Press Set up igor on this Mac.** Nothing starts or downloads before that. Is your igor on another Mac already? Then
    choose the other button, and [this app is its window](docs/using-igor.md#an-igor-that-runs-somewhere-else).
-2. **Pick Claude or ChatGPT.** igor gets the assistants' computer ready meanwhile: a 2.4 GB download, only this once.
+2. **Pick Claude or ChatGPT.** igor then gets the assistants' computer ready: a 2.4 GB download, only this once.
 3. **Sign in.** Claude gives you a code to paste into igor (its page says Claude Code: that's the Claude in igor's
    computer). ChatGPT asks for the code igor shows.
-4. **Say hello.** Your first assistant asks your name, and you settle its name, its job and its picture together. Press
-   **Done** when you like it.
+4. **Connect your apps**, or leave that for [later](#connect-your-stuff).
+5. **Name your first assistant.** It says hello, and you're set.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setup-dark.webp">
-  <img src="docs/images/setup-light.webp" alt="Setting up an assistant by chatting with it, with its profile next to the chat">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-run-dark.webp">
+  <img src="docs/images/first-run-light.webp" alt="The last step of the first run: your first assistant, with a name and what it is for">
 </picture>
 
 From then on, just write to it. What else it can do is in the [guide](docs/using-igor.md).

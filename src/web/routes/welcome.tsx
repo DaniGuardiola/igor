@@ -32,7 +32,7 @@ export function WelcomePage() {
     if (!splash && e.target === document.body) start()
   })
 
-  if (agents.data?.length) return <Navigate to="/" replace />
+  if (agents.data?.some((a) => !a.setup)) return <Navigate to="/" replace />
   return (
     <Frame splash={splash} drawing={splash} drawn={drawn}>
       <Screen key="welcome" slow={drawn < DRAWN}>

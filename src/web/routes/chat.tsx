@@ -87,7 +87,7 @@ function Chat({ agent }: { agent: Agent }) {
           </>
         }
       >
-        <AgentAvatar name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
+        <AgentAvatar className="face" name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
         <div className="min-w-0 leading-tight">
           <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent.name}</h1>
           <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>{status?.text ?? agent.description}</p>

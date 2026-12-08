@@ -67,6 +67,7 @@ const createAgentSchema = z.object({
     .max(8 * 1024 * 1024)
     .nullable()
     .optional(),
+  hello: z.boolean().optional(),
 })
 // the chat-first setup at /new: a nameless draft whose assistant greets the owner
 const createDraftSchema = z.object({
@@ -75,14 +76,17 @@ const createDraftSchema = z.object({
   model: z.string().max(100).optional(),
   timezone: z.string().max(100).optional(),
 })
-const updateAgentSchema = createAgentSchema.partial().extend({
-  name: z.string().trim().min(1, 'The agent needs a name.').max(60).optional(),
-  description: z.string().max(300).optional(),
-  instructions: z.string().max(100_000).optional(),
-  brain: brain.optional(),
-  matrixBotId: z.string().max(200).nullable().optional(),
-  setup: z.literal(false, { message: 'Setup can only be finished (setup: false).' }).optional(),
-})
+const updateAgentSchema = createAgentSchema
+  .omit({ hello: true })
+  .partial()
+  .extend({
+    name: z.string().trim().min(1, 'The agent needs a name.').max(60).optional(),
+    description: z.string().max(300).optional(),
+    instructions: z.string().max(100_000).optional(),
+    brain: brain.optional(),
+    matrixBotId: z.string().max(200).nullable().optional(),
+    setup: z.literal(false, { message: 'Setup can only be finished (setup: false).' }).optional(),
+  })
 const matrixAccountSchema = z.object({
   homeserver: z.string().max(300).optional(),
   username: z.string({ message: 'Enter the username of the Matrix account.' }).max(300),

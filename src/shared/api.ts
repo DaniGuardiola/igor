@@ -42,6 +42,8 @@ export interface CreateAgentInput {
    * GET /api/agents/:id/avatars (reuse an earlier picture, e.g. one the assistant drew), or null (monogram)
    */
   avatar?: string | null
+  /** it writes first, as soon as it's made (the first run) */
+  hello?: boolean
 }
 
 /**
@@ -61,7 +63,7 @@ export interface CreateDraftInput {
 /** body of POST /api/agents: a draft (the default UX) or a fully specified agent (kept for API use) */
 export type CreateAgentRequest = CreateAgentInput | CreateDraftInput
 
-export interface UpdateAgentInput extends Partial<Omit<CreateAgentInput, 'matrixBotId'>> {
+export interface UpdateAgentInput extends Partial<Omit<CreateAgentInput, 'matrixBotId' | 'hello'>> {
   /** attach a Matrix account (MatrixAccount.id); null detaches the current one */
   matrixBotId?: string | null
   /**

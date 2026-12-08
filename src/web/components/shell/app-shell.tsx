@@ -43,10 +43,13 @@ export function AppShell() {
 
   // First run: no assistants yet → make one. The other pages stay reachable (the welcome page's menu and
   // a draft's action cards lead there), with a way back.
-  const noAssistants = !!setup.data && !setup.data.hasAgents && !!agents.data && !agents.data.some((a) => a.setup)
+  const noAssistants = !!setup.data && !setup.data.hasAgents && !!agents.data && !agents.data.some((a) => !a.setup)
+  const slug = /^\/a\/([^/]+)/.exec(pathname)?.[1]
+  // a draft's address leads to its setup (MovedRedirect)
+  const nobody = noAssistants && !!slug && !agents.data?.some((a) => a.slug === slug || a.previousSlugs.includes(slug))
   useEffect(() => {
-    if (noAssistants && !/^\/(computer|connectors|settings)(\/|$)/.test(pathname)) void navigate({ to: '/new', replace: true })
-  }, [noAssistants, pathname, navigate])
+    if (nobody) void navigate({ to: '/new', replace: true })
+  }, [nobody, navigate])
 
   // ⌘K / Ctrl+K
   useEffect(() => {

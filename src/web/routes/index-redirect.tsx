@@ -9,7 +9,7 @@ import { readLocal } from '@web/lib/utils'
 
 export const LAST_AGENT_KEY = 'igor.lastAgent'
 
-/** "/" → the welcome on first run (or the assistant whose setup was begun), otherwise the one you used last. */
+/** "/" → the welcome on first run, otherwise the assistant you used last. */
 export function IndexRedirect() {
   const setup = useSetup()
   const agents = useAgents()
@@ -27,8 +27,9 @@ export function IndexRedirect() {
   }
   if (!setup.data || !agents.data) return <Splash />
   const finished = agents.data.filter((a) => !a.setup)
-  if (!setup.data.hasAgents || finished.length === 0) {
-    const draft = agents.data.find((a) => a.setup)
+  if (!finished.length) {
+    // begun in a chat, and somebody by now
+    const draft = agents.data.find((a) => a.setup && a.name.trim())
     return draft ? <Navigate to="/new/$agentId" params={{ agentId: draft.id }} replace /> : <Navigate to="/welcome" replace />
   }
   const last = readLocal(LAST_AGENT_KEY)
