@@ -28,15 +28,17 @@ const LOGO: Record<BrainId, { className: string; path: string }> = {
   },
 }
 
-export function BrainMark({ id, className }: { id: BrainId; className?: string }) {
-  return (
-    <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted dark:bg-accent', className)}>
-      <svg viewBox="0 0 24 24" className={cn('size-[22px]', LOGO[id].className)} aria-hidden="true">
-        <path d={LOGO[id].path} />
-      </svg>
-    </span>
-  )
-}
+export const BrainLogo = ({ id, className }: { id: BrainId; className?: string }) => (
+  <svg viewBox="0 0 24 24" className={cn(LOGO[id].className, className)} aria-hidden="true">
+    <path d={LOGO[id].path} />
+  </svg>
+)
+
+export const BrainMark = ({ id, className }: { id: BrainId; className?: string }) => (
+  <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted dark:bg-accent', className)}>
+    <BrainLogo id={id} className="size-[22px]" />
+  </span>
+)
 
 export function connectorTone(c: ConnectorInfo) {
   switch (c.state) {

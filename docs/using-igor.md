@@ -92,7 +92,7 @@ They use it for whatever no connector covers: booking forms, shops, portals.
 
 ## Assistants
 
-Press **New assistant**, pick its brain (Claude or ChatGPT), and chat it into shape: it settles its
+Press **New assistant**, pick Claude or ChatGPT, and chat it into shape: it settles its
 name, purpose and picture with you. Rather fill in a form? The profile panel next to the chat has
 everything. Its role and personality are plain text you can edit whenever you like, and its settings
 say which connectors it can use.

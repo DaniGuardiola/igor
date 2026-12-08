@@ -50,10 +50,9 @@ An Intel Mac can [run igor from source](docs/development.md#run-it-from-source).
 
 1. **Press Set up igor on this Mac.** Nothing starts or downloads before that. Is your igor on another Mac already? Then
    choose the other button, and [this app is its window](docs/using-igor.md#an-igor-that-runs-somewhere-else).
-2. **igor sets up the assistants' computer** by itself, with the progress on screen. It downloads 2.4 GB: a few
-   minutes on a good connection, and only this once.
-3. **Sign in to Claude or ChatGPT.** Press **Sign in to Claude**, open the link, and paste the code from that page back into
-   igor. (The page says to paste it into Claude Code: that's the Claude in igor's computer.)
+2. **Pick Claude or ChatGPT.** igor gets the assistants' computer ready meanwhile: a 2.4 GB download, only this once.
+3. **Sign in.** Claude gives you a code to paste into igor (its page says Claude Code: that's the Claude in igor's
+   computer). ChatGPT asks for the code igor shows.
 4. **Say hello.** Your first assistant asks your name, and you settle its name, its job and its picture together. Press
    **Done** when you like it.
 

@@ -9,7 +9,7 @@ import { Frame, Hello, LEAVE, Part, Screen, useKey } from './frame'
 import { shell, type ShellState } from './shell'
 
 const GUIDE = 'https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md#a-web-address'
-const COST = 'It takes a few minutes and a 2.4 GB download.'
+const COST = 'A 2.4 GB download, a few minutes.'
 
 const wait = (seconds: number) => new Promise((r) => setTimeout(r, seconds * 1000))
 
@@ -65,7 +65,7 @@ export function Welcome({ known, state }: { known: ShellState | null; state: Pro
               Set up igor on this Mac
             </Button>
             <Problem>{error}</Problem>
-            <p className="mx-auto mt-4 max-w-[20rem] text-[13.5px] leading-relaxed text-balance text-muted-foreground">{COST} Your assistants get a computer of their own.</p>
+            <p className="mx-auto mt-4 max-w-[20rem] text-[13.5px] leading-relaxed text-balance text-muted-foreground">{COST}</p>
           </Part>
           <Part className="mt-[clamp(1rem,4dvh,2rem)]">
             <Button

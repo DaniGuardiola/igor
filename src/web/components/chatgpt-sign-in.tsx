@@ -85,28 +85,21 @@ export function ChatGptSignIn({ brain, className, primary = false }: { brain: Br
     )
   }
 
-  const until = new Date(pending.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   return (
-    <div className={cn('rounded-xl border bg-background p-4', className)}>
-      <ol className="space-y-4">
-        <li>
-          <p className="text-[13px] text-muted-foreground">1. Open the ChatGPT sign-in page</p>
-          <a href={pending.url} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2 max-w-full')}>
-            <span className="truncate">Open {hostOf(pending.url)}</span>
-            <ExternalLink />
-          </a>
-        </li>
-        <li>
-          <p className="text-[13px] text-muted-foreground">2. Enter this code</p>
-          <div className="mt-1.5 flex items-center gap-2">
-            <code className="font-mono text-[26px] leading-none font-semibold tracking-[0.12em] text-foreground select-all">{pending.code}</code>
-            <CopyButton what="code" text={pending.code} />
-          </div>
-        </li>
-      </ol>
-      <p className="mt-4 flex items-center gap-2 text-[13px] text-muted-foreground">
+    <div className={cn('flex w-full max-w-sm flex-col gap-3', className)}>
+      <div className="flex items-center justify-between gap-2 rounded-xl border bg-card py-2.5 pr-2.5 pl-4">
+        <code aria-label="Sign-in code" className="font-mono text-[24px] leading-none font-semibold tracking-[0.12em] text-foreground select-all">
+          {pending.code}
+        </code>
+        <CopyButton what="code" text={pending.code} />
+      </div>
+      <a href={pending.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'primary' })}>
+        <span className="truncate">Enter it at {hostOf(pending.url)}</span>
+        <ExternalLink />
+      </a>
+      <p className="flex items-center justify-center gap-2 text-[13px] text-muted-foreground">
         <Spinner className="size-3.5" />
-        Waiting for you to finish. The code works until {until}.
+        Waiting for you to sign in
       </p>
     </div>
   )

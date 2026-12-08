@@ -1,42 +1,46 @@
-// /new — step 1 of making an assistant (first run too): pick the brain it thinks with. Continue makes a
-// draft on the server, which greets you right away; the rest happens at /new/<id> (setup.tsx).
+// /new — making an assistant (the first one, too) starts with whose models it thinks with. That makes a draft on the
+// server; the rest, like signing in, happens at /new/<id> (setup.tsx).
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowRight, Cable, Check, MenuIcon, Monitor, RotateCcw, Settings, X } from 'lucide-react'
+import { ArrowRight, Cable, MenuIcon, Monitor, RotateCcw, Settings, X } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import type { Agent, BrainId, BrainStatus } from '@shared/types'
-import { ChatGptSignIn } from '@web/components/chatgpt-sign-in'
-import { ClaudeSignIn } from '@web/components/claude-sign-in'
-import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { Logo } from '@web/components/shell/logo'
-import { BrainMark, brainState } from '@web/components/status'
+import { BrainLogo } from '@web/components/status'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { Menu } from '@web/components/ui/menu'
-import { Pill } from '@web/components/ui/pill'
+import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@web/lib/api'
+import { isDesktopApp } from '@web/lib/desktop'
 import { keys, useAgents, useBrains } from '@web/lib/queries'
 import { agentName, browserTimezone, cn } from '@web/lib/utils'
 import { Splash } from './index-redirect'
-
-const BRAIN_BLURB: Record<BrainId, string> = {
-  claude: 'Anthropic’s models, with your Claude plan.',
-  chatgpt: 'OpenAI’s models, with your ChatGPT plan.',
-}
-
-/** Claude when it's ready (or nothing is), otherwise the first brain that is. */
-export function defaultBrain(brains: BrainStatus[]): BrainId {
-  const claude = brains.find((b) => b.id === 'claude')
-  if (claude?.state === 'ready' || !brains.some((b) => b.state === 'ready')) return 'claude'
-  return brains.find((b) => b.state === 'ready')?.id ?? 'claude'
-}
 
 export function NewAssistantPage() {
   const brains = useBrains()
   const agents = useAgents()
   const error = brains.error ?? agents.error
+  const ready = !!brains.data && !!agents.data
+  const [shown, setShown] = useState(ready)
+  useEffect(() => {
+    if (!ready || shown) return
+    // like from the welcome, also when this is the first page: after the app's own welcome
+    const show = () => (document.startViewTransition ? document.startViewTransition(() => flushSync(() => setShown(true))) : setShown(true))
+    if (!isDesktopApp()) return void show()
+    // its cover goes when the page has loaded
+    let t: ReturnType<typeof setTimeout>
+    const uncovered = () => (t = setTimeout(show, 250))
+    if (document.readyState === 'complete') uncovered()
+    else addEventListener('load', uncovered, { once: true })
+    return () => {
+      removeEventListener('load', uncovered)
+      clearTimeout(t)
+    }
+  }, [ready, shown])
   if (error)
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
@@ -47,25 +51,20 @@ export function NewAssistantPage() {
         </Button>
       </div>
     )
-  if (!brains.data || !agents.data) return <Splash />
-  return <PickBrain brains={brains.data} agents={agents.data} />
+  if (!shown || !brains.data || !agents.data) return <Splash />
+  return <PickProvider brains={brains.data} agents={agents.data} />
 }
 
-function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] }) {
+function PickProvider({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const firstRun = !agents.some((a) => !a.setup)
   const drafts = agents.filter((a) => a.setup)
-  const [brain, setBrain] = useState<BrainId>(() => defaultBrain(brains))
-  const [creating, setCreating] = useState(false)
-  const picked = brains.find((b) => b.id === brain)
-  const computer = useComputerSetup()
-  // the sign-ins happen on the computer: the first time, it's what everything waits for
-  const settingUp = computer && computer.state !== 'running' && (firstRun || brains.some((b) => b.state === 'waiting')) ? computer : null
-  const canAnswer = picked?.state === 'ready' || picked?.state === 'rate_limited'
+  const [picked, setPicked] = useState<BrainId | null>(null)
 
-  const create = async () => {
-    setCreating(true)
+  const pick = async (brain: BrainId) => {
+    if (picked) return
+    setPicked(brain)
     try {
       const agent = await api.createDraft({ brain, timezone: browserTimezone() })
       qc.setQueryData(keys.agents, (list: Agent[] | undefined) => (list ? [...list.filter((a) => a.id !== agent.id), agent] : list))
@@ -73,14 +72,14 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
       void navigate({ to: '/new/$agentId', params: { agentId: agent.id } })
     } catch (e) {
       toast.error(humanError(e))
-      setCreating(false)
+      setPicked(null)
     }
   }
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="top-bar flex h-16 shrink-0 items-center gap-3 px-4 pt-safe sm:px-6 desktop:sticky desktop:top-0 desktop:z-10 desktop:bg-background/85 desktop:backdrop-blur-md">
-        <Logo className="size-7 desktop:hidden" />
+        <Logo className={cn('mark size-7 desktop:size-6', !firstRun && 'desktop:hidden')} />
         <div className="flex-1" />
         {!firstRun ? (
           <Link to="/" aria-label="Cancel" className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
@@ -103,122 +102,46 @@ function PickBrain({ brains, agents }: { brains: BrainStatus[]; agents: Agent[] 
         )}
       </header>
 
-      <main className="flex flex-1 flex-col items-center px-4 pb-6 sm:px-6">
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }} className="flex w-full max-w-[560px] flex-1 flex-col">
-          {/* with the computer's card, all of it fits the app's window as it first opens */}
-          <div className={cn('mb-6 pt-4 sm:pt-12', settingUp && 'desktop:pt-[clamp(0.5rem,100dvh-49.5rem,3rem)]')}>
-            <h1 className="text-[26px] leading-tight font-semibold tracking-[-0.02em] sm:text-[30px]">{firstRun ? 'Your first assistant' : 'A new assistant'}</h1>
-            <p className="mt-2 text-[15.5px] leading-relaxed text-muted-foreground">Start by picking the brain they think with. You can switch any time.</p>
+      <main className="flex flex-1 flex-col items-center justify-center px-4 pb-24 sm:px-6">
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }} className="w-full max-w-[460px]">
+          <h1 className="text-center text-[26px] leading-tight font-semibold tracking-[-0.02em] sm:text-[30px]">Pick a provider</h1>
+          <div className="mt-7 grid grid-cols-2 gap-3 sm:mt-8 sm:gap-4">
+            {brains.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                aria-busy={picked === b.id}
+                onClick={() => void pick(b.id)}
+                className={cn(
+                  'flex flex-col items-center gap-4 rounded-3xl border bg-card px-4 pt-9 pb-7 shadow-soft transition-all outline-none hover:-translate-y-0.5 hover:border-border-strong hover:shadow-float focus-visible:ring-[3px] focus-visible:ring-ring active:translate-y-0 active:scale-[0.98]',
+                  picked && picked !== b.id && 'opacity-50',
+                )}
+              >
+                <span className="flex size-12 items-center justify-center">{picked === b.id ? <Spinner className="size-6" /> : <BrainLogo id={b.id} className="size-12" />}</span>
+                <span className="text-[17px] font-semibold">{b.name}</span>
+              </button>
+            ))}
           </div>
 
           {drafts.length > 0 ? (
-            <div className="mb-5 space-y-2">
+            <ul className="mt-8 space-y-1">
               {drafts.map((d) => (
-                <Link
-                  key={d.id}
-                  to="/new/$agentId"
-                  params={{ agentId: d.id }}
-                  className="flex items-center gap-3 rounded-2xl border border-dashed border-border-strong px-4 py-3 text-[14px] transition-colors hover:bg-accent"
-                >
-                  <AgentAvatar name={d.name} src={d.avatar} size={28} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{agentName(d)}</span>
-                    <span className="block text-[12.5px] text-muted-foreground">You didn’t finish setting this one up.</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand">
-                    Continue <ArrowRight className="size-3.5" />
-                  </span>
-                </Link>
+                <li key={d.id}>
+                  <Link
+                    to="/new/$agentId"
+                    params={{ agentId: d.id }}
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2 text-[14px] outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring"
+                  >
+                    <AgentAvatar name={d.name} src={d.avatar} size={28} />
+                    <span className="min-w-0 flex-1 truncate">Continue with {d.name.trim() ? agentName(d) : 'the one you started'}</span>
+                    <ArrowRight className="size-4 text-muted-foreground" />
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : null}
-
-          <div
-            role="radiogroup"
-            aria-label="Brain"
-            className="space-y-3"
-            onKeyDown={(e) => {
-              // one tab stop; the arrow keys move the choice (the radio group pattern)
-              const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
-              if (!step || !(e.target as HTMLElement).matches('[role=radio]')) return
-              e.preventDefault()
-              const i = brains.findIndex((b) => b.id === brain)
-              const next = brains[(i + step + brains.length) % brains.length]
-              setBrain(next.id)
-              e.currentTarget.querySelector<HTMLElement>(`[data-brain="${next.id}"]`)?.focus()
-            }}
-          >
-            {brains.map((b) => (
-              <BrainOption key={b.id} brain={b} selected={b.id === brain} onSelect={() => setBrain(b.id)} />
-            ))}
-          </div>
-          {settingUp ? <ComputerSetupCard status={settingUp} className="mt-4" /> : null}
-          {picked && !canAnswer ? (
-            <p className="mt-4 text-[13.5px] text-muted-foreground">
-              {picked.state === 'waiting'
-                ? `You can sign in to ${picked.name} as soon as the computer is up.`
-                : picked.state === 'signed_out'
-                  ? `Your assistant says hello as soon as ${picked.name} is signed in.`
-                  : `Your assistant says hello as soon as ${picked.name} works again.`}
-            </p>
-          ) : null}
-
-          <div className="flex-1" />
-          <div className="mt-8 desktop:mt-5 pb-[max(8px,env(safe-area-inset-bottom))]">
-            <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center">
-              <p className="flex-1 text-[13px] leading-snug text-subtle-foreground max-sm:text-center">Next, you’ll chat with them to set things up. Rather fill in a form? That’s right there too.</p>
-              <Button size="lg" variant={canAnswer ? 'primary' : 'outline'} onClick={() => void create()} loading={creating}>
-                {canAnswer || picked?.state === 'unavailable' ? 'Continue' : 'Continue without signing in'} <ArrowRight />
-              </Button>
-            </div>
-          </div>
         </motion.div>
       </main>
-    </div>
-  )
-}
-
-function BrainOption({ brain: b, selected, onSelect }: { brain: BrainStatus; selected: boolean; onSelect: () => void }) {
-  const st = brainState(b)
-  return (
-    <div className={cn('rounded-2xl border bg-card shadow-soft transition-all', selected ? 'border-foreground/70 ring-1 ring-foreground/70' : 'hover:border-border-strong')}>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={selected}
-        tabIndex={selected ? 0 : -1}
-        data-brain={b.id}
-        onClick={onSelect}
-        className="w-full rounded-2xl p-4 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:p-5"
-      >
-        <div className="flex items-center gap-3">
-          <BrainMark id={b.id} />
-          <div className="min-w-0 flex-1">
-            <p className="text-[16px] font-semibold">{b.name}</p>
-            <p className="mt-0.5 text-[13.5px] leading-snug text-muted-foreground">{BRAIN_BLURB[b.id]}</p>
-          </div>
-          <span
-            className={cn(
-              'flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors',
-              selected ? 'border-foreground bg-foreground text-background' : 'border-border-strong',
-            )}
-          >
-            {selected ? <Check className="size-3" strokeWidth={3} /> : null}
-          </span>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[52px]">
-          <Pill tone={st.tone} dot>
-            {st.label}
-          </Pill>
-          {b.state !== 'ready' && b.state !== 'waiting' && b.detail ? <span className="min-w-0 text-[13px] break-words text-muted-foreground">{b.detail}</span> : null}
-        </div>
-      </button>
-      {/* the sign-in of the picked one; outside the radio button, which must not hold buttons */}
-      {!selected ? null : b.id === 'chatgpt' ? (
-        <ChatGptSignIn brain={b} primary className="mr-4 mb-4 ml-[68px] sm:mr-5 sm:mb-5 sm:ml-[72px]" />
-      ) : (
-        <ClaudeSignIn brain={b} primary className="mr-4 mb-4 ml-[68px] sm:mr-5 sm:mb-5 sm:ml-[72px]" />
-      )}
     </div>
   )
 }

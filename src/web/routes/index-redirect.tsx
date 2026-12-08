@@ -45,7 +45,7 @@ export function Splash() {
   const [drawn] = useState(splashSince)
   return (
     <div className="flex h-dvh items-center justify-center" style={{ '--drawn': `${drawn}ms` } as CSSProperties}>
-      <Logo className="splash size-10" />
+      <Logo className="mark splash size-10" />
     </div>
   )
 }

@@ -148,50 +148,40 @@ export function ClaudeSignIn({ brain, className, allowSignOut = false, primary =
   }
 
   const value = code.trim()
-  const until = new Date(pending.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   return (
-    <div className={cn('rounded-xl border bg-background p-4', className)}>
-      <ol className="space-y-4">
-        <li>
-          <p className="text-[13px] text-muted-foreground">1. Sign in with your Claude account</p>
-          <a href={pending.url} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'mt-2 max-w-full')}>
-            <span className="truncate">Open {hostOf(pending.url)}</span>
-            <ExternalLink />
-          </a>
-        </li>
-        <li>
-          <p className="text-[13px] text-muted-foreground">2. Copy the code the page shows (it says to paste it into Claude Code: that's igor's Claude) and paste it here</p>
-          <form
-            className="mt-2 flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (value) submit.mutate(value)
-            }}
-          >
-            <Input
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="Code"
-              aria-label="Sign-in code"
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="min-w-0 flex-1 font-mono sm:text-[13px]"
-            />
-            <Button type="submit" size="sm" loading={submit.isPending} disabled={!value}>
-              Finish
-            </Button>
-          </form>
-        </li>
-      </ol>
-      {error ? <p className="mt-3 text-[13px] text-destructive">{error}</p> : null}
-      <p className="mt-3 text-[13px] text-muted-foreground">The link works until {until}.</p>
+    <div className={cn('flex w-full max-w-sm flex-col gap-3', className)}>
+      <a href={pending.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: value ? 'outline' : 'primary' })}>
+        <span className="truncate">Open {hostOf(pending.url)}</span>
+        <ExternalLink />
+      </a>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (value) submit.mutate(value)
+        }}
+      >
+        <Input
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Paste the code you get"
+          aria-label="Sign-in code"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className="min-w-0 flex-1 sm:text-[13px]"
+        />
+        <Button type="submit" variant={value ? 'primary' : 'outline'} loading={submit.isPending} disabled={!value}>
+          Finish
+        </Button>
+      </form>
+      {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
       <button
         type="button"
         onClick={() => cancel.mutate()}
         disabled={cancel.isPending}
-        className="mt-3 rounded text-[13px] text-muted-foreground underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+        className="self-center rounded text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         Cancel
       </button>

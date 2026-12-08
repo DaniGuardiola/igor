@@ -307,11 +307,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
             onAction={onAction}
             empty={<Waiting agent={agent} onPick={(t) => composer.current?.setText(t)} onLeave={() => markReturnToSetup(agent.id)} />}
             hideNotes={signInCard}
-            afterItems={
-              stalled ? (
-                <Stalled agent={agent} wrote={thread.state.messages.some((m) => m.role === 'user')} retrying={retrying} onRetry={() => void retry()} onLeave={() => markReturnToSetup(agent.id)} />
-              ) : null
-            }
+            afterItems={stalled ? <Stalled agent={agent} retrying={retrying} onRetry={() => void retry()} onLeave={() => markReturnToSetup(agent.id)} /> : null}
             aboveComposer={
               !hasName ? (
                 <div className="mb-2 flex items-center justify-center">
@@ -390,19 +386,11 @@ function useBrainBlock(agent: Agent) {
 }
 
 /** What the assistant waits for before it can talk, with the way to fix it right here. */
-function BrainHelp({ brain, wrote = false, onLeave, className }: { brain: BrainStatus; wrote?: boolean; onLeave: () => void; className?: string }) {
+function BrainHelp({ brain, onLeave, className }: { brain: BrainStatus; onLeave: () => void; className?: string }) {
   const computer = useComputerSetup()
   if (brain.state === 'waiting' && computer && computer.state !== 'running') return <ComputerSetupCard status={computer} className={cn('w-full max-w-md', className)} />
   if (brain.state === 'signed_out')
-    return (
-      <div className={cn('w-full max-w-md rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
-        <p className="text-[14.5px] font-semibold">Sign in to {brain.name}</p>
-        <p className="mt-0.5 mb-3.5 text-[13.5px] leading-snug text-muted-foreground">
-          Your assistant thinks with your own {brain.name} plan, and {wrote ? 'answers what you wrote' : 'says hello'} as soon as you’re signed in.
-        </p>
-        {brain.id === 'chatgpt' ? <ChatGptSignIn brain={brain} primary /> : <ClaudeSignIn brain={brain} primary />}
-      </div>
-    )
+    return <div className={cn('flex w-full max-w-md justify-center', className)}>{brain.id === 'chatgpt' ? <ChatGptSignIn brain={brain} primary /> : <ClaudeSignIn brain={brain} primary />}</div>
   return (
     <p className={cn('max-w-sm rounded-xl bg-warning-soft px-3 py-2 text-[13.5px] break-words text-warning-foreground', className)}>
       They’ll say hello once {brain.name} {brain.state === 'waiting' ? 'answers' : 'works again'}.{' '}
@@ -418,38 +406,38 @@ function BrainHelp({ brain, wrote = false, onLeave, className }: { brain: BrainS
   )
 }
 
-/** Before the first words arrive (or while the brain can't answer yet): a calm hello and two openers. */
+/** Before the first words arrive: what they wait for, or else two openers. */
 function Waiting({ agent, onPick, onLeave }: { agent: Agent; onPick: (text: string) => void; onLeave: () => void }) {
   const { brain, blocked } = useBrainBlock(agent)
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex min-h-[50dvh] flex-col items-center justify-center px-2 text-center">
       <AgentAvatar name={agent.name} src={agent.avatar} size={64} />
-      <h2 className="mt-4 text-[20px] font-semibold tracking-tight">Say hello</h2>
-      <p className="mt-1 max-w-sm text-[15px] text-muted-foreground">Tell your new assistant what you’d like help with. They’ll pick a name and set themselves up as you talk.</p>
-      {blocked && brain ? <BrainHelp brain={brain} onLeave={onLeave} className="mt-5" /> : null}
-      <div className="mt-6 flex w-full max-w-md flex-col gap-2">
-        {['Hi! Let’s get you set up.', 'I need help with my mail and calendar.'].map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => onPick(s)}
-            className="rounded-2xl border bg-card px-4 py-3 text-left text-[14.5px] shadow-soft transition-all hover:-translate-y-px hover:border-border-strong hover:shadow-float"
-          >
-            {s}
-          </button>
-        ))}
-      </div>
+      {blocked && brain ? <BrainHelp brain={brain} onLeave={onLeave} className="mt-6" /> : <h2 className="mt-4 text-[20px] font-semibold tracking-tight">Say hello</h2>}
+      {blocked ? null : (
+        <div className="mt-6 flex w-full max-w-md flex-col gap-2">
+          {['Hi! Let’s get you set up.', 'I need help with my mail and calendar.'].map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => onPick(s)}
+              className="rounded-2xl border bg-card px-4 py-3 text-left text-[14.5px] shadow-soft transition-all hover:-translate-y-px hover:border-border-strong hover:shadow-float"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
     </motion.div>
   )
 }
 
 /** The greeting didn't come through (an error is all the chat shows): how to get it going. */
-function Stalled({ agent, wrote, retrying, onRetry, onLeave }: { agent: Agent; wrote: boolean; retrying: boolean; onRetry: () => void; onLeave: () => void }) {
+function Stalled({ agent, retrying, onRetry, onLeave }: { agent: Agent; retrying: boolean; onRetry: () => void; onLeave: () => void }) {
   const { brain, blocked } = useBrainBlock(agent)
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex flex-col items-center gap-3 text-center">
       {blocked && brain ? (
-        <BrainHelp brain={brain} wrote={wrote} onLeave={onLeave} />
+        <BrainHelp brain={brain} onLeave={onLeave} />
       ) : (
         <>
           <p className="max-w-sm text-[13.5px] text-muted-foreground">Your new assistant didn’t get to say hello.</p>

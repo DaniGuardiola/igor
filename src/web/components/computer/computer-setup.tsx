@@ -62,7 +62,6 @@ export function ComputerSetupCard({ status: c, className }: { status: ComputerSt
   return (
     <div className={cn('rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
       <p className="text-[14.5px] font-semibold">Getting your assistants’ computer ready</p>
-      <p className="mt-0.5 text-[13.5px] leading-snug text-muted-foreground">They get a computer of their own to work in. The first time takes a few minutes, and you only wait once.</p>
       <ol className="mt-3.5 space-y-2.5">
         {STEPS.map((s, i) => {
           const now = i === at

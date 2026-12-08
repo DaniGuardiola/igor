@@ -38,7 +38,7 @@ export function Frame({ splash, leaving, drawing, drawn = 0, children }: { splas
             transition={{ duration: calm ? 0.25 : leaving ? LEAVE : 0.75, ease: [0.5, 0, 0.1, 1] }}
             className={splash ? 'fixed inset-0 m-auto size-10' : 'size-14'}
           >
-            <Logo className={cn('size-full', drawing && !isDesktopApp() && 'splash')} />
+            <Logo className={cn('mark size-full', drawing && !isDesktopApp() && 'splash')} />
           </motion.div>
         </AnimatePresence>
       </div>

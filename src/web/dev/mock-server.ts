@@ -112,6 +112,8 @@ function mockSetup(): ComputerSetup | null {
     t -= ms
   }
   setupAt = null
+  // like the real server: sign-ins can be read (and done) now
+  setTimeout(() => appEvent({ type: 'brains.changed' }), 0)
   return null
 }
 /** nobody can sign in before the computer is there */
