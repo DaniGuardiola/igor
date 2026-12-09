@@ -1,11 +1,11 @@
 // Connector manager: the built-in catalog plus the owner's own MCP servers (custom.ts), enabled
-// flags and per-tool policies (connector_setting), built-in settings (config.json), live state +
+// flags and per-tool policies (connector_setting), connecting built-ins (flow.ts), live state +
 // health, tool defs for agents (MCP servers started lazily, one shared process per connector),
 // elicitation → igor approvals, and the no-model event sources (new mail, new chat messages) that
 // feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import type { ConnectorConnect, ConnectorDetail, ConnectorInfo, ConnectorInstall, ConnectorSettingField, ConnectorTestResult, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
+import type { ConnectorDetail, ConnectorInfo, ConnectorLink, ConnectorTestResult, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
 import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
@@ -13,7 +13,7 @@ import type { ConnectorEvent, ConnectorsService, Services } from '../services'
 import { humanName } from '../tools/policy'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 import { CATALOG, catalogById } from './catalog'
-import { broken, connectorDir, ConnectorInputError, ConnectorNotFoundError, errMsg, needsSetup, readValues, writeValues, type ConnectorDef, type Health, type McpSpec } from './common'
+import { broken, connectorDir, ConnectorInputError, ConnectorNotFoundError, errMsg, readLinked, writeLinked, writeValues, type ConnectorDef, type Health, type McpSpec } from './common'
 import {
   checkDescription,
   checkName,
@@ -32,11 +32,14 @@ import {
   writeTransport,
   type SavedTransport,
 } from './custom'
+import { Flow, FlowStopped } from '../flow'
 import { McpConnection, type ElicitParams, type McpTool } from './mcp-client'
 import { endLeftovers } from './proc'
 
 const log = logger('connectors')
 const HEALTH_TTL = 20_000
+/** a check that takes longer (a network that swallows everything) doesn't hold up pages and chats: what's known will do */
+const PATIENCE = 3_000
 /** signing in with what didn't work isn't tried again all the time */
 const DOUBTED_TTL = 60_000
 const MAX_DESCRIPTION = 1500
@@ -134,12 +137,11 @@ const TEST_LIMIT = 30_000
 const DETAIL_LIST_TIMEOUT = 8_000
 /** a new (or checked) connector gets this long to connect before the answer is that it's still starting */
 const CREATE_CHECK_TIMEOUT = 25_000
-/** how long Connect waits for the person's OK in the other app */
-const CONNECT_TIMEOUT = 5 * 60_000
+/** somebody who walked away while connecting something */
+const CONNECT_TIMEOUT = 60 * 60_000
 /** one that downloads its server first gets longer to be tested (under Cloudflare's 100 s per request) */
 const DOWNLOAD_TEST_LIMIT = 90_000
 const UI_DESCRIPTION = 300
-const MAX_SETTING = 20_000
 
 type StoredPolicy = Exclude<ToolPolicy, 'default'>
 interface ToolSpec {
@@ -164,16 +166,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
 export function createConnectors(s: Services): ConnectorsService {
   const conns = new Map<string, McpConnection>()
   const health = new Map<string, { at: number; h: Health }>()
+  /** quick checks going on: whoever asks meanwhile gets the same answer */
+  const checking = new Map<string, Promise<Health>>()
   /** bumped when what's known of a connector is forgotten: a check that started before then is about the old one */
   const forgotten = new Map<string, number>()
   const listeners = new Set<(e: ConnectorEvent) => void>()
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
   const pollFailing = new Map<string, string>()
-  /** one-time helper downloads running now, or the last one that failed (cleared when one starts) */
-  const installs = new Map<string, { status: ConnectorInstall; abort: AbortController | null }>()
-  /** apps being asked now whether igor may come in, or why the last try failed */
-  const connects = new Map<string, { status: ConnectorConnect; abort: AbortController | null }>()
+  /** built-ins being connected now, or why the last try failed */
+  const flows = new Map<string, Flow>()
+  /** step numbers never repeat, whatever was cancelled in between */
+  let steps = 0
   /** bumped on every owner change that alters what agents get from a connector (see revision()) */
   const revisions = new Map<string, number>()
   /** bumped when a custom connector is created or removed: tools handed out before belong to the old one */
@@ -205,14 +209,12 @@ export function createConnectors(s: Services): ConnectorsService {
 
   const isCustom = (def: ConnectorDef) => !catalogById.has(def.id)
 
-  /** the owner's choice, or null: a built-in nobody has turned on or off yet */
-  function choice(id: string): boolean | null {
+  /** built-ins are on once they're connected; what the owner added is on until they turn it off */
+  function enabled(id: string): boolean {
+    if (catalogById.has(id)) return readLinked(id) !== null
     const row = getDb().prepare('SELECT enabled FROM connector_setting WHERE id = ?').get(id) as { enabled: number } | undefined
-    return row ? row.enabled === 1 : null
+    return row?.enabled !== 0
   }
-
-  /** built-ins are off until the owner turns them on; what the owner added is on */
-  const enabled = (id: string): boolean => choice(id) ?? !catalogById.has(id)
 
   function writeEnabled(id: string, on: boolean) {
     getDb()
@@ -220,8 +222,8 @@ export function createConnectors(s: Services): ConnectorsService {
       .run(id, on ? 1 : 0)
   }
 
-  /** built-ins that can't be connected from igor yet are listed only once they are there */
-  const listed = (def: ConnectorDef) => !def.connected || choice(def.id) === true || def.connected()
+  /** built-ins that can't be connected from igor alone are listed only once what they need is there */
+  const listed = (def: ConnectorDef) => !def.available || enabled(def.id) || def.available()
 
   // ── per-tool policies: connector_setting.config = {"tools": {"<upstream name>": "ask"|"allow"|"off"}} ──
   function readConfig(id: string): Record<string, unknown> {
@@ -253,7 +255,7 @@ export function createConnectors(s: Services): ConnectorsService {
   function noLongerAllowed(id: string, tool: string, life: number): string | null {
     const def = defById(id)
     if (!def || (lives.get(id) ?? 0) !== life) return 'This connector was removed, so this was not done.'
-    if (!enabled(id)) return `${def.name} is turned off, so this was not done.`
+    if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : "isn't connected any more"}, so this was not done.`
     if (policies(id)[tool] === 'off') return `This ${def.name} action is turned off, so it was not done.`
     return null
   }
@@ -287,6 +289,7 @@ export function createConnectors(s: Services): ConnectorsService {
   // ── health ──
   function forgetHealth(id: string) {
     health.delete(id)
+    checking.delete(id)
     doubted.delete(id)
     forgotten.set(id, (forgotten.get(id) ?? 0) + 1)
   }
@@ -294,127 +297,118 @@ export function createConnectors(s: Services): ConnectorsService {
   /** the last thorough check failed (signed out, a wrong password): the quick one, which doesn't look at that, can't overrule it */
   const doubted = new Set<string>()
 
-  async function healthOf(def: ConnectorDef, fresh = false): Promise<Health> {
+  async function healthOf(def: ConnectorDef): Promise<Health> {
     const c = health.get(def.id)
-    const thorough = def.deepCheck && doubted.has(def.id)
-    if (!fresh && c && Date.now() - c.at < (thorough ? DOUBTED_TTL : HEALTH_TTL)) return c.h
+    const thorough = !!def.deepCheck && doubted.has(def.id)
+    if (c && Date.now() - c.at < (thorough ? DOUBTED_TTL : HEALTH_TTL)) return c.h
+    let going = checking.get(def.id)
+    if (!going) {
+      const mine = lookAt(def, thorough).finally(() => {
+        if (checking.get(def.id) === mine) checking.delete(def.id)
+      })
+      checking.set(def.id, (going = mine))
+    }
+    return Promise.race([going, sleep(PATIENCE).then(() => health.get(def.id)?.h ?? going)])
+  }
+
+  async function lookAt(def: ConnectorDef, thorough: boolean): Promise<Health> {
     const since = forgotten.get(def.id)
     let h: Health
     try {
-      h = notInstalled(def) ?? (thorough ? await def.deepCheck!() : await def.health())
+      h = thorough ? await def.deepCheck!() : await def.health()
     } catch (e) {
       h = broken(errMsg(e))
     }
     if (forgotten.get(def.id) !== since) return healthOf(def)
+    // a thorough one said otherwise meanwhile
+    const known = health.get(def.id)
+    if (!thorough && def.deepCheck && doubted.has(def.id) && known) return known.h
     if (h.state === 'ready') doubted.delete(def.id)
+    noteLinked(def, h)
     const prev = health.get(def.id)?.h
     health.set(def.id, { at: Date.now(), h })
     if (prev && (prev.state !== h.state || prev.detail !== h.detail)) changed()
     return h
   }
 
-  /** needs setup while the helper it downloads isn't in place */
-  function notInstalled(def: ConnectorDef): Health | null {
-    if (!def.install || !def.installed || def.installed()) return null
-    return needsSetup(`${def.name} needs a one-time download before it can work. Press Set up.`)
-  }
-
-  function installOf(def: ConnectorDef): ConnectorInstall | undefined {
-    if (!def.install) return undefined
-    const cur = installs.get(def.id)
-    if (cur) return cur.status
-    let done = true
-    try {
-      done = def.installed?.() ?? true
-    } catch {
-      done = false
-    }
-    return { state: done ? 'installed' : 'needed', step: null, error: null }
-  }
-
-  /** start the download in the background; progress and the result arrive as connectors.changed */
-  function startInstall(def: ConnectorDef) {
-    if (installs.get(def.id)?.status.state === 'installing') return
-    const abort = new AbortController()
-    const entry: { status: ConnectorInstall; abort: AbortController | null } = { status: { state: 'installing', step: 'Starting', error: null }, abort }
-    installs.set(def.id, entry)
-    forgetHealth(def.id)
+  /** a check that saw the account says what it's called now */
+  function noteLinked(def: ConnectorDef, h: Health) {
+    const cur = h.linked && readLinked(def.id)
+    if (!cur || (cur.account === h.linked!.account && cur.extra === (h.linked!.extra ?? null))) return
+    writeLinked(def.id, h.linked!)
     changed()
-    log.info(`${def.id}: setting up`)
-    const progress = (step: string) => {
-      if (installs.get(def.id) !== entry) return
-      entry.status = { ...entry.status, step }
-      changed()
-    }
-    void Promise.resolve()
-      .then(() => def.install!(progress, abort.signal))
-      .then(
-        () => {
-          log.info(`${def.id}: set up`)
-          installs.delete(def.id)
-        },
-        (e) => {
-          const error = abort.signal.aborted ? 'Stopped.' : errMsg(e)
-          log.warn(`${def.id}: setting up failed: ${error}`)
-          if (installs.get(def.id) === entry) entry.status = { state: 'failed', step: null, error }
-          entry.abort = null
-        },
-      )
-      .finally(async () => {
-        // whatever it started with (a server that couldn't launch, a cached "needs setup") is stale now
-        dropConnection(def.id)
-        bump(def.id)
-        if (enabled(def.id) && !installs.has(def.id)) await checkDef(def, CREATE_CHECK_TIMEOUT)
-        changed()
-      })
   }
 
-  /** save a built-in's settings and start over with them */
-  async function applyValues(def: ConnectorDef, values: Record<string, string>) {
-    connects.get(def.id)?.abort?.abort()
-    connects.delete(def.id)
-    writeValues(def.id, values)
-    if (choice(def.id) === null) writeEnabled(def.id, true) // setting it up is wanting it
-    dropConnection(def.id)
+  /** what it had before (its connection, its cached client, what open chats know of it) is over */
+  async function startOver(def: ConnectorDef) {
+    void dropConnection(def.id)
     bump(def.id)
     try {
       await def.reset?.()
     } catch (e) {
-      log.warn(`${def.id}: reset after a settings change failed`, errMsg(e))
+      log.warn(`${def.id}: starting over failed`, errMsg(e))
     }
-    changed()
   }
 
-  /** ask in the background; the answer arrives as connectors.changed */
+  /** connect in the background; each step arrives as connectors.changed */
   function startConnect(def: ConnectorDef) {
-    if (connects.get(def.id)?.abort) return
-    const abort = new AbortController()
-    const entry: { status: ConnectorConnect; abort: AbortController | null } = { status: { state: 'waiting', error: null }, abort }
-    connects.set(def.id, entry)
-    changed()
+    const cur = flows.get(def.id)
+    if (cur?.step && cur.step.kind !== 'failed') return
+    const flow: Flow = new Flow(steps, () => {
+      steps = Math.max(steps, flow.last)
+      if (flows.get(def.id) === flow) changed()
+    })
+    flows.set(def.id, flow)
+    flow.working(`Connecting ${def.name}`)
     let late = false
     const timer = setTimeout(() => {
       late = true
-      abort.abort()
+      flow.stop()
     }, CONNECT_TIMEOUT)
     timer.unref()
-    void def.connect!(abort.signal)
-      .then(async (values) => {
-        if (connects.get(def.id) !== entry) return
-        entry.abort = null
-        await applyValues(def, { ...readValues(def.id), ...values })
+    void def.connect!(flow)
+      .then(async ({ values, ...linked }) => {
+        if (flows.get(def.id) !== flow) return
+        if (values) writeValues(def.id, values)
+        writeLinked(def.id, linked)
         log.info(`${def.id}: connected`)
+        await startOver(def)
+        // learns its tools, too
         await checkDef(def, CREATE_CHECK_TIMEOUT)
+      })
+      .then(() => {
+        if (flows.get(def.id) !== flow) return
+        flows.delete(def.id)
         changed()
       })
       .catch((e) => {
-        if (connects.get(def.id) !== entry) return
-        const error = late ? `${def.name} didn't get an answer from you. Press Connect to ask again.` : errMsg(e)
-        log.warn(`${def.id}: connecting failed: ${error}`)
-        connects.set(def.id, { status: { state: 'needed', error }, abort: null })
-        changed()
+        if (flows.get(def.id) !== flow) return
+        const why = late ? new Error('That took too long. Try again when you have a moment.') : e
+        log.warn(`${def.id}: connecting failed: ${errMsg(why)}`)
+        if (e instanceof FlowStopped && !late) {
+          flows.delete(def.id)
+          changed()
+        } else flow.fail(why)
       })
       .finally(() => clearTimeout(timer))
+  }
+
+  function stopConnect(id: string) {
+    const flow = flows.get(id)
+    flows.delete(id)
+    flow?.stop()
+    return !!flow
+  }
+
+  const builtin = (id: string): ConnectorDef => {
+    const def = defOrThrow(id)
+    if (!def.connect) throw new ConnectorInputError(`${def.name} isn't connected this way.`)
+    return def
+  }
+
+  function linkOf(def: ConnectorDef, fix: ConnectorLink['fix'] = null): ConnectorLink | undefined {
+    if (!def.connect) return undefined
+    return { via: def.via ?? def.name, ...(readLinked(def.id) ?? { account: null, extra: null }), fix, step: flows.get(def.id)?.step ?? null }
   }
 
   /** thorough check: deepCheck (or health), then start the MCP server and list its tools */
@@ -422,7 +416,7 @@ export function createConnectors(s: Services): ConnectorsService {
     const since = forgotten.get(def.id)
     let h: Health
     try {
-      h = notInstalled(def) ?? (def.deepCheck ? await def.deepCheck() : await def.health())
+      h = def.deepCheck ? await def.deepCheck() : await def.health()
       if (forgotten.get(def.id) !== since) return
       if (h.state === 'ready' && def.mcp) {
         const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined
@@ -439,6 +433,7 @@ export function createConnectors(s: Services): ConnectorsService {
     if (forgotten.get(def.id) !== since) return
     if (h.state === 'ready') doubted.delete(def.id)
     else doubted.add(def.id)
+    noteLinked(def, h)
     health.set(def.id, { at: Date.now(), h })
   }
 
@@ -469,14 +464,17 @@ export function createConnectors(s: Services): ConnectorsService {
 
   /**
    * Forget a connector's connection and cached health (its settings changed, it was turned off or
-   * removed). The old connection is stopped in the background: a start still in progress (crash
-   * backoff, a server that doesn't answer) must not hold up the owner's save.
+   * removed), and stop looking for news there. The old connection is stopped in the background: a start still in
+   * progress (crash backoff, a server that doesn't answer) must not hold up the owner's save. Resolves when it's gone.
    */
-  function dropConnection(id: string) {
+  async function dropConnection(id: string) {
     const c = conns.get(id)
     conns.delete(id)
     forgetHealth(id)
-    c?.dispose().catch((e) => log.debug(`${id}: stopping the old connection failed`, errMsg(e)))
+    const poll = pollAborts.get(id)
+    pollAborts.delete(id)
+    poll?.abort()
+    await c?.dispose().catch((e) => log.debug(`${id}: stopping the old connection failed`, errMsg(e)))
   }
 
   async function elicit(captured: ConnectorDef, ctx: ToolContext, params: ElicitParams) {
@@ -516,7 +514,7 @@ export function createConnectors(s: Services): ConnectorsService {
   }
 
   // ── what the API shows ──
-  async function info(def: ConnectorDef, fresh = false): Promise<ConnectorInfo> {
+  async function info(def: ConnectorDef): Promise<ConnectorInfo> {
     const custom = isCustom(def)
     const pol = policies(def.id)
     const toolCount = (knownTools(def) ?? []).filter((t) => pol[t.name] !== 'off').length
@@ -528,37 +526,20 @@ export function createConnectors(s: Services): ConnectorsService {
       capabilities: def.capabilities,
       toolCount,
       custom,
-      configurable: custom || !!def.settings?.length,
-      ...(def.install && { installable: true, install: installOf(def) }),
     }
-    const asking = connects.get(def.id)
-    if (!enabled(def.id)) {
-      // never decided, but its app is here and signed in: worth offering
-      const found = choice(def.id) === null && (await healthOf(def, fresh)).state === 'ready'
-      return { ...base, state: 'disabled', stateDetail: null, ...(found && { found }) }
-    }
-    if (base.install?.state === 'installing') return { ...base, state: 'starting', stateDetail: `Setting up: ${base.install.step ?? 'starting'}…` }
-    const h = await healthOf(def, fresh)
-    const connect = def.connect && { connect: h.connect || asking?.abort ? (asking?.status ?? { state: 'needed' as const, error: null }) : null }
-    if (h.state !== 'ready') return { ...base, ...connect, state: h.state, stateDetail: h.detail }
+    const link = (fix?: ConnectorLink['fix']) => (def.connect ? { link: linkOf(def, fix) } : {})
+    if (!enabled(def.id)) return { ...base, ...link(), state: 'disabled', stateDetail: null }
+    const h = await healthOf(def)
+    if (h.state !== 'ready') return { ...base, ...link(h.fix), state: h.state, stateDetail: h.detail }
     const c = def.mcp ? conns.get(def.id) : undefined
-    if (c?.state === 'starting') return { ...base, ...connect, state: 'starting', stateDetail: null }
-    if (c?.state === 'error') return { ...base, ...connect, state: 'error', stateDetail: c.lastError }
-    return { ...base, ...connect, state: 'ready', stateDetail: null }
+    if (c?.state === 'starting') return { ...base, ...link(), state: 'starting', stateDetail: null }
+    if (c?.state === 'error') return { ...base, ...link(), state: 'error', stateDetail: c.lastError }
+    // it works, but not for long
+    return { ...base, ...link(h.fix), state: 'ready', stateDetail: null }
   }
 
-  function settingsOf(def: ConnectorDef): ConnectorSettingField[] {
-    if (isCustom(def) || !def.settings?.length) return []
-    const values = readValues(def.id) ?? {}
-    return def.settings.map(({ validate: _validate, ...f }) => {
-      const raw = values[f.key]
-      const isSet = raw !== undefined && raw !== ''
-      return { ...f, value: f.kind === 'secret' || !isSet ? null : raw, isSet }
-    })
-  }
-
-  async function detailOf(def: ConnectorDef, fresh = false): Promise<ConnectorDetail> {
-    let base = await info(def, fresh)
+  async function detailOf(def: ConnectorDef): Promise<ConnectorDetail> {
+    let base = await info(def)
     let list = knownTools(def)
     if (!list && def.mcp && base.state === 'ready') {
       try {
@@ -577,9 +558,8 @@ export function createConnectors(s: Services): ConnectorsService {
       effect: t.effect,
       policy: pol[t.name] ?? 'default',
     }))
-    const setupHint = typeof def.setupHint === 'function' ? def.setupHint() : (def.setupHint ?? null)
     const transport = isCustom(def) ? readTransport(def.id) : null
-    return { ...base, settings: settingsOf(def), setupHint, tools, toolsKnown: list !== null, transport: transport ? maskTransport(transport) : null }
+    return { ...base, tools, toolsKnown: list !== null, transport: transport ? maskTransport(transport) : null }
   }
 
   // ── tools for agents ──
@@ -597,7 +577,7 @@ export function createConnectors(s: Services): ConnectorsService {
       run: async (args, ctx) => {
         const r = await conn(def).callTool(t.name, args, ctx, spec.timeoutMs)
         const fix = spec.transform?.[t.name]
-        if (!fix || r.isError) return r
+        if (!fix) return r
         try {
           return await fix(r)
         } catch (e) {
@@ -704,12 +684,13 @@ export function createConnectors(s: Services): ConnectorsService {
       if (pollFailing.has(def.id)) log.info(`${def.id} events: working again`)
       pollFailing.delete(def.id)
     } catch (e) {
+      if (pollAborts.get(def.id) !== ac) return // what it looked at is over
       const m = ac.signal.aborted && !stopped ? 'timed out' : errMsg(e)
       if (pollFailing.get(def.id) !== m) log.warn(`${def.id} events: ${m}`)
       pollFailing.set(def.id, m)
     } finally {
       clearTimeout(deadline)
-      pollAborts.delete(def.id)
+      if (pollAborts.get(def.id) === ac) pollAborts.delete(def.id)
     }
   }
 
@@ -743,39 +724,55 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async setEnabled(id, on) {
       const def = defOrThrow(id)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is connected or it isn't: connect or disconnect it instead.`)
       writeEnabled(id, on)
-      if (!on) {
-        connects.get(id)?.abort?.abort()
-        connects.delete(id)
-        dropConnection(id)
-      }
+      if (!on) void dropConnection(id)
       bump(id)
       changed()
       return info(def)
     },
 
-    async install(id) {
-      const def = defOrThrow(id)
-      if (!def.install) throw new ConnectorInputError(`${def.name} has nothing to download.`)
-      if (choice(id) === null) writeEnabled(id, true) // setting it up is wanting it
-      startInstall(def)
-      return detailOf(def)
-    },
-
     async connect(id) {
-      const def = defOrThrow(id)
-      if (!def.connect) throw new ConnectorInputError(`${def.name} isn't connected this way.`)
-      if (!enabled(id)) writeEnabled(id, true) // connecting it is wanting it
+      const def = builtin(id)
       startConnect(def)
       return detailOf(def)
     },
 
+    async answerConnect(id, n, values) {
+      const def = builtin(id)
+      if (!flows.get(id)?.answer(n, values)) throw new ConnectorInputError('That question is over. Look at what it asks now.')
+      return detailOf(def)
+    },
+
+    async actConnect(id, n) {
+      const def = builtin(id)
+      if (!(await flows.get(id)?.perform(n))) throw new ConnectorInputError('That step is over. Look at what it needs now.')
+      return detailOf(def)
+    },
+
     async cancelConnect(id) {
-      const def = defOrThrow(id)
-      const cur = connects.get(id)
-      if (cur?.abort) {
-        connects.delete(id)
-        cur.abort.abort()
+      const def = builtin(id)
+      if (stopConnect(id)) changed()
+      return detailOf(def)
+    },
+
+    async openApp(id) {
+      const def = builtin(id)
+      if (!def.open) throw new ConnectorInputError(`${def.name} has no app to open.`)
+      await def.open()
+    },
+
+    async disconnect(id) {
+      const def = builtin(id)
+      stopConnect(id)
+      // first what its tools run on, then its sign-in
+      await Promise.race([dropConnection(id), sleep(4_000)])
+      try {
+        await def.disconnect?.()
+      } finally {
+        writeLinked(id, null)
+        log.info(`${id}: disconnected`)
+        await startOver(def)
         changed()
       }
       return detailOf(def)
@@ -805,42 +802,12 @@ export function createConnectors(s: Services): ConnectorsService {
       // a new transport means a new server: start it afresh (a rename alone doesn't interrupt anything;
       // the connection reads the name when it needs it)
       if (transport) {
-        dropConnection(id)
+        void dropConnection(id)
         kvDelete(`connector.tools.${id}`)
       }
       bump(id)
       changed()
       return detailOf(defOrThrow(id))
-    },
-
-    async saveSettings(id, input) {
-      const def = defOrThrow(id)
-      if (isCustom(def)) throw new ConnectorInputError(`${def.name} has no settings like these; change how it runs instead.`)
-      const fields = def.settings ?? []
-      if (!fields.length) throw new ConnectorInputError(`${def.name} has nothing to set here.`)
-      const byKey = new Map(fields.map((f) => [f.key, f]))
-      for (const k of Object.keys(input)) if (!byKey.has(k)) throw new ConnectorInputError(`${def.name} has no setting called "${k}".`)
-      const next: Record<string, string> = { ...readValues(id) }
-      for (const [k, v] of Object.entries(input)) {
-        if (v === null || v === undefined) continue // keep what's saved
-        const f = byKey.get(k)!
-        if (typeof v !== 'string') throw new ConnectorInputError(`${f.label} should be text.`)
-        const value = v.trim()
-        if (!value) {
-          delete next[k]
-          continue
-        }
-        if (value.length > MAX_SETTING) throw new ConnectorInputError(`${f.label} is too long.`)
-        if (f.kind !== 'multiline' && /[\r\n]/.test(value)) throw new ConnectorInputError(`${f.label} has to be on one line.`)
-        if (f.kind === 'number' && !(/^\d{1,5}$/.test(value) && Number(value) >= 1 && Number(value) <= 65535)) throw new ConnectorInputError(`${f.label} should be a number from 1 to 65535.`)
-        const bad = f.validate?.(value)
-        if (bad) throw new ConnectorInputError(bad)
-        next[k] = value
-      }
-      await applyValues(def, next)
-      // whether they're the right ones, too
-      if (enabled(id)) await checkDef(def, CREATE_CHECK_TIMEOUT)
-      return detailOf(def)
     },
 
     async setToolPolicy(id, tool, policy) {
@@ -876,7 +843,7 @@ export function createConnectors(s: Services): ConnectorsService {
       }
       log.info(`connector added: ${id}`)
       // nothing left over from a removed connector with the same id (its connection, health, open chats)
-      dropConnection(id)
+      void dropConnection(id)
       bump(id)
       lives.set(id, (lives.get(id) ?? 0) + 1)
       const def = defOrThrow(id)
@@ -897,14 +864,14 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async remove(id) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is built in and can't be removed; you can turn it off instead.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is built in and can't be removed; you can disconnect it instead.`)
       tx(() => {
         getDb().prepare('DELETE FROM custom_connector WHERE id = ?').run(id)
         getDb().prepare('DELETE FROM connector_setting WHERE id = ?').run(id)
         kvDelete(`connector.tools.${id}`)
       })
       // after the row is gone, so a call still in flight can't start it again
-      dropConnection(id)
+      void dropConnection(id)
       bump(id)
       lives.set(id, (lives.get(id) ?? 0) + 1)
       removeFiles(id)
@@ -964,7 +931,7 @@ export function createConnectors(s: Services): ConnectorsService {
       for (const t of pollTimers.values()) clearTimeout(t)
       pollTimers.clear()
       for (const ac of pollAborts.values()) ac.abort()
-      for (const i of [...installs.values(), ...connects.values()]) i.abort?.abort()
+      for (const id of flows.keys()) stopConnect(id)
       await Promise.allSettled([...[...conns.values()].map((c) => c.stop()), ...CATALOG.map((d) => d.native?.stop?.())])
     },
   }

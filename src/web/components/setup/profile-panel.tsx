@@ -8,18 +8,17 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { AgentDetail, UpdateAgentInput } from '@shared/api'
-import type { Agent, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
+import type { Agent, OwnerProfile, SetupState } from '@shared/types'
 import { AvatarPicker } from '@web/components/avatar-picker'
 import { ConnectorIcon } from '@web/components/icons'
 import { BrainMark, brainState } from '@web/components/status'
 import { TimezoneField } from '@web/components/timezone-field'
 import { Hint, Input, Label, Select, Textarea } from '@web/components/ui/input'
 import { Skeleton } from '@web/components/ui/misc'
-import { Pill } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
-import { keys, useAgentAvatars, useBrains, useConnectorToggle, useConnectors, useMachine, useMatrixAccounts, useProfile, useSetup } from '@web/lib/queries'
+import { keys, useAgentAvatars, useBrains, useConnectors, useMatrixAccounts, useProfile, useSetup } from '@web/lib/queries'
 import { agentName, browserTimezone, cn } from '@web/lib/utils'
 import { markReturnToSetup } from '@web/lib/return-to-setup'
 import { useChangeGlow, useLiveField, type FlushRegistry } from './live-field'
@@ -104,7 +103,7 @@ export function ProfilePanel({
 
       <Identity agent={agent} patch={patch} registry={registry} nameRef={nameRef} />
 
-      <Group label="Brain">
+      <Group label="Provider">
         <BrainField agent={agent} patch={patch} />
       </Group>
 
@@ -423,24 +422,10 @@ function useConnectorToggles(agent: Agent, patch: Patch) {
 }
 
 function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
-  const machine = useMachine()
   const connectors = useConnectors()
   const toggles = useConnectorToggles(agent, patch)
-  const turnOn = useConnectorToggle()
   if (!connectors.data) return <Skeleton className="h-32 rounded-2xl" />
-  // what's on, and what was found on igor's machine: switching one of those on here turns it on altogether
-  const list = connectors.data.filter((c) => c.state !== 'disabled' || c.found)
-  const set = async (c: ConnectorInfo, on: boolean) => {
-    if (on && c.state === 'disabled') {
-      try {
-        await turnOn.mutateAsync({ id: c.id, enabled: true })
-      } catch (e) {
-        toast.error(humanError(e))
-        return
-      }
-    }
-    toggles.toggle(c.id, on)
-  }
+  const list = connectors.data.filter((c) => c.state !== 'disabled')
   const name = agent.name.trim() || 'them'
   return (
     <div>
@@ -455,20 +440,15 @@ function ConnectorsField({ agent, patch }: { agent: Agent; patch: Patch }) {
                 <ConnectorIcon name={c.icon} className="size-[17px] shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{c.name}</span>
-                  {c.state === 'disabled' ? (
-                    <span className="block truncate text-[12px] text-muted-foreground">Found on {machine}</span>
-                  ) : c.state !== 'ready' ? (
+                  {c.state === 'needs_setup' || c.state === 'error' ? (
                     <Link to="/connectors/$id" params={{ id: c.id }} onClick={() => markReturnToSetup(agent.id)} className="block truncate text-[12px] text-warning-foreground hover:underline">
-                      Needs setting up
+                      {c.stateDetail ?? 'Not working'}
                     </Link>
+                  ) : c.link?.account ? (
+                    <span className="block truncate text-[12px] text-muted-foreground">{c.link.account}</span>
                   ) : null}
                 </span>
-                <Switch
-                  checked={on && c.state !== 'disabled'}
-                  disabled={turnOn.isPending && turnOn.variables?.id === c.id}
-                  onCheckedChange={(v) => void set(c, v)}
-                  aria-label={`Let ${name} use ${c.name}`}
-                />
+                <Switch checked={on} onCheckedChange={(v) => toggles.toggle(c.id, v)} aria-label={`Let ${name} use ${c.name}`} />
               </li>
             )
           })}
@@ -518,11 +498,6 @@ function MatrixField({ agent, patch, name }: { agent: Agent; patch: Patch; name:
       <Hint className="text-[12.5px]">
         {current ? (agent.setup ? 'Goes live once you tap Done.' : (current.detail ?? 'Same conversation as here.')) : 'Same conversation as here, from any Matrix app.'}
       </Hint>
-      {current?.state === 'error' && current.detail ? (
-        <Pill tone="danger" dot className="mt-1.5">
-          {current.detail}
-        </Pill>
-      ) : null}
     </div>
   )
 }

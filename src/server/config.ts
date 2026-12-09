@@ -59,9 +59,9 @@ export interface Settings {
   startAtLogin: boolean
   publicUrl: string
   access: { teamDomain: string; aud: string }
-  /** Claude Code runs inside the computer (the image's pinned CLI); its sign-in token is in secrets/ */
+  /** Claude Code runs inside the computer (the image's pinned CLI), and keeps its sign-in there */
   claude: { defaultModel: string }
-  /** ChatGPT (Codex in the computer; its login lives there, in /config/.codex) */
+  /** ChatGPT (Codex in the computer; its sign-in stays out of there, in secrets/) */
   codex: { defaultModel: string }
   computer: {
     colimaProfile: string

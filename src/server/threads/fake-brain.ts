@@ -1,7 +1,7 @@
 // A scriptable fake brain for tests and dev-core: streams realistic AG-UI events (text in chunks,
 // thinking, tool calls run through a ToolsService-like executor), supports steer/interrupt/close.
 import type { BrainId, BrainStatus } from '@shared/types'
-import type { AguiEvent, Brain, BrainInput, BrainSession, OpenSessionOptions } from '../brains/types'
+import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessionOptions } from '../brains/types'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 
 export type FakeStep =
@@ -98,9 +98,18 @@ export class FakeBrain implements Brain {
       name: this.id === 'claude' ? 'Claude (fake)' : 'ChatGPT (fake)',
       state: this.state,
       detail: 'Fake brain for development',
+      account: this.state === 'ready' ? { kind: 'key', label: 'nobody', plan: null, endsAt: null } : null,
       models: [{ id: 'fake-model', name: 'Fake model' }],
       defaultModel: 'fake-model',
     }
+  }
+
+  signIn: BrainSignIn = {
+    start: async () => Promise.reject(new Error('Not here.')),
+    current: () => null,
+    submit: async () => Promise.reject(new Error('Not here.')),
+    cancel: async () => {},
+    signOut: async () => {},
   }
 
   async open(opts: OpenSessionOptions): Promise<BrainSession> {

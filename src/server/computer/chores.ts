@@ -104,9 +104,15 @@ const BACKUP_RE = /^computer-(\d{4}-\d{2}-\d{2})\.tar\.zst$/
 /**
  * what /config holds that isn't worth a backup: Chrome's caches, scratch and everything a package
  * manager fetches again by itself (Go modules, cargo registry, pnpm store, bun cache, uv's Pythons,
- * node_modules, virtualenvs, Rust build output)
+ * node_modules, virtualenvs, Rust build output). And what must not be in one: Claude's and ChatGPT's
+ * sign-ins, which stop working once used elsewhere.
  */
 export const BACKUP_EXCLUDES = [
+  './.claude/.credentials.json*',
+  './.claude/.device-keys.json',
+  './.claude/.oauth_refresh.lock*',
+  './.config/anthropic',
+  './.codex/auth.json*',
   './scratch',
   './.cache',
   './go/pkg/mod',

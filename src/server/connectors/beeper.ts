@@ -3,42 +3,216 @@
 // messages from others.
 import fs from 'node:fs'
 import path from 'node:path'
-import { kvGet, kvSet } from '../db'
+import { kvDelete, kvGet, kvSet } from '../db'
+import type { ConnectFlow } from '../flow'
+import { logger } from '../log'
+import { apps } from '../open-browser'
 import type { ConnectorEvent } from '../services'
 import type { ToolResult } from '../tools/types'
+import { getThrough, openApp } from './app-steps'
 import { approve } from './approve'
-import { broken, downloadDir, fetchWithTimeout, needsConnecting, needsSetup, readValues, ready, safeFileName, type ConnectorDef } from './common'
+import { broken, closed, downloadDir, errMsg, fetchWithTimeout, readValues, safeFileName, signedOut, type ConnectorDef, type Health, type Linked } from './common'
 import { ownerName } from '../owner'
 
+const log = logger('beeper')
 const ID = 'beeper'
-const DOWN = "Beeper Desktop isn't running — open Beeper on the Mac"
-const REFUSED = "Beeper doesn't let igor in any more. Connect it again."
+const BEEPER = { id: 'com.automattic.beeper.desktop', file: 'Beeper Desktop' }
 const CHECKPOINT_KEY = 'connector.beeper.watch'
 /** how far back each poll looks (bridges can deliver late); the seen-set dedupes the overlap */
 const OVERLAP_MS = 15 * 60_000
 
-function address(): URL | null {
+const DAY = 24 * 3600_000
+
+const savedToken = () => readValues(ID)?.token ?? null
+
+// ── finding it ─────────────────────────────────────────────────────────────────────────────────
+/** Beeper takes the first free one of these. An object, so that tests can have their own. */
+export const ports = { first: 23373, last: 23423 }
+/** where it was the last time */
+let base: URL | null = null
+
+async function answersAt(port: number): Promise<{ url: URL; on: boolean } | null> {
+  const url = new URL(`http://127.0.0.1:${port}`)
   try {
-    const base = new URL(readValues(ID)?.baseUrl || 'http://localhost:23373')
-    return ['http:', 'https:'].includes(base.protocol) && !base.username && !base.password ? base : null
+    const res = await fetchWithTimeout(new URL('/v1/info', url), { timeoutMs: 1500, what: 'Beeper' })
+    const v = (await res.json()) as { app?: { bundle_id?: string }; code?: string; message?: string }
+    // with connections off it says that to everything
+    if (res.status === 404 && v.code === 'disabled' && /beeper/i.test(v.message ?? '')) return { url, on: false }
+    return v.app?.bundle_id === BEEPER.id ? { url, on: true } : null
   } catch {
     return null
   }
 }
 
-function config(): { base: URL; token: string } | null {
-  const token = readValues(ID)?.accessToken
-  const base = address()
-  return token && base ? { base, token } : null
+/** what keeps igor out before it's about igor */
+type Missing = 'absent' | 'closed' | 'signedOut' | 'off'
+
+async function find(): Promise<URL | Exclude<Missing, 'signedOut'>> {
+  let found = await answersAt(Number(base?.port || ports.first))
+  found ??= (await Promise.all(Array.from({ length: ports.last - ports.first + 1 }, (_, i) => answersAt(ports.first + i)))).find((x) => x) ?? null
+  base = found?.on ? found.url : null
+  if (!found) return (await apps.installed(BEEPER)) ? 'closed' : 'absent'
+  return base ?? 'off'
 }
 
-async function api<T>(path: string, timeoutMs = 10_000, signal?: AbortSignal): Promise<T> {
-  const cfg = config()
-  if (!cfg) throw new Error("Beeper isn't set up (no Desktop API token).")
-  const res = await fetchWithTimeout(new URL(path, cfg.base), { headers: { Authorization: `Bearer ${cfg.token}` }, timeoutMs, what: 'Beeper Desktop', signal })
-  if (res.status === 401) throw new Error(REFUSED)
-  if (!res.ok) throw new Error(`Beeper API request failed (HTTP ${res.status}).`)
+/** Without igor's token: signed in it wants one, signed out it says so. (An older Beeper doesn't know the question.) */
+async function needsLogin(at: URL): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(new URL('/v1/app/setup', at), { timeoutMs: 1500, what: 'Beeper' })
+    return res.ok && ((await res.json()) as { state?: string }).state === 'needs-login'
+  } catch {
+    return false
+  }
+}
+
+async function look(): Promise<URL | Missing> {
+  const at = await find()
+  return at instanceof URL && (await needsLogin(at)) ? 'signedOut' : at
+}
+
+const WRONG: Record<Missing, Health> = {
+  absent: signedOut('Beeper isn’t on your Mac any more.', 'Fix it'),
+  closed: closed('Beeper is closed.', 'Open Beeper'),
+  signedOut: closed('Beeper is signed out. Sign in there.', 'Open Beeper'),
+  off: closed('Beeper doesn’t let apps in. Turn on “Allow connections” there, in Settings, Integrations.', 'Open Beeper'),
+}
+
+// ── asking it ──────────────────────────────────────────────────────────────────────────────────
+class Refused extends Error {
+  constructor() {
+    super('Beeper doesn’t let igor in any more.')
+  }
+}
+
+async function get<T>(at: URL, token: string, path: string, timeoutMs = 2500, signal?: AbortSignal): Promise<T> {
+  const res = await fetchWithTimeout(new URL(path, at), { headers: { Authorization: `Bearer ${token}` }, timeoutMs, what: 'Beeper', signal })
+  if (res.status === 401) throw new Refused()
+  if (!res.ok) throw new Error(`Beeper couldn’t answer that (${res.status}).`)
   return (await res.json()) as T
+}
+
+interface BeeperAccount {
+  accountID?: string
+  network?: string
+  bridge?: { type?: string }
+  user?: { id?: string; username?: string; email?: string }
+  status?: string
+}
+/** what the owner allowed when they said yes; `exp` in seconds */
+interface Access {
+  scope?: string
+  exp?: number
+}
+
+/** null: for good */
+const endOf = (a: Access) => (typeof a.exp === 'number' ? a.exp * 1000 : null)
+
+const and = (names: string[]) => new Intl.ListFormat('en-GB').format(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)
+
+/** Pure: whose Beeper it is, with which chats and limits. Exported for tests. */
+export function linkedFrom(accounts: BeeperAccount[], access: Access): Linked {
+  const own = accounts.find((a) => a.accountID === 'matrix') ?? accounts.find((a) => a.network === 'Beeper')
+  const networks = (down: boolean) => {
+    const some = accounts.filter((a) => a !== own && a.network !== 'Beeper' && a.status !== 'disabled' && /_required$|^disconnected$/.test(a.status ?? '') === down)
+    return and([...new Set(some.map((a) => a.network || (a.bridge?.type ?? '').replace(/^./, (c) => c.toUpperCase())).filter(Boolean))])
+  }
+  const down = networks(true)
+  const end = endOf(access)
+  const extra = [
+    networks(false),
+    down && `${down} disconnected`,
+    access.scope !== undefined && !access.scope.split(' ').includes('write') && 'can’t send',
+    end && `until ${new Date(end).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
+  ]
+  return { account: own?.user?.email || own?.user?.username || own?.user?.id || null, extra: extra.filter(Boolean).join(' · ') || null }
+}
+
+/** the owner's Matrix ID there, once seen: a guess at the account they chat from */
+let matrixId: string | null = null
+export const beeperMatrixId = () => matrixId
+
+/** What igor may do there, and for whom. Throws Refused. */
+async function letIn(at: URL, token: string): Promise<Health> {
+  // only a no counts: an older Beeper may not have these
+  const ask = <T>(path: string) =>
+    get<T>(at, token, path).catch((e) => {
+      if (e instanceof Refused) throw e
+      log.debug(`${path}: ${errMsg(e)}`)
+      return null
+    })
+  const [access, accounts] = await Promise.all([ask<Access>('/oauth/userinfo'), ask<BeeperAccount[]>('/v1/accounts')])
+  if (Array.isArray(accounts)) matrixId = accounts.find((a) => a.accountID === 'matrix')?.user?.id ?? null
+  const end = endOf(access ?? {})
+  if (end && end <= Date.now()) throw new Refused()
+  return {
+    state: 'ready',
+    detail: null,
+    ...(Array.isArray(accounts) ? { linked: linkedFrom(accounts, access ?? {}) } : {}),
+    // it still works, but not for long
+    ...(end && end - Date.now() < 7 * DAY ? { fix: { kind: 'connect' as const, label: 'Renew' } } : {}),
+  }
+}
+
+async function health(): Promise<Health> {
+  const at = await find()
+  if (typeof at === 'string') return WRONG[at]
+  const token = savedToken()
+  try {
+    if (!token) throw new Refused()
+    const h = await letIn(at, token)
+    return !h.linked?.account && (await needsLogin(at)) ? WRONG.signedOut : h
+  } catch (e) {
+    if (!(e instanceof Refused)) return broken('Beeper isn’t answering.')
+    return (await needsLogin(at)) ? WRONG.signedOut : signedOut(e.message, 'Connect again')
+  }
+}
+
+/** igor's entry under Approved connections goes; best effort, as what igor had is forgotten either way */
+async function revoke(token: string) {
+  const at = base ?? (await find())
+  if (typeof at === 'string') return
+  await fetchWithTimeout(new URL('/oauth/revoke', at), { method: 'POST', body: new URLSearchParams({ token, token_type_hint: 'access_token' }), timeoutMs: 2500, what: 'Beeper' }).catch((e) =>
+    log.warn(`couldn't give back the old access: ${errMsg(e)}`),
+  )
+}
+
+// ── connecting it ──────────────────────────────────────────────────────────────────────────────
+const open = () => openApp(BEEPER, 'Beeper')
+const openBeeper = { label: 'Open Beeper', run: open }
+/** until the browser's page has asked Beeper; before that it would end up on top */
+const TO_FRONT = 1500
+
+async function connect(flow: ConnectFlow) {
+  const at = await getThrough<Missing, URL>(flow, look, {
+    absent: { title: 'Get Beeper', detail: 'igor uses its app on your Mac.', action: { label: 'Get Beeper', url: 'https://www.beeper.com/download' } },
+    closed: { title: 'Open Beeper', action: openBeeper },
+    signedOut: { title: 'Sign in to Beeper', detail: 'In its app on your Mac.', action: openBeeper },
+    off: { title: 'Let apps into Beeper', detail: 'Settings, Integrations, “Allow connections”.', action: openBeeper },
+  })
+  let front: NodeJS.Timeout | undefined
+  const token = await approve({
+    app: 'Beeper',
+    base: at,
+    scope: 'read write',
+    signal: flow.signal,
+    // Beeper itself gives up after 2 minutes
+    timeoutMs: 125_000,
+    asked() {
+      flow.you({ title: 'Say yes in Beeper', detail: 'On your Mac. Pick Never for “Expires in”.', action: openBeeper })
+      front = setTimeout(() => void apps.open(BEEPER), TO_FRONT)
+    },
+  }).finally(() => clearTimeout(front))
+  try {
+    flow.working('Connecting Beeper')
+    const { linked } = await letIn(at, token)
+    flow.working('Connecting Beeper') // not when it was cancelled meanwhile
+    const old = savedToken()
+    if (old) void revoke(old)
+    return { account: null, ...linked, values: { token } }
+  } catch (e) {
+    void revoke(token)
+    throw e
+  }
 }
 
 interface BeeperMessage {
@@ -196,14 +370,17 @@ function nextTo(oldestMs: number, prevToMs: number): string | null {
 }
 
 async function pollBeeper(emit: (e: ConnectorEvent) => void, signal: AbortSignal) {
-  if (!config()) return
+  const token = savedToken()
+  // the check before each poll found it
+  const at = base
+  if (!token || !at) return
   const now = Date.now()
   const cp = kvGet<Checkpoint>(CHECKPOINT_KEY)
   if (!cp) {
     kvSet(CHECKPOINT_KEY, { since: new Date(now).toISOString(), seen: [] })
     return
   }
-  const next = await pollMessages(cp, now, (q) => api<SearchPage>(`/v1/messages/search?${q}`, 15_000, signal), emit)
+  const next = await pollMessages(cp, now, (q) => get<SearchPage>(at, token, `/v1/messages/search?${q}`, 15_000, signal), emit)
   kvSet(CHECKPOINT_KEY, next)
 }
 
@@ -229,43 +406,27 @@ export function copyDownload(r: ToolResult, dest: () => string = () => downloadD
   }
 }
 
-async function health() {
-  const cfg = config()
-  if (!cfg) return needsConnecting("Beeper isn't connected yet.")
-  try {
-    const info = await api<{ server?: { mcp_enabled?: boolean } }>('/v1/info', 2500)
-    if (info.server?.mcp_enabled === false) return needsSetup('Turn on MCP in Beeper Desktop, in Settings → Integrations.')
-    // Beeper answers the one above to anybody; only a refusal counts here, as an older one may not have this
-    await api('/oauth/userinfo', 2500).catch((e) => {
-      if ((e as Error).message === REFUSED) throw e
-    })
-    return ready
-  } catch (e) {
-    const m = (e as Error).message
-    if (m === REFUSED) return needsConnecting(m)
-    return broken(/reach|answer/.test(m) ? DOWN : m)
-  }
-}
-
 export const beeper: ConnectorDef = {
   id: ID,
   name: 'Beeper',
-  description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through Beeper Desktop.',
+  description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through the Beeper app.',
   icon: 'messages-square',
   capabilities: ['Find chats and read messages', 'Send messages and react', 'Download attachments', 'Notice new messages for watches'],
+  via: 'the Beeper app',
   health,
-  async connect(signal) {
-    try {
-      return { accessToken: await approve({ app: 'Beeper', base: address()!, scope: 'read write', signal }) }
-    } catch (e) {
-      throw /Couldn't reach/.test((e as Error).message) ? new Error(`${DOWN}, then press Connect.`) : e
-    }
+  connect,
+  open,
+  async disconnect() {
+    const token = savedToken()
+    if (token) await revoke(token)
+    kvDelete(CHECKPOINT_KEY)
   },
   mcp: {
     launch() {
-      const cfg = config()
-      if (!cfg) throw new Error("Beeper isn't set up (no Desktop API token).")
-      return { transport: 'http', url: new URL('/v0/mcp', cfg.base).toString(), headers: { Authorization: `Bearer ${cfg.token}` } }
+      const token = savedToken()
+      if (!token) throw new Refused()
+      if (!base) throw new Error(WRONG.closed.detail!)
+      return { transport: 'http', url: new URL('/v0/mcp', base).toString(), headers: { Authorization: `Bearer ${token}` } }
     },
     timeoutMs: 120_000,
     effects: {
@@ -306,27 +467,4 @@ export const beeper: ConnectorDef = {
     },
   },
   events: { intervalMs: 30_000, poll: pollBeeper },
-  settings: [
-    {
-      key: 'baseUrl',
-      label: 'Beeper Desktop address',
-      kind: 'text',
-      placeholder: 'http://localhost:23373',
-      help: 'Leave empty unless you changed it in Beeper Desktop.',
-      validate: (v) => {
-        try {
-          const u = new URL(v)
-          return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? null : 'The address should look like http://localhost:23373.'
-        } catch {
-          return 'The address should look like http://localhost:23373.'
-        }
-      },
-    },
-    {
-      key: 'accessToken',
-      label: 'Access token',
-      kind: 'secret',
-      help: 'Connect gets one by itself. To make one by hand: in Beeper Desktop, Settings → Integrations, press + next to Approved connections.',
-    },
-  ],
 }

@@ -94,8 +94,8 @@ test('server has keys for this device but no local store: refuse before creating
   try {
     await assert.rejects(openMatrixSession({ dataDir, server: 'https://example.org', token: 'fake' }), (e: any) => {
       assert.ok(e instanceof ChannelError)
-      assert.equal(e.kind, 'config')
-      assert.match(e.message, /already has encryption keys/)
+      assert.equal(e.kind, 'signed_out')
+      assert.match(e.why ?? '', /has encryption keys/)
       return true
     })
     assert.equal(srv.requests.length, 2)
@@ -106,13 +106,14 @@ test('server has keys for this device but no local store: refuse before creating
   }
 })
 
-test('rejected token is a config error with a clear message', async () => {
+test('a rejected token needs a new sign-in, a busy server just time', async () => {
   const original = globalThis.fetch
   globalThis.fetch = (async () => Response.json({ errcode: 'M_UNKNOWN_TOKEN' }, { status: 401 })) as typeof fetch
   try {
     await assert.rejects(openMatrixSession({ dataDir: '/nonexistent', server: 'https://example.org', token: 'x' }), (e: any) => {
-      assert.equal(e.kind, 'config')
-      assert.match(e.message, /M_UNKNOWN_TOKEN/)
+      assert.equal(e.kind, 'signed_out')
+      assert.doesNotMatch(e.message, /M_UNKNOWN_TOKEN/)
+      assert.match(e.why, /M_UNKNOWN_TOKEN/)
       return true
     })
     globalThis.fetch = (async () => new Response('busy', { status: 503 })) as typeof fetch

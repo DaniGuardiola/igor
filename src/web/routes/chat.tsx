@@ -4,6 +4,7 @@ import { motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Agent } from '@shared/types'
 import { AgentPanel } from '@web/components/chat/agent-panel'
+import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import type { ComposerHandle } from '@web/components/chat/composer'
 import { ThreadView } from '@web/components/chat/thread-view'
@@ -126,16 +127,23 @@ function EmptyChat({ agent, onPick }: { agent: Agent; onPick: (text: string) => 
   )
 }
 
-/** One quiet line when the agent's brain can't answer yet (e.g. signed out on a new Mac). */
+/** When its provider can't answer yet: the computer's first start, or a sign-in. */
 function BrainNotice({ agent }: { agent: Agent }) {
   const brains = useBrains()
   const brain = brains.data?.find((b) => b.id === agent.brain)
+  const computer = useComputerSetup()
   if (!brain || brain.state === 'ready' || brain.state === 'rate_limited') return null
+  if (brain.state === 'waiting' && computer && computer.state !== 'running')
+    return (
+      <div className="mt-6 w-full max-w-md text-left">
+        <ComputerSetupCard status={computer} />
+      </div>
+    )
   return (
     <p className="mt-4 max-w-sm rounded-xl bg-warning-soft px-3 py-2 text-[13.5px] text-warning-foreground">
-      {agent.name} can reply once {brain.name} is {brain.state === 'signed_out' ? 'signed in' : 'working again'}.{' '}
-      <Link to="/settings" className="font-medium underline underline-offset-2">
-        Open Settings
+      {brain.state === 'signed_out' ? `${brain.name} isn’t connected.` : (brain.detail ?? `${brain.name} isn’t answering right now.`)}{' '}
+      <Link to="/settings" hash="brains" className="font-medium underline underline-offset-2">
+        {brain.state === 'signed_out' ? 'Connect it' : 'Open Settings'}
       </Link>
     </p>
   )

@@ -1,7 +1,7 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import type { Agent, ConnectorDetail, ConnectorInfo, SetupState } from '@shared/types'
+import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, SetupState } from '@shared/types'
 import { api, humanError } from './api'
 
 export const queryClient = new QueryClient({
@@ -32,8 +32,7 @@ export const keys = {
   connectors: ['connectors'] as const,
   connector: (id: string) => ['connector', id] as const,
   brains: ['brains'] as const,
-  chatgptLogin: ['chatgptLogin'] as const,
-  claudeLogin: ['claudeLogin'] as const,
+  brainLogin: (id: BrainId) => ['brainLogin', id] as const,
   computer: ['computer'] as const,
   computerHealth: ['computerHealth'] as const,
   fileRoots: ['fileRoots'] as const,
@@ -46,6 +45,7 @@ export const keys = {
   memoryFile: (path: string) => ['memoryFile', path] as const,
   avatars: (agentId: string) => ['avatars', agentId] as const,
   matrixAccounts: ['matrixAccounts'] as const,
+  matrixSetup: ['matrixSetup'] as const,
   service: ['service'] as const,
   command: ['command'] as const,
   webAccess: ['webAccess'] as const,
@@ -146,8 +146,8 @@ export const useConnector = (id: string) => {
       const shown = qc.getQueryData<ConnectorDetail>(keys.connector(id))
       return removingConnectors.has(id) && shown ? shown : api.connector(id)
     },
-    // progress also arrives as connectors.changed; this covers a missed event while it sets up
-    refetchInterval: (q) => (q.state.data?.install?.state === 'installing' || q.state.data?.connect?.state === 'waiting' ? 3_000 : false),
+    // each step also arrives as connectors.changed; this covers a missed event
+    refetchInterval: (q) => (q.state.data?.link?.step && q.state.data.link.step.kind !== 'failed' ? 3_000 : false),
   })
 }
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
@@ -162,7 +162,7 @@ export const useMemory = (agentId: string | undefined) => useQuery({ queryKey: k
 export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorDetail) {
   qc.setQueryData(keys.connectors, (list: ConnectorInfo[] | undefined) => {
     if (!list) return list
-    const { settings: _s, setupHint: _h, tools: _t, toolsKnown: _k, transport: _tr, ...plain } = info as ConnectorDetail
+    const { tools: _t, toolsKnown: _k, transport: _tr, ...plain } = info as ConnectorDetail
     return list.some((c) => c.id === info.id) ? list.map((c) => (c.id === info.id ? { ...c, ...plain } : c)) : [...list, plain]
   })
   if ('tools' in info) qc.setQueryData(keys.connector(info.id), info)
@@ -170,22 +170,11 @@ export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorD
   void qc.invalidateQueries({ queryKey: keys.setup })
 }
 
-/** Set up: start the one-time download of a connector's helper (the page then follows `install`). */
-export function useConnectorInstall() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => api.installConnector(id),
-    onSuccess: (detail) => storeConnector(qc, detail),
-  })
-}
-
-/** Connect: ask in the app itself, or stop waiting for the answer (the page then follows `connect`). */
-export function useConnectorConnect() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, cancel }: { id: string; cancel?: boolean }) => (cancel ? api.cancelConnect(id) : api.connectConnector(id)),
-    onSuccess: (detail) => storeConnector(qc, detail),
-  })
+/** Put a fresh copy of one provider everywhere it shows. */
+export function storeBrain(qc: QueryClient, status: BrainStatus) {
+  qc.setQueryData<BrainStatus[]>(keys.brains, (list) => list?.map((b) => (b.id === status.id ? status : b)))
+  void qc.invalidateQueries({ queryKey: keys.brains })
+  void qc.invalidateQueries({ queryKey: keys.setup })
 }
 
 export function useConnectorToggle() {

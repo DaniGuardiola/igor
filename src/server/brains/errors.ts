@@ -2,20 +2,13 @@
 // and how to fix it; the run stops.
 import { localParts, shortDay } from '../scheduler/time'
 
-export type BrainErrorClass = 'auth' | 'rate_limit' | 'quota' | 'model' | 'overloaded' | 'network' | 'context' | 'computer' | 'interrupted' | 'unknown'
-
-export interface BrainError {
-  class: BrainErrorClass
-  message: string
-  /** epoch ms when a usage limit resets, when known */
-  resetsAt?: number
-}
+export type BrainErrorClass = 'auth' | 'account' | 'rate_limit' | 'quota' | 'model' | 'overloaded' | 'network' | 'context' | 'computer' | 'interrupted' | 'unknown'
 
 /** Classifies free error text (stderr, result text, API error bodies). */
 export function classifyText(text: string): BrainErrorClass {
   const t = text || ''
   if (
-    /not logged in|please run \/login|authentication_error|authentication_failed|invalid api key|oauth token (?:has )?expired|401\b|unauthori[sz]ed|token_expired|refresh_token_(?:reused|expired|invalidated)|login required|sign in again/i.test(
+    /not logged in|please run \/login|authentication_error|authentication_failed|invalid api key|failed to authenticate|oauth token (?:has )?expired|401\b|unauthori[sz]ed|token_expired|refresh_token_(?:reused|expired|invalidated)|login required|sign in again/i.test(
       t,
     )
   )
@@ -36,11 +29,13 @@ export function classifyText(text: string): BrainErrorClass {
 export function classifyClaudeCode(code: string, text = ''): BrainErrorClass {
   switch (code) {
     case 'authentication_failed':
+    case 'cloud_credential_error':
+      return 'auth'
+    // signed in, and Claude wants something from them first
     case 'oauth_org_not_allowed':
     case 'account_on_hold':
     case 'verification_required':
-    case 'cloud_credential_error':
-      return 'auth'
+      return 'account'
     case 'billing_error':
       return 'quota'
     case 'rate_limit':
@@ -57,6 +52,18 @@ export function classifyClaudeCode(code: string, text = ''): BrainErrorClass {
   }
 }
 
+/** What OpenAI answered a ChatGPT model call with: by its code, which says more than the text. */
+export function classifyOpenai(f: { status: number; code: string | null; message: string }): BrainErrorClass {
+  const code = f.code ?? ''
+  if (code === 'igor_unreachable') return 'network'
+  // the person, their workspace or what they agreed to: another try won't help
+  if (/user_not_eligible|^chatpass_/.test(code)) return 'account'
+  if (f.status === 401) return 'auth'
+  if (f.status === 429) return 'rate_limit'
+  if (f.status >= 500) return 'overloaded'
+  return classifyText(`${code} ${f.message}`)
+}
+
 function resetPhrase(resetsAt: number | undefined, timezone: string): string {
   if (!resetsAt) return ''
   const d = new Date(resetsAt)
@@ -66,13 +73,13 @@ function resetPhrase(resetsAt: number | undefined, timezone: string): string {
   return ` It resets at ${p.time}${day}.`
 }
 
+/** a brain's status while igor's computer isn't up */
+export const WAITING_DETAIL = 'igor’s computer isn’t up yet.'
+
 /**
  * The computer under a brain isn't answering. `reason` is the computer service's own sentence (fit for
  * the owner); Docker's raw output stays in the log.
  */
-/** a brain's status while igor's computer isn't up and its sign-in isn't known */
-export const WAITING_DETAIL = "igor's computer isn't up yet. You can sign in once it is."
-
 export function computerDownMessage(brain: string, reason?: string): string {
   const why = reason?.trim().replace(/\s+/g, ' ').slice(0, 240)
   return why
@@ -80,16 +87,19 @@ export function computerDownMessage(brain: string, reason?: string): string {
     : `${brain} works on igor's computer, which isn't answering right now. It usually comes back by itself within a minute: try again then, or check the Computer page.`
 }
 
-export function claudeErrorMessage(cls: BrainErrorClass, o: { timezone: string; resetsAt?: number; detail?: string; reason?: string }): string {
+export function claudeErrorMessage(cls: BrainErrorClass, o: { timezone: string; resetsAt?: number; detail?: string; reason?: string; /** they use an API key, not a plan */ key?: boolean }): string {
   switch (cls) {
     case 'auth':
-      return 'Claude is signed out. Sign in from Settings, then try again.'
+      return o.key ? 'Your Claude API key doesn’t work. Change it in Settings, then try again.' : 'Claude is signed out. Sign in from Settings, then try again.'
+    case 'account':
+      return `Claude doesn’t let your account work right now${o.detail ? `: ${o.detail.slice(0, 300)}` : '. See https://claude.ai.'}`
     case 'rate_limit':
       return `Claude's usage limit is reached for now.${resetPhrase(o.resetsAt, o.timezone)}`
     case 'quota':
+      if (o.key) return 'Your Claude API credit is used up. Add more at https://platform.claude.com/settings/billing.'
       return "Your Claude plan is out of usage that waiting won't bring back (spend limit or credits). Check https://claude.ai/settings/usage."
     case 'model':
-      return "This Claude model isn't available on your plan. Pick another model in the agent's settings."
+      return `This Claude model isn't available ${o.key ? 'with your API key' : 'on your plan'}. Pick another model in the agent's settings.`
     case 'overloaded':
       return "Claude's servers are busy or failing right now. Try again in a bit."
     case 'network':
@@ -121,6 +131,8 @@ export function chatgptErrorMessage(cls: BrainErrorClass, o: { detail?: string; 
       return "igor can't reach ChatGPT. Check the Mac's internet connection."
     case 'context':
       return 'This conversation got too long for ChatGPT. Start a fresh one.'
+    case 'account':
+      return 'This ChatGPT account can’t be used in other apps. Plus and Pro can.'
     case 'computer':
       return computerDownMessage('ChatGPT', o.reason)
     case 'interrupted':

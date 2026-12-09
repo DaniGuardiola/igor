@@ -1,311 +1,340 @@
-// "Sign in to Claude" from the web app: runs `claude setup-token` inside the computer under a pty
-// (`script`), reads the sign-in link it prints, types the code the owner pastes back, and captures the
-// long-lived token it prints at the end. The token goes straight to onToken (saved 0600 on the Mac);
-// it is never logged, returned or kept anywhere else. One sign-in at a time.
+// "Sign in to Claude" from the web app: Claude Code's own `claude auth login`, run in igor's computer by
+// computer/runtime/igor-claude-login. It keeps its sign-in there; igor only passes on the two links it gives and
+// what the owner's browser (claude-relay.ts) or the owner (a pasted code) brings back. One sign-in at a time.
 import type { ChildProcess } from 'node:child_process'
-import type { ClaudeLogin } from '@shared/api'
+import type { BrainAccount } from '@shared/types'
+import { logger } from '../log'
+import { openRelay, type Relay } from './claude-relay'
 import { redactTokens } from './claude-spawn'
+import type { SignInProgress } from './types'
 
-export const LOGIN_TIMEOUT_MS = 15 * 60_000
-const URL_WAIT_MS = 45_000
-const TOKEN_WAIT_MS = 60_000
-/** Ink treats a burst ending in Enter as a paste: the Enter goes separately */
-const ENTER_DELAY_MS = 400
-const OUTPUT_CAP = 256 * 1024
+const log = logger('claude')
 
-// eslint-disable-next-line no-control-regex
-const OSC8 = /\x1b\]8;[^;\x07\x1b]*;([^\x07\x1b]*)(?:\x07|\x1b\\)/g
+const LOGIN_TIMEOUT_MS = 15 * 60_000
+const LINKS_WAIT_MS = 45_000
+/** from the owner's yes until Claude Code says so too */
+const FINISH_WAIT_MS = 60_000
+/** Claude Code picks the port the page comes back to; another program may have it on this machine */
+const PORT_TRIES = 3
+const OUTPUT_CAP = 64 * 1024
 
-export function stripTerminal(s: string): string {
-  return (
-    s
-      // OSC (hyperlinks, titles), CSI (colours, cursor moves), other two-byte escapes
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-      // colours and styles vanish (they may sit inside a word); cursor moves end a line
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b\[[0-9;]*m/g, '')
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, '\n')
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b[@-_]/g, '')
-      .replace(/\r\n?/g, '\n')
-  )
-}
+const AGAIN = 'Claude didn’t finish the sign-in. Try again.'
+const HALF = 'That isn’t the whole code. Copy all of it from Claude’s page.'
+const cancelled = () => new Error('The sign-in was cancelled.')
 
-const isSignInUrl = (u: string) => /^https:\/\/[^/\s]*(?:claude\.ai|anthropic\.com|claude\.com)\/[^\s]*oauth\/authorize\?/i.test(u)
-
-const URL_CHARS = /^[\w\-.~:/?#[\]@!$&'()*+,;=%]+/
-/** an escape sequence cut off at the end of the output so far (its rest comes in the next chunk) */
-// eslint-disable-next-line no-control-regex
-const CUT_ESCAPE = /\x1b(?:\[[0-9;?<>=]*[ -/]*|\](?:[^\x07\x1b]|\x1b(?!\\))*)?$/
-/** the output so far, without a half-received escape at its end (it would read as text) */
-const settled = (raw: string, final: boolean) => (final ? raw : raw.replace(CUT_ESCAPE, ''))
-
-/**
- * The sign-in link `claude setup-token` shows. A hyperlink's target is read first (it survives
- * wrapping); otherwise the visible text, where a link wider than the terminal is broken over lines.
- * The output arrives in chunks that can end anywhere, so a link counts only once something ends it
- * (a line break, a space, an escape), unless `final` (the process is gone: nothing more comes).
- */
-export function parseSignInUrl(raw: string, final = false): string | null {
-  for (const m of raw.matchAll(OSC8)) if (isSignInUrl(m[1])) return m[1]
-  const text = stripTerminal(settled(raw, final))
-  const at = text.search(/https:\/\/[^\s]*oauth\/authorize\?/i)
-  if (at < 0) return null
-  // a wrapped link continues on the next lines until a blank line or a space-separated word
-  const lines = text.slice(at).split('\n')
-  let url = ''
-  let open = false
-  for (let i = 0; i < lines.length; i++) {
-    const part = lines[i].trim()
-    if (!part) continue // cursor moves between the pieces leave empty lines
-    if (url && /\s/.test(part)) break // the next words on the screen
-    const run = part.match(URL_CHARS)?.[0] ?? ''
-    url += run
-    if (run.length < part.length) break // something that isn't part of a link ends it
-    // the last line has no line break yet: the link may still be coming
-    if (i === lines.length - 1 && !final) open = true
-  }
-  return !open && isSignInUrl(url) ? url : null
-}
-
-/**
- * The long-lived token printed after a successful sign-in, once something follows it (the token may
- * arrive split over chunks: a prefix must never be taken for the token), unless `final`.
- */
-export function parseToken(raw: string, final = false): string | null {
-  const text = stripTerminal(settled(raw, final)).replace(/\n\s*/g, '\n')
-  const m = text.match(final ? /sk-ant-oat\d+-[A-Za-z0-9_-]{20,}/ : /sk-ant-oat\d+-[A-Za-z0-9_-]{20,}(?=[^A-Za-z0-9_-])/)
-  return m ? m[0] : null
-}
-
-/** Why the sign-in failed ("OAuth error: …"), once the CLI says so. Never contains a token. */
-export function parseLoginError(raw: string): string | null {
-  const text = stripTerminal(raw)
-  const m = text.match(/OAuth error:\s*([^\n]{1,200})/)
-  if (m) return redactTokens(m[1].trim())
-  // the CLI turned the code down by itself, before asking Claude
-  if (/Invalid code/i.test(text)) return 'Invalid code'
-  if (/Press Enter to try again/i.test(text)) return 'the sign-in failed'
-  return null
-}
-
-/** What to tell the owner when the CLI turns a code down. */
-export function refusedMessage(reason: string): string {
-  if (/(?<!status )code|expired|invalid|\b400\b/i.test(reason)) return "Claude didn't accept that code. It may be incomplete, expired or already used. Start again to get a new one."
-  return `Claude couldn't finish the sign-in (${reason.replace(/[.\s]+$/, '')}). Start again.`
-}
-
-/**
- * A pasted sign-in code: one line of printable text, no spaces, in two parts joined by a "#". Without
- * the second part (easy to miss when copying by hand) the CLI just sits there: never type it in.
- */
-export function cleanCode(code: string): string | null {
-  const c = String(code ?? '').trim()
-  if (!c || c.length > 2_000 || /[\s\x00-\x1f\x7f]/.test(c) || !/^[^#]+#[^#]+$/.test(c)) return null
-  return c
-}
-
-export interface SetupTokenOptions {
-  /** starts `claude setup-token` under a pty in the computer (stdin/stdout piped) */
-  spawn: () => Promise<ChildProcess> | ChildProcess
-  /** stops it for sure (igor-run --kill), on top of killing the local client */
-  kill?: () => Promise<unknown> | void
-  /** the captured token; save it. Throw to fail the sign-in. */
-  onToken: (token: string) => void | Promise<void>
-  /** after every attempt (outcome only, never the output) */
-  onEnd?: (outcome: 'success' | 'failed' | 'timeout' | 'cancelled') => void
+export interface AuthLoginOptions {
+  /** starts igor-claude-login in the computer, once that is up */
+  spawn(signal: AbortSignal): Promise<LoginProcess>
+  /** Claude Code says it worked: whom does its status name? */
+  confirm(): Promise<BrainAccount | null>
+  /** it worked, and nobody cancelled it meanwhile */
+  onSignedIn(account: BrainAccount): void
+  /** something to show changed: the links are there, it's finishing, it's over */
+  onChange(): void
+  /** it ended without signing in, as far as igor knows */
+  onFailed(): void
   timeoutMs?: number
-  urlWaitMs?: number
-  tokenWaitMs?: number
-  enterDelayMs?: number
-  now?: () => number
+  linksWaitMs?: number
+  finishWaitMs?: number
 }
 
-interface Active {
+export interface LoginProcess {
   child: ChildProcess
-  login: ClaudeLogin | null
-  out: string
-  /** a code was typed and the result is awaited */
-  waiter: { resolve: () => void; reject: (e: Error) => void; timer: NodeJS.Timeout } | null
-  ended: boolean
-  timer: NodeJS.Timeout
-  exited: Promise<void>
+  /** stops it in the computer, on top of killing the client here */
+  kill(): Promise<unknown>
+  /** hands the page's answer to Claude Code, which listens on that port in the computer */
+  deliver(port: number, code: string, state: string): Promise<Delivered>
 }
 
-export class SetupTokenLogin {
-  private active: Active | null = null
-  private starting: Promise<ClaudeLogin> | null = null
-  private readonly now: () => number
+export interface Delivered {
+  status: number
+  location: string
+}
 
-  constructor(private o: SetupTokenOptions) {
-    this.now = o.now ?? Date.now
+/** Claude's own pages only: this link is opened in the owner's browser */
+function claudeUrl(text: string): URL | null {
+  if (!URL.canParse(text)) return null
+  const u = new URL(text)
+  return u.protocol === 'https:' && /(?:^|\.)(?:claude\.ai|claude\.com|anthropic\.com)$/.test(u.hostname) ? u : null
+}
+
+/** Both links, once their lines are complete: the one that comes back by itself, and the one whose page shows a code. */
+export function parseLinks(out: string): { here: string; elsewhere: string; port: number; state: string } | null {
+  let here: URL | null = null
+  let elsewhere: URL | null = null
+  for (const line of out.split('\n').slice(0, -1)) {
+    const opened = line.match(/^igor-open (\S+)$/)
+    if (opened) here = claudeUrl(opened[1])
+    else elsewhere ??= claudeUrl(line.match(/https:\/\/\S+/)?.[0] ?? '')
   }
+  const back = here?.searchParams.get('redirect_uri')
+  const state = here?.searchParams.get('state')
+  if (!here || !elsewhere || !state || !back || !URL.canParse(back)) return null
+  const port = Number(new URL(back).port)
+  return port ? { here: here.href, elsewhere: elsewhere.href, port, state } : null
+}
 
-  /** the sign-in waiting for the owner's code, if any */
-  current(): ClaudeLogin | null {
-    return this.active?.login ?? null
+/**
+ * What Claude's page shows is a code in two parts with a "#" in between (easy to miss half of when copying by hand); the
+ * page's own address has both too.
+ */
+export function cleanCode(text: string): string | null {
+  const t = text.replace(/\s+/g, '')
+  const u = claudeUrl(t)
+  const code = u ? `${u.searchParams.get('code') ?? ''}#${u.searchParams.get('state') ?? ''}` : t
+  return /^[\x21-\x7e]{3,2000}$/.test(code) && /^[^#]+#[^#]+$/.test(code) ? code : null
+}
+
+/** The code in the address of the page that comes back by itself, for when it didn't load (igor opened over SSH). */
+function cameBack(text: string, links: { port: number; state: string }): string | null {
+  // browsers leave http:// out, and lines break
+  const t = text.replace(/\s+/g, '').replace(/^(?:http:\/\/)?/, 'http://')
+  const u = URL.canParse(t) ? new URL(t) : null
+  return u?.pathname === '/callback' && u.port === String(links.port) && u.searchParams.get('state') === links.state ? u.searchParams.get('code') : null
+}
+
+/** Why Claude Code gave up, for the owner. `pasted`: they brought a code themselves. */
+function failure(said: string, pasted: boolean): string {
+  if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|ENETUNREACH|network|fetch failed/i.test(said)) return 'igor’s computer can’t reach Claude. Check the internet connection.'
+  if (pasted && /code (?:wasn|was not|is)|expired|\b40[0-4]\b/i.test(said)) return 'Claude didn’t take that code. Start again to get a new one.'
+  return AGAIN
+}
+
+interface Attempt extends LoginProcess {
+  out: string
+  /** its errors since the last code went in */
+  said: string
+  links: ReturnType<typeof parseLinks>
+  exited: Promise<number | null>
+  relay: Relay | null
+  state: 'waiting' | 'finishing'
+  expiresAt: string
+  timer: NodeJS.Timeout | null
+  /** who waits for a pasted code to be taken */
+  pasted: { resolve(): void; reject(e: Error): void } | null
+}
+
+export class AuthLogin {
+  private launching: { ac: AbortController; links: Promise<SignInProgress> } | null = null
+  private active: Attempt | null = null
+  private failed: SignInProgress | null = null
+
+  constructor(private o: AuthLoginOptions) {}
+
+  current(): SignInProgress | null {
+    const a = this.active
+    return a ? { here: a.links!.here, elsewhere: a.links!.elsewhere, state: a.state, error: null, expiresAt: a.expiresAt } : this.failed
   }
 
   busy(): boolean {
-    return this.active !== null || this.starting !== null
+    return !!this.active || !!this.launching
   }
 
-  /** Starts a sign-in (or returns the one in progress) and resolves with its link. */
-  start(): Promise<ClaudeLogin> {
-    if (this.active?.login && !this.active.ended) return Promise.resolve(this.active.login)
-    this.starting ??= this.launch().finally(() => {
-      this.starting = null
-    })
-    return this.starting
-  }
-
-  /** Types the owner's code; resolves once the token is saved. Rejects with a readable message. */
-  async submit(code: string): Promise<void> {
-    const a = this.active
-    if (!a || !a.login || a.ended) throw new Error('There is no Claude sign-in waiting for a code. Start again.')
-    if (a.waiter) throw new Error('The code is already being checked.')
-    const clean = cleanCode(code)
-    if (!clean) throw new Error("That isn't the whole code: it has two parts with a # in between. Copy all of it from the page and paste it again.")
-    const done = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => this.finish(a, 'timeout', new Error("Claude didn't confirm the sign-in in time. Start again.")), this.o.tokenWaitMs ?? TOKEN_WAIT_MS)
-      a.waiter = { resolve, reject, timer }
-    })
-    a.out = '' // only what comes after the code counts
-    a.child.stdin?.write(clean)
-    setTimeout(() => {
-      if (!a.ended) a.child.stdin?.write('\r')
-    }, this.o.enterDelayMs ?? ENTER_DELAY_MS).unref?.()
-    return done
-  }
-
-  /** Stops the sign-in in progress (the owner cancelled, or shutdown). */
-  async cancel(): Promise<void> {
-    const a = this.active
-    if (!a) return
-    this.finish(a, 'cancelled', new Error('The sign-in was cancelled.'))
-    await Promise.race([a.exited, new Promise((r) => setTimeout(r, 5_000))])
-  }
-
-  private async launch(): Promise<ClaudeLogin> {
-    if (this.active) await this.cancel()
-    let child: ChildProcess
-    try {
-      child = await this.o.spawn()
-    } catch (e) {
-      throw new Error(`Couldn't start the Claude sign-in: ${(e as Error)?.message ?? e}`)
-    }
-    const startedAt = this.now()
-    let exitedResolve!: () => void
-    const a: Active = {
-      child,
-      login: null,
-      out: '',
-      waiter: null,
-      ended: false,
-      timer: setTimeout(() => this.finish(a, 'timeout', new Error('The sign-in took too long. Start again.')), this.o.timeoutMs ?? LOGIN_TIMEOUT_MS),
-      exited: new Promise<void>((r) => (exitedResolve = r)),
-    }
-    a.timer.unref?.()
-    this.active = a
-
-    return new Promise<ClaudeLogin>((resolve, reject) => {
-      const urlTimer = setTimeout(() => {
-        this.finish(a, 'failed', new Error("Claude didn't show a sign-in link in time. Try again in a moment."))
-      }, this.o.urlWaitMs ?? URL_WAIT_MS)
-      const settleUrl = (err: Error | null) => {
-        clearTimeout(urlTimer)
-        if (err) reject(err)
-        else resolve(a.login!)
-      }
-      ;(a as Active & { settleUrl?: typeof settleUrl }).settleUrl = settleUrl
-
-      const onData = (chunk: Buffer | string) => {
-        if (a.ended) return
-        a.out = (a.out + chunk.toString()).slice(-OUTPUT_CAP)
-        if (!a.login) {
-          const url = parseSignInUrl(a.out)
-          if (url) {
-            a.login = { url, expiresAt: new Date(startedAt + (this.o.timeoutMs ?? LOGIN_TIMEOUT_MS)).toISOString() }
-            settleUrl(null)
-          }
-          return
-        }
-        if (!a.waiter) return
-        const token = parseToken(a.out)
-        if (token) {
-          a.out = '' // the token is not kept around
-          void this.saveToken(a, token)
-          return
-        }
-        const err = parseLoginError(a.out.slice(-4_000))
-        if (err) this.finish(a, 'failed', new Error(refusedMessage(err)))
-      }
-      child.stdout?.on('data', onData)
-      child.stderr?.on('data', onData)
-      child.stdin?.on('error', () => {})
-      child.once('error', (e) => this.finish(a, 'failed', new Error(`The Claude sign-in stopped: ${e.message}`)))
-      child.once('close', () => {
-        exitedResolve()
-        // everything is in now: a token printed right before the exit still counts
-        const token = a.waiter && !a.ended ? parseToken(a.out, true) : null
-        if (token) {
-          a.out = ''
-          void this.saveToken(a, token)
-          return
-        }
-        this.finish(a, 'failed', new Error('The Claude sign-in ended before it finished. Start again.'))
+  start(): Promise<SignInProgress> {
+    if (this.active) return Promise.resolve(this.current()!)
+    this.failed = null
+    if (!this.launching) {
+      const ac = new AbortController()
+      const links = this.launch(ac.signal).finally(() => {
+        if (this.launching?.ac === ac) this.launching = null
       })
+      this.launching = { ac, links }
+    }
+    return this.launching.links
+  }
+
+  submit(text: string): Promise<void> {
+    const a = this.active
+    if (!a) return Promise.reject(new Error('This sign-in is over. Start again.'))
+    if (a.state === 'finishing') return Promise.reject(new Error('Claude is already checking that.'))
+    const back = cameBack(text, a.links!)
+    if (back)
+      return new Promise<void>((resolve, reject) => {
+        a.said = ''
+        a.pasted = { resolve, reject }
+        void this.came(a, back)
+      })
+    const code = cleanCode(text)
+    if (!code) return Promise.reject(new Error(HALF))
+    return new Promise<void>((resolve, reject) => {
+      a.said = ''
+      a.pasted = { resolve, reject }
+      this.finishing(a)
+      a.child.stdin!.write(`${code}\n`)
     })
   }
 
-  private async saveToken(a: Active, token: string) {
-    if (a.ended) return
+  async cancel(): Promise<void> {
+    this.failed = null
+    this.launching?.ac.abort()
+    this.launching = null
+    if (this.active) await this.end(this.active, cancelled(), true)
+  }
+
+  /** igor stops: also the process of one that was only starting is gone then */
+  async stop(): Promise<void> {
+    const starting = this.launching?.links
+    await this.cancel()
+    await starting?.catch(() => {})
+  }
+
+  private async launch(signal: AbortSignal): Promise<SignInProgress> {
+    for (let left = PORT_TRIES; left > 0; left--) {
+      const a = await this.open(signal)
+      const links = a.links!
+      a.relay = await openRelay({
+        port: links.port,
+        state: links.state,
+        onCode: (code) => this.came(a, code),
+        onRefused: (reason) => void this.end(a, new Error(reason === 'access_denied' ? 'You said no on Claude’s page.' : AGAIN)),
+      })
+      if (signal.aborted || !a.relay) {
+        await this.kill(a)
+        if (signal.aborted) throw cancelled()
+        continue
+      }
+      this.active = a
+      const ms = this.o.timeoutMs ?? LOGIN_TIMEOUT_MS
+      a.expiresAt = new Date(Date.now() + ms).toISOString()
+      a.timer = setTimeout(() => void this.end(a, new Error('That took too long. Try again.')), ms)
+      void a.exited.then((code) => this.ended(a, code))
+      this.o.onChange()
+      return this.current()!
+    }
+    throw new Error('Claude’s page can’t come back to igor right now. Try again.')
+  }
+
+  /** one run of it, up to its links */
+  private async open(signal: AbortSignal): Promise<Attempt> {
+    const run = await this.o.spawn(signal).catch((e) => {
+      throw signal.aborted ? cancelled() : e
+    })
+    const { child } = run
+    const a: Attempt = {
+      ...run,
+      out: '',
+      said: '',
+      links: null,
+      exited: new Promise((resolve) => {
+        child.once('close', (code) => resolve(code))
+        child.once('error', () => resolve(null))
+      }),
+      relay: null,
+      state: 'waiting',
+      expiresAt: '',
+      timer: null,
+      pasted: null,
+    }
+    child.stdin!.on('error', () => {})
+    child.stderr!.setEncoding('utf8').on('data', (d: string) => {
+      a.said = (a.said + d).slice(-OUTPUT_CAP)
+      // half a code: it asks again and stays
+      if (a.pasted && /full code|copy all/i.test(a.said)) {
+        const { reject } = a.pasted
+        a.pasted = null
+        this.waiting(a)
+        reject(new Error(HALF))
+      }
+    })
+    const links = new Promise<void>((resolve) =>
+      child.stdout!.setEncoding('utf8').on('data', (d: string) => {
+        if (a.links) return
+        a.out = (a.out + d).slice(-OUTPUT_CAP)
+        a.links = parseLinks(a.out)
+        if (a.links) resolve()
+      }),
+    )
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.o.linksWaitMs ?? LINKS_WAIT_MS)
+      signal.addEventListener('abort', () => resolve(), { once: true })
+      if (signal.aborted) resolve()
+    })
+    await Promise.race([links, a.exited, late])
+    clearTimeout(timer)
+    if (a.links && !signal.aborted) return a
+    await this.kill(a)
+    if (signal.aborted) throw cancelled()
+    log.warn(`Claude Code gave no sign-in links: ${noLinks(a.said || a.out)}`)
+    throw new Error('Claude’s sign-in didn’t start. Try again.')
+  }
+
+  /** the owner's browser came back with a code */
+  private async came(a: Attempt, code: string): Promise<string | null> {
+    if (this.active !== a || a.state === 'finishing') return null
+    this.finishing(a)
+    const { port, state } = a.links!
     try {
-      await this.o.onToken(token)
-      this.finish(a, 'success', null)
+      const r = await a.deliver(port, code, state)
+      const done = claudeUrl(r.location)
+      // Claude Code says the rest itself, by how it ends
+      return r.status === 302 && done ? done.href : null
     } catch (e) {
-      this.finish(a, 'failed', new Error(`The token couldn't be saved: ${(e as Error)?.message ?? e}`))
+      log.warn(`the answer of Claude's page didn't reach Claude Code: ${noLinks(String((e as Error)?.message ?? e))}`)
+      void this.end(a, new Error(AGAIN))
+      return null
     }
   }
 
-  /** ends an attempt once: settles whoever waits, stops the process, forgets the output */
-  private finish(a: Active, outcome: 'success' | 'failed' | 'timeout' | 'cancelled', err: Error | null) {
-    if (a.ended) return
-    a.ended = true
-    a.out = ''
-    clearTimeout(a.timer)
-    if (this.active === a) this.active = null
-    const settleUrl = (a as Active & { settleUrl?: (e: Error | null) => void }).settleUrl
-    if (!a.login) settleUrl?.(err ?? new Error('The Claude sign-in ended before it showed a link.'))
-    if (a.waiter) {
-      clearTimeout(a.waiter.timer)
-      if (outcome === 'success') a.waiter.resolve()
-      else a.waiter.reject(err ?? new Error('The sign-in failed.'))
-      a.waiter = null
+  private waiting(a: Attempt) {
+    a.state = 'waiting'
+    clearTimeout(a.timer!)
+    a.timer = setTimeout(() => void this.end(a, new Error('That took too long. Try again.')), Math.max(0, Date.parse(a.expiresAt) - Date.now()))
+    this.o.onChange()
+  }
+
+  private finishing(a: Attempt) {
+    a.state = 'finishing'
+    clearTimeout(a.timer!)
+    a.timer = setTimeout(() => void this.end(a, new Error(AGAIN)), this.o.finishWaitMs ?? FINISH_WAIT_MS)
+    this.o.onChange()
+  }
+
+  /** Claude Code is done: it worked when it says so and its status does too */
+  private async ended(a: Attempt, code: number | null) {
+    if (this.active !== a) return
+    if (code !== 0) {
+      log.info(`Claude's sign-in failed: ${noLinks(a.said) || `exit ${code}`}`)
+      return this.end(a, new Error(failure(a.said, !!a.pasted)))
     }
+    if (a.state !== 'finishing') this.finishing(a)
+    const account = await this.o.confirm().catch((e) => {
+      log.warn('could not check the new Claude sign-in', e)
+      return null
+    })
+    // (cancelled, they may have chosen something else by now)
+    if (this.active !== a) return
+    if (account) this.o.onSignedIn(account)
+    await this.end(a, account ? null : new Error(AGAIN))
+  }
+
+  private async end(a: Attempt, error: Error | null, forget = false) {
+    if (this.active !== a) return
+    if (error && !forget) this.failed = { ...this.current()!, state: 'failed', error: error.message }
+    this.active = null
+    clearTimeout(a.timer!)
+    if (error) a.pasted?.reject(error)
+    else a.pasted?.resolve()
+    this.o.onChange()
+    await this.kill(a)
+    if (error) this.o.onFailed()
+  }
+
+  private async kill(a: Attempt) {
+    a.relay?.close()
+    const { child } = a
+    const running = child.pid !== undefined && child.exitCode === null && child.signalCode === null
+    if (!running) return
+    await a.kill().catch(() => {})
     try {
-      a.child.stdin?.end()
-    } catch {}
-    killTree(a.child, 'SIGTERM')
-    setTimeout(() => killTree(a.child, 'SIGKILL'), 2_000).unref?.()
-    void Promise.resolve()
-      .then(() => this.o.kill?.())
-      .catch(() => {})
-    try {
-      this.o.onEnd?.(outcome)
+      process.kill(-child.pid!, 'SIGKILL')
     } catch {}
   }
 }
 
-function killTree(child: ChildProcess, signal: NodeJS.Signals) {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
-  try {
-    process.kill(-child.pid, signal)
-  } catch {
-    try {
-      child.kill(signal)
-    } catch {}
-  }
-}
+/** for the log: neither links nor codes */
+const noLinks = (s: string) =>
+  redactTokens(s)
+    .replace(/https?:\S+/g, '…')
+    .trim()
+    .slice(-300)

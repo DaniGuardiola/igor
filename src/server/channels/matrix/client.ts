@@ -50,15 +50,22 @@ const quietLogger: SdkLogger = {
   getChild: () => quietLogger,
 }
 
-/** Why a channel could not connect. `config` = needs the owner's attention; `transient` = retry soon. */
+/**
+ * Why a channel could not connect, as the owner sees it (`why`: more, for the log). `signed_out` = signing in again puts
+ * it right; `config` = needs the owner's attention; `transient` = retry soon.
+ */
 export class ChannelError extends Error {
   constructor(
     message: string,
-    readonly kind: 'config' | 'transient',
+    readonly kind: 'signed_out' | 'config' | 'transient',
+    readonly why?: string,
   ) {
     super(message)
   }
 }
+
+const SIGNED_OUT = 'Its Matrix sign-in doesn’t work any more.'
+const NO_ANSWER = 'Its Matrix server doesn’t answer. igor keeps trying.'
 
 export interface MatrixSession {
   client: MatrixClient
@@ -84,13 +91,13 @@ async function getJson(url: string, init: RequestInit, what: string) {
   try {
     res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15_000) })
   } catch (e) {
-    throw new ChannelError(`Can't reach the Matrix server (${what}): ${(e as Error).message}`, 'transient')
+    throw new ChannelError(NO_ANSWER, 'transient', `${what}: ${(e as Error).message}`)
   }
   if (res.status === 401 || res.status === 403) {
     const body = (await res.json().catch(() => ({}))) as { errcode?: string }
-    throw new ChannelError(`Matrix rejected the bot's login (${body.errcode ?? res.status}). It needs a new token.`, 'config')
+    throw new ChannelError(SIGNED_OUT, 'signed_out', `${what}: ${body.errcode ?? res.status}`)
   }
-  if (!res.ok) throw new ChannelError(`Matrix server error during ${what} (${res.status}).`, 'transient')
+  if (!res.ok) throw new ChannelError(NO_ANSWER, 'transient', `${what}: ${res.status}`)
   return res.json() as Promise<any>
 }
 
@@ -98,7 +105,7 @@ export async function openMatrixSession(opts: { dataDir: string; server: string;
   const { dataDir, server, token } = opts
   const auth = { Authorization: `Bearer ${token}` }
   const account = await getJson(`${server}/_matrix/client/v3/account/whoami`, { headers: auth }, 'whoami')
-  if (!account.user_id || !account.device_id) throw new ChannelError('This Matrix token has no device. The bot needs a password login.', 'config')
+  if (!account.user_id || !account.device_id) throw new ChannelError(SIGNED_OUT, 'signed_out', 'the token has no device')
   const { hash, file } = cryptoFile(dataDir, server, account.user_id, account.device_id)
   const prefix = await storedCryptoPrefix(file, `igor-${hash}-`)
   const existing = await access(file).then(
@@ -115,16 +122,15 @@ export async function openMatrixSession(opts: { dataDir: string; server: string;
     },
     'key check',
   )
-  if (Object.keys(remote.failures || {}).length) throw new ChannelError("Matrix could not retrieve this device's keys. Will retry.", 'transient')
+  if (Object.keys(remote.failures || {}).length) throw new ChannelError(NO_ANSWER, 'transient', "the server couldn't retrieve this device's keys")
   const remoteKey = remote.device_keys?.[account.user_id]?.[account.device_id]?.keys?.[`ed25519:${account.device_id}`]
-  if (!existing && remoteKey)
-    throw new ChannelError('This bot device already has encryption keys but its local crypto store is missing. Refusing to create new keys; sign the bot in again to get a new device.', 'config')
+  if (!existing && remoteKey) throw new ChannelError(SIGNED_OUT, 'signed_out', 'this device has encryption keys but their local store is missing; not replacing them')
 
   let store: Awaited<ReturnType<typeof openCryptoStore>>
   try {
     store = await openCryptoStore(file, prefix)
   } catch (e) {
-    throw new ChannelError((e as Error).message, 'config')
+    throw new ChannelError('Its encryption keys can’t be opened. Is another igor running?', 'config', (e as Error).message)
   }
   const secretKeys: MatrixSession['secretKeys'] = {}
   const client = createClient({
@@ -152,13 +158,13 @@ export async function openMatrixSession(opts: { dataDir: string; server: string;
   try {
     await client.initRustCrypto({ useIndexedDB: true, cryptoDatabasePrefix: prefix })
     if (remoteKey && (await client.getCrypto()!.getOwnDeviceKeys()).ed25519 !== remoteKey)
-      throw new ChannelError("Local Matrix keys don't match the server's device. Existing keys were preserved; the bot needs a new login.", 'config')
+      throw new ChannelError(SIGNED_OUT, 'signed_out', "the local keys don't match the server's for this device; kept them")
     await waitForSync(client, opts.syncTimeoutMs ?? 45_000)
     await store.flush()
   } catch (error) {
     await close().catch(() => {})
     if (error instanceof ChannelError) throw error
-    throw new ChannelError(`Matrix connection failed: ${(error as Error).message}`, 'transient')
+    throw new ChannelError(NO_ANSWER, 'transient', (error as Error).message)
   }
   return { client, userId: account.user_id, deviceId: account.device_id, secretKeys, flush: () => store.flush(), close }
 }
@@ -167,7 +173,7 @@ function waitForSync(client: MatrixClient, timeoutMs: number) {
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       cleanup()
-      reject(new ChannelError('Matrix sync timed out.', 'transient'))
+      reject(new ChannelError(NO_ANSWER, 'transient', 'sync timed out'))
     }, timeoutMs)
     const listener = (state: SyncState, _old: SyncState | null, data?: { error?: Error }) => {
       if (state === SyncState.Prepared) {
@@ -175,7 +181,7 @@ function waitForSync(client: MatrixClient, timeoutMs: number) {
         resolve()
       } else if (state === SyncState.Error) {
         cleanup()
-        reject(new ChannelError(data?.error?.message || 'Matrix sync failed.', 'transient'))
+        reject(new ChannelError(NO_ANSWER, 'transient', data?.error?.message || 'sync failed'))
       }
     }
     const cleanup = () => {

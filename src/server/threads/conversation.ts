@@ -90,9 +90,6 @@ interface SessionEntry {
   key: string
   brain: BrainId
   session: BrainSession
-  mcp: { close(): void }
-  /** context of the run in progress (served to the brain's tool calls), null between runs */
-  ctx: ToolContext | null
   busy: boolean
   idleTimer: NodeJS.Timeout | null
 }
@@ -393,12 +390,6 @@ export function createConversation(
     if (sessions.get(entry.threadId) === entry) sessions.delete(entry.threadId)
     if (entry.idleTimer) clearTimeout(entry.idleTimer)
     entry.idleTimer = null
-    entry.ctx = null
-    try {
-      entry.mcp.close()
-    } catch (e) {
-      log.warn('closing tool endpoint failed', e)
-    }
     try {
       await withTimeout(
         Promise.resolve().then(() => entry.session.close()),
@@ -438,48 +429,40 @@ export function createConversation(
       openTimeoutMs,
       'loading tools',
     )
-    let entry: SessionEntry | null = null
-    const mcp = s.tools.openMcp(tools, () => entry?.ctx ?? null)
-    try {
-      const prev = s.threads.getSession(thread.id)
-      const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger })
-      storeSees(
-        agent,
-        systemPrompt,
-        tools.map((t) => ({ name: t.name, origin: t.origin, effect: t.effect })),
-      )
-      const session = await withTimeout(
-        Promise.resolve().then(() =>
-          brain.open({
-            threadId: thread.id,
-            agentId: agent.id,
-            resumeSessionId: prev.brain === agent.brain ? prev.sessionId : null,
-            model: agent.model,
-            effort: agent.effort,
-            systemPrompt,
-            tools,
-            mcpUrl: mcp.url,
-            onInit: (info) => storeReported(agent, info),
-            onSessionId: (id) => {
-              try {
-                s.threads.setSession(thread.id, agent.brain, id)
-              } catch (e) {
-                log.warn('could not store session id', e)
-              }
-            },
-          }),
-        ),
-        openTimeoutMs,
-        'starting the brain',
-        (late) => void late.close().catch(() => {}),
-      )
-      entry = { threadId: thread.id, key, brain: agent.brain, session, mcp, ctx: null, busy: false, idleTimer: null }
-      sessions.set(thread.id, entry)
-      return entry
-    } catch (e) {
-      mcp.close()
-      throw e
-    }
+    const prev = s.threads.getSession(thread.id)
+    const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger })
+    storeSees(
+      agent,
+      systemPrompt,
+      tools.map((t) => ({ name: t.name, origin: t.origin, effect: t.effect })),
+    )
+    const session = await withTimeout(
+      Promise.resolve().then(() =>
+        brain.open({
+          threadId: thread.id,
+          agentId: agent.id,
+          resumeSessionId: prev.brain === agent.brain ? prev.sessionId : null,
+          model: agent.model,
+          effort: agent.effort,
+          systemPrompt,
+          tools,
+          onInit: (info) => storeReported(agent, info),
+          onSessionId: (id) => {
+            try {
+              s.threads.setSession(thread.id, agent.brain, id)
+            } catch (e) {
+              log.warn('could not store session id', e)
+            }
+          },
+        }),
+      ),
+      openTimeoutMs,
+      'starting the brain',
+      (late) => void late.close().catch(() => {}),
+    )
+    const entry: SessionEntry = { threadId: thread.id, key, brain: agent.brain, session, busy: false, idleTimer: null }
+    sessions.set(thread.id, entry)
+    return entry
   }
 
   // ── runs ─────────────────────────────────────────────────────────────────
@@ -650,7 +633,6 @@ export function createConversation(
     try {
       entry = await acquireSession(thread, agent, trigger)
       entry.busy = true
-      entry.ctx = ctx
       live.session = entry.session
       if (live.interrupted) throw new Error('interrupted')
       const early = live.early.splice(0)
@@ -702,7 +684,6 @@ export function createConversation(
 
     if (entry) {
       entry.busy = false
-      entry.ctx = null
       if (brokenSession || status === 'error') void closeSession(entry, status === 'error' ? 'error' : 'abandoned')
       else scheduleIdleClose(entry)
     }

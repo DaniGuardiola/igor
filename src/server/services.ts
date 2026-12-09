@@ -22,7 +22,7 @@ import type {
   ToolEffect,
   ToolPolicy,
 } from '@shared/types'
-import type { AddMatrixAccountInput, AgentAvatarOption, CreateAgentInput, CreateDraftInput, UpdateAgentInput } from '@shared/api'
+import type { AgentAvatarOption, CreateAgentInput, CreateDraftInput, MatrixSetup, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
 import type { Brain } from './brains/types'
 import type { ToolContext, ToolDef, ToolResult } from './tools/types'
@@ -61,7 +61,7 @@ export interface AgentsService {
    * setup page shows how to sign in). Returns whether a greeting run started.
    */
   greet(id: string): Promise<boolean>
-  /** greet() every draft: when a brain turns ready (main.ts listens for brains.changed) */
+  /** greet() every draft, and the hellos still to come: when a brain turns ready (main.ts listens for brains.changed) */
   greetDrafts(): Promise<void>
   /** notes about the owner's changes since the agent's last main-thread turn, by kind (taken = cleared) */
   takeNotes(id: string): Record<string, string>
@@ -155,10 +155,6 @@ export interface ToolsService {
   forAgent(agent: Agent): Promise<ToolDef[]>
   /** run a tool with approval gating + activity + error handling */
   execute(tool: ToolDef, args: unknown, ctx: ToolContext): Promise<ToolResult>
-  /** an MCP endpoint (Streamable HTTP) serving `tools` with `ctx`; mounted at /mcp/:token */
-  openMcp(tools: ToolDef[], ctx: () => ToolContext | null): { url: string; token: string; close(): void }
-  /** Hono sub-app handling /mcp/:token */
-  mcpRoutes(): Hono
 }
 
 export interface ApprovalsService {
@@ -184,27 +180,31 @@ export interface ConnectorEvent {
 
 /**
  * Connectors. Everything that creates or changes a connector is for the owner's API only (a custom
- * command connector runs code on the Mac): never expose these through agent tools or /mcp.
+ * command connector runs code on the Mac): never expose these through agent tools.
  * Input problems the owner can fix throw ConnectorInputError (connectors/common.ts).
  */
 export interface ConnectorsService {
   /** built-ins in catalog order, then the owner's own by creation time */
   list(): Promise<ConnectorInfo[]>
   get(id: string): Promise<ConnectorInfo | null>
-  /** settings (secrets masked), tools with their policies, the transport of a custom one (values masked) */
+  /** tools with their policies, the transport of a custom one (values masked) */
   detail(id: string): Promise<ConnectorDetail | null>
   setEnabled(id: string, enabled: boolean): Promise<ConnectorInfo>
   check(id: string): Promise<ConnectorInfo>
-  /** start the one-time download of a connector's helper (Set up); answers at once, progress comes as connectors.changed */
-  install(id: string): Promise<ConnectorDetail>
-  /** ask in the app itself whether igor may come in (Connect); answers at once, the result comes as connectors.changed */
+  /** built-ins: start connecting (or go on with it); answers at once, each step comes as connectors.changed (`link.step`) */
   connect(id: string): Promise<ConnectorDetail>
-  /** stop waiting for that answer */
+  /** the owner's answer to an `ask` step; `n` is the step it's for */
+  answerConnect(id: string, n: number, values: Record<string, string>): Promise<ConnectorDetail>
+  /** do the step's action on this machine (open an app, ask again) */
+  actConnect(id: string, n: number): Promise<ConnectorDetail>
+  /** stop connecting, or put away why it failed */
   cancelConnect(id: string): Promise<ConnectorDetail>
+  /** open its app on this machine */
+  openApp(id: string): Promise<void>
+  /** built-ins: sign igor out of it and forget the account */
+  disconnect(id: string): Promise<ConnectorDetail>
   /** custom connectors only. Transport env/header values: null = keep the saved one; keys left out are removed. */
   update(id: string, patch: { name?: string; description?: string; transport?: CustomTransport }): Promise<ConnectorDetail>
-  /** built-ins only. null/absent = keep (secrets included), "" = clear; unknown keys are refused */
-  saveSettings(id: string, values: Record<string, string | null>): Promise<ConnectorDetail>
   setToolPolicy(id: string, tool: string, policy: ToolPolicy): Promise<ConnectorDetail>
   /** add an MCP server; saved even when it can't connect yet (then its state says why) */
   create(input: NewConnector): Promise<ConnectorDetail>
@@ -295,13 +295,24 @@ export interface SchedulerService {
 export interface MatrixService {
   start(): Promise<void>
   stop(): Promise<void>
-  status(agentId: string): { botUserId: string; roomId: string | null; state: 'connected' | 'error' | 'off'; detail: string | null } | null
-  /** bots available (configured channels) for setup */
-  bots(): { id: string; userId: string; inUseBy: string | null }[]
+  status(agentId: string): { botUserId: string; roomId: string | null; state: MatrixAccount['state']; detail: string | null } | null
+  /** a message that isn't an outbound one by itself, through the agent's account (nothing, when it has none) */
+  send(o: Outbound): void
   /** the Matrix accounts the owner added (one assistant per account) */
   accounts(): MatrixAccount[]
-  /** sign in with a password, set up encryption, store the session (never the password); throws MatrixAccountError */
-  addAccount(input: AddMatrixAccountInput): Promise<MatrixAccount>
+  /** adding one, step by step; throws MatrixAccountError */
+  setup: {
+    current(): MatrixSetup
+    /** `origin`: where igor is open, for its way back. `again`: sign in again to the account with this id */
+    start(origin: string, again?: string): MatrixSetup
+    answer(n: number, values: Record<string, string>): MatrixSetup
+    act(n: number): Promise<MatrixSetup>
+    cancel(): MatrixSetup
+    /** a browser came back from the server's sign-in page; false: nobody waits for it */
+    back(key: string, loginToken: string): boolean
+  }
+  /** invite the owner again to a chat they left */
+  invite(id: string): Promise<MatrixAccount>
   /** detach, sign out and delete the account's data */
   removeAccount(id: string): Promise<void>
   attach(channelId: string, agentId: string): Promise<void>

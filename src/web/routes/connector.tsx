@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, Banknote, Eye, PencilLine, RefreshCw, Send, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Banknote, Eye, PencilLine, Send, Trash2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Agent, ConnectorDetail, ConnectorInfo, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
 import { draftFromTransport, draftSignature, TestResultView, tidyDraft, TransportEditor, transportFromDraft, useConnectionTest, type TransportDraft } from '@web/components/connector-editor'
-import { ConnectNotice, ConnectorSettings, InstallNotice, StatusNotice } from '@web/components/connector-setup'
 import { ConnectorIcon } from '@web/components/icons'
+import { ConnectApp, ConnectDialog, FixButton } from '@web/components/setup/connect-screen'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { connectorTone } from '@web/components/status'
 import { AgentAvatar } from '@web/components/ui/avatar'
@@ -17,7 +17,7 @@ import { Empty, Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
-import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorToggle, useMachine } from '@web/lib/queries'
+import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorToggle } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 import { cn } from '@web/lib/utils'
 
@@ -59,28 +59,9 @@ export function ConnectorPage() {
 }
 
 function ConnectorView({ c }: { c: ConnectorDetail }) {
-  const machine = useMachine()
-  const qc = useQueryClient()
   const toggle = useConnectorToggle()
-  const [checking, setChecking] = useState(false)
   const st = connectorTone(c)
   const enabled = c.state !== 'disabled'
-
-  const check = async () => {
-    setChecking(true)
-    try {
-      const info = await api.checkConnector(c.id)
-      storeConnector(qc, info)
-      void qc.invalidateQueries({ queryKey: keys.connector(c.id) })
-      if (info.state === 'ready') toast.success(`${info.name} is working.`)
-      else toast(info.stateDetail ?? `${info.name} still isn't ready.`)
-    } catch (e) {
-      toast.error(humanError(e))
-    } finally {
-      setChecking(false)
-    }
-  }
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
       <div className="mx-auto w-full max-w-[680px] px-4 pb-24 sm:px-6">
@@ -99,36 +80,21 @@ function ConnectorView({ c }: { c: ConnectorDetail }) {
                 {c.toolCount > 0 && enabled ? <span className="text-[12px] text-subtle-foreground">{c.toolCount} tools</span> : null}
               </div>
             </div>
-            <Switch
-              checked={enabled}
-              disabled={toggle.isPending}
-              onCheckedChange={(v) => toggle.mutate({ id: c.id, enabled: v })}
-              aria-label={enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`}
-              className="mt-1"
-            />
-          </div>
-          {c.description ? <p className="mt-3 text-[14.5px] leading-snug text-muted-foreground">{c.description}</p> : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={check} loading={checking} disabled={!enabled}>
-              {checking ? null : <RefreshCw />} Check again
-            </Button>
-            {!enabled ? (
-              <span className="text-[13px] text-muted-foreground">
-                {c.found ? `It’s on ${machine} and signed in. Turn it on to let your assistants use it.` : 'Off for every assistant. Turn it on to see what it needs.'}
-              </span>
+            {c.custom ? (
+              <Switch
+                checked={enabled}
+                disabled={toggle.isPending}
+                onCheckedChange={(v) => toggle.mutate({ id: c.id, enabled: v })}
+                aria-label={enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`}
+                className="mt-1"
+              />
             ) : null}
           </div>
-          <InstallNotice c={c} className="mt-4" />
-          <ConnectNotice c={c} className="mt-4" />
-          <StatusNotice c={c} className="mt-4" />
+          {c.description ? <p className="mt-3 text-[14.5px] leading-snug text-muted-foreground">{c.description}</p> : null}
+          {c.link ? <Account c={c} /> : <Trouble c={c} />}
         </header>
 
         <div className="divide-y border-t">
-          {c.settings.length > 0 && !c.custom ? (
-            <Section className="first:pt-6" title="Settings" description={`What igor needs to connect. Passwords stay on ${machine} and are never shown again.`}>
-              <ConnectorSettings c={c} className="rounded-2xl border bg-card p-4 shadow-soft sm:p-5" />
-            </Section>
-          ) : null}
           {c.custom && c.transport ? <ConnectionSection c={c} /> : null}
           <AccessSection c={c} />
           <ToolsSection c={c} />
@@ -136,6 +102,109 @@ function ConnectorView({ c }: { c: ConnectorDetail }) {
         </div>
       </div>
     </div>
+  )
+}
+
+/** A built-in and the account behind it: through what, as whom, and what it needs. */
+function Account({ c }: { c: ConnectorDetail }) {
+  const qc = useQueryClient()
+  const link = c.link!
+  const [open, setOpen] = useState<'connect' | 'again' | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const connected = c.state !== 'disabled'
+  const trouble = connected && c.state !== 'ready' && c.state !== 'starting'
+  const disconnect = async () => {
+    setBusy(true)
+    try {
+      storeConnector(qc, await api.disconnectConnector(c.id))
+    } catch (e) {
+      // it's disconnected here all the same
+      toast.error(humanError(e))
+    } finally {
+      setLeaving(false)
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-5 rounded-2xl border bg-card p-4 shadow-soft sm:p-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-56">
+          <p className="truncate text-[15px] font-medium">{connected ? (link.account ?? 'Connected') : 'Not connected'}</p>
+          <p className="text-[13px] text-muted-foreground">
+            {connected && link.extra ? `${link.extra} · ` : ''}
+            {connected && link.extra ? 'through' : 'Through'} {link.via}
+          </p>
+        </div>
+        {connected ? (
+          <div className="flex max-sm:-ml-3 gap-1">
+            <Button variant="quiet" size="sm" onClick={() => setOpen('again')}>
+              Use another account
+            </Button>
+            <Button variant="quiet" size="sm" onClick={() => setLeaving(true)}>
+              Disconnect
+            </Button>
+          </div>
+        ) : (
+          <Button onClick={() => setOpen('connect')}>Connect</Button>
+        )}
+      </div>
+      {trouble || (connected && link.fix) ? (
+        <div role="status" className="mt-4 flex items-center gap-3 rounded-xl bg-warning-soft py-2 pr-2 pl-3.5 text-[13.5px] leading-snug text-warning-foreground">
+          <p className="min-w-0 flex-1 py-1 break-words">{c.stateDetail ?? (trouble ? 'It isn’t working right now.' : 'igor’s access ends soon.')}</p>
+          {link.fix ? <FixButton c={c} label={link.fix.label} onConnect={() => setOpen('connect')} /> : <CheckAgain c={c} />}
+        </div>
+      ) : null}
+      {open ? (
+        <ConnectDialog what={c.id} title={c.name} onClose={() => setOpen(null)}>
+          <ConnectApp app={c} again={open === 'again'} onDone={() => setOpen(null)} />
+        </ConnectDialog>
+      ) : null}
+      <Confirm
+        open={leaving}
+        onOpenChange={setLeaving}
+        title={`Disconnect ${c.name}?`}
+        description="Your assistants can’t use it any more. Nothing in it changes."
+        confirmLabel="Disconnect"
+        destructive
+        loading={busy}
+        onConfirm={() => void disconnect()}
+      />
+    </div>
+  )
+}
+
+/** One the owner added: whether it answers, and why not. */
+function Trouble({ c }: { c: ConnectorDetail }) {
+  if (c.state !== 'needs_setup' && c.state !== 'error') return null
+  return (
+    <div role="status" className="mt-4 flex items-center gap-3 rounded-xl bg-warning-soft py-2 pr-2 pl-3.5 text-[13.5px] leading-snug text-warning-foreground">
+      <p className="min-w-0 flex-1 py-1 break-words">{c.stateDetail ?? 'It isn’t working right now.'}</p>
+      <CheckAgain c={c} />
+    </div>
+  )
+}
+
+function CheckAgain({ c }: { c: ConnectorDetail }) {
+  const qc = useQueryClient()
+  const [checking, setChecking] = useState(false)
+  const check = async () => {
+    setChecking(true)
+    try {
+      const info = await api.checkConnector(c.id)
+      storeConnector(qc, info)
+      void qc.invalidateQueries({ queryKey: keys.connector(c.id) })
+      if (info.state !== 'ready') toast(info.stateDetail ?? `${info.name} still isn’t working.`)
+    } catch (e) {
+      toast.error(humanError(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" onClick={() => void check()} loading={checking}>
+      Try again
+    </Button>
   )
 }
 

@@ -1,13 +1,13 @@
-// HTTP server: Hono app (auth, API, SSE, /mcp, avatars, the web app) on 127.0.0.1, plus the live view
+// HTTP server: Hono app (auth, API, SSE, avatars, the web app) on 127.0.0.1, plus the live view
 // on its own host (settings().computer.viewHost): the same tunnel and Access app, but only the
 // computer's web client is served there, and it is never served on igor's host. On this Mac the live
 // view has its own port (view.ts).
 import fs from 'node:fs'
+import { BACK_PATH } from '../channels/matrix/setup'
 import type { Server } from 'node:http'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { getRequestListener, type HttpBindings } from '@hono/node-server'
-import { getConnInfo } from '@hono/node-server/conninfo'
 import { createServer } from 'node:http'
 import type { Services } from '../services'
 import { avatarFile } from '../agents/agents'
@@ -15,7 +15,7 @@ import { MatrixAccountError } from '../channels/matrix/errors'
 import { createSetup } from '../setup'
 import { logger } from '../log'
 import { noteVisit } from '../web-access'
-import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isLoopback, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
+import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
 import { fileResponse, serveWeb } from './static'
@@ -43,7 +43,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     else if (/not found\.?$/i.test(err.message)) status = 404
     else if (c.req.method !== 'GET') status = 400 // service validation ("The agent needs a name.")
     if (status === 500) log.error(`${c.req.method} ${c.req.path} failed`, err)
-    return c.json({ ...(err instanceof HttpError && err.more), error: err.message || 'Something went wrong.' }, status as 400)
+    return c.json({ error: err.message || 'Something went wrong.' }, status as 400)
   })
 
   // the live view's host: an Access sign-in, then only the computer's web client
@@ -52,15 +52,6 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     if (isViewHost(c.req.header('host'))) return view.fetch(c.req.raw, c.env)
     await next()
   })
-
-  // the brains' tool endpoint: only from this machine, never through the tunnel (the per-run token
-  // is what really guards it: the computer container also reaches 127.0.0.1 with any Host header)
-  app.use('/mcp/*', async (c, next) => {
-    const addr = getConnInfo(c).remote.address
-    if (!isLoopback(addr) || !isLocalRequest((n) => c.req.header(n))) return c.json({ error: 'Forbidden' }, 403)
-    await next()
-  })
-  app.route('/', s.tools.mcpRoutes())
 
   // a browser on this machine, sent here with a link that works once (sign-in-link.ts): the key goes into a cookie
   app.use('/', async (c, next) => {
@@ -84,7 +75,8 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     const get = (n: string) => c.req.header(n)
     const how = await authenticate(get, verifier)
     if (how === 'access') noteVisit()
-    if (!how) {
+    // back from a Matrix server's sign-in page: the browser doesn't bring the cookie along, and the random address works once
+    if (!how && !(c.req.method === 'GET' && c.req.path.startsWith(`${BACK_PATH}/`))) {
       if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.' }, 401)
       if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
       // the cookie is for localhost; 127.0.0.1 is another host to the browser

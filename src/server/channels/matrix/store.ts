@@ -88,7 +88,7 @@ export function configProblem(c: Partial<MatrixChannelConfig>): string | null {
   if (!c.homeserver || !/^https:\/\/[^/?#\s]+\/?$/.test(c.homeserver)) return 'Matrix homeserver URL is missing or invalid.'
   if (!c.botUserId || !/^@[^\s:]+:\S+$/.test(c.botUserId)) return 'Matrix bot user id is missing or invalid.'
   if (!c.ownerUserId || !/^@[^\s:]+:\S+$/.test(c.ownerUserId)) return 'Matrix owner user id is missing or invalid.'
-  if (c.botUserId === c.ownerUserId) return 'The Matrix bot and owner must be different accounts.'
+  if (c.botUserId === c.ownerUserId) return 'That’s your own Matrix ID. An assistant needs another account.'
   // no room yet is fine: the bot opens one with the owner when it starts for an agent
   if (c.roomId && !/^![^\s:]+(?::\S+)?$/.test(c.roomId)) return 'Matrix room id is invalid.'
   if (!c.dataDir) return 'Matrix data folder is not set.'

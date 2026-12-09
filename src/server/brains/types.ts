@@ -1,4 +1,3 @@
-import type { ChatGptLogin, ClaudeLogin } from '@shared/api'
 import type { BrainId, BrainStatus, Effort } from '@shared/types'
 import type { ToolDef, ToolContext } from '../tools/types'
 
@@ -27,11 +26,6 @@ export interface OpenSessionOptions {
   systemPrompt: string
   /** the agent's tools (igor + connectors + computer), already filtered for this agent */
   tools: ToolDef[]
-  /**
-   * igor MCP endpoint base URL for this session, e.g. http://127.0.0.1:7420/mcp/<token>. Claude doesn't
-   * use it: it gets the tools in-process over its stdio pipe.
-   */
-  mcpUrl: string
   /** called whenever the brain reports its session id (store it for resume) */
   onSessionId(id: string): void
   /** the brain reported what it has at start (Claude's init message: every tool name, the model) */
@@ -41,7 +35,7 @@ export interface OpenSessionOptions {
 export interface BrainSession {
   /**
    * Run one turn. Yields AG-UI events (RUN_STARTED … RUN_FINISHED | RUN_ERROR). Tool calls are
-   * executed through the igor MCP endpoint / tool registry with `ctx`.
+   * executed through the tool registry with `ctx`.
    */
   send(input: BrainInput, run: { runId: string; ctx: ToolContext }): AsyncIterable<AguiEvent>
   /** add a message to the turn in progress (the owner wrote again while it was working) */
@@ -52,32 +46,36 @@ export interface BrainSession {
   close(): Promise<void>
 }
 
-/** Signing a brain in from the web app (ChatGPT: Codex device sign-in). */
-export interface BrainLogin {
-  /** starts a sign-in, or returns the one in progress; rejects with a readable message */
-  start(): Promise<ChatGptLogin>
-  /** the sign-in waiting for the owner, if any */
-  current(): ChatGptLogin | null
+/** A sign-in on the provider's page, as igor's server sees it: one link for a browser on this machine, one for any other. */
+export interface SignInProgress {
+  /** comes back to this machine by itself when it's done */
+  here: string
+  /** for another device: what its page shows (or where it ends) is pasted into igor */
+  elsewhere: string
+  state: 'waiting' | 'finishing' | 'failed'
+  error: string | null
+  expiresAt: string
 }
 
-/** Signing a brain in with a link and a pasted code (Claude: `claude setup-token` in the computer). */
-export interface CodeLogin {
-  /** starts a sign-in (or returns the one in progress) and resolves with its link */
-  start(): Promise<ClaudeLogin>
-  current(): ClaudeLogin | null
-  /** types the code the owner pasted; resolves once the sign-in is saved; rejects with a readable message */
-  submit(code: string): Promise<void>
+/** Signing a brain in from the web app. Messages it throws are for the owner. */
+export interface BrainSignIn {
+  /** starts one (or goes on with the one in progress); resolves when its links are there. Whoever is signed in stays until it worked. */
+  start(): Promise<SignInProgress>
+  /** the one in progress, or the last one if it failed and nobody started or cancelled since */
+  current(): SignInProgress | null
+  /** what the owner brought back from the provider's page; resolves when they're signed in. Half of it doesn't end the sign-in. */
+  submit(text: string): Promise<void>
   cancel(): Promise<void>
-  /** forgets the saved sign-in */
   signOut(): Promise<void>
+  /** an API key instead of a plan: tried, then kept */
+  useKey?(key: string): Promise<void>
 }
 
 export interface Brain {
   id: BrainId
   status(): Promise<BrainStatus>
   open(opts: OpenSessionOptions): Promise<BrainSession>
-  login?: BrainLogin
-  codeLogin?: CodeLogin
+  signIn: BrainSignIn
   /** stop background work (sign-in processes, checks); shutdown */
   stop?(): Promise<void>
 }

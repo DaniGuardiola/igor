@@ -1,29 +1,28 @@
 // ChatGPT brain: TanStack AI `chat()` with the Codex harness adapter. Codex runs inside igor's
 // computer (one `codex exec` per turn through the "docker" sandbox provider in codex-sandbox.ts,
-// resumed by Codex thread id), signed in there with the owner's ChatGPT plan (CODEX_HOME=/config/.codex
-// on the computer's volume; igor never reads or copies its auth.json). Codex works with its own shell
-// and apply_patch in the machine; igor's tools reach it as TanStack server tools over a per-turn
-// bridge on the Mac's loopback and run through the registry.
+// resumed by Codex thread id). The owner's ChatGPT sign-in stays on the Mac (chatgpt-auth.ts) and model
+// calls go through igor's relay there (chatgpt-relay.ts). Codex works with its own shell and apply_patch
+// in the machine; igor's tools reach it as TanStack server tools over a per-turn bridge on the Mac's
+// loopback and run through the registry.
 import { agentFolder } from '../agents/folder'
-import type { ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { chat, toolDefinition, type JSONSchema, type ModelMessage } from '@tanstack/ai'
 import { codexText } from '@tanstack/ai-codex'
 import { defineSandbox, withSandbox } from '@tanstack/ai-sandbox'
-import type { ChatGptLogin } from '@shared/api'
 import type { Agent, BrainStatus, Effort, Message } from '@shared/types'
 import { bus } from '../bus'
 import { paths, settings } from '../config'
-import { computerAbsent, exec, IGOR_RUN, workspaceDir } from '../computer/docker'
+import { computerAbsent, workspaceDir } from '../computer/docker'
 import { browserSession } from '../computer/tools'
 import { logger } from '../log'
 import type { Services } from '../services'
 import type { ToolContext, ToolDef } from '../tools/types'
-import { CheckGate, runCheck, type CheckOutcome } from './codex-check'
-import { DeviceLogin } from './codex-login'
-import { CODEX_BIN, CODEX_HOME, computerProcesses, dockerSandbox, redact, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
-import { chatgptErrorMessage, classifyText, computerDownMessage, WAITING_DETAIL, type BrainErrorClass } from './errors'
+import { ChatgptAuth, SignedOut } from './chatgpt-auth'
+import { ChatgptRelay, listModels, type ModelFailure } from './chatgpt-relay'
+import { BRIDGE_HOST, CODEX_BIN, CODEX_HOME, dockerSandbox, redact, RELAY_KEY_ENV, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
+import { chatgptErrorMessage, classifyOpenai, classifyText, computerDownMessage, WAITING_DETAIL, type BrainErrorClass } from './errors'
 import type { AguiEvent, Brain, BrainInput, BrainSession, OpenSessionOptions } from './types'
 import { ownerTimezone } from '../owner'
 
@@ -33,18 +32,15 @@ const TURN_TIMEOUT_MS = 60 * 60_000
 /** Codex waits this long for one igor tool call (approvals can take 30 min). */
 const TOOL_TIMEOUT_SEC = 45 * 60
 const HISTORY_LIMIT = 30
-/** A real sign-in check runs when nothing proved the login works for this long. */
-const CHECK_INTERVAL_MS = 6 * 60 * 60_000
-/** After a check that couldn't tell (network, timeout), wait this long before the next one. */
-const CHECK_RETRY_MS = 30 * 60_000
-const CHECK_TIMEOUT_MS = 90_000
+/** the account's models are looked at again after this, when somebody looks at the status */
+const MODELS_FRESH_MS = 60 * 60_000
+const KEEP_ALIVE_MS = 12 * 60 * 60_000
 /** status() never waits longer than this for the computer's answer. */
 const STATUS_WAIT_MS = 1_000
-/** how long a signed-in probe stays fresh; while signed out every status asks again (a new login shows at once) */
-const PROBE_FRESH_MS = 60_000
-/** igor-run sessions of the background check and the device sign-in */
-const CHECK_SESSION = 'codex-check'
-const LOGIN_SESSION = 'codex-login'
+/** Codex writes this into a thread and never resumes it with another one: don't rename it. (Nor "OpenAI" as its name: that turns other routes on.) */
+const PROVIDER = 'igor_chatgpt'
+/** a thread Codex can't go on with: it's gone, or it was made with another way to sign in */
+const LOST = /no rollout found|no saved session|model provider|invalid_encrypted_content/i
 
 const FALLBACK_MODELS = [
   { id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol' },
@@ -66,10 +62,24 @@ const features = () => ({
   ...Object.fromEntries(FEATURES_OFF.map((f) => [`features.${f}`, 'false'])),
 })
 
-export function codexConfig(o: { effort: Effort; instructionsFile: string }): Record<string, string> {
+export function codexConfig(o: { effort: Effort; instructionsFile: string; relay: { port: number; search: boolean } }): Record<string, string> {
+  const url = `http://${BRIDGE_HOST}:${o.relay.port}/v1`
+  const provider = [
+    'name="ChatGPT plan"',
+    `base_url=${toml(url)}`,
+    `model_catalog_url=${toml(`${url}/models`)}`,
+    `env_key=${toml(RELAY_KEY_ENV)}`,
+    'wire_api="responses"',
+    'requires_openai_auth=false',
+    'supports_websockets=false',
+    `supports_standalone_web_search=${o.relay.search}`,
+  ]
   return {
     ...features(),
-    include_apply_patch_tool: 'true',
+    // the models' own catalog turns Codex's helpers on again, whatever the features say
+    'agents.enabled': 'false',
+    model_provider: toml(PROVIDER),
+    [`model_providers.${PROVIDER}`]: `{${provider.join(',')}}`,
     // igor's prompt is the instructions; no AGENTS.md pickup from the workspace
     project_doc_max_bytes: '0',
     model_reasoning_effort: toml(o.effort),
@@ -80,7 +90,7 @@ export function codexConfig(o: { effort: Effort; instructionsFile: string }): Re
   }
 }
 
-/** Environment of Codex in the computer (on top of the image's ENV). No API keys: the plan login only. */
+/** Environment of Codex in the computer (on top of the image's ENV). No API keys: the turn's key to the relay comes on its own. */
 export function codexEnv(agent: Pick<Agent, 'slug' | 'mainThreadId'>, threadId: string): Record<string, string> {
   return {
     CODEX_HOME,
@@ -88,325 +98,133 @@ export function codexEnv(agent: Pick<Agent, 'slug' | 'mainThreadId'>, threadId: 
     // the agent's own tabs in the computer's Chrome (the `browser` wrapper)
     AGENT_BROWSER_SESSION: browserSession(agent, threadId),
     NO_COLOR: '1',
+    // who OpenAI sees asking: the name igor is registered with
+    CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'igor',
   }
-}
-
-/** What the computer says about Codex's sign-in (one exec). */
-export interface Probe {
-  /** auth.json mtime (ms), null when there is none */
-  mtime: number | null
-  loggedIn: boolean
-  /** why it's not known to be signed in, when that's not simply "signed out" */
-  detail: string | null
-  /** the plan's models from Codex's cache, when it has them */
-  models: { id: string; name: string }[] | null
-  /** the computer couldn't be reached: why */
-  down: string | null
-}
-
-const PROBE_SCRIPT = `
-h=${CODEX_HOME}; f=$h/auth.json
-mkdir -p "$h" 2>/dev/null
-printf 'mtime\\t%s\\n' "$(stat -c %.3Y "$f" 2>/dev/null || echo none)"
-printf 'models\\t%s\\n' "$(jq -c '[.models[]? | select(.slug and .visibility == "list") | {id: .slug, name: (.display_name // .slug)}]' "$h/models_cache.json" 2>/dev/null)"
-if [ -f "$f" ]; then printf 'login\\t%s\\n' "$(timeout 15 ${CODEX_BIN} login status 2>&1 | tr '\\n' ' ')"; fi
-`
-
-/** Parse the probe's output (see PROBE_SCRIPT). */
-export function parseProbe(r: { code: number | null; stdout: string; stderr: string }): Probe {
-  const fields = new Map<string, string>()
-  for (const line of r.stdout.split('\n')) {
-    const i = line.indexOf('\t')
-    if (i > 0) fields.set(line.slice(0, i), line.slice(i + 1).trim())
-  }
-  if (!fields.has('mtime')) {
-    const why = (r.stderr || r.stdout).trim().split('\n').pop() || `exit code ${r.code}`
-    if (r.code === null || computerAbsent(r.stderr)) return { mtime: null, loggedIn: false, detail: null, models: null, down: why.slice(0, 300) }
-    return { mtime: null, loggedIn: false, detail: `Couldn't ask Codex for its sign-in: ${why.slice(0, 300)}`, models: null, down: null }
-  }
-  const m = Number(fields.get('mtime'))
-  const mtime = Number.isFinite(m) ? Math.round(m * 1000) : null
-  let models: Probe['models'] = null
-  try {
-    const list = JSON.parse(fields.get('models') || 'null')
-    if (Array.isArray(list) && list.length) models = list.filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id, name: String(x.name || x.id) }))
-  } catch {}
-  const login = fields.get('login')
-  if (mtime === null || login === undefined) return { mtime, loggedIn: false, detail: null, models, down: null }
-  if (/logged in/i.test(login) && !/not logged in/i.test(login)) return { mtime, loggedIn: true, detail: null, models, down: null }
-  if (/not logged in/i.test(login)) return { mtime, loggedIn: false, detail: null, models, down: null }
-  return { mtime, loggedIn: false, detail: `Couldn't ask Codex for its sign-in: ${login.slice(0, 300)}`, models, down: null }
-}
-
-/** One exec in the computer: auth.json's mtime, the model cache, `codex login status`. Never throws. */
-export async function probeComputer(): Promise<Probe> {
-  const r = await exec(['bash', '-c', PROBE_SCRIPT], { timeoutMs: 25_000, cwd: '/config', head: 20_000, tail: 2_000 })
-  return parseProbe(r)
 }
 
 interface Health {
-  /** the last probe and when it was taken */
-  login: (Probe & { at: number }) | null
-  /** the last probe that reached the computer (what is known while it is down) */
-  lastUp: Probe | null
-  /** the plan's models, as last seen */
+  /** the account's models, as last seen, and when that was */
   models: { id: string; name: string }[] | null
+  modelsAt: number
   rateLimitedUntil: number
-  signedOutSeen: boolean
-  /**
-   * auth.json's mtime when a run (or a sign-in check) failed with an auth error (-1: there was no
-   * file). `codex login status` only checks that the file exists, so the brain stays "signed out"
-   * until the file changes (a new login). `deadPending`: the next probe records it.
-   */
-  deadAuthMtime: number | null
-  deadPending: boolean
-  /** when the real sign-in check may run; marked ok by every finished turn */
-  gate: CheckGate
-  /** ChatGPT turns running right now (no sign-in check meanwhile: two token refreshes could race) */
-  turns: number
+  /** OpenAI said that plan can't be used here */
+  unusable: boolean
 }
 
-/** The sign-in really failed: stay signed out until auth.json changes (the next probe notes its mtime). */
-function markSignedOut(health: Health): void {
-  health.signedOutSeen = true
-  health.deadPending = true
-  health.login = null
-  bus.publish({ type: 'brains.changed' })
+/** What a session needs of the brain. */
+interface Link {
+  auth: ChatgptAuth
+  relay: ChatgptRelay
+  health: Health
 }
 
-/** One tiny `codex exec` in the computer that goes through Codex's token refresh; no tools, no saved session. */
-export function spawnCheck(deps: ComputerProcessDeps = computerProcesses): ChildProcess {
-  const model = settings().codex.defaultModel
-  const instructions = '/tmp/igor-codex-check.md'
-  const config = {
-    ...features(),
-    'features.shell_tool': 'false',
-    'features.unified_exec': 'false',
-    project_doc_max_bytes: '0',
-    model_reasoning_effort: toml('low'),
-    model_instructions_file: toml(instructions),
-    check_for_update_on_startup: 'false',
-  }
-  const args = [
-    'exec',
-    '--json',
-    '--ephemeral',
-    '--skip-git-repo-check',
-    '--ignore-user-config',
-    '--ignore-rules',
-    '--sandbox',
-    'read-only',
-    '-m',
-    model,
-    ...Object.entries(config).flatMap(([k, v]) => ['-c', `${k}=${v}`]),
-    'ok?',
-  ]
-  const script = `printf 'Reply with the single word: ok\\n' > ${instructions} && cd /tmp && exec ${CODEX_BIN} ${args.map(q).join(' ')} < /dev/null`
-  return deps.spawn([IGOR_RUN, CHECK_SESSION, 'bash', '-c', script], { env: { CODEX_HOME, NO_COLOR: '1' }, secretEnv: {} })
-}
-
-function spawnDeviceLogin(deps: ComputerProcessDeps): ChildProcess {
-  const child = deps.spawn([IGOR_RUN, LOGIN_SESSION, 'bash', '-c', `mkdir -p ${CODEX_HOME} && exec ${CODEX_BIN} login --device-auth`], {
-    env: { CODEX_HOME, NO_COLOR: '1' },
-    secretEnv: {},
-  })
-  child.stdin?.on('error', () => {})
-  child.stdin?.end()
-  return child
-}
+/** the wanted one, or the account's first when it doesn't have that */
+const modelOf = (h: Health, wanted = settings().codex.defaultModel) => (!h.models || h.models.some((m) => m.id === wanted) ? wanted : h.models[0].id)
 
 export interface ChatgptBrainOptions {
-  /** the real sign-in check; replaced in tests */
-  check?: (signal: AbortSignal) => Promise<CheckOutcome>
-  /** starts `codex login --device-auth` in the computer; replaced in tests */
-  spawnLogin?: () => ChildProcess
-  /** asks the computer about the sign-in; replaced in tests */
-  probe?: () => Promise<Probe>
+  /** stand-ins for auth.openai.com and api.openai.com/v1; tests */
+  issuer?: string
+  api?: string
   /** how processes start and stop in the computer, the workspace folder and the codex binary; tests run them locally */
   computer?: { deps?: ComputerProcessDeps; workspace?: (slug: string) => string; codex?: string }
 }
 
 export function createChatgptBrain(s: Services, o: ChatgptBrainOptions = {}): Brain {
-  const health: Health = {
-    login: null,
-    lastUp: null,
-    models: null,
-    rateLimitedUntil: 0,
-    signedOutSeen: false,
-    deadAuthMtime: null,
-    deadPending: false,
-    gate: new CheckGate({ intervalMs: CHECK_INTERVAL_MS, retryMs: CHECK_RETRY_MS }),
-    turns: 0,
-  }
-  const deps = o.computer?.deps ?? computerProcesses
-  const checkAbort = new AbortController()
-  const check =
-    o.check ??
-    (async (signal: AbortSignal): Promise<CheckOutcome> => {
-      // like every igor-run start: the computer is up and igor's startup sweep is done
-      try {
-        await s.computer?.ensureUp({ signal })
-      } catch {
-        return 'inconclusive'
-      }
-      return runCheck(() => spawnCheck(deps), { timeoutMs: CHECK_TIMEOUT_MS, signal, onKill: () => void deps.kill(CHECK_SESSION).catch(() => {}) })
-    })
-  const probe = o.probe ?? probeComputer
-  let probeInflight: Promise<void> | null = null
-  let stopped = false
-
-  let busyCheckAdded = false
-  const deviceLogin = new DeviceLogin({
-    spawn: async () => {
-      // a sign-in in progress holds off container updates (it would die with the container)
-      if (!busyCheckAdded && s.computer) {
-        busyCheckAdded = true
-        s.computer.addBusyCheck(() => (deviceLogin.busy() ? 'ChatGPT is being signed in' : null))
-      }
-      if (o.spawnLogin) return o.spawnLogin()
-      // the computer runs (started now if it isn't), and igor's startup sweep won't kill this
-      await s.computer?.ensureUp()
-      return spawnDeviceLogin(deps)
+  const health: Health = { models: null, modelsAt: 0, rateLimitedUntil: 0, unusable: false }
+  const changed = () => bus.publish({ type: 'brains.changed' })
+  const auth = new ChatgptAuth({
+    issuer: o.issuer,
+    onChange: changed,
+    onAccount() {
+      relay.endAll()
+      relay.search = true
+      Object.assign(health, { models: null, modelsAt: 0, rateLimitedUntil: 0, unusable: false })
     },
-    // the docker client dying doesn't stop `codex login` in the computer
-    onKill: o.spawnLogin ? undefined : () => void deps.kill(LOGIN_SESSION).catch(() => {}),
-    onSuccess: () => {
-      log.info('ChatGPT sign-in finished')
-      health.deadAuthMtime = null
-      health.deadPending = false
-      health.signedOutSeen = false
-      health.login = null
-      health.rateLimitedUntil = 0
-      health.gate.markOk()
-    },
-    onEnd: (outcome, detail) => {
-      // (the output holds the one-time code: only log it when Codex failed on its own)
-      if (outcome !== 'success') log.info(`ChatGPT sign-in ended: ${outcome}${outcome === 'failed' && detail ? ` (${detail})` : ''}`)
-      // A new login was written (or Codex removed the old one when the sign-in started): ask again.
-      health.login = null
-      bus.publish({ type: 'brains.changed' })
+    async refusal(token) {
+      const r = await listModels(token, o.api).catch(() => null)
+      return r && 'failure' in r && classifyOpenai(r.failure) === 'account' ? chatgptErrorMessage('account', {}) : null
     },
   })
+  const relay = new ChatgptRelay(auth, o.api)
 
-  /** one probe, shared by concurrent callers; publishes when the answer changes */
-  const refreshProbe = (): Promise<void> => {
-    probeInflight ??= probe()
-      .catch((e): Probe => ({ mtime: null, loggedIn: false, detail: `Couldn't ask Codex for its sign-in: ${(e as Error)?.message ?? e}`, models: null, down: null }))
-      .then((r) => {
-        const before = health.login
-        health.login = { at: Date.now(), ...r }
-        if (!r.down) health.lastUp = r
-        if (r.models) health.models = r.models
-        if (health.deadPending && !r.down) {
-          health.deadPending = false
-          health.deadAuthMtime = r.mtime ?? -1
-        }
-        if (r.loggedIn && health.deadAuthMtime === null) health.signedOutSeen = false
-        // no answer before (first probe, or one after a sign-in or a failure): status() may have said
-        // "checking" meanwhile, so the real answer is always published
-        if (!before || before.loggedIn !== r.loggedIn || !!before.down !== !!r.down) bus.publish({ type: 'brains.changed' })
-      })
-      .finally(() => {
-        probeInflight = null
-      })
-    return probeInflight
+  /** Asks for the account's models. It costs nothing, and shows whether the sign-in still works: OpenAI tells nobody when igor is disconnected there. */
+  const lookAgain = async () => {
+    const who = auth.account()?.clientId
+    if (!who) return
+    health.modelsAt = Date.now()
+    /** …in a minute */
+    const notNow = (why: string) => {
+      log.info(`could not list ChatGPT's models: ${why}`)
+      health.modelsAt = Date.now() - MODELS_FRESH_MS + 60_000
+    }
+    try {
+      const token = await auth.access()
+      let r = await listModels(token, o.api)
+      if ('failure' in r && r.failure.status === 401) r = await listModels(await auth.access(token), o.api)
+      if ('failure' in r) return notNow(`${r.failure.status} ${r.failure.code ?? ''}`)
+      if (!r.models.length || auth.account()?.clientId !== who || JSON.stringify(r.models) === JSON.stringify(health.models)) return
+      health.models = r.models
+      changed()
+    } catch (e) {
+      notNow((e as Error)?.message)
+    }
   }
+  // a sign-in nobody uses ends after 30 days
+  const timer = setInterval(() => void lookAgain(), KEEP_ALIVE_MS)
+  timer.unref()
 
-  const startCheck = () => {
-    if (stopped || health.turns > 0 || deviceLogin.busy()) return
-    health.gate.maybeRun(
-      () => check(checkAbort.signal),
-      (r) => {
-        if (stopped) return
-        if (r === 'signed_out') {
-          log.warn('ChatGPT sign-in check failed: the login is dead')
-          markSignedOut(health)
-        } else if (r === 'rate_limited') {
-          health.rateLimitedUntil = Date.now() + 15 * 60_000
-          bus.publish({ type: 'brains.changed' })
-        } else if (r === 'inconclusive') {
-          log.info('ChatGPT sign-in check was inconclusive; trying again later')
-        }
-      },
-    )
+  /** can a turn start right away? (one starts the computer if it has to) */
+  const computerUp = async (): Promise<boolean> => {
+    if (!s.computer) return true
+    if (s.computer.settingUp?.()) return false
+    let t: NodeJS.Timeout | undefined
+    const slow = new Promise<null>((r) => (t = setTimeout(r, STATUS_WAIT_MS, null)))
+    const st = await Promise.race([s.computer.status().catch(() => null), slow])
+    clearTimeout(t)
+    return st?.state !== 'stopped' && st?.state !== 'unavailable'
   }
 
   return {
     id: 'chatgpt',
     async status(): Promise<BrainStatus> {
-      const cfg = settings()
-      const base = () => ({ id: 'chatgpt' as const, name: 'ChatGPT', models: health.models ?? FALLBACK_MODELS, defaultModel: cfg.codex.defaultModel })
-      const signedOut = (detail: string): BrainStatus => ({ ...base(), state: 'signed_out', detail })
-      if (deviceLogin.busy()) return signedOut('Signing in to ChatGPT…')
-      if (s.computer?.settingUp?.() && !health.lastUp?.loggedIn) return { ...base(), state: 'waiting', detail: WAITING_DETAIL }
-      const doubtful = health.signedOutSeen || health.deadPending || health.deadAuthMtime !== null || !health.login?.loggedIn
-      const fresh = PROBE_FRESH_MS
-      if (!health.login || doubtful || Date.now() - health.login.at > fresh) {
-        const p = refreshProbe()
-        let t: NodeJS.Timeout | undefined
-        await Promise.race([p, new Promise<void>((r) => (t = setTimeout(r, STATUS_WAIT_MS)))])
-        clearTimeout(t)
+      const who = auth.account()
+      if (who && Date.now() - health.modelsAt > MODELS_FRESH_MS) void lookAgain()
+      const base = {
+        id: 'chatgpt' as const,
+        name: 'ChatGPT',
+        account: who && { kind: 'subscription' as const, label: who.label, plan: null, endsAt: null },
+        models: health.models ?? FALLBACK_MODELS,
+        defaultModel: modelOf(health),
       }
-      let pr = health.login
-      if (!pr || pr.down) {
-        // The computer is slow or down (it comes back by itself): what was last known holds meanwhile,
-        // and a turn or a sign-in starts it. Slow with nothing known: say so for now (refreshProbe
-        // publishes the real answer).
-        const known = health.lastUp
-        if (!known?.loggedIn) {
-          return { ...base(), state: 'waiting', detail: pr ? WAITING_DETAIL : 'Checking ChatGPT on the computer…' }
-        }
-        pr = { ...known, at: pr?.at ?? 0 }
-      }
-      if (health.deadAuthMtime !== null) {
-        if ((pr.mtime ?? -1) === health.deadAuthMtime) return signedOut("ChatGPT's sign-in stopped working. Sign in again to keep using it.")
-        // auth.json changed: someone signed in again (e.g. from the computer's terminal).
-        health.deadAuthMtime = null
-        health.signedOutSeen = false
-        health.gate.markOk()
-      }
-      if (health.deadPending) return signedOut("ChatGPT's sign-in stopped working. Sign in again to keep using it.")
-      if (!pr.loggedIn) return signedOut(pr.detail ?? 'Sign in to ChatGPT to use it.')
-      if (health.rateLimitedUntil > Date.now()) return { ...base(), state: 'rate_limited', detail: chatgptErrorMessage('rate_limit', {}) }
-      if (!health.login?.down) startCheck()
-      return { ...base(), state: 'ready', detail: null }
+      if (!who) return { ...base, state: 'signed_out', detail: auth.ended() ? 'ChatGPT signed igor out.' : null }
+      if (health.unusable) return { ...base, state: 'unavailable', detail: chatgptErrorMessage('account', {}) }
+      if (!(await computerUp())) return { ...base, state: 'waiting', detail: WAITING_DETAIL }
+      if (health.rateLimitedUntil > Date.now()) return { ...base, state: 'rate_limited', detail: chatgptErrorMessage('rate_limit', {}) }
+      return { ...base, state: 'ready', detail: null }
     },
     async open(opts) {
-      return new ChatgptSession(s, opts, health, o.computer ?? {})
+      return new ChatgptSession(s, opts, { auth, relay, health }, o.computer ?? {})
     },
-    login: {
-      start: async (): Promise<ChatGptLogin> => {
-        if (stopped) throw new Error('igor is stopping; try again when it is back.')
-        const pending = deviceLogin.current()
-        if (pending) return pending
-        if (!deviceLogin.busy() && (!health.login || health.login.down)) {
-          // the computer wasn't answering: start it and ask again first, since a device sign-in
-          // drops the login Codex has
-          await s.computer?.ensureUp()
-          await refreshProbe()
-          const pr = health.login as Probe | null
-          if (pr?.down) throw new Error("igor's computer isn't answering yet. Try again in a moment, or check the Computer page.")
-          if (pr?.loggedIn && health.deadAuthMtime === null && !health.deadPending && !health.signedOutSeen) throw new Error('ChatGPT is already signed in.')
-        }
-        return deviceLogin.start()
-      },
-      current: () => deviceLogin.current(),
-    },
+    signIn: auth,
     async stop() {
-      stopped = true
-      checkAbort.abort()
-      await deviceLogin.stop()
+      clearInterval(timer)
+      await relay.stop()
+      await auth.stop()
     },
   }
 }
 
 export class ChatgptSession implements BrainSession {
+  /** "<client id>/<codex thread>": a thread holds reasoning only its own account can read, so another one starts afresh */
   private sessionId: string | null
   private ctx: ToolContext | null = null
   private abort: AbortController | null = null
   private running = false
   private interrupted = false
   private steers: BrainInput[] = []
+  /** what OpenAI said no with in the last turn */
+  private failure: ModelFailure | null = null
   private closed = false
   /** the agent's workspace in the computer (a stable cwd keeps resume working) */
   private readonly cwd: string
@@ -416,26 +234,34 @@ export class ChatgptSession implements BrainSession {
   private readonly agent: Pick<Agent, 'slug' | 'mainThreadId'>
   /** igor-run session of this thread's `codex exec` */
   private readonly session: string
-  private readonly model: string
   private readonly tanstackTools: ReturnType<typeof toTanstackTools>
 
   constructor(
     private s: Services,
     private opts: OpenSessionOptions,
-    private health: Health,
+    private link: Link,
     private computer: NonNullable<ChatgptBrainOptions['computer']> = {},
   ) {
     this.sessionId = opts.resumeSessionId
-    this.model = opts.model || settings().codex.defaultModel
     this.agent = agentOf(s, opts.agentId)
     this.cwd = (computer.workspace ?? workspaceDir)(agentFolder(this.agent))
-    this.instructionsFile = path.join(agentDir(s, opts.agentId, this.agent.slug), '.codex', `${opts.threadId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'thread'}.md`)
+    // a new name each time: the computer goes on not finding a file that was gone a moment ago, also when it's back
+    this.instructionsFile = path.join(agentDir(s, opts.agentId, this.agent.slug), '.codex', `${this.instructionsName}${randomBytes(4).toString('hex')}.md`)
     this.session = sessionName('codex', this.agent.slug, opts.threadId.replace(/[^A-Za-z0-9]/g, '').slice(0, 12))
     this.tanstackTools = toTanstackTools(opts.tools, (tool, args) => {
       const ctx = this.ctx
       if (!ctx) throw new Error('No run is active; the tool was not run.')
       return s.tools.execute(tool, args, ctx)
     })
+  }
+
+  /** (another account has other ones) */
+  private get model() {
+    return modelOf(this.link.health, this.opts.model || undefined)
+  }
+
+  private get instructionsName() {
+    return `${this.opts.threadId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'thread'}.`
   }
 
   async *send(input: BrainInput, run: { runId: string; ctx: ToolContext }): AsyncIterable<AguiEvent> {
@@ -457,12 +283,15 @@ export class ChatgptSession implements BrainSession {
     let crash: unknown = null
     let turn = 0
     let newSession: string | null = null
-    this.health.turns++
     try {
       yield started
       while (next && !this.interrupted && !this.closed) {
         turn++
         terminal = null
+        this.failure = null
+        const resumed = this.thread()
+        const who = this.link.auth.clientId
+        let quiet = true
         for await (const ev of this.oneTurn(next, `${runId}${turn > 1 ? `-${turn}` : ''}`)) {
           if (ev.type === 'RUN_STARTED') continue
           if (ev.type === 'RUN_FINISHED' || ev.type === 'RUN_ERROR') {
@@ -476,20 +305,31 @@ export class ChatgptSession implements BrainSession {
           // Sandbox bookkeeping of the harness: not part of the conversation.
           if (ev.type === 'ACTIVITY_SNAPSHOT' || ev.type === 'ACTIVITY_DELTA') continue
           if (ev.type === 'CUSTOM' && typeof ev.name === 'string' && ev.name.startsWith('sandbox.')) continue
+          quiet = false
           yield ev
         }
+        if (resumed && quiet && terminal?.type === 'RUN_ERROR' && this.lost(String(terminal.message))) {
+          log.info('Codex can’t go on with its thread; starting a new one with the recent messages')
+          this.sessionId = null
+          continue
+        }
         // Keep the Codex thread only once a turn really ran in it (a failed first turn leaves an empty one).
-        if (newSession && newSession !== this.sessionId && (terminal?.type === 'RUN_FINISHED' || this.interrupted)) {
-          this.sessionId = newSession
+        if (newSession && newSession !== resumed && (terminal?.type === 'RUN_FINISHED' || this.interrupted)) {
+          this.sessionId = `${who}/${newSession}`
           try {
-            this.opts.onSessionId(newSession)
+            this.opts.onSessionId(this.sessionId)
           } catch (e) {
             log.warn('onSessionId failed', e)
           }
         }
         newSession = null
         if (terminal?.type === 'RUN_ERROR') break
-        if (terminal?.type === 'RUN_FINISHED') this.health.gate.markOk()
+        const { health } = this.link
+        if (terminal && (health.unusable || health.rateLimitedUntil > Date.now())) {
+          health.unusable = false
+          health.rateLimitedUntil = 0
+          bus.publish({ type: 'brains.changed' })
+        }
         // The owner wrote again while Codex worked: continue in the same run with what they added.
         next = this.steers.length ? mergeInputs(this.steers.splice(0)) : null
       }
@@ -498,7 +338,6 @@ export class ChatgptSession implements BrainSession {
     } finally {
       // Also reached when the caller stops reading early: kill codex and free the session.
       this.abort?.abort(new Error('run ended'))
-      this.health.turns--
       this.running = false
       this.abort = null
       this.ctx = null
@@ -518,16 +357,38 @@ export class ChatgptSession implements BrainSession {
     yield { ...terminal, runId, threadId }
   }
 
+  /** the Codex thread to go on with, when it's this account's */
+  private thread(): string | null {
+    const [who, id] = this.sessionId?.split('/') ?? []
+    return id && who === this.link.auth.clientId ? id : null
+  }
+
+  private lost(message: string): boolean {
+    return LOST.test(`${message} ${this.failure?.code}`)
+  }
+
   private async *oneTurn(input: BrainInput, runId: string): AsyncIterable<AguiEvent> {
     // written on the Mac into the agent's folder, which the computer mounts at the same path: no exec
     if (this.instructionsWritten !== this.opts.systemPrompt) {
-      fs.mkdirSync(path.dirname(this.instructionsFile), { recursive: true })
+      const dir = path.dirname(this.instructionsFile)
+      fs.mkdirSync(dir, { recursive: true })
+      // what an igor that was killed left behind
+      for (const f of fs.readdirSync(dir)) if (f.startsWith(this.instructionsName)) fs.rmSync(path.join(dir, f), { force: true })
       fs.writeFileSync(this.instructionsFile, this.opts.systemPrompt)
       this.instructionsWritten = this.opts.systemPrompt
     }
 
     const ac = new AbortController()
     this.abort = ac
+    const { auth, relay } = this.link
+    try {
+      await auth.access()
+    } catch (e) {
+      // Codex would find out by itself, but not say so
+      this.failure = e instanceof SignedOut ? { status: 401, code: null, message: e.message } : { status: 503, code: 'igor_unreachable', message: (e as Error).message }
+      yield runError(this.model, this.failure.message, 'unknown')
+      return
+    }
     // the container runs (free when it was just seen running) and leftovers of a crash are gone
     try {
       await this.s.computer?.ensureUp({ signal: ac.signal })
@@ -538,14 +399,15 @@ export class ChatgptSession implements BrainSession {
       return
     }
     const timer = setTimeout(() => ac.abort(new Error('turn timeout')), TURN_TIMEOUT_MS)
+    const grant = relay.grant()
     const sandbox = defineSandbox({
       id: `igor-codex-${this.opts.agentId}`,
-      provider: dockerSandbox({ session: this.session, cwd: this.cwd, deps: this.computer.deps }),
+      provider: dockerSandbox({ session: this.session, cwd: this.cwd, secretEnv: { [RELAY_KEY_ENV]: grant.key }, deps: this.computer.deps }),
       lifecycle: { reuse: 'none', destroyOnComplete: true },
       fileEvents: false,
     })
     const adapter = codexText(this.model as never, {
-      // the login lives in the computer's CODEX_HOME: never 'host' (that would copy the Mac's auth.json in)
+      // never 'host': that would copy the Mac's own Codex login in
       authMode: 'api-key',
       codexExecutable: q(this.computer.codex ?? CODEX_BIN),
       cwd: this.cwd,
@@ -555,9 +417,10 @@ export class ChatgptSession implements BrainSession {
       skipGitRepoCheck: true,
       webSearchMode: 'live',
       env: codexEnv(this.agent, this.opts.threadId),
-      config: codexConfig({ effort: this.opts.effort, instructionsFile: this.instructionsFile }),
+      config: codexConfig({ effort: this.opts.effort, instructionsFile: this.instructionsFile, relay: { port: await relay.port(), search: relay.search } }),
     })
-    const messages = this.messagesFor(input)
+    const thread = this.thread()
+    const messages = this.messagesFor(input, !!thread)
     try {
       const stream = chat({
         adapter,
@@ -565,21 +428,23 @@ export class ChatgptSession implements BrainSession {
         threadId: this.opts.threadId,
         runId,
         tools: this.tanstackTools,
-        modelOptions: this.sessionId ? { sessionId: this.sessionId } : {},
+        modelOptions: thread ? { sessionId: thread } : {},
         abortController: ac,
         middleware: [withSandbox(sandbox), withLoopbackBridge],
       }) as AsyncIterable<AguiEvent>
       for await (const ev of stream) yield ev
     } finally {
       clearTimeout(timer)
+      this.failure = grant.failure
+      grant.end()
       if (!ac.signal.aborted) ac.abort()
     }
   }
 
   /** With a Codex thread to resume, only the new message; otherwise recent thread history too. */
-  private messagesFor(input: BrainInput): ModelMessage[] {
+  private messagesFor(input: BrainInput, resuming: boolean): ModelMessage[] {
     const textBody = withImagePaths(input)
-    if (this.sessionId) return [{ role: 'user', content: textBody }]
+    if (resuming) return [{ role: 'user', content: textBody }]
     let history: Message[] = []
     try {
       history = this.s.threads.messages(this.opts.threadId, { limit: HISTORY_LIMIT }).messages
@@ -607,14 +472,15 @@ export class ChatgptSession implements BrainSession {
       this.s.computer?.markSuspect()
       return runError(this.model, computerDownMessage('ChatGPT'), 'computer')
     }
-    const cls: BrainErrorClass = classifyText(detail)
-    if (cls === 'auth') markSignedOut(this.health)
-    if (cls === 'rate_limit') {
-      this.health.rateLimitedUntil = Date.now() + 15 * 60_000
-      bus.publish({ type: 'brains.changed' })
-    }
-    log.warn(`chatgpt turn failed (${cls}): ${detail.slice(0, 500)}`)
-    const message = chatgptErrorMessage(cls, { detail: detail.split('\n')[0] })
+    const { auth, health } = this.link
+    const f = this.failure
+    // OpenAI's own answer says more than what Codex makes of it
+    const cls: BrainErrorClass = !auth.account() ? 'auth' : f ? classifyOpenai(f) : classifyText(detail)
+    if (cls === 'rate_limit') health.rateLimitedUntil = Date.now() + 15 * 60_000
+    if (cls === 'account') health.unusable = true
+    if (cls === 'rate_limit' || cls === 'account') bus.publish({ type: 'brains.changed' })
+    log.warn(`chatgpt turn failed (${cls}): ${f ? `${f.status} ${f.code ?? ''} ` : ''}${detail.slice(0, 500)}`)
+    const message = chatgptErrorMessage(cls, { detail: f?.message || detail.match(/^Error: (.+)/m)?.[1] || detail.split('\n')[0] })
     return runError(this.model, message, cls)
   }
 

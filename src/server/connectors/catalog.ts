@@ -12,5 +12,3 @@ import { pass } from './pass'
 export const CATALOG: ConnectorDef[] = [mail, calendar, beeper, drive, pass, bank, findhub]
 
 export const catalogById = new Map(CATALOG.map((d) => [d.id, d]))
-
-export type { ConnectorDef } from './common'

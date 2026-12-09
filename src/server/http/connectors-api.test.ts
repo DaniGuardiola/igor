@@ -1,6 +1,6 @@
 // The connectors API end to end: real connectors service (built-in catalog + custom connectors),
 // a throwaway igor home, and the stdio MCP fixture as a custom connector.
-import { makeServices, testHome } from '../threads/testkit'
+import { makeServices, testHome, waitFor } from '../threads/testkit'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -59,165 +59,106 @@ async function api<T = any>(method: string, p: string, body?: unknown): Promise<
 
 const fileMode = (p: string) => fs.statSync(p).mode & 0o777
 
-test('built-ins are listed in catalog order, off until the owner turns them on', async () => {
+const BANK = path.join(paths.connectors, 'bank')
+
+/** a bank that was linked elsewhere: the one built-in that connects without anybody else */
+async function connectBank() {
+  fs.mkdirSync(BANK, { recursive: true })
+  const bank = { id: 'b', aspsp: { name: 'Test Bank', country: 'FR' }, sessionId: 's', accounts: [], expiresAt: new Date(Date.now() + 1e9).toISOString() }
+  fs.writeFileSync(path.join(BANK, 'banking.json'), JSON.stringify({ app: { id: 'a', privateKey: 'k' }, banks: [bank], cursors: {} }))
+  assert.equal((await api('POST', '/api/connectors/bank/connect')).status, 200)
+  await waitFor(() => fs.existsSync(path.join(BANK, 'config.json')), 3_000, 'connected')
+}
+
+test('built-ins are listed in catalog order, and not one is connected by itself', async () => {
   const r = await api<ConnectorInfo[]>('GET', '/api/connectors')
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.map((c) => c.id),
     ['mail', 'calendar', 'beeper', 'drive', 'pass'],
-    "banks and Find Hub can't be connected from igor yet: not listed",
+    "banks and Find Hub can't be connected from nothing yet: not listed",
   )
-  assert.ok(r.json.every((c) => c.state === 'disabled'))
+  for (const c of r.json) {
+    assert.deepEqual([c.state, c.custom], ['disabled', false])
+    const { via, ...link } = c.link!
+    assert.ok(via, 'what it goes through')
+    assert.deepEqual(link, { account: null, extra: null, fix: null, step: null })
+  }
   assert.deepEqual(await connectors.readyIds(), [], 'a new assistant starts with none')
-  const byId = Object.fromEntries(r.json.map((c) => [c.id, c]))
-  assert.equal(byId.mail.custom, false)
-  assert.equal(byId.mail.configurable, true)
-  assert.equal(byId.mail.found, undefined, 'nothing to find')
-  assert.equal((await api<ConnectorInfo>('PATCH', '/api/connectors/mail', { enabled: true })).json.state, 'needs_setup')
-  getDb().prepare('DELETE FROM connector_setting').run()
+  assert.equal((await api('PATCH', '/api/connectors/mail', { enabled: true })).status, 400, 'connected or not: nothing to switch on')
 })
 
-test('one that is there already is offered, not turned on; a tool rule does not turn it on either', async () => {
-  const dir = path.join(paths.connectors, 'bank')
-  fs.mkdirSync(dir, { recursive: true })
-  const bank = { id: 'b', aspsp: { name: 'Test Bank', country: 'FR' }, sessionId: 's', accounts: [], expiresAt: new Date(Date.now() + 1e9).toISOString() }
-  fs.writeFileSync(path.join(dir, 'banking.json'), JSON.stringify({ app: { id: 'a', privateKey: 'k' }, banks: [bank], cursors: {} }))
-  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'bank')!
-  const found = await get()
-  assert.deepEqual([found.state, found.found, found.configurable], ['disabled', true, false])
-  const tool = (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json.tools[0].name
-  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'ask' })
-  assert.equal((await get()).state, 'disabled')
-  await api('PATCH', '/api/connectors/bank', { enabled: true })
-  assert.equal((await get()).state, 'ready')
-  assert.deepEqual(await connectors.readyIds(), ['bank'])
-  await api('PATCH', '/api/connectors/bank', { enabled: false })
-  assert.equal((await get()).found, undefined, 'turned off by the owner: not offered again')
-  fs.rmSync(dir, { recursive: true })
-  getDb().prepare('DELETE FROM connector_setting').run()
-})
-
-test('connectors built on a downloaded helper say so until Set up has run; others have nothing to set up', async () => {
-  const list = (await api<ConnectorInfo[]>('GET', '/api/connectors')).json
-  const byId = Object.fromEntries(list.map((c) => [c.id, c]))
-  const findhub = (await api<ConnectorInfo>('PATCH', '/api/connectors/findhub', { enabled: true })).json
-  assert.equal(findhub.installable, true)
-  assert.equal(findhub.configurable, false)
-  assert.equal(byId.pass.installable, true)
-  assert.equal(byId.mail.installable, undefined)
-  // a fresh home has no Find Hub runtime
-  assert.deepEqual(findhub.install, { state: 'needed', step: null, error: null })
-  assert.equal(findhub.state, 'needs_setup')
-  assert.match(findhub.stateDetail ?? '', /one-time download/)
-  const r = await api('POST', '/api/connectors/mail/install')
-  assert.equal(r.status, 400)
-  assert.match(r.json.error, /nothing to download/)
-  assert.equal((await api('POST', '/api/connectors/nope/install')).status, 404)
-})
-
-test('built-in settings: saved privately, secrets never sent back, null keeps, "" clears', async () => {
-  // something else already in config.json stays
-  const dir = path.join(paths.connectors, 'mail')
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ values: { user: 'old@example.com' }, other: { keep: true } }))
-
-  const before = await api<ConnectorDetail>('GET', '/api/connectors/mail')
-  assert.equal(before.status, 200)
-  assert.deepEqual(
-    before.json.settings.map((f) => f.key),
-    ['host', 'port', 'smtpPort', 'user', 'password', 'certificate'],
-  )
-  assert.equal(before.json.settings.find((f) => f.key === 'port')?.placeholder, '1143')
-  assert.equal(before.json.settings.find((f) => f.key === 'user')?.value, 'old@example.com')
-  assert.equal(before.json.toolsKnown, true)
-  assert.ok(before.json.tools.some((t) => t.name === 'send' && t.label === 'Send' && t.policy === 'default'))
-
+test('connecting says whose account it is; disconnecting forgets it', async () => {
   events.length = 0
-  const saved = await api<ConnectorDetail>('PUT', '/api/connectors/mail/settings', {
-    values: { host: ' 127.0.0.1 ', port: '1', user: 'me@example.com', password: 'pw-very-secret-1', certificate: 'CERT-PUBLIC-TEXT' },
-  })
-  assert.equal(saved.status, 200, saved.text)
-  assert.ok(!saved.text.includes('pw-very-secret-1'), 'secrets never come back')
-  const f = (key: string) => saved.json.settings.find((x) => x.key === key)!
-  assert.deepEqual([f('host').value, f('port').value, f('user').value], ['127.0.0.1', '1', 'me@example.com'])
-  assert.deepEqual([f('password').value, f('password').isSet], [null, true])
-  assert.deepEqual([f('certificate').value, f('certificate').isSet], ['CERT-PUBLIC-TEXT', true], 'the certificate is public: shown so it can be seen and cleared')
-  assert.deepEqual([f('smtpPort').value, f('smtpPort').isSet], [null, false])
-  // setting it up turned it on; fresh health check: Bridge isn't listening on port 1
-  assert.equal(saved.json.state, 'error')
-  assert.match(saved.json.stateDetail ?? '', /Bridge/)
+  await connectBank()
+  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'bank')!
+  const c = await get()
+  assert.deepEqual([c.state, c.link!.account, c.link!.step], ['ready', 'Test Bank', null])
   assert.ok(events.some((e) => e.type === 'connectors.changed'))
+  assert.deepEqual(await connectors.readyIds(), ['bank'])
+  assert.equal(fileMode(path.join(BANK, 'config.json')), 0o600)
 
-  const file = path.join(dir, 'config.json')
-  assert.equal(fileMode(file), 0o600)
-  assert.equal(fileMode(dir), 0o700)
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
-  assert.deepEqual(raw.other, { keep: true })
-  assert.equal(raw.values.password, 'pw-very-secret-1')
-
-  // null / absent keeps; "" clears
-  const kept = await api<ConnectorDetail>('PUT', '/api/connectors/mail/settings', { values: { password: null, smtpPort: '1025' } })
-  assert.equal(kept.status, 200)
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).values.password, 'pw-very-secret-1')
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).values.certificate, 'CERT-PUBLIC-TEXT')
-  const cleared = await api<ConnectorDetail>('PUT', '/api/connectors/mail/settings', { values: { certificate: '' } })
-  assert.equal(cleared.json.settings.find((x) => x.key === 'certificate')?.isSet, false)
-  assert.match(cleared.json.stateDetail ?? '', /certificate/, 'Bridge needs it')
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).values.certificate, undefined)
+  const gone = await api<ConnectorDetail>('POST', '/api/connectors/bank/disconnect')
+  assert.deepEqual([gone.status, gone.json.state, gone.json.link!.account], [200, 'disabled', null])
+  const tool = gone.json.tools[0].name
+  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'ask' })
+  assert.equal((await get()).state, 'disabled', 'a tool rule does not connect it either')
+  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'default' })
 })
 
-test('settings are checked', async () => {
-  assert.equal((await api('PUT', '/api/connectors/mail/settings', { values: { nope: 'x' } })).status, 400)
-  const port = await api('PUT', '/api/connectors/mail/settings', { values: { port: 'abc' } })
-  assert.equal(port.status, 400)
-  assert.match(port.json.error, /IMAP port/)
-  assert.equal((await api('PUT', '/api/connectors/beeper/settings', { values: { baseUrl: 'ftp://x' } })).status, 400)
-  assert.equal((await api('PUT', '/api/connectors/bank/settings', { values: {} })).status, 400, 'nothing to set')
-  assert.equal((await api('PUT', '/api/connectors/nope/settings', { values: {} })).status, 404)
-  const bank = await api<ConnectorDetail>('GET', '/api/connectors/bank')
-  assert.match(bank.json.setupHint ?? '', /Enable Banking/)
-  assert.deepEqual(bank.json.settings, [])
+test('why it could not be connected is said until it is put away; answers to nothing are refused', async () => {
+  fs.writeFileSync(path.join(BANK, 'banking.json'), JSON.stringify({ app: null, banks: [], cursors: {} }))
+  await api('POST', '/api/connectors/bank/connect')
+  const step = async () => (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json.link!.step
+  let s = await step()
+  for (let i = 0; i < 100 && s?.kind !== 'failed'; i++) {
+    await new Promise((r) => setTimeout(r, 10))
+    s = await step()
+  }
+  assert.match(s!.title, /No bank is linked/)
+  assert.equal((await api('POST', '/api/connectors/bank/connect/answer', { n: s!.n, values: {} })).status, 400)
+  assert.equal((await api<ConnectorDetail>('DELETE', '/api/connectors/bank/connect')).json.link!.step, null)
+  assert.equal((await api('POST', '/api/connectors/nope/connect')).status, 404)
 })
 
 test('tool policies: off hides the tool from agents, ask/allow ride on the tool', async () => {
-  await api('PUT', '/api/connectors/mail/settings', { values: { certificate: 'CERT-PUBLIC-TEXT' } })
-  // mail is configured (but unreachable) from the test above: its tools are listed for agents
-  const names = async () => (await connectors.tools(['mail'])).map((t) => t.name)
-  assert.ok((await names()).includes('mail_send'))
+  await connectBank()
+  const names = async () => (await connectors.tools(['bank'])).map((t) => t.name)
+  assert.ok((await names()).includes('bank_get_balances'))
 
-  const off = await api<ConnectorDetail>('PUT', '/api/connectors/mail/tools/send', { policy: 'off' })
+  const off = await api<ConnectorDetail>('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'off' })
   assert.equal(off.status, 200, off.text)
-  assert.equal(off.json.tools.find((t) => t.name === 'send')?.policy, 'off', 'off tools are still listed for the owner')
-  assert.ok(!(await names()).includes('mail_send'))
-  const all = (await api<ConnectorDetail>('GET', '/api/connectors/mail')).json
+  assert.equal(off.json.tools.find((t) => t.name === 'get_balances')?.policy, 'off', 'off tools are still listed for the owner')
+  assert.ok(!(await names()).includes('bank_get_balances'))
+  const all = (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json
   assert.equal(all.toolCount, all.tools.length - 1)
 
-  await api('PUT', '/api/connectors/mail/tools/send', { policy: 'ask' })
-  await api('PUT', '/api/connectors/mail/tools/search', { policy: 'allow' })
-  const tools = await connectors.tools(['mail'])
-  assert.equal(tools.find((t) => t.name === 'mail_send')?.approval, 'ask')
-  assert.equal(tools.find((t) => t.name === 'mail_search')?.approval, 'allow')
+  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'ask' })
+  await api('PUT', '/api/connectors/bank/tools/list_accounts', { policy: 'allow' })
+  const tools = await connectors.tools(['bank'])
+  assert.equal(tools.find((t) => t.name === 'bank_get_balances')?.approval, 'ask')
+  assert.equal(tools.find((t) => t.name === 'bank_list_accounts')?.approval, 'allow')
 
-  await api('PUT', '/api/connectors/mail/tools/send', { policy: 'default' })
-  await api('PUT', '/api/connectors/mail/tools/search', { policy: 'default' })
-  assert.equal((await connectors.tools(['mail'])).find((t) => t.name === 'mail_send')?.approval, undefined)
+  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'default' })
+  await api('PUT', '/api/connectors/bank/tools/list_accounts', { policy: 'default' })
+  assert.equal((await connectors.tools(['bank'])).find((t) => t.name === 'bank_get_balances')?.approval, undefined)
 
   // tools an open chat already holds follow the owner's later choices, and the chat's session key moves on
-  const held = (await connectors.tools(['mail'])).find((t) => t.name === 'mail_send')!
-  const rev = connectors.revision('mail')
-  await api('PUT', '/api/connectors/mail/tools/send', { policy: 'ask' })
+  const held = (await connectors.tools(['bank'])).find((t) => t.name === 'bank_get_balances')!
+  const rev = connectors.revision('bank')
+  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'ask' })
   assert.equal(held.approval, 'ask')
-  assert.ok(connectors.revision('mail') > rev)
-  await api('PUT', '/api/connectors/mail/tools/send', { policy: 'off' })
+  assert.ok(connectors.revision('bank') > rev)
+  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'off' })
   const ctx = { signal: new AbortController().signal } as Parameters<typeof held.run>[1]
   const refused = await held.run({}, ctx)
   assert.equal(refused.isError, true)
   assert.match(JSON.stringify(refused.content), /turned off/)
-  await api('PUT', '/api/connectors/mail/tools/send', { policy: 'default' })
+  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'default' })
   assert.equal(held.approval, undefined)
 
-  assert.equal((await api('PUT', '/api/connectors/mail/tools/nope', { policy: 'off' })).status, 404)
-  assert.equal((await api('PUT', '/api/connectors/mail/tools/send', { policy: 'sometimes' })).status, 400)
+  assert.equal((await api('PUT', '/api/connectors/bank/tools/nope', { policy: 'off' })).status, 404)
+  assert.equal((await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'sometimes' })).status, 400)
 })
 
 test('testing a connector: a real stdio round trip, and a clear message when it cannot start', async () => {
@@ -250,7 +191,6 @@ test('custom connectors: create, list, detail with secrets masked, edit with nul
   assert.equal(id, 'mynotes')
   assert.ok(!created.text.includes('tok-very-secret'))
   assert.equal(created.json.custom, true)
-  assert.equal(created.json.configurable, true)
   assert.equal(created.json.state, 'ready')
   assert.equal(created.json.toolsKnown, true)
   assert.deepEqual(created.json.transport, { kind: 'command', command: process.execPath, args: [FIXTURE], env: { API_TOKEN: null, OTHER: null } })

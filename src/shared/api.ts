@@ -12,6 +12,7 @@ import type {
   ComputerStatus,
   ConnectorInfo,
   Effort,
+  FlowStep,
   MatrixAccount,
   MemoryFile,
   Message,
@@ -35,7 +36,7 @@ export interface CreateAgentInput {
   approvals?: ApprovalMode
   /** connector ids to enable; default: all ready connectors */
   connectors?: string[]
-  /** attach a Matrix bot (id from SetupState.matrixBots) */
+  /** attach a Matrix account (MatrixAccount.id) */
   matrixBotId?: string
   /**
    * data: URL (png/jpeg/webp/gif, or image/svg+xml — sanitized server-side, ≤ 64 KB), a URL path from
@@ -81,27 +82,6 @@ export interface AgentAvatarOption {
   current: boolean
   createdAt: string
 }
-
-export interface AddMatrixAccountInput {
-  /** default https://matrix-client.matrix.org; a bare domain gets https:// */
-  homeserver?: string
-  /** "@name:server" or just "name" (on `homeserver`) */
-  username: string
-  /** used once to sign in; never stored */
-  password: string
-  /** for an account that has encryption from another app: the answer to an error with `needs` */
-  encryption?: MatrixEncryption
-}
-
-/** its recovery key (used once, never stored), or new keys: its other apps and old encrypted messages are then cut off */
-export type MatrixEncryption = { recoveryKey: string } | { startOver: true }
-
-/** POST /api/matrix/accounts answers 409 { error, needs } when there's something to decide; then send it again. */
-export type MatrixAccountNeeds =
-  /** the account has encryption from another app; `recoveryKey`: whether that key can be used */
-  | { kind: 'encryption'; recoveryKey: boolean }
-  /** new keys have to be allowed on this page of its server, signed in there as that account */
-  | { kind: 'approval'; url: string }
 
 export interface OwnerProfileInput {
   /** required, trimmed, 1-60 characters */
@@ -192,34 +172,39 @@ export interface UploadedFile {
  * GET    /api/connectors/:id                → ConnectorDetail
  * PATCH  /api/connectors/:id        { enabled?, name?, description?, transport?: CustomTransport } → ConnectorDetail
  *                                   (name/description/transport: custom only; env/header value null = keep)
- * PUT    /api/connectors/:id/settings  { values: Record<string, string | null> } → ConnectorDetail
- *                                   (built-ins; null/absent = keep, "" = clear; unknown keys → 400)
  * PUT    /api/connectors/:id/tools/:tool  { policy: ToolPolicy } → ConnectorDetail
  * POST   /api/connectors            NewConnector → ConnectorDetail (201; saved even if it can't connect yet)
  * POST   /api/connectors/test       NewConnector | { id, transport } → ConnectorTestResult
  * DELETE /api/connectors/:id                → { ok: true } (custom only; also leaves every agent)
  * POST   /api/connectors/:id/check          → ConnectorInfo
- * POST   /api/connectors/:id/install        → ConnectorDetail (starts the one-time download of its helper; `install` shows progress)
- * POST   /api/connectors/:id/connect        → ConnectorDetail (asks in the app itself, on igor's machine; `connect` shows where it stands)
- * DELETE /api/connectors/:id/connect        → ConnectorDetail (stops waiting for the answer)
+ * POST   /api/connectors/:id/connect        → ConnectorDetail (built-ins: start connecting, or the one in progress; `link.step` says
+ *                                   what it waits for. One that's connected stays as it is until the new sign-in worked.)
+ * POST   /api/connectors/:id/connect/answer { n, values: Record<string, string> } → ConnectorDetail (an `ask` step; 400 when it's over)
+ * POST   /api/connectors/:id/connect/act  { n } → ConnectorDetail (the step's action, on igor's machine: open an app, ask again)
+ * DELETE /api/connectors/:id/connect        → ConnectorDetail (stop connecting, or put away why it failed)
+ * POST   /api/connectors/:id/open           → { ok: true }      (opens its app on igor's machine: `link.fix` is 'open')
+ * POST   /api/connectors/:id/disconnect     → ConnectorDetail (built-ins: signs igor out of it and forgets the account)
  *
  * GET    /api/brains                        → BrainStatus[]
- * GET    /api/brains/claude/login           → ClaudeLogin | null    (the sign-in in progress, if any)
- * POST   /api/brains/claude/login           → ClaudeLogin           (runs `claude setup-token` in the computer,
- *                                                                    returns its link; 409 if signed in)
- * POST   /api/brains/claude/login/code { code: string } → BrainStatus (types the code; the token is saved
- *                                                                    on the Mac and never returned)
- * DELETE /api/brains/claude/login           → { ok: true }          (cancels the sign-in in progress)
- * POST   /api/brains/claude/logout          → BrainStatus           (forgets the saved token)
- * GET    /api/brains/chatgpt/login          → ChatGptLogin | null   (the sign-in in progress, if any)
- * POST   /api/brains/chatgpt/login          → ChatGptLogin          (starts a device sign-in, or returns
- *                                                                    the one in progress; 409 if signed in)
+ * GET    /api/brains/:id/login              → BrainLogin | null (the sign-in in progress, or how the last one failed)
+ * POST   /api/brains/:id/login              → BrainLogin        (starts one, or the one in progress; also while signed in: the account
+ *                                                                in use stays until the new one worked)
+ * POST   /api/brains/:id/login/code { code: string } → BrainStatus (what the provider's page showed, when it can't come back by itself)
+ * DELETE /api/brains/:id/login              → { ok: true }      (cancels it)
+ * POST   /api/brains/:id/logout             → BrainStatus
+ * PUT    /api/brains/claude/key  { key: string } → BrainStatus  (an API key instead of a plan; tried first, never sent back)
  *
  * GET    /api/matrix/accounts               → MatrixAccount[]
- * POST   /api/matrix/accounts  AddMatrixAccountInput → MatrixAccount (201; signs in, sets up encryption like
- *                                   existing channels, stores the session — never the password;
- *                                   400 { error } in plain words for a bad login/unreachable homeserver;
- *                                   409 when that Matrix account is already added)
+ * GET    /api/matrix/setup                  → MatrixSetup      (adding an account for an assistant, step by step)
+ * POST   /api/matrix/setup     { origin: string; again?: string } → MatrixSetup (starts it, or goes on with the one in progress, unless that's about
+ *                                   another account or would come back to another address; `origin`: the address
+ *                                   the owner has igor open at, where the server's sign-in page comes back to; `again`: the id of an
+ *                                   account that's signed out, to sign in to that one again: its assistant and chat stay)
+ * POST   /api/matrix/setup/answer { n, values } → MatrixSetup    (409 when it's over)
+ * POST   /api/matrix/setup/act    { n } → MatrixSetup
+ * DELETE /api/matrix/setup                  → MatrixSetup      (stops it, or puts away why it failed)
+ * GET    /api/matrix/setup/back/:key?loginToken= → a page (where the server's sign-in page sends the browser; works once)
+ * POST   /api/matrix/accounts/:id/invite    → MatrixAccount    (invites the owner again: its state is 'left'; 409 otherwise)
  * DELETE /api/matrix/accounts/:id           → { ok: true }   (detaches, signs out, removes its data)
  *                                   (add/remove publish `agents.changed`; the owner's Matrix ID is
  *                                    OwnerProfile.matrixUserId via PUT /api/profile)
@@ -291,24 +276,24 @@ export interface UploadedFile {
  * when there are no assistants, which leads to /new. /a/<previous slug> redirects to /a/<slug>.
  */
 
-/**
- * A ChatGPT device sign-in in progress (`codex login --device-auth`): open `url`, enter `code`.
- * When it completes, the ChatGPT brain turns ready and a `brains.changed` app event is sent.
- */
-export interface ChatGptLogin {
-  /** where to enter the code, e.g. https://auth.openai.com/codex/device */
-  url: string
-  /** one-time code, e.g. "ABCD-EFGH" */
-  code: string
-  /** ISO time when the code stops working */
-  expiresAt: string
+/** `agents.changed` says when it changed. */
+export interface MatrixSetup {
+  /** null: nothing is going on */
+  step: FlowStep | null
+  /** the account the last one ended with (since igor started; null again once another one starts); its assistant is whoever gets it */
+  added: MatrixAccount | null
 }
 
-/** A Claude sign-in waiting for the owner: open the link, sign in, paste the code shown back. */
-export interface ClaudeLogin {
-  /** the claude.ai sign-in page */
+/** A sign-in on the provider's own page. When it's done the brain has an account and a `brains.changed` app event is sent. */
+export interface BrainLogin {
+  /** the provider's page, for the browser that asked */
   url: string
-  /** ISO time when this sign-in stops waiting */
+  /** true: igor notices when it's done. false (another device): the owner brings back what the page shows, see `code` in the UI */
+  returns: boolean
+  /** finishing: the provider said yes, igor is setting it up. failed: `error` says why; start again */
+  state: 'waiting' | 'finishing' | 'failed'
+  error: string | null
+  /** ISO time when it stops waiting */
   expiresAt: string
 }
 
@@ -325,7 +310,7 @@ export interface BakeResult {
 export interface AgentDetail {
   agent: Agent
   instructions: string
-  matrix: { botUserId: string; roomId: string | null; state: 'connected' | 'error' | 'off'; detail: string | null } | null
+  matrix: { botUserId: string; roomId: string | null; state: MatrixAccount['state']; detail: string | null } | null
 }
 
 export type {

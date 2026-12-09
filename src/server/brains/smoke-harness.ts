@@ -1,5 +1,5 @@
 // Shared scaffolding for the live smoke tests (not used by the server): a temp IGOR_HOME, stub
-// services around the real tool registry + approvals + MCP endpoint, and a tiny Hono server.
+// services around the real tool registry + approvals.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -24,10 +24,10 @@ export async function freePort(): Promise<number> {
 /**
  * Must run before any module reads config: sets IGOR_HOME to a temp dir with its own port.
  * The brains run in a computer container: IGOR_SMOKE_CONTAINER (smoke.ts requires it) on
- * IGOR_SMOKE_CONTEXT (default Colima's). IGOR_SMOKE_HOME uses that folder as the home instead (one
- * the container mounts at the same path, with secrets/claude-oauth-token for a signed-in Claude).
+ * IGOR_SMOKE_CONTEXT (default Colima's); Claude uses whoever is signed in there. IGOR_SMOKE_HOME uses that folder as
+ * the home instead (one the container mounts at the same path, with secrets/chatgpt.json for a signed-in ChatGPT).
  */
-export async function prepareHome(): Promise<{ home: string; port: number }> {
+export async function prepareHome(): Promise<{ home: string }> {
   const home = process.env.IGOR_SMOKE_HOME || fs.mkdtempSync(path.join(os.tmpdir(), 'igor-smoke-'))
   const port = await freePort()
   const computer = {
@@ -37,7 +37,7 @@ export async function prepareHome(): Promise<{ home: string; port: number }> {
   fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ port, computer }))
   for (const d of ['logs', 'agents', 'shared', 'files', 'secrets']) fs.mkdirSync(path.join(home, d), { recursive: true })
   process.env.IGOR_HOME = home
-  return { home, port }
+  return { home }
 }
 
 export const testAgent = (): Agent => ({
@@ -122,6 +122,7 @@ export function stubServices(agent: Agent, home: string, events: { threadId: str
   } as unknown as Services['threads']
   // the container is expected to run already (no start, no image work)
   s.computer = {
+    status: async () => ({ state: 'running' }),
     ensureUp: async () => {},
     addBusyCheck: () => () => {},
     markSuspect: () => {},

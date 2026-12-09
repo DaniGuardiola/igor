@@ -1,8 +1,8 @@
 // Live smoke test for the brains (uses real Claude and ChatGPT sign-ins in a computer container; keep it tiny).
 // See prepareHome() in smoke-harness.ts for which container and home it uses.
 //   bun src/server/brains/smoke.ts [claude|chatgpt|all|claude-image|claude-long|claude-signedout]
-// Opens a session with a test prompt and two dummy tools served through the real igor MCP endpoint
-// (a tiny Hono server), runs a turn, steers, interrupts, closes, and checks no processes are left.
+// Opens a session with a test prompt and dummy tools run through the real tool registry, runs a turn,
+// steers, interrupts, closes, and checks no processes are left.
 import { descendants, dummyTools, groupMembers, makeCtx, prepareHome, printer, rssMb, stubServices, testAgent } from './smoke-harness'
 
 const which = process.argv[2] ?? 'all'
@@ -11,12 +11,10 @@ if (!process.env.IGOR_SMOKE_CONTAINER) {
   console.error('Set IGOR_SMOKE_CONTAINER to a scratch computer container (never the live igor-computer).')
   process.exit(2)
 }
-const { home, port } = await prepareHome()
+const { home } = await prepareHome()
 
 // Modules that read config are imported only after IGOR_HOME points at the temp home.
 const { openDb } = await import('../db')
-const { serve } = await import('@hono/node-server')
-const { Hono } = await import('hono')
 const { createTools } = await import('../tools/registry')
 const { createApprovals } = await import('../tools/approvals')
 const { createClaudeBrain } = await import('./claude')
@@ -30,10 +28,7 @@ const events: { threadId: string; ev: AguiEvent }[] = []
 const s = stubServices(agent, home, events)
 s.approvals = createApprovals(s)
 s.tools = createTools(s)
-const app = new Hono()
-app.route('/', s.tools.mcpRoutes())
-const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port })
-console.log(`igor MCP test server on 127.0.0.1:${port}, home ${home}`)
+console.log(`home ${home}`)
 
 const SYSTEM = 'You are a terse test assistant. Answer in as few words as possible. Use tools when asked.'
 let ok = true
@@ -72,8 +67,6 @@ async function smokeClaude() {
   check(st.state === 'ready', 'claude status ready')
   if (st.state !== 'ready') return
 
-  let currentCtx: ReturnType<typeof makeCtx> | null = null
-  const mcp = s.tools.openMcp(dummyTools(), () => currentCtx)
   let sessionId: string | null = null
   const session = await brain.open({
     threadId: agent.mainThreadId,
@@ -83,17 +76,12 @@ async function smokeClaude() {
     effort: 'low',
     systemPrompt: SYSTEM,
     tools: dummyTools(),
-    mcpUrl: mcp.url,
     onSessionId: (id) => (sessionId = id),
   })
   const claudePid = () => (session as unknown as { pid: number | null }).pid
-  const wrap = (runId: string) => {
-    currentCtx = makeCtx(agent, runId, new AbortController().signal)
-  }
 
   // 1. a normal turn with a tool call
   console.log('\n-- turn 1: answer + echo tool')
-  wrap('run-1')
   const t1 = await runTurn(session, "what's 2+2? then call the echo tool with 'hi'", 'run-1')
   check(t1[0]?.type === 'RUN_STARTED', 'turn 1 starts with RUN_STARTED')
   check(
@@ -102,7 +90,7 @@ async function smokeClaude() {
   )
   check(
     t1.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('echo: hi')),
-    'turn 1 got the echo result through igor MCP',
+    'turn 1 got the echo result',
   )
   check(/4/.test(textOf(t1)), 'turn 1 answered 4')
   check(last(t1)?.type === 'RUN_FINISHED', 'turn 1 ends with RUN_FINISHED')
@@ -112,7 +100,6 @@ async function smokeClaude() {
 
   // 2. steer while a tool runs
   console.log('\n-- turn 2: steer during a 6 s tool call')
-  wrap('run-2')
   let steered = false
   const t2 = await runTurn(session, 'Call wait_seconds with seconds=6, then reply "done".', 'run-2', async (ev) => {
     if (!steered && ev.type === 'TOOL_CALL_START' && ev.toolCallName === 'wait_seconds') {
@@ -128,7 +115,6 @@ async function smokeClaude() {
 
   // 3. interrupt during a long tool call
   console.log('\n-- turn 3: interrupt during a 60 s tool call')
-  wrap('run-3')
   let interruptedAt = 0
   const t3start = Date.now()
   const t3 = await runTurn(session, 'Call wait_seconds with seconds=60 and then say finished.', 'run-3', async (ev) => {
@@ -141,9 +127,8 @@ async function smokeClaude() {
   check(Date.now() - t3start < 30_000, `turn 3 ended soon after interrupt (${((Date.now() - t3start) / 1000).toFixed(1)} s)`)
   check(last(t3)?.type === 'RUN_FINISHED' && last(t3)?.interrupted === true, 'turn 3 ends with RUN_FINISHED (interrupted)')
 
-  // 3b. approval through the MCP endpoint (auto-approved by a fake owner after 0.5 s)
+  // 3b. approval (auto-approved by a fake owner after 0.5 s)
   console.log('\n-- turn 3b: tool that needs approval')
-  wrap('run-3b')
   const off = s.approvals.onRequested((a) => {
     console.log(`  [approval requested] ${a.title} (${a.effect})`)
     setTimeout(() => s.approvals.resolve(a.id, true, 'web'), 500)
@@ -160,7 +145,6 @@ async function smokeClaude() {
 
   // 4. still usable after interrupt
   console.log('\n-- turn 4: still usable after interrupt')
-  wrap('run-4')
   const t4 = await runTurn(session, 'Reply with just: ok', 'run-4')
   check(/ok/i.test(textOf(t4)) && last(t4)?.type === 'RUN_FINISHED', 'turn 4 works after the interrupt')
   check(claudePid() === pid, 'same claude process served all turns')
@@ -168,7 +152,6 @@ async function smokeClaude() {
   // 5. close: nothing left behind
   const pgid = claudePid()
   await session.close()
-  mcp.close()
   await new Promise((r) => setTimeout(r, 500))
   const leftover = descendants(process.pid).filter((p) => /claude/i.test(p.command))
   check(leftover.length === 0, `no claude processes left after close (${leftover.map((p) => p.pid).join(',') || 'none'})`)
@@ -176,7 +159,6 @@ async function smokeClaude() {
 
   // 6. resume in a new session (new process) keeps the conversation
   console.log('\n-- turn 5: resume the session in a new process')
-  const mcp2 = s.tools.openMcp(dummyTools(), () => currentCtx)
   const session2 = await brain.open({
     threadId: agent.mainThreadId,
     agentId: agent.id,
@@ -185,14 +167,11 @@ async function smokeClaude() {
     effort: 'low',
     systemPrompt: SYSTEM,
     tools: dummyTools(),
-    mcpUrl: mcp2.url,
     onSessionId: () => {},
   })
-  wrap('run-5')
   const t5 = await runTurn(session2, 'What text did you echo earlier? One word.', 'run-5')
   check(/hi/i.test(textOf(t5)), 'resumed session remembers the echo')
   await session2.close()
-  mcp2.close()
   await new Promise((r) => setTimeout(r, 500))
   check(descendants(process.pid).filter((p) => /claude/i.test(p.command)).length === 0, 'no claude processes after second close')
 }
@@ -213,7 +192,6 @@ async function smokeChatgpt() {
     effort: 'low',
     systemPrompt: SYSTEM,
     tools: dummyTools(),
-    mcpUrl: '',
     onSessionId: (id) => (sessionId = id),
   })
   console.log('\n-- turn 1: answer + echo tool')
@@ -247,10 +225,9 @@ async function smokeChatgpt() {
   check(leftover.length === 0, `no codex processes left (${leftover.map((p) => p.pid).join(',') || 'none'})`)
 }
 
-/** Opens a Claude session on the dummy tools; returns it with its MCP endpoint. */
-async function openClaude(brain: ReturnType<typeof createClaudeBrain>, ctxRef: { current: ReturnType<typeof makeCtx> | null }) {
-  const mcp = s.tools.openMcp(dummyTools(), () => ctxRef.current)
-  const session = await brain.open({
+/** Opens a Claude session on the dummy tools. */
+async function openClaude(brain: ReturnType<typeof createClaudeBrain>) {
+  return brain.open({
     threadId: agent.mainThreadId,
     agentId: agent.id,
     resumeSessionId: null,
@@ -258,10 +235,8 @@ async function openClaude(brain: ReturnType<typeof createClaudeBrain>, ctxRef: {
     effort: 'low',
     systemPrompt: SYSTEM,
     tools: dummyTools(),
-    mcpUrl: mcp.url,
     onSessionId: () => {},
   })
-  return { session, mcp }
 }
 
 /** A tiny solid-red PNG, written to the temp home. */
@@ -290,14 +265,12 @@ async function redPng(): Promise<string> {
   return file
 }
 
-/** Extra live checks: an image turn, a 6-minute tool call through MCP, and a signed-out config dir. */
+/** Extra live checks: an image turn, a 6-minute tool call, and a signed-out config dir. */
 async function smokeClaudeExtra(which: string) {
   const brain = createClaudeBrain(s)
-  const ref = { current: null as ReturnType<typeof makeCtx> | null }
   if (which === 'claude-image') {
     console.log('\n=== Claude: image input ===')
-    const { session, mcp } = await openClaude(brain, ref)
-    ref.current = makeCtx(agent, 'img-1', new AbortController().signal)
+    const session = await openClaude(brain)
     const ac = new AbortController()
     const evs: AguiEvent[] = []
     const p = printer()
@@ -311,12 +284,10 @@ async function smokeClaudeExtra(which: string) {
     p.flush()
     check(/red/i.test(textOf(evs)), 'Claude sees the attached image (red)')
     await session.close()
-    mcp.close()
   }
   if (which === 'claude-long') {
-    console.log('\n=== Claude: 6-minute tool call through the MCP endpoint ===')
-    const { session, mcp } = await openClaude(brain, ref)
-    ref.current = makeCtx(agent, 'long-1', new AbortController().signal)
+    console.log('\n=== Claude: 6-minute tool call ===')
+    const session = await openClaude(brain)
     const evs = await runTurn(session, 'Call wait_seconds with seconds=360, then reply with its result.', 'long-1')
     check(
       evs.some((e) => e.type === 'TOOL_CALL_RESULT' && String(e.content).includes('waited')),
@@ -324,11 +295,9 @@ async function smokeClaudeExtra(which: string) {
     )
     check(last(evs)?.type === 'RUN_FINISHED', 'long turn ends with RUN_FINISHED')
     await session.close()
-    mcp.close()
   }
   if (which === 'claude-badresume') {
     console.log('\n=== Claude: resume id that does not exist ===')
-    const mcp = s.tools.openMcp(dummyTools(), () => ref.current)
     const ids: string[] = []
     const session = await brain.open({
       threadId: agent.mainThreadId,
@@ -338,27 +307,32 @@ async function smokeClaudeExtra(which: string) {
       effort: 'low',
       systemPrompt: SYSTEM,
       tools: dummyTools(),
-      mcpUrl: mcp.url,
       onSessionId: (id) => ids.push(id),
     })
-    ref.current = makeCtx(agent, 'br-1', new AbortController().signal)
     const evs = await runTurn(session, 'Reply with just: ok', 'br-1')
     check(last(evs)?.type === 'RUN_FINISHED' && /ok/i.test(textOf(evs)), 'a lost session starts over and still answers')
     check(ids.length > 0 && ids[0] !== '00000000-0000-4000-8000-000000000000', `new session id reported (${ids[0]})`)
     await session.close()
-    mcp.close()
   }
   if (which === 'claude-signedout') {
-    // no token needed: proves the plumbing (spawn in the computer, igor's tools over the pipe, kill)
-    console.log('\n=== Claude: signed out (no token in this home) ===')
-    const fs = await import('node:fs')
-    const { paths } = await import('../config')
-    fs.rmSync(`${paths.secrets}/claude-oauth-token`, { force: true })
+    // no account needed: proves the plumbing (spawn in the computer, igor's tools over the pipe, kill)
+    console.log('\n=== Claude: signed out ===')
     const st = await brain.status()
     console.log('status:', st.state, st.detail)
-    check(st.state === 'signed_out', 'status is signed_out without a token')
-    const { session, mcp } = await openClaude(brain, ref)
-    ref.current = makeCtx(agent, 'so-1', new AbortController().signal)
+    check(st.state === 'signed_out', 'status is signed_out')
+    // it signs out below: never from an account somebody signed in with
+    if (st.state !== 'signed_out') return console.log('Use a container where nobody is signed in to Claude.')
+    const p = await brain.signIn.start()
+    check(p.state === 'waiting' && new URL(p.here).searchParams.has('redirect_uri') && p.elsewhere !== p.here, 'a sign-in gives both links')
+    const back = new URL(new URL(p.here).searchParams.get('redirect_uri')!)
+    check((await fetch(`${back}?code=x&state=wrong`)).status === 400 && brain.signIn.current()?.state === 'waiting', 'a wrong answer does not end it')
+    await fetch(`${back}?${new URLSearchParams({ code: 'made-up', state: new URL(p.here).searchParams.get('state')! })}`, { redirect: 'manual' })
+    for (let i = 0; i < 40 && brain.signIn.current()?.state !== 'failed'; i++) await new Promise((r) => setTimeout(r, 250))
+    check(brain.signIn.current()?.state === 'failed', `a made-up code reaches Claude and is refused (${brain.signIn.current()?.error})`)
+    await brain.signIn.start()
+    const refused = await brain.signIn.submit(`made-up#${'x'.repeat(43)}`).catch((e: Error) => e.message)
+    check(/didn’t take that code/.test(String(refused)), `and so is a pasted one (${refused})`)
+    const session = await openClaude(brain)
     const evs = await runTurn(session, 'hi', 'so-1')
     const end = last(evs)
     check(end?.type === 'RUN_ERROR' && end.code === 'auth' && /Claude is signed out\. Sign in from Settings/.test(String(end.message)), 'a turn fails with the sign-in message')
@@ -373,20 +347,18 @@ async function smokeClaudeExtra(which: string) {
     const procName = () => (session as unknown as { processName: string | null }).processName
     const first = procName()
     check(!!first && (await sessions()).includes(first), `the process stays warm after the turn (${first})`)
-    // signing out (or in again) stops idle processes: they hold the old token
-    await brain.codeLogin!.signOut()
+    // signing out (or in again) stops idle processes: they have the old account
+    await brain.signIn.signOut()
     let gone = false
     for (let i = 0; i < 20 && !gone; i++) {
       await new Promise((r) => setTimeout(r, 250))
       gone = !(await sessions()).includes(first!)
     }
     check(gone, 'a sign-out stops the idle process in the computer')
-    ref.current = makeCtx(agent, 'so-2', new AbortController().signal)
     const evs2 = await runTurn(session, 'hi', 'so-2')
     check(last(evs2)?.type === 'RUN_ERROR' && procName() !== first, `the next turn starts a new process (${procName()})`)
     const name = procName()
     await session.close()
-    mcp.close()
     const list = { stdout: await sessions() }
     check(!!name && !list.stdout.includes(name), `no igor-run session left in the computer after close (${name})`)
   }
@@ -400,7 +372,6 @@ try {
   console.error('smoke crashed:', e)
   ok = false
 } finally {
-  server.close()
   console.log(`\napproval/thread events appended: ${events.length}`)
   console.log(ok ? '\nSMOKE OK' : '\nSMOKE FAILED')
   setTimeout(() => process.exit(ok ? 0 : 1), 200)

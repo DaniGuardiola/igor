@@ -1,0 +1,14 @@
+#!/bin/bash
+# igor-claude-login: `claude auth login` for an owner whose browser is somewhere else. The CLI prints one link (its
+# page ends in a code to paste) and opens another one (its page comes back to the CLI by itself): that one is
+# printed too, as "igor-open <link>". This very script is the "browser" it's handed to (/run/igor runs no programs).
+set -u
+if [ -n "${IGOR_OPEN_TO:-}" ]; then
+  printf '%s\n' "$1" > "$IGOR_OPEN_TO"
+  exit
+fi
+
+dir=$(mktemp -d /run/igor/claude-login.XXXXXX) && mkfifo "$dir/link" || exit 1
+{ IFS= read -r link < "$dir/link" && printf '\nigor-open %s\n' "$link"; } &
+trap 'kill %1 2>/dev/null; rm -rf "$dir"' EXIT
+IGOR_OPEN_TO=$dir/link BROWSER=$0 /usr/local/bin/claude auth login --claudeai

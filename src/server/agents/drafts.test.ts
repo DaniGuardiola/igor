@@ -437,6 +437,95 @@ test('an assistant made in one go says hello when asked to, and nothing otherwis
   }
 })
 
+test('made before its brain is there, it says hello once it is, and answers what was written by then', async () => {
+  const k = services(() => [{ text: 'Hi, I am Juno.' }])
+  try {
+    k.brain.state = 'waiting'
+    const juno = await k.s.agents.create({ name: 'Juno', description: '', instructions: '', brain: 'claude', hello: true })
+    const pip = await k.s.agents.create({ name: 'Pip', description: '', instructions: '', brain: 'claude', hello: true })
+    await k.s.agents.greetDrafts()
+    assert.deepEqual(k.s.threads.messages(juno.mainThreadId).messages, [])
+    k.brain.o.failOpen = 'Not yet.'
+    await k.s.conversation.post(juno.mainThreadId, { text: 'What is on today?', source: 'web' })
+    await idle(k, juno.mainThreadId)
+
+    k.brain.state = 'ready'
+    k.brain.o.failOpen = undefined
+    const before = k.brain.stats.inputs.length
+    await Promise.all([k.s.agents.greetDrafts(), k.s.agents.greetDrafts()])
+    await waitFor(() => k.brain.stats.inputs.length >= before + 2, 3000, 'hellos')
+    await idle(k, juno.mainThreadId)
+    await idle(k, pip.mainThreadId)
+    await k.s.agents.greetDrafts()
+    const said = k.brain.stats.inputs.slice(before).map((i) => i.text)
+    assert.equal(said.length, 2, 'once each')
+    assert.equal(said.filter((t) => /> What is on today\?/.test(t)).length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a hello that failed is said again when its brain is back, or it gets another one', async () => {
+  const k = services(() => [{ text: 'Hi, I am Juno.' }])
+  const replies = (id: string) => k.s.threads.messages(id).messages.filter((m) => m.role === 'assistant').length
+  try {
+    k.brain.o.failOpen = 'Claude is signed out.'
+    const juno = await k.s.agents.create({ name: 'Juno', description: '', instructions: '', brain: 'claude', hello: true })
+    await idle(k, juno.mainThreadId)
+    assert.equal(replies(juno.mainThreadId), 0)
+    k.brain.state = 'signed_out'
+    const pip = await k.s.agents.create({ name: 'Pip', description: '', instructions: '', brain: 'claude', hello: true })
+    k.brain.state = 'ready'
+    k.brain.o.failOpen = undefined
+
+    await k.s.agents.update(pip.id, { brain: 'chatgpt' }, { by: 'owner' })
+    await waitFor(() => replies(pip.mainThreadId) === 1, 3000, 'the hello of the other brain')
+    assert.equal(replies(juno.mainThreadId), 0)
+    await k.s.agents.greetDrafts()
+    await waitFor(() => replies(juno.mainThreadId) === 1, 3000, 'the second try')
+    await idle(k, juno.mainThreadId)
+    await k.s.agents.greetDrafts()
+    assert.deepEqual([replies(juno.mainThreadId), replies(pip.mainThreadId), k.s.conversation.isRunning(juno.mainThreadId)], [1, 1, false])
+  } finally {
+    k.brain.state = 'ready'
+    k.brain.o.failOpen = undefined
+    await k.dispose()
+  }
+})
+
+test('no hello to one that was written to or deleted while it was being prepared', async () => {
+  const k = services(() => [{ text: 'Here you go.' }])
+  const list = k.s.connectors.list
+  let go = () => {}
+  let asked = 0
+  k.s.connectors.list = async () => {
+    asked++
+    await new Promise<void>((r) => (go = r))
+    return []
+  }
+  const make = (name: string) => k.s.agents.create({ name, description: '', instructions: '', brain: 'claude', hello: true })
+  try {
+    const before = k.brain.stats.inputs.length
+    const first = make('Written')
+    await waitFor(() => asked === 1)
+    const written = k.s.agents.list().find((a) => a.name === 'Written')!
+    await k.s.conversation.post(written.mainThreadId, { text: 'What is on today?', source: 'web' })
+    await idle(k, written.mainThreadId)
+    go()
+    await first
+    const second = make('Gone')
+    await waitFor(() => asked === 2)
+    await k.s.agents.remove(k.s.agents.list().find((a) => a.name === 'Gone')!.id)
+    go()
+    await second
+    await idle(k, written.mainThreadId)
+    assert.equal(k.brain.stats.inputs.length, before + 1, 'only the answer')
+  } finally {
+    k.s.connectors.list = list
+    await k.dispose()
+  }
+})
+
 test("the owner's change notes survive a turn that fails", async () => {
   const k = services()
   try {

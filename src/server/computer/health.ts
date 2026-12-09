@@ -126,7 +126,7 @@ export const isTerminalSession = (s: string) => /^(term|files)-[0-9a-f]+$/.test(
 /** What an igor-run session is: claude-<thread>-<hex6>, codex-<slug>-<thread12>, the sign-ins. */
 export function describeSession(name: string, look: SessionLookup): Pick<HealthSession, 'kind' | 'agentId' | 'agentName' | 'threadId' | 'threadTitle'> {
   const none = { agentId: null, agentName: null, threadId: null, threadTitle: null }
-  if (/^(claude-signin|codex-login)$/.test(name)) return { kind: 'sign-in', ...none }
+  if (/^claude-signin-[0-9a-f]{6}$/.test(name)) return { kind: 'sign-in', ...none }
   const title = (t: { title: string; kind: string }) => (t.kind === 'main' ? 'Main chat' : t.title || 'A task')
   let m = name.match(/^claude-(.+)-[0-9a-f]{6}$/)
   if (m) {
@@ -135,7 +135,7 @@ export function describeSession(name: string, look: SessionLookup): Pick<HealthS
     return { kind: 'claude', agentId: a?.id ?? null, agentName: a?.name ?? null, threadId: t?.id ?? null, threadTitle: t ? title(t) : null }
   }
   m = name.match(/^codex-(.+)-([A-Za-z0-9]{1,12})$/)
-  if (m && name !== 'codex-check') {
+  if (m) {
     const a = look.agentBySlug(m[1])
     const t = look.threadByCompactPrefix(m[2])
     return { kind: 'codex', agentId: a?.id ?? null, agentName: a?.name ?? null, threadId: t?.id ?? null, threadTitle: t ? title(t) : null }

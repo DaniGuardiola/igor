@@ -289,7 +289,7 @@ test('brain errors become a system message and an error run, and a matrix turn h
       .at(-1)!
     assert.equal((ev.data.value as any).status, 'error')
     assert.equal(k.outbound[0]?.kind, 'reply')
-    assert.equal(k.tools.mcpOpen, 0, 'the tool endpoint of a failed open is closed')
+    assert.equal(k.conversation.openSessions(), 0)
   } finally {
     await k.dispose()
   }
@@ -375,7 +375,6 @@ test('sessions close after idling, and the next run resumes the stored session i
     assert.equal(k.conversation.openSessions(), 1)
     await waitFor(() => k.brain.stats.closed === 1, 1000, 'idle close')
     assert.equal(k.conversation.openSessions(), 0)
-    assert.equal(k.tools.mcpOpen, 0)
     assert.deepEqual(k.s.threads.getSession(agent.mainThreadId), { brain: 'claude', sessionId: 'fake-1' })
     await k.s.conversation.post(agent.mainThreadId, { text: 'two', source: 'web' })
     await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
@@ -463,7 +462,6 @@ test('shutdown interrupts runs and closes every session', async () => {
   await k.dispose()
   assert.equal(k.brain.stats.closed, 1)
   assert.equal(k.conversation.openSessions(), 0)
-  assert.equal(k.tools.mcpOpen, 0)
 })
 
 test('input headers show sent and now times for a message that waited', () => {

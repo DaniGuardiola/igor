@@ -1,4 +1,4 @@
-"""Isolated adapter for the pinned GoogleFindMyTools client (fetched by igor's Set up step into the
+"""Isolated adapter for the pinned GoogleFindMyTools client (fetched by igor while connecting into the
 folder given in FINDHUB_SOURCE; it isn't shipped with igor). Never log provider output."""
 import os, sys, json, pathlib, threading, contextlib, logging, signal, fcntl, tempfile, builtins
 os.umask(0o077)
@@ -52,7 +52,7 @@ def run_locked():
             write(name, value)
         return value
     if MODE != 'login' and not all(read(k) for k in ('aas_token', 'owner_key')):
-        return {'error': 'Connect Google in Settings → Tools & services → Find Hub → Set up first.'}
+        return {'error': "Find Hub isn't connected."}
     # Replace upstream browser helper entirely: never pkill Chrome or reuse a user profile.
     import types
     chrome = types.ModuleType('chrome_driver')
@@ -145,7 +145,7 @@ sys.stderr = sink
 try:
     result = run()
 except BaseException:
-    result = {'error': 'Find Hub request failed or timed out. Check connectivity; reconnect through Settings if needed.'}
+    result = {'error': 'Find Hub request failed or timed out. Try again later.'}
 finally:
     signal.alarm(0)
     for driver in DRIVERS:

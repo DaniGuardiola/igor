@@ -33,8 +33,7 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   s.agents = createAgents(s)
   s.brains = stubs.stubBrains({ claude: brain, chatgpt: brain })
   s.approvals = stubs.stubApprovals()
-  const tools = stubs.stubTools()
-  s.tools = tools
+  s.tools = stubs.stubTools()
   const conversation = createConversation(s, { idleCloseMs: 60_000, interruptGraceMs: 300, ...o.conversation })
   s.conversation = conversation
   s.connectors = stubs.stubConnectors()
@@ -50,7 +49,6 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   return {
     s,
     brain,
-    tools,
     conversation,
     matrix,
     outbound,

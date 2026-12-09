@@ -4,28 +4,36 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { npmName } from '@shared/npm'
-import type { ConnectorSettingField, ConnectorState, ToolEffect } from '@shared/types'
+import type { ConnectorLink, ConnectorState, ToolEffect } from '@shared/types'
 import { HOME, paths } from '../config'
 import type { ConnectorEvent } from '../services'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
+import type { ConnectFlow } from '../flow'
 import type { McpLaunch } from './mcp-client'
 
 export interface Health {
   state: Extract<ConnectorState, 'ready' | 'needs_setup' | 'error'>
   /** human, actionable: "Proton Mail Bridge isn't running — open the Bridge app" */
   detail: string | null
-  /** what's missing is its person's OK: the Connect button gets it (ConnectorDef.connect) */
-  connect?: boolean
+  /** what puts it right; none: it may come back by itself (no internet) */
+  fix?: ConnectorLink['fix']
+  /** the account as it turned out to be, when the check saw it (kept for the pages) */
+  linked?: Linked
+}
+
+/** Who is connected: the email or username, and one more thing worth a line. */
+export interface Linked {
+  account: string | null
+  extra?: string | null
 }
 
 export const ready: Health = { state: 'ready', detail: null }
 export const needsSetup = (detail: string): Health => ({ state: 'needs_setup', detail })
-export const needsConnecting = (detail: string): Health => ({ state: 'needs_setup', detail, connect: true })
+/** its sign-in is over: connecting it again is what helps */
+export const signedOut = (detail: string, label = 'Sign in again'): Health => ({ state: 'needs_setup', detail, fix: { kind: 'connect', label } })
+/** its app has to run (ConnectorDef.open) */
+export const closed = (detail: string, label: string): Health => ({ state: 'error', detail, fix: { kind: 'open', label } })
 export const broken = (detail: string): Health => ({ state: 'error', detail })
-
-/** How to set up a connector that works through a program for the Terminal. `command` in backticks: the page offers to copy it. */
-export const terminalSteps = (o: { program: string; from: string; login: string }) =>
-  `1. Get ${o.program} from ${o.from} and put it in ~/.local/bin.\n2. Run \`${o.login}\` in the Terminal and sign in.\n3. Check again here.`
 
 /** A tool implemented in-process (no MCP server). `name` is without the connector prefix. */
 export interface NativeTool {
@@ -60,16 +68,6 @@ export interface McpSpec {
   transform?: Record<string, (r: ToolResult) => ToolResult | Promise<ToolResult>>
 }
 
-/**
- * An owner-editable setting of a built-in connector, saved in ~/.igor/connectors/<id>/config.json.
- * kind 'secret' makes it write-only: the value is never sent back (and the page shows "saved" and
- * Clear for it). Every other kind is shown as saved, so only use them for values that aren't secret.
- */
-export type SettingDef = Omit<ConnectorSettingField, 'value' | 'isSet'> & {
-  /** a human message when a (non-empty) value can't be used */
-  validate?(value: string): string | null
-}
-
 export interface ConnectorDef {
   id: string
   name: string
@@ -77,30 +75,29 @@ export interface ConnectorDef {
   /** lucide icon name */
   icon: string
   capabilities: string[]
-  /** cheap readiness check (< 3 s, no side effects); used for the connectors list */
+  /** cheap readiness check of one that's connected (< 3 s, no side effects); used for the connectors list */
   health(): Promise<Health>
   /** thorough check for the Check button (e.g. a real login); defaults to health + starting the server */
   deepCheck?(): Promise<Health>
   mcp?: McpSpec
   native?: { tools(): NativeTool[]; stop?(): Promise<void> }
-  /** for one that can't be connected from igor yet: whether its account is there anyway. Not listed until then. */
-  connected?(): boolean
+  /** for one that can't be connected from igor alone: whether what it needs is there. Not listed until then. */
+  available?(): boolean
   events?: EventSource
-  /** fields the owner can edit on the connector page */
-  settings?: SettingDef[]
-  /** plain words on how it gets connected when that happens outside igor; a function may return null (nothing to say) */
-  setupHint?: string | (() => string | null)
-  /** forget cached clients/config after the owner changed the settings */
-  reset?(): Promise<void> | void
+  /** built-ins: through what igor reaches it (ConnectorLink.via) */
+  via?: string
   /**
-   * Connectors built on an open-source helper igor doesn't ship (it's downloaded on setup, see
-   * install.ts): whether it's in place (cheap, no side effects). Until it is, the connector needs setup.
+   * Built-ins: from pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say
+   * yes, makes sure it works, and only then puts the new sign-in in the old one's place. Throws a message for the owner.
+   * `values` replace the saved ones (readValues).
    */
-  installed?(): boolean
-  /** download and prepare that helper (the Set up button); `progress` gets short plain steps; throws a human message */
-  install?(progress: (step: string) => void, signal: AbortSignal): Promise<void>
-  /** the Connect button: get the person's OK in the app itself (approve.ts); the settings to save. Throws a human message. */
-  connect?(signal: AbortSignal): Promise<Record<string, string>>
+  connect?(flow: ConnectFlow): Promise<Linked & { values?: Record<string, string> }>
+  /** sign igor out of it and remove what it kept (its values and account are forgotten anyway) */
+  disconnect?(): Promise<void>
+  /** open its app on this machine (Health.fix 'open') */
+  open?(): Promise<void>
+  /** forget cached clients after it was connected or disconnected */
+  reset?(): Promise<void> | void
 }
 
 /** A request the owner can fix (bad input): the HTTP layer answers 400 with the message. */
@@ -125,14 +122,31 @@ export function readValues(id: string): Record<string, string> | null {
   }
 }
 
-/** Replace a connector's saved settings, keeping any other top-level keys of its config.json. */
-export function writeValues(id: string, values: Record<string, string>) {
-  let raw: Record<string, unknown> = {}
+function readConfigFile(id: string): Record<string, unknown> {
   try {
     const cur = JSON.parse(fs.readFileSync(configFile(id), 'utf8'))
-    if (cur && typeof cur === 'object' && !Array.isArray(cur)) raw = cur
+    if (cur && typeof cur === 'object' && !Array.isArray(cur)) return cur
   } catch {}
-  writePrivateJson(configFile(id), { ...raw, values })
+  return {}
+}
+
+/** Replace a connector's saved settings, keeping any other top-level keys of its config.json. */
+export function writeValues(id: string, values: Record<string, string>) {
+  writePrivateJson(configFile(id), { ...readConfigFile(id), values })
+}
+
+/** Who is connected, or null: nobody is. */
+export function readLinked(id: string): Required<Linked> | null {
+  const l = readConfigFile(id).linked as Linked | undefined
+  if (!l || typeof l !== 'object') return null
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  return { account: text(l.account), extra: text(l.extra) }
+}
+
+/** null forgets the saved values with it */
+export function writeLinked(id: string, linked: Linked | null) {
+  const { linked: _linked, values, ...rest } = readConfigFile(id)
+  writePrivateJson(configFile(id), linked ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null } } : rest)
 }
 
 /** Write JSON readable only by the owner (folder 0700, file 0600), atomically (temp file + rename). */

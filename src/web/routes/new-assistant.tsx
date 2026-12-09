@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import type { Agent, BrainId, BrainStatus } from '@shared/types'
-import { ConnectProvider, isConnected } from '@web/components/setup/connect-provider'
+import { ConnectProvider, isConnected, stopSignIn } from '@web/components/setup/connect-provider'
 import { PickProvider } from '@web/components/setup/pick-provider'
 import { StepFrame } from '@web/components/setup/step-frame'
 import { Logo } from '@web/components/shell/logo'
@@ -87,13 +87,19 @@ function Another({ brains, drafts }: { brains: BrainStatus[]; drafts: Agent[] })
   const brain = brains.find((b) => b.id === connecting)
   if (brain)
     return (
-      <StepFrame closable onBack={() => setConnecting(null)}>
-        <ConnectProvider brain={brain} onConnected={() => void make(brain.id)} />
+      <StepFrame
+        closable
+        onBack={() => {
+          stopSignIn(brain.id)
+          setConnecting(null)
+        }}
+      >
+        <ConnectProvider brain={brain} onDone={() => void make(brain.id)} />
       </StepFrame>
     )
   return (
     <StepFrame closable>
-      <PickProvider brains={brains} busy={making} onPick={(b) => (isConnected(b) ? void make(b.id) : setConnecting(b.id))} />
+      <PickProvider title="Pick a provider" brains={brains} busy={making} onPick={(b) => (isConnected(b) ? void make(b.id) : setConnecting(b.id))} />
       {drafts.length > 0 ? (
         <ul className="mt-8 space-y-1">
           {drafts.map((d) => (

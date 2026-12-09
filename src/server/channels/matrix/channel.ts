@@ -16,13 +16,14 @@ import {
   Preset,
   RelationType,
   RoomEvent,
+  RoomStateEvent,
   SyncState,
   Visibility,
   type ICreateRoomStateEvent,
   type IEvent,
   type Room,
 } from 'matrix-js-sdk'
-import type { Approval, Takeover, ThreadEvent } from '@shared/types'
+import type { Approval, MatrixAccount, Takeover, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { Outbound, Services } from '../../services'
 import type { DB } from '../../db'
@@ -36,7 +37,7 @@ import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_
 import { createOutbox, sleep } from './outbox'
 import { fileCheckpoint, messageRecovery } from './recovery'
 import { seenKey, seenStore, type SeenStore } from './seen'
-import { configProblem, roomFor, updateChannelConfig, type ChannelRow } from './store'
+import { configProblem, getChannel, roomFor, updateChannelConfig, type ChannelRow } from './store'
 import { typingSender } from './typing'
 
 const log = logger('matrix')
@@ -50,7 +51,7 @@ export interface ChannelDeps {
   publicUrl(): string
 }
 
-export type ChannelState = 'connecting' | 'connected' | 'error' | 'off'
+export type ChannelState = 'connecting' | 'connected' | 'signed_out' | 'error' | 'off'
 
 /** An error retrying won't fix (drop the outgoing item). */
 class PermanentError extends Error {}
@@ -98,6 +99,8 @@ export class MatrixChannel {
   private loop: Promise<void> | null = null
   private disconnect: ((reason: string) => void) | null = null
   private connectedAt = 0
+  /** the owner's, in the room: 'invite' until they accept, 'leave' when they left or said no */
+  private membership = 'join'
   private recovery: ReturnType<typeof messageRecovery<IEvent>> | null = null
   private connTimers: ReturnType<typeof setInterval>[] = []
   private connOff: (() => void)[] = []
@@ -192,12 +195,12 @@ export class MatrixChannel {
         this.disconnect = null
       } catch (e) {
         failures++
-        const err = e instanceof ChannelError ? e : new ChannelError((e as Error)?.message ?? String(e), 'transient')
+        const err = e instanceof ChannelError ? e : new ChannelError('Matrix isn’t working right now. igor keeps trying.', 'transient', (e as Error)?.message ?? String(e))
         await this.teardown()
         if (this.stopped) break
-        this.setState('error', err.message)
-        const delay = err.kind === 'config' ? 10 * 60_000 : Math.min(5 * 60_000, 5_000 * 2 ** Math.min(failures - 1, 6))
-        log.warn(`${this.id}: ${err.message} (retrying in ${Math.round(delay / 1000)} s)`)
+        this.setState(err.kind === 'signed_out' ? 'signed_out' : 'error', err.message)
+        const delay = err.kind !== 'transient' ? 10 * 60_000 : Math.min(5 * 60_000, 5_000 * 2 ** Math.min(failures - 1, 6))
+        log.warn(`${this.id}: ${err.message}${err.why ? ` ${err.why}` : ''} (retrying in ${Math.round(delay / 1000)} s)`)
         await sleep(delay, this.stopCtl.signal)
         continue
       }
@@ -214,12 +217,12 @@ export class MatrixChannel {
     const problem = configProblem(this.config)
     if (problem) throw new ChannelError(problem, 'config')
     this.token = (await readFile(path.join(this.config.dataDir, 'token'), 'utf8').catch(() => '')).trim()
-    if (!this.token) throw new ChannelError('This bot has no Matrix login yet.', 'config')
+    if (!this.token) throw new ChannelError('igor isn’t signed in to it.', 'signed_out')
     const session = await openMatrixSession({ dataDir: this.config.dataDir, server: this.server, token: this.token })
     this.session = session
     if (this.stopped) return
-    if (session.userId !== this.bot) throw new ChannelError(`The Matrix token belongs to ${session.userId}, not ${this.bot}.`, 'config')
-    if (!(await deviceVerified(session))) throw new ChannelError("This bot's Matrix device isn't verified by its account (cross-signing). Verify it once from Element.", 'config')
+    if (session.userId !== this.bot) throw new ChannelError(`igor is signed in as ${session.userId} instead.`, 'signed_out')
+    if (!(await deviceVerified(session))) throw new ChannelError('Its encryption keys changed.', 'signed_out', "the device isn't cross-signed by its account")
     // profile first, so the owner's invite to a new room already shows the agent's name and avatar
     await withTimeout(this.syncProfile(true), PROFILE_TIMEOUT_MS, 'profile sync').catch((e) => log.warn(`${this.id}: profile sync failed`, e))
     if (this.stopped) return
@@ -233,11 +236,14 @@ export class MatrixChannel {
     }
     const onSync = (state: SyncState) => {
       if (this.state === 'connecting') return
-      if (state === SyncState.Error) this.setState('error', 'Lost the connection to Matrix, retrying.')
+      if (state === SyncState.Error) this.setState('error', 'Lost the connection to Matrix. igor keeps trying.')
       else if (state === SyncState.Syncing || state === SyncState.Prepared) {
         if (this.state === 'error') this.pollInbound() // catch up what came in while offline
         this.setState('connected')
       }
+    }
+    const onState = (ev: MatrixEvent) => {
+      if (ev.getRoomId() === this.room && ev.getType() === EventType.RoomMember && ev.getStateKey() === this.owner) this.setMembership(ev.getContent().membership)
     }
     const onLoggedOut = () => {
       log.error(`${this.id}: Matrix signed the bot out`)
@@ -246,10 +252,22 @@ export class MatrixChannel {
     client.on(RoomEvent.Timeline, onTimeline)
     client.on(ClientEvent.Sync, onSync)
     client.on(HttpApiEvent.SessionLoggedOut, onLoggedOut)
+    client.on(RoomStateEvent.Events, onState)
     this.connOff.push(
       () => client.off(RoomEvent.Timeline, onTimeline),
       () => client.off(ClientEvent.Sync, onSync),
       () => client.off(HttpApiEvent.SessionLoggedOut, onLoggedOut),
+      () => client.off(RoomStateEvent.Events, onState),
+    )
+    // asked, not looked up: the client loads members only as it needs them
+    this.setMembership(
+      await client.getStateEvent(this.room, EventType.RoomMember, this.owner).then(
+        (c) => c.membership,
+        (e) => {
+          if (e instanceof MatrixError && e.httpStatus === 404) return 'leave'
+          throw e
+        },
+      ),
     )
 
     const checkpoint = fileCheckpoint(path.join(this.config.dataDir, 'messages-checkpoint.json'), this.room)
@@ -324,8 +342,10 @@ export class MatrixChannel {
     try {
       roomId = (await client.createRoom({ preset: Preset.TrustedPrivateChat, visibility: Visibility.Private, is_direct: true, invite: [this.owner], name, initial_state })).room_id
     } catch (e) {
-      throw new ChannelError(`Couldn't open a Matrix room with ${this.owner}: ${(e as Error).message}`, 'transient')
+      throw new ChannelError(`Couldn’t open a chat with ${this.owner}. igor keeps trying.`, 'transient', (e as Error).message)
     }
+    // their Matrix ID changed while it was made: this room is for the old one (the next start leaves it and opens another)
+    if ((getChannel(this.deps.db, this.id)?.config.ownerUserId ?? this.owner) !== this.owner) throw new Error("the owner's Matrix ID changed")
     // Remember it at once: a restart from here on reuses this room instead of opening another.
     const old = new Set([
       this.config.roomId,
@@ -372,7 +392,7 @@ export class MatrixChannel {
     const deadline = Date.now() + ROOM_SYNC_TIMEOUT_MS
     while (!this.stopped) {
       if (client.getRoom(roomId) && (await client.getCrypto()?.isEncryptionEnabledInRoom(roomId))) return
-      if (Date.now() > deadline) throw new ChannelError('Waiting for the Matrix room to sync.', 'transient')
+      if (Date.now() > deadline) throw new ChannelError('Its chat isn’t there yet. igor keeps trying.', 'transient', "the room hasn't synced")
       await sleep(250, this.stopCtl.signal)
     }
   }
@@ -388,7 +408,20 @@ export class MatrixChannel {
         ?.getMembersWithMembership('invite')
         .map((m) => m.userId) ?? []
     if (!joined.includes(this.bot) || [...joined, ...invited].some((u) => u !== this.bot && u !== this.owner))
-      throw new ChannelError(`The Matrix room must contain only ${this.owner} and the bot.`, 'config')
+      throw new ChannelError('Somebody else is in its chat, so it doesn’t write there.', 'config')
+  }
+
+  private setMembership(m: unknown) {
+    const next = m === 'join' || m === 'invite' ? m : 'leave'
+    if (next === this.membership) return
+    this.membership = next
+    bus.publish({ type: 'agents.changed' })
+  }
+
+  /** They left, or said no to the first one. */
+  async inviteOwner() {
+    await this.requireSession().client.invite(this.room, this.owner)
+    this.setMembership('invite')
   }
 
   // ── inbound ───────────────────────────────────────────────────────────────
@@ -870,13 +903,11 @@ export class MatrixChannel {
     return `matrix.avatar.${this.id}`
   }
 
-  status() {
-    return {
-      botUserId: this.bot,
-      roomId: this.room || null,
-      state: this.state === 'connected' ? ('connected' as const) : this.state === 'error' ? ('error' as const) : ('off' as const),
-      detail: this.state === 'connecting' ? 'Connecting…' : this.detail,
-    }
+  status(): { state: MatrixAccount['state']; detail: string | null } {
+    if (this.state === 'connecting') return { state: 'off', detail: 'Connecting…' }
+    if (this.state === 'connected' && this.membership === 'invite') return { state: 'waiting', detail: `Accept the invite in ${/:beeper\.com$/i.test(this.owner) ? 'Beeper' : 'your Matrix app'}.` }
+    if (this.state === 'connected' && this.membership === 'leave') return { state: 'left', detail: 'You left the chat.' }
+    return { state: this.state, detail: this.detail }
   }
 }
 

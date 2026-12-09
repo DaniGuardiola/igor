@@ -1,15 +1,16 @@
 // The REST + SSE API (see src/shared/api.ts for the route table). Thin: every route delegates.
 import fs from 'node:fs'
 import path from 'node:path'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { nanoid } from 'nanoid'
 import { z } from 'zod'
-import type { AgentDetail, MessagesPage } from '@shared/api'
+import type { AgentDetail, BrainLogin, MessagesPage } from '@shared/api'
 import type { ThreadEvent } from '@shared/types'
+import type { SignInProgress } from '../brains/types'
 import type { Services, SetupService } from '../services'
 import { bus } from '../bus'
-import { paths } from '../config'
+import { paths, settings } from '../config'
 import { MAX_UPLOAD_BYTES, getFile, saveFile, toUploaded } from '../files'
 import { logger } from '../log'
 import { frame, sseResponse } from './sse'
@@ -19,8 +20,10 @@ import * as plans from './plans'
 import { deleteMemory, listMemory, readMemory, writeMemory } from './memory'
 import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, ownerTimezone, patchOwnerProfile, saveOwnerProfile } from '../owner'
 import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/common'
-import { MatrixAccountError } from '../channels/matrix/accounts'
+import { MatrixAccountError } from '../channels/matrix/errors'
+import { backPage } from '../channels/matrix/setup'
 import { canonicalMemoryPath } from '../agents/folder'
+import { isLocalRequest } from './auth'
 import { computerPanelRoutes, withView } from './computer-api'
 import { serviceRoutes } from './service-api'
 
@@ -30,8 +33,6 @@ export class HttpError extends Error {
   constructor(
     public status: 400 | 401 | 403 | 404 | 409 | 413 | 500 | 502 | 503,
     message: string,
-    /** goes along in the answer, next to `error` */
-    public more: Record<string, unknown> = {},
   ) {
     super(message)
   }
@@ -87,12 +88,6 @@ const updateAgentSchema = createAgentSchema
     matrixBotId: z.string().max(200).nullable().optional(),
     setup: z.literal(false, { message: 'Setup can only be finished (setup: false).' }).optional(),
   })
-const matrixAccountSchema = z.object({
-  homeserver: z.string().max(300).optional(),
-  username: z.string({ message: 'Enter the username of the Matrix account.' }).max(300),
-  password: z.string({ message: 'Enter the password of the Matrix account.' }).max(1000),
-  encryption: z.union([z.object({ recoveryKey: z.string().min(1).max(1000) }), z.object({ startOver: z.literal(true) })]).optional(),
-})
 const profileSchema = z.object({
   name: z.string({ message: 'Please enter your name.' }).trim().min(1, 'Please enter your name.').max(OWNER_NAME_MAX, `The name can be up to ${OWNER_NAME_MAX} characters.`),
   timezone: z
@@ -136,7 +131,6 @@ const patchConnectorSchema = z.object({
   description: z.string().max(1000).optional(),
   transport: transportSchema(true).optional(),
 })
-const settingsSchema = z.object({ values: z.record(z.string().max(200), z.string().max(50_000).nullable()) })
 const toolPolicySchema = z.object({ policy: z.enum(['default', 'ask', 'allow', 'off'], { message: 'Choose ask, allow, off or default.' }) })
 
 /** connector service errors → HTTP answers */
@@ -405,7 +399,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
 
   // ── connectors, brains ──
   // Owner only: these routes are the one way to add or change connectors (a command connector runs
-  // code on this Mac). Agent tools and the /mcp endpoint never reach them.
+  // code on this Mac). Agent tools never reach them.
   api.get('/connectors', async (c) => c.json(await withTimeout(s.connectors.list(), 15_000, 'Listing connectors')))
   api.post('/connectors/test', async (c) => {
     const input = await json(c.req, testConnectorSchema)
@@ -433,10 +427,6 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     if (!d) throw notFound('Connector')
     return c.json(d)
   })
-  api.put('/connectors/:id/settings', async (c) => {
-    const { values } = await json(c.req, settingsSchema)
-    return c.json(await connectorCall(s.connectors.saveSettings(c.req.param('id'), values), 30_000, 'Saving the settings'))
-  })
   api.put('/connectors/:id/tools/:tool', async (c) => {
     const { policy } = await json(c.req, toolPolicySchema)
     return c.json(await connectorCall(s.connectors.setToolPolicy(c.req.param('id'), c.req.param('tool'), policy), 20_000, 'Saving the tool choice'))
@@ -449,83 +439,102 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     if (!(await s.connectors.get(c.req.param('id')))) throw notFound('Connector')
     return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the connector'))
   })
-  api.post('/connectors/:id/install', async (c) => c.json(await connectorCall(s.connectors.install(c.req.param('id')), 20_000, 'Starting the setup')))
+  // connecting a built-in: it answers at once, each step comes as connectors.changed
+  const stepNumber = z.number().int().positive()
   api.post('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.connect(c.req.param('id')), 20_000, 'Connecting')))
+  api.post('/connectors/:id/connect/answer', async (c) => {
+    const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(4_000)) }))
+    return c.json(await connectorCall(s.connectors.answerConnect(c.req.param('id'), n, values), 20_000, 'Going on'))
+  })
+  api.post('/connectors/:id/connect/act', async (c) => {
+    const { n } = await json(c.req, z.object({ n: stepNumber }))
+    return c.json(await connectorCall(s.connectors.actConnect(c.req.param('id'), n), 30_000, 'Doing that'))
+  })
   api.delete('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.cancelConnect(c.req.param('id')), 20_000, 'Cancelling')))
-  api.get('/brains', async (c) => c.json(await withTimeout(s.brains.status(), 15_000, 'Checking the brains')))
-  // Claude: `claude setup-token` in the computer; the owner opens the link and pastes the code back
-  const claudeLogin = () => {
-    const l = s.brains.get('claude').codeLogin
-    if (!l) throw new HttpError(404, "Claude can't be signed in from here.")
-    return l
-  }
-  const claudeStatus = async () => (await withTimeout(s.brains.status(), 30_000, 'Checking Claude')).find((b) => b.id === 'claude')
-  api.get('/brains/claude/login', (c) => c.json(claudeLogin().current()))
-  api.post('/brains/claude/login', async (c) => {
-    const login = claudeLogin()
-    const pending = login.current()
-    if (pending) return c.json(pending)
-    const st = await withTimeout(s.brains.get('claude').status(), 30_000, 'Checking Claude')
-    if (st.state === 'ready' || st.state === 'rate_limited') throw new HttpError(409, 'Claude is already signed in.')
-    try {
-      // the computer may have to start first
-      return c.json(await withTimeout(login.start(), 5 * 60_000, 'Starting the Claude sign-in'))
-    } catch (e) {
-      if (e instanceof HttpError) throw e
-      throw new HttpError(502, (e as Error)?.message || "Couldn't start the Claude sign-in.")
-    }
-  })
-  api.post('/brains/claude/login/code', async (c) => {
-    const { code } = await json(c.req, z.object({ code: z.string().min(1, 'Paste the code from the sign-in page.').max(2_000) }))
-    try {
-      await withTimeout(claudeLogin().submit(code), 90_000, 'Checking the code')
-    } catch (e) {
-      if (e instanceof HttpError) throw e
-      throw new HttpError(400, (e as Error)?.message || "Claude didn't accept that code.")
-    }
-    return c.json(await claudeStatus())
-  })
-  api.delete('/brains/claude/login', async (c) => {
-    await claudeLogin().cancel()
+  api.post('/connectors/:id/open', async (c) => {
+    await connectorCall(s.connectors.openApp(c.req.param('id')), 20_000, 'Opening the app')
     return c.json({ ok: true })
   })
-  api.post('/brains/claude/logout', async (c) => {
-    await claudeLogin().signOut()
-    return c.json(await claudeStatus())
-  })
-  api.get('/brains/chatgpt/login', (c) => c.json(s.brains.get('chatgpt').login?.current() ?? null))
-  api.post('/brains/chatgpt/login', async (c) => {
-    const chatgpt = s.brains.get('chatgpt')
-    if (!chatgpt.login) throw new HttpError(404, "ChatGPT can't be signed in from here.")
-    const pending = chatgpt.login.current()
-    if (pending) return c.json(pending)
-    // Starting a device sign-in makes Codex drop the current login: only when it's already signed out.
-    const st = await withTimeout(chatgpt.status(), 15_000, 'Checking ChatGPT')
-    if (st.state === 'unavailable') throw new HttpError(503, st.detail ?? "ChatGPT isn't available on this Mac.")
-    if (st.state === 'ready' || st.state === 'rate_limited') throw new HttpError(409, 'ChatGPT is already signed in.')
+  api.post('/connectors/:id/disconnect', async (c) => c.json(await connectorCall(s.connectors.disconnect(c.req.param('id')), 60_000, 'Disconnecting')))
+  api.get('/brains', async (c) => c.json(await withTimeout(s.brains.status(), 15_000, 'Checking the providers')))
+  // Signing in happens on the provider's own page. From a browser on this machine it comes back by itself;
+  // from anywhere else the owner brings back what the page shows.
+  const brainOf = (c: Context) => {
+    const id = c.req.param('id')
+    if (id !== 'claude' && id !== 'chatgpt') throw notFound('Provider')
+    return s.brains.get(id)
+  }
+  const loginFor = (c: Context, p: SignInProgress | null): BrainLogin | null => {
+    if (!p) return null
+    const here = isLocalRequest((n) => c.req.header(n))
+    return { url: here ? p.here : p.elsewhere, returns: here, state: p.state, error: p.error, expiresAt: p.expiresAt }
+  }
+  /** what a provider (or the computer) said no to is told as it is */
+  const signInCall = async <T>(p: Promise<T>, ms: number, what: string, status: 400 | 502 = 502): Promise<T> => {
     try {
-      return c.json(await chatgpt.login.start())
+      return await withTimeout(p, ms, what)
     } catch (e) {
-      throw new HttpError(502, (e as Error)?.message || "Couldn't start the ChatGPT sign-in.")
+      throw e instanceof HttpError ? e : new HttpError(status, (e as Error)?.message || `${what} didn't work.`)
     }
+  }
+  api.get('/brains/:id/login', (c) => c.json(loginFor(c, brainOf(c).signIn.current())))
+  // the computer may have to start first
+  api.post('/brains/:id/login', async (c) => c.json(loginFor(c, await signInCall(brainOf(c).signIn.start(), 5 * 60_000, 'Starting the sign-in'))))
+  api.post('/brains/:id/login/code', async (c) => {
+    const { code } = await json(c.req, z.object({ code: z.string().min(1, 'Paste what the page shows.').max(8_000) }))
+    const brain = brainOf(c)
+    await signInCall(brain.signIn.submit(code), 90_000, 'Checking that', 400)
+    return c.json(await withTimeout(brain.status(), 30_000, 'Checking the sign-in'))
+  })
+  api.delete('/brains/:id/login', async (c) => {
+    await signInCall(brainOf(c).signIn.cancel(), 20_000, 'Cancelling')
+    return c.json({ ok: true })
+  })
+  api.post('/brains/:id/logout', async (c) => {
+    const brain = brainOf(c)
+    await signInCall(brain.signIn.signOut(), 60_000, 'Signing out')
+    return c.json(await withTimeout(brain.status(), 30_000, 'Checking the sign-in'))
+  })
+  api.put('/brains/:id/key', async (c) => {
+    const { key } = await json(c.req, z.object({ key: z.string().trim().min(1, 'Paste the key.').max(500) }))
+    const brain = brainOf(c)
+    if (!brain.signIn.useKey) throw new HttpError(404, "This provider doesn't take a key here.")
+    await signInCall(brain.signIn.useKey(key), 30_000, 'Trying the key', 400)
+    return c.json(await withTimeout(brain.status(), 30_000, 'Checking the key'))
   })
 
   // ── Matrix accounts ──
-  const matrixCall = async <T>(p: Promise<T>): Promise<T> => {
+  const matrixCall = async <T>(what: () => Promise<T>): Promise<T> => {
     try {
-      return await p
+      return await what()
     } catch (e) {
-      if (e instanceof MatrixAccountError) throw new HttpError(e.message === 'Matrix account not found.' ? 404 : e.status, e.message, e.needs && { needs: e.needs })
+      if (e instanceof MatrixAccountError) throw new HttpError(e.message === 'Matrix account not found.' ? 404 : e.status, e.message)
       throw e
     }
   }
   api.get('/matrix/accounts', (c) => c.json(s.matrix.accounts()))
-  api.post('/matrix/accounts', async (c) => {
-    const input = await json(c.req, matrixAccountSchema)
-    return c.json(await matrixCall(withTimeout(s.matrix.addAccount(input), 120_000, 'Adding the Matrix account')), 201)
+  // adding one: it answers at once, each step comes as agents.changed
+  api.get('/matrix/setup', (c) => c.json(s.matrix.setup.current()))
+  api.post('/matrix/setup', async (c) => {
+    const { origin, again } = await json(c.req, z.object({ origin: z.string().max(300), again: z.string().max(200).optional() }))
+    // only igor itself: somebody's sign-in is sent there
+    const own = isLocalRequest((n) => c.req.header(n)) ? `http://${c.req.header('host')}` : new URL(settings().publicUrl).origin
+    if (origin !== own) throw new HttpError(400, 'Open igor at its own address first.')
+    return c.json(await matrixCall(async () => s.matrix.setup.start(origin, again)))
   })
+  api.post('/matrix/setup/answer', async (c) => {
+    const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(4_000)) }))
+    return c.json(await matrixCall(async () => s.matrix.setup.answer(n, values)))
+  })
+  api.post('/matrix/setup/act', async (c) => {
+    const { n } = await json(c.req, z.object({ n: stepNumber }))
+    return c.json(await matrixCall(() => s.matrix.setup.act(n)))
+  })
+  api.delete('/matrix/setup', (c) => c.json(s.matrix.setup.cancel()))
+  api.get('/matrix/setup/back/:key', (c) => backPage(s.matrix.setup.back(c.req.param('key'), c.req.query('loginToken') ?? '')))
+  api.post('/matrix/accounts/:id/invite', async (c) => c.json(await matrixCall(() => withTimeout(s.matrix.invite(c.req.param('id')), 30_000, 'Inviting you'))))
   api.delete('/matrix/accounts/:id', async (c) => {
-    await matrixCall(withTimeout(s.matrix.removeAccount(c.req.param('id')), 60_000, 'Removing the Matrix account'))
+    await matrixCall(() => withTimeout(s.matrix.removeAccount(c.req.param('id')), 60_000, 'Removing the Matrix account'))
     return c.json({ ok: true })
   })
 

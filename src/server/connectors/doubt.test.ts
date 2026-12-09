@@ -2,39 +2,117 @@
 import { makeServices } from '../threads/testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import net, { type AddressInfo } from 'node:net'
+import fs from 'node:fs'
+import path from 'node:path'
+import { paths } from '../config'
+import { calendar } from './calendar'
+import { broken, ready, writeLinked } from './common'
 import { createConnectors } from './connectors'
+import { mail } from './mail'
 
-/** anybody's: nobody gets as far as looking at it */
-const CERTIFICATE = `-----BEGIN CERTIFICATE-----
-MIIBVjCB/KADAgECAhQS5IU0of5Xrfz44pO/+OhiUlFu+TAKBggqhkjOPQQDAjAR
-MQ8wDQYDVQQDDAZicmlkZ2UwHhcNMjYxMjA4MTkwNzU4WhcNMjYxMjA5MTkwNzU4
-WjARMQ8wDQYDVQQDDAZicmlkZ2UwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQD
-5jDzvm0k9J4J89in0WOUyTzRpIiANur+JG+mPYgN8Nuy1r1zRettndpTA3iMCi4c
-kKPJklqTth0RCb47LtJtozIwMDAdBgNVHQ4EFgQU9GVg+BtYKD0Ci8IRtikfX8pm
-40MwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA7kPI7Z1mAUzn
-H4EqHxfv/BuBCAnj+ZwClqyUnF774XkCIQDNm6gAc8syhPwFtFyhUnazaLpwH1sG
-OLLAQg1yJ11N3g==
------END CERTIFICATE-----`
-
-test('settings that don’t let igor in aren’t ready, and a quick look later doesn’t change that', async () => {
+test('a sign-in that doesn’t work isn’t ready, and a quick look later doesn’t change that', async () => {
   const k = makeServices()
   const connectors = createConnectors(k.s)
-  // something listens where Proton Mail Bridge should, and refuses everybody
-  const bridge = net.createServer((c) => c.on('error', () => {}).end('* BYE no\r\n'))
-  await new Promise<void>((r) => bridge.listen(0, '127.0.0.1', r))
-  const port = String((bridge.address() as AddressInfo).port)
-  const real = Date.now
+  const real = { now: Date.now, health: mail.health, deepCheck: mail.deepCheck }
+  mail.health = async () => ready
+  mail.deepCheck = async () => broken('It doesn’t let igor in.')
   try {
-    const saved = await connectors.saveSettings('mail', { host: '127.0.0.1', port, smtpPort: port, user: 'sam@example.com', password: 'wrong', certificate: CERTIFICATE })
-    assert.equal(saved.state, 'error')
-    assert.ok(saved.stateDetail)
-    Date.now = () => real() + 5 * 60_000
-    assert.equal((await connectors.list()).find((c) => c.id === 'mail')!.state, 'error')
+    writeLinked('mail', { account: 'sam@example.com' })
+    assert.equal((await connectors.check('mail')).state, 'error')
+    Date.now = () => real.now() + 5 * 60_000
+    assert.equal((await connectors.get('mail'))!.state, 'error')
+    mail.deepCheck = async () => ready
+    Date.now = () => real.now() + 10 * 60_000
+    assert.equal((await connectors.get('mail'))!.state, 'ready')
   } finally {
-    Date.now = real
+    Date.now = real.now
+    mail.health = real.health
+    mail.deepCheck = real.deepCheck
     await connectors.stop()
     await k.dispose()
-    await new Promise((r) => bridge.close(r))
+  }
+})
+
+test('two who ask at once get the same answer from one look', async () => {
+  const k = makeServices()
+  const connectors = createConnectors(k.s)
+  const real = mail.health
+  let looks = 0
+  // like Proton Drive, which lets one in at a time and takes "busy" for a good sign
+  mail.health = async () => {
+    if (++looks > 1) return ready
+    await new Promise((r) => setTimeout(r, 20))
+    return broken('No internet.')
+  }
+  try {
+    writeLinked('mail', { account: 'sam@example.com' })
+    const both = await Promise.all([connectors.get('mail'), connectors.get('mail')])
+    assert.deepEqual(
+      both.map((c) => c!.state),
+      ['error', 'error'],
+    )
+  } finally {
+    mail.health = real
+    await connectors.disconnect('mail')
+    await connectors.stop()
+    await k.dispose()
+  }
+})
+
+test('a quick look that ends after a thorough one doesn’t overrule it, and a slow one holds nobody up', async () => {
+  const k = makeServices()
+  const connectors = createConnectors(k.s)
+  const real = { now: Date.now, health: mail.health, deepCheck: mail.deepCheck }
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  mail.health = () => held.then(() => ready)
+  mail.deepCheck = async () => broken('It doesn’t let igor in.')
+  try {
+    writeLinked('mail', { account: 'sam@example.com' })
+    const quick = connectors.get('mail')
+    await connectors.check('mail')
+    release()
+    assert.equal((await quick)!.state, 'error')
+    assert.equal((await connectors.get('mail'))!.state, 'error')
+    mail.deepCheck = () => new Promise(() => {})
+    Date.now = () => real.now() + 5 * 60_000
+    assert.equal((await connectors.get('mail'))!.state, 'error')
+  } finally {
+    Object.assign(mail, { health: real.health, deepCheck: real.deepCheck })
+    Date.now = real.now
+    await connectors.disconnect('mail')
+    await connectors.stop()
+    await k.dispose()
+  }
+})
+
+test('disconnecting waits for the server to be gone before the sign-in is ended', async () => {
+  const k = makeServices()
+  const connectors = createConnectors(k.s)
+  const real = { health: calendar.health, deepCheck: calendar.deepCheck, disconnect: calendar.disconnect }
+  const { launch } = calendar.mcp!
+  const runs = (pid: number) => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  }
+  calendar.health = calendar.deepCheck = async () => ready
+  calendar.mcp!.launch = () => ({ transport: 'stdio', command: process.execPath, args: [path.join(import.meta.dirname, 'test-fixtures/mcp-fixture.mjs')], env: process.env })
+  let alive: boolean | null = null
+  try {
+    writeLinked('calendar', { account: 'sam@example.com' })
+    assert.equal((await connectors.check('calendar')).state, 'ready')
+    const [[pid]] = JSON.parse(fs.readFileSync(path.join(paths.home, 'connectors.pids'), 'utf8'))
+    assert.ok(runs(pid))
+    calendar.disconnect = async () => void (alive = runs(pid))
+    await connectors.disconnect('calendar')
+    assert.equal(alive, false)
+  } finally {
+    Object.assign(calendar, real)
+    calendar.mcp!.launch = launch
+    await connectors.stop()
+    await k.dispose()
   }
 })

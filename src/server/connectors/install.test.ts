@@ -7,7 +7,6 @@ import { execFileSync } from 'node:child_process'
 import {
   download,
   FIND_MY_TOOLS,
-  findHubInstalled,
   findHubPlan,
   findHubRuntime,
   findPython,
@@ -102,15 +101,13 @@ test('pass: set up fetches the pinned commit, installs without scripts, builds, 
   const root = tmp()
   const l = { runtime: path.join(root, 'runtime') }
   const { run, download, calls } = fakeRunner({ files: ['package.json'] })
-  const steps: string[] = []
-  await installPass(l, { run, download, bun: '/usr/bin/bun', progress: (s) => steps.push(s) })
+  await installPass(l, { run, download, bun: '/usr/bin/bun', progress: () => {} })
   assert.deepEqual(calls[0], { command: 'download', args: [PASS_MCP.repo, PASS_MCP.commit] })
   assert.deepEqual(names(calls.slice(1)), ['bun install', 'bun node_modules/typescript/bin/tsc -p', 'bun install'])
   assert.ok(calls.filter((c) => c.args[0] === 'install').every((c) => c.args.includes('--ignore-scripts') && c.args.includes('--frozen-lockfile')))
   assert.ok(calls.at(-1)!.args.includes('--production'))
   assert.equal(passPackage(l), path.join(l.runtime, 'src'))
   assert.equal(readMarker(l.runtime).source, PASS_MCP.commit)
-  assert.ok(steps.length >= 3)
 })
 
 test('pass: a failed step stops there, says why, and leaves it not installed', async () => {
@@ -144,18 +141,16 @@ test('find hub: a fresh Mac needs the source and a venv', async () => {
   const l = fhLayout()
   const rt = findHubRuntime(l)
   assert.deepEqual(rt, { python: null, source: null })
-  assert.equal(findHubInstalled(rt), false)
   assert.deepEqual(findHubPlan(rt), { source: true, venv: true })
 
   const { run, download, calls } = fakeRunner({ files: ['NovaApi/__init__.py'] })
-  await installFindHub(l, { run, download, python, progress: () => {} })
+  await installFindHub(l, { run, download, python })
   assert.deepEqual(calls[0], { command: 'download', args: [FIND_MY_TOOLS.repo, FIND_MY_TOOLS.commit] })
   assert.deepEqual(names(calls.slice(1)), ['python3.14 -m venv', 'python -m pip'])
   assert.ok(calls[2].args.includes('--require-virtualenv') && calls[2].args.includes(l.requirements))
   const after = findHubRuntime(l)
   assert.equal(after.python, path.join(l.dir, 'runtime', 'venv', 'bin', 'python'))
   assert.equal(after.source, path.join(l.dir, 'runtime', 'src'))
-  assert.equal(findHubInstalled(after), true)
   assert.deepEqual(findHubPlan(after), { source: false, venv: false })
 })
 
@@ -168,11 +163,10 @@ test('find hub: a working venv with an outdated source keeps its venv; only the 
   const rt = findHubRuntime(l)
   assert.equal(rt.python, path.join(runtime, 'venv', 'bin', 'python'))
   assert.equal(rt.source, null)
-  assert.equal(findHubInstalled(rt), true)
   assert.deepEqual(findHubPlan(rt), { source: true, venv: false })
 
   const { run, download, calls } = fakeRunner({ files: ['NovaApi/__init__.py'] })
-  await installFindHub(l, { run, download, python, progress: () => {} })
+  await installFindHub(l, { run, download, python })
   assert.ok(calls.every((c) => c.command === 'download'))
   assert.deepEqual(findHubPlan(findHubRuntime(l)), { source: false, venv: false })
 })
@@ -180,7 +174,7 @@ test('find hub: a working venv with an outdated source keeps its venv; only the 
 test("find hub: the source-only fetch on first use doesn't build a venv", async () => {
   const l = fhLayout()
   const { run, download, calls } = fakeRunner({ files: ['NovaApi/__init__.py'] })
-  await installFindHub(l, { run, download, python, progress: () => {}, only: 'source' })
+  await installFindHub(l, { run, download, python, only: 'source' })
   assert.ok(calls.every((c) => c.command === 'download'))
   assert.equal(findHubRuntime(l).python, null)
 })
@@ -188,7 +182,7 @@ test("find hub: the source-only fetch on first use doesn't build a venv", async 
 test('find hub: a failed package install leaves no half-made venv counted as installed', async () => {
   const l = fhLayout()
   const { run, download } = fakeRunner({ files: ['NovaApi/__init__.py'], fail: (c) => c.args.includes('pip') })
-  await assert.rejects(installFindHub(l, { run, download, python, progress: () => {} }), /Installing its Python packages didn't work/)
+  await assert.rejects(installFindHub(l, { run, download, python }), /Installing its Python packages didn't work/)
   const rt = findHubRuntime(l)
   assert.equal(rt.python, null) // bin/python exists, but the venv was never marked finished
   assert.ok(rt.source) // the download that did finish is kept

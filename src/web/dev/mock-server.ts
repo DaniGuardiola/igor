@@ -14,19 +14,22 @@
 // itself up as you chat: it greets you, asks your name on a first run (set_owner_profile), picks its
 // name (update_profile), draws its own picture, shows action cards (show_action) and finish_setup.
 import { serve } from '@hono/node-server'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import type { AddMatrixAccountInput, AgentAvatarOption, CreateAgentInput, CreateAgentRequest, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
+import { ACCOUNTS, Flow, FlowStopped, LINKS, makeFlows, newLogin } from './mock-connect'
+import type { AgentAvatarOption, BrainLogin, CreateAgentInput, CreateAgentRequest, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
 import { npmPackage } from '../../shared/npm'
 import type {
   ActionPart,
   Agent,
   Approval,
+  BrainId,
   CommandStatus,
   ComputerSetup,
   ConnectorDetail,
   ConnectorTestResult,
   CustomTransport,
+  FlowStep,
   MatrixAccount,
   Message,
   MessagePart,
@@ -54,6 +57,8 @@ interface ThreadLog {
 
 let agents: Agent[] = []
 let owner: OwnerProfile | null = null
+const cloneConnectors = (): ConnectorDetail[] =>
+  structuredClone(data.connectors).map((c) => (c.custom ? c : { ...c, link: { ...LINKS[c.id]!, fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : null, step: null } }))
 /** the owner's zone, kept before they have a name too (like the real server) */
 let ownerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
 let threads = new Map<string, ThreadLog>()
@@ -70,31 +75,16 @@ let matrixAccounts: MatrixAccount[] = []
 let avatarHistory = new Map<string, AgentAvatarOption[]>()
 /** drawn SVGs served at /avatars/<file> */
 let svgFiles = new Map<string, string>()
-/** the mock's first Set up fails, to show the error and Try again */
-let installFailedOnce = false
-function cloneConnectors(): ConnectorDetail[] {
-  const list = structuredClone(data.connectors)
-  // the two built-ins whose open-source helper is downloaded on setup: Find Hub hasn't been set up yet
-  for (const c of list) {
-    if (c.id === 'pass') Object.assign(c, { installable: true, install: { state: 'installed', step: null, error: null } })
-    if (c.id === 'findhub')
-      Object.assign(c, {
-        installable: true,
-        install: { state: 'needed', step: null, error: null },
-        state: 'needs_setup',
-        stateDetail: `${c.name} needs a one-time download before it can work. Press Set up.`,
-        setupHint: "Set up downloads GoogleFindMyTools, an open-source Find Hub client, with its Python packages. It also needs a Google sign-in, which can't be done from igor yet.",
-      })
-  }
-  return list
-}
 const appListeners = new Set<(ev: unknown) => void>()
-// ChatGPT device sign-in: a code that "gets entered" after 20 s
-let chatgptLogin: { url: string; code: string; expiresAt: string } | null = null
-let chatgptTimer: NodeJS.Timeout | undefined
-const chatgptBrain = () => data.brains.find((b) => b.id === 'chatgpt')!
-const claudeBrain = () => data.brains.find((b) => b.id === 'claude')!
-let claudeLogin: { url: string; expiresAt: string } | null = null
+const brainById = (id: string) => data.brains.find((b) => b.id === id)
+/** sign-ins on the provider's page that nobody has finished yet */
+const logins = new Map<BrainId, BrainLogin>()
+/** every browser counts as another device (POST /__mock/elsewhere/on) */
+let elsewhere = false
+const flows = makeFlows(Number(process.env.MOCK_SPEED ?? 1))
+/** what's being connected: connector ids, and 'matrix' */
+const running = new Map<string, Flow>()
+let matrixAdded: MatrixAccount | null = null
 
 /** the computer's first start: when it began, or 'failed'; null once it's done */
 let setupAt: number | 'failed' | null = null
@@ -116,10 +106,10 @@ function mockSetup(): ComputerSetup | null {
   setTimeout(() => appEvent({ type: 'brains.changed' }), 0)
   return null
 }
-/** nobody can sign in before the computer is there */
+/** Claude is signed in inside the computer, ChatGPT without it; neither answers before it's there */
 const brainsNow = () => {
   const waiting = !!mockSetup() || setupAt === 'failed'
-  return data.brains.map((b) => (waiting && b.state === 'signed_out' ? { ...b, state: 'waiting', detail: "igor's computer isn't up yet. You can sign in once it is." } : b))
+  return data.brains.map((b) => (waiting && (b.id === 'claude' || b.account) ? { ...b, state: 'waiting', detail: "igor's computer isn't up yet." } : b))
 }
 
 function reset(scenario: string) {
@@ -140,17 +130,17 @@ function reset(scenario: string) {
   matrixAccounts = scenario === 'onboarding' ? [] : structuredClone(data.matrixAccountsSeed)
   avatarHistory = new Map()
   svgFiles = new Map()
-  installFailedOnce = false
-  clearTimeout(chatgptTimer)
-  chatgptLogin = null
+  for (const f of running.values()) f.stop()
+  running.clear()
+  logins.clear()
+  matrixAdded = null
   resetComputerMock()
-  claudeLogin = null
   const fresh = scenario === 'onboarding'
   setupAt = fresh ? Date.now() : null
   if (fresh) connectors = connectors.filter((x) => !x.custom && x.id !== 'bank' && x.id !== 'findhub')
-  if (fresh) for (const x of connectors) Object.assign(x, { found: x.state === 'ready' && x.id === 'calendar', state: 'disabled', stateDetail: null })
-  Object.assign(claudeBrain(), fresh ? { state: 'signed_out', detail: 'Sign in to Claude to use it.' } : { state: 'ready', detail: null })
-  Object.assign(chatgptBrain(), { state: 'signed_out', detail: fresh ? 'Sign in to ChatGPT to use it.' : "ChatGPT's sign-in stopped working. Sign in again to keep using it." })
+  if (fresh) for (const x of connectors) Object.assign(x, { state: 'disabled', stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null } })
+  Object.assign(brainById('claude')!, fresh ? { state: 'signed_out', detail: 'Connect Claude to use it.', account: null } : { state: 'ready', detail: null, account: ACCOUNTS.claude })
+  Object.assign(brainById('chatgpt')!, { state: 'signed_out', detail: 'Connect ChatGPT to use it.', account: null })
 }
 reset(process.env.MOCK_SCENARIO ?? 'normal')
 
@@ -497,7 +487,7 @@ const agentById = (id: string) => agents.find((a) => a.id === id)
 
 app.post('/__mock/scenario/:name', (c) => {
   reset(c.req.param('name'))
-  for (const type of ['agents.changed', 'computer.changed', 'connectors.changed', 'profile.changed']) appEvent({ type })
+  for (const type of ['brains.changed', 'agents.changed', 'computer.changed', 'connectors.changed', 'profile.changed']) appEvent({ type })
   return c.json({ ok: true })
 })
 
@@ -570,11 +560,9 @@ app.get('/api/setup', (c) =>
   c.json({
     ...data.setupState(
       agents.some((a) => !a.setup),
-      agents,
       profile(),
       listConnectors(),
     ),
-    matrixBots: listMatrix().map((m) => ({ id: m.id, userId: m.userId, inUseBy: m.inUseBy })),
     timezone: owner?.timezone ?? ownerTz,
   }),
 )
@@ -663,7 +651,12 @@ app.post('/api/agents', async (c) => {
   await new Promise((r) => setTimeout(r, 700))
   appEvent({ type: 'agents.changed' })
   // made in one go: it writes first
-  if (input.hello) void setupRun(agent.mainThreadId, agent, null)
+  if (input.hello)
+    void (async () => {
+      // once its brain is there
+      while (mockSetup()) await sleep(500)
+      await setupRun(agent.mainThreadId, agent, null)
+    })()
   return c.json(agent)
 })
 const detail = (a: Agent) => {
@@ -1041,10 +1034,8 @@ app.patch('/api/connectors/:id', async (c) => {
   }
   if (body.description !== undefined) x.description = body.description.trim()
   if (body.enabled !== undefined) {
-    const orig = data.connectors.find((k) => k.id === x.id)
-    x.state = body.enabled ? (orig && orig.state !== 'disabled' ? orig.state : 'ready') : 'disabled'
-    if (body.enabled && orig) x.stateDetail = orig.stateDetail
-    x.found = undefined
+    if (!x.custom) return c.json({ error: `Connect or disconnect ${x.name} instead.` }, 400)
+    x.state = body.enabled ? 'ready' : 'disabled'
   }
   if (body.transport !== undefined) {
     const t = parseTransport(body.transport, true)
@@ -1054,36 +1045,6 @@ app.patch('/api/connectors/:id', async (c) => {
     x.transport = masked(run)
     x.state = x.state === 'disabled' ? 'disabled' : 'starting'
     applyConnectResult(x, await fakeConnect(run))
-  }
-  changed()
-  return c.json(x)
-})
-app.put('/api/connectors/:id/settings', async (c) => {
-  const x = connectorById(c.req.param('id'))
-  if (!x) return c.json({ error: 'No such connector.' }, 404)
-  if (x.custom) return c.json({ error: 'Connectors you added are set up under Connection.' }, 400)
-  const { values } = (await c.req.json()) as { values?: Record<string, string | null> }
-  if (!isRecord(values)) return c.json({ error: 'Nothing to save.' }, 400)
-  for (const k of Object.keys(values)) if (!x.settings.some((f) => f.key === k)) return c.json({ error: `Unknown setting “${k}”.` }, 400)
-  for (const f of x.settings) {
-    const v = values[f.key]
-    if (f.kind === 'secret') {
-      if (v === '') f.isSet = false
-      else if (typeof v === 'string') f.isSet = true
-    } else if (v !== undefined) {
-      f.value = v ? v : null
-      f.isSet = !!v
-    }
-  }
-  await sleep(900) // the fresh health check
-  const missing = x.settings.find((f) => f.required && !f.isSet)
-  if (x.state !== 'disabled') {
-    x.state = missing ? 'needs_setup' : 'ready'
-    x.stateDetail = missing ? `Add the ${missing.label.toLowerCase()} to connect.` : null
-    if (x.id === 'beeper') {
-      const connected = x.settings.some((f) => f.key === 'accessToken' && f.isSet)
-      Object.assign(x, { state: connected ? 'ready' : 'needs_setup', stateDetail: connected ? null : "Beeper isn't connected yet.", connect: connected ? null : { state: 'needed', error: null } })
-    }
   }
   changed()
   return c.json(x)
@@ -1126,9 +1087,6 @@ app.post('/api/connectors', async (c) => {
     capabilities: [],
     toolCount: 0,
     custom: true,
-    configurable: true,
-    settings: [],
-    setupHint: null,
     tools: [],
     toolsKnown: false,
     transport: masked(run),
@@ -1141,7 +1099,7 @@ app.post('/api/connectors', async (c) => {
 app.delete('/api/connectors/:id', (c) => {
   const x = connectorById(c.req.param('id'))
   if (!x) return c.json({ error: 'No such connector.' }, 404)
-  if (!x.custom) return c.json({ error: "Built-in connectors can't be removed. Turn it off instead." }, 400)
+  if (!x.custom) return c.json({ error: "Built-in connectors can't be removed. Disconnect it instead." }, 400)
   connectors = connectors.filter((k) => k.id !== x.id)
   delete data.customSecrets[x.id]
   for (const a of agents) a.connectors = a.connectors.filter((k) => k !== x.id)
@@ -1149,57 +1107,62 @@ app.delete('/api/connectors/:id', (c) => {
   appEvent({ type: 'agents.changed' })
   return c.json({ ok: true })
 })
-// Set up: a fake download that walks through the real steps; the first try of a fresh mock fails once
-app.post('/api/connectors/:id/install', async (c) => {
+/** run one, shown as it goes; `show` gets its steps */
+function begin(key: string, what: string, show: (step: FlowStep | null) => void, work: (f: Flow) => Promise<void>) {
+  const was = running.get(key)
+  if (was?.step && was.step.kind !== 'failed') return
+  const f: Flow = new Flow(was?.last ?? 0, () => running.get(key) === f && show(f.step), 400)
+  running.set(key, f)
+  f.working(`Connecting ${what}`)
+  void work(f)
+    .then(() => {
+      if (running.get(key) !== f) return
+      running.delete(key)
+      show(null)
+    })
+    .catch((e) => e instanceof FlowStopped || f.fail(e))
+}
+const stop = (key: string) => {
+  running.get(key)?.stop()
+  return running.delete(key)
+}
+const answerSchema = async (c: Context) => (await c.req.json()) as { n: number; values: Record<string, string> }
+
+app.post('/api/connectors/:id/connect', (c) => {
   const x = connectorById(c.req.param('id'))
-  if (!x) return c.json({ error: 'No such connector.' }, 404)
-  if (!x.installable) return c.json({ error: `${x.name} has nothing to download.` }, 400)
-  if (x.install?.state === 'installing') return c.json(x)
-  const steps = ['Downloading GoogleFindMyTools', 'Preparing Python', 'Installing its Python packages']
-  const set = (install: NonNullable<ConnectorDetail['install']>, patch: Partial<ConnectorDetail> = {}) => {
-    Object.assign(x, { install, ...patch })
+  const work = x && flows.apps[x.id]
+  if (!x?.link || !work) return c.json({ error: 'No such connector.' }, 404)
+  const show = (step: FlowStep | null) => {
+    x.link = { ...x.link!, step }
     changed()
   }
-  set({ state: 'installing', step: 'Starting', error: null }, { state: 'starting', stateDetail: 'Setting up: Starting…' })
-  void (async () => {
-    for (const step of steps) {
-      await sleep(1800)
-      set({ state: 'installing', step, error: null }, { stateDetail: `Setting up: ${step}…` })
-    }
-    await sleep(2200)
-    if (!installFailedOnce) {
-      installFailedOnce = true
-      return set(
-        { state: 'failed', step: null, error: "Installing its Python packages didn't work: Could not connect to pypi.org." },
-        { state: 'needs_setup', stateDetail: `${x.name} needs a one-time download before it can work. Press Set up.` },
-      )
-    }
-    set({ state: 'installed', step: null, error: null }, { state: 'needs_setup', stateDetail: `${x.name} is signed out of Google.`, setupHint: "Signing in to Google can't be done from igor yet." })
-  })()
+  begin(x.id, x.name, show, async (f) => {
+    await work(f)
+    Object.assign(x, { state: 'ready', stateDetail: null, toolCount: x.tools.length, link: { ...x.link, ...LINKS[x.id], fix: null } })
+  })
   return c.json(x)
 })
-// Connect: the OK arrives after a while. Clearing Beeper's access token shows the button again.
-let connecting = 0
-app.post('/api/connectors/:id/connect', async (c) => {
+app.post('/api/connectors/:id/connect/:what{answer|act}', async (c) => {
   const x = connectorById(c.req.param('id'))
-  if (!x?.connect) return c.json({ error: 'No such connector.' }, 404)
-  const mine = ++connecting
-  x.connect = { state: 'waiting', error: null }
-  changed()
-  void sleep(6000).then(() => {
-    if (mine !== connecting) return
-    const token = x.settings.find((f) => f.key === 'accessToken')
-    if (token) token.isSet = true
-    Object.assign(x, { connect: null, state: 'ready', stateDetail: null })
-    changed()
-  })
+  const f = x && running.get(x.id)
+  const { n, values } = await answerSchema(c)
+  if (!f || !(c.req.param('what') === 'act' ? await f.perform(n) : f.answer(n, values))) return c.json({ error: 'That step is over.' }, 400)
   return c.json(x)
 })
 app.delete('/api/connectors/:id/connect', (c) => {
   const x = connectorById(c.req.param('id'))
-  if (!x) return c.json({ error: 'No such connector.' }, 404)
-  connecting++
-  if (x.connect) x.connect = { state: 'needed', error: null }
+  if (!x?.link) return c.json({ error: 'No such connector.' }, 404)
+  stop(x.id)
+  x.link = { ...x.link, step: null }
+  changed()
+  return c.json(x)
+})
+app.post('/api/connectors/:id/open', (c) => c.json({ ok: true }))
+app.post('/api/connectors/:id/disconnect', async (c) => {
+  const x = connectorById(c.req.param('id'))
+  if (!x?.link) return c.json({ error: 'No such connector.' }, 404)
+  await sleep(600)
+  Object.assign(x, { state: 'disabled', stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null, step: null } })
   changed()
   return c.json(x)
 })
@@ -1209,43 +1172,63 @@ app.post('/api/connectors/:id/check', async (c) => {
   return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
 })
 app.get('/api/brains', (c) => c.json(brainsNow()))
-// Claude: a link, then any code with a # in it works
-app.get('/api/brains/claude/login', (c) => c.json(claudeLogin))
-app.post('/api/brains/claude/login', async (c) => {
-  await sleep(600)
-  claudeLogin ??= { url: 'https://claude.com/cai/oauth/authorize?code=true', expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
-  return c.json(claudeLogin)
-})
-app.post('/api/brains/claude/login/code', async (c) => {
-  const { code } = (await c.req.json()) as { code: string }
-  if (!/^[^#\s]+#[^#\s]+$/.test(code)) return c.json({ error: "That isn't the whole code: it has two parts with a # in between. Copy all of it from the page and paste it again." }, 400)
-  await sleep(600)
-  claudeLogin = null
-  Object.assign(claudeBrain(), { state: 'ready', detail: null })
+// Signing in: the page "comes back" after 6 s; from another device, anything with a # (Claude) or a :// (ChatGPT) is right
+const signedIn = (id: BrainId, account = ACCOUNTS[id]) => {
+  logins.delete(id)
+  Object.assign(brainById(id)!, { state: 'ready', detail: null, account })
   appEvent({ type: 'brains.changed' })
-  for (const a of agents) greet(a)
-  return c.json(claudeBrain())
+  if (!mockSetup()) for (const a of agents) greet(a)
+  return brainsNow().find((b) => b.id === id)
+}
+const signIn = '/api/brains/:id{claude|chatgpt}'
+app.get(`${signIn}/login`, (c) => c.json(logins.get(c.req.param('id') as BrainId) ?? null))
+app.post(`${signIn}/login`, async (c) => {
+  const id = c.req.param('id') as BrainId
+  await sleep(700)
+  let l = logins.get(id)
+  if (!l) {
+    l = newLogin(id, !elsewhere)
+    logins.set(id, l)
+    const mine = l
+    if (l.returns)
+      void sleep(6_000).then(async () => {
+        if (logins.get(id) !== mine) return
+        mine.state = 'finishing'
+        appEvent({ type: 'brains.changed' })
+        await sleep(1_500)
+        if (logins.get(id) === mine) signedIn(id)
+      })
+  }
+  return c.json(l)
 })
-app.delete('/api/brains/claude/login', (c) => {
-  claudeLogin = null
+app.post(`${signIn}/login/code`, async (c) => {
+  const id = c.req.param('id') as BrainId
+  const { code } = (await c.req.json()) as { code: string }
+  await sleep(600)
+  if (!code.includes(id === 'claude' ? '#' : '://')) return c.json({ error: 'That isn’t all of it. Copy it again.' }, 400)
+  return c.json(signedIn(id))
+})
+app.delete(`${signIn}/login`, (c) => {
+  logins.delete(c.req.param('id') as BrainId)
   return c.json({ ok: true })
 })
-app.get('/api/brains/chatgpt/login', (c) => c.json(chatgptLogin))
-app.post('/api/brains/chatgpt/login', async (c) => {
-  if (chatgptBrain().state !== 'signed_out') return c.json({ error: 'ChatGPT is already signed in.' }, 409)
+app.post(`${signIn}/logout`, async (c) => {
+  const b = brainById(c.req.param('id'))!
   await sleep(600)
-  if (!chatgptLogin) {
-    chatgptLogin = { url: 'https://auth.openai.com/codex/device', code: 'Q7RZ-K2M4P', expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
-    Object.assign(chatgptBrain(), { detail: 'Signing in to ChatGPT…' })
-    chatgptTimer = setTimeout(() => {
-      chatgptLogin = null
-      Object.assign(chatgptBrain(), { state: 'ready', detail: null })
-      appEvent({ type: 'brains.changed' })
-      for (const a of agents) greet(a)
-    }, 20_000 * SPEED)
-    appEvent({ type: 'brains.changed' })
-  }
-  return c.json(chatgptLogin)
+  Object.assign(b, { state: 'signed_out', detail: `Connect ${b.name} to use it.`, account: null })
+  appEvent({ type: 'brains.changed' })
+  return c.json(b)
+})
+app.put('/api/brains/claude/key', async (c) => {
+  const { key } = (await c.req.json()) as { key: string }
+  await sleep(600)
+  if (!key.startsWith('sk-')) return c.json({ error: 'Anthropic doesn’t know this key.' }, 400)
+  return c.json(signedIn('claude', { kind: 'key', label: `API key ···${key.slice(-4)}`, plan: null, endsAt: null }))
+})
+app.post('/__mock/elsewhere/:on', (c) => {
+  elsewhere = c.req.param('on') === 'on'
+  logins.clear()
+  return c.json({ elsewhere })
 })
 
 // ---- matrix accounts -------------------------------------------------------------------------
@@ -1259,46 +1242,56 @@ function listMatrix(): MatrixAccount[] {
       ...m,
       agentId: a ? a.id : null,
       inUseBy: a ? a.name || 'New assistant' : null,
-      state: !a || a.setup ? 'off' : !ownerId ? 'error' : m.state,
+      state: !a ? 'ready' : a.setup ? 'off' : !ownerId ? 'error' : m.state,
       detail: a && !a.setup && !ownerId ? 'Add your Matrix ID first, so it knows whom to talk to.' : m.detail,
     }
   })
 }
 app.get('/api/matrix/accounts', (c) => c.json(listMatrix()))
-let matrixApprovals = 0
-app.post('/api/matrix/accounts', async (c) => {
-  const input = (await c.req.json()) as AddMatrixAccountInput
-  const username = input.username?.trim()
-  if (!username || !input.password) return c.json({ error: 'Type the username and password.' }, 400)
-  let server: URL
-  try {
-    const hs = (input.homeserver?.trim() || 'https://matrix-client.matrix.org').replace(/\/+$/, '')
-    server = new URL(hs.includes('://') ? hs : `https://${hs}`)
-  } catch {
-    return c.json({ error: 'That homeserver address doesn’t look right.' }, 400)
-  }
-  await sleep(1500)
-  if (server.host.includes('nope') || server.host.includes('offline')) return c.json({ error: `Couldn’t reach ${server.host}. Check the address and try again.` }, 400)
-  if (input.password === 'wrong') return c.json({ error: 'That username and password didn’t work. Check them and try again.' }, 400)
-  const domain = server.host === 'matrix-client.matrix.org' ? 'matrix.org' : server.host.replace(/^matrix\./, '')
-  const userId = username.startsWith('@') ? username : `@${username}:${domain}`
-  if (matrixAccounts.some((m) => m.userId === userId)) return c.json({ error: 'That Matrix account is already added.' }, 409)
-  // a name with "used" in it has encryption from another app (its recovery key: "right"); starting over wants an OK once
-  if (username.includes('used')) {
-    const how = input.encryption
-    if (!how) return c.json({ error: 'This account was used in another app before, which set up its encryption.', needs: { kind: 'encryption', recoveryKey: !username.includes('nokey') } }, 409)
-    if ('recoveryKey' in how && how.recoveryKey !== 'right')
-      return c.json({ error: "That isn't the recovery key of this account. Check it and try again.", needs: { kind: 'encryption', recoveryKey: true } }, 409)
-    if ('startOver' in how && ++matrixApprovals % 3)
-      return c.json({ error: 'The server wants your OK for new encryption keys.', needs: { kind: 'approval', url: 'https://account.matrix.org/account/?action=org.matrix.cross_signing_reset' } }, 409)
-  }
-  const account: MatrixAccount = { id: nid('mx-'), userId, homeserver: server.origin, agentId: null, inUseBy: null, state: 'off', detail: null }
-  matrixAccounts.push(account)
-  appEvent({ type: 'agents.changed' })
-  return c.json(
-    listMatrix().find((m) => m.id === account.id),
-    201,
+const matrixNow = () => ({ step: running.get('matrix')?.step ?? null, added: matrixAdded })
+app.get('/api/matrix/setup', (c) => c.json(matrixNow()))
+app.post('/api/matrix/setup', async (c) => {
+  const { again } = (await c.req.json()) as { again?: string }
+  matrixAdded = null
+  begin(
+    'matrix',
+    'Matrix',
+    () => appEvent({ type: 'agents.changed' }),
+    async (f) => {
+      const old = matrixAccounts.find((m) => m.id === again)
+      if (old) {
+        await flows.matrixAgain(f)
+        old.state = 'connected'
+        old.detail = null
+        matrixAdded = old
+        return
+      }
+      const userId = await flows.matrix(f, profile()?.matrixUserId ?? null, (id) => {
+        owner = { name: '', timezone: ownerTz, about: '', ...owner, matrixUserId: id }
+      })
+      matrixAdded = { id: nid('mx-'), userId, homeserver: 'https://matrix-client.matrix.org', agentId: null, inUseBy: null, state: 'waiting', detail: 'Accept the invite in Element.' }
+      matrixAccounts.push(matrixAdded)
+    },
   )
+  return c.json(matrixNow())
+})
+app.post('/api/matrix/setup/:what{answer|act}', async (c) => {
+  const f = running.get('matrix')
+  const { n, values } = await answerSchema(c)
+  if (!f || !(c.req.param('what') === 'act' ? await f.perform(n) : f.answer(n, values))) return c.json({ error: 'That step is over.' }, 400)
+  return c.json(matrixNow())
+})
+app.delete('/api/matrix/setup', (c) => {
+  stop('matrix')
+  return c.json(matrixNow())
+})
+app.post('/api/matrix/accounts/:id/invite', async (c) => {
+  const m = matrixAccounts.find((x) => x.id === c.req.param('id'))
+  if (!m) return c.json({ error: 'No such Matrix account.' }, 404)
+  await sleep(600)
+  Object.assign(m, { state: 'waiting', detail: 'Accept the invite in Element.' })
+  appEvent({ type: 'agents.changed' })
+  return c.json(m)
 })
 app.delete('/api/matrix/accounts/:id', async (c) => {
   const m = matrixAccounts.find((x) => x.id === c.req.param('id'))

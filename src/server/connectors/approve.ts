@@ -13,6 +13,15 @@ export interface ApproveOptions {
   base: URL
   scope: string
   signal: AbortSignal
+  timeoutMs: number
+  /** the question is on its way: from now on it's up to the person */
+  asked(): void
+}
+
+/** what an app may answer instead of a yes (it says server_error when nobody answered it in time) */
+const NO: Record<string, (app: string) => string> = {
+  access_denied: (app) => `You said no in ${app}.`,
+  server_error: (app) => `${app} stopped waiting for your yes.`,
 }
 
 interface Metadata {
@@ -30,12 +39,12 @@ const page = (title: string, text: string) =>
 export async function approve(o: ApproveOptions): Promise<string> {
   const ask = async <T>(url: URL | string, init: RequestInit = {}): Promise<T> => {
     const res = await fetchWithTimeout(url, { ...init, timeoutMs: 10_000, what: o.app, signal: o.signal })
-    if (!res.ok) throw new Error(`${o.app} didn't let igor connect (HTTP ${res.status}).`)
+    if (!res.ok) throw new Error(`${o.app} didn’t let igor connect (${res.status}).`)
     return (await res.json()) as T
   }
   const meta = await ask<Metadata>(new URL('/.well-known/oauth-authorization-server', o.base))
   for (const u of [meta.authorization_endpoint, meta.token_endpoint, meta.registration_endpoint])
-    if (!URL.canParse(u ?? '') || !['http:', 'https:'].includes(new URL(u).protocol)) throw new Error(`This version of ${o.app} can't be connected this way. Update it, or use an access token.`)
+    if (!URL.canParse(u ?? '') || !['http:', 'https:'].includes(new URL(u).protocol)) throw new Error(`This ${o.app} is too old for igor. Update it.`)
 
   const state = random()
   const verifier = random()
@@ -53,10 +62,11 @@ export async function approve(o: ApproveOptions): Promise<string> {
       answer.ok(got)
     } else {
       send(200, page('Not connected', 'You can close this and go back to igor.'))
-      answer.no(new Error(`${o.app} says igor isn't allowed in. Press Connect to ask again.`))
+      answer.no(new Error(NO[url.searchParams.get('error') ?? '']?.(o.app) ?? `${o.app} didn’t let igor connect.`))
     }
   })
   const stop = () => answer.no(new Error('Stopped.'))
+  let timer: NodeJS.Timeout | undefined
   try {
     await new Promise<void>((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok))
     o.signal.addEventListener('abort', stop, { once: true })
@@ -78,14 +88,17 @@ export async function approve(o: ApproveOptions): Promise<string> {
     const challenge = createHash('sha256').update(verifier).digest('base64url')
     const query = { response_type: 'code', client_id: client.client_id, redirect_uri: redirect, scope: o.scope, state, code_challenge: challenge, code_challenge_method: 'S256' }
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v)
-    if (!(await browser.open(url.toString()))) throw new Error("igor couldn't open the browser to ask for your OK.")
+    if (!(await browser.open(url.toString()))) throw new Error('igor couldn’t open the browser on your Mac.')
+    timer = setTimeout(() => answer.no(new Error(NO.server_error(o.app))), o.timeoutMs)
+    o.asked()
     const token = await ask<{ access_token?: string }>(meta.token_endpoint, {
       method: 'POST',
       body: new URLSearchParams({ grant_type: 'authorization_code', code: await code, code_verifier: verifier, client_id: client.client_id, redirect_uri: redirect }),
     })
-    if (!token.access_token) throw new Error(`${o.app} answered without an access token.`)
+    if (!token.access_token) throw new Error(`${o.app} didn’t let igor connect.`)
     return token.access_token
   } finally {
+    clearTimeout(timer)
     o.signal.removeEventListener('abort', stop)
     server.close()
   }

@@ -1,46 +1,48 @@
 // Google Find Hub trackers (unofficial): each call runs igor's worker (findhub-helper/worker.py)
-// on GoogleFindMyTools (GPL-3.0; downloaded by Set up, see install.ts), with the Python venv and
+// on GoogleFindMyTools (GPL-3.0; downloaded when it's connected, see install.ts), with the Python venv and
 // Google credentials kept in ~/.igor/connectors/findhub (runtime/, credentials.json). 90 s deadline
 // per call.
 import fs from 'node:fs'
 import path from 'node:path'
 import { paths } from '../config'
-import type { ToolContext } from '../tools/types'
-import { broken, connectorDir, errMsg, fail, json, needsSetup, ready, type ConnectorDef, type NativeTool } from './common'
-import { download, FIND_MY_TOOLS, findHubInstalled, findHubRuntime, findPython, installFindHub, realRunner, type FindHubLayout, type Progress } from './install'
+import { broken, connectorDir, errMsg, fail, json, needsSetup, ready, signedOut, type ConnectorDef, type NativeTool } from './common'
+import { download, FIND_MY_TOOLS, findHubPlan, findHubRuntime, findPython, installFindHub, realRunner, type FindHubLayout } from './install'
 import { childEnv, run } from './proc'
+import { logger } from '../log'
 import { ownerName } from '../owner'
 
+const log = logger('connectors')
 const ID = 'findhub'
 const HELPER = path.join(paths.helpers, 'findhub-helper')
 const WORKER = path.join(HELPER, 'worker.py')
 const layout = (): FindHubLayout => ({ dir: connectorDir(ID), requirements: path.join(HELPER, 'requirements.txt') })
 
-/** one download at a time, shared by Set up and a first call that finds the source missing */
+/** one download at a time, for connecting and a first call that finds the source missing; what the one before got isn't fetched again */
 let installing: Promise<void> | null = null
-function install(progress: Progress, signal?: AbortSignal, only?: 'source'): Promise<void> {
-  installing ??= installFindHub(layout(), { run: realRunner, download, python: () => findPython(realRunner), progress, signal, only }).finally(() => {
+async function install(signal?: AbortSignal, only?: 'source'): Promise<void> {
+  while (installing) await installing.catch(() => {})
+  installing = installFindHub(layout(), { run: realRunner, download, python: () => findPython(realRunner), signal, only }).finally(() => {
     installing = null
   })
   return installing
 }
 
-async function invoke(mode: 'list' | 'locate' | 'ring' | 'stop', deviceId: string | undefined, ctx: ToolContext) {
+async function invoke(mode: 'list' | 'locate' | 'ring' | 'stop', deviceId: string | undefined, signal: AbortSignal, activity?: (what: string) => void) {
   let rt = findHubRuntime(layout())
   const python = rt.python
-  if (!python) throw new Error("Find Hub isn't set up on this Mac yet: press Set up on its connector page.")
+  if (!python) throw new Error(`Find Hub's helper isn't there. Ask ${ownerName()} to connect it again on the Find Hub page in igor.`)
   if (!rt.source) {
     // the venv is there but the pinned GoogleFindMyTools source is missing or outdated: fetch it now
-    ctx.activity(`Downloading ${FIND_MY_TOOLS.name}`)
-    await install(() => {}, ctx.signal, 'source')
+    activity?.(`Downloading ${FIND_MY_TOOLS.name}`)
+    await install(signal, 'source')
     rt = findHubRuntime(layout())
-    if (!rt.source) throw new Error("Find Hub's helper couldn't be downloaded. Try Set up on its connector page.")
+    if (!rt.source) throw new Error("Find Hub's helper couldn't be downloaded. Try again later.")
   }
   let r
   try {
     r = await run(python, ['-I', '-B', WORKER, connectorDir(ID), mode, ...(deviceId ? [deviceId] : [])], {
       timeoutMs: 90_000,
-      signal: ctx.signal,
+      signal,
       env: childEnv({ FINDHUB_SOURCE: rt.source }),
       cwd: connectorDir(ID),
       maxBytes: 1_000_000,
@@ -69,8 +71,8 @@ function tool(name: string, mode: 'list' | 'locate' | 'ring' | 'stop', descripti
       try {
         if (mode !== 'list' && (typeof args?.deviceId !== 'string' || !args.deviceId)) return fail('Pass deviceId from findhub_list_devices.')
         ctx.activity(mode === 'locate' ? 'Asking Find Hub where it is' : mode === 'list' ? 'Listing trackers' : 'Contacting Find Hub')
-        const r = await invoke(mode, args?.deviceId, ctx)
-        return r?.error ? fail(String(r.error).replace('Settings → Tools & services → Find Hub', 'igor')) : json(r)
+        const r = await invoke(mode, args?.deviceId, ctx.signal, (what) => ctx.activity(what))
+        return r?.error ? fail(String(r.error)) : json(r)
       } catch (e) {
         return fail(errMsg(e))
       }
@@ -95,25 +97,48 @@ const findhubTools = (): NativeTool[] => [
   tool('stop_ringing', 'stop', 'Stop a tracker sound.', 'write'),
 ]
 
+const credentials = () => path.join(connectorDir(ID), 'credentials.json')
+
+/** whose Google account it has the keys of, or null */
+function signedIn(): { name: string | null } | null {
+  try {
+    const c = JSON.parse(fs.readFileSync(credentials(), 'utf8'))
+    return c.aas_token && c.owner_key ? { name: typeof c.username === 'string' && c.username ? c.username : null } : null
+  } catch {
+    return null
+  }
+}
+
 export const findhub: ConnectorDef = {
   id: ID,
   name: 'Find Hub',
   description: 'Your Google Find Hub tracker tags (unofficial).',
   icon: 'map-pin',
   capabilities: ['List trackers', 'See where a tracker was last seen', 'Ring a tracker'],
-  installed: () => findHubInstalled(findHubRuntime(layout())),
-  install: async (progress, signal) => install(progress, signal),
-  connected: () => fs.existsSync(path.join(connectorDir(ID), 'credentials.json')),
-  async health() {
-    try {
-      const creds = JSON.parse(fs.readFileSync(path.join(connectorDir(ID), 'credentials.json'), 'utf8'))
-      if (!creds.aas_token || !creds.owner_key) return needsSetup('Find Hub is signed out of Google.')
-    } catch {
-      return needsSetup('Find Hub is signed out of Google (no credentials).')
+  via: `${FIND_MY_TOOLS.name} (unofficial)`,
+  available: () => fs.existsSync(credentials()),
+  async connect(flow) {
+    const account = signedIn()
+    if (!account) throw new Error('Find Hub isn’t signed in to Google, and igor can’t do that yet.')
+    const plan = findHubPlan(findHubRuntime(layout()))
+    if (plan.source || plan.venv) {
+      flow.working('Getting Find Hub’s helper')
+      await install(flow.signal).catch((e) => {
+        log.warn(`findhub: ${errMsg(e)}`)
+        // without what pip or tar had to say
+        throw new Error(errMsg(e).replace(/ didn't work: .*/s, ' didn’t work. Try again later.'))
+      })
     }
-    if (!fs.existsSync(WORKER)) return broken('Find Hub worker is missing from the igor install.')
+    flow.working('Checking')
+    const r = await invoke('list', undefined, flow.signal)
+    if (!Array.isArray(r?.devices)) throw new Error('Google didn’t let Find Hub in. Try again later.')
+    return { account: account.name, extra: `${r.devices.length} ${r.devices.length === 1 ? 'tracker' : 'trackers'}` }
+  },
+  async health() {
+    if (!signedIn()) return needsSetup('Signed out of Google.')
+    if (!fs.existsSync(WORKER)) return broken('A part of igor is missing. Install igor again.')
+    if (!findHubRuntime(layout()).python) return signedOut('Find Hub’s helper is missing.', 'Get it')
     return ready
   },
   native: { tools: findhubTools },
-  setupHint: `Find Hub uses ${FIND_MY_TOOLS.name}, an open-source Find Hub client: Set up downloads it from its GitHub project, with its Python packages, into igor's connectors folder. It also needs a Google sign-in, which can't be done from igor yet.`,
 }

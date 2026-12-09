@@ -2,8 +2,8 @@
 // by the Claude Agent SDK on the Mac in streaming-input mode. One long-lived process per BrainSession
 // (keeps the prompt cache warm, allows steering and interrupt). It works with its native tools (Bash,
 // Read, Edit, …) on the computer itself; igor's own tools travel in-process over the same stdio pipe.
-// It signs in with a long-lived token from `claude setup-token` (claude-login.ts), saved on the Mac and
-// passed by name only; igor never reads any other Claude credential.
+// It uses the owner's plan, signed in there (claude-login.ts; Claude Code keeps that to itself), or their
+// API key, passed by name only (claude-account.ts).
 import { agentFolder } from '../agents/folder'
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -13,17 +13,18 @@ import { query, type Options, type Query, type SDKMessage, type SDKUserMessage, 
 import { translateSdkStream, type AgentSdkMessage } from '@tanstack/ai-claude-code'
 import type { BrainStatus } from '@shared/types'
 import { bus } from '../bus'
-import { paths, readSecret, settings, writeSecret } from '../config'
-import { computerAbsent, exec, IGOR_RUN, killSession, spawnExec, workspaceDir } from '../computer/docker'
+import { paths, settings } from '../config'
+import { exec, IGOR_RUN, killSession, RUNTIME_MOUNT, spawnExec, workspaceDir } from '../computer/docker'
 import { browserSession } from '../computer/tools'
 import { logger } from '../log'
 import type { Services } from '../services'
-import type { AguiEvent, Brain, BrainInput, BrainSession, CodeLogin, OpenSessionOptions } from './types'
+import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessionOptions } from './types'
 import { AsyncQueue } from './queue'
 import { claudeErrorMessage, classifyClaudeCode, classifyText, WAITING_DETAIL, type BrainErrorClass } from './errors'
 import { igorSdkServer } from './claude-mcp'
-import { SetupTokenLogin } from './claude-login'
-import { appendStderr, CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, claudeExec, claudeSessionName, redactTokens, stderrText, TOKEN_ENV, TOKEN_SECRET } from './claude-spawn'
+import { askClaude, forgetKey, knownAccount, leavePlan, leaving, planEnded, readKey, rememberPlan, saveKey, signOutThere, tryKey, usePlan, type Asked } from './claude-account'
+import { AuthLogin, type LoginProcess } from './claude-login'
+import { appendStderr, CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, claudeExec, claudeSessionName, redactTokens, stderrText } from './claude-spawn'
 import { ownerName, ownerTimezone } from '../owner'
 
 const log = logger('claude')
@@ -41,10 +42,7 @@ const CONTROL_TIMEOUT_MS = 10_000
 const KILL_GRACE_MS = 3_000
 /** No message at all from Claude for this long during a turn means it is stuck. */
 const SILENCE_LIMIT_MS = 50 * 60_000
-/** in the computer: a folder whose xdg-open does nothing */
-const NO_BROWSER = '/run/igor/no-browser'
-/** igor-run session of the sign-in (`claude setup-token` under a pty) */
-const SIGNIN_SESSION = 'claude-signin'
+const SIGNED_OUT = 'Sign in to Claude to use it.'
 export const lostNote = () => `[igor: this conversation's earlier messages could not be restored, so you're starting fresh. Ask ${ownerName()} if you need context.]`
 export const steerLead = () => `[${ownerName('The user')} sent this new message while you were working. It is from them, not from a tool.]`
 /** lead for a steered message that isn't the owner's (a helper's result, another agent, a takeover note) */
@@ -64,7 +62,7 @@ const FALLBACK_MODELS = [
 
 /**
  * igor's knobs for Claude Code (the SDK adds its own). Nothing of the Mac's environment: the paths,
- * user and sign-in token of the computer are set when the process starts there (claude-spawn.ts).
+ * user and API key are set when the process starts there (claude-spawn.ts).
  * The flags keep any Claude Code setup in the computer (settings, CLAUDE.md, auto memory) out and
  * forbid silent model switches.
  */
@@ -96,9 +94,6 @@ export function claudeEnv(): Record<string, string> {
   }
 }
 
-/** The saved sign-in token, or null. Read at every process start (a new sign-in applies to new sessions). */
-const readToken = () => readSecret(TOKEN_SECRET) || null
-
 /** workspaces known to exist (the /config volume keeps them across restarts and upgrades) */
 const workspaces = new Set<string>()
 async function ensureWorkspace(dir: string): Promise<void> {
@@ -111,136 +106,172 @@ async function ensureWorkspace(dir: string): Promise<void> {
 // ── shared brain-level state ────────────────────────────────────────────────
 interface Health {
   rateLimitedUntil: number
-  /** a turn failed for its sign-in; until a new sign-in (or a turn that works) the status says signed out */
-  signedOutSeen: boolean
-  auth: ({ at: number } & AuthStatus) | null
+  /** why Claude doesn't take the sign-in (or key) that looks good; until a new one, or a turn that works */
+  refused: string | null
+  /** turns in a row that failed for a sign-in that looks good */
+  authFailures: number
+  auth: { at: number; state: Asked['state'] } | null
   models: { id: string; name: string }[] | null
 }
 
-interface AuthStatus {
-  loggedIn: boolean
-  detail: string | null
-  /** Claude Code isn't in the computer */
-  missing?: boolean
-  /** the computer isn't up, so nobody could be asked */
-  waiting?: boolean
+/** what a session needs of the sign-in */
+interface SignInCtl {
+  live: Set<ClaudeSession>
+  /** counts up with every change of it: a process that started before has the old one */
+  generation(): number
+  /** before a process starts: an account the owner left is really gone */
+  settle(): Promise<void>
+  /** a turn failed for the sign-in of that generation: what that really is */
+  failed(of: number): Promise<BrainErrorClass>
+  /** a turn worked */
+  works(): void
 }
 
-/** the computer isn't running (or Docker isn't): a saved token is assumed good until a turn says otherwise */
-const whileDown = (token: boolean): AuthStatus => ({ loggedIn: token, detail: token ? null : WAITING_DETAIL, waiting: true })
-
-/** Asks the computer's Claude Code whether it is signed in (with the saved token, if any). */
-async function runAuthStatus(): Promise<AuthStatus> {
-  const token = readToken()
-  const r = await exec([CLAUDE_IN_COMPUTER, 'auth', 'status', '--json'], {
-    timeoutMs: 20_000,
-    cwd: '/config',
-    env: { CLAUDE_CONFIG_DIR },
-    secretEnv: token ? { [TOKEN_ENV]: token } : undefined,
-  })
-  // stdout holds account details: parse it, never log it.
-  try {
-    const j = JSON.parse(r.stdout)
-    if (typeof j.authMethod === 'string' && /api.?key/i.test(j.authMethod)) log.error(`Claude Code in the computer reports an API key (${j.authMethod}), not the owner's subscription`)
-    return { loggedIn: j.loggedIn === true, detail: j.loggedIn === true ? null : 'Sign in to Claude to use it.' }
-  } catch {}
-  if (computerAbsent(r.stderr)) return whileDown(!!token)
-  if (r.code === 126 || r.code === 127 || /executable file not found|no such file or directory/i.test(r.stderr))
-    return { loggedIn: false, missing: true, detail: "Claude Code isn't installed in the computer. Update the computer on the Computer page." }
-  // no answer: a saved token is assumed good until a turn says otherwise
-  log.debug(`claude auth status didn't answer: ${redactTokens(r.stderr, token).slice(0, 300)}`)
-  return token ? { loggedIn: true, detail: null } : { loggedIn: false, detail: 'Sign in to Claude to use it.' }
-}
-
-export function createClaudeBrain(s: Services): Brain {
-  const health: Health = { rateLimitedUntil: 0, signedOutSeen: false, auth: null, models: null }
+export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.com' } = {}): Brain {
+  // earlier builds kept a token here
+  fs.rmSync(path.join(paths.secrets, 'claude-oauth-token'), { force: true })
+  const health: Health = { rateLimitedUntil: 0, refused: null, authFailures: 0, auth: null, models: null }
   /** sessions with a live process in the computer (they hold off container updates) */
   const live = new Set<ClaudeSession>()
+  let generation = 0
   let busyCheckAdded = false
   /** a live process or a sign-in in the computer holds off container updates (registered on first use) */
   const watchBusy = () => {
     if (busyCheckAdded) return
     busyCheckAdded = true
-    s.computer.addBusyCheck((restart) => (live.size && !restart ? 'Claude is working in it' : setup.busy() ? 'Claude is being signed in' : null))
+    s.computer.addBusyCheck((restart) => (live.size && !restart ? 'Claude is working in it' : login.busy() ? 'Claude is being signed in' : null))
   }
-  /** the sign-in changed: idle processes stop now (they hold the old token); busy ones at their next turn */
-  const retireLive = () => {
-    for (const session of live) session.retireIfIdle()
+  const publish = () => bus.publish({ type: 'brains.changed' })
+
+  /** another account, or none: idle processes stop now (they hold the old one), busy ones before their next turn */
+  function changed(): Promise<unknown> {
+    generation++
+    Object.assign(health, { rateLimitedUntil: 0, refused: null, authFailures: 0, auth: null, models: null } satisfies Health)
+    const stopped = Promise.all([...live].map((session) => session.retireIfIdle()))
+    publish()
+    return stopped
   }
 
-  async function authStatus(force = false): Promise<AuthStatus> {
-    if (!force && health.auth && Date.now() - health.auth.at < 60_000) return health.auth
-    if (s.computer?.settingUp?.()) return whileDown(!!readToken())
-    const r = await runAuthStatus()
-    // asked again next time: the computer may be up by then
-    health.auth = r.waiting ? null : { at: Date.now(), ...r }
-    return r
+  let signingOut: Promise<boolean> | null = null
+  /** signs Claude Code out once the owner left its account; false when that has to wait */
+  async function settle(): Promise<boolean> {
+    if (!leaving()) return true
+    // they use a key now: a turn still at work on the plan may finish
+    if (readKey() && [...live].some((session) => session.generation !== generation)) return true
+    signingOut ??= signOutThere().finally(() => (signingOut = null))
+    return signingOut
   }
 
-  const signedIn = () => {
-    health.auth = null
-    health.signedOutSeen = false
-    bus.publish({ type: 'brains.changed' })
+  async function ask(force = false): Promise<Asked['state']> {
+    if (!force && health.auth && Date.now() - health.auth.at < 60_000) return health.auth.state
+    if (s.computer?.settingUp?.()) return 'waiting'
+    const asked = generation
+    const left = await settle()
+    const key = readKey()
+    const r = await askClaude(key)
+    // something changed meanwhile: that was about the one before
+    if (asked !== generation) return ask()
+    if (!key && !left && r.state === 'in') return 'out'
+    if (!key && (r.state === 'in' || r.state === 'out')) rememberPlan(r.plan)
+    // the others are asked again next time
+    health.auth = r.state === 'in' || r.state === 'out' ? { at: Date.now(), state: r.state } : null
+    return r.state
   }
 
-  const setup = new SetupTokenLogin({
-    spawn: async () => {
+  const login = new AuthLogin({
+    spawn: async (signal): Promise<LoginProcess> => {
       watchBusy()
-      await s.computer.ensureUp()
-      // a pty (script) so the CLI shows its sign-in screen; wide, so the link is never wrapped.
-      // The owner opens the link in their own browser: an xdg-open that does nothing keeps the CLI from
-      // also opening it in the computer's Chrome, where the tab would stay (it doesn't go by $BROWSER).
-      const script = [
-        'stty cols 1000 rows 50 2>/dev/null',
-        `mkdir -p ${NO_BROWSER} && ln -sfn /bin/true ${NO_BROWSER}/xdg-open`,
-        `PATH=${NO_BROWSER}:$PATH exec ${CLAUDE_IN_COMPUTER} setup-token`,
-      ].join('; ')
-      return spawnExec([IGOR_RUN, SIGNIN_SESSION, 'script', '-qfec', script, '/dev/null'], {
-        cwd: '/config',
-        env: { HOME: '/config', CLAUDE_CONFIG_DIR, TERM: 'xterm-256color', LANG: 'en_US.UTF-8', DISPLAY: '', TZ: ownerTimezone(), ...claudeEnv() },
-      })
+      await s.computer.ensureUp({ signal })
+      // what was left is gone before the new one comes
+      await settle()
+      signal.throwIfAborted()
+      const session = claudeSessionName('signin')
+      const child = spawnExec([IGOR_RUN, session, `${RUNTIME_MOUNT}/igor-claude-login`], { cwd: '/config', env: { HOME: '/config', CLAUDE_CONFIG_DIR, LANG: 'en_US.UTF-8', ...claudeEnv() } })
+      return { child, kill: () => killSession(session), deliver }
     },
-    kill: () => killSession(SIGNIN_SESSION),
-    onToken: (token) => {
-      writeSecret(TOKEN_SECRET, token)
-      fs.chmodSync(path.join(paths.secrets, TOKEN_SECRET), 0o600)
-      log.info('Claude is signed in (token saved)')
-      signedIn()
-      retireLive()
+    confirm: async () => (await askClaude(null)).plan,
+    onSignedIn: (plan) => {
+      usePlan(plan)
+      log.info('Claude is signed in')
+      void changed()
     },
-    onEnd: (outcome) => {
-      if (outcome === 'success') return
-      log.info(`Claude sign-in ended: ${outcome}`)
-      // the web app's sign-in form goes away (or offers a new link) at once
-      bus.publish({ type: 'brains.changed' })
+    onChange: publish,
+    onFailed: () => {
+      // cancelled a moment too late, it may have worked all the same
+      const before = knownAccount()?.label
+      void ask(true).then(
+        () => knownAccount()?.label !== before && changed(),
+        (e) => log.warn('could not check Claude after its sign-in', e),
+      )
     },
   })
 
-  const codeLogin: CodeLogin = {
-    start: () => setup.start(),
-    current: () => setup.current(),
-    submit: (code) => setup.submit(code),
-    cancel: () => setup.cancel(),
+  const signIn: BrainSignIn = {
+    start: () => login.start(),
+    current: () => login.current(),
+    submit: (text) => login.submit(text),
+    cancel: () => login.cancel(),
     async signOut() {
-      fs.rmSync(path.join(paths.secrets, TOKEN_SECRET), { force: true })
-      log.info('Claude signed out (token removed)')
-      health.auth = null
-      retireLive()
-      bus.publish({ type: 'brains.changed' })
+      await login.cancel()
+      forgetKey()
+      leavePlan()
+      await changed()
+      if (await settle()) log.info('Claude signed out')
+      else log.info('Claude signed out; Claude Code hears it when the computer is up')
+    },
+    async useKey(text) {
+      const key = text.trim()
+      const r = await tryKey(key, api)
+      if (r === 'wrong') throw new Error('That key doesn’t work.')
+      if (r === 'offline') throw new Error('igor can’t reach Claude to try the key. Check the internet connection.')
+      if (r === 'busy') throw new Error('Claude can’t check the key right now. Try again in a moment.')
+      await login.cancel()
+      saveKey(key)
+      leavePlan()
+      log.info('Claude uses an API key')
+      void changed()
     },
   }
 
-  const brain: Brain = {
+  const ctl: SignInCtl = {
+    live,
+    generation: () => generation,
+    async settle() {
+      if (!(await settle()) && !readKey()) throw new Error('Claude couldn’t be signed out of the account you left.')
+    },
+    async failed(of) {
+      // it was still at work on an account they have left since
+      if (of !== generation) return knownAccount() ? 'overloaded' : 'auth'
+      health.auth = null
+      const key = readKey()
+      const now = key ? { ok: 'in', wrong: 'out', busy: null, offline: null }[await tryKey(key, api)] : await ask(true)
+      // a moment in which Claude couldn't renew the sign-in looks the same, and it's still good then
+      if (now !== 'out' && (now !== 'in' || ++health.authFailures < 2)) return 'overloaded'
+      if (key) health.refused = 'Your API key stopped working.'
+      else if (now === 'in') health.refused = 'Your Claude sign-in stopped working.'
+      publish()
+      return 'auth'
+    },
+    works() {
+      health.authFailures = 0
+      if (!health.refused) return
+      health.refused = null
+      publish()
+    },
+  }
+
+  return {
     id: 'claude',
-    codeLogin,
+    signIn,
     async status(): Promise<BrainStatus> {
-      const cfg = settings()
-      const base = { id: 'claude' as const, name: 'Claude', models: health.models ?? FALLBACK_MODELS, defaultModel: cfg.claude.defaultModel }
-      if (health.signedOutSeen) return { ...base, state: 'signed_out', detail: readToken() ? "Claude's sign-in stopped working. Sign in again." : 'Sign in to Claude to use it.' }
-      const auth = await authStatus()
-      if (auth.missing) return { ...base, state: 'unavailable', detail: auth.detail }
-      if (auth.waiting && !auth.loggedIn) return { ...base, state: 'waiting', detail: auth.detail }
-      if (!auth.loggedIn) return { ...base, state: 'signed_out', detail: auth.detail ?? 'Sign in to Claude to use it.' }
+      const state = health.refused ? 'out' : await ask()
+      const account = state === 'out' ? null : knownAccount()
+      const base = { id: 'claude' as const, name: 'Claude', account, models: health.models ?? FALLBACK_MODELS, defaultModel: settings().claude.defaultModel }
+      if (state === 'out') return { ...base, state: 'signed_out', detail: health.refused ?? (planEnded() ? 'Your Claude sign-in ended.' : SIGNED_OUT) }
+      if (state === 'missing') return { ...base, state: 'unavailable', detail: 'igor’s computer needs an update.' }
+      if (state === 'waiting') return { ...base, state: 'waiting', detail: WAITING_DETAIL }
+      // no answer says nothing about an account that was there before
+      if (!account) return { ...base, state: 'unavailable', detail: 'Claude isn’t answering on igor’s computer.' }
       if (health.rateLimitedUntil > Date.now()) {
         return { ...base, state: 'rate_limited', detail: claudeErrorMessage('rate_limit', { timezone: ownerTimezone(), resetsAt: health.rateLimitedUntil }) }
       }
@@ -248,13 +279,28 @@ export function createClaudeBrain(s: Services): Brain {
     },
     async open(opts) {
       watchBusy()
-      return new ClaudeSession(s, opts, health, { live, signedIn })
+      return new ClaudeSession(s, opts, health, ctl)
     },
     async stop() {
-      await setup.cancel()
+      await login.stop()
     },
   }
-  return brain
+}
+
+/**
+ * What the owner's browser brought back goes to Claude Code in the computer, which listens there on that port. The code
+ * is in no command line.
+ */
+async function deliver(port: number, code: string, state: string) {
+  const url = `http://127.0.0.1:${port}/callback?${new URLSearchParams({ code, state })}`
+  const r = await exec(['curl', '-sS', '--noproxy', '*', '--max-time', '45', '-o', '/dev/null', '-w', '%{http_code} %{redirect_url}', '-K', '-'], {
+    timeoutMs: 50_000,
+    cwd: '/',
+    input: `url = "${url}"\n`,
+  })
+  const [status, location = ''] = r.stdout.trim().split(' ')
+  if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`)
+  return { status: Number(status), location }
 }
 
 // ── one session ─────────────────────────────────────────────────────────────
@@ -288,7 +334,10 @@ export class ClaudeSession implements BrainSession {
   private closed = false
   /** the end of Claude's stderr, raw: read it through `stderrTail` (redacted) */
   private stderrRaw = ''
-  private token: string | null = null
+  /** the API key the live process got, if any */
+  private key: string | null = null
+  /** which sign-in the live process has */
+  generation = -1
   /** the context of the run in progress (igor's tools run with it) */
   private runCtx: import('../tools/types').ToolContext | null = null
   /** messages steered in while the turn was still getting the computer ready */
@@ -304,7 +353,7 @@ export class ClaudeSession implements BrainSession {
     private s: Services,
     private opts: OpenSessionOptions,
     private health: Health,
-    private brainCtl: { live: Set<ClaudeSession>; signedIn(): void },
+    private signIn: SignInCtl,
   ) {
     this.sessionId = opts.resumeSessionId
     this.model = opts.model || settings().claude.defaultModel
@@ -315,9 +364,14 @@ export class ClaudeSession implements BrainSession {
     this.browserSession = browserSession({ slug: this.slug, mainThreadId: agent?.mainThreadId ?? opts.threadId }, opts.threadId)
   }
 
-  /** the end of Claude's stderr with tokens removed (kept raw, redacted on every read) */
+  /** the end of Claude's stderr with keys removed (kept raw, redacted on every read) */
   private get stderrTail(): string {
-    return stderrText(this.stderrRaw, this.token)
+    return stderrText(this.stderrRaw, this.key)
+  }
+
+  /** what the live process learns is about the account in use, not one they have left since */
+  private get current(): boolean {
+    return this.generation === this.signIn.generation()
   }
 
   /** pid of the docker client carrying the live claude process (tests) */
@@ -339,6 +393,7 @@ export class ClaudeSession implements BrainSession {
   private async prepare(ctx: import('../tools/types').ToolContext) {
     try {
       await this.s.computer.ensureUp({ signal: ctx.signal, onStarting: () => ctx.activity('Starting the computer…') })
+      await this.signIn.settle()
     } catch (e) {
       // the computer service says why in words fit for the owner
       const msg = String((e as Error)?.message ?? e)
@@ -392,18 +447,18 @@ export class ClaudeSession implements BrainSession {
   }
 
   /**
-   * Claude Code in the computer: `docker exec -i … igor-run <session> claude <flags>`, with the token
+   * Claude Code in the computer: `docker exec -i … igor-run <session> claude <flags>`, with an API key
    * by name only. Killing the docker client doesn't stop the process inside: igor-run --kill does.
    */
   private spawnProcess(o: SpawnOptions): SpawnedProcess {
-    const token = readToken()
-    this.token = token
+    this.generation = this.signIn.generation()
+    const key = (this.key = readKey())
     const session = claudeSessionName(this.opts.threadId)
-    const plan = claudeExec(o, { session, cwd: this.cwd, token, tz: ownerTimezone(), browserSession: this.browserSession })
+    const plan = claudeExec(o, { session, cwd: this.cwd, key, tz: ownerTimezone(), browserSession: this.browserSession })
     const child = spawnExec(plan.argv, { cwd: plan.cwd, env: plan.env, secretEnv: plan.secretEnv })
     this.child = child
     this.proc = session
-    this.brainCtl.live.add(this)
+    this.signIn.live.add(this)
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (d: string) => {
       this.stderrRaw = appendStderr(this.stderrRaw, d)
@@ -412,7 +467,7 @@ export class ClaudeSession implements BrainSession {
     child.once('exit', (code, signal) => {
       if (this.child === child) {
         this.child = null
-        this.brainCtl.live.delete(this)
+        this.signIn.live.delete(this)
       }
       // the workspace may have been removed (the process couldn't start in it): check it next time
       if (/chdir|no such file or directory/i.test(this.stderrTail)) workspaces.delete(this.cwd)
@@ -468,10 +523,10 @@ export class ClaudeSession implements BrainSession {
       } catch {}
       const igor = m.mcp_servers?.find((x) => x.name === MCP_SERVER)
       if (igor && igor.status !== 'connected') log.warn(`igor's tool server is "${igor.status}" for Claude in thread ${this.opts.threadId}`)
-      // The subscription sign-in only: an API key must never be what Claude Code uses here.
-      if (m.apiKeySource === 'ANTHROPIC_API_KEY' || m.apiKeySource === 'apiKeyHelper') log.error(`Claude is using an API key (${m.apiKeySource}), not the owner's subscription`)
+      const expected = this.key ? 'ANTHROPIC_API_KEY' : 'none'
+      if (m.apiKeySource && m.apiKeySource !== expected) log.error(`Claude uses another account than the owner chose (key: ${m.apiKeySource}, not ${expected})`)
     }
-    if (m.type === 'rate_limit_event' && m.rate_limit_info.status === 'rejected') {
+    if (m.type === 'rate_limit_event' && m.rate_limit_info.status === 'rejected' && this.current) {
       const at = m.rate_limit_info.resetsAt
       this.health.rateLimitedUntil = at ? (at < 1e12 ? at * 1000 : at) : Date.now() + 15 * 60_000
       bus.publish({ type: 'brains.changed' })
@@ -565,8 +620,8 @@ export class ClaudeSession implements BrainSession {
       if (this.closed) setupError = runError(this.model, 'This Claude session was closed.', 'closed')
       else if (this.turn) setupError = runError(this.model, 'Claude is still busy with the previous turn.', 'busy')
       else {
-        // signed out or in again since this process started: it carries the old token
-        if (this.q && this.token !== readToken()) await this.stopProcess()
+        // signed out or in again since this process started: it has the old account
+        if (this.q && !this.current) await this.stopProcess()
         if (!this.q) {
           // a new process: the computer must be up (started now if it isn't) and the workspace there
           this.preparing = []
@@ -666,30 +721,30 @@ export class ClaudeSession implements BrainSession {
         turnInput = { ...input, text: `${lostNote()}\n${input.text}` }
         continue
       }
-      yield this.finish(runId, turn, errors, terminal, crash)
+      yield await this.finish(runId, turn, errors, terminal, crash)
       return
     }
   }
 
-  private finish(runId: string, turn: Turn, errors: TurnErrors, terminal: AguiEvent | null, crash: unknown): AguiEvent {
+  private async finish(runId: string, turn: Turn, errors: TurnErrors, terminal: AguiEvent | null, crash: unknown): Promise<AguiEvent> {
     if (turn.interrupted) return { type: 'RUN_FINISHED', runId, threadId: this.opts.threadId, model: this.model, timestamp: Date.now(), finishReason: 'stop', interrupted: true }
-    if (errors.assistant) {
-      const cls = classifyClaudeCode(errors.assistant.code, errors.assistant.text)
-      return this.errorEvent(cls, errors.assistant.text, errors.rateLimitResetsAt ?? undefined)
+    const failed = async (cls: BrainErrorClass, detail: string, resetsAt?: number) => {
+      const real = cls === 'auth' ? await this.signIn.failed(this.generation) : cls
+      return this.errorEvent(real, detail, resetsAt)
     }
-    if (errors.rateLimitResetsAt !== null && errors.result?.isError) return this.errorEvent('rate_limit', '', errors.rateLimitResetsAt)
+    if (errors.assistant) return failed(classifyClaudeCode(errors.assistant.code, errors.assistant.text), errors.assistant.text, errors.rateLimitResetsAt ?? undefined)
+    if (errors.rateLimitResetsAt !== null && errors.result?.isError) return failed('rate_limit', '', errors.rateLimitResetsAt)
     if (crash) {
       const text = `${(crash as Error)?.message ?? crash}\n${this.stderrTail}`
-      return this.errorEvent(classifyText(text), (crash as Error)?.message ?? String(crash))
+      return failed(classifyText(text), (crash as Error)?.message ?? String(crash))
     }
-    if (!terminal) return this.errorEvent(classifyText(this.stderrTail), this.stderrTail.trim() || 'Claude ended the turn without a result.')
-    if (errors.result?.isError) {
-      return this.errorEvent(classifyText(errors.result.text), errors.result.text || errors.result.subtype)
+    if (!terminal) return failed(classifyText(this.stderrTail), this.stderrTail.trim() || 'Claude ended the turn without a result.')
+    if (errors.result?.isError) return failed(classifyText(errors.result.text), errors.result.text || errors.result.subtype)
+    if (this.current) {
+      this.signIn.works()
+      // only now: signed out, Claude Code lists other models than your plan has
+      if (!this.health.models) void this.loadModels()
     }
-    // it works: a sign-in that failed earlier is fixed
-    if (this.health.signedOutSeen) this.brainCtl.signedIn()
-    // only now: signed out, Claude Code lists other models than your plan has
-    if (!this.health.models) void this.loadModels()
     return terminal
   }
 
@@ -697,14 +752,9 @@ export class ClaudeSession implements BrainSession {
   private errorEvent(cls: BrainErrorClass, detail: string, resetsAt?: number, reason?: string): AguiEvent {
     // the computer failed under it: the next turn checks it again (and starts it) instead of trusting it is up
     if (cls === 'computer') this.s.computer.markSuspect()
-    if (cls === 'auth') {
-      this.health.signedOutSeen = true
-      this.health.auth = null
-      bus.publish({ type: 'brains.changed' })
-    }
     if (cls === 'rate_limit') {
-      const at = resetsAt ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : this.health.rateLimitedUntil || undefined
-      if (at && at > this.health.rateLimitedUntil) this.health.rateLimitedUntil = at
+      const at = resetsAt ? (resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) : (this.current && this.health.rateLimitedUntil) || undefined
+      if (at && this.current && at > this.health.rateLimitedUntil) this.health.rateLimitedUntil = at
       resetsAt = at
       bus.publish({ type: 'brains.changed' })
     }
@@ -713,8 +763,9 @@ export class ClaudeSession implements BrainSession {
       resetsAt,
       detail: detail.trim().split('\n')[0],
       reason,
+      key: !!this.key,
     })
-    log.warn(`claude turn failed (${cls}): ${redactTokens(detail, this.token).trim().slice(0, 300)}`)
+    log.warn(`claude turn failed (${cls}): ${redactTokens(detail, this.key).trim().slice(0, 300)}`)
     return runError(this.model, message, cls)
   }
 
@@ -774,6 +825,8 @@ export class ClaudeSession implements BrainSession {
   private async stopProcess() {
     const q = this.q
     const child = this.child
+    // (its own: the next turn may start another one meanwhile)
+    const proc = this.proc
     const input = this.input
     this.q = null
     this.input = null
@@ -788,17 +841,18 @@ export class ClaudeSession implements BrainSession {
       clearTimeout(t)
     }
     // The process in the computer and whatever its group still holds (Bash children, the SDK's watchdog).
-    const proc = this.proc
     if (proc) await withDeadline(killSession(proc), CONTROL_TIMEOUT_MS).catch((e) => log.warn(`igor-run --kill ${proc} failed: ${(e as Error)?.message ?? e}`))
     if (child?.pid) killGroup(child, 'SIGKILL')
-    if (this.child === child) this.child = null
-    this.brainCtl.live.delete(this)
+    if (this.child === child) {
+      this.child = null
+      this.signIn.live.delete(this)
+    }
   }
 
   /** the sign-in changed: stop the process now if no turn is using it (the next turn starts a new one) */
-  retireIfIdle(): void {
+  async retireIfIdle(): Promise<void> {
     if (this.closed || this.turn || this.preparing || !this.q) return
-    void this.stopProcess()
+    await this.stopProcess()
   }
 
   async close(): Promise<void> {
@@ -824,7 +878,7 @@ export class ClaudeSession implements BrainSession {
           const id = m.resolvedModel && m.resolvedModel.startsWith('claude-') ? m.resolvedModel : m.value
           return { id, name: modelName(id, m.displayName || m.value) }
         })
-      if (models.length) this.health.models = dedupeModels(models)
+      if (models.length && this.current) this.health.models = dedupeModels(models)
     } catch (e) {
       log.debug('could not list Claude models', e)
     }

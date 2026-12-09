@@ -199,7 +199,7 @@ test('the live view host serves only the live view, behind Access', async () => 
   assert.equal(root.status, 302)
   assert.equal(root.headers.location, '/computer/')
   // nothing of igor there
-  for (const p of ['/api/agents', '/api/setup', '/agents/juniper', '/avatars/x.png', '/assets/index.js', '/mcp/abc']) {
+  for (const p of ['/api/agents', '/api/setup', '/agents/juniper', '/avatars/x.png', '/assets/index.js', '/nope/abc']) {
     const r = await api('GET', p, undefined, signed)
     assert.equal(r.status, 404, p)
   }
@@ -228,7 +228,7 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     // a page on that port can add a cookie of the same name: the real one still counts
     assert.equal(await get('/computer/', { cookie: `igor_key=tossed; ${cookie}` }), 503)
     assert.equal(await get('/computer/', { cookie, 'cf-ray': 'x' }), 401, 'not through the tunnel')
-    for (const p of ['/api/agents', '/mcp/abc', '/settings']) assert.equal(await get(p, { cookie }), 404, p)
+    for (const p of ['/api/agents', '/nope/abc', '/settings']) assert.equal(await get(p, { cookie }), 404, p)
 
     // the app embeds it from where the browser is
     const st = (host: string, extra = {}) => api('GET', '/api/computer', undefined, { host, ...extra }).then((r) => r.json.viewUrl)
@@ -287,11 +287,12 @@ test('live view WebSockets follow the same host rule', async () => {
   assert.equal(await upgrade('/api/events', { host: VIEW, 'cf-access-jwt-assertion': token }), -1)
 })
 
-test('the tool endpoint refuses tunnel traffic', async () => {
-  const r = await api('POST', '/mcp/abc', {}, { host: 'igor.example.org', 'cf-access-jwt-assertion': await signToken() })
-  assert.equal(r.status, 403)
-  const local = await api('POST', '/mcp/abc', {}, NOKEY)
-  assert.equal(local.status, 404, 'reaches the (stub) MCP routes')
+test('unknown paths are refused, through the tunnel and on this Mac', async () => {
+  const remote = { host: 'igor.example.org', ...NOKEY }
+  assert.equal((await api('POST', '/nope/abc', {}, remote)).status, 401)
+  assert.equal((await api('POST', '/nope/abc', {}, { ...remote, 'cf-access-jwt-assertion': await signToken() })).status, 404)
+  assert.equal((await api('POST', '/nope/abc', {}, NOKEY)).status, 401)
+  assert.equal((await api('POST', '/nope/abc', {})).status, 404)
 })
 
 test('cross-site writes are refused', async () => {
@@ -326,7 +327,7 @@ test('agents: create, read, update, list tasks', async () => {
   assert.equal(setup.json.hasAgents, true)
   assert.equal(setup.json.brains.length, 2)
   // exactly the setup contract
-  assert.deepEqual(Object.keys(setup.json).sort(), ['brains', 'connectors', 'hasAgents', 'matrixBots', 'owner', 'timezone'])
+  assert.deepEqual(Object.keys(setup.json).sort(), ['brains', 'connectors', 'hasAgents', 'owner', 'timezone'])
   assert.equal(setup.json.owner, null)
   // a finished assistant has nothing to greet with
   assert.equal((await api('POST', `/api/agents/${agent.id}/greet`)).status, 409)
@@ -610,9 +611,6 @@ test('drafts: created with a greeting, edited, finished; pictures and Matrix acc
   assert.ok((await api('GET', `/api/memory?agentId=${draft.id}`)).json.some((f: any) => f.path === note.json.path))
 
   assert.deepEqual((await api('GET', '/api/matrix/accounts')).json, [])
-  const add = await api('POST', '/api/matrix/accounts', { username: 'helper', password: 'x' })
-  assert.equal(add.status, 400)
-  assert.equal((await api('POST', '/api/matrix/accounts', { password: 'x' })).status, 400)
   assert.equal((await api('DELETE', '/api/agents/' + draft.id)).json.ok, true)
 })
 

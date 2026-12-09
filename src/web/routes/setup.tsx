@@ -12,8 +12,7 @@ import { toast } from 'sonner'
 import type { Agent, BrainStatus, SetupState } from '@shared/types'
 import { useNavigateAction, type ActionHandler } from '@web/components/chat/action-card'
 import type { ComposerHandle } from '@web/components/chat/composer'
-import { ChatGptSignIn } from '@web/components/chatgpt-sign-in'
-import { ClaudeSignIn } from '@web/components/claude-sign-in'
+import { SignIn } from '@web/components/setup/connect-provider'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { ThreadView } from '@web/components/chat/thread-view'
 import type { FlushRegistry } from '@web/components/setup/live-field'
@@ -152,7 +151,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
     setRetrying(true)
     try {
       const { started } = await api.greetAgent(agent.id)
-      if (!started) toast(`${display} can’t reply yet. Check the brain in Settings.`)
+      if (!started) toast(`${display} can’t reply yet. Check its provider in Settings.`)
     } catch (e) {
       toast.error(humanError(e))
     } finally {
@@ -255,7 +254,7 @@ function Setup({ agent, firstRun }: { agent: Agent; firstRun: boolean }) {
                 </Button>
               }
               items={[
-                { label: 'Pick another brain', icon: <Cpu />, onSelect: () => void navigate({ to: '/new' }) },
+                { label: 'Pick another provider', icon: <Cpu />, onSelect: () => void navigate({ to: '/new' }) },
                 { label: 'Computer', icon: <Monitor />, onSelect: () => leave('/computer') },
                 { label: 'Connectors', icon: <Cable />, onSelect: () => leave('/connectors') },
                 { label: 'Settings', icon: <Settings />, onSelect: () => leave('/settings') },
@@ -390,7 +389,11 @@ function BrainHelp({ brain, onLeave, className }: { brain: BrainStatus; onLeave:
   const computer = useComputerSetup()
   if (brain.state === 'waiting' && computer && computer.state !== 'running') return <ComputerSetupCard status={computer} className={cn('w-full max-w-md', className)} />
   if (brain.state === 'signed_out')
-    return <div className={cn('flex w-full max-w-md justify-center', className)}>{brain.id === 'chatgpt' ? <ChatGptSignIn brain={brain} primary /> : <ClaudeSignIn brain={brain} primary />}</div>
+    return (
+      <div className={cn('w-full max-w-md', className)}>
+        <SignIn brain={brain} />
+      </div>
+    )
   return (
     <p className={cn('max-w-sm rounded-xl bg-warning-soft px-3 py-2 text-[13.5px] break-words text-warning-foreground', className)}>
       They’ll say hello once {brain.name} {brain.state === 'waiting' ? 'answers' : 'works again'}.{' '}

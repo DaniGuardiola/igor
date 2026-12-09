@@ -1,61 +1,134 @@
-// Proton Mail through Proton Mail Bridge (IMAP 1143 / SMTP 1025, STARTTLS with Bridge's own CA).
+// Proton Mail through Proton Mail Bridge (IMAP and SMTP on this Mac; bridge.ts finds it).
 // Direct imapflow + nodemailer: no subprocess, tool shapes made for agents. Reads never set the \Seen flag (BODY.PEEK). Bridge stores sent copies.
 import fs from 'node:fs'
-import net from 'node:net'
 import path from 'node:path'
 import { ImapFlow, type FetchMessageObject, type MessageAddressObject } from 'imapflow'
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 import type Mail from 'nodemailer/lib/mailer/index.js'
-import { kvGet, kvSet } from '../db'
+import { kvDelete, kvGet, kvSet } from '../db'
+import type { ConnectFlow } from '../flow'
 import { logger } from '../log'
 import type { ToolContext } from '../tools/types'
-import { broken, checkLocalFile, downloadDir, errMsg, fail, json, needsSetup, portOpen, readValues, ready, safeFileName, type ConnectorDef, type Health, type NativeTool } from './common'
+import { getThrough, openApp } from './app-steps'
+import { BRIDGE, findBridge, HOST, type Door, type Missing, type Place } from './bridge'
+import { broken, checkLocalFile, closed, downloadDir, errMsg, fail, json, portOpen, readValues, ready, safeFileName, signedOut, type ConnectorDef, type Health, type NativeTool } from './common'
 import { ownerName } from '../owner'
 
 const log = logger('mail')
 const ID = 'mail'
-const NAME = 'Proton Mail'
-const BRIDGE_DOWN = "Proton Mail Bridge isn't running — open the Bridge app on the Mac"
-const WATCH_MAILBOX = 'All Mail'
 const CHECKPOINT_KEY = 'connector.mail.watch'
 
-interface MailConfig {
-  host: string
-  port: number
-  smtpPort: number
+interface Account {
   user: string
+  /** the one Bridge made up for mail apps */
   password: string
-  certificate: string
 }
 
-function config(): MailConfig | null {
+function account(): Account | null {
   const v = readValues(ID)
-  if (!v?.user || !v.password || !v.host) return null
-  return { host: v.host, port: Number(v.port || 1143), smtpPort: Number(v.smtpPort || 1025), user: v.user, password: v.password, certificate: v.certificate ?? '' }
+  return v?.user && v.password ? { user: v.user, password: v.password } : null
 }
 
-export function imapClient(c: MailConfig) {
-  const client = new ImapFlow({
-    host: c.host,
-    port: c.port,
-    secure: false,
-    doSTARTTLS: true,
-    auth: { user: c.user, pass: c.password },
-    tls: {
-      ...(c.certificate ? { ca: [c.certificate] } : {}),
-      // an address has no name to ask for. imapflow says so with `false`, which Bun refuses; the certificate is
-      // checked against the address either way
-      ...(net.isIP(c.host) ? { servername: '' } : {}),
-    },
+// ── getting into Bridge ────────────────────────────────────────────────────────────────────────
+const IN_THE_WAY: Record<Missing, Health> = {
+  absent: signedOut('Proton Mail Bridge isn’t on your Mac any more.', 'Fix it'),
+  closed: closed('Proton Mail Bridge is closed.', 'Open Bridge'),
+  offline: broken('Proton Mail Bridge is offline. Check your Mac’s internet.'),
+}
+const REFUSED = signedOut('Proton Mail Bridge doesn’t accept igor’s login any more.', 'Fix it')
+const SILENT = broken('Proton Mail Bridge isn’t answering.')
+
+class Trouble extends Error {
+  constructor(readonly health: Health) {
+    super(health.detail!)
+  }
+}
+
+function healthAfter(e: unknown): Health {
+  if (e instanceof Trouble) return e.health
+  log.warn(`checking failed: ${errMsg(e)}`)
+  return SILENT
+}
+
+/** Bridge says the same to a wrong password, a wrong address and while it's signed out or still unlocking. */
+const isRefusal = (e: any) => e?.authenticationFailed === true || e?.code === 'EAUTH'
+
+export async function imapClient(at: Place, a: Account): Promise<ImapFlow> {
+  const c = new ImapFlow({
+    host: HOST,
+    port: at.imap.port,
+    ...(at.imap.ssl ? { secure: true } : { secure: false, doSTARTTLS: true }),
+    auth: { user: a.user, pass: a.password },
+    // an address has no name to ask for. imapflow says so with `false`, which Bun refuses; the certificate is
+    // checked against the address either way
+    tls: { ca: [at.certificate], servername: '' },
     logger: false,
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 120_000,
   })
-  client.on('error', (e: Error) => log.debug(`imap error: ${e.message}`))
-  return client
+  c.on('error', (e: Error) => log.debug(`imap error: ${e.message}`))
+  try {
+    await c.connect()
+    return c
+  } catch (e) {
+    c.close()
+    throw e
+  }
+}
+
+async function hangUp(c: ImapFlow) {
+  await Promise.race([c.logout().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])
+  c.close()
+}
+
+/** where Bridge was the last time. Its ports and certificate can change: whenever it isn't there, igor looks again. */
+let place: Place | null = null
+
+async function bridgePlace(): Promise<Place> {
+  if (place) return place
+  const now = await findBridge()
+  if (typeof now === 'string') throw new Trouble(IN_THE_WAY[now])
+  return (place = now)
+}
+
+async function atBridge<T>(enter: (at: Place) => Promise<T>): Promise<T> {
+  for (;;) {
+    const known = place !== null
+    const at = await bridgePlace()
+    try {
+      return await enter(at)
+    } catch (e) {
+      if (isRefusal(e)) throw e
+      log.debug(`no way into Bridge: ${errMsg(e)}`)
+      if (place === at) place = null
+      if (!known) throw new Trouble(SILENT)
+    }
+  }
+}
+
+/** Bridge shows the owner each wrong login, so igor doesn't keep trying: once more later (it may have been unlocking), then not until it's connected again. */
+let refused: { at: number; final: boolean } | null = null
+const SECOND_TRY = 2 * 60_000
+/** bumped when it's connected or disconnected: what was going on is about the old account */
+let life = 0
+
+async function signIn<T>(enter: (at: Place, a: Account) => Promise<T>): Promise<T> {
+  const a = account()
+  if (!a || (refused && (refused.final || Date.now() - refused.at < SECOND_TRY))) throw new Trouble(REFUSED)
+  const mine = life
+  const final = refused !== null
+  try {
+    const r = await atBridge((at) => enter(at, a))
+    if (mine === life) refused = null
+    return r
+  } catch (e) {
+    if (!isRefusal(e)) throw e
+    if (mine === life) refused = { at: Date.now(), final }
+    throw new Trouble(REFUSED)
+  }
 }
 
 // ── one shared IMAP session for tools, closed after 5 min idle ─────────────────────────────────
@@ -65,30 +138,11 @@ let idleTimer: NodeJS.Timeout | null = null
 let busy = 0
 
 async function withImap<T>(fn: (c: ImapFlow) => Promise<T>): Promise<T> {
-  const cfg = config()
-  if (!cfg) throw new Error(`${NAME} isn't set up.`)
   busy++
   if (idleTimer) clearTimeout(idleTimer)
   try {
-    if (!session?.usable) {
-      session = null
-      connecting ??= (async () => {
-        const c = imapClient(cfg)
-        try {
-          await c.connect()
-        } catch (e) {
-          c.close()
-          throw new Error(humanImapError(e))
-        }
-        c.on('close', () => {
-          if (session === c) session = null
-        })
-        session = c
-        return c
-      })().finally(() => (connecting = null))
-      await connecting
-    }
-    return await fn(session!)
+    const c = session?.usable ? session : await (connecting ??= openSession())
+    return await fn(c)
   } finally {
     busy--
     if (busy === 0) {
@@ -98,19 +152,30 @@ async function withImap<T>(fn: (c: ImapFlow) => Promise<T>): Promise<T> {
   }
 }
 
+function openSession(): Promise<ImapFlow> {
+  const mine = life
+  const opening: Promise<ImapFlow> = signIn(imapClient)
+    .then((c) => {
+      if (mine !== life) {
+        c.close()
+        throw new Error('Proton Mail was just changed. Try again.')
+      }
+      c.on('close', () => {
+        if (session === c) session = null
+      })
+      return (session = c)
+    })
+    .finally(() => {
+      if (connecting === opening) connecting = null
+    })
+  return opening
+}
+
 async function closeSession() {
   if (idleTimer) clearTimeout(idleTimer)
   const c = session
   session = null
-  if (c) await Promise.race([c.logout().catch(() => c.close()), new Promise((r) => setTimeout(r, 3000))]).finally(() => c.close())
-}
-
-function humanImapError(e: unknown): string {
-  const m = errMsg(e)
-  if (/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH/.test(m)) return BRIDGE_DOWN
-  if (/auth|login|credentials/i.test(m)) return 'Proton Mail Bridge refused the login. The Bridge password may have changed; reconnect Proton Mail in igor.'
-  if (/certificate|self.signed|CERT/i.test(m)) return "Proton Mail Bridge's certificate changed; reconnect Proton Mail in igor."
-  return `Mail error: ${m}`
+  if (c) await hangUp(c)
 }
 
 // ── ids: "<folder>:<uid>" ──────────────────────────────────────────────────────────────────────
@@ -159,12 +224,14 @@ function asList(v: unknown): string[] {
 
 async function specialFolder(c: ImapFlow, use: string, fallback: string) {
   const list = await c.list()
-  return list.find((m) => m.specialUse === use)?.path ?? fallback
+  // Bridge flags them without saying that it does, and then imapflow only goes by their names
+  return (list.find((m) => m.flags.has(use)) ?? list.find((m) => m.specialUse === use))?.path ?? fallback
 }
+
+const allMail = (c: ImapFlow) => specialFolder(c, '\\All', 'All Mail')
 
 // ── tools ──────────────────────────────────────────────────────────────────────────────────────
 async function search(a: any) {
-  const folder = typeof a.folder === 'string' && a.folder ? a.folder : WATCH_MAILBOX
   const limit = Math.min(Math.max(Number(a.limit) || 20, 1), 50)
   const offset = Math.max(Number(a.cursor) || 0, 0)
   const q: Record<string, unknown> = {}
@@ -181,6 +248,7 @@ async function search(a: any) {
   if (a.flagged === true) q.flagged = true
   if (Object.keys(q).length === 0) q.all = true
   return withImap(async (c) => {
+    const folder = typeof a.folder === 'string' && a.folder ? a.folder : await allMail(c)
     const lock = await c.getMailboxLock(folder, { readOnly: true })
     try {
       const uids = (await c.search(q as any, { uid: true })) || []
@@ -293,18 +361,25 @@ async function listFolders() {
   })
 }
 
-function smtp(c: MailConfig) {
-  return nodemailer.createTransport({
-    host: c.host,
-    port: c.smtpPort,
-    secure: false,
-    requireTLS: true,
-    auth: { user: c.user, pass: c.password },
-    tls: c.certificate ? { ca: [c.certificate] } : undefined,
+async function smtp(door: Door, certificate: string, a: Account) {
+  const t = nodemailer.createTransport({
+    host: HOST,
+    port: door.port,
+    secure: door.ssl,
+    requireTLS: !door.ssl,
+    auth: { user: a.user, pass: a.password },
+    tls: { ca: [certificate] },
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,
     socketTimeout: 90_000,
   })
+  try {
+    await t.verify()
+    return t
+  } catch (e) {
+    t.close()
+    throw e
+  }
 }
 
 function attachmentsFrom(list: unknown): Mail.Attachment[] {
@@ -319,17 +394,20 @@ function attachmentsFrom(list: unknown): Mail.Attachment[] {
 }
 
 async function sendMail(msg: Mail.Options): Promise<string> {
-  const cfg = config()
-  if (!cfg) throw new Error(`${NAME} isn't set up.`)
-  const t = smtp(cfg)
+  // signed in first: what goes wrong up to here never sent anything
+  const { t, user } = await signIn(async (at, a) => {
+    if (!at.smtp) throw new Error('Bridge takes no mail to send')
+    return { t: await smtp(at.smtp, at.certificate, a), user: a.user }
+  }).catch((e) => {
+    throw new Error(`Not sent: ${errMsg(e)}`)
+  })
   try {
-    const info = await t.sendMail({ from: cfg.user, ...msg })
+    const info = await t.sendMail({ from: user, ...msg })
     const rejected = (info.rejected ?? []).map(String)
     if (rejected.length) return `Sent, but these addresses were rejected: ${rejected.join(', ')}. Message-ID ${info.messageId}`
     return `Sent. Message-ID ${info.messageId}`
   } catch (e) {
     const err = e as { responseCode?: number; code?: string; message: string }
-    if (err.code === 'ECONNREFUSED') throw new Error(`Not sent: ${BRIDGE_DOWN}.`)
     if (err.responseCode || err.code === 'EAUTH' || err.code === 'EENVELOPE' || err.code === 'EMESSAGE') throw new Error(`Not sent: ${err.message}`)
     // connection dropped mid-send: we can't know if it went out
     throw new Error(`The send may or may not have gone through (${err.message}). Check Sent with mail_search {"folder":"Sent","since":"<today>"} before trying again — never resend blindly.`)
@@ -353,10 +431,9 @@ async function send(a: any) {
 }
 
 async function reply(a: any) {
-  const cfg = config()!
+  const me = account()!.user.toLowerCase()
   const original = await withImap((c) => fetchParsed(c, a.id))
   const p = original.parsed
-  const me = cfg.user.toLowerCase()
   const replyTo = plainAddrs(p.replyTo).length ? plainAddrs(p.replyTo) : plainAddrs(p.from)
   const to = replyTo.filter((x) => x.toLowerCase() !== me)
   const cc = a.replyAll ? [...plainAddrs(p.to), ...plainAddrs(p.cc)].filter((x) => x.toLowerCase() !== me && !to.includes(x)) : []
@@ -395,7 +472,7 @@ async function forward(a: any) {
 }
 
 async function draft(a: any) {
-  const cfg = config()!
+  const me = account()!
   let extra: Partial<Mail.Options> = {}
   if (a.replyToId) {
     const p = (await withImap((c) => fetchParsed(c, a.replyToId))).parsed
@@ -407,7 +484,7 @@ async function draft(a: any) {
     if (!a.subject) extra.subject = /^re:/i.test(p.subject ?? '') ? p.subject : `Re: ${p.subject ?? ''}`
   }
   const raw = await new MailComposer({
-    from: cfg.user,
+    from: me.user,
     to: asList(a.to),
     cc: asList(a.cc),
     subject: String(a.subject ?? ''),
@@ -647,15 +724,15 @@ export function mailEvent(m: { uid: number; envelope?: FetchMessageObject['envel
 }
 
 async function pollMail(emit: (e: any) => void, signal: AbortSignal) {
-  const cfg = config()
-  if (!cfg) return
-  if (!(await portOpen(cfg.host, cfg.port))) throw new Error(BRIDGE_DOWN)
-  const c = imapClient(cfg)
+  const me = account()
+  if (!me) return
+  const c = await signIn(imapClient)
   const abort = () => c.close()
   signal.addEventListener('abort', abort, { once: true })
   try {
-    await c.connect()
-    const lock = await c.getMailboxLock(WATCH_MAILBOX, { readOnly: true })
+    if (signal.aborted) return
+    const folder = await allMail(c)
+    const lock = await c.getMailboxLock(folder, { readOnly: true })
     try {
       const mb = c.mailbox as { uidValidity: bigint; uidNext: number }
       const validity = String(mb.uidValidity)
@@ -669,63 +746,111 @@ async function pollMail(emit: (e: any) => void, signal: AbortSignal) {
       const end = Math.min(next - 1, cp.lastUid + 100)
       if (end <= cp.lastUid) return
       for await (const m of c.fetch(`${cp.lastUid + 1}:${end}`, { uid: true, envelope: true, internalDate: true, headers: ['references', 'in-reply-to'] }, { uid: true })) {
-        const ev = mailEvent(m, WATCH_MAILBOX, cfg.user)
+        const ev = mailEvent(m, folder, me.user)
         if (ev) emit(ev)
       }
+      signal.throwIfAborted()
       kvSet(CHECKPOINT_KEY, { uidValidity: validity, lastUid: end })
     } finally {
       lock.release()
     }
-  } catch (e) {
-    throw new Error(humanImapError(e))
   } finally {
     signal.removeEventListener('abort', abort)
-    await Promise.race([c.logout().catch(() => {}), new Promise((r) => setTimeout(r, 3000))])
-    c.close()
+    await hangUp(c)
+  }
+}
+
+async function deepCheck(): Promise<Health> {
+  try {
+    await hangUp(await signIn(imapClient))
+    return ready
+  } catch (e) {
+    return healthAfter(e)
   }
 }
 
 async function health(): Promise<Health> {
-  const cfg = config()
-  if (!cfg) return needsSetup("Proton Mail isn't connected yet: add the login and certificate from the Proton Mail Bridge app in this connector's settings.")
-  if (!cfg.certificate) return needsSetup("Proton Mail still needs Bridge's certificate: paste it in this connector's settings.")
-  if (!(await portOpen(cfg.host, cfg.port))) return broken(BRIDGE_DOWN)
-  return ready
+  if (refused) return deepCheck()
+  try {
+    if (place && !(await portOpen(HOST, place.imap.port))) place = null
+    await bridgePlace()
+    return ready
+  } catch (e) {
+    return healthAfter(e)
+  }
+}
+
+// ── connecting it ──────────────────────────────────────────────────────────────────────────────
+const open = () => openApp(BRIDGE, 'Proton Mail Bridge')
+const openBridge = { label: 'Open Bridge', run: open }
+
+async function accepted(at: Place, a: Account): Promise<boolean> {
+  try {
+    await hangUp(await imapClient(at, a))
+    return true
+  } catch (e) {
+    if (isRefusal(e)) return false
+    log.warn(`connecting: ${errMsg(e)}`)
+    throw new Error(SILENT.detail!)
+  }
+}
+
+async function connect(flow: ConnectFlow) {
+  const before = account()
+  const bridge = () =>
+    getThrough<Missing, Place>(flow, findBridge, {
+      absent: { title: 'Get Proton Mail Bridge', detail: 'It comes with Proton’s paid plans.', action: { label: 'Get Bridge', url: 'https://proton.me/mail/bridge' } },
+      closed: { title: 'Open Proton Mail Bridge', action: openBridge },
+      // also for the moment it takes to start
+      offline: { title: 'Waiting for Bridge', detail: 'It needs internet on your Mac.' },
+    })
+  const first = await bridge()
+  // what igor has may be right again: the owner had only signed out of Bridge, say
+  if (before && refused && (await accepted(first, before))) return { account: before.user }
+  let user = before?.user ?? ''
+  let error: string | undefined
+  for (;;) {
+    const v = await flow.ask({
+      title: 'Connect your mailbox',
+      detail: 'Copy them from Bridge: your account, Mailbox details.',
+      action: openBridge,
+      error,
+      fields: [
+        { key: 'user', label: 'Username', kind: 'text', value: user },
+        { key: 'password', label: 'Password', kind: 'secret', help: 'The one Bridge shows, not your Proton password.' },
+      ],
+    })
+    user = v.user
+    const password = v.password.trim()
+    if (!user || !password) error = 'It needs both.'
+    else if (await accepted(await bridge(), { user, password })) {
+      // another mailbox: new mail counts from now
+      if (user !== before?.user) kvDelete(CHECKPOINT_KEY)
+      return { account: user, values: { user, password } }
+    } else error = 'Bridge didn’t accept that. Are you signed in there?'
+  }
 }
 
 export const mail: ConnectorDef = {
   id: ID,
-  name: NAME,
+  name: 'Proton Mail',
   description: 'Your Proton Mail through Proton Mail Bridge.',
   icon: 'mail',
   capabilities: ['Search and read email', 'Save attachments', 'Send, reply and forward', 'Draft, file, trash and flag', 'Notice new mail for watches'],
+  via: 'Proton Mail Bridge',
   health,
-  async deepCheck() {
-    const h = await health()
-    if (h.state !== 'ready') return h
-    try {
-      await withImap(async (c) => c.status('INBOX', { messages: true }))
-      return ready
-    } catch (e) {
-      return broken(errMsg(e))
-    }
+  deepCheck,
+  connect,
+  open,
+  async disconnect() {
+    kvDelete(CHECKPOINT_KEY)
   },
   native: { tools: mailTools, stop: closeSession },
   events: { intervalMs: 60_000, poll: pollMail },
-  settings: [
-    { key: 'host', label: 'Bridge address', kind: 'text', placeholder: '127.0.0.1', required: true, help: 'Where Proton Mail Bridge runs. On this Mac it is 127.0.0.1.' },
-    { key: 'port', label: 'IMAP port', kind: 'number', placeholder: '1143', help: 'Shown in the Bridge app under your account. Leave empty for 1143.' },
-    { key: 'smtpPort', label: 'SMTP port', kind: 'number', placeholder: '1025', help: 'Shown in the Bridge app under your account. Leave empty for 1025.' },
-    { key: 'user', label: 'Bridge username', kind: 'text', placeholder: 'you@proton.me', required: true, help: 'Your address as the Bridge app shows it.' },
-    { key: 'password', label: 'Bridge password', kind: 'secret', required: true, help: 'From the Bridge app, not your Proton password.' },
-    {
-      key: 'certificate',
-      label: 'Bridge certificate',
-      kind: 'multiline', // a public certificate, not a secret: shown back so the owner can see and clear it
-      placeholder: '-----BEGIN CERTIFICATE-----',
-      required: true,
-      help: 'Bridge signs its own certificate, so igor needs to know it. Export it from the Bridge app (Settings → Advanced → Export TLS certificates) and paste the cert.pem text here.',
-    },
-  ],
-  reset: closeSession,
+  reset() {
+    life++
+    refused = null
+    connecting = null
+    return closeSession()
+  },
 }

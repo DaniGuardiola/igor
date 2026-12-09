@@ -1,7 +1,19 @@
 // Stand-ins for the services core doesn't own, for tests and src/server/dev-core.ts.
 import { Hono } from 'hono'
 import type { Agent } from '@shared/types'
-import type { ApprovalsService, BrainsService, ComputerPanels, ComputerService, ConnectorsService, MatrixService, SchedulerService, Services, ToolsService, TranscriptionService } from '../services'
+import type {
+  ApprovalsService,
+  BrainsService,
+  ComputerPanels,
+  ComputerService,
+  ConnectorsService,
+  MatrixService,
+  Outbound,
+  SchedulerService,
+  Services,
+  ToolsService,
+  TranscriptionService,
+} from '../services'
 import type { Brain } from '../brains/types'
 import type { ToolDef } from '../tools/types'
 import { text } from '../tools/types'
@@ -9,11 +21,9 @@ import { paths } from '../config'
 import { createFiles } from '../computer/files'
 import { createHistory } from '../computer/history'
 
-export function stubTools(): ToolsService & { mcpOpen: number } {
+export function stubTools(): ToolsService {
   const providers: { origin: string; fn: (a: Agent) => ToolDef[] | Promise<ToolDef[]> }[] = []
-  let n = 0
-  const self = {
-    mcpOpen: 0,
+  return {
     addProvider(origin: string, fn: (a: Agent) => ToolDef[] | Promise<ToolDef[]>) {
       providers.push({ origin, fn })
     },
@@ -28,27 +38,7 @@ export function stubTools(): ToolsService & { mcpOpen: number } {
         return { content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }], isError: true }
       }
     },
-    openMcp() {
-      const token = `fake-${++n}`
-      self.mcpOpen++
-      let closed = false
-      return {
-        url: `http://127.0.0.1:0/mcp/${token}`,
-        token,
-        close() {
-          if (closed) return
-          closed = true
-          self.mcpOpen--
-        },
-      }
-    },
-    mcpRoutes() {
-      const app = new Hono()
-      app.all('/mcp/*', (c) => c.json({ error: 'No tool endpoint in this build.' }, 404))
-      return app
-    },
   }
-  return self
 }
 
 /** The two igor tools the conversation rules depend on, minimal versions. */
@@ -135,19 +125,25 @@ export function stubConnectors(): ConnectorsService {
     async check(id) {
       throw new Error(`Unknown connector ${id}`)
     },
-    async install(id) {
-      throw new Error(`Unknown connector ${id}`)
-    },
     async connect(id) {
       throw new Error(`Unknown connector ${id}`)
     },
     async cancelConnect(id) {
       throw new Error(`Unknown connector ${id}`)
     },
-    async update(id) {
+    async answerConnect(id) {
       throw new Error(`Unknown connector ${id}`)
     },
-    async saveSettings(id) {
+    async actConnect(id) {
+      throw new Error(`Unknown connector ${id}`)
+    },
+    async openApp(id) {
+      throw new Error(`Unknown connector ${id}`)
+    },
+    async disconnect(id) {
+      throw new Error(`Unknown connector ${id}`)
+    },
+    async update(id) {
       throw new Error(`Unknown connector ${id}`)
     },
     async setToolPolicy(id) {
@@ -256,29 +252,29 @@ export function stubScheduler(): SchedulerService {
   return { tools: () => [], start() {}, stop() {} }
 }
 
-export function stubMatrix(): MatrixService & { attached: [string, string][]; detached: string[] } {
+export function stubMatrix(): MatrixService & { attached: [string, string][]; detached: string[]; sent: Outbound[] } {
+  const sent: Outbound[] = []
+  const unavailable = () => {
+    throw new Error('Matrix is not available here.')
+  }
   const attached: [string, string][] = []
   const detached: string[] = []
   return {
     attached,
     detached,
+    sent,
+    send: (o) => void sent.push(o),
     async start() {},
     async stop() {},
     status() {
       return null
     },
-    bots() {
-      return []
-    },
     accounts() {
       return []
     },
-    async addAccount() {
-      throw new Error('Matrix is not available here.')
-    },
-    async removeAccount() {
-      throw new Error('Matrix is not available here.')
-    },
+    setup: { current: () => ({ step: null, added: null }), start: unavailable, answer: unavailable, act: unavailable, cancel: () => ({ step: null, added: null }), back: () => false },
+    invite: unavailable,
+    removeAccount: unavailable,
     async attach(channelId, agentId) {
       attached.push([channelId, agentId])
     },

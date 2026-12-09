@@ -1,19 +1,17 @@
 // How Claude Code runs inside igor's computer: the in-container command (through igor-run, so it can
-// be stopped for sure), the environment translated for the container, and the sign-in token passed by
-// name only. Pure functions: claude.ts does the spawning.
+// be stopped for sure), the environment translated for the container, and the owner's API key, if they
+// use one, passed by name only. Pure functions: claude.ts does the spawning.
 import { randomBytes } from 'node:crypto'
 import { IGOR_RUN, USER } from '../computer/docker'
 
 /** the image's pinned Claude Code (igor-run maps a bare `claude` to it) */
 export const CLAUDE_IN_COMPUTER = '/usr/local/bin/claude'
 export const CLAUDE_CONFIG_DIR = '/config/.claude'
-/** the long-lived token from `claude setup-token`, saved on the Mac in secrets/ */
-export const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN'
-export const TOKEN_SECRET = 'claude-oauth-token'
+export const KEY_ENV = 'ANTHROPIC_API_KEY'
 
 /**
- * Never passed into the computer: the Mac's own paths and identity, and any credential igor didn't
- * choose (an API key must never be what Claude uses; the token goes by name only).
+ * Never passed into the computer: the Mac's own paths and identity, and anything that would make Claude
+ * Code use another account (or another server) than the one the owner signed in with there.
  */
 const DROP = new Set([
   'HOME',
@@ -25,11 +23,12 @@ const DROP = new Set([
   'PWD',
   'OLDPWD',
   'CLAUDE_CONFIG_DIR',
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  TOKEN_ENV,
-  'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
+  'CLAUDE_SECURESTORAGE_CONFIG_DIR',
+  'CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR',
+  'CLAUDE_CODE_CUSTOM_OAUTH_URL',
+  'CLAUDE_CODE_SIMPLE',
 ])
+const dropped = (name: string) => DROP.has(name) || /^(?:ANTHROPIC_|CLAUDE_CODE_OAUTH_|CLAUDE_CODE_USE_)/.test(name)
 
 /**
  * The igor-run session name of one Claude process: unique per process, so stopping an old one can
@@ -43,7 +42,7 @@ export function claudeSessionName(threadId: string, suffix = randomBytes(3).toSt
 /** The environment Claude Code gets in the computer: the SDK's and igor's knobs, the container's own paths. */
 export function containerEnv(sdkEnv: Record<string, string | undefined>, o: { tz: string; browserSession: string }): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const [k, v] of Object.entries(sdkEnv)) if (v !== undefined && !DROP.has(k)) env[k] = v
+  for (const [k, v] of Object.entries(sdkEnv)) if (v !== undefined && !dropped(k)) env[k] = v
   return {
     ...env,
     HOME: '/config',
@@ -78,7 +77,7 @@ export interface ClaudeExec {
  */
 export function claudeExec(
   spawn: { command: string; args: string[]; env: Record<string, string | undefined> },
-  o: { session: string; cwd: string; token: string | null; tz: string; browserSession: string },
+  o: { session: string; cwd: string; key: string | null; tz: string; browserSession: string },
 ): ClaudeExec {
   let args = [...spawn.args]
   if (args.length && (args[0] === CLAUDE_IN_COMPUTER || /\.(?:c|m)?js$/.test(args[0]))) args = args.slice(1)
@@ -86,7 +85,7 @@ export function claudeExec(
     argv: [IGOR_RUN, o.session, 'claude', ...args],
     cwd: o.cwd,
     env: containerEnv(spawn.env, { tz: o.tz, browserSession: o.browserSession }),
-    secretEnv: o.token ? { [TOKEN_ENV]: o.token } : {},
+    secretEnv: o.key ? { [KEY_ENV]: o.key } : {},
   }
 }
 

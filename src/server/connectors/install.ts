@@ -1,5 +1,5 @@
 // One-time downloads for connectors built on open-source helpers that igor doesn't ship (they're
-// GPL-licensed, igor is MIT): the Set up button fetches a pinned commit from the project's own
+// GPL-licensed, igor is MIT): connecting one fetches a pinned commit from the project's own
 // GitHub repository into ~/.igor/connectors/<id>/runtime and prepares it there. Everything here takes its
 // folders and a command runner as arguments, so the decisions are tested without touching the
 // network or the real home.
@@ -11,7 +11,6 @@ import { errMsg, explainNpm, fetchWithTimeout } from './common'
 import { childEnv, resolveBin, run as runProcess, type RunResult } from './proc'
 
 export type Runner = (command: string, args: string[], opts: { cwd?: string; timeoutMs: number; signal?: AbortSignal }) => Promise<RunResult>
-export type Progress = (step: string) => void
 
 export const realRunner: Runner = (command, args, opts) => runProcess(command, args, { ...opts, env: childEnv() })
 
@@ -125,18 +124,18 @@ export function passPackage(l: PassLayout): string | null {
 }
 
 /** Download the pinned commit, install its locked dependencies without running their scripts, build it, drop the build tools. */
-export async function installPass(l: PassLayout, opts: { run: Runner; download: Download; bun: string; progress: Progress; signal?: AbortSignal }) {
+export async function installPass(l: PassLayout, opts: { run: Runner; download: Download; bun: string; progress: (part: number) => void; signal?: AbortSignal }) {
   const { run, bun, progress, signal } = opts
   const src = path.join(l.runtime, 'src')
   clearMarker(l.runtime, 'source')
-  progress(`Downloading ${PASS_MCP.name}`)
   await opts.download(PASS_MCP, src, signal)
-  progress('Installing its packages')
+  progress(0.3)
   // exactly the versions in its package-lock.json, checked against the hashes there
   const install = ['install', '--config=/dev/null', '--frozen-lockfile', '--ignore-scripts', '--no-progress', '--no-summary']
   await step(run, 'Installing its packages', bun, install, { cwd: src, timeoutMs: 600_000, signal })
-  progress('Building it')
+  progress(0.6)
   await step(run, 'Building it', bun, [...BUN_FLAGS, path.join('node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'], { cwd: src, timeoutMs: 300_000, signal })
+  progress(0.9)
   // again without the build tools: Bun has no "only remove those", and everything is in its cache by now
   fs.rmSync(path.join(src, 'node_modules'), { recursive: true, force: true })
   await step(run, 'Tidying up', bun, [...install, '--production'], { cwd: src, timeoutMs: 300_000, signal })
@@ -179,13 +178,10 @@ export function findHubRuntime(l: FindHubLayout): FindHubRuntime {
   return { python, source }
 }
 
-/** What Set up still has to do. A working venv is kept as it is. */
+/** What's still to do. A working venv is kept as it is. */
 export function findHubPlan(rt: FindHubRuntime): { source: boolean; venv: boolean } {
   return { source: !rt.source, venv: !rt.python }
 }
-
-/** Installed means it can run: with an existing venv the source alone is fetched on first use. */
-export const findHubInstalled = (rt: FindHubRuntime) => rt.python !== null
 
 export const requirementsHash = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 16)
 
@@ -208,23 +204,20 @@ export async function findPython(run: Runner, resolve: (name: string) => string 
 }
 
 /** Fetch whatever is missing: the pinned source, and a venv with the pinned packages. */
-export async function installFindHub(l: FindHubLayout, opts: { run: Runner; download: Download; python: () => Promise<string>; progress: Progress; signal?: AbortSignal; only?: 'source' }) {
-  const { run, progress, signal } = opts
+export async function installFindHub(l: FindHubLayout, opts: { run: Runner; download: Download; python: () => Promise<string>; signal?: AbortSignal; only?: 'source' }) {
+  const { run, signal } = opts
   const plan = findHubPlan(findHubRuntime(l))
   if (plan.source) {
     clearMarker(fhRuntime(l), 'source')
-    progress(`Downloading ${FIND_MY_TOOLS.name}`)
     await opts.download(FIND_MY_TOOLS, fhSource(l), signal)
     writeMarker(fhRuntime(l), { source: FIND_MY_TOOLS.commit })
   }
   if (plan.venv && opts.only !== 'source') {
     clearMarker(fhRuntime(l), 'venv')
-    progress('Preparing Python')
     const python = await opts.python()
     const venv = fhVenv(l)
     fs.rmSync(venv, { recursive: true, force: true })
     await step(run, 'Preparing Python', python, ['-m', 'venv', venv], { timeoutMs: 120_000, signal })
-    progress('Installing its Python packages')
     const py = path.join(venv, 'bin', 'python')
     await step(run, 'Installing its Python packages', py, ['-m', 'pip', 'install', '-q', '--disable-pip-version-check', '--no-input', '--require-virtualenv', '-r', l.requirements], {
       timeoutMs: 900_000,

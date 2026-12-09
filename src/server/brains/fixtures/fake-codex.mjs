@@ -5,15 +5,13 @@
 //   "echo"   → call the echo tool with "hi" and report its result
 //   "sleep"  → hang for 60 s (interrupt tests); "nap" → 1.5 s (steer tests)
 //   "env"    → report what it can see (CODEX_HOME, API keys, instructions file, resume id)
-//   "fail"   → turn.failed with a sign-in error
+//   "model"  → ask igor's model relay, like every turn of the real one, and report what it says
+//   "blink"  → lose the connection once and find it again
+// A thread id that starts with "gone" can't be resumed.
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
 const args = process.argv.slice(2)
-if (args[0] === 'login' && args[1] === 'status') {
-  console.log('Logged in using ChatGPT')
-  process.exit(0)
-}
 const configs = {}
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--config') {
@@ -29,14 +27,15 @@ const out = (ev) => process.stdout.write(JSON.stringify(ev) + '\n')
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 
+if (resume?.startsWith('gone')) {
+  console.error(`Reading prompt from stdin...\nError: thread/resume: thread/resume failed: no rollout found for thread id ${resume} (code -32600)`)
+  process.exit(1)
+}
 const threadId = resume ?? randomUUID()
 if (!resume) out({ type: 'thread.started', thread_id: threadId })
 out({ type: 'turn.started' })
 
-if (/fail/.test(prompt)) {
-  out({ type: 'turn.failed', error: { message: 'Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.' } })
-  process.exit(1)
-}
+if (/blink/.test(prompt)) out({ type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion: stream closed before response.completed)' })
 
 if (/sleep/.test(prompt)) {
   await new Promise((r) => setTimeout(r, 60_000))
@@ -46,6 +45,22 @@ if (/nap/.test(prompt)) {
 }
 
 let text = ''
+if (/model/.test(prompt)) {
+  const provider = configs[`model_providers.${JSON.parse(configs.model_provider)}`]
+  const of = (k) => JSON.parse(provider.match(new RegExp(`\\b${k}=("[^"]*")`))[1])
+  const res = await fetch(`${of('base_url').replace('//host.lima.internal:', '//127.0.0.1:')}/responses`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env[of('env_key')]}` },
+    body: JSON.stringify({ model: args[args.indexOf('--model') + 1], store: false, stream: true }),
+  })
+  const body = await res.text()
+  if (!res.ok) {
+    // what the real one makes of it: the code is gone
+    out({ type: 'turn.failed', error: { message: res.status === 400 ? body : `exceeded retry limit, last status: ${res.status}` } })
+    process.exit(1)
+  }
+  text += body.match(/"delta":"([^"]*)"/)[1]
+}
 if (/echo/.test(prompt)) {
   // in the computer, host.lima.internal is Colima's forwarder to the Mac's loopback; here it is the loopback
   const url = JSON.parse(configs['mcp_servers.tanstack.url']).replace('//host.lima.internal:', '//127.0.0.1:')
@@ -78,6 +93,9 @@ if (/env/.test(prompt)) {
   text += JSON.stringify({
     codexHome: process.env.CODEX_HOME ?? null,
     openaiKey: process.env.OPENAI_API_KEY ?? null,
+    originator: process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE ?? null,
+    relayKey: process.env.IGOR_CHATGPT_KEY ?? null,
+    provider: configs['model_providers.igor_chatgpt'] ?? null,
     instructions,
     resume,
     shell: configs['features.shell_tool'] ?? null,

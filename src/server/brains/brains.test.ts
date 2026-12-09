@@ -55,6 +55,9 @@ test('error classification and messages', () => {
   assert.equal(classifyClaudeCode('rate_limit', 'too many'), 'rate_limit')
   const o = { timezone: 'Europe/Paris' }
   assert.equal(claudeErrorMessage('auth', o), 'Claude is signed out. Sign in from Settings, then try again.')
+  assert.match(claudeErrorMessage('auth', { ...o, key: true }), /API key doesn’t work/)
+  assert.equal(classifyClaudeCode('account_on_hold'), 'account')
+  assert.equal(classifyText('Failed to authenticate: this login reached its time limit and cannot be renewed.'), 'auth')
   assert.equal(classifyText('Error response from daemon: container 0123456789ab is not running'), 'computer')
   assert.equal(classifyText('Error response from daemon: No such container: igor-computer'), 'computer')
   // the computer service's reason is shown; Docker's raw text is not

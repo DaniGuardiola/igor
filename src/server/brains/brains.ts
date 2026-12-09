@@ -33,6 +33,7 @@ export function createBrains(s: Services): BrainsService {
               state: 'unavailable',
               detail: `Couldn't check ${b.id === 'claude' ? 'Claude' : 'ChatGPT'}: ${(e as Error)?.message ?? e}`,
               models: [],
+              account: null,
               defaultModel: '',
             }
           }

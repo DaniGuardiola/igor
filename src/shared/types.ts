@@ -176,50 +176,56 @@ export interface ConnectorInfo {
   /** what an agent can do with it, plain words */
   capabilities: string[]
   toolCount: number
-  /** off, but its app is on this Mac and signed in: turning it on is all it takes (until the owner decides) */
-  found?: boolean
   /** added by the owner (an MCP server they pointed igor at); can be edited and removed */
   custom: boolean
-  /** has owner-editable settings (built-ins with settings fields, and every custom connector) */
-  configurable: boolean
-  /** needs an open-source helper downloaded once (the Set up button); absent means no */
-  installable?: boolean
-  /** where that download stands; only for installable connectors */
-  install?: ConnectorInstall
-  /** the Connect button, for an app that asks its person whether igor may come in: where that stands; null when there's nothing to ask */
-  connect?: ConnectorConnect | null
+  /** built-ins: how it's connected, or gets connected. Absent on custom ones. */
+  link?: ConnectorLink
 }
 
-/** POST /api/connectors/:id/connect asks, DELETE stops waiting for the answer. */
-export interface ConnectorConnect {
-  state: 'needed' | 'waiting'
-  /** why the last try didn't work, in plain words */
+/** A built-in connector and the owner's account: through what, as whom, and what connecting it waits for. */
+export interface ConnectorLink {
+  /** through what igor reaches it, as it goes in a sentence after "through": "Proton Mail Bridge", "the Beeper app", "Proton’s Drive CLI" */
+  via: string
+  /** as whom (an email or a username); null when it isn't connected, or the app doesn't say */
+  account: string | null
+  /** one more thing about the account worth a line: "WhatsApp, Signal and Telegram", "3 calendars" */
+  extra: string | null
+  /** connected, but not working: what puts it right (its button). null: nothing to do but try again */
+  fix: { kind: 'connect' | 'open'; label: string } | null
+  /** where connecting it stands right now, or why the last try failed */
+  step: FlowStep | null
+}
+
+/**
+ * One screen of connecting something (an app, Matrix). All of them are shown the same way; the server goes from one to the next by itself.
+ * working: igor is busy. you: the owner does something elsewhere and igor notices. ask: it needs an answer. failed: try again.
+ */
+export interface FlowStep {
+  /** a new number is a new step (an answer has to name the one it's for) */
+  n: number
+  kind: 'working' | 'you' | 'ask' | 'failed'
+  title: string
+  detail: string | null
+  /** 0 to 1, when it's known how far along (working) */
+  progress: number | null
+  /** the thing to press; `url` opens here, null: igor does it on its machine (POST …/connect/act) */
+  action: { label: string; url: string | null } | null
+  fields: FlowField[]
+  /** other ways to answer, a button each (ask): its `id` goes back as the value `choice`, and the fields don't matter then */
+  choices: { id: string; label: string }[]
+  /** what was wrong with the last answer (ask) */
   error: string | null
 }
 
-/** The one-time download of a connector's helper (POST /api/connectors/:id/install starts it). */
-export interface ConnectorInstall {
-  state: 'needed' | 'installing' | 'installed' | 'failed'
-  /** what it's doing right now, while installing ("Installing its packages") */
-  step: string | null
-  /** why the last try failed, in plain words */
-  error: string | null
-}
-
-/** One owner-editable setting of a built-in connector (stored in ~/.igor/connectors/<id>/config.json). */
-export interface ConnectorSettingField {
+export interface FlowField {
   key: string
   label: string
-  /** secret: write-only (the server never sends the value back); multiline: a textarea (e.g. a certificate) */
-  kind: 'text' | 'secret' | 'number' | 'multiline'
+  /** secret: hidden while typing, used once or kept private, never sent back; code: short, from an app or a message */
+  kind: 'text' | 'secret' | 'code'
+  /** what's there to begin with */
+  value?: string
   placeholder?: string
-  /** one short plain-language hint under the field */
   help?: string
-  required?: boolean
-  /** current value; always null for secrets */
-  value: string | null
-  /** true when a value is saved (lets the UI say "saved" for secrets) */
-  isSet: boolean
 }
 
 /**
@@ -250,10 +256,6 @@ export type CustomTransport =
   | { kind: 'url'; url: string; headers: Record<string, string | null> }
 
 export interface ConnectorDetail extends ConnectorInfo {
-  /** built-in settings fields (empty for custom connectors and built-ins with nothing to edit) */
-  settings: ConnectorSettingField[]
-  /** plain-language "how to connect this" when it needs something outside igor (e.g. a sign-in on the Mac) */
-  setupHint: string | null
   tools: ConnectorTool[]
   /** false until igor has seen the tool list once (MCP connectors learn it on first start) */
   toolsKnown: boolean
@@ -277,11 +279,24 @@ export interface ConnectorTestResult {
 export interface BrainStatus {
   id: BrainId
   name: string
-  /** waiting: igor's computer isn't up (being set up, starting, stopped) and nothing is known about the sign-in yet */
+  /** waiting: igor's computer isn't up (being set up, starting, stopped). With an `account` it's signed in all the same; without, that isn't known yet. */
   state: 'ready' | 'signed_out' | 'waiting' | 'unavailable' | 'rate_limited'
   detail: string | null
+  /** whose account it uses; null when it's signed out or that isn't known */
+  account: BrainAccount | null
   models: { id: string; name: string }[]
   defaultModel: string
+}
+
+export interface BrainAccount {
+  /** subscription: their own plan, signed in on the provider's page. key: an API key, paid by use */
+  kind: 'subscription' | 'key'
+  /** the email, or "API key ···1234" */
+  label: string
+  /** "Max", "Pro"; null when the provider doesn't say */
+  plan: string | null
+  /** ISO time the sign-in ends by itself, when that's known */
+  endsAt: string | null
 }
 
 export interface Schedule {
@@ -493,8 +508,6 @@ export interface SetupState {
   timezone: string
   brains: BrainStatus[]
   connectors: ConnectorInfo[]
-  /** Matrix bot accounts available to attach to an agent (inUseBy: the agent's name, or null) */
-  matrixBots: { id: string; userId: string; inUseBy: string | null }[]
 }
 
 /** A Matrix account the owner added for their assistants (one assistant per account). */
@@ -509,8 +522,12 @@ export interface MatrixAccount {
   agentId: string | null
   /** that assistant's name, or null */
   inUseBy: string | null
-  state: 'connected' | 'error' | 'off'
-  /** plain-language problem when not connected ("Add your Matrix ID in Settings first") */
+  /**
+   * ready: no assistant has it yet. waiting: the owner hasn't accepted its invite. left: they left the chat, or said no
+   * (POST …/invite asks again). signed_out: it needs a new sign-in (POST /api/matrix/setup with `again`). off: not yet, or not on.
+   */
+  state: 'ready' | 'connected' | 'waiting' | 'left' | 'signed_out' | 'error' | 'off'
+  /** one line in plain words, when there's more to say ("Accept the invite in Beeper.") */
   detail: string | null
 }
 

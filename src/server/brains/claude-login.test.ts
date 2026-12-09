@@ -1,160 +1,192 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { cleanCode, parseLoginError, parseSignInUrl, parseToken, refusedMessage, SetupTokenLogin, stripTerminal } from './claude-login'
+import { AuthLogin, cleanCode, parseLinks, type AuthLoginOptions } from './claude-login'
 
-const FAKE = path.join(import.meta.dirname, 'fixtures/fake-setup-token.mjs')
-const ESC = '\x1b'
-const URL =
-  'https://claude.ai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=abc&code_challenge_method=S256&state=xyz'
-const TOKEN = 'sk-ant-oat01-' + 'Q'.repeat(40) + '_fake-' + 'z'.repeat(40) + 'AA'
+const FAKE = path.join(import.meta.dirname, 'fixtures/fake-claude-login.mjs')
+const ME = { kind: 'subscription', label: 'sam@example.com', plan: 'Max', endsAt: null } as const
+const DONE = 'https://platform.claude.com/oauth/code/success?app=claude-code'
 
-test('the sign-in link is read from the screen: plain, underlined, a hyperlink, or wrapped', () => {
-  assert.equal(parseSignInUrl(`Browser didn't open? Use the URL below to sign in\n\n${URL}\n\nPaste code here if prompted > `), URL)
-  assert.equal(parseSignInUrl(`${ESC}[2mBrowser didn't open?${ESC}[22m\r\n${ESC}[4m${URL}${ESC}[24m\r\n`), URL)
-  // OSC 8 hyperlink: the target wins even when the visible text is shortened
-  assert.equal(parseSignInUrl(`${ESC}]8;;${URL}${ESC}\\https://claude.ai/oauth/authorize?…${ESC}]8;;${ESC}\\`), URL)
-  // a narrow terminal broke it over lines (Ink moves the cursor between them)
-  const wrapped = `${URL.slice(0, 80)}\r\n${URL.slice(80, 160)}${ESC}[1B${ESC}[1G${URL.slice(160)}\n\nPaste code here > `
-  assert.equal(parseSignInUrl(wrapped), URL)
-  assert.equal(parseSignInUrl('Opening browser to sign in…'), null)
-  assert.equal(parseSignInUrl('see https://example.com/oauth/authorize?x=1'), null, 'only Claude sign-in pages')
-})
-
-test('the token and errors are read after the code', () => {
-  const ok = `\n${ESC}[32m✓${ESC}[39m Long-lived authentication token created\n\nYour OAuth token (valid for 1 year):\n\n${ESC}[33m${TOKEN}${ESC}[39m\n\nStore this token securely.`
-  assert.equal(parseToken(ok), TOKEN)
-  assert.equal(parseToken('Finishing sign-in…'), null)
-  assert.equal(parseLoginError(`${ESC}[31m✗ OAuth error: Invalid code${ESC}[39m\n`), 'Invalid code')
-  assert.equal(parseLoginError('Press Enter to try again, or any other key to cancel'), 'the sign-in failed')
-  assert.equal(parseLoginError(`OAuth error: bad ${TOKEN}`), 'bad sk-ant-[redacted]')
-  assert.equal(parseLoginError('Paste code here if prompted > '), null)
-  assert.equal(stripTerminal(`a${ESC}[1mb${ESC}[22mc`), 'abc')
-})
-
-test('a link or token cut off mid-chunk is not taken until something ends it', () => {
-  // the output so far ends inside the token / link, or inside the escape right after it
-  assert.equal(parseToken(`token:\n\n${ESC}[33m${TOKEN.slice(0, 50)}`), null)
-  assert.equal(parseToken(`${ESC}[33m${TOKEN}`), null)
-  assert.equal(parseToken(`${ESC}[33m${TOKEN}${ESC}[3`), null)
-  assert.equal(parseToken(`${ESC}[33m${TOKEN}${ESC}[38;`), null, 'a half escape is not read as text after the token')
-  assert.equal(parseToken(`${ESC}[33m${TOKEN}${ESC}[39m`), null)
-  assert.equal(parseToken(`${ESC}[33m${TOKEN}${ESC}[39m\n`), TOKEN)
-  assert.equal(parseToken(`${ESC}[33m${TOKEN} `), TOKEN)
-  assert.equal(parseToken(`${ESC}[33m${TOKEN}`, true), TOKEN, 'once the process is gone, the end of the output ends it')
-  assert.equal(parseSignInUrl(`${ESC}[4m${URL.slice(0, 60)}`), null)
-  assert.equal(parseSignInUrl(`${ESC}[4m${URL}`), null)
-  assert.equal(parseSignInUrl(`${ESC}[4m${URL}${ESC}[2`), null)
-  assert.equal(parseSignInUrl(`${ESC}[4m${URL}${ESC}[24m`), null)
-  assert.equal(parseSignInUrl(`${ESC}[4m${URL}${ESC}[24m\n`), URL)
-  assert.equal(parseSignInUrl(`see ${URL} and more`), URL)
-  // a hyperlink only counts once its terminator is in
-  assert.equal(parseSignInUrl(`${ESC}]8;;${URL.slice(0, 60)}`), null)
-})
-
-test('a pasted code must be one plain line', () => {
-  assert.equal(cleanCode('  abc123#state_x-y  '), 'abc123#state_x-y')
-  assert.equal(cleanCode(''), null)
-  // half a code: the CLI would never answer
-  assert.equal(cleanCode('not-a-real-code'), null)
-  assert.equal(cleanCode('abc123#'), null)
-  assert.equal(cleanCode('#state'), null)
-  assert.equal(cleanCode('two words'), null)
-  assert.equal(cleanCode('a\nb'), null)
-  assert.equal(cleanCode('x\x1b[2J'), null)
-  assert.equal(cleanCode('x'.repeat(3000)), null)
-})
-
-test('a refused code is explained once; other failures keep their reason', () => {
-  const said = refusedMessage("That code wasn't accepted. It may be incomplete, expired, already used. Sign in again to get a new code.")
-  assert.equal(said.match(/incomplete/g)?.length, 1)
-  assert.match(refusedMessage('Request failed with status code 400'), /didn't accept that code/)
-  assert.match(refusedMessage('Request failed with status code 503'), /couldn't finish the sign-in \(Request/)
-  assert.equal(refusedMessage('Network unreachable.'), "Claude couldn't finish the sign-in (Network unreachable). Start again.")
-})
-
-test('sign-in: cancelling while the code is being checked ends it right away', async () => {
-  const { login, ends } = fakeLogin('ok', { enterDelayMs: 60_000 })
-  await login.start()
-  const checking = assert.rejects(login.submit('abc#def'), /cancelled/)
-  await login.cancel()
-  await checking
-  assert.deepEqual(ends, ['cancelled'])
-})
-
-function fakeLogin(mode: string, extra: Partial<ConstructorParameters<typeof SetupTokenLogin>[0]> = {}) {
-  const saved: string[] = []
-  const kills: number[] = []
-  const ends: string[] = []
-  const login = new SetupTokenLogin({
-    spawn: () => spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_SETUP_MODE: mode }, stdio: ['pipe', 'pipe', 'pipe'], detached: true }),
-    kill: () => void kills.push(Date.now()),
-    onToken: (t) => void saved.push(t),
-    onEnd: (o) => void ends.push(o),
-    enterDelayMs: 50,
-    ...extra,
-  })
-  return { login, saved, kills, ends }
+async function hold(port = 0) {
+  const server = net.createServer()
+  await new Promise<void>((r) => server.listen(port, '127.0.0.1', r))
+  return { port: (server.address() as net.AddressInfo).port, free: () => new Promise((r) => server.close(r)) }
 }
 
-test('sign-in: link, code, token saved; the process is stopped and nothing is kept', async () => {
-  const { login, saved, kills, ends } = fakeLogin('ok')
-  const l = await login.start()
-  assert.match(l.url, /^https:\/\/claude\.ai\/oauth\/authorize\?code=true&client_id=/)
-  // the fake writes the link (and later the token) in two pieces: only the whole one counts
-  assert.match(l.url, /&state=ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-ZyXwV$/)
-  assert.ok(Date.parse(l.expiresAt) > Date.now())
-  assert.equal(login.current()?.url, l.url)
-  assert.equal(await login.start(), l, 'a second start returns the one in progress')
-  // refused at once, and the same link still takes the whole code
-  await assert.rejects(login.submit('abc123'), /isn't the whole code/)
-  assert.equal(login.current()?.url, l.url)
-  await login.submit('abc123#state456')
-  assert.deepEqual(saved, [TOKEN])
-  assert.equal(login.current(), null)
-  assert.deepEqual(ends, ['success'])
-  assert.equal(kills.length, 1, 'igor-run --kill runs')
-  await assert.rejects(login.submit('abc#d'), /no Claude sign-in waiting/)
-})
-
-test('sign-in: a refused code fails with the reason and ends the attempt', async () => {
-  const { login, saved, ends } = fakeLogin('bad')
-  await login.start()
-  await assert.rejects(login.submit('abc123#state456'), /didn't accept that code\. It may be incomplete/)
-  assert.deepEqual(saved, [])
-  assert.deepEqual(ends, ['failed'])
-  assert.equal(login.current(), null)
-})
-
-test('sign-in: no link in time, an early exit, a cancel, a code that never confirms', async () => {
-  const silent = fakeLogin('silent', { urlWaitMs: 300 })
-  await assert.rejects(silent.login.start(), /didn't show a sign-in link in time/)
-  assert.equal(silent.kills.length, 1)
-
-  const exits = fakeLogin('exit')
-  await assert.rejects(exits.login.start(), /ended before it finished|ended before it showed a link/)
-
-  const cancel = fakeLogin('ok')
-  await cancel.login.start()
-  await cancel.login.cancel()
-  assert.equal(cancel.login.current(), null)
-  assert.deepEqual(cancel.ends, ['cancelled'])
-  assert.equal(cancel.kills.length, 1)
-
-  // the CLI takes the code but never prints a token
-  const stuck = fakeLogin('ok', { tokenWaitMs: 300, enterDelayMs: 60_000 })
-  await stuck.login.start()
-  await assert.rejects(stuck.login.submit('abc#def'), /didn't confirm the sign-in in time/)
-  assert.deepEqual(stuck.saved, [])
-})
-
-test('sign-in: a token that cannot be saved fails the sign-in', async () => {
-  const { login } = fakeLogin('ok', {
-    onToken: () => {
-      throw new Error('disk full')
+async function fake(mode = '', extra: Partial<AuthLoginOptions> = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-claude-login-'))
+  const held = await hold()
+  await held.free()
+  const seen = { signedIn: 0, failed: 0, runs: 0, kills: 0, delivered: 0 }
+  const login = new AuthLogin({
+    spawn: async () => {
+      seen.runs++
+      return {
+        child: spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_CLAUDE: dir, FAKE_LOGIN: mode, FAKE_PORT: String(held.port) }, stdio: ['pipe', 'pipe', 'pipe'], detached: true }),
+        kill: async () => seen.kills++,
+        deliver: async (port, code, state) => {
+          seen.delivered++
+          fs.writeFileSync(path.join(dir, 'new'), `url = "http://127.0.0.1:${port}/callback?${new URLSearchParams({ code, state })}"\n`)
+          fs.renameSync(path.join(dir, 'new'), path.join(dir, 'callback'))
+          return code === 'good' ? { status: 302, location: DONE } : { status: 200, location: '' }
+        },
+      }
     },
+    confirm: async () => (fs.existsSync(path.join(dir, 'account')) ? ME : null),
+    onSignedIn: () => void seen.signedIn++,
+    onChange: () => {},
+    onFailed: () => void seen.failed++,
+    ...extra,
   })
+  return { login, seen, dir, back: (query: string, host = '127.0.0.1') => fetch(`http://${host}:${held.port}/callback${query}`, { redirect: 'manual' }) }
+}
+
+async function until(cond: () => boolean) {
+  for (const t0 = Date.now(); !cond();) {
+    if (Date.now() - t0 > 10_000) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
+
+test('the links: whole lines only, and only to Claude', () => {
+  const opened = (u: string, back = 'http%3A%2F%2Flocalhost%3A4711%2Fcallback') => `visit:\nhttps://claude.ai/oauth/authorize?z-a\nPaste > \nigor-open ${u}?redirect_uri=${back}&state=s\n`
+  const links = parseLinks(opened('https://claude.com/cai/oauth/authorize'))
+  assert.equal(links?.elsewhere, 'https://claude.ai/oauth/authorize?z-a')
+  assert.equal(links?.port, 4711)
+  assert.equal(links?.state, 's')
+  assert.equal(parseLinks(opened('https://claude.com/cai/oauth/authorize').slice(0, -1)), null, 'the rest of the line may still come')
+  assert.equal(parseLinks(opened('https://notclaude.com/x')), null)
+  assert.equal(parseLinks(opened('http://claude.com/x')), null)
+  assert.equal(parseLinks(opened('https://claude.com/x', 'nowhere')), null)
+})
+
+test('a pasted code has both parts', () => {
+  assert.equal(cleanCode(' abc1\n23#sta_te-x '), 'abc123#sta_te-x')
+  assert.equal(cleanCode('https://platform.claude.com/oauth/code/callback?code=abc&state=def'), 'abc#def')
+  for (const half of ['', 'abc', 'abc#', '#def', 'a#b#c', 'https://platform.claude.com/oauth/code/callback?code=abc', 'x'.repeat(3000) + '#y']) assert.equal(cleanCode(half), null, half.slice(0, 40))
+})
+
+test('on this machine: the page comes back by itself, and only the right answer goes through, once', async () => {
+  const { login, seen, back } = await fake()
+  const p = await login.start()
+  assert.equal(p.state, 'waiting')
+  assert.match(p.here, /^https:\/\/claude\.com\/cai\//)
+  assert.equal(p.elsewhere, 'https://claude.ai/oauth/authorize?z-short')
+  assert.deepEqual(await login.start(), p, 'starting again goes on with it')
+  assert.equal(seen.runs, 1)
+
+  assert.equal((await back('?code=good&state=wrong')).status, 400)
+  assert.equal((await back('?state=st4te')).status, 400)
+  assert.equal((await back('/other?code=good&state=st4te')).status, 404)
+  assert.equal(seen.delivered, 0)
+  const answers = await Promise.all([back('?code=good&state=st4te', '[::1]'), back('?code=good&state=st4te')])
+  assert.deepEqual(answers.map((r) => r.status).sort(), [200, 302])
+  assert.equal(answers.find((r) => r.status === 302)!.headers.get('location'), DONE)
+  await until(() => !login.busy())
+  assert.equal(seen.delivered, 1)
+  assert.equal(seen.signedIn, 1)
+  assert.equal(login.current(), null)
+  assert.equal(seen.failed, 0)
+  await assert.rejects(back('?code=good&state=st4te'), 'nothing listens anymore')
+})
+
+test('elsewhere: half a code keeps the sign-in, the whole one finishes it', async () => {
+  const { login, seen } = await fake()
   await login.start()
-  await assert.rejects(login.submit('abc#def'), /couldn't be saved: disk full/)
+  await assert.rejects(login.submit('good'), /isn’t the whole code/)
+  await assert.rejects(login.submit('half#st4te'), /isn’t the whole code/, 'Claude Code noticed it')
+  assert.equal(login.current()?.state, 'waiting')
+  const done = login.submit('good#st4te')
+  assert.equal(login.current()?.state, 'finishing')
+  await done
+  assert.equal(login.current(), null)
+  assert.equal(seen.failed, 0)
+  await assert.rejects(login.submit('good#st4te'), /is over/)
+})
+
+test('the page that should have come back didn’t load: its address does, too', async () => {
+  const { login, seen } = await fake()
+  const { port } = new URL(new URL((await login.start()).here).searchParams.get('redirect_uri')!)
+  await assert.rejects(login.submit(`http://localhost:${port}/callback?code=good&state=other`), /isn’t the whole code/)
+  await login.submit(` localhost:${port}/callback?code=good\n&state=st4te `)
+  assert.deepEqual([seen.delivered, seen.signedIn, login.current()], [1, 1, null])
+})
+
+test('a failed one says why until somebody starts or cancels', async () => {
+  const refused = await fake()
+  await refused.login.start()
+  await assert.rejects(refused.login.submit('bad#st4te'), /didn’t take that code/)
+  assert.equal(refused.login.current()?.state, 'failed')
+  assert.match(refused.login.current()?.error ?? '', /didn’t take that code/)
+  await until(() => refused.seen.failed === 1)
+  assert.equal((await refused.login.start()).state, 'waiting')
+  await refused.login.cancel()
+  assert.equal(refused.login.current(), null)
+  assert.equal(refused.seen.kills, 1)
+
+  const no = await fake()
+  await no.login.start()
+  await no.back('?error=access_denied&state=st4te')
+  assert.equal(no.login.current()?.error, 'You said no on Claude’s page.')
+  assert.equal(no.seen.delivered, 0)
+
+  // Claude Code says it worked, its status doesn't
+  const liar = await fake('liar')
+  await liar.login.start()
+  await assert.rejects(liar.login.submit('good#st4te'), /didn’t finish/)
+
+  const slow = await fake('slow', { finishWaitMs: 200 })
+  await slow.login.start()
+  await assert.rejects(slow.login.submit('good#st4te'), /didn’t finish/)
+
+  const late = await fake('', { timeoutMs: 100 })
+  await late.login.start()
+  await until(() => late.login.current()?.state === 'failed')
+  assert.match(late.login.current()!.error!, /took too long/)
+})
+
+test('no links, or cancelled before they came', async () => {
+  const silent = await fake('silent', { linksWaitMs: 200 })
+  await assert.rejects(silent.login.start(), /didn’t start/)
+  assert.equal(silent.seen.kills, 1)
+  await assert.rejects((await fake('exit')).login.start(), /didn’t start/)
+
+  const early = await fake('silent')
+  const starting = assert.rejects(early.login.start(), /cancelled/)
+  await early.login.cancel()
+  await starting
+  assert.equal(early.login.busy(), false)
+
+  const stopped = await fake('silent')
+  stopped.login.start().catch(() => {})
+  await stopped.login.stop()
+  assert.deepEqual([stopped.seen.runs, stopped.seen.kills], [1, 1])
+})
+
+test('cancelled while its account is looked up: whoever signed in isn’t taken anymore', async () => {
+  let answer: (() => void) | undefined
+  const { login, seen } = await fake('', { confirm: () => new Promise((r) => (answer = () => r(ME))) })
+  await login.start()
+  const pasted = assert.rejects(login.submit('good#st4te'), /cancelled/)
+  await until(() => !!answer)
+  await login.cancel()
+  answer!()
+  await pasted
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual([seen.signedIn, seen.failed, login.current()], [0, 1, null])
+})
+
+test('a port that is taken here: another try gets another one', async () => {
+  const { login, seen, dir } = await fake()
+  const other = await hold()
+  fs.writeFileSync(path.join(dir, 'port'), String(other.port))
+  const p = await login.start()
+  assert.equal(seen.runs, 2)
+  assert.ok(!p.here.includes(String(other.port)))
+  await login.cancel()
+  await other.free()
 })

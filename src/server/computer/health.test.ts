@@ -89,14 +89,14 @@ test('a computer that runs with a problem says so first', () => {
 
 test("sessions name their assistant and thread; the owner's terminals are not listed", () => {
   const raw = parseStatus(STATUS)!
-  const live = parseSessionList('claude-thr_main1-a1b2c3 120\nterm-0a0b0c0d 130\ncodex-otto-thrtask9abcd 140\nclaude-signin 150\ngarbage\n')
+  const live = parseSessionList('claude-thr_main1-a1b2c3 120\nterm-0a0b0c0d 130\ncodex-otto-thrtask9abcd 140\nclaude-signin-0a1b2c 150\ngarbage\n')
   const s = sessionsOf(raw, live, look)
   assert.deepEqual(
     s.map((x) => [x.session, x.kind, x.agentName, x.threadTitle]),
     [
       ['claude-thr_main1-a1b2c3', 'claude', 'Juni', 'Main chat'],
       ['codex-otto-thrtask9abcd', 'codex', 'Otto', 'Book flights'],
-      ['claude-signin', 'sign-in', null, null],
+      ['claude-signin-0a1b2c', 'sign-in', null, null],
     ],
   )
   assert.equal(s[0].rssBytes, 420e6)

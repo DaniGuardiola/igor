@@ -1,10 +1,10 @@
 // Typed client for the HTTP contract in src/shared/api.ts. The only place the web app talks to the server.
 import type {
-  AddMatrixAccountInput,
   AgentAvatarOption,
   AgentDetail,
   AgentSees,
   BakeResult,
+  BrainLogin,
   ComputerHealth,
   FileContent,
   FileEntry,
@@ -12,8 +12,7 @@ import type {
   FileListing,
   FileRootInfo,
   InstalledExtra,
-  ChatGptLogin,
-  ClaudeLogin,
+  MatrixSetup,
   CreateAgentInput,
   CreateDraftInput,
   MessagesPage,
@@ -25,6 +24,7 @@ import type {
 import type {
   Agent,
   Approval,
+  BrainId,
   BrainStatus,
   CommandStatus,
   ComputerStatus,
@@ -55,8 +55,6 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    /** everything in the answer, for the few errors that carry more than words */
-    readonly body: Record<string, unknown> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -68,12 +66,10 @@ const DEFAULT_TIMEOUT = 20_000
 /** Turn whatever the server or the network said into one human sentence. */
 async function errorFrom(res: Response): Promise<ApiError> {
   let detail = ''
-  let body: Record<string, unknown> = {}
   try {
     const text = await res.text()
     try {
       const json = JSON.parse(text) as { error?: unknown; message?: unknown }
-      if (json && typeof json === 'object') body = json as Record<string, unknown>
       const m = json.error ?? json.message
       detail = typeof m === 'string' ? m : ''
     } catch {
@@ -89,7 +85,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
     else if (res.status === 502 || res.status === 503 || res.status === 504) detail = "igor isn't answering right now. Is it running?"
     else detail = `Something went wrong (${res.status}).`
   }
-  return new ApiError(detail, res.status, body)
+  return new ApiError(detail, res.status)
 }
 
 interface RequestOptions {
@@ -192,14 +188,15 @@ export const api = {
 
   connectors: () => request<ConnectorInfo[]>('/api/connectors'),
   setConnectorEnabled: (id: string, enabled: boolean) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: { enabled } }),
-  installConnector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/install`, { method: 'POST', timeout: 30_000 }),
   connectConnector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/connect`, { method: 'POST', timeout: 30_000 }),
+  answerConnect: (id: string, n: number, values: Record<string, string>) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/connect/answer`, { body: { n, values }, timeout: 30_000 }),
+  actConnect: (id: string, n: number) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/connect/act`, { body: { n }, timeout: 45_000 }),
   cancelConnect: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/connect`, { method: 'DELETE', timeout: 30_000 }),
+  openConnectorApp: (id: string) => request<{ ok: true }>(`/api/connectors/${enc(id)}/open`, { method: 'POST', timeout: 30_000 }),
+  disconnectConnector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/disconnect`, { method: 'POST', timeout: 75_000 }),
   checkConnector: (id: string) => request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
   connector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`),
   updateConnector: (id: string, patch: ConnectorPatch) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
-  /** built-ins only; secret fields: null or absent = keep, "" = clear */
-  saveConnectorSettings: (id: string, values: Record<string, string | null>) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/settings`, { method: 'PUT', body: { values }, timeout: 45_000 }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
   createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
   /** a throwaway connection; the server gives up after 30 s, or 90 when it has to download it first */
@@ -207,14 +204,13 @@ export const api = {
   deleteConnector: (id: string) => request<{ ok: true }>(`/api/connectors/${enc(id)}`, { method: 'DELETE' }),
 
   brains: () => request<BrainStatus[]>('/api/brains'),
-  claudeLogin: () => request<ClaudeLogin | null>('/api/brains/claude/login'),
-  /** may have to start the computer first */
-  startClaudeLogin: () => request<ClaudeLogin>('/api/brains/claude/login', { method: 'POST', timeout: 5 * 60_000 }),
-  submitClaudeCode: (code: string) => request<BrainStatus>('/api/brains/claude/login/code', { body: { code }, timeout: 100_000 }),
-  cancelClaudeLogin: () => request<{ ok: true }>('/api/brains/claude/login', { method: 'DELETE' }),
-  signOutClaude: () => request<BrainStatus>('/api/brains/claude/logout', { method: 'POST', timeout: 45_000 }),
-  chatgptLogin: () => request<ChatGptLogin | null>('/api/brains/chatgpt/login'),
-  startChatgptLogin: () => request<ChatGptLogin>('/api/brains/chatgpt/login', { method: 'POST', timeout: 45_000 }),
+  brainLogin: (id: BrainId) => request<BrainLogin | null>(`/api/brains/${id}/login`),
+  // the computer may have to start first
+  startBrainLogin: (id: BrainId) => request<BrainLogin>(`/api/brains/${id}/login`, { method: 'POST', timeout: 5 * 60_000 }),
+  submitBrainCode: (id: BrainId, code: string) => request<BrainStatus>(`/api/brains/${id}/login/code`, { body: { code }, timeout: 100_000 }),
+  cancelBrainLogin: (id: BrainId) => request<{ ok: true }>(`/api/brains/${id}/login`, { method: 'DELETE' }),
+  signOutBrain: (id: BrainId) => request<BrainStatus>(`/api/brains/${id}/logout`, { method: 'POST', timeout: 75_000 }),
+  saveBrainKey: (id: BrainId, key: string) => request<BrainStatus>(`/api/brains/${id}/key`, { method: 'PUT', body: { key }, timeout: 45_000 }),
 
   service: () => request<ServiceStatus>('/api/service'),
   setStartsAtLogin: (startsAtLogin: boolean) => request<ServiceStatus>('/api/service', { method: 'PATCH', body: { startsAtLogin } }),
@@ -227,8 +223,13 @@ export const api = {
   checkWebAccess: () => request<WebAccessCheck[]>('/api/web-access/check', { method: 'POST', timeout: 30_000 }),
 
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),
-  /** signs in once (the server may take a while to set up encryption) */
-  addMatrixAccount: (input: AddMatrixAccountInput) => request<MatrixAccount>('/api/matrix/accounts', { body: input, timeout: 90_000 }),
+  matrixSetup: () => request<MatrixSetup>('/api/matrix/setup'),
+  /** `again`: a new sign-in for that account */
+  startMatrixSetup: (again?: string) => request<MatrixSetup>('/api/matrix/setup', { body: { origin: location.origin, again }, timeout: 30_000 }),
+  answerMatrixSetup: (n: number, values: Record<string, string>) => request<MatrixSetup>('/api/matrix/setup/answer', { body: { n, values }, timeout: 30_000 }),
+  actMatrixSetup: (n: number) => request<MatrixSetup>('/api/matrix/setup/act', { body: { n }, timeout: 45_000 }),
+  stopMatrixSetup: () => request<MatrixSetup>('/api/matrix/setup', { method: 'DELETE', timeout: 30_000 }),
+  inviteFromMatrix: (id: string) => request<MatrixAccount>(`/api/matrix/accounts/${enc(id)}/invite`, { method: 'POST', timeout: 45_000 }),
   removeMatrixAccount: (id: string) => request<{ ok: true }>(`/api/matrix/accounts/${enc(id)}`, { method: 'DELETE', timeout: 45_000 }),
 
   computer: () => request<ComputerStatus>('/api/computer'),

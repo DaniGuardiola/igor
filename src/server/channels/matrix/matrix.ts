@@ -4,20 +4,23 @@
 // Later name/avatar changes reach the bot through `agents.changed` (reconcile → syncProfile).
 // A bot no agent uses is retired once (neutral name, no avatar, no rooms; see retire.ts).
 import { existsSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { MatrixAccount } from '@shared/types'
 import { paths, settings } from '../../config'
 import { getDb, kvDelete, kvGet, kvSet } from '../../db'
-import { ownerMatrixId } from '../../owner'
+import { MATRIX_ID, ownerMatrixId } from '../../owner'
 import { bus } from '../../bus'
 import { logger } from '../../log'
 import type { MatrixService, Services } from '../../services'
 import { saveFile } from '../../files'
+import { beeperMatrixId } from '../../connectors/beeper'
 import { MatrixChannel, type ChannelDeps } from './channel'
 import { retireBot } from './retire'
-import { logout, MatrixAccountError, signInAccount, type AddAccountDeps } from './accounts'
-import { configProblem, getChannel, listChannels, roomFor, setChannelAgent, updateChannelConfig, upsertChannel, type ChannelRow } from './store'
+import { logout, savedToken, type AccountDeps } from './accounts'
+import { MatrixAccountError } from './errors'
+import { createMatrixSetup } from './setup'
+import { configProblem, getChannel, listChannels, roomFor, setChannelAgent, updateChannelConfig, upsertChannel, type ChannelRow, type MatrixChannelConfig } from './store'
 
 const log = logger('matrix')
 const STOP_TIMEOUT_MS = 10_000
@@ -30,7 +33,7 @@ export function hasBotData(row: ChannelRow) {
 /** what a nameless draft is called where the owner sees it */
 const nameOf = (agent: { name: string } | null | undefined) => (agent ? agent.name.trim() || 'New assistant' : null)
 
-export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccountDeps> } = {}): MatrixService {
+export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; beeperId?: () => string | null } = {}): MatrixService {
   const running = new Map<string, MatrixChannel>() // channel id → channel
   const offs: (() => void)[] = []
   let started = false
@@ -106,15 +109,15 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
 
   function account(row: ChannelRow): MatrixAccount {
     const agent = row.agentId ? s.agents.get(row.agentId) : null
-    const ch = running.get(row.id)
-    const st = ch?.status()
-    let detail: string | null = st?.detail ?? null
-    if (!ch) {
-      if (!row.config.ownerUserId) detail = 'Add your Matrix ID in Settings first.'
-      else if (!row.enabled) detail = 'Matrix is turned off for this account.'
-      else if (!hasBotData(row)) detail = 'This account has no Matrix login yet.'
-      else if (configProblem(row.config)) detail = configProblem(row.config)
-      else if (agent?.setup) detail = 'Starts once setup is done.'
+    const how = (): Pick<MatrixAccount, 'state' | 'detail'> => {
+      const ch = running.get(row.id)
+      if (ch) return ch.status()
+      if (!row.config.ownerUserId) return { state: 'off', detail: 'Add your Matrix ID in Settings first.' }
+      if (!row.enabled) return { state: 'off', detail: 'Matrix is turned off for this account.' }
+      if (!hasBotData(row)) return { state: 'signed_out', detail: 'igor isn’t signed in to it.' }
+      if (configProblem(row.config)) return { state: 'error', detail: configProblem(row.config) }
+      if (!agent) return { state: 'ready', detail: null }
+      return { state: 'off', detail: agent.setup ? 'Starts once setup is done.' : null }
     }
     return {
       id: row.id,
@@ -122,10 +125,36 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
       homeserver: row.config.homeserver,
       agentId: agent ? agent.id : null,
       inUseBy: nameOf(agent),
-      state: st?.state ?? 'off',
-      detail,
+      ...how(),
     }
   }
+
+  /** Sign a session out and delete it. */
+  async function forget(config: MatrixChannelConfig) {
+    const token = await savedToken(config.dataDir)
+    if (token && config.homeserver) await logout(config.homeserver.replace(/\/+$/, ''), token, opts.accountDeps?.fetch)
+    // only ever delete inside igor's channels folder
+    if (config.dataDir && path.resolve(config.dataDir).startsWith(path.resolve(paths.channels) + path.sep)) await rm(config.dataDir, { recursive: true, force: true })
+  }
+
+  const setup = createMatrixSetup({
+    ...opts.accountDeps,
+    accounts: () => listChannels(getDb()).map(account),
+    config: (id) => getChannel(getDb(), id)?.config ?? null,
+    async guess() {
+      const id = (opts.beeperId ?? beeperMatrixId)() ?? ''
+      return MATRIX_ID.test(id) ? id : null
+    },
+    async save({ id, userId, homeserver, dataDir }, instead) {
+      const old = instead ? getChannel(getDb(), instead) : null
+      if (old) updateChannelConfig(getDb(), old.id, { homeserver, dataDir })
+      else upsertChannel(getDb(), { id, config: { homeserver, botUserId: userId, ownerUserId: ownerMatrixId() ?? '', roomId: '', dataDir } })
+      log.info(`${old ? 'signed in again to' : 'added'} Matrix account ${userId}`)
+      await reconcile()
+      if (old) await forget(old.config)
+      return old?.id ?? id
+    },
+  })
 
   async function stopChannel(ch: MatrixChannel) {
     let t: ReturnType<typeof setTimeout> | undefined
@@ -157,6 +186,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
       if (!started) return
       started = false
       for (const off of offs.splice(0)) off()
+      await Promise.race([setup.stop(), new Promise<void>((r) => setTimeout(r, STOP_TIMEOUT_MS).unref())])
       await queue
       const all = [...running.values()]
       running.clear()
@@ -164,36 +194,29 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
     },
 
     status(agentId) {
-      const ch = byAgent(agentId)
-      if (ch) return ch.status()
       const row = listChannels(getDb()).find((r) => r.agentId === agentId)
       if (!row) return null
-      const detail = !row.enabled ? 'Matrix is turned off for this bot.' : (configProblem(row.config) ?? (!hasBotData(row) ? 'This bot has no Matrix login yet.' : null))
-      return { botUserId: row.config.botUserId, roomId: roomFor(row.config, row.agentId), state: 'off', detail }
+      const { state, detail } = account(row)
+      return { botUserId: row.config.botUserId, roomId: roomFor(row.config, row.agentId), state, detail }
     },
 
-    bots() {
-      // inUseBy is the agent's name (shown to the owner), not its id
-      return listChannels(getDb()).map((r) => ({
-        id: r.id,
-        userId: r.config.botUserId,
-        inUseBy: r.agentId ? nameOf(s.agents.get(r.agentId)) : null,
-      }))
-    },
+    send: (o) => byAgent(o.agentId)?.sendMessage(o),
 
     accounts() {
       return listChannels(getDb()).map(account)
     },
 
-    async addAccount(input) {
-      const { id, config } = await signInAccount(input, {
-        existing: () => listChannels(getDb()).map((r) => r.config.botUserId),
-        ownerId: () => ownerMatrixId(),
-        ...opts.accountDeps,
-      })
-      upsertChannel(getDb(), { id, config })
-      bus.publish({ type: 'agents.changed' })
-      await reconcile()
+    setup,
+
+    async invite(id) {
+      const ch = running.get(id)
+      if (!ch || ch.status().state !== 'left') throw new MatrixAccountError('There’s nobody to invite right now.', 409)
+      try {
+        await ch.inviteOwner()
+      } catch (e) {
+        log.warn(`${id}: inviting the owner again failed`, e)
+        throw new MatrixAccountError('The invite didn’t go out. Try again.')
+      }
       return account(getChannel(getDb(), id)!)
     },
 
@@ -202,15 +225,9 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
       if (!row) throw new MatrixAccountError('Matrix account not found.')
       getDb().prepare("DELETE FROM channel WHERE kind = 'matrix' AND id = ?").run(id)
       await reconcile() // stops it if it was running
-      const fetchImpl = opts.accountDeps?.fetch ?? fetch
-      const token = (await readFile(path.join(row.config.dataDir || '/nonexistent', 'token'), 'utf8').catch(() => '')).trim()
-      if (token && row.config.homeserver) {
-        // a neutral face and no rooms left behind in the owner's Matrix app, then sign out
-        await retireBot(row.config, fetchImpl).catch((e) => log.debug(`${id}: couldn't reset the profile before removal`, e))
-        await logout(row.config.homeserver.replace(/\/+$/, ''), token, fetchImpl)
-      }
-      // only ever delete inside igor's channels folder
-      if (row.config.dataDir && path.resolve(row.config.dataDir).startsWith(path.resolve(paths.channels) + path.sep)) await rm(row.config.dataDir, { recursive: true, force: true })
+      // a neutral face and no rooms left behind in the owner's Matrix app, then sign out
+      await retireBot(row.config, opts.accountDeps?.fetch).catch((e) => log.debug(`${id}: couldn't reset the profile before removal`, e))
+      await forget(row.config)
       for (const key of [retiredKey(id), `matrix.avatar.${id}`]) kvDelete(key)
       log.info(`removed Matrix account ${row.config.botUserId}`)
       bus.publish({ type: 'agents.changed' })
@@ -226,7 +243,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: Partial<AddAccou
 
     async attach(channelId, agentId) {
       const row = getChannel(getDb(), channelId)
-      if (!row) throw new Error(`Unknown Matrix bot: ${channelId}`)
+      if (!row) throw new MatrixAccountError('That Matrix account isn’t there any more.', 409)
       if (!s.agents.get(agentId)) throw new Error(`Unknown agent: ${agentId}`)
       // one assistant per account: taking it from another one is never silent
       if (row.agentId && row.agentId !== agentId) {

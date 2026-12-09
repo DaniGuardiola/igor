@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { customAlphabet, nanoid } from 'nanoid'
-import type { Agent, ApprovalMode, BrainId, Effort, MessageSource } from '@shared/types'
+import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort, type Message, type MessageSource } from '@shared/types'
 import type { AgentAvatarOption, CreateAgentInput, CreateDraftInput, UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
@@ -30,6 +30,7 @@ const AVATAR_MAX_BYTES = 5 * 1024 * 1024
 const AVATAR_HISTORY = 12
 
 const BRAINS: BrainId[] = ['claude', 'chatgpt']
+const HELLO = 'agents.hello'
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh']
 const APPROVALS: ApprovalMode[] = ['smart', 'always', 'never']
 
@@ -515,23 +516,12 @@ export function createAgents(s: Services): AgentsService {
     }
   }
 
-  /** The first words of an assistant that was made in one go (the first run), so its chat doesn't start empty. */
-  async function hello(agent: Agent) {
-    // an error would be the first thing in it; the empty chat says hello, too
-    if ((await s.brains.get(agent.brain).status()).state !== 'ready') return
-    const others = list().filter((a) => a.id !== agent.id && !a.setup)
-    const lines = [
-      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello first, in two or three short sentences: your name, and one concrete thing you could do for them right away, with what you are for and what you can use. Offer it, don't start on it. Don't list what you can do or explain the app.]`,
-      ...(await connectionLines(agent)),
-    ]
-    s.conversation.kickoff(agent.mainThreadId, lines.join('\n'))
-  }
+  /** whose greeting is being started right now (what it's told takes a moment; isRunning isn't set yet) */
+  const greeting = new Set<string>()
 
-  /** What a draft is told when it starts: who it's talking to and what it could connect to. */
-  async function kickoffText(agent: Agent): Promise<string> {
-    const owner = ownerProfile()
-    // what they wrote while the brain couldn't answer yet (it never saw it: that turn failed)
-    const waiting = s.threads
+  /** What they wrote while its brain couldn't answer yet (it never saw that: the turn failed). */
+  function unread(agent: Agent): string[] {
+    return s.threads
       .messages(agent.mainThreadId, { limit: 20 })
       .messages.filter((m) => m.role === 'user')
       .map((m) =>
@@ -542,6 +532,67 @@ export function createAgents(s: Services): AgentsService {
       )
       .filter(Boolean)
       .slice(-3)
+  }
+
+  /** The first words of an assistant that was made in one go (the first run), so its chat doesn't start empty. */
+  async function hello(agent: Agent) {
+    if (greeting.has(agent.id)) return
+    greeting.add(agent.id)
+    try {
+      await sayHello(agent)
+    } finally {
+      greeting.delete(agent.id)
+    }
+  }
+
+  /** their hello is still to come: their brain wasn't there yet, or it failed */
+  const toGreet = () => kvGet<string[]>(HELLO) ?? []
+  const greetLater = (id: string, later: boolean) => kvSet(HELLO, [...toGreet().filter((x) => x !== id), ...(later ? [id] : [])])
+
+  /** The hello that's still to come, if it can be said now. */
+  async function helloAgain(id: string) {
+    const agent = get(id)
+    if (!agent || hasReply(agent.mainThreadId)) greetLater(id, false)
+    else if (!s.conversation.isRunning(agent.mainThreadId)) await hello(agent)
+  }
+
+  async function sayHello(agent: Agent) {
+    greetLater(agent.id, true) // until it has said something
+    // an error would be the first thing in its chat: it waits until its brain is there (greetDrafts)
+    const state = await s.brains
+      .get(agent.brain)
+      .status()
+      .then((st) => st.state)
+      .catch(() => 'unavailable')
+    if (state !== 'ready') return
+    const connections = await connectionLines(agent)
+    // meanwhile they may have written (it answers that), or deleted it
+    if (!get(agent.id) || s.conversation.isRunning(agent.mainThreadId) || hasReply(agent.mainThreadId)) return
+    const wrote = unread(agent)
+    const others = list().filter((a) => a.id !== agent.id && !a.setup)
+    const lines = [
+      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello first, in two or three short sentences: your name, and one concrete thing you could do for them right away, with what you are for and what you can use. Offer it, don't start on it. Don't list what you can do or explain the app.]`,
+      ...(wrote.length ? [`[You couldn't reply until now. They already wrote:\n${wrote.map((t) => `> ${t.slice(0, 500)}`).join('\n')}\nAnswer that instead of offering something.]`] : []),
+      ...connections,
+    ]
+    alsoOnMatrix(agent)
+    s.conversation.kickoff(agent.mainThreadId, lines.join('\n'))
+  }
+
+  /** Its first words go to Matrix, too: the chat that opens there would be empty. */
+  function alsoOnMatrix(agent: Agent) {
+    const off = bus.onThread(agent.mainThreadId, ({ data }) => {
+      const { name, value } = data as { name?: string; value?: unknown }
+      const message = name === IgorEvent.message && (value as Message).role === 'assistant' ? (value as Message) : null
+      if (message) s.matrix.send({ agentId: agent.id, threadId: agent.mainThreadId, message, kind: 'push' })
+      if (message || (name === IgorEvent.run && (value as { status: string }).status !== 'running')) off()
+    })
+  }
+
+  /** What a draft is told when it starts: who it's talking to and what it could connect to. */
+  async function kickoffText(agent: Agent): Promise<string> {
+    const owner = ownerProfile()
+    const waiting = unread(agent)
     const lines = [
       waiting.length
         ? `[The owner is setting you up. You couldn't reply until now; they already wrote:\n${waiting.map((t) => `> ${t.slice(0, 500)}`).join('\n')}\nSay hello and pick up from there.]`
@@ -565,9 +616,6 @@ export function createAgents(s: Services): AgentsService {
     } catch {}
     return lines.join('\n')
   }
-
-  /** drafts whose greeting is being started right now (kickoffText awaits; isRunning isn't set yet) */
-  const greeting = new Set<string>()
 
   function hasReply(threadId: string): boolean {
     return !!db().prepare("SELECT 1 FROM message WHERE thread_id = ? AND role = 'assistant' LIMIT 1").get(threadId)
@@ -714,6 +762,7 @@ export function createAgents(s: Services): AgentsService {
       if (changed.name || changed.description || changed.instructions) bump(id)
     }
     bus.publish({ type: 'agents.changed' })
+    if (next.brain !== agent.brain && toGreet().includes(id)) void helloAgain(id).catch((e) => log.warn(`${slug} could not say hello`, e))
     return get(id)!
   }
 
@@ -770,7 +819,10 @@ export function createAgents(s: Services): AgentsService {
         try {
           await s.matrix.attach(input.matrixBotId, id)
         } catch (e) {
+          // it's there all the same, and its chat says what is missing
           log.warn(`could not attach matrix bot ${input.matrixBotId} to ${slug}`, e)
+          const why = e instanceof MatrixAccountError ? e.message : 'That didn’t work.'
+          s.conversation.deliver(get(id)!.mainThreadId, { role: 'system', parts: [{ type: 'text', text: `${name} isn’t on Matrix. ${why}` }], source: 'system' })
         }
       }
       bus.publish({ type: 'agents.changed' })
@@ -816,6 +868,7 @@ export function createAgents(s: Services): AgentsService {
 
     async greetDrafts() {
       for (const a of list()) if (a.setup) await greet(a.id)
+      for (const id of toGreet()) await helloAgain(id)
     },
 
     markSetupReady(id) {

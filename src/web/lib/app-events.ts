@@ -14,6 +14,7 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       inv(['agent'])
       inv(['avatars'])
       inv(keys.matrixAccounts)
+      inv(keys.matrixSetup)
       break
     case 'thread.changed':
       inv(keys.thread(ev.threadId))
@@ -31,7 +32,7 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       inv(keys.computer)
       inv(keys.computerHealth)
       inv(keys.fileRoots)
-      // ChatGPT's sign-in is read from the computer: it can be answered once the computer is up
+      // whether Claude is signed in is read from the computer: it can be answered once that's up
       inv(keys.brains)
       inv(keys.setup)
       break
@@ -41,8 +42,7 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
     case 'brains.changed':
       inv(keys.brains)
       inv(keys.setup)
-      inv(keys.chatgptLogin)
-      inv(keys.claudeLogin)
+      inv(['brainLogin'])
       break
     case 'profile.changed':
       inv(keys.profile)

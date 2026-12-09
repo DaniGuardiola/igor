@@ -100,6 +100,22 @@ say which connectors it can use.
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.
 
+## Claude and ChatGPT
+
+Each assistant thinks with one of them. Connect one or both in **Settings → Providers**, and choose in an assistant's settings which
+one it uses. Connecting is one button: it opens their page, you sign in there, and igor notices.
+
+On another device, with igor open at its [web address](phone.md#a-web-address), the page can't tell igor by itself. So you bring
+something back:
+
+- **Claude** shows a code. Copy it and paste it into igor.
+- **ChatGPT** ends on a page that doesn't load. That's fine: copy its address and paste it into igor.
+
+Claude also works with an API key instead of a plan. You then pay for what your assistants use.
+
+**Change** lets you use another account or sign out. igor's sign-ins are its own, so the Claude and ChatGPT apps you use yourself stay
+as they are. ChatGPT's is kept on your Mac, Claude's in the assistants' computer.
+
 ## An igor that runs somewhere else
 
 igor can live on one Mac and have its window on another, for example on a Mac mini at home and on your laptop. The app on the
@@ -121,11 +137,10 @@ whichever igor its window shows. And on a Mac that is only the window, the app u
 
 ## When something's off
 
-- **An assistant says its brain is unavailable:** it's signed out or out of quota. It pauses and
-  tells you once; it picks up again on its own when the brain is back. Both brains sign in
-  inside the computer: sign Claude or ChatGPT in again from Settings.
-- **A connector isn't ready:** the connectors page says why in plain words (often "Proton Mail
-  Bridge isn't running" or "Beeper Desktop is closed"). Setup for each one is in
-  [connectors.md](connectors.md).
+- **Claude or ChatGPT is signed out:** connect it again in **Settings → Providers**, then write to your assistant again.
+- **Its usage limit is reached:** the assistant works again when the limit resets. Until then nothing else answers for it, unless you
+  choose the other provider in its settings.
+- **A connector doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
+  Beeper. What each one needs is in [Connectors](connectors.md).
 - **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
   More in the README, under [Troubleshooting](../README.md#troubleshooting).

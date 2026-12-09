@@ -1,17 +1,28 @@
 #!/bin/bash
-# Stands in for the docker CLI in tests: logs each call (its arguments, and whether the Claude token
+# Stands in for the docker CLI in tests: logs each call (its arguments, and whether the owner's API key
 # reached it through its environment) to $FAKE_DOCKER_LOG, and answers the few commands Claude's
-# brain sends. A Claude process is `cat`: it reads until the SDK closes its stdin.
+# brain sends. A Claude process is `cat`: it reads until the SDK closes its stdin. $FAKE_CLAUDE is its
+# sign-in: `account` (what status says while signed in), `down` (the computer isn't there) and
+# `refuses` (Claude processes answer, with that nobody is signed in).
 # One write per call (cat's, not two printfs): two calls at once would otherwise mix their lines.
 cat >> "${FAKE_DOCKER_LOG:-/dev/null}" <<CALL
 ARGV $*
-TOKEN_ENV=${CLAUDE_CODE_OAUTH_TOKEN:-}
+KEY_ENV=${ANTHROPIC_API_KEY:-}
 CALL
+if [ -e "$FAKE_CLAUDE/down" ]; then
+  echo 'Error response from daemon: No such container: igor-computer' >&2
+  exit 1
+fi
 args=" $* "
 case "$args" in
   *" auth status --json "*)
-    if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then echo '{"loggedIn": true, "authMethod": "oauth_token"}'; else echo '{"loggedIn": false, "authMethod": "none"}'; exit 1; fi ;;
+    if [ -n "${ANTHROPIC_API_KEY:-}" ]; then echo '{"loggedIn": true, "authMethod": "api_key", "apiKeySource": "ANTHROPIC_API_KEY"}'
+    elif [ -e "$FAKE_CLAUDE/account" ]; then cat "$FAKE_CLAUDE/account"
+    else echo '{"loggedIn": false, "authMethod": "none", "loginExpiresAt": null}'; exit 1; fi ;;
+  *" auth logout --json "*) rm -f "$FAKE_CLAUDE/account"; echo '{"message": "Successfully logged out from your Anthropic account."}' ;;
+  *" curl "*) cat > "$FAKE_CLAUDE/callback.new"; mv "$FAKE_CLAUDE/callback.new" "$FAKE_CLAUDE/callback"; printf '302 https://platform.claude.com/oauth/code/success?app=claude-code' ;;
   *" --kill "*|*" --kill-all "*|*" mkdir "*) exit 0 ;;
-  *"/igor-run claude-"*) exec cat > /dev/null ;;
+  *"/igor-claude-login "*) exec "$FAKE_JS" "$(dirname "$0")/fake-claude-login.mjs" ;;
+  *"/igor-run claude-"*) if [ -e "$FAKE_CLAUDE/refuses" ]; then exec "$FAKE_JS" "$(dirname "$0")/fake-claude-refused.mjs"; else exec cat > /dev/null; fi ;;
   *) exit 0 ;;
 esac

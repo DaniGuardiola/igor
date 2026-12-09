@@ -102,3 +102,19 @@ test('a tool error comes back as an error result, not a crash', async () => {
   await client.close()
   await c2.close()
 })
+
+test('a slow tool call sends progress heartbeats', async () => {
+  const server = igorSdkServer(
+    'igor',
+    [tool],
+    async () => (await new Promise((r) => setTimeout(r, 250)), { content: [{ type: 'text', text: 'done' }] }),
+    () => ctxOf('r'),
+    40,
+  )
+  const client = await connect(server)
+  const beats: number[] = []
+  const r = await client.callTool({ name: 'echo', arguments: { text: 'x' } }, undefined, { onprogress: (p) => beats.push(p.progress) })
+  assert.deepEqual(r.content, [{ type: 'text', text: 'done' }])
+  assert.ok(beats.length >= 3, `expected heartbeats, got ${beats.length}`)
+  await client.close()
+})

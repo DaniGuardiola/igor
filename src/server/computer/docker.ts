@@ -286,7 +286,7 @@ export function exec(argv: string[], opts: ExecOptions): Promise<RunResult> {
 }
 
 /**
- * A long-lived process in the computer with piped stdio (a harness, a sign-in under a pty). The
+ * A long-lived process in the computer with piped stdio (a harness, a sign-in). The
  * docker client gets its own process group on the Mac; killing it does NOT stop the process inside:
  * run the command through igor-run and stop it with `igor-run --kill <session>`.
  */

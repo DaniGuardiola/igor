@@ -43,14 +43,14 @@ export const BrainMark = ({ id, className }: { id: BrainId; className?: string }
 export function connectorTone(c: ConnectorInfo) {
   switch (c.state) {
     case 'ready':
-      return { label: 'Ready', tone: 'success' as const }
+      return { label: c.link ? 'Connected' : 'Ready', tone: 'success' as const }
     case 'starting':
-      return { label: c.install?.state === 'installing' ? 'Setting up' : 'Starting', tone: 'brand' as const }
+      return { label: 'Starting', tone: 'brand' as const }
     case 'needs_setup':
-      return { label: 'Needs setup', tone: 'warning' as const }
+      return { label: c.link ? 'Signed out' : 'Needs setup', tone: 'warning' as const }
     case 'error':
       return { label: 'Not working', tone: 'danger' as const }
     default:
-      return c.found ? { label: 'Found', tone: 'brand' as const } : { label: 'Off', tone: 'neutral' as const }
+      return { label: c.link ? 'Not connected' : 'Off', tone: 'neutral' as const }
   }
 }

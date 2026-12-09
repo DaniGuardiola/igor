@@ -115,7 +115,7 @@ export class RunFold {
       }
       case 'RUN_ERROR': {
         const err = ev.error as { message?: string } | undefined
-        this.error = String(ev.message ?? err?.message ?? 'The brain stopped with an error.')
+        this.error = String(ev.message ?? err?.message ?? 'The assistant stopped with an error.')
         return
       }
     }

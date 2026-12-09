@@ -335,7 +335,7 @@ test('room with someone else in it: nothing is sent', async () => {
   const t = setup()
   t.ch.session.client.getJoinedRoomMembers = async () => ({ joined: { [BOT]: {}, [OWNER]: {}, '@eve:x': {} } })
   t.ch.outbox.stop() // keep the test fast: send directly
-  await assert.rejects(t.ch.sendText('secret', 'x1'), /must contain only/)
+  await assert.rejects(t.ch.sendText('secret', 'x1'), /Somebody else is in its chat/)
   assert.equal(t.sent.length, 0)
   await t.ch.stop()
 })
@@ -447,7 +447,6 @@ test('the first start for an agent opens one new encrypted DM with the owner and
   storeRow({ roomId: OLD_ROOM }) // a room from before: no roomAgentId
   const t = setup({ config: { roomId: OLD_ROOM, roomAgentId: undefined } })
   assert.equal(t.ch.room, '') // the old room is never used
-  assert.equal(t.ch.status().roomId, null)
   await t.ch.ensureRoom()
 
   assert.equal(t.calls.createRoom.length, 1)
@@ -464,7 +463,6 @@ test('the first start for an agent opens one new encrypted DM with the owner and
   assert.equal(stored.roomId, newRoom)
   assert.equal(stored.roomAgentId, 'ag1')
   assert.deepEqual(t.ch.config, stored) // in step with the db, so reconcile doesn't restart the channel
-  assert.equal(t.ch.status().roomId, newRoom)
   assert.deepEqual(t.calls.leave.sort(), [OLD_ROOM, ROOM].sort()) // every other room the bot was in
   assert.deepEqual(t.calls.accountData, [['m.direct', { [OWNER]: [newRoom] }]])
 
@@ -495,6 +493,19 @@ test('a room that belongs to another agent is replaced, and its approval message
   assert.equal(t.calls.createRoom.length, 1)
   assert.equal(t.ch.approvals.length, 0)
   assert.equal(getChannel(db, 'matrix-test')!.config.roomAgentId, 'ag1')
+  await t.ch.stop()
+})
+
+test('a room made while the owner’s Matrix ID changed is not kept: they could never get into it', async () => {
+  storeRow({ roomId: '' })
+  const t = setup({ config: { roomId: '', roomAgentId: undefined } })
+  const { createRoom } = t.client
+  t.client.createRoom = async (o: any) => {
+    storeRow({ ownerUserId: '@owner:beeper.com', roomId: '' })
+    return createRoom(o)
+  }
+  await assert.rejects(t.ch.ensureRoom(), /Matrix ID changed/)
+  assert.equal(getChannel(db, 'matrix-test')!.config.roomId, '')
   await t.ch.stop()
 })
 
@@ -543,7 +554,25 @@ test('never sends to a room that is unsynced, unencrypted, or has a stranger inv
   await assert.rejects(t.ch.sendText('x', 'u2'), /hasn't synced/)
   t.rooms.set(ROOM, fakeRoom(ROOM, { invited: ['@eve:x'] }))
   t.unencrypted.clear()
-  await assert.rejects(t.ch.sendText('x', 'u3'), /must contain only/)
+  await assert.rejects(t.ch.sendText('x', 'u3'), /Somebody else is in its chat/)
   assert.equal(t.sent.length, 0)
+  await t.ch.stop()
+})
+
+test('what the owner did with the invite shows, and one who left can be invited again', async () => {
+  const t = setup()
+  const invited: string[][] = []
+  t.client.invite = async (...a: string[]) => void invited.push(a)
+  const says = () => t.ch.status()
+  assert.deepEqual(says(), { state: 'connected', detail: null })
+  t.ch.setMembership('invite')
+  assert.deepEqual(says(), { state: 'waiting', detail: 'Accept the invite in your Matrix app.' })
+  t.ch.setMembership('leave')
+  assert.deepEqual(says(), { state: 'left', detail: 'You left the chat.' })
+  await t.ch.inviteOwner()
+  assert.deepEqual(invited, [[ROOM, OWNER]])
+  assert.equal(says().state, 'waiting')
+  t.ch.setState('error', 'Lost it.')
+  assert.deepEqual(says(), { state: 'error', detail: 'Lost it.' })
   await t.ch.stop()
 })

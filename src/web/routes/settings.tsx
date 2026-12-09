@@ -7,11 +7,8 @@ import { TimezoneField } from '@web/components/timezone-field'
 import { Button } from '@web/components/ui/button'
 import { Hint, Input, Label, Textarea } from '@web/components/ui/input'
 import { PageHeader } from '@web/components/shell/app-shell'
-import { ChatGptSignIn } from '@web/components/chatgpt-sign-in'
-import { ClaudeSignIn } from '@web/components/claude-sign-in'
-import { BrainMark, brainState } from '@web/components/status'
+import { ProvidersSection } from '@web/components/providers'
 import { Section, Skeleton } from '@web/components/ui/misc'
-import { Pill } from '@web/components/ui/pill'
 import { Segmented } from '@web/components/ui/segmented'
 import { MachineSection } from '@web/components/machine-settings'
 import { MatrixSection } from '@web/components/matrix-accounts'
@@ -42,36 +39,7 @@ export function SettingsPage() {
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         <div className="mx-auto w-full max-w-[640px] divide-y px-4 pb-16 sm:px-6">
           <YouSection />
-          <Section id="brains" title="Brains" description="What your assistants think with. Each assistant picks one in its settings.">
-            {brains.isLoading ? (
-              <Skeleton className="h-36 rounded-2xl" />
-            ) : brains.error ? (
-              <p className="text-[14px] text-muted-foreground">{humanError(brains.error)}</p>
-            ) : (
-              <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
-                {brains.data?.map((b) => {
-                  const st = brainState(b)
-                  return (
-                    <li key={b.id} className="flex items-start gap-3 px-4 py-3.5">
-                      <BrainMark id={b.id} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[15px] font-medium">{b.name}</span>
-                          <Pill tone={st.tone} dot>
-                            {st.label}
-                          </Pill>
-                        </div>
-                        <p className="mt-0.5 text-[13px] text-muted-foreground">
-                          {b.state !== 'ready' && b.detail ? b.detail : `${b.models.length} models · default ${b.models.find((m) => m.id === b.defaultModel)?.name ?? b.defaultModel}`}
-                        </p>
-                        {b.id === 'chatgpt' ? <ChatGptSignIn brain={b} className="mt-3" /> : <ClaudeSignIn brain={b} className="mt-2" allowSignOut />}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </Section>
+          <ProvidersSection />
           <VoiceSection />
           <MatrixSection />
           <WebAccessSection />

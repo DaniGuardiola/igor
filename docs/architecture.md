@@ -24,7 +24,8 @@ Docker).
   A background run that ends with text but no send gets one nudge, then its text is sent.
 - **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
   Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model.
-- **No model fallback.** If a brain is signed out or rate-limited, pause, say so once, resume later.
+- **No model fallback.** If a brain is signed out or rate-limited, the run stops and says why (from background work, the same
+  problem at most every 6 hours). No other model answers for it.
 - **No leaks.** Every subprocess has an owner, an idle timeout and is killed with its process group.
   Every map keyed by thread/run is cleaned up on completion. Event logs are folded, not kept in RAM.
 - **Mobile-first, calm UI.** Claude.ai-like reading column, no dashboard clutter.
@@ -45,14 +46,16 @@ src/
     setup.ts         what onboarding/setup needs (SetupState)
     db.ts            node:sqlite + schema/migrations
     bus.ts           in-process event bus (thread events, app events)
+    flow.ts          connecting something step by step (see "Connecting things")
     log.ts           tiny structured logger
     http/            Hono app: auth (local key, Cloudflare Access JWT), REST, SSE, static, the live view
     agents/          agent store (db rows + files under ~/.igor/agents/<slug>/), prompt builder
     threads/         threads, message store, event log, conversation actor (run queue, steering)
-    brains/          claude.ts (Agent SDK, CLI in the computer), chatgpt.ts (TanStack AI + Codex in the computer)
+    brains/          claude.ts (Agent SDK, CLI in the computer), chatgpt.ts (TanStack AI + Codex in the computer),
+                     and signing in to them
     tools/           tool registry, approvals, igor's own tools
-    connectors/      connector catalog, MCP client manager (stdio/http), status + health
-    channels/matrix/ Matrix channel (one account per agent, E2EE; added in Settings → Matrix)
+    connectors/      connector catalog, connecting them, MCP client manager (stdio/http), status + health
+    channels/matrix/ Matrix channel (one account per agent, E2EE) and adding accounts
     computer/        VM + container lifecycle, image pull/build/test, takeover, live-view proxy,
                      Computer page panels (terminal, files + history, health), chores
     scheduler/       schedules (one-off + recurring), watches, todos
@@ -69,18 +72,19 @@ scripts/app/         builds and releases igor.app (see "The app's folder")
 ```
 igor.db                     SQLite: agents, threads, messages, events, runs, schedules, watches,
                             todos, approvals, connector settings, matrix seen ids, kv
-settings.json               global settings (port, public URL, default brain, owner name + timezone, …)
-secrets/                    0600 files: groq-key, …
+settings.json               global settings (port, public URL, default models, owner name + timezone, …)
+secrets/                    0600 files: local-key, chatgpt.json (its sign-in), claude-api-key, groq-key, …
 shared/USER.md              about the owner: the profile's "about" (shared by all agents, user-editable)
 shared/memory/*.md          shared memory notes
 agents/<slug>/AGENTS.md     role + personality (user-editable, shown in UI)
 agents/<slug>/memory/*.md   the agent's own notes
-connectors/<id>/            connector config and credentials (keep perms 0600/0700)
+connectors/<id>/            who is connected, its sign-in, and igor's copy of the program it uses (0600/0700)
 channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
 files/<threadId>/           attachments in and out
 history.git/                every version of the files in agents/ and shared/
 vm/                         Colima's and Lima's home with the computer's VM and its disk
 docker/                     the docker CLI's config (the context of that VM)
+backups/                    weekly backups of the computer's /config, without Claude's sign-in (4 kept)
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
 runtime/<hash>/             igor.app's copy of computer/runtime, which the VM shares
 logs/                       igor.log: everything igor says, and what Bun says when it crashes
@@ -91,9 +95,9 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 
 ## Owner profile (`src/server/owner.ts`)
 
-`OwnerProfile = { name, timezone, about }`, `null` until onboarding saved a name.
+`OwnerProfile = { name, timezone, about, matrixUserId }`, `null` until onboarding saved a name.
 
-- Storage: `name` and `timezone` in `settings.json` under `owner` (defaults: empty); `about` is the
+- Storage: `name`, `timezone` and `matrixUserId` in `settings.json` under `owner` (defaults: empty); `about` is the
   content of `shared/USER.md`, the same file the agents read and may extend through their memory tools.
 - `timezone` comes from the browser during onboarding; when never set, the server's own Intl zone.
 - API: `GET /api/profile` → `OwnerProfile | null`; `PUT /api/profile` (`OwnerProfileInput`: name
@@ -108,8 +112,8 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 - Prompt slots: `{{owner_name}}` (name or "the user") and `{{user_profile}}` ("Name: …" + USER.md;
   "No profile yet." while no name is saved, whatever USER.md holds).
   Default agent instructions (written to AGENTS.md) name no person.
-- The Matrix owner (who a bot talks to) is `OwnerProfile.matrixUserId` (Settings → Matrix); each channel row's
-  `config.ownerUserId` follows it, never a default.
+- The Matrix owner (who a bot talks to) is `OwnerProfile.matrixUserId` (asked when the first account is added, and in
+  Settings → Matrix); each channel row's `config.ownerUserId` follows it, never a default.
 - Web: the first run asks for the name in a step of its own (`routes/first-run.tsx`) and saves the browser's timezone
   with it; when assistants exist but no name is saved, the app asks
   once per visit in a small dialog (`components/owner-prompt.tsx`).
@@ -149,51 +153,76 @@ ping). Besides brain events, igor emits `CUSTOM` events:
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
 
+## Connecting things (`src/server/flow.ts`)
+
+Built-in connectors and Matrix accounts are connected by plain code that says what it is doing (`working`), waits for the owner
+to do something elsewhere (`you`, `until`) or asks for something (`ask`). Each of these is a `FlowStep` (`shared/types.ts`), and
+the web app shows any of them the same way (`components/setup/flow-view.tsx`), so a connector has no interface of its own.
+
+- The server goes from step to step by itself and publishes `connectors.changed` or `agents.changed`. Clients start, answer, act and
+  cancel (`shared/api.ts`). An answer names the number of the step it is for, and numbers never repeat, so one that comes late is
+  refused.
+- What is there stays until the new sign-in works, and only then is replaced. Cancelling aborts the flow's signal: its programs stop,
+  and a half-made sign-in goes. So does an hour without an end.
+- What was typed into a secret field is never in a step.
+- A step's action is a link, opened where the owner is, or something igor does on its own machine (open Bridge).
+
+Signing in to a brain isn't such a flow: it is always the provider's page (`BrainSignIn` in `brains/types.ts`, below).
+
 ## Brains (`src/server/brains`)
 
-Interface in `brains/types.ts`. One `BrainSession` per thread, opened lazily, closed after 10 min
+The owner knows them as providers. Interface in `brains/types.ts`. One `BrainSession` per thread, opened lazily, closed after 10 min
 idle (resume via stored session id). Max 4 live sessions; the least recently used is closed first.
-Both brains sign in inside the computer, so until it is up their state is `waiting` (the app shows the
-computer's setup progress there), not `signed_out`.
+Both need the computer for a turn, so until it is up their state is `waiting`, not `signed_out`. Only for Claude is it also unknown
+then whether somebody is signed in; the last known account is kept (`claude.plan` in kv).
 
-- **Claude (default)**: `@anthropic-ai/claude-agent-sdk` `query()` in streaming-input mode on the
-  Mac; the CLI process itself runs in the computer. `spawnClaudeCodeProcess` (`brains/claude-spawn.ts`)
-  turns the SDK's spawn into `docker exec -i -u abc -w /config/workspace/<slug> -e CLAUDE_CODE_OAUTH_TOKEN
-  … igor-computer igor-run claude-<thread>-<rand> claude <flags>`: the image's pinned CLI (the SDK's
-  paired version), one process group per session, stopped with `igor-run --kill` (killing the docker
-  client doesn't stop it), `igor-run --kill-all` once when igor starts, before anything can start there
-(every igor-run start awaits it). The
-  env is translated, not passed through (no Mac HOME/PATH/USER, no API keys; `HOME=/config`,
-  `CLAUDE_CONFIG_DIR=/config/.claude`, `AGENT_BROWSER_SESSION`, `TZ`). Sign-in: `claude setup-token`
-  run in the computer under a pty (`brains/claude-login.ts`, "Sign in to Claude" in Settings); the
-  token is saved in `~/.igor/secrets/claude-oauth-token` and passed by name only (bare `-e NAME`, value
-  in the docker CLI's own env), stderr tails are redacted. Status: `claude auth status --json` in the
-  computer. Native tools `Bash Read Write Edit Glob Grep WebSearch WebFetch TodoWrite`,
-  `permissionMode: 'dontAsk'` (the computer is the boundary; igor's approvals stay inside its tools),
-  `additionalDirectories` = the agent's folder, `shared/`, `files/`, `/config`, `/tmp`. igor tools as an
-  in-process SDK MCP server (`brains/claude-mcp.ts`, `mcpServers.igor`, 45-min per-call timeout)
-  carried over the same stdio pipe: no port and no tool token reach the computer. Custom system prompt,
-  SDK isolation (`settingSources: []`, auto memory off, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`), no-fallback
-  env flags. Events translated with `translateSdkStream` (strip `mcp__igor__`). Sessions resume from
-  transcripts on the `/config` volume (stable cwd). If the computer can't start, the turn stops with one
-  notice (never a fallback to the Mac).
+Signing in gives two links (`SignInProgress`): `here` comes back to igor's machine by itself, and `elsewhere` ends in something
+the owner pastes into igor. Which one a client gets depends on the address it has igor open at: localhost or the public one. Over SSH it is localhost, too, and the page doesn't get back: then its address is pasted, for both.
+Whoever is signed in stays until the new sign-in worked.
+
+- **Claude (default)**: `@anthropic-ai/claude-agent-sdk` `query()` in streaming-input mode on the Mac; the CLI process itself
+  runs in the computer. `spawnClaudeCodeProcess` (`brains/claude-spawn.ts`) turns the SDK's spawn into `docker exec -i -u abc -w
+  /config/workspace/<slug> … igor-computer igor-run claude-<thread>-<rand> claude <flags>`: the image's pinned CLI (the SDK's
+  paired version), one process group per session, stopped with `igor-run --kill` (killing the docker client doesn't stop it),
+  `igor-run --kill-all` once when igor starts, before anything can start there (every igor-run start awaits it). The env is
+  translated, not passed through (no Mac HOME/PATH/USER; `HOME=/config`, `CLAUDE_CONFIG_DIR=/config/.claude`,
+  `AGENT_BROWSER_SESSION`, `TZ`), without anything that would choose another account or server. Native tools `Bash Read Write
+  Edit Glob Grep WebSearch WebFetch TodoWrite`, `permissionMode: 'dontAsk'` (the computer is the boundary; igor's approvals stay
+  inside its tools), `additionalDirectories` = the agent's folder, `shared/`, `files/`, `/config`, `/tmp`. igor tools as an
+  in-process SDK MCP server (`brains/claude-mcp.ts`, `mcpServers.igor`, 45-min per-call timeout) carried over the same stdio
+  pipe: no port and no tool token reach the computer. Custom system prompt, SDK isolation (`settingSources: []`, auto memory
+  off, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`), no-fallback env flags. Events translated with `translateSdkStream` (strip
+  `mcp__igor__`). Sessions resume from transcripts on the `/config` volume (stable cwd). If the computer can't start, the turn
+  stops with one notice (never a fallback to the Mac).
+  - **Its sign-in** is Claude Code's own, `claude auth login` in the computer (`claude-login.ts`,
+    `computer/runtime/igor-claude-login`). Claude Code keeps and renews it in `/config/.claude`; igor never sees a token. The
+    page for `here` comes back to a port on localhost where Claude Code listens, but in the computer, so igor listens on that
+    port of the Mac and hands the code over (`claude-relay.ts`). The page for `elsewhere` shows a code to paste. Who is signed
+    in comes from `claude auth status --json`.
+  - **Or an API key** (`claude-account.ts`): tried first, kept in `secrets/claude-api-key`, and given to each process by name
+    only (bare `-e NAME`, the value in the docker CLI's own env). One or the other: a new one ends the old.
+  - A changed sign-in stops idle processes at once and busy ones before their next turn. A turn that fails for a sign-in that
+    looks good counts as signed out only the second time in a row, because a renewal that just didn't work looks the same.
 - **ChatGPT plan**: TanStack AI `chat()` with `codexText` from `@tanstack/ai-codex`. Codex runs in the
   computer: the "docker" sandbox provider (`brains/codex-sandbox.ts`) turns each command into
   `docker exec -i … igor-run <session> bash -c …` (one `codex exec` per turn, cwd
   `/config/workspace/<slug>`, stopped with `igor-run --kill`). `CODEX_HOME=/config/.codex` on the
-  computer's volume (the plan login; never copied anywhere). Codex's shell, unified exec and
+  computer's volume has its threads and no login. Codex's shell, unified exec and
   apply_patch are on, `danger-full-access` + approval `never` (the computer is the boundary); apps,
   plugins, memories off. igor tools as TanStack server tools over a per-turn bridge bound to the Mac's
   127.0.0.1 only, reached from the container at `host.lima.internal` (Colima forwards it to the Mac's
   loopback); its bearer goes in by env var (`bearer_token_env_var`), never in an argv.
-  Status asks the computer in one exec (auth.json mtime, the model cache, `codex login status`).
-  `codex login status` only checks that auth.json exists, so when nothing proved the login works for
-  6 h (a finished turn counts), status runs one tiny `codex exec --ephemeral` in the computer in the
-  background (one at a time, never during a turn, never blocking status) and turns `signed_out` if the
-  token refresh fails. Sign-in from the web app (Settings, onboarding): `POST /api/brains/chatgpt/login`
-  runs `codex login --device-auth` in the computer and shows its link + code until the owner finishes
-  (15 min max). Codex removes the old auth.json when a device sign-in starts, so it is only offered
-  when signed out.
+  - **Its sign-in** is igor's own (`chatgpt-auth.ts`), OpenAI's OAuth for open-source apps with PKCE. The first one registers
+    igor for that account and brings its client id, which later ones reuse. Tokens are in `secrets/chatgpt.json` on the Mac, are
+    renewed one at a time, and never enter the computer. The page comes back to a free port on 127.0.0.1; on another device that
+    address doesn't load, and is what the owner pastes.
+  - **The relay** (`chatgpt-relay.ts`): Codex gets a model provider of its own, at a port on the Mac's loopback, and a key that
+    is good for one turn. The relay takes only that key and the three routes a turn needs, and puts the real token in. It also
+    keeps what OpenAI said no with, which Codex drops, so igor can say what is wrong.
+  - Who is signed in is known without the computer. Whether it still works shows in the account's list of models, which igor asks
+    OpenAI for at most hourly while somebody looks and twice a day otherwise (a sign-in nobody uses ends after 30 days).
+  - A Codex thread belongs to the account it was made with. With another one, the conversation goes on in a new thread that
+    starts with the recent messages.
 
 ## Tools (`src/server/tools`)
 
@@ -215,8 +244,7 @@ A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` 
 
 Brains reach the registry over their own channel, with the run's `ToolContext` (agent, thread, run,
 trigger): Claude through an in-process SDK MCP server on its stdio pipe, ChatGPT as TanStack server
-tools over the per-turn loopback bridge. (`/mcp/:token`, the Streamable HTTP endpoint, is still
-mounted but no brain uses it any more.)
+tools over the per-turn loopback bridge.
 
 igor's own tools: `send_to_user`, `react`, `remember`, `forget`, `recall` (FTS over memory + past
 messages), `schedule` / `list_schedules` / `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`,
@@ -226,18 +254,31 @@ to the main thread), `ask_agent` (hand a message to another agent), `computer_re
 
 ## Connectors (`src/server/connectors`)
 
-Catalog of connector definitions (id, name, icon, description, how to launch the MCP server, which
-credentials it uses, health check, per-tool effects). Built-ins are off until the owner turns them on
-(setting one up counts); one whose app is already there and signed in is offered as "found". Banks and
-Find Hub can't be linked from igor yet, so they are listed only once their credentials exist. Each enabled connector's MCP server runs once,
-shared by all agents, started lazily, restarted with backoff, stopped after 15 min idle. Each keeps its
-config and credentials in `~/.igor/connectors/<id>/`:
+Catalog of connector definitions (id, name, icon, description, how to connect it, how to launch its MCP server or its own tools,
+health check, per-tool effects). A built-in is on when somebody is connected (`linked` in its `config.json`), and the owner's
+own ones have a switch. Each enabled connector's MCP server runs once, shared by all agents, started lazily, restarted with
+backoff, stopped after 15 min idle.
 
-Proton Mail (Bridge IMAP/SMTP), Proton Calendar (`proton-cal mcp`, the unofficial
-[proton-cal](https://github.com/cheeseandcereal/proton-cal)), Proton Drive (Proton's
-[`proton-drive` CLI](https://proton.me/download/drive/cli/index.html)), Proton Pass
-([`pass-cli`](https://protonpass.github.io/pass-cli/)), Beeper (Beeper Desktop MCP over HTTP with bearer), Enable Banking
-(read-only), Google Find Hub, Groq transcription (not a tool connector; used for voice notes).
+| | Through | Its sign-in |
+|---|---|---|
+| `mail` | Proton Mail Bridge on the Mac, IMAP and SMTP in-process | Bridge's username and password for mail apps |
+| `calendar` | [proton-cal](https://github.com/cheeseandcereal/proton-cal) (unofficial), its MCP server | `proton-cal login`, answered by the flow; the password isn't kept |
+| `drive` | Proton's [Drive CLI](https://proton.me/download/drive/cli/index.html), one process per call, one at a time | its own link to Proton's page |
+| `pass` | Proton's [Pass CLI](https://protonpass.github.io/pass-cli/) behind [a community MCP server](https://github.com/hesreallyhim/proton-pass-community-mcp) with igor's write policy | its own link to Proton's page |
+| `beeper` | Beeper Desktop's MCP server, over HTTP | an OAuth token, after a yes in Beeper (`approve.ts`) |
+| `bank` | Enable Banking, read-only | not from igor yet |
+| `findhub` | GoogleFindMyTools (unofficial) | not from igor yet |
+
+- **Programs** (`programs.ts`, `own.ts`): igor downloads its own copy into `connectors/<id>/runtime` when it is needed, and uses
+  no other. It counts only with the right checksum, and Proton's also with Proton's signature. Versions are pinned in igor,
+  except the Drive CLI's: Proton ends old ones, so igor follows their newest.
+- **Sign-ins** are igor's own, in the connector's folder, apart from those of the same programs in the owner's Terminal and
+  Keychain. A new one is made beside the old one.
+- **Bridge** picks its ports and signs its own certificate, so `bridge.ts` finds its process by Proton's signature, sees which
+  ports it listens on, and takes the certificate from there. Bridge shows the owner every wrong login, so igor tries a refused
+  one only once more.
+- **Health** says what is wrong and, if something helps, what (`Health.fix`): connect again, or open the app on the Mac.
+- `bank` and `findhub` are listed only once their credentials exist.
 
 The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are
 looked for, and get a PATH, in `proc.ts`: the person's own places first, then `connectors/node-bin`, where
@@ -245,9 +286,8 @@ looked for, and get a PATH, in `proc.ts`: the person's own places first, then `c
 also one that starts with `#!/usr/bin/env node`. What is downloaded is in `~/.igor/cache`. A first start may take minutes (the download), and a start that fails is explained
 from what the program said.
 
-They run on the host (not in a container) because they depend on host apps and Keychain-held
-sessions (Proton Bridge, Beeper Desktop, proton CLIs). The launcher is the single place to change
-that later (`runtime: 'host' | 'container'`).
+They run on the Mac, not in the computer: some need its apps (Bridge, Beeper Desktop), and none of their sign-ins should be where
+assistants can read them.
 
 Event sources (new mail, new chat message) feed **watches** without calling the model unless a watch
 matches.
@@ -311,16 +351,16 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
 ## Channels
 
 - **Web**: the SPA. Sends `POST /api/threads/:id/messages` (text + attachments), streams SSE.
-- **Matrix** (`channels/matrix`): `matrix-js-sdk@42.4.0` with Rust crypto, its crypto store kept
-  on disk through a patched `fake-indexeddb@6.2.5`, so E2EE sessions survive restarts. The owner
-  adds accounts in Settings → Matrix (username + password; igor signs in once, sets up
-  cross-signing with the password and keeps only the session token, `accounts.ts`) and picks one per
-  agent in its settings. One account per agent, an encrypted DM with the owner (the channel row's
-  `config.ownerUserId`, from `OwnerProfile.matrixUserId`); the owner's own account is refused. Inbound text/images/files/voice (voice →
-  Groq transcription) become user messages in the agent's main thread. Outbound: assistant replies to
-  Matrix-originated turns, `send_to_user` messages, approvals, takeover links. Typing while running,
-  👀 after 20 s. A bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no
-  rooms (`channels/matrix/retire.ts`).
+- **Matrix** (`channels/matrix`): `matrix-js-sdk@42.4.0` with Rust crypto, its crypto store kept on disk through a patched
+  `fake-indexeddb@6.2.5`, so E2EE sessions survive restarts. One account per agent, an encrypted DM with the owner (the channel
+  row's `config.ownerUserId`, from `OwnerProfile.matrixUserId`). Accounts are added step by step (`setup.ts`, a flow as above):
+  the account is made or signed in to on its server's page, which sends the browser back to `/api/matrix/setup/back/<key>` (no
+  igor key needed, works once), or with its password where the server takes one. Then igor sets up cross-signing
+  (`cross-signing.ts`), with the recovery key of an account that has keys already, or with new ones. Only the session is kept,
+  no password; the owner's own account is refused. The owner picks an account per agent in its settings. Inbound
+  text/images/files/voice (voice → Groq transcription) become user messages in the agent's main thread. Outbound: assistant
+  replies to Matrix-originated turns, `send_to_user` messages, approvals, takeover links. Typing while running, 👀 after 20 s. A
+  bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no rooms (`channels/matrix/retire.ts`).
 
 ## Security
 
@@ -341,8 +381,9 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
   (`secrets/screen-password`) and an origin no page has; the proxy adds both. igor shows nothing as the screen before
   it has proved to be this computer's (`whoAnswers`), and takes another port when somebody else is there.
 - A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
-- MCP endpoint tokens are random per run and only valid from 127.0.0.1.
-- Connector secrets never enter the computer container.
+- The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
+- Connectors' sign-ins and ChatGPT's never enter the computer. Claude's is kept there, because its CLI is, and an API key for
+  Claude is in the environment of its processes: assistants can read both.
 
 ## Remote access (optional)
 
@@ -443,7 +484,7 @@ window quits the app.
   **Connect to Another igor…** opens it again, and so does `igor-app://choose`, which only igor's own page may open.
   An igor without assistants says welcome with the same screen, in a browser, too (`/welcome`). Which igor isn't a question there:
   its address was the answer. Who has just set one up in the app goes on at `/new`, which without any assistant is the rest of
-  the first run (`src/web/routes/first-run.tsx`): provider, computer, sign-in, apps, their name, the assistant.
+  the first run (`src/web/routes/first-run.tsx`): providers, apps, where to chat, their name, the assistant.
 - **Here**: the app starts igor, and gives the window its key as a cookie. The key is for this Mac's igor only. Cookies don't know
   ports, so it is taken out of the window before that shows another igor with an address on this machine (SSH leads to it).
 - **Elsewhere**: what somebody typed is cut down to its origin: https, or http on this machine and private networks. A code from a

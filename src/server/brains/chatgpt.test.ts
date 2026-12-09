@@ -1,18 +1,17 @@
 // ChatGPT brain wiring, offline: the real TanStack chat() + Codex adapter + the "docker" sandbox
-// provider + the loopback tool bridge + igor tool registry, with this Mac standing in for the computer
-// (fixtures/local-computer.ts) and a fake `codex` (fixtures/fake-codex.mjs) in place of the real one.
+// provider + the loopback tool bridge + igor tool registry + sign-in and model relay, with this Mac standing
+// in for the computer (fixtures/local-computer.ts) and for OpenAI (fixtures/fake-openai.ts), and a fake
+// `codex` (fixtures/fake-codex.mjs) in place of the real one.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { descendants, dummyTools, makeCtx, prepareHome, stubServices, testAgent } from './smoke-harness'
+import { fakeOpenai, says } from './fixtures/fake-openai'
 import { localComputer } from './fixtures/local-computer'
 import type { AguiEvent, BrainSession } from './types'
 
 const { home } = await prepareHome()
-// auth.json stands for the one in the computer: the probe reports its mtime
-const authFile = path.join(home, 'auth.json')
-fs.writeFileSync(authFile, '{}')
 const fake = path.join(import.meta.dirname, 'fixtures/fake-codex.mjs')
 fs.chmodSync(fake, 0o755)
 const workspace = path.join(home, 'workspace')
@@ -36,29 +35,35 @@ s.threads.messages = (() => ({
 })) as never
 
 const computer = localComputer()
+const ai = await fakeOpenai()
 const brain = createChatgptBrain(s, {
-  check: async () => 'ok',
-  probe: async () => ({ mtime: fs.statSync(authFile).mtimeMs, loggedIn: true, detail: null, models: null, down: null }),
+  issuer: ai.url,
+  api: ai.api,
   computer: { deps: computer.deps, workspace: (slug) => path.join(workspace, slug), codex: fake },
 })
+const signIn = async (who = { sub: 'u1', email: 'me@example.com' }) => void (await (await fetch(ai.approve((await brain.signIn.start()).here, who))).text())
+const answer = (status: number, body: unknown) => (ai.respond = (_c, res) => void res.writeHead(status).end(typeof body === 'string' ? body : JSON.stringify(body)))
 const sessionIds: string[] = []
 let session: BrainSession
 
-before(async () => {
-  session = await brain.open({
+const open = (resumeSessionId: string | null) =>
+  brain.open({
     threadId: agent.mainThreadId,
     agentId: agent.id,
-    resumeSessionId: null,
+    resumeSessionId,
     model: '',
     effort: 'medium',
     systemPrompt: 'IGOR TEST PROMPT\nsecond line',
     tools: dummyTools(),
-    mcpUrl: '',
     onSessionId: (id) => sessionIds.push(id),
   })
+before(async () => {
+  session = await open(null)
 })
 after(async () => {
   await session?.close()
+  await brain.stop?.()
+  ai.close()
 })
 
 async function run(text: string, runId: string, during?: (ev: AguiEvent) => void | Promise<void>) {
@@ -76,11 +81,25 @@ const textOf = (evs: AguiEvent[]) =>
     .join('')
 const terminals = (evs: AguiEvent[]) => evs.filter((e) => e.type === 'RUN_FINISHED' || e.type === 'RUN_ERROR')
 
-test('status is ready with a login file and lists models', async () => {
+test('signed out until somebody signs in, for which no computer is needed; then it has their models', async () => {
+  const s0 = await brain.status()
+  assert.deepEqual([s0.state, s0.detail, s0.account], ['signed_out', null, null])
+  const evs = await run('hi', 'r0')
+  assert.match(String(evs.at(-1)!.message), /ChatGPT is signed out\. Sign in from Settings/)
+
+  const running = s.computer.status
+  s.computer.status = async () => ({ state: 'stopped' }) as never
+  await signIn()
   const st = await brain.status()
-  assert.equal(st.state, 'ready', st.detail ?? '')
-  assert.equal(st.defaultModel, 'gpt-6.1-sol')
-  assert.ok(st.models.length > 0)
+  assert.equal(st.state, 'waiting')
+  assert.deepEqual(st.account, { kind: 'subscription', label: 'me@example.com', plan: null, endsAt: null })
+  s.computer.status = running
+
+  const models = async () => (await brain.status()).models.map((m) => m.id).join()
+  for (let i = 0; i < 100 && (await models()) !== 'gpt-6.1-sol,gpt-7-luna'; i++) await new Promise((r) => setTimeout(r, 10))
+  assert.equal(await models(), 'gpt-6.1-sol,gpt-7-luna')
+  assert.equal((await brain.status()).state, 'ready')
+  assert.equal((await brain.status()).defaultModel, 'gpt-6.1-sol')
 })
 
 test('first turn sends recent history, calls an igor tool through the bridge, reports the session', async () => {
@@ -105,6 +124,8 @@ test('first turn sends recent history, calls an igor tool through the bridge, re
   const env = JSON.parse(text.slice(text.indexOf('{')))
   assert.equal(env.codexHome, '/config/.codex', "Codex's home is the computer's")
   assert.equal(env.openaiKey, null, 'no API keys reach the computer')
+  assert.equal(env.originator, 'igor')
+  assert.match(env.provider, /^\{name="ChatGPT plan",base_url="http:\/\/host\.lima\.internal:\d+\/v1",/)
   assert.equal(env.instructions, 'IGOR TEST PROMPT', 'system prompt goes in model_instructions_file')
   assert.equal(env.shell, 'true', 'codex works with its own shell in the computer')
   assert.equal(env.sandbox, 'danger-full-access', 'the computer is the boundary')
@@ -119,6 +140,10 @@ test('first turn sends recent history, calls an igor tool through the bridge, re
   assert.equal(turn.argv[0], '/opt/igor/runtime/igor-run')
   assert.match(turn.secretEnv.IGOR_BRIDGE_TOKEN, /^[0-9a-f]{48}$/)
   assert.ok(!turn.argv.join(' ').includes(turn.secretEnv.IGOR_BRIDGE_TOKEN), 'token not in argv')
+  assert.equal(turn.secretEnv.IGOR_CHATGPT_KEY, env.relayKey)
+  const seen = JSON.stringify([turn.argv, turn.env])
+  assert.ok(!seen.includes(env.relayKey), 'nor the key to the model relay')
+  assert.ok(!(seen + JSON.stringify(turn.secretEnv)).includes(ai.tokens.at(-1)!), 'the real token never gets there')
   assert.equal(turn.env.CODEX_HOME, '/config/.codex')
   assert.equal(turn.env.OPENAI_API_KEY, undefined)
   assert.match(env.prompt, /earlier question/)
@@ -133,7 +158,8 @@ test('next turn resumes the codex thread and sends only the new message', async 
   const evs = await run('env again', 'r2')
   const text = textOf(evs)
   const env = JSON.parse(text.slice(text.indexOf('{')))
-  assert.equal(env.resume, sessionIds[0])
+  assert.match(sessionIds[0], /^oaiapp_1\//)
+  assert.equal(`oaiapp_1/${env.resume}`, sessionIds[0])
   assert.equal(env.prompt.trim(), 'env again')
 })
 
@@ -171,58 +197,80 @@ test('interrupt kills codex quickly and ends cleanly', async () => {
   )
 })
 
-test('a sign-in failure becomes one clear RUN_ERROR and status turns signed_out until a new login', async () => {
-  const evs = await run('fail please', 'r5')
-  const last = evs.at(-1)!
-  assert.equal(last.type, 'RUN_ERROR')
-  assert.equal(last.code, 'auth')
-  assert.match(String(last.message), /ChatGPT is signed out\. Sign in from Settings/)
-  assert.equal((await brain.status()).state, 'signed_out')
-  assert.equal((await brain.status()).state, 'signed_out', 'still signed out: auth.json did not change')
-  const later = new Date(Date.now() + 5_000)
-  fs.utimesSync(authFile, later, later)
+test('a thread Codex can’t go on with is replaced by one that knows the recent messages', async () => {
+  history = [{ role: 'user', text: 'earlier question' }]
+  history.push({ role: 'assistant', text: 'earlier answer' })
+  // lost with the computer, from another sign-in, and from before igor had its own
+  for (const id of ['oaiapp_1/gone-1', 'oaiapp_other/0b5c', '0b5c']) {
+    await session.close()
+    session = await open(id)
+    const evs = await run('env', `gone ${id}`)
+    assert.deepEqual([evs.at(-1)!.type, terminals(evs).length], ['RUN_FINISHED', 1])
+    const env = JSON.parse(textOf(evs))
+    assert.equal(env.resume, null)
+    assert.match(env.prompt, /earlier answer/)
+  }
+  history = []
+})
+
+test('model calls go through the relay; a connection lost and found again isn’t the end of the turn', async () => {
+  answer(200, says('from the model'))
+  const evs = await run('blink, then the model', 'r6')
+  assert.equal(evs.at(-1)!.type, 'RUN_FINISHED')
+  assert.equal(textOf(evs), 'from the model')
+  assert.equal(ai.calledWith('/v1/responses').at(-1)!.headers.authorization, `Bearer ${ai.tokens.at(-1)}`)
+})
+
+test('what OpenAI says no with becomes one clear sentence, and the status knows', async () => {
+  const fails = async (status: number, body: unknown) => {
+    answer(status, body)
+    const last = (await run('model', `f${status}`)).at(-1)!
+    assert.equal(last.type, 'RUN_ERROR')
+    return [last.code, last.message, (await brain.status()).state]
+  }
+  assert.deepEqual(await fails(403, { error: { message: 'No.', code: 'subscription_sharing_user_not_eligible' } }), [
+    'account',
+    'This ChatGPT account can’t be used in other apps. Plus and Pro can.',
+    'unavailable',
+  ])
+  answer(200, says('ok'))
+  await run('model', 'f200')
+  assert.equal((await brain.status()).state, 'ready')
+  assert.equal((await fails(503, { detail: 'x' }))[0], 'overloaded')
+  assert.match(String((await fails(400, { error: { message: 'tool_search is not supported' } }))[1]), /: tool_search is not supported$/)
+  assert.deepEqual(
+    (await fails(429, { error: { code: 'subscription_sharing_usage_limit_exceeded' } })).filter((_, i) => i !== 1),
+    ['rate_limit', 'rate_limited'],
+  )
+  answer(200, says('ok'))
+  await run('model', 'again')
+  assert.equal((await brain.status()).state, 'ready', 'it works, so there is no limit')
+
+  // refused for a moment: the conversation goes on where it was
+  const id = sessionIds.at(-1)!
+  assert.deepEqual(
+    (await fails(401, {})).filter((_, i) => i !== 1),
+    ['auth', 'signed_out'],
+  )
+  answer(200, says('ok'))
+  assert.equal(`oaiapp_1/${JSON.parse(textOf(await run('model env', 'passed')).slice(2)).resume}`, id)
+  assert.equal((await brain.status()).state, 'ready')
+
+  // disconnected in ChatGPT's settings
+  ai.disconnect()
+  assert.deepEqual(await fails(200, ''), ['auth', 'ChatGPT is signed out. Sign in from Settings, then try again.', 'signed_out'])
+  assert.equal((await brain.status()).detail, 'ChatGPT signed igor out.')
+  await signIn()
   assert.equal((await brain.status()).state, 'ready')
 })
 
-test('a computer that is down is one clear error, not a sign-in problem', async () => {
-  const down = createChatgptBrain(s, {
-    check: async () => 'ok',
-    probe: async () => ({ mtime: null, loggedIn: false, detail: null, models: null, down: 'Error response from daemon: container x is not running' }),
-  })
-  // nothing known yet: waiting, in plain words (no Docker text)
-  const st = await down.status()
-  assert.equal(st.state, 'waiting')
-  assert.equal(st.detail, "igor's computer isn't up yet. You can sign in once it is.")
-  await down.stop?.()
-})
-
-test('a sign-in while the computer was down starts it and asks again: no new sign-in when Codex is signed in', async () => {
-  let up = false
-  let ensured = 0
-  let spawned = 0
-  const s2 = { ...s, computer: { ensureUp: async () => void (ensured++, (up = true)), addBusyCheck: () => () => {}, markSuspect: () => {} } } as unknown as typeof s
-  const brain = createChatgptBrain(s2, {
-    check: async () => 'ok',
-    probe: async () =>
-      up ? { mtime: 1, loggedIn: true, detail: null, models: null, down: null } : { mtime: null, loggedIn: false, detail: null, models: null, down: 'No such container: igor-computer' },
-    spawnLogin: () => {
-      spawned++
-      throw new Error('should not start')
-    },
-  })
-  assert.equal((await brain.status()).state, 'waiting')
-  await assert.rejects(brain.login!.start(), /already signed in/)
-  assert.equal(ensured, 1)
-  assert.equal(spawned, 0)
-  assert.equal((await brain.status()).state, 'ready')
-  await brain.stop?.()
-})
-
-test('codex config: shell, unified exec and apply_patch on; apps, plugins, memories off; no AGENTS.md', () => {
-  const c = codexConfig({ effort: 'high', instructionsFile: '/x/y.md' })
+test('codex config: shell and unified exec on; apps, plugins, memories off; no AGENTS.md', () => {
+  const c = codexConfig({ effort: 'high', instructionsFile: '/x/y.md', relay: { port: 5, search: false } })
   assert.equal(c['features.shell_tool'], 'true')
   assert.equal(c['features.unified_exec'], 'true')
-  assert.equal(c.include_apply_patch_tool, 'true')
+  assert.equal(c['agents.enabled'], 'false')
+  assert.equal(c.model_provider, '"igor_chatgpt"')
+  assert.match(c['model_providers.igor_chatgpt'], /base_url="http:\/\/host\.lima\.internal:5\/v1".*requires_openai_auth=false.*supports_standalone_web_search=false/)
   for (const f of ['apps', 'plugins', 'memories', 'multi_agent', 'browser_use', 'computer_use']) assert.equal(c[`features.${f}`], 'false', f)
   assert.equal(c.project_doc_max_bytes, '0')
   assert.equal(c.model_reasoning_effort, '"high"')

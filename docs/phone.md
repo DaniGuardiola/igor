@@ -11,17 +11,20 @@ Either way your Mac has to be on and awake.
 
 ## Matrix
 
-It's the same conversation as in igor, end-to-end encrypted.
+It's the same conversation as in igor, end-to-end encrypted. Each assistant has a Matrix account of its own, and writes to you at
+yours.
 
-1. Make a Matrix account for your assistant, for example on [matrix.org](https://matrix.org). Each assistant needs one of
-   its own, and not yours.
-2. In igor, under **Settings → Matrix**, enter your own Matrix ID (your name has to be filled in under **You**), and add the
-   assistant's account with its username and password. igor signs in once and keeps the session, not the password.
-3. In the assistant's settings, choose that account under **Matrix**, and save. It invites you to a chat: accept the invitation
-   in your Matrix app.
+1. In **Settings → Matrix**, press **Add an account for an assistant**. The first run offers it, too.
+2. Enter your own Matrix ID, like `@sam:matrix.org`. If you don't have one, get an app like [Element](https://element.io/download)
+   and make an account in it.
+3. Make an account for your assistant on matrix.org, or sign in to one you made for it. matrix.org takes only one account per email
+   address: if yours is there, the assistant needs another address.
+4. In the assistant's settings, choose that account under **Matrix**, and save. (Your first assistant gets the one from the first run
+   by itself.)
+5. Accept the invite in your Matrix app.
 
-Was the account open in an app like Element before? Then igor asks for its recovery key, the long code that app gave you.
-Without it, start over: the account gets new encryption keys, which matrix.org asks you to allow on its own page first.
+Was the assistant's account used in an app like Element before? Then igor asks for its recovery key, the long code that app gave you.
+Without it, igor makes new keys, and the account's old messages can't be read any more.
 
 ## A web address
 

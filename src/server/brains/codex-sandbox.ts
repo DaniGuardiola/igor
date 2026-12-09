@@ -23,7 +23,7 @@ import {
 } from '@tanstack/ai-sandbox'
 import { IGOR_RUN, killSession, shq, spawnExec } from '../computer/docker'
 
-/** Codex's home in the computer: its login (auth.json), sessions and model cache, on the /config volume. */
+/** Codex's home in the computer: its sessions and model cache, on the /config volume. (No login: see chatgpt-relay.ts.) */
 export const CODEX_HOME = '/config/.codex'
 /** The image's pinned Codex (never a copy an agent installed into ~/.local/bin). */
 export const CODEX_BIN = '/usr/local/bin/codex'
@@ -40,6 +40,8 @@ export const BRIDGE_HOST = 'host.lima.internal'
 export const BRIDGE_BIND = '127.0.0.1'
 /** Env var that carries the bridge's bearer into the computer (by name only, never in an argv). */
 export const BRIDGE_TOKEN_ENV = 'IGOR_BRIDGE_TOKEN'
+/** The same for the turn's key to the model relay. */
+export const RELAY_KEY_ENV = 'IGOR_CHATGPT_KEY'
 
 type StartBridge = typeof startHostToolBridge
 
@@ -121,6 +123,8 @@ export interface DockerSandboxOptions {
   cwd: string
   /** environment of every command (on top of the image's own ENV) */
   env?: Record<string, string>
+  /** the same for what mustn't be on a command line */
+  secretEnv?: Record<string, string>
   deps?: ComputerProcessDeps
 }
 
@@ -150,6 +154,19 @@ async function* lines(src: AsyncIterable<string>): AsyncIterable<string> {
   if (buf) yield buf
 }
 
+/** Codex says so on every try to connect again, and the adapter takes the first for the end of the turn. */
+const RECONNECTING = /^\{(?=.*"type":"error").*"message":"Reconnecting\.\.\. \d+\/\d+/
+
+async function* withoutReconnects(src: AsyncIterable<string>): AsyncIterable<string> {
+  for await (const block of lines(src)) {
+    const kept = block
+      .split('\n')
+      .filter((l) => !RECONNECTING.test(l))
+      .join('\n')
+    if (kept) yield kept
+  }
+}
+
 class ComputerHandle implements SandboxHandle {
   readonly provider = 'docker'
   readonly capabilities = DOCKER_CAPS
@@ -174,7 +191,8 @@ class ComputerHandle implements SandboxHandle {
   }
 
   private start(session: string, command: string, opts: ProcessOptions = {}): SpawnHandle {
-    const { command: cmd, secretEnv } = hideBearer(command)
+    const { command: cmd, secretEnv: bridge } = hideBearer(command)
+    const secretEnv = { ...this.o.secretEnv, ...bridge }
     const secrets = Object.values(secretEnv)
     const child = this.deps.spawn(harnessArgv(session, opts.cwd ?? this.o.cwd, cmd), { env: { ...this.vars, ...opts.env }, secretEnv })
     child.stdout?.setEncoding('utf8')
@@ -253,7 +271,10 @@ class ComputerHandle implements SandboxHandle {
       if (command === 'git rev-parse HEAD' && (opts?.cwd ?? '/workspace') === '/workspace') return Promise.resolve({ stdout: '', stderr: 'no workspace repository', exitCode: 128 })
       return this.run(command, opts)
     },
-    spawn: async (command: string, opts?: ProcessOptions): Promise<SpawnHandle> => this.start(this.o.session, command, opts),
+    spawn: async (command: string, opts?: ProcessOptions): Promise<SpawnHandle> => {
+      const h = this.start(this.o.session, command, opts)
+      return { ...h, stdout: withoutReconnects(h.stdout) }
+    },
   }
 
   private async sh(script: string, args: string[], input?: string, options?: { signal?: AbortSignal }): Promise<ExecResult> {

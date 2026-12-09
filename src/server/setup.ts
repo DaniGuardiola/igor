@@ -1,4 +1,4 @@
-// What the setup screen needs: the owner's profile, brains, connectors, Matrix bots.
+// What the setup screen needs: the owner's profile, brains, connectors.
 import type { SetupState } from '@shared/types'
 import type { Services, SetupService } from './services'
 import { ownerProfile, ownerTimezone } from './owner'
@@ -27,12 +27,8 @@ async function safely<T>(what: string, fn: () => T | Promise<T>, fallback: T): P
 export function createSetup(s: Services): SetupService {
   return {
     async state(): Promise<SetupState> {
-      const [brains, connectors, matrixBots] = await Promise.all([
-        safely('brain status', () => s.brains.status(), []),
-        safely('connectors', () => s.connectors.list(), []),
-        safely('matrix bots', () => s.matrix.bots(), []),
-      ])
-      return { hasAgents: s.agents.list().some((a) => !a.setup), owner: ownerProfile(), timezone: ownerTimezone(), brains, connectors, matrixBots }
+      const [brains, connectors] = await Promise.all([safely('brain status', () => s.brains.status(), []), safely('connectors', () => s.connectors.list(), [])])
+      return { hasAgents: s.agents.list().some((a) => !a.setup), owner: ownerProfile(), timezone: ownerTimezone(), brains, connectors }
     },
   }
 }

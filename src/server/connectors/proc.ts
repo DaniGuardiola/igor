@@ -117,6 +117,7 @@ export class RunError extends Error {
 
 /** Run a command to completion with a deadline. Never throws on a non-zero exit (check `code`). */
 export function run(command: string, args: string[], opts: { timeoutMs: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; cwd?: string; maxBytes?: number; input?: string }): Promise<RunResult> {
+  if (opts.signal?.aborted) return Promise.reject(new RunError('Stopped', 'aborted'))
   const max = opts.maxBytes ?? 8_000_000
   return new Promise((resolve, reject) => {
     let child: ChildProcess

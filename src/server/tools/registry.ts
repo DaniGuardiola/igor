@@ -1,10 +1,8 @@
 // Tool registry: collects tools from providers (igor, scheduler, computer, connectors) per agent and
 // runs them with approval gating, a live activity line, a timeout and error capture.
 import type { Agent } from '@shared/types'
-import { settings } from '../config'
 import { logger } from '../log'
 import type { Services, ToolsService } from '../services'
-import { createMcpEndpoints } from './mcp-endpoint'
 import { describeCall, detailOf, needsApproval, truncate } from './policy'
 import { errorResult, type ToolContext, type ToolDef, type ToolResult } from './types'
 import { ownerName } from '../owner'
@@ -41,10 +39,6 @@ type Provider = (agent: Agent) => ToolDef[] | Promise<ToolDef[]>
 
 export function createTools(s: Services): ToolsService {
   const providers: { origin: string; fn: Provider }[] = []
-  const mcp = createMcpEndpoints(
-    (tool, args, ctx) => execute(tool, args, ctx),
-    () => `http://127.0.0.1:${settings().port}`,
-  )
 
   async function forAgent(agent: Agent): Promise<ToolDef[]> {
     const out: ToolDef[] = []
@@ -142,12 +136,6 @@ export function createTools(s: Services): ToolsService {
     },
     forAgent,
     execute,
-    openMcp(tools, ctx) {
-      return mcp.open(tools, ctx)
-    },
-    mcpRoutes() {
-      return mcp.routes()
-    },
   }
 }
 

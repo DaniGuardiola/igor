@@ -1,21 +1,6 @@
 // Fake data for the mock API server (dev + screenshots only).
-import type {
-  Agent,
-  BrainStatus,
-  ConnectorDetail,
-  ConnectorInfo,
-  ConnectorSettingField,
-  ConnectorTool,
-  MatrixAccount,
-  MemoryFile,
-  Message,
-  OwnerProfile,
-  Schedule,
-  SetupState,
-  Thread,
-  Todo,
-  Watch,
-} from '../../shared/types'
+import { ACCOUNTS } from './mock-connect'
+import type { Agent, BrainStatus, ConnectorDetail, ConnectorInfo, ConnectorTool, MatrixAccount, MemoryFile, Message, OwnerProfile, Schedule, SetupState, Thread, Todo, Watch } from '../../shared/types'
 
 const now = Date.now()
 const ago = (min: number) => new Date(now - min * 60_000).toISOString()
@@ -27,6 +12,7 @@ export const brains: BrainStatus[] = [
     name: 'Claude',
     state: 'ready',
     detail: null,
+    account: ACCOUNTS.claude,
     models: [
       { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
       { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
@@ -39,6 +25,7 @@ export const brains: BrainStatus[] = [
     name: 'ChatGPT',
     state: 'signed_out',
     detail: "ChatGPT's sign-in stopped working. Sign in again to keep using it.",
+    account: null,
     models: [
       { id: 'gpt-5.5', name: 'GPT-5.5' },
       { id: 'gpt-5.5-mini', name: 'GPT-5.5 mini' },
@@ -55,8 +42,6 @@ const tool = (name: string, label: string, effect: ConnectorTool['effect'], desc
   policy,
 })
 
-const field = (f: Omit<ConnectorSettingField, 'isSet'> & { isSet?: boolean }): ConnectorSettingField => ({ ...f, isSet: f.isSet ?? f.value !== null })
-
 /** Every connector with the details its page shows. The list endpoint strips the extra fields. */
 export const connectors: ConnectorDetail[] = [
   {
@@ -69,23 +54,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Search mail', 'Read threads', 'Send and reply', 'Label and archive'],
     toolCount: 9,
     custom: false,
-    configurable: true,
-    setupHint: null,
-    settings: [
-      field({ key: 'host', label: 'Bridge address', kind: 'text', value: '127.0.0.1', placeholder: '127.0.0.1', required: true }),
-      field({ key: 'port', label: 'IMAP port', kind: 'number', value: '1143', placeholder: '1143', help: 'Shown in Proton Mail Bridge under Mailbox details.' }),
-      field({ key: 'smtpPort', label: 'SMTP port', kind: 'number', value: '1025', placeholder: '1025' }),
-      field({ key: 'user', label: 'Bridge username', kind: 'text', value: 'sam@example.com', placeholder: 'you@proton.me', required: true }),
-      field({ key: 'password', label: 'Bridge password', kind: 'secret', value: null, isSet: true, required: true, help: 'The password Bridge shows, not your Proton password.' }),
-      field({
-        key: 'certificate',
-        label: 'Bridge certificate',
-        kind: 'multiline',
-        value: null,
-        placeholder: '-----BEGIN CERTIFICATE-----',
-        help: 'Only if Bridge uses its own certificate. Export it from Bridge settings.',
-      }),
-    ],
     toolsKnown: true,
     transport: null,
     tools: [
@@ -110,12 +78,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Check availability', 'Create events', 'Move events'],
     toolCount: 6,
     custom: false,
-    configurable: true,
-    setupHint: null,
-    settings: [
-      field({ key: 'executable', label: 'proton-cal location', kind: 'text', value: null, placeholder: '~/.local/bin/proton-cal', help: 'Leave empty to use the usual place.' }),
-      field({ key: 'sessionDirectory', label: 'Session folder', kind: 'text', value: null, placeholder: '~/Library/Application Support/proton-cal' }),
-    ],
     toolsKnown: true,
     transport: null,
     tools: [
@@ -137,19 +99,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Read chats', 'Search messages', 'Send messages'],
     toolCount: 7,
     custom: false,
-    configurable: true,
-    setupHint: null,
-    settings: [
-      field({ key: 'baseUrl', label: 'Beeper Desktop address', kind: 'text', value: null, placeholder: 'http://localhost:23373' }),
-      field({
-        key: 'accessToken',
-        label: 'Access token',
-        kind: 'secret',
-        value: null,
-        isSet: true,
-        help: 'Connect gets one by itself. To make one by hand: in Beeper Desktop, Settings → Integrations, press + next to Approved connections.',
-      }),
-    ],
     toolsKnown: true,
     transport: null,
     tools: [
@@ -172,9 +121,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Search files', 'Upload', 'Organize folders'],
     toolCount: 5,
     custom: false,
-    configurable: false,
-    setupHint: null,
-    settings: [],
     toolsKnown: true,
     transport: null,
     tools: [
@@ -195,9 +141,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Find logins', 'Get 2FA codes'],
     toolCount: 0,
     custom: false,
-    configurable: false,
-    setupHint: '1. Get pass-cli from https://protonpass.github.io/pass-cli/ and put it in ~/.local/bin.\n2. Run `pass-cli login` in the Terminal and sign in.\n3. Check again here.',
-    settings: [],
     toolsKnown: false,
     transport: null,
     tools: [],
@@ -212,9 +155,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Balances', 'Transactions'],
     toolCount: 0,
     custom: false,
-    configurable: false,
-    setupHint: 'Renew it from the Enable Banking link in your mail, then press Check again.',
-    settings: [],
     toolsKnown: true,
     transport: null,
     tools: [
@@ -233,9 +173,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: ['Locate devices', 'Ring a device'],
     toolCount: 0,
     custom: false,
-    configurable: false,
-    setupHint: null,
-    settings: [],
     toolsKnown: true,
     transport: null,
     tools: [tool('findhub_locate', 'Locate a device', 'read', 'See where a phone, tablet or tag was last seen.'), tool('findhub_ring', 'Ring a device', 'external', 'Make a device play a sound.')],
@@ -250,9 +187,6 @@ export const connectors: ConnectorDetail[] = [
     capabilities: [],
     toolCount: 5,
     custom: true,
-    configurable: true,
-    setupHint: null,
-    settings: [],
     toolsKnown: true,
     transport: { kind: 'command', command: 'npx', args: ['-y', '@acme/notes-mcp', '--root', '/Users/sam/Documents/My Notes'], env: { NOTES_TOKEN: null } },
     tools: [
@@ -276,7 +210,7 @@ export const customSecrets: Record<string, Record<string, string>> = {
 }
 
 export function toInfo(d: ConnectorDetail): ConnectorInfo {
-  const { settings: _s, setupHint: _h, tools: _t, toolsKnown: _k, transport: _tr, ...info } = d
+  const { tools: _t, toolsKnown: _k, transport: _tr, ...info } = d
   return info
 }
 
@@ -285,7 +219,7 @@ export const ownerSeed: OwnerProfile = {
   name: 'Sam',
   timezone: 'Europe/Lisbon',
   about: '# About Sam\n\nLives in Lisbon. Prefers short, lowercase messages.\n',
-  matrixUserId: null,
+  matrixUserId: '@sam:matrix.org',
 }
 
 export const agentsSeed: Agent[] = [
@@ -532,7 +466,9 @@ export const memory: { file: MemoryFile; content: string }[] = [
 /** Matrix accounts the owner added (inUseBy is filled in from the assistants by the mock server). */
 export const matrixAccountsSeed: MatrixAccount[] = [
   { id: 'mx-1', userId: '@juniper-helper:matrix.org', homeserver: 'https://matrix-client.matrix.org', agentId: 'a-juniper', inUseBy: 'Juniper', state: 'connected', detail: null },
-  { id: 'mx-2', userId: '@spare-helper:matrix.org', homeserver: 'https://matrix-client.matrix.org', agentId: null, inUseBy: null, state: 'off', detail: null },
+  { id: 'mx-2', userId: '@spare-helper:matrix.org', homeserver: 'https://matrix-client.matrix.org', agentId: null, inUseBy: null, state: 'ready', detail: null },
+  { id: 'mx-3', userId: '@otto-helper:matrix.org', homeserver: 'https://matrix-client.matrix.org', agentId: 'a-otto', inUseBy: 'Otto', state: 'left', detail: 'You left the chat with Otto.' },
+  { id: 'mx-4', userId: '@wren-helper:matrix.org', homeserver: 'https://matrix-client.matrix.org', agentId: 'a-wren', inUseBy: 'Wren', state: 'signed_out', detail: 'matrix.org signed it out.' },
 ]
 
 /** A drawing an assistant might make of itself (update_profile { avatar: { svg } }). */
@@ -540,18 +476,12 @@ export function drawnAvatar(hue: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 72%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 65% 58%)"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/><circle cx="64" cy="70" r="34" fill="hsl(${hue} 60% 94%)"/><ellipse cx="52" cy="66" rx="4.5" ry="6" fill="#2b2b2b"/><ellipse cx="76" cy="66" rx="4.5" ry="6" fill="#2b2b2b"/><path d="M52 82 q12 10 24 0" stroke="#2b2b2b" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="44" cy="78" r="5" fill="hsl(${(hue + 340) % 360} 80% 80%)" opacity=".7"/><circle cx="84" cy="78" r="5" fill="hsl(${(hue + 340) % 360} 80% 80%)" opacity=".7"/><path d="M64 36 q-4 -14 8 -18" stroke="hsl(${(hue + 120) % 360} 45% 40%)" stroke-width="4" fill="none" stroke-linecap="round"/><ellipse cx="78" cy="20" rx="9" ry="5" transform="rotate(-25 78 20)" fill="hsl(${(hue + 120) % 360} 50% 55%)"/></svg>`
 }
 
-export function setupState(hasAgents: boolean, agents: Agent[], owner: OwnerProfile | null, list: ConnectorInfo[] = connectors.map(toInfo)): SetupState {
-  const usedBy = (slug: string) => agents.find((a) => a.slug === slug)?.name ?? null
+export function setupState(hasAgents: boolean, owner: OwnerProfile | null, list: ConnectorInfo[] = connectors.map(toInfo)): SetupState {
   return {
     hasAgents,
     owner,
     timezone: owner?.timezone ?? 'Europe/Madrid',
     brains,
     connectors: list,
-    matrixBots: [
-      { id: 'mb-1', userId: '@assistant-1:matrix.example.org', inUseBy: usedBy('juniper') },
-      { id: 'mb-2', userId: '@assistant-2:matrix.example.org', inUseBy: null },
-      { id: 'mb-3', userId: '@assistant-3:matrix.example.org', inUseBy: null },
-    ],
   }
 }

@@ -24,9 +24,9 @@ Talk to them like you'd text a capable friend: "remind me at 9 to call the denti
 - **They work while you don't look.** Reminders, errands and the things they keep an eye on go on in the background. You
   hear from them when there's something worth saying.
 - **They're yours.** Conversations, memory and settings stay on your Mac. The thinking is done by Claude or ChatGPT,
-  through the plan you already have, so what an assistant works on is sent there.
+  with the plan you already have, so what an assistant works on is sent there.
 
-> igor is young: it changes quickly and has rough edges. Built-in mail and calendar are Proton only for now; for others,
+> igor is young: it changes quickly and has rough edges. Built-in mail and calendar are Proton only; for others,
 > [add a connector](#connect-your-stuff).
 
 ## Install
@@ -42,7 +42,7 @@ There's nothing else to install. You need:
 
 - a Mac with Apple silicon (M1 or newer) and macOS 13.5 or newer, ideally with 16 GB of memory (the assistants' computer
   takes half of it, at most 16 GB), and 20 GB of free disk space;
-- a Claude plan (Pro or Max) or a ChatGPT plan (Plus or Pro).
+- a Claude plan (Pro or Max), a ChatGPT plan (Plus or Pro), or an API key for Claude.
 
 An Intel Mac can [run igor from source](docs/development.md#run-it-from-source).
 
@@ -50,11 +50,11 @@ An Intel Mac can [run igor from source](docs/development.md#run-it-from-source).
 
 1. **Press Set up igor on this Mac.** Nothing starts or downloads before that. Is your igor on another Mac already? Then
    choose the other button, and [this app is its window](docs/using-igor.md#an-igor-that-runs-somewhere-else).
-2. **Pick Claude or ChatGPT.** igor then gets the assistants' computer ready: a 2.4 GB download, only this once.
-3. **Sign in.** Claude gives you a code to paste into igor (its page says Claude Code: that's the Claude in igor's
-   computer). ChatGPT asks for the code igor shows.
-4. **Connect your apps**, or leave that for [later](#connect-your-stuff).
-5. **Name your first assistant.** It says hello, and you're set.
+2. **Connect Claude or ChatGPT**, or both: press the button and sign in on their page. Meanwhile igor gets the assistants' computer
+   ready, a 2.4 GB download, only this once. Claude has to wait for it.
+3. **Connect your apps**, or leave that for [later](#connect-your-stuff).
+4. **Choose where to chat.** igor is always there. A Matrix app like Element or Beeper is, too, if you want.
+5. **Say your name, and name your first assistant.** It says hello, and you're set.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-run-dark.webp">
@@ -65,17 +65,17 @@ From then on, just write to it. What else it can do is in the [guide](docs/using
 
 ## Connect your stuff
 
-Everything is off until you turn it on in **Connectors**. One that igor finds ready on your Mac is marked; any other says what
-it needs once it's on.
+Your assistants reach nothing of yours until you connect it. In **Connectors**, press **Connect**, and igor goes through it with you.
 
-| | What it needs |
+| | What you need |
 |---|---|
 | **Proton Mail** | [Proton Mail Bridge](https://proton.me/mail/bridge), which comes with Proton's paid plans |
-| **Proton Calendar, Drive and Pass** | A small program for the Terminal, for each of them |
+| **Proton Calendar, Proton Drive** | Your Proton account |
+| **Proton Pass** | Pass Plus or a Proton bundle |
 | **Beeper** (WhatsApp, Signal, Telegram, …) | [Beeper Desktop](https://www.beeper.com/download) |
-| **Anything else** | An [MCP](https://modelcontextprotocol.io) server: the name of an npm package, a command or a URL |
+| **Anything else** | An [MCP](https://modelcontextprotocol.io) server: a package from npm, a command or a web address |
 
-The steps for each are in [docs/connectors.md](docs/connectors.md), and those for voice notes, too.
+More about each, and about voice notes, is in [docs/connectors.md](docs/connectors.md).
 
 ## Ways in
 
@@ -121,6 +121,8 @@ igor start
 igor open    # prints a link for your own browser
 ```
 
+Claude's and ChatGPT's sign-in pages end on one that doesn't load then. Press **The page didn't load**, and paste its address.
+
 The igor app on your own Mac can be its window, too: press **Use an igor that runs somewhere else** there, and paste that link.
 
 igor starts when its user logs in on that Mac, so turn on automatic login there (System Settings, Users & Groups), or run
@@ -154,7 +156,7 @@ the background, notices and turns the computer off. (If you had stopped it befor
 ## Troubleshooting
 
 **Something hangs or can't connect.** If you use a firewall like LuLu or Little Snitch, look for its questions. igor's own
-programs (Bun, Lima, Colima and Docker) have to reach the internet.
+programs (Bun, Lima, Colima, Docker, and those for Proton if you use them) have to reach the internet.
 
 **igor can't start, or doesn't answer.** The window says why when igor knows. **Show Logs in Finder**, in the Help menu, has
 the rest. In a terminal that is `igor status`, `igor logs` and `igor restart`.
@@ -171,7 +173,7 @@ Something else? [Open an issue](https://github.com/DaniGuardiola/igor/issues).
 
 ## More
 
-- [Using igor](docs/using-igor.md): talking, reminders, memory, what they do on their own and what they ask
+- [Using igor](docs/using-igor.md): talking, reminders, memory, what they do on their own and what they ask, Claude and ChatGPT
 - [Connectors](docs/connectors.md) and [igor on your phone](docs/phone.md)
 - [Development](docs/development.md): run it from source and change it · [Architecture](docs/architecture.md) ·
   [Releasing](docs/releasing.md)

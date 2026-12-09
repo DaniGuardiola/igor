@@ -21,6 +21,7 @@ import { Segmented } from '@web/components/ui/segmented'
 import { Spinner } from '@web/components/ui/spinner'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
+import { MatrixFix, MatrixPill } from '@web/components/matrix-state'
 import { keys, useAgentAvatars, useAgentBySlug, useAgentDetail, useBrains, useConnectors, useMatrixAccounts, useMemory } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 import { cn, formatBytes, formatRelative } from '@web/lib/utils'
@@ -221,7 +222,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
             />
           </Section>
 
-          <Section title="Brain">
+          <Section title="Provider">
             <div className="grid gap-2.5 sm:grid-cols-2">
               {(brains.data ?? []).map((b) => {
                 const st = brainState(b)
@@ -343,12 +344,11 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
           <Section title="Matrix" description="Talk to them from a Matrix app like Element or Beeper. Same conversation as here.">
             {detail.matrix ? (
               <div className="mb-3 flex items-center gap-2 text-[13.5px]">
-                <Pill tone={detail.matrix.state === 'connected' ? 'success' : detail.matrix.state === 'error' ? 'danger' : 'neutral'} dot>
-                  {detail.matrix.state === 'connected' ? 'Connected' : detail.matrix.state === 'error' ? 'Not working' : 'Off'}
-                </Pill>
-                <span className="truncate text-muted-foreground" title={detail.matrix.botUserId}>
+                <MatrixPill state={detail.matrix.state} />
+                <span className="min-w-0 flex-1 truncate text-muted-foreground" title={detail.matrix.botUserId}>
                   {detail.matrix.detail ?? detail.matrix.botUserId}
                 </span>
+                {currentBot ? <MatrixFix id={currentBot} state={detail.matrix.state} /> : null}
               </div>
             ) : null}
             {matrixAccounts.data && matrixAccounts.data.length > 0 ? (

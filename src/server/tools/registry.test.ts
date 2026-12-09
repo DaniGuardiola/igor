@@ -1,17 +1,12 @@
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dummyTools, makeCtx, prepareHome, stubServices, testAgent } from '../brains/smoke-harness'
+import { makeCtx, prepareHome, stubServices, testAgent } from '../brains/smoke-harness'
 import type { ToolDef } from './types'
 
-const { home, port } = await prepareHome()
+const { home } = await prepareHome()
 const { openDb } = await import('../db')
 const { createTools } = await import('./registry')
 const { createApprovals } = await import('./approvals')
-const { isLocalRequest, createMcpEndpoints } = await import('./mcp-endpoint')
-const { serve } = await import('@hono/node-server')
-const { Hono } = await import('hono')
-const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
-const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
 openDb()
 
 const agent = testAgent()
@@ -29,11 +24,6 @@ const tool = (over: Partial<ToolDef> & { timeoutMs?: number }): ToolDef => ({
   run: async () => ({ content: [{ type: 'text', text: 'ok' }] }),
   ...over,
 })
-
-const app = new Hono()
-app.route('/', tools.mcpRoutes())
-const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port })
-after(() => server.close())
 
 test('forAgent concatenates providers, dedupes names and skips failing providers', async () => {
   tools.addProvider('a', () => [tool({ name: 'one' }), tool({ name: 'two' })])
@@ -105,65 +95,4 @@ test('execute: external asks only in background runs', async () => {
   await tools.execute(send, {}, ctx('r', false))
   assert.equal(asked, 1)
   off()
-})
-
-test('MCP endpoint: list + call through a real MCP client, closed tokens stop working', async () => {
-  let current: ReturnType<typeof ctx> | null = ctx('run-mcp')
-  const ep = tools.openMcp(dummyTools(), () => current)
-  assert.equal(ep.url, `http://127.0.0.1:${port}/mcp/${ep.token}`)
-  const client = new Client({ name: 'test', version: '0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(ep.url)))
-  const listed = await client.listTools()
-  assert.deepEqual(
-    listed.tools.map((t) => t.name),
-    ['echo', 'wait_seconds', 'pay'],
-  )
-  assert.equal(listed.tools[0].annotations?.readOnlyHint, true)
-  const res = await client.callTool({ name: 'echo', arguments: { text: 'hi' } })
-  assert.deepEqual(res.content, [{ type: 'text', text: 'echo: hi' }])
-  const unknown = await client.callTool({ name: 'nope', arguments: {} })
-  assert.equal(unknown.isError, true)
-  current = null
-  const noRun = await client.callTool({ name: 'echo', arguments: { text: 'x' } })
-  assert.equal(noRun.isError, true)
-  await client.close()
-  ep.close()
-  const gone = await fetch(ep.url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
-  })
-  assert.equal(gone.status, 404)
-})
-
-test('MCP endpoint sends progress heartbeats while a slow tool runs', async () => {
-  const eps = createMcpEndpoints(
-    (t, a, c) => t.run(a as Record<string, unknown>, c),
-    () => 'http://127.0.0.1',
-    { heartbeatMs: 40 },
-  )
-  const hbServer = serve({ fetch: eps.routes().fetch, hostname: '127.0.0.1', port: 0 })
-  await new Promise((r) => hbServer.once('listening', r))
-  const hbPort = (hbServer.address() as { port: number }).port
-  const slow = tool({ name: 'slow', run: async () => (await new Promise((r) => setTimeout(r, 250)), { content: [{ type: 'text', text: 'done' }] }) })
-  const ep = eps.open([slow], () => ctx('run-hb'))
-  const client = new Client({ name: 'test', version: '0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${hbPort}/mcp/${ep.token}`)))
-  const beats: number[] = []
-  const res = await client.callTool({ name: 'slow', arguments: {} }, undefined, { onprogress: (p) => beats.push(p.progress) })
-  assert.deepEqual(res.content, [{ type: 'text', text: 'done' }])
-  assert.ok(beats.length >= 3, `expected heartbeats, got ${beats.length}`)
-  await client.close()
-  ep.close()
-  hbServer.close()
-})
-
-test('MCP endpoint refuses requests that came through the tunnel', async () => {
-  const ep = tools.openMcp(dummyTools(), () => ctx())
-  const r = await fetch(ep.url, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '1.2.3.4' }, body: '{}' })
-  assert.equal(r.status, 404)
-  ep.close()
-  assert.equal(isLocalRequest(new Headers({ host: '127.0.0.1:7420' })), true)
-  assert.equal(isLocalRequest(new Headers({ host: 'igor.example.org' })), false)
-  assert.equal(isLocalRequest(new Headers({ host: 'localhost:7420', 'x-forwarded-for': '1.1.1.1' })), false)
 })

@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { Banking, BankError, jwt, Store } from './bank'
+import { bank, Banking, BankError, jwt, Store } from './bank'
 import { copyDownload, newMessageEvents, pollMessages, type BeeperCheckpoint, type BeeperSearchPage } from './beeper'
 import { effectFor, fillApproval, mcpRegistryTimeout, nativeTimeouts, toolName, trimDescription, withDeadline } from './connectors'
 import { driveTools, summarize } from './drive'
 import { groupIds, mailEvent, parseId } from './mail'
 import type { ConnectorEvent } from '../services'
-import type { McpSpec } from './common'
+import { Flow } from '../flow'
+import { connectorDir, type McpSpec } from './common'
+import { findhub } from './findhub'
 import type { McpTool } from './mcp-client'
+import { resolveBin } from './proc'
 
 test('tool names are short, prefixed and model-safe', () => {
   assert.equal(toolName('mail', 'search'), 'mail_search')
@@ -162,6 +166,28 @@ test('bank: jwt signs with RS256; client maps errors without leaking bodies', as
   await assert.rejects(ok.balances(bankId, 'acc1'), (e: BankError) => e.code === 'RATE_LIMITED', 'respects retryAt without calling the API')
   await assert.rejects(ok.transactions({ bankId, accountId: 'nope' }), /doesn't belong/)
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('what igor can’t sign in to itself shows up, and connects, only with what was linked elsewhere', async () => {
+  const flow = new Flow(0, () => {})
+  assert.equal(bank.available!(), false)
+  assert.equal(findhub.available!(), false)
+  await assert.rejects(bank.connect!(flow), /No bank is linked/)
+  await assert.rejects(findhub.connect!(flow), /isn’t signed in to Google/)
+
+  const linked = (name: string) => ({ id: name, aspsp: { name, country: 'FI' }, sessionId: 's', accounts: [], expiresAt: '2099-01-01T00:00:00Z' })
+  await new Store(connectorDir('bank')).update((d) => {
+    d.app = { id: 'a', privateKey: '' }
+    d.banks = [linked('Example Bank'), linked('Other Bank')]
+  })
+  assert.equal(bank.available!(), true)
+  assert.deepEqual(await bank.connect!(flow), { account: 'Example Bank, Other Bank' })
+  assert.equal((await bank.health()).state, 'ready')
+  fs.rmSync(connectorDir('bank'), { recursive: true })
+})
+
+test('the Find Hub worker is Python that can be read', { skip: !resolveBin('python3') }, () => {
+  execFileSync(resolveBin('python3')!, ['-I', '-c', 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf8").read())', path.join(import.meta.dirname, 'findhub-helper/worker.py')])
 })
 
 test('bank transactions page with cursors and dedupe', async () => {

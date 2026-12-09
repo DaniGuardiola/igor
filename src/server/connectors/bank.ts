@@ -323,23 +323,28 @@ async function health(): Promise<Health> {
   try {
     data = await banking().store.read()
   } catch {
-    return needsSetup("The saved bank settings can't be read.")
+    return needsSetup('The saved bank settings can’t be read.')
   }
-  if (!data.app || data.banks.length === 0) return needsSetup(`Banking isn't connected yet: no banks are linked.`)
+  if (!data.app || data.banks.length === 0) return needsSetup('No bank is linked.')
   const expired = data.banks.filter((b) => b.needsReconnect || Date.parse(b.expiresAt) <= Date.now())
-  if (expired.length === data.banks.length) return needsSetup(`Bank access ended for ${expired.map((b) => b.aspsp.name).join(', ')}; it needs re-linking.`)
+  if (expired.length === data.banks.length) return needsSetup(`Access ended for ${expired.map((b) => b.aspsp.name).join(', ')}, and igor can’t renew it yet.`)
   return ready
 }
 
 export const bank: ConnectorDef = {
   id: ID,
   name: 'Banks',
-  description: 'Read-only view of your bank accounts through Enable Banking.',
+  description: 'Your bank accounts, to look at only.',
   icon: 'landmark',
   capabilities: ['See accounts and balances', 'Read transactions', 'No payments'],
   health,
-  connected: () => existsSync(path.join(connectorDir(ID), 'banking.json')),
+  via: 'Enable Banking',
+  available: () => existsSync(path.join(connectorDir(ID), 'banking.json')),
+  // what's linked was linked elsewhere, so there's nothing to sign out of either
+  async connect() {
+    const { app, banks } = await banking().store.read()
+    if (!app || !banks.length) throw new Error('No bank is linked, and igor can’t link one yet.')
+    return { account: [...new Set(banks.map((b) => b.aspsp.name))].join(', ') }
+  },
   native: { tools: bankTools },
-  setupHint:
-    "Your banks are linked through Enable Banking, read-only: assistants can see balances and transactions but can't pay. Linking a bank, or re-linking one when its access ends (about every 180 days), can't be done from igor yet.",
 }

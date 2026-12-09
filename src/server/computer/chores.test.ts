@@ -57,12 +57,21 @@ test("images: all tags of igor's repo but the current one and :previous", () => 
   assert.deepEqual(imagesToPrune(lines, ['', 'igor-computer:previous'], 'igor-computer'), ['igor-computer:aaa', 'igor-computer:bbb'])
 })
 
-test('backups: read-only volume, no network, caches left out; newest four kept', () => {
+test('backups: read-only volume, no network, caches and sign-ins left out; newest four kept', () => {
   const args = backupRunArgs('igor-computer-config', 'igor-computer:abc')
   assert.ok(args.includes('type=volume,source=igor-computer-config,target=/v,readonly'))
   assert.deepEqual(args.slice(args.indexOf('--network'), args.indexOf('--network') + 2), ['--network', 'none'])
   const script = args[args.length - 1]
-  for (const ex of ["--exclude='./scratch'", "--exclude='node_modules'", "--exclude='./chrome/*/Cache'", "--exclude='./go/pkg/mod'", "--exclude='./.cargo/registry'", "--exclude='.venv'"])
+  for (const ex of [
+    "--exclude='./.claude/.credentials.json*'",
+    "--exclude='./.codex/auth.json*'",
+    "--exclude='./scratch'",
+    "--exclude='node_modules'",
+    "--exclude='./chrome/*/Cache'",
+    "--exclude='./go/pkg/mod'",
+    "--exclude='./.cargo/registry'",
+    "--exclude='.venv'",
+  ])
     assert.ok(script.includes(ex), ex)
   assert.match(script, /zstd/)
   assert.equal(backupName(new Date('2026-12-06T23:00:00Z')), 'computer-2026-12-06.tar.zst')

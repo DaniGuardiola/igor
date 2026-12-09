@@ -5,13 +5,31 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { logger } from '../log'
-import { PROGRESS_HEARTBEAT_MS, toMcpTool, type Execute } from '../tools/mcp-endpoint'
-import type { ToolContext, ToolDef } from '../tools/types'
+import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 
 const log = logger('claude-mcp')
 
 /** Claude's per-call limit for igor's tools: above the 30-minute approval wait, below the silence watchdog. */
 export const IGOR_TOOL_TIMEOUT_MS = 45 * 60_000
+
+/** How often a long tool call tells the client it is still alive (Claude Code drops calls silent for 300 s). */
+const PROGRESS_HEARTBEAT_MS = 30_000
+
+type Execute = (tool: ToolDef, args: unknown, ctx: ToolContext) => Promise<ToolResult>
+
+/** MCP `tools/list` entry for a ToolDef. */
+function toMcpTool(t: ToolDef) {
+  return {
+    name: t.name,
+    description: t.description,
+    inputSchema: t.inputSchema,
+    annotations: {
+      readOnlyHint: t.effect === 'read',
+      destructiveHint: t.effect === 'destructive',
+      openWorldHint: t.effect === 'external' || t.effect === 'money',
+    },
+  }
+}
 
 /**
  * An SDK MCP server (`mcpServers: { igor: … }`) serving `tools`. `ctx` returns the context of the run
@@ -29,6 +47,7 @@ export function igorSdkServer(name: string, tools: ToolDef[], execute: Execute, 
     // Stop the tool when Claude gives up on the call (interrupt, cancel) or the run stops.
     const signal = AbortSignal.any([run.signal, extra.signal])
     const callCtx: ToolContext = { ...run, signal, markSent: () => run.markSent(), activity: (t: string) => run.activity(t) }
+    // Progress heartbeats keep slow calls (approvals, long connector work) from hitting client idle timeouts.
     const progressToken = req.params._meta?.progressToken
     let beats = 0
     const heartbeat =
