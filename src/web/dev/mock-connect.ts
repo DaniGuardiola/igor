@@ -141,8 +141,13 @@ export function makeFlows(speed: number) {
       f.you({ title: 'Make the account', action: { label: 'Open matrix.org', url: 'https://account.matrix.org/register' } })
       await pause(6_000, f.signal)
     } else {
-      id = (await f.ask({ title: 'Its Matrix ID', detail: 'Only your assistant uses it: its name, picture and chats are replaced.', fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@helper:matrix.org' }] }))
-        .id!
+      id = (
+        await f.ask({
+          title: 'Its Matrix ID',
+          detail: 'Only your assistant uses it: its name, picture and chats are replaced.',
+          fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@helper:matrix.org' }],
+        })
+      ).id!
       // it comes back from that page by itself, or they'd rather type a password
       const password = f.ask({
         title: 'Sign in on matrix.org',

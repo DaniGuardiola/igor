@@ -29,6 +29,7 @@ import { createMatrix } from './channels/matrix/matrix'
 import { createTranscription } from './transcription'
 import { startHttp } from './http/server'
 import { startLocalView } from './http/view'
+import { startSignInReminders } from './brains/sign-in-reminder'
 import { bus } from './bus'
 
 const log = logger('main')
@@ -77,6 +78,8 @@ async function main() {
     if (e.type === 'brains.changed') void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
   })
   void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
+  // a sign-in that ends by itself is said in a chat before it does
+  startSignInReminders(s)
   const version = [VERSION.version, VERSION.build && `(${VERSION.build}, ${VERSION.commit})`].filter(Boolean).join(' ')
   log.info(`igor ${version} is up on ${localAddress()}${IS_SERVICE ? '' : `. "${COMMAND} open" opens it`}`)
   if (IS_SERVICE) background(s)
