@@ -367,6 +367,7 @@ export class MatrixChannel {
     await this.markDirect(roomId, old)
     for (const r of old) await client.leave(r).catch((e) => log.warn(`${this.id}: couldn't leave old room ${r}: ${(e as Error).message}`))
     await this.waitForRoom(roomId)
+    void this.deps.s.agents.helloOnMatrix(this.agentId).catch((e) => log.warn(`${this.id}: couldn't say hello in the new chat`, e))
   }
 
   /** Record the room as the bot's DM with the owner (m.direct), dropping rooms it is leaving. Best effort. */

@@ -25,6 +25,42 @@ test('its first words go to Matrix, too, and only those', async () => {
   }
 })
 
+test('a chat on Matrix that opens after it said hello gets a hello of its own, not the same words again', async () => {
+  const k = makeServices()
+  k.matrix.room = false
+  try {
+    const ada = await k.s.agents.create({ ...ADA, hello: true })
+    await waitFor(() => k.s.threads.messages(ada.mainThreadId, { limit: 10 }).messages.length > 0 && !k.s.conversation.isRunning(ada.mainThreadId))
+    assert.equal(k.matrix.sent.length, 0, 'no chat there yet')
+    const first = k.s.threads.messages(ada.mainThreadId, { limit: 10 }).messages[0]!
+
+    k.matrix.room = true
+    await k.s.agents.helloOnMatrix(ada.id)
+    await waitFor(() => k.matrix.sent.length > 0 && !k.s.conversation.isRunning(ada.mainThreadId))
+    const { messages } = k.s.threads.messages(ada.mainThreadId, { limit: 10 })
+    assert.equal(messages.length, 2, 'one thread: the hello for Matrix shows in igor too')
+    assert.deepEqual(
+      k.matrix.sent.map((o) => o.message.id),
+      [messages[1]!.id],
+    )
+    assert.notEqual(messages[1]!.id, first.id)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a new chat on Matrix before it has said anything gets no extra hello', async () => {
+  const k = makeServices()
+  try {
+    const ada = await k.s.agents.create(ADA)
+    await k.s.agents.helloOnMatrix(ada.id)
+    assert.equal(k.s.conversation.isRunning(ada.mainThreadId), false)
+    assert.equal(k.s.threads.messages(ada.mainThreadId, { limit: 10 }).messages.length, 0)
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('when its account can’t be attached it is made all the same, and its chat says so', async () => {
   const k = makeServices()
   k.matrix.attach = async () => {

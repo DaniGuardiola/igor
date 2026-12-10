@@ -359,7 +359,8 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
   (`cross-signing.ts`), with the recovery key of an account that has keys already, or with new ones. Only the session is kept,
   no password; the owner's own account is refused. The owner picks an account per agent in its settings. Inbound
   text/images/files/voice (voice → Groq transcription) become user messages in the agent's main thread. Outbound: assistant
-  replies to Matrix-originated turns, `send_to_user` messages, approvals, takeover links. Typing while running, 👀 after 20 s. A
+  replies to Matrix-originated turns, `send_to_user` messages, approvals, takeover links, and the first words of an agent once
+  its DM exists. A DM that opens after the agent has spoken gets a short hello of its own (`helloOnMatrix`), not those again. Typing while running, 👀 after 20 s. A
   bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no rooms (`channels/matrix/retire.ts`).
 
 ## Security

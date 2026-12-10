@@ -252,22 +252,26 @@ export function stubScheduler(): SchedulerService {
   return { tools: () => [], start() {}, stop() {} }
 }
 
-export function stubMatrix(): MatrixService & { attached: [string, string][]; detached: string[]; sent: Outbound[] } {
+/** `room`: whether an attached agent's chat with the owner is open already */
+export function stubMatrix(): MatrixService & { attached: [string, string][]; detached: string[]; sent: Outbound[]; room: boolean } {
   const sent: Outbound[] = []
   const unavailable = () => {
     throw new Error('Matrix is not available here.')
   }
   const attached: [string, string][] = []
   const detached: string[] = []
-  return {
+  type Stub = MatrixService & { attached: [string, string][]; detached: string[]; sent: Outbound[]; room: boolean }
+  const stub: Stub = {
     attached,
     detached,
     sent,
-    send: (o) => void sent.push(o),
+    room: true,
+    send: (o: Outbound) => void sent.push(o),
     async start() {},
     async stop() {},
-    status() {
-      return null
+    status(agentId: string) {
+      const a = attached.find((x) => x[1] === agentId)
+      return a ? { botUserId: '@bot:example.org', roomId: stub.room ? '!chat:example.org' : null, state: 'connected' as const, detail: null } : null
     },
     accounts() {
       return []
@@ -278,10 +282,11 @@ export function stubMatrix(): MatrixService & { attached: [string, string][]; de
     async attach(channelId, agentId) {
       attached.push([channelId, agentId])
     },
-    async detach(agentId) {
+    async detach(agentId: string) {
       detached.push(agentId)
     },
   }
+  return stub
 }
 
 export function stubTranscription(): TranscriptionService {

@@ -579,14 +579,45 @@ export function createAgents(s: Services): AgentsService {
     s.conversation.kickoff(agent.mainThreadId, lines.join('\n'))
   }
 
-  /** Its first words go to Matrix, too: the chat that opens there would be empty. */
-  function alsoOnMatrix(agent: Agent) {
+  /**
+   * Its first words go to Matrix, too, when there's a chat with the owner there already. One that opens later gets a
+   * hello of its own (helloOnMatrix), not these again. `there`: they're for that chat.
+   */
+  function alsoOnMatrix(agent: Agent, there = false) {
     const off = bus.onThread(agent.mainThreadId, ({ data }) => {
       const { name, value } = data as { name?: string; value?: unknown }
       const message = name === IgorEvent.message && (value as Message).role === 'assistant' ? (value as Message) : null
-      if (message) s.matrix.send({ agentId: agent.id, threadId: agent.mainThreadId, message, kind: 'push' })
+      if (message && (there || s.matrix.status(agent.id)?.roomId)) s.matrix.send({ agentId: agent.id, threadId: agent.mainThreadId, message, kind: 'push' })
       if (message || (name === IgorEvent.run && (value as { status: string }).status !== 'running')) off()
     })
+  }
+
+  /** when the run it's doing is over (a hello mustn't be taken for its answer) */
+  const idle = (threadId: string) =>
+    new Promise<void>((resolve) => {
+      if (!s.conversation.isRunning(threadId)) return resolve()
+      const done = () => (clearTimeout(t), off(), resolve())
+      const t = setTimeout(done, 10 * 60_000)
+      const off = bus.onThread(threadId, ({ data }) => {
+        const { name, value } = data as { name?: string; value?: { status?: string } }
+        if (name === IgorEvent.run && value?.status !== 'running') done()
+      })
+    })
+
+  /**
+   * A new chat with the owner on Matrix: it says hello there, so that chat doesn't start empty, nor with what it said
+   * in igor already. Before it has said anything, its first words go there anyway (alsoOnMatrix).
+   */
+  async function helloOnMatrix(id: string) {
+    const agent = get(id)
+    if (!agent || !hasReply(agent.mainThreadId)) return
+    await idle(agent.mainThreadId)
+    if (!get(id)) return
+    alsoOnMatrix(agent, true)
+    s.conversation.kickoff(
+      agent.mainThreadId,
+      `[${ownerName()} can now write to you on Matrix too, in a new chat with you there. What you say now is the first message in that chat. Say hello there in one short sentence. Don't repeat what you said before and don't explain anything.]`,
+    )
   }
 
   /** What a draft is told when it starts: who it's talking to and what it could connect to. */
@@ -865,6 +896,7 @@ export function createAgents(s: Services): AgentsService {
     },
 
     greet,
+    helloOnMatrix,
 
     async greetDrafts() {
       for (const a of list()) if (a.setup) await greet(a.id)

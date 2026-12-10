@@ -63,6 +63,8 @@ export interface AgentsService {
   greet(id: string): Promise<boolean>
   /** greet() every draft, and the hellos still to come: when a brain turns ready (main.ts listens for brains.changed) */
   greetDrafts(): Promise<void>
+  /** a new Matrix chat with the owner opened: it says hello there (once it has said something in igor) */
+  helloOnMatrix(id: string): Promise<void>
   /** notes about the owner's changes since the agent's last main-thread turn, by kind (taken = cleared) */
   takeNotes(id: string): Record<string, string>
   /** a turn that took notes failed: put them back (a newer note of the same kind wins) */

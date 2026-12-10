@@ -268,7 +268,7 @@ test('its chat: waiting until the owner accepts, and it shows when they leave', 
   await online(hs, async () => {
     const { dataDir, homeserver } = await signIn(hs, [])
     const agent = { id: 'a1', name: 'Ada', avatar: null, mainThreadId: 'm1' }
-    const s = { agents: { get: () => agent }, conversation: { isRunning: () => false }, approvals: { pending: () => [] } } as any
+    const s = { agents: { get: () => agent, helloOnMatrix: async () => {} }, conversation: { isRunning: () => false }, approvals: { pending: () => [] } } as any
     const row = { id: 'matrix-1', agentId: 'a1', enabled: true, config: { homeserver, botUserId: USER, ownerUserId: SAM, roomId: '', dataDir } }
     const channel = new MatrixChannel(row, agent, { s, db: openDb(), saveFile: () => ({ id: '', path: '' }), publicUrl: () => '' })
     const becomes = async (state: string) => {

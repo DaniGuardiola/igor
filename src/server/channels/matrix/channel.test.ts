@@ -72,7 +72,7 @@ function setup(opts: SetupOpts = {}) {
       pending: (agentId: string) => db.prepare("SELECT id FROM approval WHERE status = 'pending' AND agent_id = ?").all(agentId),
     },
     transcription: { available: () => !!opts.transcribe, transcribe: (p: string) => opts.transcribe!(p) },
-    agents: { get: () => ({ id: 'ag1', mainThreadId: 'main1', ...(opts.agent ?? { name: 'Ada', avatar: null }) }) },
+    agents: { get: () => ({ id: 'ag1', mainThreadId: 'main1', ...(opts.agent ?? { name: 'Ada', avatar: null }) }), helloOnMatrix: async () => {} },
   }
   const files: any[] = []
   let n = 0
