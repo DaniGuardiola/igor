@@ -20,10 +20,10 @@ export function formattedMessage(text: string) {
   }
 }
 
-/** Text that should go out for a message: its text parts, joined. Thinking/tool parts never leave. */
+/** Text that should go out for a message: its text parts, joined. Thinking/tool parts and private notes never leave. */
 export function outboundText(parts: MessagePart[]): string {
   return parts
-    .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text')
+    .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text' && !p.private)
     .map((p) => p.text.trim())
     .filter(Boolean)
     .join('\n\n')

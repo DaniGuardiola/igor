@@ -165,7 +165,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. The card shows under your reply; mention it in your text. When a connection would help, show the card right away instead of asking whether to.',
+        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. The card shows under your reply to the owner (not in a turn they did not start); mention it in your text. When a connection would help, show the card right away instead of asking whether to.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -178,7 +178,9 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
         additionalProperties: false,
       },
       describe: (a) => `Show a card: ${String(a?.title ?? '').slice(0, 60)}`,
-      async run(args) {
+      async run(args, ctx) {
+        // a card is part of a reply to the owner; a turn they didn't start reaches them only as send_to_user text
+        if (!ctx.userInitiated) return errorResult(`Cards only show in a reply to ${ownerName()}. This turn is private: say it in words with send_to_user.`)
         const part = normalizeAction(args)
         if (typeof part === 'string') return errorResult(part)
         if (part.action === 'open_connector' && part.target) {

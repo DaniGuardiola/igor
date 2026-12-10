@@ -293,7 +293,9 @@ function ComposerDock({ children }: { children: ReactNode }) {
 }
 
 function LiveTurnView({ item, thread }: { item: Extract<ReturnType<typeof buildTimeline>[number], { kind: 'live' }>; thread: ThreadController }) {
-  const { live, approvals, outcome } = item
+  const { approvals, outcome } = item
+  // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
+  const live = item.live.private ? { ...item.live, parts: item.live.parts.map((p) => (p.type === 'text' ? { ...p, private: true as const } : p)) } : item.live
   const running = live.status === 'running'
   // Split the live parts where messages arrived mid-run, so they show where the agent took them.
   const segments: { parts: typeof live.parts; after?: (typeof live.interjections)[number] }[] = []

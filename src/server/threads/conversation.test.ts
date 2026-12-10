@@ -45,7 +45,11 @@ test('a web message runs the brain and stores the folded reply', async () => {
     for (let i = 1; i < events.length; i++) assert.equal(events[i].seq, events[i - 1].seq + 1)
     assert.equal(k.s.threads.get(agent.mainThreadId)!.status, 'idle')
     assert.equal(runs(agent.mainThreadId)[0].status, 'done')
-    assert.equal(k.outbound.length, 0, 'web turns are not pushed anywhere')
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, textOf(o.message)]),
+      [['reply', 'You said: hello there']],
+      'the reply goes everywhere the owner talks to it',
+    )
     // input header
     assert.match(k.brain.stats.inputs[0].text, /^\[web · \w{3} \d{1,2} \w{3} \d{2}:\d{2}\]\nhello there$/)
   } finally {
@@ -241,10 +245,15 @@ test('a task that calls send_to_user is not nudged', async () => {
   }
 })
 
-test('a helper reports back to its parent thread, which relays it', async () => {
+test('a helper reports back to its parent thread; that turn is private, so only send_to_user reaches the owner', async () => {
   const k = makeServices({
     brain: {
-      script: (t) => (t.opts.threadId === t.ctx.mainThreadId ? [{ text: 'the helper found 3 flights' }] : [{ text: '3 flights under $100' }]),
+      script: (t) =>
+        t.opts.threadId !== t.ctx.mainThreadId
+          ? [{ text: '3 flights under $100' }]
+          : t.turn === 1
+            ? [{ text: 'the helper found 3 flights' }]
+            : [{ tool: 'send_to_user', args: { text: 'Found 3 flights under $100.' } }],
     },
   })
   try {
@@ -256,12 +265,21 @@ test('a helper reports back to its parent thread, which relays it', async () => 
       parentThreadId: agent.mainThreadId,
     })
     await waitFor(() => k.outbound.length === 1, 3000, 'relay')
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
     assert.equal(runs(helper).length, 1, 'helpers are not nudged')
+    assert.equal(runs(agent.mainThreadId).length, 2, 'the private turn ended with text: one reminder')
+    assert.ok(k.brain.stats.inputs.at(-1)!.text.endsWith(nudgeText()))
     const main = k.s.threads.messages(agent.mainThreadId).messages
     assert.equal(main[0].role, 'system')
     assert.match(textOf(main[0]), /^Helper finished \(“Flights”\): 3 flights under \$100$/)
+    assert.equal(main.filter((m) => m.role === 'system').length, 1, 'the reminder is never stored')
+    // what it wrote to itself is a note, not a reply
+    assert.deepEqual(
+      main[1].parts.filter((p) => p.type === 'text'),
+      [{ type: 'text', text: 'the helper found 3 flights', private: true }],
+    )
     assert.equal(k.outbound[0].kind, 'push')
-    assert.equal(textOf(k.outbound[0].message), 'the helper found 3 flights')
+    assert.equal(textOf(k.outbound[0].message), 'Found 3 flights under $100.')
   } finally {
     await k.dispose()
   }
@@ -592,9 +610,10 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
   try {
     const agent = await newAgent(k.s)
     const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', source: 'agent', parentThreadId: agent.mainThreadId })
-    await waitFor(() => k.outbound.length === 1, 3000, 'first relay')
+    const reports = () => k.s.threads.messages(agent.mainThreadId).messages.filter((m) => m.role === 'system').length
+    await waitFor(() => reports() === 1, 3000, 'first report')
     await k.s.conversation.post(helper, { text: 'Sam finished on the computer: done.', source: 'takeover' })
-    await waitFor(() => k.outbound.length === 2, 3000, 'second relay')
+    await waitFor(() => reports() === 2, 3000, 'second report')
     assert.deepEqual(seen, [
       { trigger: 'agent', userInitiated: false },
       { trigger: 'agent', userInitiated: false },
@@ -683,6 +702,85 @@ test('a failed tool call is stored as failed (ChatGPT shape)', async () => {
       .parts.find((p) => p.type === 'tool') as any
     assert.equal(tool.status, 'error')
     assert.equal(tool.result, 'clock is broken')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('the owner writing into a private turn makes it theirs: the reply reaches them as one', async () => {
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ wait: 200 }, { text: 'here is what the helper found' }] : []) } })
+  try {
+    const agent = await newAgent(k.s)
+    const { events, off } = collect(agent.mainThreadId)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Helper finished: 3 flights', source: 'system' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'what did it find?', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    off()
+    const flags = events.filter((e) => e.type === 'CUSTOM' && e.data.name === 'igor.run' && (e.data.value as any).status === 'running').map((e) => (e.data.value as any).private)
+    assert.deepEqual(flags, [true, false])
+    assert.equal(k.outbound.length, 1)
+    assert.equal(k.outbound[0].kind, 'reply')
+    assert.match(textOf(k.outbound[0].message), /here is what the helper found$/)
+    const reply = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
+    assert.ok(
+      reply.parts.every((p) => p.type !== 'text' || !p.private),
+      'a reply, not a note',
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test("a reminder about a private turn never rides along with the owner's next message", async () => {
+  const k = makeServices({ brain: { rejectSteer: true, script: (t) => (t.turn === 1 ? [{ wait: 150 }, { text: 'noted the helper result' }] : [{ text: 'it found 3 flights' }]) } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Helper finished: 3 flights', source: 'system' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'what did it find?', source: 'web' })
+    await waitFor(() => runs(agent.mainThreadId).length === 2 && !k.s.conversation.isRunning(agent.mainThreadId))
+    await sleep(30)
+    assert.doesNotMatch(k.brain.stats.inputs[1].text, /stays private/)
+    assert.equal(runs(agent.mainThreadId)[1].trigger, 'web')
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, textOf(o.message)]),
+      [['reply', 'it found 3 flights']],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('what a private turn wrote before the owner joined stays a note', async () => {
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing to tell yet' }, { tool: 'get_time' }, { wait: 200 }, { text: 'here it is' }] : []) } })
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Helper finished: 3 flights', source: 'system' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await sleep(60)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'what did it find?', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    const reply = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
+    const texts = reply.parts.filter((p) => p.type === 'text')
+    assert.deepEqual(texts[0], { type: 'text', text: 'nothing to tell yet', private: true })
+    assert.ok(texts.slice(1).every((p) => p.type === 'text' && !p.private))
+    assert.equal(k.outbound.length, 1)
+    assert.doesNotMatch(textOf(k.outbound[0].message), /nothing to tell yet/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a hello igor asked for that fails stays in the app', async () => {
+  const k = makeServices({ brain: { failOpen: 'Claude is signed out.' } })
+  try {
+    const agent = await newAgent(k.s)
+    k.s.conversation.kickoff(agent.mainThreadId, '[Say hello.]')
+    await waitFor(() => runs(agent.mainThreadId).length === 1 && !k.s.conversation.isRunning(agent.mainThreadId))
+    await sleep(30)
+    assert.equal(k.outbound.length, 0)
+    assert.match(textOf(k.s.threads.messages(agent.mainThreadId).messages.at(-1)!), /signed out/)
   } finally {
     await k.dispose()
   }

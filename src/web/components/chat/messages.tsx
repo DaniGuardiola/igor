@@ -1,7 +1,7 @@
 import { Tooltip } from '@web/components/ui/tooltip'
 import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, RotateCcw, Square, Users, X } from 'lucide-react'
 import { motion } from 'motion/react'
-import { memo, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import type { ActionPart, Message, MessagePart, MessageSource } from '@shared/types'
 import { isHiddenTool } from '@shared/thread-reducer'
 import type { PendingMessage } from '@web/lib/use-thread'
@@ -10,9 +10,8 @@ import { Spinner } from '../ui/spinner'
 import { ActionCard } from './action-card'
 import { FilePart } from './file-part'
 import { Markdown } from './markdown'
-import { StepsBlock } from './steps'
 
-type StepPart = Extract<MessagePart, { type: 'tool' } | { type: 'thinking' }>
+import { StepsBlock, type StepPart } from './steps'
 type Block =
   | { kind: 'steps'; parts: StepPart[]; key: string }
   | { kind: 'text'; text: string; key: string }
@@ -31,9 +30,11 @@ export function toBlocks(parts: MessagePart[]): Block[] {
     // show_action shows as its card, not as a step
     if (p.type === 'tool' && isHiddenTool(p.name)) return
     if (p.type === 'action') cards.push({ kind: 'action', part: p, key: `a${i}` })
-    else if (p.type === 'tool' || p.type === 'thinking') {
-      if (last?.kind === 'steps') last.parts.push(p)
-      else blocks.push({ kind: 'steps', parts: [p], key: `s${i}` })
+    else if (p.type === 'tool' || p.type === 'thinking' || (p.type === 'text' && p.private)) {
+      if (p.type === 'text' && !p.text.trim()) return
+      const step: StepPart = p.type === 'text' ? { type: 'text', text: p.text, private: true } : p
+      if (last?.kind === 'steps') last.parts.push(step)
+      else blocks.push({ kind: 'steps', parts: [step], key: `s${i}` })
     } else if (p.type === 'text') {
       if (!p.text.trim()) return
       if (last?.kind === 'text') last.text += `\n\n${p.text}`
@@ -187,15 +188,24 @@ export const AssistantParts = memo(function AssistantParts({
   )
 })
 
+/** A note in the chat (a helper's result, a notice): one line, the rest on a click. */
 export function SystemMarker({ message }: { message: Message }) {
+  const [open, setOpen] = useState(false)
   const text = message.parts
     .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text')
     .map((p) => p.text)
     .join(' ')
+  const long = text.length > 120
   return (
     <div className="flex items-center gap-3 py-1 text-[12.5px] text-subtle-foreground">
       <span className="h-px flex-1 bg-border" />
-      <span className="max-w-[80%] text-center">{text}</span>
+      {long ? (
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn('max-w-[80%] text-center hover:text-muted-foreground', !open && 'line-clamp-1')}>
+          {text}
+        </button>
+      ) : (
+        <span className="max-w-[80%] text-center">{text}</span>
+      )}
       <span className="h-px flex-1 bg-border" />
     </div>
   )

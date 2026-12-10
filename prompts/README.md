@@ -6,7 +6,7 @@ What the assistants are told. Plain markdown, read at runtime by the prompt buil
 | File | What it is | When the model has it |
 |---|---|---|
 | `base.md` | The system prompt template: how to talk, act, follow up, remember, use the computer | every run |
-| `main-thread.md` | Rules for the main conversation (reply text is the message) | `{{thread_rules}}` in main-thread runs |
+| `main-thread.md` | Rules for the main conversation (a reply to the owner is the message; other turns reach them only with `send_to_user`) | `{{thread_rules}}` in main-thread runs |
 | `task-thread.md` | Rules for background runs (only `send_to_user` reaches the owner) | `{{thread_rules}}` in task-thread runs |
 | `setup.md` | How a new assistant sets itself up by chatting (name, purpose, personality, picture, the owner's name) | after `main-thread.md` in `{{thread_rules}}`, only while the agent is a draft (`setup`) |
 | `default-agent.md` | Role and personality written for a new agent when none is given; names no person (the base prompt introduces the owner) | becomes its `AGENTS.md` |

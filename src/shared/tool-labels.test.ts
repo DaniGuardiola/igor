@@ -79,3 +79,7 @@ test('only whole connector names count, and unknown tools are left to the connec
   assert.equal(activityLine('calendar_create_event', { summary: 'Dinner' }), 'Adding an event')
   assert.equal(activityLine('beeper_send_message', { chatID: '!aXbQrTfLmZpWkvJyHU:example.org', text: 'hi' }), 'Sending a message')
 })
+
+test("a private turn's note sums up as a note", () => {
+  assert.equal(summarizeSteps([{ type: 'text', text: 'nothing new', private: true }]), 'Kept a note')
+})

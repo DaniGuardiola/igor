@@ -111,12 +111,12 @@ export interface IncomingMessage {
   externalId?: string
 }
 
-/** Something that should reach the owner outside the web app (Matrix). */
+/** Something that should reach the owner outside the web app (Matrix; the Mac app's notices take the pushes). */
 export interface Outbound {
   agentId: string
   threadId: string
   message: Message
-  /** reply = answer to a Matrix-originated turn; push = send_to_user/notice from background work */
+  /** reply = answer to the owner's turn (web or Matrix); push = send_to_user/notice from background work */
   kind: 'reply' | 'push'
 }
 

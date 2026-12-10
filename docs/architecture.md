@@ -19,9 +19,12 @@ Docker).
   the code's defaults and set in `settings.json`.
 - **igor is the app, not a persona.** UI copy never speaks as igor in the first person, and prompts
   never tell the model it is igor: each assistant is its own named agent that runs inside igor.
-- **Only an explicit message reaches the owner from background work.** In the main chat, the assistant's
-  reply text is the message. Background runs (reminders, watches, helpers) must call `send_to_user`.
-  A background run that ends with text but no send gets one reminder; its text is never sent for it.
+- **Only the owner's turns get a reply; everything else needs an explicit message.** When the owner writes
+  (in the app or on Matrix), the assistant's reply text is the message, and it goes everywhere they talk to it.
+  Any other turn is private: background runs (reminders, watches, helpers) and main-chat turns the owner didn't
+  start (a helper's result, another agent's note) reach them only through `send_to_user`; their text shows as a
+  note in the steps. A turn that ends with text but no send gets one reminder (never stored or shown); its text
+  is never sent for it.
 - **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
   Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model.
 - **No model fallback.** If a brain is signed out or rate-limited, the run stops and says why (from background work, the same
@@ -358,9 +361,9 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
   igor key needed, works once), or with its password where the server takes one. Then igor sets up cross-signing
   (`cross-signing.ts`), with the recovery key of an account that has keys already, or with new ones. Only the session is kept,
   no password; the owner's own account is refused. The owner picks an account per agent in its settings. Inbound
-  text/images/files/voice (voice → Groq transcription) become user messages in the agent's main thread. Outbound: assistant
-  replies to Matrix-originated turns, `send_to_user` messages, approvals, takeover links, and the first words of an agent once
-  its DM exists. A DM that opens after the agent has spoken gets a short hello of its own (`helloOnMatrix`), not those again. Typing while running, 👀 after 20 s. A
+  text/images/files/voice (voice → Groq transcription) become user messages in the agent's main thread. Outbound: replies
+  to every turn of the owner's (from Matrix or the app) once its DM exists, `send_to_user` messages, approvals and takeover
+  links. A DM that opens after the agent has spoken gets a short hello of its own (`helloOnMatrix`), not what it said before. Typing while running, 👀 after 20 s. A
   bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no rooms (`channels/matrix/retire.ts`).
 
 ## Security

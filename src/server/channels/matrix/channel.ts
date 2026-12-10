@@ -88,6 +88,8 @@ export class MatrixChannel {
 
   /** the direct room with the owner for this agent ('' until it is opened on the first connect) */
   private room: string
+  /** the main chat's turn in progress is private (a helper's result…): no typing for it */
+  private privateRun = false
   private readonly owner: string
   private readonly bot: string
   private readonly server: string
@@ -285,7 +287,7 @@ export class MatrixChannel {
     )
     for (const t of this.connTimers) t.unref()
     this.pollInbound()
-    if (this.deps.s.conversation.isRunning(this.mainThreadId)) this.typingOn()
+    if (this.deps.s.conversation.isRunning(this.mainThreadId) && !this.privateRun) this.typingOn()
     // Close approval messages left open (e.g. expired by a restart) so they stop inviting an answer.
     this.deps.s.approvals.pending(this.agentId) // expires approvals left over from a previous process
     this.onApprovalsChanged()
@@ -656,7 +658,10 @@ export class MatrixChannel {
     if (data.name === REACTION_EVENT && threadId === this.mainThreadId) this.reactToOwner(data.value)
     if (data.name === IgorEvent.run && threadId === this.mainThreadId) {
       const status = data.value?.status
-      if (status === 'running') this.typingOn()
+      // a private turn (a helper's result, another assistant) may end with nothing for the owner
+      if (status === 'running') this.privateRun = !!data.value?.private
+      if (status === 'running' && this.privateRun) this.typingOff()
+      else if (status === 'running') this.typingOn()
       else if (status === 'done' || status === 'error' || status === 'interrupted') {
         this.typingOff()
         this.clearEyes()
@@ -684,6 +689,7 @@ export class MatrixChannel {
 
   /** A message for the owner (reply or push). */
   sendMessage(o: Outbound) {
+    if (o.kind === 'reply' && !this.room) return // no chat with the owner here yet: nothing to reply in
     const slug = this.deps.s.agents.get(this.agentId)?.slug ?? ''
     const text = [outboundText(o.message.parts), actionLines(o.message.parts, this.deps.publicUrl(), slug)].filter(Boolean).join('\n\n')
     if (text) this.outbox.push({ label: `message ${o.message.id}`, send: () => this.sendText(text, `igor-${o.message.id}`).then(() => {}) })

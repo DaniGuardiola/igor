@@ -192,14 +192,16 @@ function capitalize(s: string): string {
 export function summarizeSteps(parts: MessagePart[]): string {
   const labels: string[] = []
   let thinking = false
+  let note = false
   for (const p of parts) {
     if (p.type === 'thinking') thinking = true
+    if (p.type === 'text' && p.private) note = true
     if (p.type !== 'tool') continue
     const { label } = describeTool({ ...p, status: p.status === 'running' ? 'done' : p.status })
     const short = label.replace(/:.*$/, '')
     if (!labels.includes(short)) labels.push(short)
   }
-  if (labels.length === 0) return thinking ? 'Thought it through' : 'Worked on it'
+  if (labels.length === 0) return note ? 'Kept a note' : thinking ? 'Thought it through' : 'Worked on it'
   const shown = labels.slice(0, 3).map((l, i) => (i === 0 ? l : l[0].toLowerCase() + l.slice(1)))
   const more = labels.length - shown.length
   return shown.join(' · ') + (more > 0 ? ` · +${more} more` : '')

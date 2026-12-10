@@ -46,6 +46,11 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   s.tools.addProvider('igor', () => stubs.stubIgorTools(s))
   const outbound: Outbound[] = []
   s.conversation.onOutbound((x) => outbound.push(x))
+  // as the Matrix service does: to the agent's account, and a reply only into a chat that exists
+  s.conversation.onOutbound((x) => {
+    const st = matrix.status(x.agentId)
+    if (st && (x.kind === 'push' || st.roomId)) matrix.send(x)
+  })
   return {
     s,
     brain,

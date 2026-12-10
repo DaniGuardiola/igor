@@ -1,4 +1,4 @@
-import { AlertCircle, Ban, Check, ChevronRight, Lightbulb } from 'lucide-react'
+import { AlertCircle, Ban, Check, ChevronRight, Lightbulb, NotebookPen } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import type { MessagePart } from '@shared/types'
@@ -7,7 +7,8 @@ import { cn } from '@web/lib/utils'
 import { ToolIcon } from '../icons'
 import { Spinner } from '../ui/spinner'
 
-type StepPart = Extract<MessagePart, { type: 'tool' } | { type: 'thinking' }>
+/** steps: tool calls, thinking, and a private turn's own note */
+export type StepPart = Extract<MessagePart, { type: 'tool' } | { type: 'thinking' }> | { type: 'text'; text: string; private: true }
 
 /**
  * A run of tool calls and thinking, folded to one quiet line ("Checked mail · searched calendar").
@@ -17,7 +18,9 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
   const [open, setOpen] = useState(false)
   const current = live ? [...parts].reverse().find((p) => p.type === 'tool' && p.status === 'running') : undefined
   const thinkingNow = live && !current && parts[parts.length - 1]?.type === 'thinking'
+  const writingNow = live && !current && parts[parts.length - 1]?.type === 'text'
   const toolCount = parts.filter((p) => p.type === 'tool').length
+  const note = toolCount === 0 && parts.some((p) => p.type === 'text')
   const failed = parts.some((p) => p.type === 'tool' && (p.status === 'error' || p.status === 'denied'))
 
   let title: React.ReactNode
@@ -31,6 +34,8 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
     )
   } else if (thinkingNow) {
     title = <span className="shimmer-text font-medium">Thinking</span>
+  } else if (writingNow) {
+    title = <span className="shimmer-text font-medium">Writing a note</span>
   } else {
     title = <span className="truncate">{summarizeSteps(parts)}</span>
   }
@@ -44,10 +49,12 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
         className="group -mx-2 flex max-w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[13.5px] text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground"
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
-          {current || thinkingNow ? (
+          {current || thinkingNow || writingNow ? (
             <Spinner className="size-3.5 text-brand" />
           ) : failed ? (
             <AlertCircle className="size-3.5 text-warning" strokeWidth={2} />
+          ) : note ? (
+            <NotebookPen className="size-3.5" strokeWidth={1.75} />
           ) : toolCount === 0 ? (
             <Lightbulb className="size-3.5" strokeWidth={1.75} />
           ) : (
@@ -69,7 +76,9 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
           >
             <ol className="mt-1 mb-2 ml-[7px] space-y-0.5 border-l pl-4">
               {parts.map((p, i) => (
-                <li key={p.type === 'tool' ? p.toolCallId : `t${i}`}>{p.type === 'tool' ? <ToolStep part={p} /> : <ThinkingStep text={p.text} />}</li>
+                <li key={p.type === 'tool' ? p.toolCallId : `t${i}`}>
+                  {p.type === 'tool' ? <ToolStep part={p} /> : p.type === 'text' ? <ThinkingStep text={p.text} label="Note" icon={NotebookPen} /> : <ThinkingStep text={p.text} />}
+                </li>
               ))}
             </ol>
           </motion.div>
@@ -130,7 +139,7 @@ function clipArg(s: string, max = 600): string {
   return s.length > max ? `${s.slice(0, max)}… (${Math.round(s.length / 1000)}k characters)` : s
 }
 
-function ThinkingStep({ text }: { text: string }) {
+function ThinkingStep({ text, label = 'Thought', icon: Icon = Lightbulb }: { text: string; label?: string; icon?: typeof Lightbulb }) {
   const [open, setOpen] = useState(false)
   return (
     <div>
@@ -140,8 +149,8 @@ function ThinkingStep({ text }: { text: string }) {
         aria-expanded={open}
         className="-mx-2 flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] text-muted-foreground hover:bg-accent/70 hover:text-foreground"
       >
-        <Lightbulb className="size-3.5 shrink-0" strokeWidth={1.75} />
-        <span className="shrink-0">Thought</span>
+        <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
+        <span className="shrink-0">{label}</span>
         {!open ? <span className="min-w-0 truncate text-subtle-foreground">{text.replace(/\s+/g, ' ').slice(0, 120)}</span> : null}
       </button>
       {open ? <p className="mt-1 mb-2 rounded-lg bg-muted/70 p-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">{text}</p> : null}

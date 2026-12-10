@@ -64,7 +64,8 @@ export type MessageRole = 'user' | 'assistant' | 'system'
 export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 'system' | 'takeover'
 
 export type MessagePart =
-  | { type: 'text'; text: string }
+  /** private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user) */
+  | { type: 'text'; text: string; private?: true }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   /** an emoji the agent put on this (user) message */

@@ -6,9 +6,9 @@ they check with you first, and what to do when something's off.
 ## Talking
 
 Each assistant has one conversation. igor's window and your browser show all of it. If you
-[connected a Matrix app](phone.md#matrix), what you write there is part of it too, and the assistant answers
-where you wrote: a question from igor's window gets its answer there, one from your phone on your phone.
-Reminders, checks and questions it has for you reach your Matrix app as well. Send text, photos, files or a
+[connected a Matrix app](phone.md#matrix), what you write there is part of it too, and its answers reach
+both, wherever you wrote from. Reminders, checks and questions it has for you reach your Matrix app as well.
+Work it does without you (a check, a helper's errand) only reaches you when it has something to tell you. Send text, photos, files or a
 voice note; voice notes become text before the assistant reads them (with a [Groq key](connectors.md#voice-notes)).
 
 - **Write like you'd text a person.** "remind me to call the dentist", "what's on tomorrow",

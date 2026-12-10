@@ -383,3 +383,12 @@ test('malformed action events are ignored', () => {
   assert.ok(isHiddenTool('mcp__igor__show_action'))
   assert.ok(!isHiddenTool('update_profile'))
 })
+
+test("a turn the owner didn't start is private while it runs, until they write into it", () => {
+  let s = loaded()
+  s = apply(s, custom(IgorEvent.run, { runId: 'r1', status: 'running', private: true }))
+  assert.equal(s.live?.private, true)
+  s = apply(s, custom(IgorEvent.run, { runId: 'r1', status: 'running', private: false }))
+  assert.equal(s.live?.private, false)
+  assert.equal(s.running, true)
+})

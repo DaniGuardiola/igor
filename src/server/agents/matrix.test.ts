@@ -7,7 +7,7 @@ import { MatrixAccountError } from '../channels/matrix/errors'
 const ADA = { name: 'Ada', description: '', instructions: '', brain: 'claude' as const, matrixBotId: 'matrix-1' }
 const text = (m: { parts: { type: string; text?: string }[] }) => m.parts.map((p) => p.text ?? '').join('')
 
-test('its first words go to Matrix, too, and only those', async () => {
+test('its first words go to Matrix, too, and so does every reply to the owner', async () => {
   const k = makeServices()
   try {
     const ada = await k.s.agents.create({ ...ADA, hello: true })
@@ -19,7 +19,12 @@ test('its first words go to Matrix, too, and only those', async () => {
     )
     await k.s.conversation.post(ada.mainThreadId, { text: 'hi', source: 'web' })
     await waitFor(() => !k.s.conversation.isRunning(ada.mainThreadId))
-    assert.equal(k.matrix.sent.length, 1)
+    const after = k.s.threads.messages(ada.mainThreadId, { limit: 10 }).messages
+    assert.deepEqual(
+      k.matrix.sent.map((o) => o.message.id),
+      [messages[0].id, after.at(-1)!.id],
+      'a question asked in the app is answered on Matrix too',
+    )
   } finally {
     await k.dispose()
   }

@@ -47,7 +47,8 @@ export interface ConversationOptions {
 interface QueuedInput {
   message: Message
   files: StoredFile[]
-  kind: 'message' | 'nudge'
+  /** kickoff: igor asks it to speak first (a hello); the owner is there, but didn't write */
+  kind: 'message' | 'nudge' | 'kickoff'
   /**
    * the trigger a run started by this input gets, when it isn't the message's source: for nudges,
    * the trigger of the run being followed up; for a takeover note in a task thread, the trigger of
@@ -69,8 +70,14 @@ interface LiveRun {
   sent: boolean
   interrupted: boolean
   abort: AbortController
-  /** a Matrix message joined this run (batch, early or steered): its answer goes back to Matrix */
-  matrixInput: boolean
+  /** the owner wrote into this run (batch, early or steered): it's their turn, so its reply reaches them */
+  ownerInput: boolean
+  /** a private turn the owner wrote into: how many parts it had then (what came before stays a note) */
+  noteParts: number
+  /** how many parts the turn has so far */
+  partCount: () => number
+  /** only a hello igor asked for: a failure stays in the app */
+  kickoff: boolean
   /** inputs steered into the turn in progress; requeued if the run fails before answering them */
   steered: QueuedInput[]
   /** set once the run's outcome is decided (a steer that resolves later checks it) */
@@ -481,7 +488,9 @@ export function createConversation(
         const release = await slots.acquire(priority)
         try {
           if (stopping) break
-          const batch = a.queue.splice(0)
+          let batch = a.queue.splice(0)
+          // the owner wrote: that turn is theirs, and a reminder about a private turn must not ride along with it
+          if (hasOwner(batch)) batch = batch.filter((b) => b.kind !== 'nudge')
           if (batch.length) await executeRun(a, batch)
         } catch (e) {
           log.error(`run loop failed for ${a.threadId}`, e)
@@ -552,7 +561,9 @@ export function createConversation(
     return triggerOf(batch.find((b) => USER_SOURCES.has(triggerOf(b))) ?? batch[0])
   }
 
-  const hasMatrix = (items: QueuedInput[]) => items.some((b) => b.message.source === 'matrix')
+  const hasOwner = (items: QueuedInput[]) => items.some((b) => USER_SOURCES.has(b.message.source))
+  /** a main-thread turn nobody started from the owner's side: what it says stays private, only send_to_user reaches them */
+  const isPrivate = (thread: Thread, live: LiveRun) => thread.kind === 'main' && !USER_SOURCES.has(live.trigger) && !live.ownerInput
 
   /**
    * The trigger for a takeover note posted to a task thread: that of the thread's latest run (the
@@ -589,14 +600,17 @@ export function createConversation(
       sent: false,
       interrupted: false,
       abort: new AbortController(),
-      matrixInput: hasMatrix(batch),
+      ownerInput: hasOwner(batch),
+      noteParts: 0,
+      partCount: () => 0,
+      kickoff: batch.every((b) => b.kind === 'kickoff'),
       steered: [],
       outcome: null,
     }
     insertRun(runId, thread.id, trigger)
     a.run = live
     s.threads.setStatus(thread.id, 'running')
-    custom(thread.id, runId, IgorEvent.run, { runId, status: 'running' })
+    custom(thread.id, runId, IgorEvent.run, { runId, status: 'running', ...(isPrivate(thread, live) ? { private: true } : {}) })
 
     const ctx: ToolContext = {
       agentId: agent.id,
@@ -619,6 +633,7 @@ export function createConversation(
     }
 
     const fold = new RunFold()
+    live.partCount = () => fold.result({ interrupted: false }).length
     // an action card streams to the web as soon as its show_action call went through
     fold.onAction = (toolCallId, part) => custom(thread.id, runId, IgorEvent.action, { runId, toolCallId, part })
     let status: 'done' | 'error' | 'interrupted' = 'done'
@@ -636,7 +651,7 @@ export function createConversation(
       live.session = entry.session
       if (live.interrupted) throw new Error('interrupted')
       const early = live.early.splice(0)
-      if (hasMatrix(early)) live.matrixInput = true
+      if (hasOwner(early)) ownerJoined(thread, live)
       const input = buildBrainInput([...batch, ...early], tz())
       // what the owner changed about the agent by hand since its last turn here
       notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
@@ -688,8 +703,9 @@ export function createConversation(
       else scheduleIdleClose(entry)
     }
 
-    // the folded assistant message
-    const parts = fold.result({ interrupted: status === 'interrupted' })
+    // the folded assistant message. A private turn's text is kept as a note: the owner sees what it sent, not this
+    const quiet = isPrivate(thread, live)
+    const parts = fold.result({ interrupted: status === 'interrupted' }).map((p, i) => (p.type === 'text' && (quiet || i < live.noteParts) ? { ...p, private: true as const } : p))
     const finalText = status === 'done' ? fold.finalText() : ''
     let message: Message | null = null
     if (parts.length) {
@@ -700,11 +716,11 @@ export function createConversation(
         log.error('could not store the assistant message', e)
       }
     }
-    // the owner is waiting on Matrix: the run was started from there, or a Matrix message joined it
-    const toMatrix = thread.kind === 'main' && (trigger === 'matrix' || live.matrixInput)
+    // the owner's turn in the main chat: its reply goes everywhere they talk to it (web and Matrix)
+    const everywhere = thread.kind === 'main' && !quiet && !agent.setup
     if (status === 'error' && error) {
       const notice = deliver(thread.id, { role: 'system', parts: [{ type: 'text', text: error }], source: 'system', runId })
-      if (toMatrix) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
+      if (everywhere && !live.kickoff) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
       else if (!userInitiated) reportBackgroundError(agent, thread, error)
     }
     try {
@@ -717,7 +733,7 @@ export function createConversation(
     s.threads.setStatus(thread.id, status === 'error' ? 'error' : 'idle')
 
     try {
-      afterRun({ a, thread, agent, trigger, userInitiated, toMatrix, isNudge, live, status, error, finalText, message, runId })
+      afterRun({ a, thread, agent, trigger, userInitiated, everywhere, isNudge, live, status, error, finalText, message, runId })
     } catch (e) {
       log.error('delivery after run failed', e)
     }
@@ -746,7 +762,7 @@ export function createConversation(
     agent: Agent
     trigger: MessageSource
     userInitiated: boolean
-    toMatrix: boolean
+    everywhere: boolean
     isNudge: boolean
     live: LiveRun
     status: 'done' | 'error' | 'interrupted'
@@ -757,19 +773,17 @@ export function createConversation(
   }) {
     const { a, thread, agent, trigger, live, finalText, message } = r
 
-    if (thread.kind === 'main') {
+    if (thread.kind === 'main' && !isPrivate(thread, live)) {
       const actions = message ? message.parts.filter((p) => p.type === 'action') : []
-      if (r.status !== 'done' || (!finalText && !actions.length) || !message) return
+      if (r.status !== 'done' || (!finalText && !actions.length) || !message || !r.everywhere) return
       // the reply text and the run's action cards (Matrix shows each card as a line with a link)
       const reply: Message = { ...message, parts: [...(finalText ? [{ type: 'text' as const, text: finalText }] : []), ...actions] }
-      if (r.toMatrix) emitOutbound({ agentId: agent.id, threadId: thread.id, message: reply, kind: 'reply' })
-      // a main-thread turn not started from the web (helper result, takeover, another agent): the owner may be away
-      else if (trigger !== 'web' && !live.sent) emitOutbound({ agentId: agent.id, threadId: thread.id, message: reply, kind: 'push' })
+      emitOutbound({ agentId: agent.id, threadId: thread.id, message: reply, kind: 'reply' })
       return
     }
 
-    // ── task thread ──
-    if (r.userInitiated) return // the owner is talking to it directly (web): they see the reply
+    // ── task thread, or a private main-thread turn ──
+    if (r.userInitiated && thread.kind !== 'main') return // the owner is talking to it directly (web): they see the reply
 
     if (thread.parentThreadId) {
       // a helper: its result goes back to whoever started it, once its queue is done
@@ -787,11 +801,23 @@ export function createConversation(
     }
 
     if (r.status !== 'done' || live.sent || !finalText) return
-    // one reminder that only send_to_user reaches the owner. Whatever it says back stays here:
-    // sending its text for it once posted "I'm not sending this one" to the owner.
+    // one reminder that only send_to_user reaches the owner, never stored or shown. Whatever it says back
+    // stays here: sending its text for it once posted "I'm not sending this one" to the owner.
     if (r.isNudge) return
-    const item = storeInput(thread.id, { text: nudgeText(), source: 'system' }, 'system')
-    a.queue.push({ ...item, kind: 'nudge', trigger })
+    a.queue.push({ message: unstored(thread.id, nudgeText()), files: [], kind: 'nudge', trigger })
+  }
+
+  /** input only the brain reads: never stored or shown */
+  function unstored(threadId: string, text: string): Message {
+    return { id: `note-${nanoid(10)}`, threadId, role: 'system', parts: [{ type: 'text', text }], source: 'system', runId: null, createdAt: now() }
+  }
+
+  /** the owner wrote into a turn that started without them: it's theirs now, and its reply reaches them */
+  function ownerJoined(thread: Thread, live: LiveRun) {
+    const was = isPrivate(thread, live)
+    if (was) live.noteParts = live.partCount()
+    live.ownerInput = true
+    if (was) custom(thread.id, live.id, IgorEvent.run, { runId: live.id, status: 'running', private: false })
   }
 
   // ── public API ───────────────────────────────────────────────────────────
@@ -829,7 +855,7 @@ export function createConversation(
           }
           if (live.outcome) return
           live.steered.push(item)
-          if (msg.source === 'matrix') live.matrixInput = true
+          if (USER_SOURCES.has(msg.source)) ownerJoined(thread, live)
         },
         (e) => {
           log.info(`steer failed, queueing for the next run: ${e instanceof Error ? e.message : e}`)
@@ -858,10 +884,8 @@ export function createConversation(
   function kickoff(threadId: string, text: string) {
     if (!s.threads.get(threadId)) throw new Error('Thread not found.')
     if (stopping) return
-    // never stored or shown: only the brain reads it
-    const message: Message = { id: `kickoff-${nanoid(10)}`, threadId, role: 'system', parts: [{ type: 'text', text }], source: 'system', runId: null, createdAt: now() }
     const a = actorFor(threadId)
-    a.queue.push({ message, files: [], kind: 'message', trigger: 'web' })
+    a.queue.push({ message: unstored(threadId, `${text}\n[Your reply is the message they get.]`), files: [], kind: 'kickoff', trigger: 'web' })
     pump(a)
   }
 

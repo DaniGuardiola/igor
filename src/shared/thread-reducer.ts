@@ -10,6 +10,8 @@ export type RunOutcome = 'running' | 'done' | 'error' | 'interrupted'
 export interface LiveTurn {
   runId: string | null
   parts: MessagePart[]
+  /** a turn the owner didn't start: its text is the assistant's own note, not a reply */
+  private?: boolean
   status: RunOutcome
   startedAt: string
   /**
@@ -245,9 +247,15 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       return { ...s, activity: text && text.trim() ? text.trim() : null }
     }
     case IgorEvent.run: {
-      const v = (value ?? {}) as { runId?: string; status?: string; error?: string }
+      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; private?: boolean }
       const id = v.runId ?? runId
-      if (v.status === 'running') return startRun(s, id)
+      if (v.status === 'running') {
+        const next = startRun(s, id)
+        if (!next.live || next.live.runId !== id || !!next.live.private === !!v.private) return next
+        // the owner wrote into a private turn: what it wrote before stays a note, what follows is the reply
+        const parts = v.private ? next.live.parts : asNotes(next.live.parts)
+        return { ...next, live: { ...next.live, parts, private: !!v.private } }
+      }
       if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null)
       return s
     }
@@ -297,6 +305,11 @@ export function isHiddenTool(name: string): boolean {
 }
 
 // --- runs ------------------------------------------------------------------------------------
+
+/** a private turn's text: the assistant's own note, not a reply */
+export function asNotes(parts: MessagePart[]): MessagePart[] {
+  return parts.map((p) => (p.type === 'text' ? { ...p, private: true as const } : p))
+}
 
 function newLive(runId: string | null): LiveTurn {
   return {
@@ -396,7 +409,7 @@ function retireLive(s: ThreadState): ThreadState {
       id: LIVE_PREFIX + (live.runId ?? live.startedAt),
       threadId: '',
       role: 'assistant',
-      parts: live.parts,
+      parts: live.private ? asNotes(live.parts) : live.parts,
       source: 'web',
       runId: live.runId,
       createdAt: live.startedAt,
