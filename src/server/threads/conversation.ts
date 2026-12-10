@@ -72,10 +72,6 @@ interface LiveRun {
   abort: AbortController
   /** the owner wrote into this run (batch, early or steered): it's their turn, so its reply reaches them */
   ownerInput: boolean
-  /** a private turn the owner wrote into: how many parts it had then (what came before stays a note) */
-  noteParts: number
-  /** how many parts the turn has so far */
-  partCount: () => number
   /** only a hello igor asked for: a failure stays in the app */
   kickoff: boolean
   /** inputs steered into the turn in progress; requeued if the run fails before answering them */
@@ -601,8 +597,6 @@ export function createConversation(
       interrupted: false,
       abort: new AbortController(),
       ownerInput: hasOwner(batch),
-      noteParts: 0,
-      partCount: () => 0,
       kickoff: batch.every((b) => b.kind === 'kickoff'),
       steered: [],
       outcome: null,
@@ -633,7 +627,6 @@ export function createConversation(
     }
 
     const fold = new RunFold()
-    live.partCount = () => fold.result({ interrupted: false }).length
     // an action card streams to the web as soon as its show_action call went through
     fold.onAction = (toolCallId, part) => custom(thread.id, runId, IgorEvent.action, { runId, toolCallId, part })
     let status: 'done' | 'error' | 'interrupted' = 'done'
@@ -705,7 +698,7 @@ export function createConversation(
 
     // the folded assistant message. A private turn's text is kept as a note: the owner sees what it sent, not this
     const quiet = isPrivate(thread, live)
-    const parts = fold.result({ interrupted: status === 'interrupted' }).map((p, i) => (p.type === 'text' && (quiet || i < live.noteParts) ? { ...p, private: true as const } : p))
+    const parts = fold.result({ interrupted: status === 'interrupted' }).map((p) => (quiet && p.type === 'text' ? { ...p, private: true as const } : p))
     const finalText = status === 'done' ? fold.finalText() : ''
     let message: Message | null = null
     if (parts.length) {
@@ -815,7 +808,6 @@ export function createConversation(
   /** the owner wrote into a turn that started without them: it's theirs now, and its reply reaches them */
   function ownerJoined(thread: Thread, live: LiveRun) {
     const was = isPrivate(thread, live)
-    if (was) live.noteParts = live.partCount()
     live.ownerInput = true
     if (was) custom(thread.id, live.id, IgorEvent.run, { runId: live.id, status: 'running', private: false })
   }

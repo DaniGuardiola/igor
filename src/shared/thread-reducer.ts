@@ -251,10 +251,8 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       const id = v.runId ?? runId
       if (v.status === 'running') {
         const next = startRun(s, id)
-        if (!next.live || next.live.runId !== id || !!next.live.private === !!v.private) return next
-        // the owner wrote into a private turn: what it wrote before stays a note, what follows is the reply
-        const parts = v.private ? next.live.parts : asNotes(next.live.parts)
-        return { ...next, live: { ...next.live, parts, private: !!v.private } }
+        // private: a turn the owner didn't start; false again once they write into it (then it's theirs)
+        return next.live && next.live.runId === id && !!next.live.private !== !!v.private ? { ...next, live: { ...next.live, private: !!v.private } } : next
       }
       if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null)
       return s

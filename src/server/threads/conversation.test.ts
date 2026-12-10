@@ -752,26 +752,6 @@ test("a reminder about a private turn never rides along with the owner's next me
   }
 })
 
-test('what a private turn wrote before the owner joined stays a note', async () => {
-  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing to tell yet' }, { tool: 'get_time' }, { wait: 200 }, { text: 'here it is' }] : []) } })
-  try {
-    const agent = await newAgent(k.s)
-    await k.s.conversation.post(agent.mainThreadId, { text: 'Helper finished: 3 flights', source: 'system' })
-    await waitFor(() => k.brain.stats.active === 1)
-    await sleep(60)
-    await k.s.conversation.post(agent.mainThreadId, { text: 'what did it find?', source: 'web' })
-    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
-    const reply = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
-    const texts = reply.parts.filter((p) => p.type === 'text')
-    assert.deepEqual(texts[0], { type: 'text', text: 'nothing to tell yet', private: true })
-    assert.ok(texts.slice(1).every((p) => p.type === 'text' && !p.private))
-    assert.equal(k.outbound.length, 1)
-    assert.doesNotMatch(textOf(k.outbound[0].message), /nothing to tell yet/)
-  } finally {
-    await k.dispose()
-  }
-})
-
 test('a hello igor asked for that fails stays in the app', async () => {
   const k = makeServices({ brain: { failOpen: 'Claude is signed out.' } })
   try {
