@@ -2,6 +2,7 @@
 // behind it. Names that go wrong on purpose: a password or code "wrong" is refused, a Matrix name with "used" has keys.
 import { Flow, FlowStopped, type ConnectFlow } from '../../server/flow'
 import type { BrainLogin } from '../../shared/api'
+import { asMatrixId, MATRIX_ID } from '../../shared/matrix-id'
 import type { BrainAccount, BrainId, ConnectorLink } from '../../shared/types'
 
 const ME = 'sam@proton.me'
@@ -123,7 +124,7 @@ export function makeFlows(speed: number) {
           choices: [{ id: 'done', label: 'I have one now' }],
         })
         error = undefined
-      } else if (/^@[^:\s]+:[^\s:]+$/.test(a.id!)) owner = a.id!
+      } else if (MATRIX_ID.test(asMatrixId(a.id ?? ''))) owner = asMatrixId(a.id ?? '')
       else error = 'It looks like @name:server.com'
     }
     saveOwner(owner)

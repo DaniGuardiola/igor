@@ -15,7 +15,7 @@ It's the same conversation as in igor, end-to-end encrypted. Each assistant has 
 yours.
 
 1. In **Settings → Matrix**, press **Add an account for an assistant**. The first run offers it, too.
-2. Enter your own Matrix ID, like `@sam:matrix.org`. If you don't have one, get an app like [Element](https://element.io/download)
+2. Enter your own Matrix ID, like `@sam:matrix.org`. Just `sam` means matrix.org, too. If you don't have one, get an app like [Element](https://element.io/download)
    and make an account in it.
 3. Make an account for your assistant on matrix.org, or sign in to one you made for it. matrix.org takes only one account per email
    address: if yours is there, the assistant needs another address.

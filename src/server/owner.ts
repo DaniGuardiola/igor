@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { OwnerProfile } from '@shared/types'
 import type { OwnerProfileInput } from '@shared/api'
+import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
 import { paths, settings, updateSettings, type Settings } from './config'
 import { getDb } from './db'
 
@@ -58,7 +59,7 @@ function readAbout(): string {
 }
 
 /** "@you:beeper.com" */
-export const MATRIX_ID = /^@[^\s:@]+:[A-Za-z0-9.-]+(?::\d{1,5})?$/
+export { MATRIX_ID }
 
 /**
  * The owner's Matrix ID: the one saved in their profile, or (never saved) the one Matrix accounts set
@@ -119,7 +120,7 @@ export function patchOwnerProfile(input: Partial<OwnerProfileInput>): void {
   let matrixUserId: string | undefined
   if (input.matrixUserId !== undefined) {
     if (input.matrixUserId !== null && typeof input.matrixUserId !== 'string') throw new OwnerProfileError('The Matrix ID must be text like "@you:matrix.org".')
-    matrixUserId = (input.matrixUserId ?? '').trim()
+    matrixUserId = asMatrixId(input.matrixUserId ?? '')
     if (matrixUserId && !MATRIX_ID.test(matrixUserId)) throw new OwnerProfileError(`"${matrixUserId}" doesn't look like a Matrix ID. It looks like @you:matrix.org.`)
   }
 

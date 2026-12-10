@@ -13,9 +13,8 @@ import { Hint, Input, Label } from '@web/components/ui/input'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { api, humanError } from '@web/lib/api'
 import { keys, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
+import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
 import { useUnsaved } from '@web/lib/unsaved'
-
-const MATRIX_ID = /^@[^:\s]+:[^\s:]+(:\d+)?$/
 
 export function MatrixSection() {
   return (
@@ -38,7 +37,8 @@ function MatrixIdForm({ profile }: { profile: OwnerProfile | null }) {
   const save = useSaveProfile()
   const saved = profile?.matrixUserId ?? ''
   const [value, setValue] = useState(saved)
-  const trimmed = value.trim()
+  // what's saved: "sam" is @sam:matrix.org
+  const trimmed = asMatrixId(value)
   const invalid = trimmed !== '' && !MATRIX_ID.test(trimmed)
   const canSave = !!profile && trimmed !== saved && !invalid
   useUnsaved(trimmed !== saved)
@@ -71,7 +71,13 @@ function MatrixIdForm({ profile }: { profile: OwnerProfile | null }) {
         </Button>
       </div>
       <Hint className={invalid ? 'text-destructive' : undefined}>
-        {!profile ? 'Add your name above first.' : invalid ? 'A Matrix ID looks like @name:server.com' : 'The account you chat from. Your assistants only answer this one.'}
+        {!profile
+          ? 'Add your name above first.'
+          : invalid
+            ? 'A Matrix ID looks like @name:server.com'
+            : trimmed && trimmed !== value.trim()
+              ? `Saved as ${trimmed}`
+              : 'The account you chat from. Your assistants only answer this one.'}
       </Hint>
     </form>
   )

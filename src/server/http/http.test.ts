@@ -357,7 +357,8 @@ test('owner profile: unknown until saved, validated, and shown in setup', async 
   assert.deepEqual(renamed.json, { name: 'Sammy', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null })
 
   // the owner's Matrix ID: validated, saved, cleared with null
-  assert.match((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'sam' })).json.error, /doesn't look like a Matrix ID/)
+  assert.match((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'a@b@c' })).json.error, /doesn't look like a Matrix ID/)
+  assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'sam' })).json.matrixUserId, '@sam:matrix.org', 'no server: matrix.org')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: '@sam:beeper.com' })).json.matrixUserId, '@sam:beeper.com')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy' })).json.matrixUserId, '@sam:beeper.com', 'absent keeps it')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: null })).json.matrixUserId, null)

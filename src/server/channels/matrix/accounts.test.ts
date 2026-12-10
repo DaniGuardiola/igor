@@ -133,8 +133,12 @@ test('the first time: whose ID it is, then an account made on matrix.org', async
     await t.answer(ID, { choice: 'none' })
     assert.equal((await t.step('Get a Matrix app')).action!.url, 'https://element.io/download')
     await t.answer('Get a Matrix app', { choice: 'done' })
-    await t.answer(ID, { id: 'sam' })
+    await t.answer(ID, { id: 'a@b@c' })
     assert.equal((await t.step(ID)).error, 'It looks like @name:server.com')
+    // no server: matrix.org's, and it says so
+    await t.answer(ID, { id: 'Sam' })
+    const guessed = await t.step(ID)
+    assert.deepEqual([guessed.fields[0].value, guessed.error], ['@sam:matrix.org', 'Nobody has this ID. Check the spelling.'])
     await t.answer(ID, { id: '@sma:example.org' })
     assert.equal((await t.step(ID)).error, 'Nobody has this ID. Check the spelling.')
     await t.answer(ID, { id: 'sam:example.org' })

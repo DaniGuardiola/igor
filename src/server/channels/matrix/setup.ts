@@ -2,6 +2,7 @@
 // signed in to on its server's page, which sends the browser back here), its encryption.
 import { randomBytes } from 'node:crypto'
 import type { MatrixSetup } from '@shared/api'
+import { asMatrixId } from '@shared/matrix-id'
 import type { MatrixAccount } from '@shared/types'
 import { bus } from '../../bus'
 import { Flow, FlowStopped, type ConnectFlow } from '../../flow'
@@ -87,7 +88,7 @@ export function createMatrixSetup(d: SetupDeps) {
         })
         continue
       }
-      typed = asId(a.id)
+      typed = asMatrixId(a.id ?? '')
       if (!MATRIX_ID.test(typed)) error = 'It looks like @name:server.com'
       else if (d.accounts().some((x) => same(x.userId, typed!))) error = 'That’s your assistant’s. Enter your own.'
       else if (!(await personExists(typed, d.fetch))) error = 'Nobody has this ID. Check the spelling.'
@@ -142,7 +143,7 @@ export function createMatrixSetup(d: SetupDeps) {
         error,
       })
       if (a.choice) return null
-      typed = asId(a.id)
+      typed = asMatrixId(a.id ?? '')
       if (!MATRIX_ID.test(typed)) {
         error = 'It looks like @name:server.com'
         continue
@@ -350,7 +351,6 @@ export function createMatrixSetup(d: SetupDeps) {
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-const asId = (typed: string) => (typed.startsWith('@') ? typed : `@${typed}`)
 
 /** what the browser shows when it's back */
 export function backPage(ok: boolean): Response {
