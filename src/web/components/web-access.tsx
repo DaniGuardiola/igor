@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 // Settings → Web access: igor's address on its own machine, and the one it can have on the web, behind a
 // Cloudflare sign-in. The server checks the values and whether they work; nothing needs a restart.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -71,9 +72,11 @@ function Addresses({ service, access }: { service: ServiceStatus; access: WebAcc
             )
           }
           open={
-            <a className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })} href={publicUrl} target="_blank" rel="noreferrer" aria-label="Open the web address">
-              <ExternalLink />
-            </a>
+            <Tooltip label="Open the web address">
+              <a className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })} href={publicUrl} target="_blank" rel="noreferrer" aria-label="Open the web address">
+                <ExternalLink />
+              </a>
+            </Tooltip>
           }
         >
           {access.lastVisitAt ? `After your Cloudflare sign-in. Last opened ${formatRelative(access.lastVisitAt)}.` : 'After your Cloudflare sign-in. Open it once to see that it works.'}

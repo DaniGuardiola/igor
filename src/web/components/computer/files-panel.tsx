@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 // One tree over igor's folders: Assistants (agents/), Shared, Files, and the Workspaces and home folder in the computer.
 // View, edit, upload, download, rename and trash; per-file history with diffs for agents/ and shared/.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
@@ -422,9 +423,11 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
         ) : trashItem ? (
           <TrashItemActions path={path} onDone={onOpen} />
         ) : path ? (
-          <a href={api.fileRawUrl(path, true)} aria-label="Download as .tar.gz" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
-            <Download />
-          </a>
+          <Tooltip label="Download as .tar.gz">
+            <a href={api.fileRawUrl(path, true)} aria-label="Download as .tar.gz" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
+              <Download />
+            </a>
+          </Tooltip>
         ) : null}
       </div>
       {isTrash && listing.data?.entries.length ? (

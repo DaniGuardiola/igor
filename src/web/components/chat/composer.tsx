@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { ArrowUp, Check, FileText, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
@@ -12,7 +13,6 @@ import { cn, formatBytes, formatDuration, readLocal, writeLocal } from '@web/lib
 import { Button } from '../ui/button'
 import { Confirm } from '../ui/dialog'
 import { Spinner } from '../ui/spinner'
-import { Tooltip } from '../ui/tooltip'
 
 const MAX_FILE = 25 * 1024 * 1024
 
@@ -227,14 +227,16 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
                     <span className={cn('block text-[11.5px] text-muted-foreground', f.error && 'text-destructive')}>{f.error ? f.error : f.uploaded ? formatBytes(f.size) : 'Uploading…'}</span>
                   </span>
                   {!f.uploaded && !f.error ? <Spinner className="absolute top-1.5 right-7 size-3 text-muted-foreground" /> : null}
-                  <button
-                    type="button"
-                    onClick={() => removeFile(f.key)}
-                    aria-label={`Remove ${f.name}`}
-                    className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-card hover:text-foreground"
-                  >
-                    <X className="size-3.5" />
-                  </button>
+                  <Tooltip label="Remove">
+                    <button
+                      type="button"
+                      onClick={() => removeFile(f.key)}
+                      aria-label={`Remove ${f.name}`}
+                      className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-card hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </Tooltip>
                 </div>
               ))}
             </div>
@@ -305,31 +307,26 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
                 e.target.value = ''
               }}
             />
-            <Tooltip label="Attach files">
-              <Button variant="quiet" size="icon" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
-                <Paperclip strokeWidth={1.75} />
-              </Button>
-            </Tooltip>
+            <Button variant="quiet" size="icon" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+              <Paperclip strokeWidth={1.75} />
+            </Button>
             {voice.supported ? (
-              <Tooltip label="Voice note">
-                <Button variant="quiet" size="icon" aria-label="Record a voice note" onClick={startVoice} disabled={transcribing}>
-                  {transcribing ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
-                </Button>
-              </Tooltip>
+              <Button variant="quiet" size="icon" aria-label="Record a voice note" tooltip="Voice note" onClick={startVoice} disabled={transcribing}>
+                {transcribing ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
+              </Button>
             ) : null}
             <div className="flex-1" />
             {running ? (
-              <Tooltip label="Stop">
-                <Button variant={canSend ? 'secondary' : 'primary'} size="icon" aria-label="Stop" onClick={stop} loading={stopping}>
-                  {stopping ? null : <Square className="!size-3.5 fill-current" />}
-                </Button>
-              </Tooltip>
+              <Button variant={canSend ? 'secondary' : 'primary'} size="icon" aria-label="Stop" onClick={stop} loading={stopping}>
+                {stopping ? null : <Square className="!size-3.5 fill-current" />}
+              </Button>
             ) : null}
             {!running || canSend ? (
               <Button
                 variant="primary"
                 size="icon"
                 aria-label={running ? 'Send (adds to what it is doing)' : 'Send'}
+                tooltip="Send"
                 onClick={submit}
                 disabled={!canSend}
                 className="disabled:bg-muted-foreground/30 disabled:opacity-100 disabled:text-card"

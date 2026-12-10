@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Activity, FolderOpen, Hand, Maximize2, Monitor, MousePointerClick, RefreshCw, SquareTerminal } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -71,9 +72,11 @@ export function ComputerPage() {
               <Button variant="quiet" size="icon" aria-label="Reload the view" onClick={() => setFrameKey((k) => k + 1)}>
                 <RefreshCw strokeWidth={1.75} />
               </Button>
-              <a href={c.viewUrl} target="_blank" rel="noopener" aria-label="Open full screen" className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
-                <Maximize2 strokeWidth={1.75} />
-              </a>
+              <Tooltip label="Open full screen">
+                <a href={c.viewUrl} target="_blank" rel="noopener" aria-label="Open full screen" className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
+                  <Maximize2 strokeWidth={1.75} />
+                </a>
+              </Tooltip>
             </>
           ) : null
         }

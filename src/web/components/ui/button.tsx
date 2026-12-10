@@ -1,7 +1,8 @@
 import { cva, type VariantProps } from 'class-variance-authority'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@web/lib/utils'
 import { Spinner } from './spinner'
+import { Tooltip } from './tooltip'
 
 export const buttonVariants = cva(
   'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium select-none transition-[background-color,color,box-shadow,opacity,transform] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 active:scale-[0.98] [&_svg]:pointer-events-none [&_svg]:shrink-0',
@@ -33,13 +34,17 @@ export const buttonVariants = cva(
 
 export interface ButtonProps extends ComponentProps<'button'>, VariantProps<typeof buttonVariants> {
   loading?: boolean
+  /** shown on hover. An icon-only button shows its aria-label by itself; false: nothing */
+  tooltip?: ReactNode | false
 }
 
-export function Button({ className, variant, size, loading, disabled, children, type = 'button', ...props }: ButtonProps) {
-  return (
+export function Button({ className, variant, size, loading, disabled, children, type = 'button', tooltip, ...props }: ButtonProps) {
+  const button = (
     <button type={type} className={cn(buttonVariants({ variant, size }), className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
       {loading ? <Spinner className="size-4" /> : null}
       {children}
     </button>
   )
+  const hint = tooltip === false ? null : (tooltip ?? (size?.startsWith('icon') ? props['aria-label'] : null))
+  return hint ? <Tooltip label={hint}>{button}</Tooltip> : button
 }

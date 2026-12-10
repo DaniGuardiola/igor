@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { Check, ChevronDown, ChevronUp, Hand, Keyboard, X } from 'lucide-react'
@@ -83,14 +84,16 @@ export function TakeoverPage() {
               </p>
               {collapsed ? null : <p className="text-[13px] leading-snug text-white/70">{t.reason}</p>}
             </div>
-            <button
-              type="button"
-              aria-label={collapsed ? 'Show details' : 'Make smaller'}
-              onClick={() => setCollapsed((c) => !c)}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
-            >
-              {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
-            </button>
+            <Tooltip label={collapsed ? 'Show details' : 'Make smaller'}>
+              <button
+                type="button"
+                aria-label={collapsed ? 'Show details' : 'Make smaller'}
+                onClick={() => setCollapsed((c) => !c)}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
+              >
+                {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+              </button>
+            </Tooltip>
           </div>
           <AnimatePresence initial={false}>
             {collapsed ? null : (

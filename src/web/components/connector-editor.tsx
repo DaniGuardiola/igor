@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 // The "how it runs" editor for connectors you add (an MCP server from npm, on igor's machine or at a web address),
 // shared by the Add connector dialog and the connector page, plus the test-result view.
 import { useQueryClient } from '@tanstack/react-query'
@@ -358,15 +359,17 @@ function KeyValueRows({ label, addLabel, keyPlaceholder, rows, onChange }: { lab
                   className={cn('h-10 font-mono sm:text-[13.5px]', r.value && 'pr-10')}
                 />
                 {r.value ? (
-                  <button
-                    type="button"
-                    onClick={() => toggleShown(r.id)}
-                    aria-label={shown.has(r.id) ? `Hide the value of ${r.key || `row ${i + 1}`}` : `Show the value of ${r.key || `row ${i + 1}`}`}
-                    aria-pressed={shown.has(r.id)}
-                    className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-subtle-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-                  >
-                    {shown.has(r.id) ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
+                  <Tooltip label={shown.has(r.id) ? 'Hide' : 'Show'}>
+                    <button
+                      type="button"
+                      onClick={() => toggleShown(r.id)}
+                      aria-label={shown.has(r.id) ? `Hide the value of ${r.key || `row ${i + 1}`}` : `Show the value of ${r.key || `row ${i + 1}`}`}
+                      aria-pressed={shown.has(r.id)}
+                      className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-subtle-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+                    >
+                      {shown.has(r.id) ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </Tooltip>
                 ) : null}
               </div>
               <Button variant="quiet" size="icon-sm" aria-label={`Remove ${r.key || `row ${i + 1}`}`} onClick={() => onChange(rows.filter((x) => x.id !== r.id))}>

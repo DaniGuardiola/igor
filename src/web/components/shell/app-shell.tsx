@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
@@ -151,9 +152,16 @@ function BackToSetup() {
         <AgentAvatar name={draft.name} src={draft.avatar} size={20} />
         <span className="truncate">Back to setting up {agentName(draft)}</span>
       </Link>
-      <button type="button" onClick={() => clearReturnToSetup()} aria-label="Hide" className="rounded p-1 text-brand/70 outline-none hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring">
-        <X className="size-3.5" />
-      </button>
+      <Tooltip label="Hide">
+        <button
+          type="button"
+          onClick={() => clearReturnToSetup()}
+          aria-label="Hide"
+          className="rounded p-1 text-brand/70 outline-none hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
+          <X className="size-3.5" />
+        </button>
+      </Tooltip>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { Tooltip } from './tooltip'
 import { Eye, EyeOff } from 'lucide-react'
 import { useState, type ComponentProps } from 'react'
 import { cn } from '@web/lib/utils'
@@ -15,15 +16,17 @@ export function SecretInput({ className, label = 'it', ...props }: Omit<Componen
   return (
     <div className="relative">
       <input type={shown ? 'text' : 'password'} className={cn(fieldClass, 'h-11 pr-11', className)} {...props} />
-      <button
-        type="button"
-        onClick={() => setShown((x) => !x)}
-        aria-label={shown ? `Hide ${label}` : `Show ${label}`}
-        aria-pressed={shown}
-        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-subtle-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-      </button>
+      <Tooltip label={shown ? `Hide ${label}` : `Show ${label}`}>
+        <button
+          type="button"
+          onClick={() => setShown((x) => !x)}
+          aria-label={shown ? `Hide ${label}` : `Show ${label}`}
+          aria-pressed={shown}
+          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-subtle-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
+          {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+      </Tooltip>
     </div>
   )
 }

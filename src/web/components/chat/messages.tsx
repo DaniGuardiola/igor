@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, RotateCcw, Square, Users, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { memo, type ReactNode } from 'react'
@@ -129,9 +130,11 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
           <button type="button" onClick={onRetry} className="flex items-center gap-1 font-medium underline-offset-2 hover:underline">
             <RotateCcw className="size-3" /> Retry
           </button>
-          <button type="button" onClick={onDiscard} aria-label="Discard" className="text-subtle-foreground hover:text-foreground">
-            <X className="size-3.5" />
-          </button>
+          <Tooltip label="Discard">
+            <button type="button" onClick={onDiscard} aria-label="Discard" className="text-subtle-foreground hover:text-foreground">
+              <X className="size-3.5" />
+            </button>
+          </Tooltip>
         </div>
       ) : (
         <span className="pr-1 text-[11.5px] text-subtle-foreground">{p.status === 'sending' ? 'Sending…' : 'Sent'}</span>

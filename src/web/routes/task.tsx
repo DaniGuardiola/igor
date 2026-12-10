@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { Link, Navigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import type { Agent } from '@shared/types'
@@ -41,9 +42,11 @@ function TaskView({ agent, threadId }: { agent: Agent; threadId: string }) {
           )
         }
       >
-        <Link to="/a/$slug" params={{ slug: agent.slug }} aria-label={`Back to ${agent.name}`} className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
-          <ArrowLeft />
-        </Link>
+        <Tooltip label={`Back to ${agent.name}`}>
+          <Link to="/a/$slug" params={{ slug: agent.slug }} aria-label={`Back to ${agent.name}`} className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
+            <ArrowLeft />
+          </Link>
+        </Tooltip>
         <div className="min-w-0 leading-tight">
           <h1 className="truncate text-[15px] font-semibold tracking-tight">{meta.data?.title || 'Background task'}</h1>
           <p className="truncate text-[12.5px] text-muted-foreground">

@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 // One thing at a time on an otherwise empty page: the steps of the first run, and picking whom a new assistant thinks with.
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, X } from 'lucide-react'
@@ -30,9 +31,11 @@ export function StepFrame({ at, of, onBack, closable, children }: { at?: number;
         ) : null}
         <div className="flex-1" />
         {closable ? (
-          <Link to="/" aria-label="Cancel" className={cn(buttonVariants({ variant: 'quiet', size: 'icon' }), 'step-close')}>
-            <X />
-          </Link>
+          <Tooltip label="Cancel">
+            <Link to="/" aria-label="Cancel" className={cn(buttonVariants({ variant: 'quiet', size: 'icon' }), 'step-close')}>
+              <X />
+            </Link>
+          </Tooltip>
         ) : null}
       </header>
       <main className="flex flex-1 flex-col items-center justify-center px-4 pt-4 pb-24 sm:px-6">

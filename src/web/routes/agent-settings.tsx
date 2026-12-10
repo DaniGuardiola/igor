@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft, Brain, Check, FileText, FolderOpen, Plus, Trash2 } from 'lucide-react'
@@ -35,9 +36,11 @@ export function AgentSettingsPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>
         {agent ? (
-          <Link to="/a/$slug" params={{ slug: agent.slug }} aria-label={`Back to ${agent.name}`} className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
-            <ArrowLeft />
-          </Link>
+          <Tooltip label={`Back to ${agent.name}`}>
+            <Link to="/a/$slug" params={{ slug: agent.slug }} aria-label={`Back to ${agent.name}`} className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
+              <ArrowLeft />
+            </Link>
+          </Tooltip>
         ) : null}
         <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent ? `${agent.name}'s settings` : 'Settings'}</h1>
       </PageHeader>

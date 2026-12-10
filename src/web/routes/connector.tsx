@@ -1,3 +1,4 @@
+import { Tooltip } from '@web/components/ui/tooltip'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Banknote, Eye, PencilLine, Send, Trash2 } from 'lucide-react'
@@ -27,9 +28,11 @@ export function ConnectorPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>
-        <Link to="/connectors" aria-label="Back to Connectors" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
-          <ArrowLeft />
-        </Link>
+        <Tooltip label="Back to Connectors">
+          <Link to="/connectors" aria-label="Back to Connectors" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
+            <ArrowLeft />
+          </Link>
+        </Tooltip>
         <h1 className="truncate text-[15px] font-semibold tracking-tight">
           <Link to="/connectors" className="text-muted-foreground transition-colors hover:text-foreground max-sm:hidden">
             Connectors

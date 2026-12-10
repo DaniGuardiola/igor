@@ -50,7 +50,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               <BaseDialog.Title className="text-[17px] font-semibold tracking-tight">{title}</BaseDialog.Title>
               {description ? <BaseDialog.Description className="mt-1 text-[14px] text-muted-foreground">{description}</BaseDialog.Description> : null}
             </div>
-            <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" className={cn('-mt-1 -mr-2', hideTitle && 'ml-auto')} />}>
+            <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" tooltip={false} className={cn('-mt-1 -mr-2', hideTitle && 'ml-auto')} />}>
               <X />
             </BaseDialog.Close>
           </div>
@@ -92,7 +92,7 @@ export function Sheet({ open, onOpenChange, side = 'left', title, children, clas
           {showTitle ? (
             <div className="top-bar flex h-14 shrink-0 items-center gap-2 border-b px-4 pt-safe">
               <BaseDialog.Title className="flex-1 text-[15px] font-semibold">{title}</BaseDialog.Title>
-              <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" />}>
+              <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" tooltip={false} />}>
                 <X />
               </BaseDialog.Close>
             </div>
@@ -214,7 +214,7 @@ export function BottomSheet({ open, onOpenChange, title, children, footer, class
             </div>
             <div className="flex items-center gap-3 px-4 pb-1">
               <BaseDialog.Title className="min-w-0 flex-1 text-[16px] font-semibold tracking-tight">{title}</BaseDialog.Title>
-              <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" className="-mr-1" />}>
+              <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" tooltip={false} className="-mr-1" />}>
                 <X />
               </BaseDialog.Close>
             </div>
