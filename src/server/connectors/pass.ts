@@ -227,7 +227,8 @@ export const pass: ConnectorDef = {
     ],
     descriptions: {
       search_items: (d) =>
-        `${d} To sign in somewhere for ${ownerName()}: find the item here, read only the fields you need with pass_view_item, get a 2FA code with pass_generate_item_totp, and check the site's address matches the item before typing a password. Keep secrets out of replies, memory and files unless ${ownerName()} asks to see one.`,
+        `${d} Name the vault (vaultName, from pass_list_vaults): without one it fails. Not sure which? Search each. To sign in somewhere for ${ownerName()}: find the item here, read only the fields you need with pass_view_item, get a 2FA code with pass_generate_item_totp, and check the site's address matches the item before typing a password. Keep secrets out of replies, memory and files unless ${ownerName()} asks to see one.`,
+      list_items: (d) => `${d} Prefer pass_search_items. When listing, keep pageSize at 30 or less and page on with nextCursor.`,
       check_status: (d) => `${d} If it's signed out, ask ${ownerName()} to sign in again on its page in igor. A version warning alone doesn't mean sign-in failed.`,
       delete_item: (d) => `${d} Prefer pass_trash_item (reversible). Permanent deletion asks ${ownerName()} for approval.`,
     },

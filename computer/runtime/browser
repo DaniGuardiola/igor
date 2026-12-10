@@ -11,6 +11,9 @@ if [ -e /run/igor/takeover ]; then
 fi
 s=${AGENT_BROWSER_SESSION:-}
 [[ $s =~ ^[A-Za-z0-9_-]{1,128}$ ]] || exec agent-browser --cdp 9222 "$@"
+# One Chrome, several sessions (an assistant, its helpers): each keeps to its own tab. Without the pin, `open` takes
+# whatever tab is in front, another session's or the owner's.
+export AGENT_BROWSER_PIN_TAB=1
 agent-browser --cdp 9222 "$@"
 rc=$?
 # after a close the session has no tabs (listing would only attach it to some other tab again)

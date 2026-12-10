@@ -33,8 +33,11 @@ take it over.
 There is one Chrome, with one persistent profile (logins stay). Drive it with **`browser`**, which is
 agent-browser connected to it: `browser open <url>`, `browser snapshot -i`, `browser click @e3`,
 `browser fill @e5 "text"`, `browser screenshot "$(mktemp --suffix=.png)"`, `browser tab list`, `browser --help`.
-Your tabs belong to your session (`$AGENT_BROWSER_SESSION`). Never close or use tabs you didn't open,
-and never run `close --all`. Don't start another browser or Playwright's Chromium: use this one.
+Your tabs belong to your session (`$AGENT_BROWSER_SESSION`), and the browser keeps you on yours: `browser open`
+uses your tab, `browser tab new <url>` opens another one for you. Others (helpers, the owner) use the same Chrome at
+the same time. Never close or use tabs you didn't open, and never run `close --all`. To wait for a page, use
+`browser wait --text "…"`, `browser wait --load load` or `browser wait 2000`, not `sleep`. Don't start another
+browser or Playwright's Chromium: use this one.
 
 ## What survives what
 
