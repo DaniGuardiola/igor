@@ -530,7 +530,34 @@
 ::view-transition-old(face):only-child {
   animation: fade-out 0.2s ease-out both;
 }
+/* The bar at the top stays while the page under it changes: the back and close buttons where they are, the dots moving to
+   the next step. */
+.step-back {
+  view-transition-name: step-back;
+}
+.step-close {
+  view-transition-name: step-close;
+}
+.step-dot {
+  view-transition-class: step;
+}
+::view-transition-group(step-back),
+::view-transition-group(step-close),
+::view-transition-group(*.step) {
+  animation-duration: 0.35s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* a dot that gets longer stretches, instead of growing into a bigger circle */
+::view-transition-old(*.step),
+::view-transition-new(*.step) {
+  animation-duration: 0.35s;
+  width: 100%;
+  height: 100%;
+}
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(step-back),
+  ::view-transition-group(step-close),
+  ::view-transition-group(*.step),
   ::view-transition-group(mark),
   ::view-transition-group(provider-claude),
   ::view-transition-group(provider-chatgpt),

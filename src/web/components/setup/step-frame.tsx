@@ -13,20 +13,24 @@ export function StepFrame({ at, of, onBack, closable, children }: { at?: number;
       <header className="top-bar relative flex h-16 shrink-0 items-center gap-2 px-4 pt-safe sm:px-6 desktop:sticky desktop:top-0 desktop:z-10 desktop:bg-background/85 desktop:backdrop-blur-md">
         <Logo className={cn('mark size-7 desktop:size-6', closable && 'desktop:hidden')} />
         {onBack ? (
-          <Button variant="quiet" size="icon" aria-label="Back" onClick={onBack}>
+          <Button variant="quiet" size="icon" aria-label="Back" className="step-back" onClick={onBack}>
             <ArrowLeft strokeWidth={1.75} />
           </Button>
         ) : null}
         {of ? (
           <div role="img" aria-label={`Step ${(at ?? 0) + 1} of ${of}`} className="pointer-events-none absolute inset-x-0 flex justify-center gap-1.5">
             {Array.from({ length: of }, (_, i) => (
-              <span key={i} className={cn('h-1.5 rounded-full', i === at ? 'w-5 bg-brand' : 'w-1.5', i < (at ?? 0) ? 'bg-brand/45' : i > (at ?? 0) && 'bg-border-strong')} />
+              <span
+                key={i}
+                style={{ viewTransitionName: `step-${i}` }}
+                className={cn('step-dot h-1.5 rounded-full', i === at ? 'w-5 bg-brand' : 'w-1.5', i < (at ?? 0) ? 'bg-brand/45' : i > (at ?? 0) && 'bg-border-strong')}
+              />
             ))}
           </div>
         ) : null}
         <div className="flex-1" />
         {closable ? (
-          <Link to="/" aria-label="Cancel" className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
+          <Link to="/" aria-label="Cancel" className={cn(buttonVariants({ variant: 'quiet', size: 'icon' }), 'step-close')}>
             <X />
           </Link>
         ) : null}
