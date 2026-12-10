@@ -21,7 +21,7 @@ Docker).
   never tell the model it is igor: each assistant is its own named agent that runs inside igor.
 - **Only an explicit message reaches the owner from background work.** In the main chat, the assistant's
   reply text is the message. Background runs (reminders, watches, helpers) must call `send_to_user`.
-  A background run that ends with text but no send gets one nudge, then its text is sent.
+  A background run that ends with text but no send gets one reminder; its text is never sent for it.
 - **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
   Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model.
 - **No model fallback.** If a brain is signed out or rate-limited, the run stops and says why (from background work, the same

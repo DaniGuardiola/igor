@@ -189,26 +189,21 @@ test('a waiting message from Sam runs before waiting background work', async () 
   }
 })
 
-test('a background task that writes text without sending gets one nudge, then its text is sent', async () => {
-  const k = makeServices({ brain: { script: () => [{ text: 'your parcel arrived' }] } })
+test('a background task that writes text without sending gets one nudge, and its text is never sent for it', async () => {
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing worth a message' }] : [{ text: "Dani doesn't need to see this one, so I'm not sending it." }]) } })
   try {
     const agent = await newAgent(k.s)
     const threadId = await k.s.conversation.startTask(agent.id, { title: 'Parcel check', task: 'check the parcel', source: 'schedule' })
-    await waitFor(() => k.outbound.length === 1, 3000, 'push')
-    await waitFor(() => !k.s.conversation.isRunning(threadId))
+    await waitFor(() => runs(threadId).length === 2 && !k.s.conversation.isRunning(threadId))
+    await sleep(30)
     assert.equal(k.brain.stats.inputs.length, 2)
     assert.match(k.brain.stats.inputs[0].text, /^\[scheduled task · .*\]\ncheck the parcel$/)
     assert.ok(k.brain.stats.inputs[1].text.endsWith(nudgeText()))
     const r = runs(threadId)
     assert.equal(r.length, 2)
     assert.equal(r[1].trigger, 'schedule', 'the nudge run keeps the original trigger')
-    const o = k.outbound[0]
-    assert.equal(o.kind, 'push')
-    assert.equal(o.threadId, agent.mainThreadId)
-    assert.equal(textOf(o.message), 'your parcel arrived')
-    const main = k.s.threads.messages(agent.mainThreadId).messages
-    assert.equal(main.length, 1)
-    assert.equal(main[0].role, 'assistant')
+    assert.equal(k.outbound.length, 0, 'nothing reaches the owner without send_to_user')
+    assert.equal(k.s.threads.messages(agent.mainThreadId).messages.length, 0)
   } finally {
     await k.dispose()
   }

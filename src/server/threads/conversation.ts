@@ -16,7 +16,7 @@ import { localParts, shortDay } from '../scheduler/time'
 
 const log = logger('conversation')
 
-export const nudgeText = () => `You wrote a reply but didn't send it. If ${ownerName()} should see it, call send_to_user now; otherwise reply with nothing.`
+export const nudgeText = () => `${ownerName()} hasn't seen your reply: text here stays private. If they should see it, call send_to_user now. If not, you're done.`
 
 /** Sources that mean "a fresh message from the owner" */
 const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
@@ -787,15 +787,11 @@ export function createConversation(
     }
 
     if (r.status !== 'done' || live.sent || !finalText) return
-    if (!r.isNudge) {
-      // owes a message: one follow-up turn asking it to send (or stay quiet)
-      const item = storeInput(thread.id, { text: nudgeText(), source: 'system' }, 'system')
-      a.queue.push({ ...item, kind: 'nudge', trigger })
-      return
-    }
-    // still unsent after the nudge: send the text ourselves
-    if (!agent.mainThreadId) return
-    deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text: finalText }], source: trigger, runId: r.runId, push: true })
+    // one reminder that only send_to_user reaches the owner. Whatever it says back stays here:
+    // sending its text for it once posted "I'm not sending this one" to the owner.
+    if (r.isNudge) return
+    const item = storeInput(thread.id, { text: nudgeText(), source: 'system' }, 'system')
+    a.queue.push({ ...item, kind: 'nudge', trigger })
   }
 
   // ── public API ───────────────────────────────────────────────────────────
