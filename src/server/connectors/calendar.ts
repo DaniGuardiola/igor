@@ -233,7 +233,7 @@ export const calendar: ConnectorDef = {
       update_event: (d) => `For a repeating event, be clear whether the change is for one occurrence or the whole series. ${d}`,
     },
     describe: {
-      delete_event: (a) => `Delete calendar event ${a?.event_id ?? ''}${a?.occurrence ? ` (occurrence ${a.occurrence})` : ' (whole series if recurring)'}`,
+      delete_event: (a) => `Delete a calendar event${a?.occurrence ? ` (occurrence ${a.occurrence})` : ' (whole series if recurring)'}`,
     },
   },
 }

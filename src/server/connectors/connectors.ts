@@ -10,6 +10,7 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
+import { mainArg } from '@shared/tool-labels'
 import { humanName } from '../tools/policy'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 import { CATALOG, catalogById } from './catalog'
@@ -62,6 +63,15 @@ export function nativeTimeouts(t: { timeoutMs?: number }) {
 }
 
 // ── pure helpers (tested) ──────────────────────────────────────────────────────────────────────
+/** "Proton Pass: view item", plus its main argument when that reads as words. The approval card lists every argument below it. */
+function callLine(connector: string, tool: string, args: unknown): string {
+  const what = mainArg(args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null)
+  return `${connector}: ${tool
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .toLowerCase()}${what ? ` (${what})` : ''}`
+}
+
 export function toolName(connectorId: string, tool: string) {
   return `${connectorId}_${tool}`
     .toLowerCase()
@@ -573,7 +583,7 @@ export function createConnectors(s: Services): ConnectorsService {
       inputSchema: t.inputSchema,
       effect: effectFor(spec, t),
       timeoutMs: mcpRegistryTimeout(spec),
-      describe: (args) => (custom ? custom(args) : `${def.name}: ${t.name.replace(/_/g, ' ')} ${JSON.stringify(args ?? {}).slice(0, 200)}`),
+      describe: (args) => (custom ? custom(args) : callLine(def.name, t.name, args)),
       run: async (args, ctx) => {
         const r = await conn(def).callTool(t.name, args, ctx, spec.timeoutMs)
         const fix = spec.transform?.[t.name]
@@ -603,7 +613,7 @@ export function createConnectors(s: Services): ConnectorsService {
             inputSchema: t.inputSchema,
             effect: t.effect,
             timeoutMs: registry,
-            describe: t.describe ?? ((args) => `${def.name}: ${t.name.replace(/_/g, ' ')} ${JSON.stringify(args ?? {}).slice(0, 200)}`),
+            describe: t.describe ?? ((args) => callLine(def.name, t.name, args)),
             run: (args, ctx) => withDeadline(def.name, t.run(args, ctx), ctx.signal, deadline),
           },
           pol[t.name],

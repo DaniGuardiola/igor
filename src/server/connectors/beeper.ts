@@ -461,9 +461,9 @@ export const beeper: ConnectorDef = {
         `${d} For beeper-mcp://attachments/331/3365/0 pass chatID 331, messageID 3365, index 0. The file is saved in igor's files folder, so its path can be attached to an email or uploaded to Drive.`,
     },
     describe: {
-      send_message: (a) => `Send a message in chat ${a?.chatID ?? ''}: ${clip(String(a?.text ?? ''), 120)}`,
+      send_message: (a) => `Send a message: ${clip(String(a?.text ?? ''), 120)}`,
       start_chat: (a) => `Start a chat with ${a?.username ?? a?.phoneNumber ?? a?.email ?? a?.userID ?? 'someone'}${a?.messageText ? `: ${clip(String(a.messageText), 100)}` : ''}`,
-      react: (a) => `React ${a?.reactionKey ?? ''} to a message in chat ${a?.chatID ?? ''}`,
+      react: (a) => `React ${a?.reactionKey ?? ''} to a message`,
     },
   },
   events: { intervalMs: 30_000, poll: pollBeeper },

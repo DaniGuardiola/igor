@@ -16,14 +16,14 @@ export type ToolKind = 'mail' | 'calendar' | 'chat' | 'files' | 'password' | 'ba
 
 /** connector prefix → noun + kind */
 const NOUNS: [RegExp, string, ToolKind][] = [
-  [/^(proton_?)?mail/, 'mail', 'mail'],
-  [/^(proton_?)?cal(endar)?/, 'calendar', 'calendar'],
-  [/^(proton_?)?drive/, 'Drive', 'files'],
-  [/^(proton_?)?pass(words?)?/, 'passwords', 'password'],
-  [/^beeper|^chats?/, 'chats', 'chat'],
-  [/^(enable_?)?bank(ing)?/, 'the bank', 'bank'],
-  [/^(google_?)?find_?hub|^findmy/, 'Find Hub', 'location'],
-  [/^computer/, 'the computer', 'computer'],
+  [/^(proton_?)?mail(?=_|$)/, 'mail', 'mail'],
+  [/^(proton_?)?cal(endar)?(?=_|$)/, 'calendar', 'calendar'],
+  [/^(proton_?)?drive(?=_|$)/, 'Drive', 'files'],
+  [/^(proton_?)?pass(words?)?(?=_|$)/, 'passwords', 'password'],
+  [/^(beeper|chats?)(?=_|$)/, 'chats', 'chat'],
+  [/^(enable_?)?bank(ing)?(?=_|$)/, 'the bank', 'bank'],
+  [/^((google_?)?find_?hub|findmy)(?=_|$)/, 'Find Hub', 'location'],
+  [/^computer(?=_|$)/, 'the computer', 'computer'],
 ]
 
 /** igor's own and built-in tools */
@@ -73,7 +73,31 @@ const VERBS: [RegExp, string, string][] = [
   [/^(locate|ring|play_sound)/, 'Used', 'Using'],
 ]
 
-const MAIN_ARGS = ['query', 'q', 'search', 'url', 'command', 'cmd', 'action', 'to', 'recipient', 'subject', 'title', 'name', 'text', 'message', 'task', 'path', 'file', 'description', 'when']
+const MAIN_ARGS = [
+  'query',
+  'q',
+  'search',
+  'url',
+  'command',
+  'cmd',
+  'action',
+  'to',
+  'recipient',
+  'subject',
+  'title',
+  'summary',
+  'name',
+  'text',
+  'message',
+  'task',
+  'path',
+  'paths',
+  'file',
+  'filename',
+  'folder',
+  'description',
+  'when',
+]
 
 export function parseArgs(args: string): Record<string, unknown> | null {
   if (!args) return null
@@ -85,14 +109,33 @@ export function parseArgs(args: string): Record<string, unknown> | null {
   }
 }
 
-function mainArg(args: Record<string, unknown> | null): string | null {
+/** the main argument, short, if one reads as words: the query, URL, recipient… */
+export function mainArg(args: Record<string, unknown> | null): string | null {
   if (!args) return null
   for (const k of MAIN_ARGS) {
     const v = args[k]
-    if (typeof v === 'string' && v.trim()) return shorten(v)
-    if (Array.isArray(v) && v.length && typeof v[0] === 'string') return shorten(v.join(', '))
+    if (typeof v === 'string' && v.trim() && !isOpaque(v)) return shorten(v)
+    if (Array.isArray(v) && v.length && typeof v[0] === 'string') {
+      const words = v.filter((x): x is string => typeof x === 'string' && !isOpaque(x))
+      if (words.length) return shorten(words.join(', '))
+    }
   }
   return null
+}
+
+/**
+ * An ID nobody can read: pass://cHsTo9OsS5…, a UUID, a Matrix room. Names, paths and web addresses still show:
+ * it takes a long unbroken run of letters with digits in it, or letters whose case jumps about.
+ */
+export function isOpaque(v: string): boolean {
+  const s = v.trim()
+  if (s.length < 16 || /\s/.test(s) || /^https?:\/\//i.test(s)) return false
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return true
+  return (s.match(/[A-Za-z0-9+=]{16,}/g) ?? []).some((run) => {
+    if (/[0-9]/.test(run) && /[A-Za-z]/.test(run)) return true
+    const words = run.match(/[A-Z]?[a-z]*/g)?.filter(Boolean) ?? []
+    return words.length > 2 && run.length / words.length < 3
+  })
 }
 
 function shorten(s: string, max = 80): string {
@@ -124,7 +167,7 @@ export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status'>): 
       if (!vre.test(rest)) continue
       if (done === 'Sent with' && kind === 'mail') return { label: running ? 'Sending an email' : 'Sent an email', detail, kind }
       if (done === 'Sent with' && kind === 'chat') return { label: running ? 'Sending a message' : 'Sent a message', detail, kind }
-      if (done === 'Added to' && kind === 'calendar') return { label: running ? 'Adding an event' : 'Added an event', detail, kind }
+      if (done === 'Added to' && kind === 'calendar' && /event/.test(rest)) return { label: running ? 'Adding an event' : 'Added an event', detail, kind }
       return { label: `${running ? doing : done} ${noun}`, detail, kind }
     }
     const action = rest.replace(/_/g, ' ').trim()
@@ -133,6 +176,12 @@ export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status'>): 
   }
   const words = name.replace(/_/g, ' ').trim()
   return { label: running ? `Running ${words}` : capitalize(words), detail, kind: 'other' }
+}
+
+/** What the assistant is doing right now, for the status line: "Checking passwords". Null for a tool it doesn't know. */
+export function activityLine(name: string, args: unknown): string | null {
+  const l = describeTool({ name, args: args && typeof args === 'object' ? JSON.stringify(args) : '', status: 'running' })
+  return l.kind === 'other' && !KNOWN[normalizeToolName(name)] ? null : l.label
 }
 
 function capitalize(s: string): string {

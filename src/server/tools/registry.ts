@@ -3,6 +3,7 @@
 import type { Agent } from '@shared/types'
 import { logger } from '../log'
 import type { Services, ToolsService } from '../services'
+import { activityLine } from '@shared/tool-labels'
 import { describeCall, detailOf, needsApproval, truncate } from './policy'
 import { errorResult, type ToolContext, type ToolDef, type ToolResult } from './types'
 import { ownerName } from '../owner'
@@ -98,7 +99,7 @@ export function createTools(s: Services): ToolsService {
 
       if (!extras.quiet && tool.origin !== 'igor') {
         try {
-          ctx.activity(describeCall(tool, input))
+          ctx.activity(activityLine(tool.name, input) ?? describeCall(tool, input))
         } catch {}
       }
 

@@ -1,4 +1,5 @@
 // When does a tool call need the owner's OK? Pure functions, so they are easy to test.
+import { isOpaque } from '@shared/tool-labels'
 import type { ApprovalMode, ToolEffect } from '@shared/types'
 import type { ToolDef } from './types'
 
@@ -50,7 +51,7 @@ function shortArgs(args: unknown): string {
   if (!args || typeof args !== 'object') return ''
   const bits: string[] = []
   for (const [k, v] of Object.entries(args as Record<string, unknown>)) {
-    if (v === undefined || v === null || v === '') continue
+    if (v === undefined || v === null || v === '' || (typeof v === 'string' && isOpaque(v))) continue
     const val = typeof v === 'string' ? v : JSON.stringify(v)
     bits.push(`${k}: ${truncate(val.replace(/\s+/g, ' '), 60)}`)
     if (bits.length >= 3) break

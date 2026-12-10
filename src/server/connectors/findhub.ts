@@ -66,7 +66,7 @@ function tool(name: string, mode: 'list' | 'locate' | 'ring' | 'stop', descripti
       mode === 'list'
         ? { type: 'object', properties: {}, additionalProperties: false }
         : { type: 'object', properties: { deviceId: { type: 'string', description: 'from findhub_list_devices' } }, required: ['deviceId'], additionalProperties: false },
-    describe: mode === 'ring' ? (a) => `Ring tracker ${a?.deviceId ?? ''}` : undefined,
+    describe: mode === 'ring' ? () => 'Ring a tracker' : undefined,
     async run(args, ctx) {
       try {
         if (mode !== 'list' && (typeof args?.deviceId !== 'string' || !args.deviceId)) return fail('Pass deviceId from findhub_list_devices.')
