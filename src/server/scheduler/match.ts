@@ -67,7 +67,7 @@ export function keysHelp(source: string) {
     .join('; ')
 }
 
-function example(source: string) {
+export function example(source: string) {
   return source === 'mail' ? '{"from":"ana@"}' : '{"chat":"Mum"}'
 }
 

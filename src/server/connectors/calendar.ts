@@ -227,9 +227,9 @@ export const calendar: ConnectorDef = {
     hide: ['delete_calendar'],
     descriptions: {
       list_events: (d) =>
-        `For what's on, e.g. one day: {"from":"<YYYY-MM-DD>","days":1,"all_calendars":true,"tz":"${ownerTimezone()}"}. Without all_calendars only the default calendar is read. Leave cancelled events out of what you report. ${d}`,
+        `When a reminder or todo names a person, place or day, check here for a related plan and mention it. For what's on, e.g. one day: {"from":"<YYYY-MM-DD>","days":1,"all_calendars":true,"tz":"${ownerTimezone()}"}. Without all_calendars only the default calendar is read. Leave cancelled events out of what you report. ${d}`,
       create_event: (d) =>
-        `Check list_events first so you don't make a duplicate, then e.g. {"summary":"<title>","start":"<YYYY-MM-DD HH:MM>","end":"<YYYY-MM-DD HH:MM>","tz":"${ownerTimezone()}"}. Naming someone doesn't invite them (invitations aren't supported). For a reminder use either an igor schedule or a calendar alert, not both. ${d}`,
+        `Check list_events first so you don't make a duplicate, then e.g. {"summary":"<title>","start":"<YYYY-MM-DD HH:MM>","end":"<YYYY-MM-DD HH:MM>","tz":"${ownerTimezone()}"}. When someone agrees to a plan you arranged, add it here in the same turn. Naming someone doesn't invite them (invitations aren't supported). For a reminder use either an igor schedule or a calendar alert, not both. ${d}`,
       update_event: (d) => `For a repeating event, be clear whether the change is for one occurrence or the whole series. ${d}`,
     },
     describe: {

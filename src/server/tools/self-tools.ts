@@ -25,7 +25,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Change your own name, one-line description or picture; the owner sees it at once. avatar: {"svg": "<svg …>"} to draw your picture (simple shapes on a square viewBox), {"file": "/absolute/path.png"} for an image file igor has, or null for just your initial.',
+        'Change your own name, one-line description or picture; the owner sees it at once. avatar: {"svg": "<svg …>"} to draw your picture (simple and friendly: bold shapes and colours on a square viewBox, no text), {"file": "/absolute/path.png"} for an image file igor has, or null for just your initial.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -132,7 +132,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        "Save the owner's profile, shared by all their assistants: the name they want to be called, their timezone (IANA, like Europe/Madrid) and about (the full About text; it replaces what's there, so keep what still applies).",
+        "Save the owner's profile, shared by all their assistants: the name they want to be called, their timezone (IANA, like Europe/Madrid; it's already set: don't ask about it, and change it only when they mention another) and about (the full About text; it replaces what's there, so keep what still applies).",
       inputSchema: {
         type: 'object',
         properties: {
@@ -165,7 +165,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. The card shows under your reply to the owner (not in a turn they did not start); mention it in your text. When a connection would help, show the card right away instead of asking whether to.',
+        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. It appears where you call it, only in a reply to the owner; call it "the card", never "below" or "above". When a connection would help, show the card right away instead of asking whether to.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -202,7 +202,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Call once the basics are in place (at least your name, and the owner\'s name if you didn\'t know it): the owner sees "All set" and a Done button. Then tell them they can tap Done.',
+        'Call once the basics are in place (at least your name, and the owner\'s name if you didn\'t know it): the owner sees "All set" and a Done button. Then tell them in a line they can tap Done whenever they like, or keep going.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       describe: () => 'Finish setup',
       async run() {

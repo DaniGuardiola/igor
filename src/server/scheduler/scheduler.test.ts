@@ -24,7 +24,7 @@ const s = {
   agents: { get: () => null },
 } as unknown as Services
 
-const agent = { id: 'ag1', name: 'Juniper', mainThreadId: 'main1' } as Agent
+const agent = { id: 'ag1', name: 'Juniper', mainThreadId: 'main1', connectors: ['mail', 'beeper'] } as unknown as Agent
 const ctx = {} as ToolContext
 const sched = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100 })
 const tool = (name: string) => sched.tools(agent).find((t) => t.name === name)!

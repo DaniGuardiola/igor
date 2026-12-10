@@ -583,7 +583,7 @@ function tool(
 const mailTools = (): NativeTool[] => [
   tool(
     'search',
-    'Search Proton Mail. Returns newest first: id, date, from, to, subject, unread. Searches "All Mail" unless you pass folder (exact path from mail_list_folders, e.g. "INBOX", "Folders/money"). Filters combine: from/to/subject/text match substrings; since/before are YYYY-MM-DD (before is exclusive). Page with cursor=nextCursor. Example: {"from":"landlord","text":"rent","since":"2026-11-01"}.',
+    `Search Proton Mail. Returns newest first: id, date, from, to, subject, unread. Searches "All Mail" unless you pass folder (exact path from mail_list_folders, e.g. "INBOX", "Folders/money"). Filters combine: from/to/subject/text match substrings; since/before are YYYY-MM-DD (before is exclusive). Page with cursor=nextCursor. Example: {"from":"landlord","text":"rent","since":"2026-11-01"}. Sign-in codes and links land here: for a login, search recent mail from the site before asking ${ownerName()}.`,
     'read',
     {
       folder: { type: 'string' },
@@ -620,7 +620,7 @@ const mailTools = (): NativeTool[] => [
   tool('list_folders', 'List mail folders and labels with message/unread counts. Use the exact paths with search and move.', 'read', {}, [], listFolders),
   tool(
     'send',
-    `Send a new email from ${ownerName()}'s Proton address. Plain-text body. If the result says the outcome is unknown, check Sent before retrying. Before messaging someone for ${ownerName()}, set up a \`watch\` for their reply.`,
+    `Send a new email from ${ownerName()}'s Proton address. Plain-text body. If the result says the outcome is unknown, check Sent before retrying. Before emailing someone for ${ownerName()}, create a \`watch\` (source "mail", match {"from":"<their address>"}) so their reply isn't missed.`,
     'external',
     {
       to: { type: 'array', items: { type: 'string' } },
@@ -637,7 +637,7 @@ const mailTools = (): NativeTool[] => [
   ),
   tool(
     'reply',
-    'Reply to an email by id (threads correctly). replyAll adds the other recipients.',
+    'Reply to an email by id (threads correctly). replyAll adds the other recipients. If it asks something, create a `watch` (source "mail", match {"from":"<their address>"}) first.',
     'external',
     { id: { type: 'string' }, body: { type: 'string' }, replyAll: { type: 'boolean' }, attachments: attachSchema },
     ['id', 'body'],

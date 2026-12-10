@@ -413,7 +413,7 @@ export function createConversation(
     }
   }
 
-  async function acquireSession(thread: Thread, agent: Agent, trigger: MessageSource): Promise<SessionEntry> {
+  async function acquireSession(thread: Thread, agent: Agent): Promise<SessionEntry> {
     const key = sessionKey(agent)
     const existing = sessions.get(thread.id)
     if (existing && existing.key === key) {
@@ -433,7 +433,7 @@ export function createConversation(
       'loading tools',
     )
     const prev = s.threads.getSession(thread.id)
-    const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, trigger })
+    const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind })
     storeSees(
       agent,
       systemPrompt,
@@ -639,7 +639,7 @@ export function createConversation(
     limit.unref()
 
     try {
-      entry = await acquireSession(thread, agent, trigger)
+      entry = await acquireSession(thread, agent)
       entry.busy = true
       live.session = entry.session
       if (live.interrupted) throw new Error('interrupted')

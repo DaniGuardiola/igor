@@ -161,7 +161,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'external',
       quiet: true,
-      description: `Send a message to ${owner} (web + phone). The only way anything reaches them from a turn they didn't start (background work, a helper's result, another agent). When they write to you, your reply text already is the message, so use this only for extra messages. Plain, short text. Optional file_ids attach igor files.`,
+      description: `Send ${owner} a message: plain, short text. The only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message. Optional file_ids attach igor files.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -191,7 +191,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'write',
       quiet: true,
-      description: `React to ${owner}'s latest message with one emoji (👍, ❤️, 😂, …). A reaction fully answers thanks/ok/done; then end with no text.`,
+      description: `React to ${owner}'s latest message with one emoji (👍, ❤️, 😂, …). A reaction fully answers thanks/ok/done when you owe them nothing more; then end with no text.`,
       inputSchema: {
         type: 'object',
         properties: { emoji: { type: 'string', description: 'A single emoji.' } },
@@ -214,7 +214,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Save a note to memory (markdown files). Only new facts, changed states, exact references or open commitments; note the source. file: a topic like "travel" (your memory) or "USER.md" / scope "shared" for things every agent should know. mode: append (default) adds lines, replace_section rewrites one "## section", rewrite replaces the whole file.',
+        'Save a note to memory (markdown); note the source. file: a topic like "travel" (yours), or "USER.md" / scope "shared" for what every agent should know. mode: append (default), replace_section (one "## section"), rewrite (the whole file).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -327,7 +327,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'write',
       quiet: true,
-      description: `Start a background helper for work that will take more than ~a minute or many tool calls. It runs on its own and its result comes back to you. The brief must stand alone: goal, ids, facts, links, limits, and ${owner}'s exact words if it must send/submit anything.`,
+      description: `Start a background helper for long, independent work (more than ~a minute or many tool calls); its result comes back to you. Until then, end your turn with no text unless part of the answer is ready. The brief must stand alone: goal, ids, facts, links, limits, what to bring back, and ${owner}'s exact words for anything it should get ready to send.`,
       inputSchema: {
         type: 'object',
         properties: {

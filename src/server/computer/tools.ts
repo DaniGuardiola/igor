@@ -32,9 +32,9 @@ export function computerTools(s: Services, _agent: Agent, deps: ComputerToolDeps
     name: 'computer_request_human',
     origin: 'computer',
     description:
-      `Ask ${owner} to take over the computer for something only they can do: a captcha, a login or 2FA code, a payment confirmation, a cookie wall that blocks you. ` +
-      'They get a link in your conversation that opens the live desktop. Returns at once: then do other work or end your turn; you get a message here when they are done. ' +
-      'Leave the page ready (the right tab in front) before asking, and say exactly what they should do. Until they are done, `browser` refuses: leave the browser, mouse and keyboard alone.',
+      `Ask ${owner} to take over the computer for what only they can do: a captcha, a login or 2FA code, a payment confirmation, a cookie wall that blocks you. ` +
+      "Put the right tab in front first and say exactly what they should do. Returns at once: do other work or end your turn; you get a message here when they're done. " +
+      'Until then `browser` refuses; leave the mouse and keyboard alone too.',
     inputSchema: {
       type: 'object',
       properties: { reason: { type: 'string', description: `what ${owner} should do, short and concrete, e.g. "Solve the captcha on example.com, then press Done"` } },

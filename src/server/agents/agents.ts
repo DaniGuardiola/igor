@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { customAlphabet, nanoid } from 'nanoid'
-import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort, type MessageSource } from '@shared/types'
+import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort } from '@shared/types'
 import type { AgentAvatarOption, CreateAgentInput, CreateDraftInput, UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
@@ -169,17 +169,6 @@ export function formatNow(timezone: string, d = new Date()): string {
     return d.toISOString()
   }
 }
-
-const CHANNEL_LABEL: Record<MessageSource, string> = {
-  web: 'the web app',
-  matrix: 'Matrix (phone)',
-  schedule: 'a scheduled task (background)',
-  watch: 'a watch that fired (background)',
-  agent: 'a message from another agent',
-  system: 'igor (system)',
-  takeover: 'the computer takeover screen',
-}
-const channelLabel = (source: MessageSource): string => CHANNEL_LABEL[source] ?? source
 
 // ── avatars ──────────────────────────────────────────────────────────────────
 // Pictures live in agents/<folder>/avatars/<kind>-<stamp>.<ext> (d = drawn by the assistant,
@@ -571,7 +560,7 @@ export function createAgents(s: Services): AgentsService {
     const wrote = unread(agent)
     const others = list().filter((a) => a.id !== agent.id && !a.setup)
     const lines = [
-      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello first, in two or three short sentences: your name, and one concrete thing you could do for them right away, with what you are for and what you can use. Offer it, don't start on it. Don't list what you can do or explain the app.]`,
+      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello in two or three short sentences: your name and one concrete thing you could do for them right away, given what you're for and what you can use. Offer it, don't start it, and don't list features or explain the app.]`,
       ...(wrote.length ? [`[You couldn't reply until now. They already wrote:\n${wrote.map((t) => `> ${t.slice(0, 500)}`).join('\n')}\nAnswer that instead of offering something.]`] : []),
       ...connections,
     ]
@@ -601,7 +590,7 @@ export function createAgents(s: Services): AgentsService {
     if (!get(id)) return
     s.conversation.kickoff(
       agent.mainThreadId,
-      `[${ownerName()} can now write to you on Matrix too, in a new chat with you there. What you say now is the first message in that chat. Say hello there in one short sentence. Don't repeat what you said before and don't explain anything.]`,
+      `[${ownerName()} now has a new chat with you on Matrix; what you say now opens it. Say hello in one short sentence, without repeating earlier messages.]`,
     )
   }
 
@@ -622,13 +611,8 @@ export function createAgents(s: Services): AgentsService {
       )
     lines.push(...(await connectionLines(agent)))
     try {
-      const accounts = s.matrix.accounts()
-      const free = accounts.filter((a) => !a.agentId)
-      lines.push(
-        accounts.length
-          ? `Matrix (chat with you from their phone): ${free.length} account${free.length === 1 ? '' : 's'} free to use.`
-          : 'Matrix (chat with you from their phone): no account added yet.',
-      )
+      const free = s.matrix.accounts().filter((a) => !a.agentId)
+      if (free.length) lines.push(`Matrix (chat from their phone): ${free.length} free account${free.length === 1 ? '' : 's'}.`)
     } catch {}
     return lines.join('\n')
   }
@@ -983,7 +967,6 @@ export function createAgents(s: Services): AgentsService {
         memory_index: memoryIndex(agent),
         team: team(agent),
         now: formatNow(ownerTimezone()),
-        channel: channelLabel(opts.trigger),
         // the computer: same-path mounts of igor's folders, the agent's workspace on its own disk
         workspace: workspaceDir(agentFolder(agent)),
         agent_dir: dirOf(agent),

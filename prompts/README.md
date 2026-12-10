@@ -5,7 +5,7 @@ What the assistants are told. Plain markdown, read at runtime by the prompt buil
 
 | File | What it is | When the model has it |
 |---|---|---|
-| `base.md` | The system prompt template: how to talk, act, follow up, remember, use the computer | every run |
+| `base.md` | The system prompt template: how to talk, act, remember, work with helpers and the team, use the computer | every run |
 | `main-thread.md` | Rules for the main conversation (a reply to the owner is the message; other turns reach them only with `send_to_user`) | `{{thread_rules}}` in main-thread runs |
 | `task-thread.md` | Rules for background runs (only `send_to_user` reaches the owner) | `{{thread_rules}}` in task-thread runs |
 | `setup.md` | How a new assistant sets itself up by chatting (name, purpose, personality, picture, the owner's name) | after `main-thread.md` in `{{thread_rules}}`, only while the agent is a draft (`setup`) |
@@ -30,14 +30,13 @@ replaced as-is (no escaping); an empty slot becomes an empty string.
 | `{{user_profile}}` | the owner's name plus `shared/USER.md` ("No profile yet." before onboarding) |
 | `{{memory_index}}` | one line per note (shared and the agent's own): path and title; not `archive/` |
 | `{{team}}` | the other agents, one line each: name and description; "just you" when alone |
-| `{{channel}}` | where the run started: "web", "Matrix", or the background source ("schedule", "watch", …) |
 | `{{now}}` | current local time with weekday and zone, in the owner's timezone, e.g. "Sunday 6 December 2026, 09:12 (Europe/Paris)" |
 
 ## Writing style
 
 Plain short sentences, outcome first, no capitals for emphasis, no "you must". Add a line only for a
 failure you've seen; if a rule keeps failing, move it into a tool instead. Use they/them for the owner and
-never tell the model it is igor: igor is the app, the assistant's identity is its own name. Tool names in the prompts
-are igor's own (`send_to_user`, `recall`, `ask_agent`, `computer_request_human`) or the computer's (`browser`), and in
-`setup.md` `update_profile`, `update_instructions`, `set_owner_profile`, `finish_setup`, `show_action`;
-connector tools describe themselves.
+never tell the model it is igor: igor is the app, the assistant's identity is its own name. Anything about one tool, an optional
+connector or a channel goes in that tool's description (connectors: `descriptions` in
+`src/server/connectors/<name>.ts`), not here: it should only go out when that thing is in use. Prompts name only
+igor's own tools and the computer's `browser`; connector tools describe themselves.

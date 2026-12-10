@@ -76,7 +76,7 @@ export interface AgentsService {
   /** the owner edited what the prompt shows outside the settings (AGENTS.md or USER.md in Files): null = every agent */
   promptEdited?(id: string | null): void
   /** full system prompt for a run (base prompt + agent + USER.md + memory index + team + now) */
-  buildSystemPrompt(agent: Agent, opts: { threadKind: 'main' | 'task'; trigger: MessageSource }): string
+  buildSystemPrompt(agent: Agent, opts: { threadKind: 'main' | 'task' }): string
   /** absolute dir of the agent's files (agents/<folder>) */
   dir(agent: Agent): string
 }

@@ -8,7 +8,7 @@ import { getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, SchedulerService, Services } from '../services'
 import { errorResult, text, type ToolDef, type ToolResult } from '../tools/types'
-import { keysHelp, matches, SOURCES, validateMatch } from './match'
+import { example, keysHelp, matches, SOURCES, validateMatch } from './match'
 import { formatLocal, localParts, nextCronRun, parseLocalTime, parseWhen } from './time'
 import { ownerName, ownerTimezone } from '../owner'
 
@@ -289,7 +289,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         }
       },
     })
-    const selfContained = `The task runs later in a fresh background run that sees none of this conversation, so write it as a complete note to a colleague: who/what it's about, names, numbers, addresses, links, ids, and ${who}'s exact words when they matter. Say how to reach ${who} if they should hear about it (send_to_user).`
+    const selfContained = `It runs later in a fresh background run that sees none of this conversation: write the task as a complete note (who, what, names, numbers, addresses, links, ids, ${who}'s exact words when they matter).`
+    // watch sources this agent has connectors for (a connector's events are its id)
+    const sources = Object.keys(SOURCES).filter((src) => agent.connectors?.includes(src))
     const ownSchedule = (id: unknown) => {
       const r = getDb()
         .prepare('SELECT * FROM schedule WHERE id = ? AND agent_id = ?')
@@ -302,7 +304,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       def({
         name: 'schedule',
         effect: 'write',
-        description: `Do something later: a reminder, a check, a follow-up. when = ISO local time in ${zone} ("2026-12-07T09:00") for a one-off, or a 5-field cron for recurring ("0 9 * * 1-5" = weekdays 09:00; at most every 15 min). ${selfContained} Remind once unless ${who} asked to be nagged; keep the cadence they asked for exactly. "Remind me to X" with no time is a todo, not a schedule.`,
+        description: `Do something later: a reminder, a check, a follow-up. when = ISO local time in ${zone} ("2026-12-07T09:00") for a one-off, or a 5-field cron for recurring ("0 9 * * 1-5" = weekdays 09:00; at most every 15 min). ${selfContained} Remind once, plus one follow-up if it's still not done, unless ${who} asked to be nagged; keep the cadence they asked for exactly. "Remind me to X" with no time is a todo, not a schedule.`,
         inputSchema: {
           type: 'object',
           properties: {
@@ -364,17 +366,11 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       def({
         name: 'watch',
         effect: 'write',
-        description: `Wait for an email or chat message and act when it arrives (no polling by you). Create it BEFORE sending something that expects a reply. Sources and match keys (substring, case-insensitive; all given keys must match): ${Object.keys(
-          SOURCES,
-        )
-          .map((src) => `${src} = ${SOURCES[src].name}: ${keysHelp(src)}`)
-          .join(
-            ' | ',
-          )}. Examples: {"source":"mail","match":{"from":"ana@","subject":"invoice"}}, {"source":"beeper","match":{"chat":"Mum"}}. It fires once (a burst of messages arrives together). ${selfContained} Relay only what changes something or needs ${who}.`,
+        description: `Wait for a new message and act when it arrives (no polling). Set it up before sending something that expects a reply. Sources and match keys (case-insensitive substrings; all given keys must match): ${sources.map((src) => `${src} = ${SOURCES[src].name}: ${keysHelp(src)}; e.g. ${example(src)}`).join(' | ')}. It fires once (a burst arrives together). ${selfContained} Relay only what changes something or needs ${who}.`,
         inputSchema: {
           type: 'object',
           properties: {
-            source: { type: 'string', enum: Object.keys(SOURCES) },
+            source: { type: 'string', enum: sources },
             description: { type: 'string', description: 'what you are waiting for, one line ("Ana\'s reply about Friday")' },
             match: { type: 'object', description: 'matcher, see description' },
             task: { type: 'string', description: 'self-contained instructions for when it arrives' },
@@ -387,6 +383,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         describe: (a) => `Watch ${a?.source}: ${a?.description}`,
         run(a) {
           const source = String(a.source ?? '')
+          if (!sources.includes(source)) throw new Error(`Watch one of: ${sources.join(', ')}.`)
           const match = validateMatch(source, a.match)
           const task = String(a.task ?? '').trim()
           const description = String(a.description ?? '')
@@ -443,7 +440,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       def({
         name: 'todo_add',
         effect: 'write',
-        description: `Add a todo for ${who} (things to do without a fixed reminder time, e.g. "remind me to X" with no time). Keep the text short but specific (who, what, the one detail they'll need). due: optional date "YYYY-MM-DD" or local time "YYYY-MM-DDTHH:MM" (${zone}).`,
+        description: `Add a todo for ${who} (things to do without a fixed reminder time, e.g. "remind me to X" with no time). Keep the text short but specific (who, what, the one detail they'll need). due: optional date "YYYY-MM-DD" or local time "YYYY-MM-DDTHH:MM" (${zone}). Add it right away; don't ask when it's due.`,
         inputSchema: { type: 'object', properties: { text: { type: 'string' }, due: { type: 'string' } }, required: ['text'], additionalProperties: false },
         describe: (a) => `Add todo: ${a?.text}`,
         run(a) {
@@ -493,7 +490,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
           return text(`Done: ${r.text}`)
         },
       }),
-    ]
+    ].filter((t) => t.name !== 'watch' || sources.length)
   }
 
   return {

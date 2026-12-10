@@ -64,7 +64,7 @@ test('a draft starts nameless, greets first with the setup rules, and stays off 
     assert.match(prompt, /America\/Denver/)
     assert.match(prompt, /You are a new assistant without a name yet/)
     assert.match(prompt, /Getting set up/)
-    assert.match(prompt, /finish_setup/)
+    assert.match(prompt, /update_instructions/)
     assert.match(prompt, /Otto \(otto\)/, 'the team is listed')
     // only the greeting is in the chat: the kickoff note is never stored
     const { messages } = k.s.threads.messages(draft.mainThreadId)
@@ -75,7 +75,7 @@ test('a draft starts nameless, greets first with the setup rules, and stays off 
     assert.equal(k.outbound.length, 0, 'nothing pushed anywhere')
 
     // never on another agent's team, and the index still goes to /new until one is done
-    const otherPrompt = k.s.agents.buildSystemPrompt(other, { threadKind: 'main', trigger: 'web' })
+    const otherPrompt = k.s.agents.buildSystemPrompt(other, { threadKind: 'main' })
     assert.doesNotMatch(otherPrompt, /assistant-/)
     await k.s.agents.remove(other.id)
     assert.equal((await setup.state()).hasAgents, false)
@@ -83,7 +83,7 @@ test('a draft starts nameless, greets first with the setup rules, and stays off 
     await k.s.agents.update(draft.id, { name: 'Wren' }, { by: 'owner' })
     await k.s.agents.update(draft.id, { setup: false }, { by: 'owner' })
     assert.equal((await setup.state()).hasAgents, true)
-    const after = k.s.agents.buildSystemPrompt(k.s.agents.get(draft.id)!, { threadKind: 'main', trigger: 'web' })
+    const after = k.s.agents.buildSystemPrompt(k.s.agents.get(draft.id)!, { threadKind: 'main' })
     assert.doesNotMatch(after, /Getting set up/)
     assert.match(after, /^You are Wren/)
     // the open chat picks that up at its next turn (same thread, a fresh session on the same history)

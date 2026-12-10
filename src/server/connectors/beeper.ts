@@ -454,8 +454,7 @@ export const beeper: ConnectorDef = {
       search_messages:
         'Search messages across chats. query matches literal words, not meaning: every word must appear, so use one or two words people actually type (dinner, not dinner plans). Without query, only the filters apply (chatIDs, accountIDs, sender "me"/"others", dateAfter/dateBefore ISO, mediaTypes). Pass chatIDs when you know them (search_chats finds chats). Returns messages and their chats; history can be incomplete, say so instead of claiming you searched everything.',
       search_chats: (d) => `${d} Find the chat first, then use the IDs it returns. If several chats match a name, ask which one before sending.`,
-      send_message: (d) =>
-        `${d} Before asking someone something for ${ownerName()}, create a \`watch\` (source "beeper", match {"chat":"<chat name>"}) so their answer isn't missed. Send ${ownerName()}'s words; extra facts go privately to ${ownerName()}.`,
+      send_message: (d) => `Before asking someone something for ${ownerName()}, create a \`watch\` (source "beeper", match {"chat":"<chat name>"}) so their answer isn't missed. ${d}`,
       list_messages: (d) => `${d} Replies carry linkedMessageID; match each reply to the message it answers.`,
       download_attachment: (d) =>
         `${d} For beeper-mcp://attachments/331/3365/0 pass chatID 331, messageID 3365, index 0. The file is saved in igor's files folder, so its path can be attached to an email or uploaded to Drive.`,
