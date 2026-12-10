@@ -209,11 +209,9 @@ function Identity({ agent, patch, registry, nameRef }: { agent: Agent; patch: Pa
   const options = avatars.data ?? []
   return (
     <div>
-      <div className="flex items-start gap-4">
-        <div className={cn('rounded-full transition-shadow duration-500', avatarGlow && glowRing)}>
-          <AvatarPicker name={agent.name} value={agent.avatar} onChange={setAvatar} size={64} />
-        </div>
-        <div className="min-w-0 flex-1 space-y-3">
+      <div className="space-y-4">
+        <AvatarPicker row name={agent.name} value={agent.avatar} onChange={setAvatar} size={64} className={cn('rounded-full transition-shadow duration-500', avatarGlow && glowRing)} />
+        <div className="space-y-3">
           <div>
             <Label htmlFor="setup-name">Name</Label>
             <Input
@@ -238,7 +236,7 @@ function Identity({ agent, patch, registry, nameRef }: { agent: Agent; patch: Pa
               onFocus={desc.onFocus}
               onBlur={desc.onBlur}
               placeholder="e.g. Keeps my week on track"
-              maxLength={120}
+              maxLength={300}
               className={cn('transition-shadow duration-500', desc.flash && glowRing)}
             />
           </div>

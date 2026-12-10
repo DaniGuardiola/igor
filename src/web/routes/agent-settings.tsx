@@ -194,20 +194,17 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         <div className="mx-auto w-full max-w-[680px] divide-y px-4 pb-32 sm:px-6">
           <Section title="Profile">
-            <div className="flex items-start gap-4">
-              <div className="flex shrink-0 flex-col items-center gap-2">
-                <AvatarPicker name={draft.name || agent.name} value={draft.avatar} onChange={(v) => set('avatar', v)} size={64} />
+            <div className="space-y-4">
+              <AvatarPicker row name={draft.name || agent.name} value={draft.avatar} onChange={(v) => set('avatar', v)} size={64}>
                 <PastPictures agentId={agent.id} value={draft.avatar} onPick={(v) => set('avatar', v)} />
+              </AvatarPicker>
+              <div>
+                <Label htmlFor="s-name">Name</Label>
+                <Input id="s-name" value={draft.name} onChange={(e) => set('name', e.target.value)} maxLength={40} />
               </div>
-              <div className="min-w-0 flex-1 space-y-3">
-                <div>
-                  <Label htmlFor="s-name">Name</Label>
-                  <Input id="s-name" value={draft.name} onChange={(e) => set('name', e.target.value)} maxLength={40} />
-                </div>
-                <div>
-                  <Label htmlFor="s-desc">What they're for</Label>
-                  <Input id="s-desc" value={draft.description} onChange={(e) => set('description', e.target.value)} maxLength={120} />
-                </div>
+              <div>
+                <Label htmlFor="s-desc">What they’re for</Label>
+                <Input id="s-desc" value={draft.description} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Keeps my week on track" maxLength={300} />
               </div>
             </div>
           </Section>
@@ -439,7 +436,7 @@ function PastPictures({ agentId, value, onPick }: { agentId: string; value: stri
   const others = (avatars.data ?? []).filter((o) => o.url !== value).slice(0, 4)
   if (others.length === 0) return null
   return (
-    <div className="flex max-w-[72px] flex-wrap justify-center gap-1" aria-label="Earlier pictures">
+    <div className="flex flex-wrap gap-1.5" aria-label="Earlier pictures">
       {others.map((o) => (
         <button
           key={o.url}

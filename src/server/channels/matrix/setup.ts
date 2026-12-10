@@ -137,7 +137,7 @@ export function createMatrixSetup(d: SetupDeps) {
     for (;;) {
       const a = await f.ask({
         title: 'Its Matrix ID',
-        detail: 'An account that’s only for your assistant.',
+        detail: 'Only your assistant uses it: its name, picture and chats are replaced.',
         fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@helper:matrix.org', ...(typed && { value: typed }) }],
         choices: [{ id: 'none', label: 'I don’t have one' }],
         error,
