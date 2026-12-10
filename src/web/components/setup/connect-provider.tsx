@@ -9,7 +9,7 @@ import type { BrainId, BrainStatus } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { BrainLogo } from '@web/components/status'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { Input } from '@web/components/ui/input'
+import { Input, SecretInput } from '@web/components/ui/input'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@web/lib/api'
 import { useStart } from '@web/lib/connecting'
@@ -300,7 +300,7 @@ function Key({ brain, onBack, onSaved }: { brain: BrainStatus; onBack: () => voi
           if (text.trim()) save.mutate()
         }}
       >
-        <Input autoFocus type="password" value={text} onChange={(e) => setText(e.target.value)} placeholder="sk-ant-…" aria-label="API key" autoComplete="off" spellCheck={false} />
+        <SecretInput autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="sk-ant-…" aria-label="API key" label="the key" autoComplete="off" spellCheck={false} />
         {save.error ? <Problem>{humanError(save.error)}</Problem> : null}
         <Button type="submit" size="lg" className="w-full" loading={save.isPending} disabled={!text.trim()}>
           Continue

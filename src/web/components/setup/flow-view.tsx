@@ -1,10 +1,10 @@
 // One step of connecting something, whatever it is: igor's server says what it needs, this shows it (FlowStep).
 import { ExternalLink } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import type { FlowField, FlowStep } from '@shared/types'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { Hint, Input, Label } from '@web/components/ui/input'
+import { Hint, Input, Label, SecretInput } from '@web/components/ui/input'
 import { Spinner } from '@web/components/ui/spinner'
 import { cn } from '@web/lib/utils'
 import { StepTitle } from './step-frame'
@@ -27,7 +27,17 @@ export function Fading({ id, children }: { id: string | number; children: ReactN
   )
 }
 
-export function FlowView({ step, checking, ...on }: { step: FlowStep; checking: boolean } & FlowHandlers) {
+/**
+ * Passwords as they were typed, by the question they answered: asked the same again because something was wrong, the
+ * password is still there. Only on this page; igor never sends one back.
+ */
+export type Kept = Map<string, string>
+const keptAs = (step: FlowStep, f: FlowField) => `${step.title}\n${f.key}`
+
+/** for one thing being connected: it lasts while its page is open */
+export const useKept = (): Kept => useRef<Kept>(new Map()).current
+
+export function FlowView({ step, checking, kept, ...on }: { step: FlowStep; checking: boolean; kept?: Kept } & FlowHandlers) {
   return (
     <>
       <div aria-live="polite">
@@ -42,7 +52,7 @@ export function FlowView({ step, checking, ...on }: { step: FlowStep; checking: 
             Try again
           </Button>
         ) : step.kind === 'ask' ? (
-          <Ask key={step.n} step={step} checking={checking} {...on} />
+          <Ask key={step.n} step={step} checking={checking} kept={kept} {...on} />
         ) : (
           <You key={step.n} step={step} onAct={on.onAct} />
         )}
@@ -115,13 +125,16 @@ function StepAction({ step, again, small, onAct, onDone }: { step: FlowStep; aga
   )
 }
 
-function Ask({ step, checking, onAnswer, onAct }: { step: FlowStep; checking: boolean } & Omit<FlowHandlers, 'onRetry'>) {
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(step.fields.map((f) => [f.key, f.value ?? ''])))
+function Ask({ step, checking, kept, onAnswer, onAct }: { step: FlowStep; checking: boolean; kept?: Kept } & Omit<FlowHandlers, 'onRetry'>) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(step.fields.map((f) => [f.key, f.value ?? (f.kind === 'secret' ? kept?.get(keptAs(step, f)) : undefined) ?? ''])),
+  )
   const [sent, setSent] = useState<string | null>(null)
   const busy = sent ?? (checking ? 'form' : null)
   const answer = async (what: string, v: Record<string, string>) => {
     if (busy) return
     setSent(what)
+    for (const f of step.fields) if (f.kind === 'secret' && v[f.key]) kept?.set(keptAs(step, f), v[f.key]!)
     // if it got there, the next step takes its place
     if (!(await onAnswer(step.n, v))) setSent(null)
   }
@@ -181,25 +194,27 @@ export const Problem = ({ children }: { children: ReactNode }) => (
 
 function Field({ field: f, value, focus, wrong, onChange }: { field: FlowField; value: string; focus: boolean; wrong: boolean; onChange: (v: string) => void }) {
   const id = `flow-${f.key}`
+  const props = {
+    id,
+    autoFocus: focus,
+    value,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value),
+    placeholder: f.placeholder,
+    autoComplete: f.kind === 'code' ? 'one-time-code' : 'off',
+    autoCapitalize: 'none',
+    autoCorrect: 'off',
+    spellCheck: false,
+    'aria-invalid': wrong || undefined,
+    'aria-describedby': f.help ? `${id}-help` : undefined,
+  }
   return (
     <div>
       <Label htmlFor={id}>{f.label}</Label>
-      <Input
-        id={id}
-        autoFocus={focus}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={f.placeholder}
-        type={f.kind === 'secret' ? 'password' : 'text'}
-        inputMode={f.kind === 'code' ? 'numeric' : undefined}
-        autoComplete={f.kind === 'code' ? 'one-time-code' : 'off'}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        aria-invalid={wrong || undefined}
-        aria-describedby={f.help ? `${id}-help` : undefined}
-        className={cn(f.kind === 'code' && 'text-center font-mono tracking-[0.2em]')}
-      />
+      {f.kind === 'secret' ? (
+        <SecretInput {...props} label={f.label.toLowerCase()} />
+      ) : (
+        <Input {...props} inputMode={f.kind === 'code' ? 'numeric' : undefined} className={cn(f.kind === 'code' && 'text-center font-mono tracking-[0.2em]')} />
+      )}
       {f.help ? <Hint id={`${id}-help`}>{f.help}</Hint> : null}
     </div>
   )

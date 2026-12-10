@@ -13,7 +13,7 @@ import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@web/lib/api'
 import { useConnectApp, useConnectMatrix, type Connecting } from '@web/lib/connecting'
 import { storeConnector } from '@web/lib/queries'
-import { Fading, FlowView, useShownStep } from './flow-view'
+import { Fading, FlowView, useKept, useShownStep } from './flow-view'
 import { StepTitle } from './step-frame'
 
 /** long enough to see that it worked, and as whom */
@@ -100,10 +100,13 @@ interface StepsProps {
 
 function Steps({ emblem, connecting: { step, done, ...on }, connected, well, below }: StepsProps) {
   const { shown, checking } = useShownStep(step)
+  const kept = useKept()
   return (
     <LayoutGroup>
       <Emblem connected={!step && well}>{emblem}</Emblem>
-      <Fading id={shown ? `${shown.kind}${shown.title}` : connected ? `connected${done}` : 'start'}>{shown ? <FlowView step={shown} checking={checking} {...on} /> : connected || <Moment />}</Fading>
+      <Fading id={shown ? `${shown.kind}${shown.title}` : connected ? `connected${done}` : 'start'}>
+        {shown ? <FlowView step={shown} checking={checking} kept={kept} {...on} /> : connected || <Moment />}
+      </Fading>
       <Below>{below}</Below>
     </LayoutGroup>
   )

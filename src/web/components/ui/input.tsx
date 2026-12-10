@@ -1,4 +1,5 @@
-import type { ComponentProps } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
+import { useState, type ComponentProps } from 'react'
 import { cn } from '@web/lib/utils'
 
 export const fieldClass =
@@ -6,6 +7,25 @@ export const fieldClass =
 
 export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(fieldClass, 'h-11', className)} {...props} />
+}
+
+/** A password, a key: hidden, unless the eye says otherwise. */
+export function SecretInput({ className, label = 'it', ...props }: Omit<ComponentProps<'input'>, 'type'> & { label?: string }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative">
+      <input type={shown ? 'text' : 'password'} className={cn(fieldClass, 'h-11 pr-11', className)} {...props} />
+      <button
+        type="button"
+        onClick={() => setShown((x) => !x)}
+        aria-label={shown ? `Hide ${label}` : `Show ${label}`}
+        aria-pressed={shown}
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-subtle-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+      </button>
+    </div>
+  )
 }
 
 export function Textarea({ className, ...props }: ComponentProps<'textarea'>) {

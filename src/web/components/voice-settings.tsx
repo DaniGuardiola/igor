@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@web/components/ui/button'
-import { Hint, Input, Label } from '@web/components/ui/input'
+import { Hint, Label, SecretInput } from '@web/components/ui/input'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { api, humanError } from '@web/lib/api'
 import { keys, useMachine, useVoiceNotes } from '@web/lib/queries'
@@ -44,9 +44,9 @@ function KeyForm({ isSetUp }: { isSetUp: boolean }) {
       <Label htmlFor="voice-key">Groq key</Label>
       <div className="flex gap-2">
         <div className="min-w-0 flex-1">
-          <Input
+          <SecretInput
             id="voice-key"
-            type="password"
+            label="the key"
             value={key}
             onChange={(e) => {
               setKey(e.target.value)
