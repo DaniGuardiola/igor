@@ -42,6 +42,10 @@ const CONTROL_TIMEOUT_MS = 10_000
 const KILL_GRACE_MS = 3_000
 /** No message at all from Claude for this long during a turn means it is stuck. */
 const SILENCE_LIMIT_MS = 50 * 60_000
+const WATCHDOG_TICK_MS = 60_000
+
+/** Silence after one watchdog tick. A gap well past a tick means the computer slept, and sleep isn't silence. */
+export const addSilence = (silentMs: number, sinceLastTickMs: number) => silentMs + Math.min(sinceLastTickMs, 2 * WATCHDOG_TICK_MS)
 const SIGNED_OUT = 'Sign in to Claude to use it.'
 export const lostNote = () => `[igor: this conversation's earlier messages could not be restored, so you're starting fresh. Ask ${ownerName()} if you need context.]`
 export const steerLead = () => `[${ownerName('The user')} sent this new message while you were working. It is from them, not from a tool.]`
@@ -313,7 +317,8 @@ interface Turn {
   idleTimer: NodeJS.Timeout | null
   /** the query (process) this turn runs on */
   q: Query | null
-  lastMessageAt: number
+  /** awake time since Claude's last message (time asleep doesn't count) */
+  silentMs: number
   watchdog: NodeJS.Timeout | null
 }
 
@@ -553,7 +558,7 @@ export class ClaudeSession implements BrainSession {
       this.armIdle(turn, IDLE_GRACE_MS)
       return
     }
-    turn.lastMessageAt = Date.now()
+    turn.silentMs = 0
     // Anything but bookkeeping means Claude is (still) working on this turn.
     if (m.type !== 'rate_limit_event' && m.type !== 'system') {
       turn.steerPending = false
@@ -574,14 +579,18 @@ export class ClaudeSession implements BrainSession {
 
   /** A turn with no sign of life for SILENCE_LIMIT_MS (longer than any tool/approval wait) is dead. */
   private armWatchdog(turn: Turn) {
+    let last = Date.now()
     turn.watchdog = setInterval(() => {
-      if (Date.now() - turn.lastMessageAt < SILENCE_LIMIT_MS) return
+      const now = Date.now()
+      turn.silentMs = addSilence(turn.silentMs, now - last)
+      last = now
+      if (turn.silentMs < SILENCE_LIMIT_MS) return
       log.error(`Claude went silent for ${Math.round(SILENCE_LIMIT_MS / 60_000)} min in thread ${this.opts.threadId}; restarting it`)
       this.disarm(turn)
       turn.queue.fail(new Error('Claude stopped responding.'))
       if (this.turn === turn) this.turn = null
       void this.stopProcess()
-    }, 60_000)
+    }, WATCHDOG_TICK_MS)
     turn.watchdog.unref?.()
   }
 
@@ -640,7 +649,7 @@ export class ClaudeSession implements BrainSession {
         if (!setupError) {
           try {
             this.start()
-            turn = { queue: new AsyncQueue(), sawResult: false, steerPending: false, interrupted: false, idleTimer: null, q: this.q, lastMessageAt: Date.now(), watchdog: null }
+            turn = { queue: new AsyncQueue(), sawResult: false, steerPending: false, interrupted: false, idleTimer: null, q: this.q, silentMs: 0, watchdog: null }
             this.turn = turn
             this.armWatchdog(turn)
             this.input!.push(this.userMessage(turnInput))

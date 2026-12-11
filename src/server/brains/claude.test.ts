@@ -12,7 +12,7 @@ import { paths, writeSecret } from '../config'
 import { kvDelete, openDb } from '../db'
 import type { Services } from '../services'
 import type { ToolContext } from '../tools/types'
-import { createClaudeBrain } from './claude'
+import { addSilence, createClaudeBrain } from './claude'
 import type { AguiEvent } from './types'
 
 const KEY = 'sk-ant-api03-TESTKEYTESTKEYTESTKEY-0123456789_ab'
@@ -400,4 +400,13 @@ test('a message right after another account came in: what stops is the old proce
   assert.equal((await brain.status()).state, 'rate_limited')
   await session.close()
   await second
+})
+
+test('time asleep does not count as Claude being silent', () => {
+  // a turn running when the lid closes, with the computer waking for a moment an hour later
+  assert.equal(addSilence(0, 60 * 60_000), 2 * 60_000)
+  // awake, ticking every minute: silence adds up
+  let silent = 0
+  for (let i = 0; i < 50; i++) silent = addSilence(silent, 60_000)
+  assert.equal(silent, 50 * 60_000)
 })
