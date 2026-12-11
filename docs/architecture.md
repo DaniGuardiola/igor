@@ -249,11 +249,11 @@ Brains reach the registry over their own channel, with the run's `ToolContext` (
 trigger): Claude through an in-process SDK MCP server on its stdio pipe, ChatGPT as TanStack server
 tools over the per-turn loopback bridge.
 
-igor's own tools: `send_to_user`, `react`, `remember`, `forget`, `recall` (FTS over memory + past
-messages), `schedule` / `list_schedules` / `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`,
-`todo_add` / `todo_list` / `todo_done`, `delegate` (background helper task thread; result comes back
-to the main thread), `ask_agent` (hand a message to another agent), `computer_request_human` (below),
-`send_file` (attach a file from the computer or igor files to a message).
+igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer), `react`,
+`remember`, `forget`, `recall` (FTS over memory + past messages), `schedule` / `list_schedules` /
+`cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
+`delegate` (background helper task thread; result comes back to the main thread), `ask_agent` (hand a
+message to another agent), `computer_request_human` (below).
 
 ## Connectors (`src/server/connectors`)
 
@@ -312,7 +312,7 @@ around agent-browser, screenshots with `import -window root` + reading the image
 `computer_request_human` (non-blocking: creates a takeover, sends a link in the conversation, returns at
 once; when the owner presses Done, a message is added to the thread and the agent gets a new turn).
 While a takeover is open igor keeps `/run/igor/takeover` in the container and `browser` refuses.
-`send_file` takes paths on the computer: igor's files/agents/shared folders (same path on both sides)
+`send_to_user`'s `files` take paths on the computer: igor's files/agents/shared folders (same path on both sides)
 directly, other paths under `/config` or `/tmp` copied out with `docker cp`.
 
 Upkeep runs in the host's health tick (60 s): DevTools checks and a graceful Chrome restart, the

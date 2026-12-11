@@ -64,13 +64,21 @@ const toWatch = (r: Row): Watch => ({
 })
 const toTodo = (r: Row): Todo => ({ id: r.id, agentId: r.agent_id, text: r.text, due: r.due, done: r.done === 1, createdAt: r.created_at, doneAt: r.done_at })
 
-/** Store helpers for the HTTP API (GET/DELETE /api/agents/:id/schedules etc.). */
+/** Live schedules, watches and todos, shared by the tools and the HTTP API. */
 export const schedulerStore = {
+  getSchedule(id: string): Schedule | null {
+    const r = getDb().prepare('SELECT * FROM schedule WHERE id = ?').get(id) as Row | undefined
+    return r ? toSchedule(r) : null
+  },
   listSchedules(agentId: string): Schedule[] {
     return (getDb().prepare('SELECT * FROM schedule WHERE agent_id = ? AND enabled = 1 ORDER BY next_run_at').all(agentId) as Row[]).map(toSchedule)
   },
   cancelSchedule(id: string): boolean {
     return Number(getDb().prepare('UPDATE schedule SET enabled = 0, next_run_at = NULL WHERE id = ? AND enabled = 1').run(id).changes) > 0
+  },
+  getWatch(id: string): Watch | null {
+    const r = getDb().prepare('SELECT * FROM watch WHERE id = ?').get(id) as Row | undefined
+    return r ? toWatch(r) : null
   },
   listWatches(agentId: string): Watch[] {
     return (getDb().prepare("SELECT * FROM watch WHERE agent_id = ? AND status = 'active' ORDER BY created_at DESC").all(agentId) as Row[]).map(toWatch)
@@ -83,11 +91,11 @@ export const schedulerStore = {
         .run(BATCH_KEY + id)
     return ok
   },
+  /** open todos by due date, plus (includeDone) the 50 most recently done */
   listTodos(agentId: string, includeDone = false): Todo[] {
-    const rows = getDb()
-      .prepare(`SELECT * FROM todo WHERE agent_id = ? ${includeDone ? '' : 'AND done = 0'} ORDER BY done, due IS NULL, due, created_at`)
-      .all(agentId) as Row[]
-    return rows.map(toTodo)
+    const open = getDb().prepare('SELECT * FROM todo WHERE agent_id = ? AND done = 0 ORDER BY due IS NULL, due, created_at').all(agentId) as Row[]
+    const done = includeDone ? (getDb().prepare('SELECT * FROM todo WHERE agent_id = ? AND done = 1 ORDER BY done_at DESC LIMIT 50').all(agentId) as Row[]) : []
+    return [...open, ...done].map(toTodo)
   },
   setTodoDone(id: string, done: boolean): Todo | null {
     getDb()
@@ -467,7 +475,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         run(a) {
           const all = schedulerStore.listTodos(agent.id, a.include_done === true)
           const open = all.filter((t) => !t.done)
-          const done = all.filter((t) => t.done).slice(-20)
+          const done = all.filter((t) => t.done).slice(0, 20)
           if (!open.length && !done.length) return text('No todos.')
           const today = localParts(new Date(), zone).date
           const line = (t: Todo) => `${t.id} · ${t.done ? '[done] ' : ''}${t.text}${t.due ? ` · due ${t.due}${!t.done && t.due.slice(0, 10) < today ? ' (overdue)' : ''}` : ''}`

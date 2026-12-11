@@ -7,6 +7,7 @@ import { useEffect, useState, type ComponentProps, type FormEvent, type ReactNod
 import { toast } from 'sonner'
 import type { Agent, BrainId, BrainStatus, SetupState } from '@shared/types'
 import { AvatarPicker } from '@web/components/avatar-picker'
+import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { ConnectList, ConnectRow, fixLabel, linkLine } from '@web/components/setup/connect-list'
 import { ConnectProvider, isConnected, stopSignIn } from '@web/components/setup/connect-provider'
 import { ConnectApp, ConnectMatrix, stopConnecting } from '@web/components/setup/connect-screen'
@@ -26,6 +27,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const navigate = useNavigate()
   const search = useSearch({ from: '/new' })
   const connectors = useConnectors()
+  const computer = useComputerSetup()
   const connected = brains.filter(isConnected)
   // nothing after it works without one
   const step: Step = (connected.length && search.step) || 'providers'
@@ -60,6 +62,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
       ) : step === 'providers' ? (
         <>
           <PickProvider title="Connect a provider" brains={brains} onPick={(b) => go('providers', b.id)} />
+          {computer && (computer.state === 'stopped' || computer.state === 'unavailable') && !computer.setup ? <ComputerSetupCard status={computer} className="mt-4" /> : null}
           <Next>{connected.length ? <Continue onClick={() => go('connections')} /> : null}</Next>
         </>
       ) : step === 'connections' ? (
@@ -168,7 +171,6 @@ function First({ brains, draft, onDraft }: { brains: BrainStatus[]; draft: Draft
   const qc = useQueryClient()
   const navigate = useNavigate()
   const router = useRouter()
-  const matrix = useMatrixAccounts().data?.find((a) => a.state === 'ready')
   const { name, job, picture } = draft
   const brain = brains.find((b) => b.id === draft.brain) ?? brains[0]!
   const [making, setMaking] = useState(false)
@@ -178,6 +180,9 @@ function First({ brains, draft, onDraft }: { brains: BrainStatus[]; draft: Draft
     if (!name.trim() || making) return
     setMaking(true)
     try {
+      // also after a reload onto this step; with several, Settings says which
+      const ready = (await qc.fetchQuery({ queryKey: keys.matrixAccounts, queryFn: api.matrixAccounts })).filter((a) => a.state === 'ready')
+      const matrix = ready.length === 1 ? ready[0] : undefined
       const agent = await api.createAgent({ name: name.trim(), description: job.trim(), instructions: '', brain: brain.id, avatar: picture, hello: true, ...(matrix && { matrixBotId: matrix.id }) })
       qc.setQueryData(keys.agents, (list: Agent[] | undefined) => [...(list ?? []).filter((a) => a.id !== agent.id), agent])
       // before the refetch lands, or the first run starts over

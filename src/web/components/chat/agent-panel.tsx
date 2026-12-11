@@ -95,9 +95,9 @@ function Later({ agent }: { agent: Agent }) {
   const schedules = useSchedules(agent.id)
   const watches = useWatches(agent.id)
   if (schedules.isLoading || watches.isLoading) return <ListSkeleton />
-  const activeWatches = watches.data?.filter((w) => w.status === 'active') ?? []
   const s = schedules.data ?? []
-  if (s.length === 0 && activeWatches.length === 0)
+  const w = watches.data ?? []
+  if (s.length === 0 && w.length === 0)
     return (
       <Empty icon={<CalendarClock />} title="Nothing planned">
         Ask {agent.name} to remind you of something, or to keep an eye out for a mail.
@@ -115,12 +115,12 @@ function Later({ agent }: { agent: Agent }) {
           </ul>
         </div>
       ) : null}
-      {activeWatches.length > 0 ? (
+      {w.length > 0 ? (
         <div>
           <p className="px-3 pb-1 text-[12px] font-medium text-subtle-foreground">Watching for</p>
           <ul className="space-y-0.5">
-            {activeWatches.map((w) => (
-              <WatchRow key={w.id} watch={w} agentId={agent.id} />
+            {w.map((x) => (
+              <WatchRow key={x.id} watch={x} agentId={agent.id} />
             ))}
           </ul>
         </div>
@@ -165,7 +165,7 @@ function ScheduleRow({ schedule, agentId }: { schedule: Schedule; agentId: strin
     <li className="group flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-accent/60">
       <span className="mt-0.5 text-muted-foreground">{schedule.recurring ? <Repeat className="size-4" strokeWidth={1.75} /> : <CalendarClock className="size-4" strokeWidth={1.75} />}</span>
       <span className="min-w-0 flex-1">
-        <span className={cn('block text-[14px] leading-snug', !schedule.enabled && 'text-muted-foreground line-through')}>{schedule.task}</span>
+        <span className="block text-[14px] leading-snug">{schedule.task}</span>
         <span className="block text-[12.5px] text-muted-foreground">{describeWhen(schedule)}</span>
       </span>
       <RemoveButton

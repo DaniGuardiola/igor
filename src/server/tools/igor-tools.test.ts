@@ -38,7 +38,7 @@ const txt = (r: ToolResult) => r.content.map((c) => (c.type === 'text' ? c.text 
 test('tool names, effects and schemas are well-formed', () => {
   assert.deepEqual(
     tools.map((t) => t.name),
-    ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'ask_agent', 'send_file', 'update_profile', 'update_instructions', 'set_owner_profile', 'show_action'],
+    ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'ask_agent', 'update_profile', 'update_instructions', 'set_owner_profile', 'show_action'],
   )
   // finish_setup only while the agent is a draft
   assert.ok(igorTools(s, { ...agent, setup: true }).some((t) => t.name === 'finish_setup'))
@@ -59,7 +59,7 @@ test('send_to_user delivers into the main thread with push and marks the run as 
   assert.equal(d.m.source, 'schedule')
   assert.deepEqual(d.m.parts, [{ type: 'text', text: 'Your parcel arrived.' }])
   assert.equal(sent, 1)
-  assert.equal((await call('send_to_user', { text: 'x', file_ids: ['missing'] })).isError, true)
+  assert.equal((await call('send_to_user', { text: 'x', files: ['missing'] })).isError, true)
   assert.equal((await call('send_to_user', { text: '  ' })).isError, true)
 })
 
@@ -160,12 +160,12 @@ test("ask_agent posts into the other agent's main thread with a sender header", 
   assert.match(txt(bad), /Otto \(otto\)/)
 })
 
-test('send_file sends igor files (by path inside files/ or by id), refuses other paths', async () => {
+test('send_to_user sends igor files (by path inside files/ or by id), text optional, refuses other paths', async () => {
   const dir = path.join(home, 'files', 'thread-smoke')
   fs.mkdirSync(dir, { recursive: true })
   const f = path.join(dir, 'ticket.pdf')
   fs.writeFileSync(f, '%PDF-1.4 test')
-  const r = await call('send_file', { path_or_file_id: f, caption: 'Your ticket' })
+  const r = await call('send_to_user', { text: 'Your ticket', files: [f] })
   assert.equal(r.isError, undefined, txt(r))
   const parts = delivered.at(-1)!.m.parts
   assert.equal(parts[0].text, 'Your ticket')
@@ -173,10 +173,13 @@ test('send_file sends igor files (by path inside files/ or by id), refuses other
   assert.equal(parts[1].mime, 'application/pdf')
   const row = getDb().prepare('SELECT id FROM file WHERE id = ?').get(parts[1].fileId)
   assert.ok(row, 'file row registered')
-  const again = await call('send_file', { path_or_file_id: parts[1].fileId })
+  const count = delivered.length
+  const again = await call('send_to_user', { files: [parts[1].fileId] })
   assert.equal(again.isError, undefined)
-  assert.equal((await call('send_file', { path_or_file_id: '/etc/hosts' })).isError, true)
-  assert.equal((await call('send_file', { path_or_file_id: path.join(home, 'settings.json') })).isError, true)
+  assert.deepEqual(delivered.at(-1)!.m.parts, [parts[1]])
+  assert.equal((await call('send_to_user', { files: [f, '/etc/hosts'] })).isError, true)
+  assert.equal((await call('send_to_user', { files: [path.join(home, 'settings.json')] })).isError, true)
+  assert.equal(delivered.length, count + 1, 'nothing sent when a file is refused')
 })
 
 test('delegate refuses inside a helper; ask_agent is capped per direction', async () => {

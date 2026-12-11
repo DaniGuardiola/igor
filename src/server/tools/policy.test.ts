@@ -14,10 +14,9 @@ test('smart: read/write free, external only in background runs, money/destructiv
   assert.equal(needsApproval(t('destructive'), 'smart', true), true)
 })
 
-test('send_to_user, send_file and react never ask, in any mode', () => {
+test('send_to_user and react never ask, in any mode', () => {
   for (const mode of ['smart', 'always', 'never'] as const) {
     assert.equal(needsApproval(t('external', 'send_to_user', 'igor'), mode, false), false)
-    assert.equal(needsApproval(t('external', 'send_file', 'igor'), mode, false), false)
     assert.equal(needsApproval(t('write', 'react', 'igor'), mode, false), false)
   }
 })

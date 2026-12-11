@@ -12,7 +12,6 @@ import { paths, settings } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
-import { DEFAULT_AGENT_INSTRUCTIONS, FALLBACK_BASE_PROMPT, FALLBACK_MAIN_THREAD_RULES, FALLBACK_SETUP_RULES, FALLBACK_TASK_THREAD_RULES } from './defaults'
 import { OWNER_ABOUT_MAX, isValidTimezone, ownerName, ownerProfile, ownerTimezone, patchOwnerProfile } from '../owner'
 import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
@@ -268,7 +267,7 @@ export function createAgents(s: Services): AgentsService {
   const db = () => getDb()
   const dirOfFolder = (folder: string) => path.join(paths.agents, folder)
   const dirOf = (agent: { id: string; slug: string }) => dirOfFolder(agentFolder(agent))
-  const promptFile = (name: string) => path.join(paths.repo, 'prompts', name)
+  const prompt = (name: string) => fs.readFileSync(path.join(paths.repo, 'prompts', name), 'utf8')
   /** goes up when the owner edits what's in the system prompt: open chats reopen with the new one */
   const revisions = new Map<string, number>()
   const bump = (id: string) => revisions.set(id, (revisions.get(id) ?? 0) + 1)
@@ -383,7 +382,7 @@ export function createAgents(s: Services): AgentsService {
 
   /** Written to AGENTS.md, so it names no person (the base prompt introduces the owner). */
   function defaultInstructions(name: string, description: string): string {
-    const template = readText(promptFile('default-agent.md')) ?? DEFAULT_AGENT_INSTRUCTIONS
+    const template = prompt('default-agent.md')
     return fill(template, { agent_name: name || 'New assistant', agent_description: description || 'A personal assistant.', owner_name: 'the user' }).trim() + '\n'
   }
 
@@ -953,9 +952,9 @@ export function createAgents(s: Services): AgentsService {
     },
 
     buildSystemPrompt(agent, opts) {
-      const base = readText(promptFile('base.md')) ?? FALLBACK_BASE_PROMPT
-      let threadRules = readText(promptFile(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')) ?? (opts.threadKind === 'main' ? FALLBACK_MAIN_THREAD_RULES : FALLBACK_TASK_THREAD_RULES)
-      if (agent.setup && opts.threadKind === 'main') threadRules = `${threadRules.trim()}\n\n${(readText(promptFile('setup.md')) ?? FALLBACK_SETUP_RULES).trim()}`
+      const base = prompt('base.md')
+      let threadRules = prompt(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')
+      if (agent.setup && opts.threadKind === 'main') threadRules = `${threadRules.trim()}\n\n${prompt('setup.md').trim()}`
       const owner = ownerName()
       const name = agent.name.trim() || UNNAMED
       const vars: Record<string, string> = {

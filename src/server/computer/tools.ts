@@ -1,6 +1,6 @@
 // The agents' computer tool: asking the owner to take over. Everything else the agent does on the
 // computer it does natively there (its harness runs inside: shell, files, `browser`, screenshots with
-// `import` + reading the image), and send_file takes paths on the computer.
+// `import` + reading the image), and send_to_user takes file paths on the computer.
 import type { Agent, Takeover } from '@shared/types'
 import { settings } from '../config'
 import { logger } from '../log'

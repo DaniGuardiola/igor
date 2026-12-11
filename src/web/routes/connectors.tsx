@@ -58,7 +58,7 @@ export function ConnectorsPage() {
             <Empty title="No connectors yet" />
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {connectors.data?.map((c) => (
+              {brokenFirst(connectors.data ?? []).map((c) => (
                 <ConnectorCard key={c.id} connector={c} />
               ))}
             </div>
@@ -68,6 +68,9 @@ export function ConnectorsPage() {
     </div>
   )
 }
+
+const broken = (c: ConnectorInfo) => !!c.link?.fix || (c.state !== 'disabled' && c.state !== 'ready' && c.state !== 'starting')
+const brokenFirst = (list: ConnectorInfo[]) => [...list.filter(broken), ...list.filter((c) => !broken(c))]
 
 function ConnectorCard({ connector: c }: { connector: ConnectorInfo }) {
   const toggle = useConnectorToggle()
@@ -124,15 +127,6 @@ function ConnectorCard({ connector: c }: { connector: ConnectorInfo }) {
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
           <span>{c.stateDetail}</span>
         </div>
-      ) : null}
-      {c.capabilities.length > 0 ? (
-        <ul className="mt-3 flex flex-wrap gap-1.5">
-          {c.capabilities.map((cap) => (
-            <li key={cap} className="rounded-full bg-muted px-2.5 py-0.5 text-[12px] text-muted-foreground">
-              {cap}
-            </li>
-          ))}
-        </ul>
       ) : null}
       {open ? (
         <ConnectDialog what={c.id} title={c.name} onClose={() => setOpen(false)}>

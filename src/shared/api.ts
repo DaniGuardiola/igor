@@ -146,11 +146,11 @@ export interface UploadedFile {
  *                                   does this by itself whenever a brain turns ready.)
  * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12; incl. SVGs it drew)
  * GET    /api/agents/:id/tasks              → Thread[]            (background task threads, newest first)
- * GET    /api/agents/:id/schedules          → Schedule[]
- * GET    /api/agents/:id/watches            → Watch[]
- * GET    /api/agents/:id/todos              → Todo[]
- * DELETE /api/schedules/:id                 → { ok: true }
- * DELETE /api/watches/:id                   → { ok: true }
+ * GET    /api/agents/:id/schedules          → Schedule[]          (enabled ones, as list_schedules sees them)
+ * GET    /api/agents/:id/watches            → Watch[]             (active ones)
+ * GET    /api/agents/:id/todos              → Todo[]              (open, then the 50 most recently done)
+ * DELETE /api/schedules/:id                 → { ok: true }        (cancels it as cancel_schedule does; ok if already off)
+ * DELETE /api/watches/:id                   → { ok: true }        (the same for watches; these and PATCH publish `thread.changed`)
  * PATCH  /api/todos/:id          { done: boolean } → Todo
  *
  * GET    /api/threads/:id                   → Thread

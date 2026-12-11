@@ -1,4 +1,4 @@
-// send_file's paths beyond igor's files folder. The computer mounts igor's agents/, shared/ and files/
+// send_to_user's file paths beyond igor's files folder. The computer mounts igor's agents/, shared/ and files/
 // at the same absolute path, so a path the agent sees there is the same file on the Mac: files/ is
 // sent in place, agents/ and shared/ are copied into files/ (a sent file can later be deleted with
 // its message; the agent's own files must not go with it). Other paths in the computer (/config/…,
@@ -30,7 +30,7 @@ export type Located =
   | { kind: 'none' }
 
 /**
- * Where a send_file path lives. `~` is the computer's home (/config); a relative path is in the
+ * Where a file path for send_to_user lives. `~` is the computer's home (/config); a relative path is in the
  * agent's workspace on the computer. Pure: no file system access.
  */
 export function locate(ref: string, agentSlug: string): Located {
@@ -104,7 +104,7 @@ async function copyFromComputer(p: string, threadId: string, signal?: AbortSigna
 }
 
 /**
- * A path send_file can't take as it is: copy it into igor's files folder and return the copy. null
+ * A path send_to_user can't take as it is: copy it into igor's files folder and return the copy. null
  * when igor's own resolution (file ids, files/ paths) is all there is to it.
  */
 export async function fileToSend(ref: string, o: { agentSlug: string; threadId: string; signal?: AbortSignal }): Promise<{ path: string } | { error: string } | null> {

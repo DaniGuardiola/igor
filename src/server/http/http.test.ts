@@ -6,7 +6,9 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import http, { type Server } from 'node:http'
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
-import { bus } from '../bus'
+import { bus, type AppEvent } from '../bus'
+import { getDb } from '../db'
+import { createScheduler } from '../scheduler/scheduler'
 import { settings, updateSettings } from '../config'
 import { startHttp } from './server'
 import { startLocalView, viewUrlFor } from './view'
@@ -332,6 +334,25 @@ test('agents: create, read, update, list tasks', async () => {
   // a finished assistant has nothing to greet with
   assert.equal((await api('POST', `/api/agents/${agent.id}/greet`)).status, 409)
   assert.equal((await api('POST', '/api/agents/nope/greet')).status, 404)
+})
+
+test('cancelling a schedule from the drawer is the same as from chat', async () => {
+  const tools = createScheduler(k.s).tools(agent)
+  const run = async (name: string, args: unknown) => ((await tools.find((t) => t.name === name)!.run(args, {} as any)).content[0] as { text: string }).text
+  const add = async () => (await run('schedule', { task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })).match(/s-\w+/)![0]
+  const [viaTool, viaHttp] = [await add(), await add()]
+  assert.equal((await api('GET', `/api/agents/${agent.id}/schedules`)).json.length, 2)
+  await run('cancel_schedule', { id: viaTool })
+  const events: AppEvent[] = []
+  const off = bus.on((e) => events.push(e))
+  assert.deepEqual((await api('DELETE', `/api/schedules/${viaHttp}`)).json, { ok: true })
+  off()
+  const row = (id: string) => getDb().prepare('SELECT enabled, next_run_at, last_run_at FROM schedule WHERE id = ?').get(id)
+  assert.deepEqual(row(viaHttp), row(viaTool))
+  assert.deepEqual(events, [{ type: 'thread.changed', threadId: agent.mainThreadId, agentId: agent.id }])
+  assert.deepEqual((await api('GET', `/api/agents/${agent.id}/schedules`)).json, [])
+  assert.equal((await api('DELETE', `/api/schedules/${viaHttp}`)).status, 200, 'already cancelled')
+  assert.equal((await api('DELETE', '/api/schedules/nope')).status, 404)
 })
 
 test('owner profile: unknown until saved, validated, and shown in setup', async () => {

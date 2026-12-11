@@ -16,7 +16,7 @@ import { logger } from '../log'
 import { frame, sseResponse } from './sse'
 import { runStartSeq } from '../threads/threads'
 import { fileResponse } from './static'
-import * as plans from './plans'
+import { schedulerStore } from '../scheduler/scheduler'
 import { deleteMemory, listMemory, readMemory, writeMemory } from './memory'
 import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, ownerTimezone, patchOwnerProfile, saveOwnerProfile } from '../owner'
 import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/common'
@@ -268,23 +268,30 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const limit = Number(c.req.query('limit') ?? 50) || 50
     return c.json(s.threads.listTasks(c.req.param('id'), limit))
   })
-  api.get('/agents/:id/schedules', (c) => c.json(plans.listSchedules(agentOr404(c.req.param('id')).id)))
-  api.get('/agents/:id/watches', (c) => c.json(plans.listWatches(agentOr404(c.req.param('id')).id)))
-  api.get('/agents/:id/todos', (c) => c.json(plans.listTodos(agentOr404(c.req.param('id')).id)))
+  const plansChanged = (agentId: string) => {
+    const a = s.agents.get(agentId)
+    if (a) bus.publish({ type: 'thread.changed', threadId: a.mainThreadId, agentId })
+  }
+  api.get('/agents/:id/schedules', (c) => c.json(schedulerStore.listSchedules(agentOr404(c.req.param('id')).id)))
+  api.get('/agents/:id/watches', (c) => c.json(schedulerStore.listWatches(agentOr404(c.req.param('id')).id)))
+  api.get('/agents/:id/todos', (c) => c.json(schedulerStore.listTodos(agentOr404(c.req.param('id')).id, true)))
   api.delete('/schedules/:id', (c) => {
-    if (!plans.deleteSchedule(c.req.param('id'))) throw notFound('Schedule')
-    bus.publish({ type: 'agents.changed' })
+    const r = schedulerStore.getSchedule(c.req.param('id'))
+    if (!r) throw notFound('Schedule')
+    if (schedulerStore.cancelSchedule(r.id)) plansChanged(r.agentId)
     return c.json({ ok: true })
   })
   api.delete('/watches/:id', (c) => {
-    if (!plans.cancelWatch(c.req.param('id'))) throw notFound('Watch')
-    bus.publish({ type: 'agents.changed' })
+    const w = schedulerStore.getWatch(c.req.param('id'))
+    if (!w) throw notFound('Watch')
+    if (schedulerStore.cancelWatch(w.id)) plansChanged(w.agentId)
     return c.json({ ok: true })
   })
   api.patch('/todos/:id', async (c) => {
     const { done } = await json(c.req, z.object({ done: z.boolean() }))
-    const todo = plans.setTodoDone(c.req.param('id'), done)
+    const todo = schedulerStore.setTodoDone(c.req.param('id'), done)
     if (!todo) throw notFound('Todo')
+    plansChanged(todo.agentId)
     return c.json(todo)
   })
 

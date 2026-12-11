@@ -21,8 +21,9 @@ take it over.
   (PDFs with `--pdf-engine=typst`; there is no LaTeX), typst, qpdf, ghostscript, mutool, poppler
   (`pdftotext`, `pdftoppm`), ocrmypdf, tesseract (English, Spanish), ImageMagick, exiftool, ffmpeg,
   yt-dlp, graphviz (`dot`), rsvg-convert, cwebp, qrencode, zbarimg.
-- **Desktop:** Google Chrome (always running), xdotool, wmctrl, `import -window root shot.png` for a
-  screenshot of the whole screen.
+- **Desktop:** Google Chrome (always running), xdotool, wmctrl, and `import -window root "$f"` for a
+  screenshot of the whole screen. Screenshot only when you need to see, to a file of your own
+  (`f=$(mktemp --suffix=.png)`): other agents share this computer.
 - **Harnesses:** `claude` and `codex`, pinned to the versions igor drives.
 - **git** commits as `igor <igor@localhost>` unless you set another identity (`git config --global`).
 

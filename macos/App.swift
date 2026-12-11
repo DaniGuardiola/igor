@@ -448,8 +448,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let connection = igor?.connection else { return }
         let there = connection.address
         if !connection.isHere, !takesLinks(there) { NSWorkspace.shared.open(there); return }
-        client.signInLink(connection) {
-            if connection.isHere { if let url = $0 { NSWorkspace.shared.open(url) }; return }
+        client.signInLink(connection) { [self] in
+            if connection.isHere {
+                if let url = $0 { NSWorkspace.shared.open(url) } else { tell("Couldn't open igor in the browser", "igor didn't answer. Try again in a moment.", on: windowInUse) }
+                return
+            }
             // SSH may lead to it from another port than the one it knows
             let code = $0.flatMap { try? Address(typed: $0.absoluteString).code }
             NSWorkspace.shared.open(code.flatMap { URL(string: Self.link + $0, relativeTo: there)?.absoluteURL } ?? there)

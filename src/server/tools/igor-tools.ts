@@ -161,25 +161,34 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'external',
       quiet: true,
-      description: `Send ${owner} a message: plain, short text. The only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message. Optional file_ids attach igor files.`,
+      description: `Send ${owner} a message and/or files. Files can be sent in any turn, including ones they started. Text is the only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message, so send just the files.`,
       inputSchema: {
         type: 'object',
         properties: {
-          text: { type: 'string', description: 'The message, in your normal voice.' },
-          file_ids: { type: 'array', items: { type: 'string' }, description: 'igor file ids to attach.' },
+          text: { type: 'string', description: 'The message, in your normal voice: plain and short.' },
+          files: {
+            type: 'array',
+            items: { type: 'string' },
+            description: "igor file ids or paths on your computer (igor's files, agents and shared folders, /config/…, /tmp/…; relative = your workspace). Max 100 MB each.",
+          },
         },
-        required: ['text'],
         additionalProperties: false,
       },
-      describe: (a) => `Send you a message: ${str(a?.text).slice(0, 120)}`,
+      describe: (a) => (str(a?.text).trim() ? `Send you a message: ${str(a?.text).slice(0, 120)}` : 'Send you a file'),
       async run(args, ctx) {
         const body = str(args.text).trim()
-        const ids: string[] = Array.isArray(args.file_ids) ? args.file_ids.map(str).filter(Boolean) : []
-        if (!body && !ids.length) return errorResult('Nothing to send: text is empty.')
+        const refs: string[] = Array.isArray(args.files) ? args.files.map((r: unknown) => str(r).trim()).filter(Boolean) : []
+        if (!body && !refs.length) return errorResult('Nothing to send: give text or files.')
         const parts: MessagePart[] = body ? [{ type: 'text', text: body }] : []
-        for (const id of ids) {
-          const f = fileById(id)
-          if (!f) return errorResult(`No igor file with id "${id}". Nothing was sent.`)
+        for (const ref of refs) {
+          let f = resolveFile(ref, ctx.threadId)
+          if (typeof f === 'string') {
+            const copy = await fileToSend(ref, { agentSlug: agentFolder(agent), threadId: ctx.mainThreadId, signal: ctx.signal })
+            if (copy && 'error' in copy) return errorResult(`${copy.error} Nothing was sent.`)
+            if (copy) f = resolveFile(copy.path, ctx.threadId)
+          }
+          if (typeof f === 'string') return errorResult(`${f} Nothing was sent.`)
+          if (!fs.existsSync(f.path)) return errorResult(`The file ${f.name} is gone from disk. Nothing was sent.`)
           parts.push(filePart(f))
         }
         const msg = deliverToOwner(ctx, parts)
@@ -387,39 +396,6 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           `Could not reach ${target.name} in time.`,
         )
         return text(`Delivered to ${target.name}.`)
-      },
-    },
-    {
-      name: 'send_file',
-      origin: 'igor',
-      effect: 'external',
-      quiet: true,
-      description: `Send ${owner} a file, with an optional caption: a file id from a message or tool result, or a path on your computer (igor's files, agents and shared folders, /config/…, /tmp/…; relative = your workspace). Max 100 MB.`,
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path_or_file_id: { type: 'string' },
-          caption: { type: 'string' },
-        },
-        required: ['path_or_file_id'],
-        additionalProperties: false,
-      },
-      describe: (a) => `Send file ${str(a?.path_or_file_id)}`,
-      async run(args, ctx) {
-        const ref = str(args.path_or_file_id).trim()
-        let f = resolveFile(ref, ctx.threadId)
-        if (typeof f === 'string') {
-          // a path in the agents/shared folders or elsewhere on the computer: copied into igor's files
-          const copy = await fileToSend(ref, { agentSlug: agentFolder(agent), threadId: ctx.mainThreadId, signal: ctx.signal })
-          if (copy && 'error' in copy) return errorResult(copy.error)
-          if (copy) f = resolveFile(copy.path, ctx.threadId)
-        }
-        if (typeof f === 'string') return errorResult(f)
-        if (!fs.existsSync(f.path)) return errorResult(`The file ${f.name} is gone from disk.`)
-        const caption = str(args.caption).trim()
-        const parts: MessagePart[] = caption ? [{ type: 'text', text: caption }, filePart(f)] : [filePart(f)]
-        deliverToOwner(ctx, parts)
-        return text(`Sent ${f.name} to ${owner}.`)
       },
     },
     ...selfTools(s, agent),

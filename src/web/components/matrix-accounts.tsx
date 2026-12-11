@@ -15,6 +15,7 @@ import { api, humanError } from '@web/lib/api'
 import { keys, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
 import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
 import { useUnsaved } from '@web/lib/unsaved'
+import { cn } from '@web/lib/utils'
 
 export function MatrixSection() {
   return (
@@ -96,21 +97,25 @@ function Accounts() {
       ) : accounts.data && accounts.data.length > 0 ? (
         <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
           {accounts.data.map((a) => (
-            <li key={a.id} className="flex items-center gap-3 px-4 py-3">
+            <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground/80">
                 <MessageSquare className="size-[18px]" strokeWidth={1.75} />
               </span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="truncate text-[14.5px] font-medium" title={a.userId}>
                   {a.userId}
                 </p>
-                <p className="truncate text-[13px] text-muted-foreground">{a.state !== 'connected' && a.detail ? a.detail : a.inUseBy ? `Used by ${a.inUseBy}` : 'Not used by an assistant yet'}</p>
+                <p className={cn('text-[13px] text-muted-foreground', a.state === 'connected' ? 'truncate' : 'break-words')}>
+                  {a.state !== 'connected' && a.detail ? a.detail : a.inUseBy ? `Used by ${a.inUseBy}` : 'Not used by an assistant yet'}
+                </p>
               </div>
-              {fixable(a.state) ? null : <MatrixPill state={a.state} className="max-sm:hidden" />}
-              <MatrixFix id={a.id} state={a.state} />
-              <Button variant="quiet" size="icon-sm" aria-label={`Remove ${a.userId}`} onClick={() => setRemoving(a)}>
-                <Trash2 />
-              </Button>
+              <div className="ml-auto flex shrink-0 items-center gap-3">
+                {fixable(a.state) ? null : <MatrixPill state={a.state} className="max-sm:hidden" />}
+                <MatrixFix id={a.id} state={a.state} />
+                <Button variant="quiet" size="icon-sm" aria-label={`Remove ${a.userId}`} onClick={() => setRemoving(a)}>
+                  <Trash2 />
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
