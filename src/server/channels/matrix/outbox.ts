@@ -1,11 +1,17 @@
 // Ordered outgoing queue for one channel. Items wait while the channel is disconnected and are retried
 // with backoff; each item has a stable Matrix transaction id, so a retry never posts twice.
-// Bounded: at most `maxItems` waiting (oldest dropped) and each item gives up after `maxAgeMs`.
+// Bounded: at most `maxItems` waiting (oldest dropped) and each item gives up after `maxAgeMs` (or its own).
 
 export interface OutboxItem {
   /** for logs */
   label: string
   send(): Promise<void>
+  /** when it was first queued, if before this process */
+  at?: number
+  /** gives up after this long instead of the outbox's default */
+  maxAgeMs?: number
+  /** it left the queue for good: sent or dropped (not on stop) */
+  done?(): void
 }
 
 export function sleep(ms: number, signal?: AbortSignal) {
@@ -54,9 +60,11 @@ export function createOutbox(o: {
     while (queue.length && !stop.signal.aborted) {
       const entry = queue[0]
       let attempt = 0
+      let left = false
       while (!stop.signal.aborted) {
-        if (now() - entry.at > maxAge) {
+        if (now() - entry.at > (entry.item.maxAgeMs ?? maxAge)) {
           o.onDrop(entry.item, 'gave up after waiting too long')
+          left = true
           break
         }
         if (!o.ready()) {
@@ -65,28 +73,32 @@ export function createOutbox(o: {
         }
         try {
           await entry.item.send()
+          left = true
           break
         } catch (err) {
           if (o.isPermanent?.(err)) {
             o.onDrop(entry.item, (err as Error)?.message ?? String(err))
+            left = true
             break
           }
           await sleep(backoff(attempt++), stop.signal)
         }
       }
       if (queue[0] === entry) queue.shift()
+      if (left) entry.item.done?.()
     }
   }
 
   return {
     push(item: OutboxItem) {
       if (stop.signal.aborted) return
-      queue.push({ item, at: now() })
+      queue.push({ item, at: item.at ?? now() })
       while (queue.length > maxItems) {
         // never drop the head while it is being sent
         const dropped = queue.splice(1, 1)[0]
         if (!dropped) break
         o.onDrop(dropped.item, 'outbox full')
+        dropped.item.done?.()
       }
       kick()
     },

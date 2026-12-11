@@ -1,11 +1,12 @@
 // The conversation actor: one queue per thread, at most one brain run per thread, a global cap on
 // concurrent runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
 import { nanoid } from 'nanoid'
-import type { Agent, BrainId, Message, MessagePart, MessageSource, Thread } from '@shared/types'
+import type { Agent, BrainId, BrainStatus, Message, MessagePart, MessageSource, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import type { ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
+import { bus } from '../bus'
 import { getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
@@ -42,6 +43,8 @@ export interface ConversationOptions {
   interruptGraceMs?: number
   openTimeoutMs?: number
   controlTimeoutMs?: number
+  /** how often background work waiting for its brain looks again (brains.changed also wakes it) */
+  heldRetryMs?: number
 }
 
 interface QueuedInput {
@@ -237,17 +240,26 @@ export function createConversation(
   const interruptGraceMs = opts.interruptGraceMs ?? 15_000
   const openTimeoutMs = opts.openTimeoutMs ?? 90_000
   const controlTimeoutMs = opts.controlTimeoutMs ?? 10_000
+  const heldRetryMs = opts.heldRetryMs ?? 60_000
 
   const actors = new Map<string, Actor>()
   const sessions = new Map<string, SessionEntry>() // insertion order = LRU order
   const slots = new Slots(opts.maxConcurrentRuns ?? 3)
   const outboundFns = new Set<(o: Outbound) => void>()
+  /** threads whose background work waits for their agent's brain */
+  const held = new Set<string>()
+  /** agents already told their background work waits, and for which brain */
+  const heldNoticed = new Map<string, BrainId>()
+  let heldTimer: NodeJS.Timeout | null = null
   let stopping = false
 
   const db = () => getDb()
   const tz = () => ownerTimezone()
 
   queueMicrotask(recoverAfterCrash)
+  const offBus = bus.on((e) => {
+    if (e.type === 'brains.changed' || e.type === 'computer.changed') void resumeHeld()
+  })
 
   // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -282,25 +294,131 @@ export function createConversation(
     if (!a.run && !a.queue.length && !a.looping) actors.delete(a.threadId)
   }
 
-  /** Runs stuck as "running" from before a restart: mark them interrupted and say so in the thread. */
+  const working = (a: Actor) => !!a.run || (a.queue.length > 0 && !held.has(a.threadId))
+  const isBackground = (src: MessageSource) => src === 'schedule' || src === 'watch'
+
+  /** Runs stuck as "running" from before a restart: mark them interrupted and say so. Tasks that never started run now. */
   function recoverAfterCrash() {
     try {
-      const stale = db().prepare(`SELECT id, thread_id FROM run WHERE status = 'running'`).all() as { id: string; thread_id: string }[]
-      if (!stale.length) return
-      const ts = now()
-      db().prepare(`UPDATE run SET status = 'interrupted', error = 'igor restarted', ended_at = ? WHERE status = 'running'`).run(ts)
-      db().prepare(`UPDATE thread SET status = 'idle' WHERE status = 'running'`).run()
-      for (const threadId of new Set(stale.map((r) => r.thread_id))) {
-        if (!s.threads.get(threadId)) continue
-        deliver(threadId, {
-          role: 'system',
-          parts: [{ type: 'text', text: 'igor restarted while this was running, so it stopped. Send it again if it still matters.' }],
-          source: 'system',
-        })
+      const stale = db().prepare(`SELECT id, thread_id, trigger FROM run WHERE status = 'running'`).all() as { id: string; thread_id: string; trigger: MessageSource }[]
+      if (stale.length) {
+        const ts = now()
+        db().prepare(`UPDATE run SET status = 'interrupted', error = 'igor restarted', ended_at = ? WHERE status = 'running'`).run(ts)
+        db().prepare(`UPDATE thread SET status = 'idle' WHERE status = 'running'`).run()
+        for (const threadId of new Set(stale.map((r) => r.thread_id))) {
+          if (!s.threads.get(threadId)) continue
+          deliver(threadId, {
+            role: 'system',
+            parts: [{ type: 'text', text: 'igor restarted while this was running, so it stopped. Send it again if it still matters.' }],
+            source: 'system',
+          })
+        }
+        tellCutOff(stale)
+        log.info(`marked ${stale.length} unfinished runs as interrupted`)
       }
-      log.info(`marked ${stale.length} unfinished runs as interrupted`)
     } catch (e) {
       log.warn('crash recovery failed', e)
+    }
+    try {
+      requeueUnstarted()
+    } catch (e) {
+      log.warn('could not queue the tasks that never started', e)
+    }
+  }
+
+  /** Scheduled and watch tasks a restart cut off: not run again (they may have half-acted), but the owner hears which, once. */
+  function tellCutOff(stale: { thread_id: string; trigger: MessageSource }[]) {
+    const byAgent = new Map<string, string[]>()
+    for (const r of stale) {
+      const t = isBackground(r.trigger) ? s.threads.get(r.thread_id) : null
+      if (!t || t.kind !== 'task' || t.parentThreadId) continue
+      byAgent.set(t.agentId, [...(byAgent.get(t.agentId) ?? []), t.title ? `“${t.title}”` : 'a background task'])
+    }
+    for (const [agentId, names] of byAgent) {
+      const mainThreadId = s.agents.get(agentId)?.mainThreadId
+      if (!mainThreadId) continue
+      const text = names.length === 1 ? `igor restarted while ${names[0]} was running, so it didn't finish.` : `igor restarted while these were running, so they didn't finish: ${names.join(', ')}.`
+      deliver(mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
+    }
+  }
+
+  /** Scheduled and watch tasks still waiting their turn when igor stopped: they never started, so they run now. */
+  function requeueUnstarted() {
+    const since = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString()
+    const rows = db()
+      .prepare(
+        `SELECT id FROM thread t WHERE kind = 'task' AND parent_thread_id IS NULL AND created_at > ?
+           AND NOT EXISTS (SELECT 1 FROM run r WHERE r.thread_id = t.id) ORDER BY created_at, rowid`,
+      )
+      .all(since) as { id: string }[]
+    let n = 0
+    for (const { id } of rows) {
+      if (actors.has(id)) continue
+      const [m] = s.threads.messages(id, { limit: 1 }).messages
+      if (!m || m.role !== 'user' || !isBackground(m.source)) continue
+      const a = actorFor(id)
+      a.queue.push({ message: m, files: [], kind: 'message' })
+      pump(a)
+      n++
+    }
+    if (n) log.info(`queued ${n} background tasks that never started`)
+  }
+
+  // ── background work waits while its brain can't work ───────────────────────
+
+  async function brainStatus(brain: BrainId): Promise<BrainStatus | null> {
+    try {
+      return await withTimeout(
+        Promise.resolve().then(() => s.brains.get(brain).status()),
+        controlTimeoutMs,
+        'checking the brain',
+      )
+    } catch (e) {
+      log.warn(`could not check ${brain}`, e)
+      return null
+    }
+  }
+
+  /** Holds the thread's background work while its agent's brain isn't ready; says so once per agent and outage. */
+  async function waitsForBrain(a: Actor): Promise<boolean> {
+    const agent = s.agents.get(s.threads.get(a.threadId)?.agentId ?? '')
+    if (!agent || !a.queue.length) return false
+    const st = await brainStatus(agent.brain)
+    if (st?.state === 'ready') heldNoticed.delete(agent.id)
+    // unknown: the run says what's wrong, if anything. Waiting (the computer isn't up): a turn starts it
+    if (!st || st.state === 'ready' || st.state === 'waiting' || !a.queue.length) return false
+    held.add(a.threadId)
+    if (!heldNoticed.has(agent.id) && agent.mainThreadId) {
+      heldNoticed.set(agent.id, agent.brain)
+      const why = st.detail ?? (st.state === 'signed_out' ? `${st.name} is signed out.` : `${st.name} can't work right now.`)
+      deliver(agent.mainThreadId, { role: 'system', parts: [{ type: 'text', text: `Background tasks are waiting for ${st.name}. ${why}` }], source: 'system', push: true })
+    }
+    syncHeldTimer()
+    return true
+  }
+
+  async function resumeHeld() {
+    if (stopping || (!held.size && !heldNoticed.size)) return
+    for (const brain of new Set(heldNoticed.values())) {
+      if ((await brainStatus(brain))?.state !== 'ready') continue
+      for (const [agentId, b] of heldNoticed) if (b === brain) heldNoticed.delete(agentId)
+    }
+    for (const id of held) {
+      held.delete(id)
+      const a = actors.get(id)
+      if (a) pump(a)
+    }
+    syncHeldTimer()
+  }
+
+  function syncHeldTimer() {
+    if ((held.size || heldNoticed.size) && !stopping) {
+      if (heldTimer) return
+      heldTimer = setInterval(() => void resumeHeld(), heldRetryMs)
+      heldTimer.unref()
+    } else if (heldTimer) {
+      clearInterval(heldTimer)
+      heldTimer = null
     }
   }
 
@@ -479,11 +597,14 @@ export function createConversation(
     a.looping = true
     try {
       while (a.queue.length && !stopping) {
-        const priority = a.queue.some((q) => USER_SOURCES.has(triggerOf(q))) ? 0 : 1
+        const ownerTurn = () => a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))
+        const priority = ownerTurn() ? 0 : 1
         if (slots.busy) custom(a.threadId, null, IgorEvent.activity, { runId: null, text: 'Waiting for another task to finish' })
         const release = await slots.acquire(priority)
         try {
           if (stopping) break
+          if (!ownerTurn() && (await waitsForBrain(a)) && !ownerTurn()) break
+          held.delete(a.threadId)
           let batch = a.queue.splice(0)
           // the owner wrote: that turn is theirs, and a reminder about a private turn must not ride along with it
           if (hasOwner(batch)) batch = batch.filter((b) => b.kind !== 'nudge')
@@ -497,7 +618,7 @@ export function createConversation(
       }
     } finally {
       a.looping = false
-      if (a.queue.length && !stopping) pump(a)
+      if (a.queue.length && !stopping && !held.has(a.threadId)) pump(a)
       else forgetIfIdle(a)
     }
   }
@@ -732,19 +853,19 @@ export function createConversation(
     }
   }
 
-  /** A background run failed: tell the owner in the main thread, once per distinct problem every few hours. */
+  /** A background run failed: tell the owner in the main thread. The same problem pushes at most every few hours; each task is still named. */
   const lastErrorPush = new Map<string, { text: string; at: number }>()
   function reportBackgroundError(agent: Agent, thread: Thread, error: string) {
     if (thread.kind !== 'task' || thread.parentThreadId || !agent.mainThreadId) return // helpers report to their parent
     const prev = lastErrorPush.get(agent.id)
-    if (prev && prev.text === error && Date.now() - prev.at < 6 * 60 * 60_000) return
-    lastErrorPush.set(agent.id, { text: error, at: Date.now() })
+    const repeat = !!prev && prev.text === error && Date.now() - prev.at < 6 * 60 * 60_000
+    if (!repeat) lastErrorPush.set(agent.id, { text: error, at: Date.now() })
     const title = thread.title ? ` (“${thread.title}”)` : ''
     deliver(agent.mainThreadId, {
       role: 'system',
-      parts: [{ type: 'text', text: `A background task${title} couldn't run. ${error}` }],
+      parts: [{ type: 'text', text: repeat ? `A background task${title} couldn't run either, for the same reason.` : `A background task${title} couldn't run. ${error}` }],
       source: 'system',
-      push: true,
+      push: !repeat,
     })
   }
 
@@ -900,17 +1021,31 @@ export function createConversation(
       a.queue = a.queue.filter((q) => q.kind !== 'nudge')
       if (a.run) await interruptRun(a.run, 'stopped by the owner')
       else {
+        const dropped = a.queue
         a.queue = []
+        held.delete(threadId)
+        // stopped before it started: a restart must not pick it up again (requeueUnstarted)
+        const bg = dropped.find((q) => isBackground(triggerOf(q)))
+        if (bg) {
+          try {
+            db()
+              .prepare(`INSERT INTO run (id, thread_id, trigger, status, error, started_at, ended_at) VALUES (?, ?, ?, 'interrupted', 'stopped before it started', ?, ?)`)
+              .run(nanoid(16), threadId, triggerOf(bg), now(), now())
+          } catch (e) {
+            log.warn('could not note the stopped task', e)
+          }
+        }
         forgetIfIdle(a)
       }
     },
 
     isRunning(threadId) {
       const a = actors.get(threadId)
-      return !!a && (!!a.run || a.queue.length > 0)
+      return !!a && working(a)
     },
 
-    anyRunning: () => [...actors.values()].some((a) => !!a.run || a.queue.length > 0),
+    // work waiting for its brain doesn't hold up a restart (scheduled and watch tasks are picked up again)
+    anyRunning: () => [...actors.values()].some(working),
 
     onOutbound(fn) {
       outboundFns.add(fn)
@@ -919,6 +1054,8 @@ export function createConversation(
 
     async shutdown() {
       stopping = true
+      offBus()
+      syncHeldTimer()
       const runs = [...actors.values()].flatMap((a) => (a.run ? [a.run] : []))
       await Promise.allSettled(runs.map((r) => interruptRun(r, 'shutdown')))
       slots.drain()

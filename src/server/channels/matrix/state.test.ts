@@ -81,6 +81,36 @@ test('outbox: bounded size and max age', async () => {
   assert.ok(dropped.includes('1:gave up after waiting too long'))
 })
 
+test('outbox: an item can wait longer, counted from when it was first queued; done runs once sent or dropped, not on stop', async () => {
+  let t = 0
+  let ready = false
+  const done: string[] = []
+  const dropped: string[] = []
+  const ob = createOutbox({ ready: () => ready, onDrop: (i) => void dropped.push(i.label), maxAgeMs: 1000, now: () => t, isPermanent: () => true })
+  const item = (label: string, o: { keep?: boolean; fail?: boolean } = {}) => ({
+    label,
+    maxAgeMs: o.keep ? 10_000 : undefined,
+    send: async () => {
+      if (o.fail) throw new Error('no')
+    },
+    done: () => void done.push(label),
+  })
+  ob.push(item('kept', { keep: true }))
+  ob.push(item('old'))
+  ob.push(item('bad', { keep: true, fail: true }))
+  ob.push({ ...item('stale', { keep: true }), at: -6000 }) // queued by an earlier run, long enough ago
+  t = 5000
+  await new Promise((r) => setTimeout(r, 50))
+  ready = true
+  await ob.drain(3000)
+  assert.deepEqual(done, ['kept', 'old', 'bad', 'stale'])
+  assert.deepEqual(dropped, ['old', 'bad', 'stale'])
+  ready = false
+  ob.push(item('left'))
+  await ob.stop()
+  assert.deepEqual(done, ['kept', 'old', 'bad', 'stale'])
+})
+
 test('typing sender keeps the newest state, refreshes after 15 s and backs off on failure', async () => {
   let now = 0
   const calls: boolean[] = []

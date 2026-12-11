@@ -27,8 +27,8 @@ Docker).
   is never sent for it.
 - **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
   Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model.
-- **No model fallback.** If a brain is signed out or rate-limited, the run stops and says why (from background work, the same
-  problem at most every 6 hours). No other model answers for it.
+- **No model fallback.** If a brain is signed out or rate-limited, an owner turn stops and says why. Background work waits
+  for it, with one notice per outage, and runs once it's back. No other model answers for it.
 - **No leaks.** Every subprocess has an owner, an idle timeout and is killed with its process group.
   Every map keyed by thread/run is cleaned up on completion. Event logs are folded, not kept in RAM.
 - **Mobile-first, calm UI.** Claude.ai-like reading column, no dashboard clutter.

@@ -70,6 +70,18 @@ const PROFILE_TIMEOUT_MS = 60_000
 /** CUSTOM event the `react` tool appends: { messageId, emoji, runId } (igor-tools.ts) */
 const REACTION_EVENT = IgorEvent.reaction
 
+/** an owner-facing message not fully on Matrix yet (kept across restarts) */
+interface PendingMessage {
+  messageId: string
+  roomId: string
+  text: string
+  fileIds: string[]
+  at: number
+}
+
+/** an owner-facing message gives up on Matrix after this long (the web app has it anyway) */
+const PENDING_MAX_AGE_MS = 6 * 60 * 60_000
+
 interface ApprovalLink {
   approvalId: string
   eventId: string
@@ -153,7 +165,9 @@ export class MatrixChannel {
   // ── lifecycle ─────────────────────────────────────────────────────────────
 
   start() {
-    this.loop ??= this.run().catch((e) => log.error(`${this.id}: channel loop crashed`, e))
+    if (this.loop) return
+    this.resendPending()
+    this.loop = this.run().catch((e) => log.error(`${this.id}: channel loop crashed`, e))
   }
 
   async stop() {
@@ -692,10 +706,46 @@ export class MatrixChannel {
     if (o.kind === 'reply' && !this.room) return // no chat with the owner here yet: nothing to reply in
     const slug = this.deps.s.agents.get(this.agentId)?.slug ?? ''
     const text = [outboundText(o.message.parts), actionLines(o.message.parts, this.deps.publicUrl(), slug)].filter(Boolean).join('\n\n')
-    if (text) this.outbox.push({ label: `message ${o.message.id}`, send: () => this.sendText(text, `igor-${o.message.id}`).then(() => {}) })
-    outboundFiles(o.message.parts).forEach((f, i) => {
-      this.outbox.push({ label: `file ${f.name}`, send: () => this.sendFile(f.fileId, `igor-${o.message.id}-f${i}`) })
-    })
+    const fileIds = outboundFiles(o.message.parts).map((f) => f.fileId)
+    if (!text && !fileIds.length) return
+    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds, at: Date.now() }
+    kvSet(this.pendingKey, [...this.pending().filter((x) => x.messageId !== p.messageId), p].slice(-200))
+    this.deliver(p)
+  }
+
+  /** Queue a message's parts; it is forgotten once the last one is sent or dropped. Same txn ids on a resend, so Matrix posts each once. */
+  private deliver(p: PendingMessage) {
+    const parts: { label: string; send(): Promise<void> }[] = []
+    if (p.text) parts.push({ label: `message ${p.messageId}`, send: () => this.sendText(p.text, `igor-${p.messageId}`).then(() => {}) })
+    p.fileIds.forEach((fileId, i) => parts.push({ label: `file ${fileId}`, send: () => this.sendFile(fileId, `igor-${p.messageId}-f${i}`) }))
+    parts.forEach((part, i) => this.outbox.push({ ...part, at: p.at, maxAgeMs: PENDING_MAX_AGE_MS, done: i === parts.length - 1 ? () => this.forgetPending(p.messageId) : undefined }))
+  }
+
+  /** Messages a previous run didn't get out; never into another room than the one they were for. */
+  private resendPending() {
+    const all = this.pending()
+    // one queued before any room existed has no room to check: it may be for another assistant or Matrix ID
+    const here = all.filter((p) => p.roomId && p.roomId === this.room)
+    if (here.length < all.length) {
+      log.warn(`${this.id}: not resending ${all.length - here.length} message(s) meant for an earlier room`)
+      kvSet(this.pendingKey, here)
+    }
+    for (const p of here) this.deliver(p)
+  }
+
+  private pending() {
+    return kvGet<PendingMessage[]>(this.pendingKey) ?? []
+  }
+
+  private forgetPending(messageId: string) {
+    kvSet(
+      this.pendingKey,
+      this.pending().filter((p) => p.messageId !== messageId),
+    )
+  }
+
+  private get pendingKey() {
+    return `matrix.outbox.${this.id}`
   }
 
   sendApproval(a: Approval) {

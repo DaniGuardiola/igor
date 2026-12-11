@@ -324,16 +324,18 @@ test('RUN_ERROR from the brain ends the run with an error and closes the session
   }
 })
 
-test('a background failure is told to Sam once', async () => {
+test('a background failure is pushed to Sam once, and every failed task is still named', async () => {
   const k = makeServices({ brain: { failOpen: 'Claude is signed out.' } })
   try {
     const agent = await newAgent(k.s)
     for (let i = 0; i < 2; i++) {
       const t = await k.s.conversation.startTask(agent.id, { title: `Job ${i}`, task: 'x', source: 'schedule' })
-      await waitFor(() => !k.s.conversation.isRunning(t))
+      await waitFor(() => runs(t).length === 1 && !k.s.conversation.isRunning(t))
     }
     assert.equal(k.outbound.length, 1)
     assert.match(textOf(k.outbound[0].message), /couldn't run\. Claude is signed out\./)
+    const main = k.s.threads.messages(agent.mainThreadId).messages.map(textOf)
+    assert.ok(main.some((t) => /“Job 1”.*couldn't run either/.test(t)))
   } finally {
     await k.dispose()
   }
@@ -763,5 +765,116 @@ test('a hello igor asked for that fails stays in the app', async () => {
     assert.match(textOf(k.s.threads.messages(agent.mainThreadId).messages.at(-1)!), /signed out/)
   } finally {
     await k.dispose()
+  }
+})
+
+test('background work waits while the brain is signed out, says so once, and runs after sign-in', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    k.brain.state = 'signed_out'
+    const tasks = [
+      await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', source: 'schedule' }),
+      await k.s.conversation.startTask(agent.id, { title: 'Parcel', task: 'check the parcel', source: 'watch' }),
+    ]
+    await waitFor(() => k.outbound.length === 1, 3000, 'the notice')
+    await sleep(50)
+    assert.deepEqual(tasks.flatMap(runs), [])
+    assert.equal(k.outbound[0].kind, 'push')
+    assert.match(textOf(k.outbound[0].message), /^Background tasks are waiting for Claude \(fake\)\. /)
+    assert.equal(k.s.conversation.anyRunning(), false)
+    // the owner's own turn isn't held
+    await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'web' })
+    await waitFor(() => runs(agent.mainThreadId).length === 1 && !k.s.conversation.isRunning(agent.mainThreadId))
+
+    k.brain.state = 'ready'
+    bus.publish({ type: 'brains.changed' })
+    await waitFor(() => tasks.every((t) => runs(t).length > 0 && !k.s.conversation.isRunning(t)), 3000, 'held tasks')
+    assert.deepEqual(
+      tasks.map((t) => runs(t)[0].status),
+      ['done', 'done'],
+    )
+    assert.equal(k.outbound.filter((o) => /waiting for/.test(textOf(o.message))).length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a task queued behind the run cap when igor stops runs after the restart', async () => {
+  const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: () => [{ wait: 5000 }] } })
+  const agent = await newAgent(k.s)
+  const busy = await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', source: 'schedule' })
+  await waitFor(() => k.brain.stats.active === 1)
+  const queued = await k.s.conversation.startTask(agent.id, { title: 'Later', task: 'later', source: 'schedule' })
+  await k.dispose()
+  assert.equal(runs(queued).length, 0)
+
+  const k2 = makeServices()
+  try {
+    await waitFor(() => runs(queued).length > 0 && !k2.s.conversation.isRunning(queued), 3000, 'the queued task')
+    assert.equal(runs(queued)[0].status, 'done')
+    assert.equal(runs(busy).length, 1) // stopped by the shutdown: not run again
+  } finally {
+    await k2.dispose()
+  }
+})
+
+test('a scheduled task cut off by a restart is not run again; Sam is told once which', async () => {
+  const k = makeServices()
+  const agent = await newAgent(k.s)
+  const cut = ['Pay rent', 'Book dentist'].map((title) => {
+    const t = k.s.threads.createTask(agent.id, title, null)
+    k.s.threads.addMessage({ threadId: t.id, role: 'user', parts: [{ type: 'text', text: title }], source: 'schedule', runId: null })
+    getDb().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, 'schedule', 'running', ?)`).run(`stale-${t.id}`, t.id, new Date().toISOString())
+    return t.id
+  })
+  await k.dispose()
+
+  const k2 = makeServices()
+  try {
+    await waitFor(() => k2.outbound.length === 1, 3000, 'the notice')
+    await sleep(50)
+    assert.equal(k2.outbound[0].kind, 'push')
+    assert.equal(textOf(k2.outbound[0].message), "igor restarted while these were running, so they didn't finish: “Pay rent”, “Book dentist”.")
+    assert.deepEqual(
+      cut.map((t) => runs(t).map((r) => r.status)),
+      [['interrupted'], ['interrupted']],
+    )
+  } finally {
+    await k2.dispose()
+  }
+})
+
+test("background work doesn't wait for a computer that isn't up: the run starts it", async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    k.brain.state = 'waiting'
+    const t = await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', source: 'schedule' })
+    await waitFor(() => runs(t)[0]?.status === 'done', 3000, 'the task')
+    assert.equal(k.outbound.filter((o) => /waiting for/.test(textOf(o.message))).length, 0)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a task the owner stopped before it started is not picked up by a restart', async () => {
+  const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: () => [{ wait: 5000 }] } })
+  const agent = await newAgent(k.s)
+  await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', source: 'schedule' })
+  await waitFor(() => k.brain.stats.active === 1)
+  const stopped = await k.s.conversation.startTask(agent.id, { title: 'Later', task: 'later', source: 'schedule' })
+  await k.s.conversation.interrupt(stopped)
+  await k.dispose()
+
+  const k2 = makeServices()
+  try {
+    await sleep(300)
+    assert.deepEqual(
+      runs(stopped).map((r) => r.status),
+      ['interrupted'],
+    )
+  } finally {
+    await k2.dispose()
   }
 })

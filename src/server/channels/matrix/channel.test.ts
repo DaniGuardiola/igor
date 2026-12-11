@@ -304,6 +304,72 @@ test('outbound reply: markdown text with stable txn id, then an encrypted file',
   await t.ch.stop()
 })
 
+const pushMessage = (ch: any, id: string, text: string) =>
+  ch.sendMessage({
+    agentId: 'ag1',
+    threadId: 'main1',
+    kind: 'push',
+    message: { id, threadId: 'main1', role: 'assistant', source: 'agent', runId: null, createdAt: '', parts: [{ type: 'text', text }] },
+  })
+
+test('a message still queued at shutdown is sent once after a restart, never into another room', async () => {
+  kvClear()
+  const first = setup()
+  first.ch.state = 'connecting'
+  pushMessage(first.ch, 'msgP', 'Your flight is at 9')
+  await first.ch.stop()
+  assert.equal(first.sent.length, 0)
+
+  const again = setup()
+  again.ch.run = async () => {}
+  again.ch.start()
+  await settle()
+  assert.deepEqual(
+    again.sent.map((x) => [x.room, x.txnId, x.content.body]),
+    [[ROOM, 'igor-msgP', 'Your flight is at 9']],
+  )
+  await again.ch.stop()
+
+  const third = setup()
+  third.ch.run = async () => {}
+  third.ch.start()
+  await settle()
+  assert.equal(third.sent.length, 0)
+  await third.ch.stop()
+
+  const old = setup()
+  old.ch.state = 'connecting'
+  pushMessage(old.ch, 'msgQ', 'for the old room')
+  await old.ch.outbox.stop()
+  await old.ch.stop()
+  const moved = setup({ config: { roomId: OLD_ROOM } })
+  moved.ch.run = async () => {}
+  moved.ch.start()
+  await settle()
+  assert.equal(moved.sent.length, 0)
+  assert.equal((db.prepare("SELECT value FROM kv WHERE key = 'matrix.outbox.matrix-test'").get() as any).value, '[]')
+  await moved.ch.stop()
+})
+
+test('a message queued before any room existed is not resent after a restart (it may be for another assistant)', async () => {
+  kvClear()
+  const noRoom = { config: { roomId: '', roomAgentId: undefined } }
+  const first = setup(noRoom)
+  first.ch.state = 'connecting'
+  pushMessage(first.ch, 'msgE', 'meant for the one before')
+  await first.ch.stop()
+  assert.equal(first.sent.length, 0)
+
+  const next = setup(noRoom)
+  next.ch.run = async () => {}
+  next.ch.start()
+  next.ch.room = ROOM // the room this start opens
+  await settle()
+  assert.equal(next.sent.length, 0)
+  assert.equal((db.prepare("SELECT value FROM kv WHERE key = 'matrix.outbox.matrix-test'").get() as any).value, '[]')
+  await next.ch.stop()
+})
+
 test('typing follows igor.run on the main thread; takeover thread events send nothing (the link comes as a push message)', async () => {
   const t = setup({ running: true })
   const run = (status: string) => bus.publishThread('main1', { seq: 1, runId: 'r', type: 'CUSTOM', data: { type: 'CUSTOM', name: 'igor.run', value: { runId: 'r', status } } })
