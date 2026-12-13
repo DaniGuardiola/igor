@@ -16,8 +16,10 @@ android {
 
 dependencies {
   implementation 'androidx.activity:activity-ktx:1.11.0'
-  // Google's own scanner: it needs no camera permission
-  implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+  // the QR scanner: Android's camera library, and ZXing, whose 3.2 needs a newer Kotlin than React Native has
+  implementation 'androidx.camera:camera-view:1.6.2'
+  implementation 'androidx.camera:camera-camera2:1.6.2'
+  implementation 'io.github.zxing-cpp:android:3.1.1'
   implementation 'androidx.core:core-ktx:1.17.0'
   // Web Push through Play services, with igor's own key
   implementation 'org.unifiedpush.android:connector:3.3.6'

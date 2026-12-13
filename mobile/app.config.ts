@@ -24,7 +24,7 @@ const config: ExpoConfig = {
     allowBackup: false, // the sign-in is in it; modules/phone/android says the same for a move to another phone
     predictiveBackGestureEnabled: true,
     adaptiveIcon: { foregroundImage: './assets/icon-front.png', monochromeImage: './assets/icon-mono.png', backgroundColor: '#2a2826' },
-    blockedPermissions: ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'CAMERA', 'USE_BIOMETRIC', 'USE_FINGERPRINT'].map((p) => `android.permission.${p}`),
+    blockedPermissions: ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'USE_BIOMETRIC', 'USE_FINGERPRINT'].map((p) => `android.permission.${p}`),
   },
   plugins: [
     // its list of routes crashes the app, and any web page can open it
@@ -43,7 +43,8 @@ const config: ExpoConfig = {
         },
       },
     ],
-    ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 96, backgroundColor: '#fafaf9', dark: { image: './assets/splash.png', backgroundColor: '#131311' } }],
+    // src/entrance.tsx goes on from it
+    ['expo-splash-screen', { image: './assets/splash-light.png', imageWidth: 96, backgroundColor: '#fafaf9', dark: { image: './assets/splash-dark.png', backgroundColor: '#131311' } }],
     ['expo-build-properties', { android: { usesCleartextTraffic: !release, enableMinifyInReleaseBuilds: true, enableShrinkResourcesInReleaseBuilds: true } }],
     'expo-sqlite',
     ['expo-audio', { enableBackgroundPlayback: false }],

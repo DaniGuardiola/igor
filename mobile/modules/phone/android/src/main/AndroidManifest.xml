@@ -1,9 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <application android:dataExtractionRules="@xml/stay_here">
-    <!-- the scanner comes with the app, not when it's first used -->
-    <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
-
     <!-- Nobody else may tell the app that something came, or answer in the owner's name. -->
     <receiver android:name=".PushReceiver" android:exported="false">
       <intent-filter>

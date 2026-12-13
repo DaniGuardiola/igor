@@ -1,4 +1,4 @@
 {
   "platforms": ["android"],
-  "android": { "modules": ["boo.igor.phone.PhoneModule", "boo.igor.phone.FilesModule", "boo.igor.phone.VoiceModule"] }
+  "android": { "modules": ["boo.igor.phone.PhoneModule", "boo.igor.phone.FilesModule", "boo.igor.phone.VoiceModule", "boo.igor.phone.ScannerModule"] }
 }

@@ -1,7 +1,9 @@
 // Files between igor and this phone: the ones the person gives (@client/kept), and the ones in a chat.
 import { Directory, File, Paths } from 'expo-file-system'
+import { openSettings } from 'expo-linking'
 import { shareAsync } from 'expo-sharing'
 import { createContext } from 'react'
+import { PermissionsAndroid } from 'react-native'
 import { api, newId } from '@client/api'
 import { host } from '@client/host'
 import { here, type KeptFile } from '@client/kept'
@@ -36,8 +38,16 @@ export async function asKept(copies: (Copied | Promise<Copied>)[], onKept: (file
   if (tooBig.length) say(tooBig.length === 1 ? `${tooBig[0]} is over 25 MB.` : `${tooBig.length} files are over 25 MB.`)
 }
 
+/** Whether the camera may be used; asks, and leads to the phone's settings once Android doesn't ask any more. */
+export async function mayUseCamera() {
+  const answer = await PermissionsAndroid.request('android.permission.CAMERA')
+  if (answer === 'never_ask_again') say('The camera is off for igor.', { label: 'Settings', onPress: () => void openSettings() })
+  return answer === 'granted'
+}
+
 const FROM = {
   camera: async () => {
+    if (!(await mayUseCamera())) return []
     const uri = await Files.photo()
     return uri ? [{ uri, name: 'Photo.jpg' }] : []
   },

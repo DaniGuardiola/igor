@@ -15,8 +15,6 @@ declare class PhoneModule extends NativeModule<{
   dropCookies(address?: string): void
   /** the app's own light or dark, also for what Android draws while it starts */
   theme(name: 'system' | 'light' | 'dark'): void
-  /** the text in a QR code; null when they go back */
-  scan(): Promise<string | null>
   /** notifications aren't turned off */
   mayNotify(): boolean
   /** notifications only say who wrote */

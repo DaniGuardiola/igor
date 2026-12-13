@@ -109,7 +109,7 @@ class FilesModule : Module() {
   }
 }
 
-/** The system's camera app, which needs no permission of ours. */
+/** The system's camera app. Android opens it only for an app that may use the camera, or doesn't ask to. */
 private class TakePhoto : AppContextActivityResultContract<String, Boolean> {
   override fun createIntent(context: Context, input: String) =
     Intent(MediaStore.ACTION_IMAGE_CAPTURE)

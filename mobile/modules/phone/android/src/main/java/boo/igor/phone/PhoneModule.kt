@@ -5,10 +5,6 @@ import android.os.Build
 import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.core.app.NotificationManagerCompat
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -80,14 +76,5 @@ class PhoneModule : Module() {
     Function("unsent") { chats: List<String> -> Notifications.takeUnsent(context, chats).map { mapOf("id" to it.id, "chat" to it.chat, "text" to it.text) } }
 
     Function("theme", ::setTheme)
-
-    AsyncFunction("scan") { promise: Promise ->
-      val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
-      val onlyQr = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
-      GmsBarcodeScanning.getClient(activity, onlyQr).startScan()
-        .addOnSuccessListener { promise.resolve(it.rawValue) }
-        .addOnCanceledListener { promise.resolve(null) }
-        .addOnFailureListener { promise.reject("ERR_SCAN", it.message, it) }
-    }.runOnQueue(Queues.MAIN)
   }
 }
