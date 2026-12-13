@@ -1,5 +1,5 @@
 import { setStringAsync } from 'expo-clipboard'
-import { File, Paths } from 'expo-file-system'
+import { Directory, File, Paths } from 'expo-file-system'
 import { AndroidHaptics, performAndroidHapticsAsync } from 'expo-haptics'
 import { launchImageLibraryAsync } from 'expo-image-picker'
 import { openURL } from 'expo-linking'
@@ -7,8 +7,8 @@ import { router, type Href } from 'expo-router'
 import { shareAsync } from 'expo-sharing'
 import { openBrowserAsync } from 'expo-web-browser'
 import { host } from '@client/host'
+import { send } from '@client/send'
 import { Press, type Box } from './base'
-import { source } from './source'
 
 /** To a path of igor's, the same one as in the browser. */
 export const go = (path: string) => router.push(path as Href)
@@ -19,8 +19,14 @@ export const Link = ({ href, download, ...rest }: Box & { href: string; download
 
 async function hand(href: string, name: string) {
   try {
-    const { uri, headers } = source(href)
-    const file = await File.downloadFileAsync(uri, new File(Paths.cache, name.replaceAll('/', '_')), { headers, idempotent: true })
+    // not downloadFileAsync: it goes wherever a redirect leads, and takes along what lets this phone in
+    const res = await send(href)
+    if (!res.ok || !res.body) throw new Error(`${res.status}`)
+    const folder = new Directory(Paths.cache, 'files')
+    folder.create({ idempotent: true })
+    const file = new File(folder, name.replaceAll('/', '_'))
+    file.create({ overwrite: true })
+    await res.body.pipeTo(file.writableStream())
     // Android doesn't see what a file is when its name has a space or an accent
     const kind = { mimeType: new File(Paths.cache, `file${file.extension}`).type || undefined }
     await ((await file.canPreview(kind)) ? file.preview(kind) : shareAsync(file.uri, kind))
@@ -29,17 +35,18 @@ async function hand(href: string, name: string) {
   }
 }
 
-/** In the phone's browser, a page of igor's when it's a path; an address of another kind (mailto:) in the app it's for. */
+/** Opens a page on the web: one of igor's here, where the phone is signed in, another site's in the browser, and an address of another kind (mailto:) in the app it's for. */
 export async function openWeb(url: string) {
-  const { uri } = source(url)
+  const path = url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url
+  if (path.startsWith('/')) return go(`/web?path=${encodeURIComponent(path)}`)
   try {
-    await (/^https?:/.test(uri) ? openBrowserAsync(uri) : openURL(uri))
+    await (/^https?:/.test(url) ? openBrowserAsync(url) : openURL(url))
   } catch {
-    host.error(`Couldn’t open ${uri}`)
+    host.error(`Couldn’t open ${url}`)
   }
 }
 
-/** Where a link in a text leads: to the app when it's a place in igor. */
+/** Where a link in a text leads: to the app's own page when it's a place in igor. */
 export function follow(url: string) {
   const path = url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url
   if (path.startsWith('/')) go(path)

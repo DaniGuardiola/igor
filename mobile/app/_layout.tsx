@@ -1,18 +1,89 @@
 import '../global.css'
-import { Stack } from 'expo-router'
+import '../src/host'
+import '../src/cache'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { Stack, type ErrorBoundaryProps } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { useEffect } from 'react'
+import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useCSSVariable } from 'uniwind'
+import { openAppEvents, useAppEvents } from '@client/app-events'
+import { queryClient, useService } from '@client/queries'
+import { useUnsent } from '@client/use-thread'
+import { API } from '@shared/api'
+import { Button, Text } from '@ui'
+import { putOnList } from '../src/connect'
+import { useIgor } from '../src/host'
+import { SignIn, useIsSigningIn } from '../src/igor-page'
+import { Toasts } from '../src/toast'
+
+// back leads home from wherever the app was opened
+export const unstable_settings = { anchor: 'index' }
 
 export default function Layout() {
   const background = useCSSVariable('--color-background') as string
+  const isConnected = !!useIgor()
+  const isSigningIn = useIsSigningIn()
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: background }}>
       <KeyboardProvider>
-        <StatusBar style="auto" />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
+        <QueryClientProvider client={queryClient}>
+          <StatusBar style="auto" />
+          <View style={{ flex: 1 }} importantForAccessibility={isSigningIn ? 'no-hide-descendants' : 'auto'}>
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }}>
+              <Stack.Protected guard={isConnected}>
+                <Stack.Screen name="index" />
+                <Stack.Screen name="a/[slug]/index" />
+                <Stack.Screen name="web" />
+                <Stack.Screen name="+not-found" />
+              </Stack.Protected>
+              <Stack.Protected guard={!isConnected}>
+                <Stack.Screen name="connect" options={{ animation: 'fade' }} />
+              </Stack.Protected>
+            </Stack>
+            {isConnected ? <Igor /> : null}
+            <Toasts />
+          </View>
+          <SignIn />
+        </QueryClientProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>
+  )
+}
+
+const openEvents = (follow: Parameters<typeof openAppEvents>[0]) => openAppEvents(follow, true)
+const RELEASES = 'https://github.com/DaniGuardiola/igor/releases'
+
+/** What goes on as long as this phone is connected to one; and what to see when it and this app are too far apart. */
+function Igor() {
+  useAppEvents(queryClient, openEvents)
+  useUnsent()
+  useEffect(() => void putOnList(), [])
+  const igor = useService().data
+  if (!igor || igor.api === API) return null
+  return (
+    <View className="absolute inset-0 items-center justify-center gap-5 bg-background px-6">
+      {igor.api > API ? (
+        <>
+          <Text className="text-center text-[22px] font-semibold tracking-tight">Update the app</Text>
+          <Button size="lg" href={`${RELEASES}/tag/v${igor.version}`}>
+            Get it
+          </Button>
+        </>
+      ) : (
+        <Text className="text-center text-[22px] font-semibold tracking-tight">Update igor on your Mac</Text>
+      )}
+    </View>
+  )
+}
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <View className="flex-1 items-center justify-center gap-5 bg-background px-6">
+      <Text className="text-center text-[20px] font-semibold tracking-tight">This page didn’t work</Text>
+      <Button onPress={() => void retry()}>Try again</Button>
+    </View>
   )
 }
