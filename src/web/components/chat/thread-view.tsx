@@ -70,7 +70,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
 
   return (
     <Viewer files={files}>
-      <FromAddress goTo={thread.goTo} found={found} />
+      <FromAddress goTo={thread.goTo} />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scroller}
@@ -171,17 +171,15 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   )
 }
 
-/** `?m=` is a message to go to. A component of its own: its effect is there before the chat starts to load, so it loads that part only. */
-function FromAddress({ goTo, found }: Pick<ThreadController, 'goTo' | 'found'>) {
+/** `?m=` is a message to go to, once: a reload is at the end again. A component of its own: its effect is there before the chat starts to load, so it loads that part only. */
+function FromAddress({ goTo }: Pick<ThreadController, 'goTo'>) {
   const { m } = useSearch({ strict: false })
   const navigate = useNavigate()
   useEffect(() => {
-    if (m) goTo(m)
-  }, [m, goTo])
-  // it's there: a reload later is at the end again
-  useEffect(() => {
-    if (m && found?.id === m) void navigate({ to: '.', search: (s: Record<string, unknown>) => ({ ...s, m: undefined }), replace: true })
-  }, [m, found, navigate])
+    if (!m) return
+    goTo(m)
+    void navigate({ to: '.', search: (s: Record<string, unknown>) => ({ ...s, m: undefined }), replace: true })
+  }, [m, goTo, navigate])
   return null
 }
 

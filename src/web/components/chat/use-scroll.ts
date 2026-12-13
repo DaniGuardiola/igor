@@ -84,6 +84,9 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
     return () => ro.disconnect()
   }, [toEnd, look])
 
+  /** the first message, and where it is */
+  const first = useRef<{ id: string; at: number } | null>(null)
+
   // where it opens
   const isLoaded = end !== null
   useLayoutEffect(() => {
@@ -93,6 +96,8 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
     stuck.current = false
     message.scrollIntoView({ block: 'center' })
     top.current = scroller.current!.scrollTop
+    // where the first message was doesn't count any more
+    first.current = null
     const lit = message.querySelector('[data-message]') ?? message
     const glow = { backgroundColor: 'var(--brand-soft)', boxShadow: '0 0 0 8px var(--brand-soft)', borderRadius: '4px' }
     lit.animate([glow, { ...glow, offset: 0.6 }, { backgroundColor: 'transparent', boxShadow: '0 0 0 8px transparent', borderRadius: '4px' }], 1800)
@@ -105,7 +110,6 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
   }, [hasNewer, toEnd])
 
   // What was the first message stays where it is when there are others before it.
-  const first = useRef<{ id: string; at: number } | null>(null)
   useLayoutEffect(() => {
     const el = scroller.current!
     const was = first.current && content.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(first.current.id)}"]`)
