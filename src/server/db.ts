@@ -262,9 +262,10 @@ function tellApart(db: DatabaseSync) {
       if (/^Helper (finished|failed|was stopped)\b/.test(text)) tell(id, text, '')
     } else if (source === 'agent') {
       const [head, name] = /^\[message from (.+), another of .+'s agents\](?=\n)/.exec(text) ?? []
-      const agent = head && (db.prepare('SELECT id FROM agent WHERE name = ?').get(name) as { id: string } | undefined)
+      if (!head) continue
+      const agent = db.prepare('SELECT id FROM agent WHERE name = ?').get(name) as { id: string } | undefined
       // one that has another name now, or is gone, still isn't the owner
-      if (head) tell(id, head, text.slice(head.length + 1), agent?.id ?? name)
+      tell(id, head, text.slice(head.length + 1), agent?.id ?? name)
     } else if (kind === 'task') {
       const of = /^\[(?:recurring schedule|one-off schedule|watch) (\S+) /.exec(text)?.[1] ?? null
       db.prepare('UPDATE thread SET source = ?, source_id = ? WHERE id = ?').run(source, of, thread)
