@@ -196,6 +196,9 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
     await tool(threadId, runId, 'computer_request_human', { reason: CAPTCHA }, 'Link sent', parts, signal, 300)
     requestTakeover(agent, threadId, runId)
     await streamText(threadId, runId, 'The train site is asking for a captcha. I sent you a link; tap it, solve it, and I’ll finish the booking.', parts, signal)
+  } else if (lower.includes('long')) {
+    custom(threadId, runId, 'igor.activity', null)
+    await streamText(threadId, runId, LONG, parts, signal)
   } else {
     custom(threadId, runId, 'igor.activity', null)
     await streamText(
@@ -207,6 +210,13 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
     )
   }
 }
+
+const LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+  .map(
+    (day) =>
+      `## ${day}\n\nThe morning is **free until 10:00**, so that’s when the long things fit: the report, the taxes, or an hour on the bike along the river before it gets warm.\n\n- 10:00, a call with Jordan about the flat\n- 13:30, lunch at [Corner Bistro](https://example.com/bistro)\n- 18:00, tennis, if it doesn’t rain\n\n\`\`\`bash\nopen -a Calendar\n\`\`\``,
+  )
+  .join('\n\n')
 
 /** a task: a look around, and a message to the owner */
 async function errand({ threadId, runId, agent, parts, signal }: Script) {

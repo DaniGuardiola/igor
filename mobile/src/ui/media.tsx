@@ -42,7 +42,15 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
         style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
         className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
       >
-        <Shown source={from} onLoad={(e) => setRatio(e.source.width / e.source.height)} onError={() => setGone(true)} contentFit="cover" cachePolicy="memory-disk" transition={120} className="size-full" />
+        <Shown
+          source={from}
+          onLoad={(e) => setRatio(e.source.width / e.source.height)}
+          onError={() => setGone(true)}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={120}
+          className="size-full"
+        />
       </Pressable>
       <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable className="flex-1 bg-black" onPress={() => setOpen(false)} accessibilityLabel={`${name}. Close`}>

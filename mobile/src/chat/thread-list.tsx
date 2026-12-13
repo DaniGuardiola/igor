@@ -54,14 +54,17 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
 
   // ---- at the end, or not ----
   const [isAtEnd, setAtEnd] = useState(!found)
+  const [isLoaded, setLoaded] = useState(false)
   useEffect(() => {
+    if (!isLoaded) return
     const look = () => {
       const now = list.current?.getState()
       if (now) setAtEnd(now.isFollowingEnd || now.isAtEnd)
     }
+    look()
     const stops = (['isFollowingEnd', 'isAtEnd'] as const).map((what) => list.current?.getState().listen(what, look))
     return () => stops.forEach((stop) => stop?.())
-  }, [])
+  }, [isLoaded])
   const isFollowing = isAtEnd && !state.hasNewer
   const last = `${items.at(-1)?.key} ${state.live?.parts.length}`
   const [seen, setSeen] = useState(last)
@@ -133,6 +136,7 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
         maintainVisibleContentPosition
         contentInsetEndAdjustment={inset}
         keyboardOffset={keyboardOffset}
+        onLoad={() => setLoaded(true)}
         onStartReached={() => void loadOlder()}
         onStartReachedThreshold={2}
         onEndReached={() => void loadNewer()}
