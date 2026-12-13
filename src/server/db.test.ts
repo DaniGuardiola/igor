@@ -75,6 +75,8 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
   v.say('plain', 't-done', 'user', 'web', 'Helper finished? Tell me.')
   v.say('error', 't-done', 'system', 'system', 'Claude is signed out.')
   v.say('helped', 't-done', 'system', 'system', 'Helper finished (“Find a hotel”): Casa Azul')
+  v.say('took-over', 't-done', 'user', 'takeover', 'Sam finished on the computer: done (you had asked: Solve the captcha). Take a fresh snapshot.')
+  v.say('too-late', 't-done', 'system', 'system', 'Your request for Sam to use the computer expired without an answer (you had asked: Pay). The computer is yours again.')
   v.say('asked', 't-done', 'user', 'agent', "[message from Bo, another of Sam's agents]\nWhat did\nthe ferry cost?")
   v.say('asked-2', 't-done', 'user', 'agent', "[message from Otto, another of Sam's agents]\nHi")
   const tasks: [string, string, string][] = [
@@ -118,6 +120,8 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
     plain: ['Helper finished? Tell me.', null, null],
     error: ['Claude is signed out.', null, null],
     helped: [null, 'Helper finished (“Find a hotel”): Casa Azul', null],
+    'took-over': [null, 'Sam finished on the computer: done (you had asked: Solve the captcha). Take a fresh snapshot.', null],
+    'too-late': [null, 'Your request for Sam to use the computer expired without an answer (you had asked: Pay). The computer is yours again.', null],
     asked: ['What did\nthe ferry cost?', "[message from Bo, another of Sam's agents]", 'named'],
     'asked-2': ['Hi', "[message from Otto, another of Sam's agents]", 'Otto'],
     'm-daily': ['Remind Sam to water the plants', '[recurring schedule s-1 · set 1 Dec · runs "0 8 * * *" (UTC)]\n', null],
@@ -126,6 +130,8 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
     'm-gone': ['[one-off schedule s-9 · set 1 Dec · for 2 Dec]\n\nCall Ana', null, null],
     'm-helper': ['Find a hotel', null, null],
   })
+  // nobody wrote what only the assistant reads
+  assert.deepEqual(all("SELECT DISTINCT role FROM message WHERE parts = '[]'"), ['system'])
   // mail that came while igor was being updated is still news
   assert.deepEqual(kvGet<{ next: unknown; seen: unknown }>('connector.mail.watch')?.next, { 'All Mail': ['7', 42] })
 })

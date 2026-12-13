@@ -247,19 +247,25 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   `,
 ]
 
-/** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, what began a task. */
+/** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */
 function tellApart(db: DatabaseSync) {
   const messages = db
     .prepare(
       `SELECT m.id, m.source, m.parts ->> '$[0].text' AS text, m.thread_id AS thread, t.kind FROM message m JOIN thread t ON t.id = m.thread_id
-        WHERE m.role IN ('user', 'system') AND m.source IN ('agent', 'system', 'schedule', 'watch') AND text IS NOT NULL`,
+        WHERE m.role IN ('user', 'system') AND m.source IN ('agent', 'system', 'takeover', 'schedule', 'watch') AND text IS NOT NULL`,
     )
     .all() as { id: string; source: string; text: string; thread: string; kind: string }[]
   const tell = (id: string, context: string, text: string, from: string | null = null) =>
     db.prepare('UPDATE message SET context = ?, parts = ?, from_agent = ? WHERE id = ?').run(context, JSON.stringify(text ? [{ type: 'text', text }] : []), from, id)
+  /** all of it is the assistant's: nobody is shown it */
+  const tellAll = (id: string, text: string) => {
+    tell(id, text, '')
+    db.prepare("UPDATE message SET role = 'system' WHERE id = ?").run(id)
+  }
   for (const { id, source, text, thread, kind } of messages) {
-    if (source === 'system') {
-      if (/^Helper (finished|failed|was stopped)\b/.test(text)) tell(id, text, '')
+    if (source === 'takeover') tellAll(id, text)
+    else if (source === 'system') {
+      if (/^(Helper (finished|failed|was stopped)\b|Your request for .+ to use the computer expired)/.test(text)) tellAll(id, text)
     } else if (source === 'agent') {
       const [head, name] = /^\[message from (.+), another of .+'s agents\](?=\n)/.exec(text) ?? []
       if (!head) continue
