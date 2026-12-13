@@ -188,7 +188,8 @@ export class Chat {
       void api
         .approvals(agentId)
         .then((all) => {
-          const open = all.filter((a) => a.threadId === this.id)
+          // a background task's, too: its assistant's chat is where they look
+          const open = all.filter((a) => isMain || a.threadId === this.id)
           const ids = state.approvals.map((a) => a.id).filter((id) => !open.some((a) => a.id === id))
           this.apply([{ type: 'answered', ids }, ...open.map((approval) => ({ type: 'upsertApproval' as const, approval }))])
         })
