@@ -1,10 +1,10 @@
 // What can be done with a message: a finger held on it brings a sheet, and one that pulls it to the right answers it.
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Animated, Pressable, Share, View } from 'react-native'
+import { Animated, Keyboard, Pressable, Share, View } from 'react-native'
 import { withUniwind } from 'uniwind'
 import { api } from '@client/api'
 import { formatMoment } from '@client/format'
-import { replyTo, wordsOf } from '@client/reply'
+import { wordsOf } from '@client/reply'
 import type { MessageFrame } from '@screens/chat/messages'
 import type { ReplyPart } from '@shared/types'
 import { copy, haptic, Markdown, Sheet } from '@ui'
@@ -19,8 +19,8 @@ import { SwipeToReply } from './swipe-to-reply'
 /** Answers a message. */
 export const ReplyTo = createContext<(to: ReplyPart) => void>(() => {})
 
-/** The message that was looked for; another object each time. */
-export const Found = createContext<{ id: string } | null>(null)
+/** It's what was looked for; another object each time. */
+export const Found = createContext<object | null>(null)
 
 /** by then the sheet is, and the keyboard can come */
 const GONE = 350
@@ -40,7 +40,7 @@ function Light({ of }: { of: object }) {
   return <Soft pointerEvents="none" style={{ opacity: at }} className="absolute -inset-x-4 -inset-y-1 bg-brand/15" />
 }
 
-export const PhoneFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions, onReact, children }) => {
+export const PhoneFrame: MessageFrame = ({ parts, mine, at, to, foot, reactions, onReact, children }) => {
   const reply = useContext(ReplyTo)
   const found = useContext(Found)
   const [open, setOpen] = useState<'actions' | 'text' | null>(null)
@@ -49,15 +49,17 @@ export const PhoneFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions,
   /** the file a finger was held on; a message that's nothing else is held too */
   const [held, setHeld] = useState<ChatFile | null>(null)
   const words = wordsOf(parts)
-  // steps alone: there is nothing in it to answer
-  const isSaid = !!id && !!words
-  const answer = () => reply(replyTo(id!, mine, parts))
+  // steps alone: there is nothing in it to do something with
+  const isSaid = !!at && !!words
+  const answer = to && (() => reply(to))
   const text = parts.flatMap((p) => (p.type === 'text' && !p.private && p.text.trim() ? [p.text.trim()] : [])).join('\n\n')
   const files = parts.filter((p) => p.type === 'file')
   const file = held ?? (files.length === 1 && !text ? { src: api.fileUrl(files[0].fileId), name: files[0].name } : null)
   const close = () => setOpen(null)
   const hold = (file: ChatFile | null) => {
     haptic()
+    // or it comes back by itself when the sheet goes
+    Keyboard.dismiss()
     setHeld(file)
     setWasOpen(true)
     setOpen('actions')
@@ -69,8 +71,8 @@ export const PhoneFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions,
   return (
     <>
       <View>
-        {id && found?.id === id ? <Light of={found} /> : null}
-        <SwipeToReply onReply={isSaid ? answer : undefined}>
+        {found ? <Light of={found} /> : null}
+        <SwipeToReply onReply={(isSaid && answer) || undefined}>
           <Pressable accessible={false} disabled={!isSaid} delayLongPress={HOLD} onLongPress={() => hold(null)} className={mine ? 'min-w-0 items-end' : 'min-w-0'}>
             <Hold value={isSaid ? hold : null}>{children}</Hold>
           </Pressable>
@@ -90,7 +92,7 @@ export const PhoneFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions,
                 }}
               />
             ) : null}
-            <Pick label="Reply" icon={ReplyIcon} onPress={then(() => void setTimeout(answer, GONE))} />
+            {answer ? <Pick label="Reply" icon={ReplyIcon} onPress={then(() => void setTimeout(answer, GONE))} /> : null}
             {file ? (
               <>
                 <Pick label="Save" icon={Download} onPress={then(() => void saveFile(file))} />

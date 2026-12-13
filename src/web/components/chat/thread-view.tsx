@@ -8,9 +8,9 @@ import { api } from '@client/api'
 import type { FileToSee } from '@client/files'
 import { wordsOf } from '@client/reply'
 import { formatMoment } from '@client/format'
-import { useAgents } from '@client/queries'
+import { useAgents, useShowsWork } from '@client/queries'
 import type { PendingMessage } from '@client/chat'
-import { isAtWork, isMine, nearest, type TimelineItem } from '@client/timeline'
+import { isAtWork, isMine, nearest, newest, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import { Button } from '../ui/button'
@@ -44,6 +44,7 @@ interface ThreadViewProps {
 export function ThreadView({ thread, threadId, agent, empty, end, composerRef }: ThreadViewProps) {
   const { state, pending, found, latest, markRead, loadOlder, loadNewer, readAt, place } = thread
   const items = useTimeline(thread, agent.id)
+  const { showsWork } = useShowsWork()
   const isEmpty = state.loaded && items.length === 0 && !state.hasMore
   const localComposer = useRef<ComposerHandle>(null)
   const composer = composerRef ?? localComposer
@@ -52,10 +53,10 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
   /** what came while they were away and is more than a screen starts here */
   const [newFrom, setNewFrom] = useState<string | null>(null)
   const { scroller, content, look, toEnd, letGo, onOpen, isFar, isNew } = useScroll({
-    end: state.loaded && items.length ? `${items.at(-1)!.key} ${state.live?.parts.length}` : null,
+    end: state.loaded && items.length ? newest(items) : null,
     hasNewer: state.hasNewer,
     found,
-    nearest: (id) => nearest(items, state.messages, id),
+    nearest: (to) => nearest(items, state.messages, to),
     unread,
     place,
     onPark: (key) => items.some((i) => i.key === key && i.kind === 'assistant' && i.message) && setNewFrom(key),
@@ -88,8 +89,8 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
     const mine = state.messages.findLast(isMine)
     return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
   }, [state.messages, pending])
-  const running = isAtWork(state)
-  const needs = NEEDS[threadActivity(state)]
+  const running = isAtWork(state, showsWork)
+  const needs = NEEDS[threadActivity(state, showsWork)]
 
   /** what had the focus goes; a phone's keyboard would cover the chat */
   const toComposer = useCallback(() => void (matchMedia('(pointer: coarse)').matches || composer.current?.focus()), [composer])

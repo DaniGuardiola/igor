@@ -16,8 +16,8 @@ import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { RunFold } from './fold'
 import { because, problem } from './problem'
 import { quoted } from './quoted'
-import { noteReaction, reactionLine, settleReactions, takeReactions } from './reactions'
-import { called, clip, plain, replyPart, visibleText } from './visible'
+import { noteReaction, reactionLine, settleReactions, takeReactions, untakeReactions, type Reacted } from './reactions'
+import { called, clip, pieceOf, plain, replyPart, visibleText } from './visible'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
 import { localParts, shortDay } from '../scheduler/time'
@@ -99,7 +99,7 @@ interface LiveRun {
   steering: Promise<void>
   /** the owner wrote into this run (batch, early or steered): it's their turn, so its reply reaches them */
   ownerInput: boolean
-  /** nobody wrote, the owner only reacted: there's nothing to see of it until it says or does something */
+  /** nobody wrote, the owner only reacted, and it hasn't said or done anything: there's nothing to see of it */
   quiet: boolean
   /** only a hello igor asked for: a failure stays in the app */
   kickoff: boolean
@@ -225,10 +225,8 @@ export function inputHeader(m: Pick<Message, 'source' | 'createdAt'> & { id?: st
 /** `[answers your message #Qm2v8c: "Want me to book it?"]`. `message`: the one it answers, as it's stored */
 function replyLine(reply: ReplyPart, message: Message | null): string {
   const whose = !message || message.fromAgent ? 'the' : message.role === 'assistant' ? 'your' : 'their own'
-  const all = plain(visibleText(message?.parts ?? []))
   // more of it than what's shown in the chat
-  const from = all.indexOf(reply.text.replace(/…$/, ''))
-  const text = from < 0 ? reply.text : `${from ? '…' : ''}${clip(all.slice(from), 500)}`
+  const text = clip(plain(visibleText(pieceOf(message?.parts ?? [], reply.part))), 500) || reply.text
   return `[answers ${whose} message ${called(reply.messageId)}: "${text}"]`
 }
 
@@ -565,7 +563,7 @@ export function createConversation(
     const files = getFiles(msg.fileIds)
     const parts: MessagePart[] = []
     const answered = msg.replyTo && s.threads.findMessage(msg.replyTo.id)
-    const reply = answered?.threadId === threadId && replyPart(answered, msg.replyTo!.text)
+    const reply = answered?.threadId === threadId && replyPart(answered, msg.replyTo!.part)
     if (reply && (msg.text.trim() || files.length)) parts.push(reply)
     const text = msg.text.trim()
     if (text) parts.push({ type: 'text', text })
@@ -797,7 +795,10 @@ export function createConversation(
   const hasOwner = (items: QueuedInput[]) => items.some((b) => USER_SOURCES.has(b.message.source))
   const onlyReacted = (items: QueuedInput[]) => hasOwner(items) && !hasOwner(items.filter((b) => b.kind !== 'reaction'))
   /** a main-thread turn nobody started from the owner's side: what it says stays private, only send_to_user reaches them */
-  const isPrivate = (thread: Thread, live: LiveRun) => thread.kind === 'main' && !USER_SOURCES.has(live.trigger) && !live.ownerInput
+  const isPrivate = (thread: Thread, live: LiveRun) => thread.kind === 'main' && isOwn(live)
+  const isOwn = (live: LiveRun) => !USER_SOURCES.has(live.trigger) && !live.ownerInput
+  const tellRun = (thread: Thread, live: LiveRun) =>
+    custom(thread.id, live.id, IgorEvent.run, { runId: live.id, status: 'running', ...(isPrivate(thread, live) ? { private: true } : {}), ...(live.quiet ? { quiet: true } : {}) })
 
   /**
    * The trigger for a takeover note posted to a task thread: that of the thread's latest run (the
@@ -848,7 +849,7 @@ export function createConversation(
     if (isNudge || batch[0].message.source === 'takeover') keepActed(runId, thread.id)
     a.run = live
     s.threads.setStatus(thread.id, 'running')
-    custom(thread.id, runId, IgorEvent.run, { runId, status: 'running', ...(isPrivate(thread, live) ? { private: true } : {}), ...(live.quiet ? { quiet: true } : {}) })
+    tellRun(thread, live)
 
     const ctx: ToolContext = {
       agentId: agent.id,
@@ -905,7 +906,7 @@ export function createConversation(
         new Date(),
         s.threads.findMessage,
       )
-      input.text = [toldReactions(thread.id, live), input.text].filter(Boolean).join('\n\n')
+      input.text = withReacted(takeReactions(thread.id), live.ownerInput, input.text)
       // without any: the reaction that started it was taken back by now
       if (input.text) {
         // what the owner changed about the agent by hand since its last turn here
@@ -921,6 +922,11 @@ export function createConversation(
           }
           s.threads.appendEvent(thread.id, runId, ev)
           fold.add(ev)
+          if (live.quiet && fold.result().some((p) => p.type !== 'thinking' && p.type !== 'interjection')) {
+            live.quiet = false
+            tellRun(thread, live)
+            changed(thread.id)
+          }
         })
         if (outcome === 'abandoned') brokenSession = true
         if (fold.error && !live.interrupted) {
@@ -987,8 +993,8 @@ export function createConversation(
     }
 
     // the folded assistant message
-    const quiet = isPrivate(thread, live)
-    const parts = asSaid(fold.result({ interrupted: status === 'interrupted' }), quiet)
+    const isNote = isPrivate(thread, live)
+    const parts = asSaid(fold.result({ interrupted: status === 'interrupted' }), isNote)
     const finalText = fold.finalText()
     let message: Message | null = null
     if (parts.length) {
@@ -1013,7 +1019,7 @@ export function createConversation(
       error = unanswered
     }
     // the owner's turn in the main chat: its reply goes everywhere they talk to it (web and Matrix)
-    const everywhere = thread.kind === 'main' && !quiet
+    const everywhere = thread.kind === 'main' && !isNote
     if (status === 'error' && error) {
       try {
         const notice = deliver(thread.id, { role: 'system', parts: problem(error, everywhere && !live.kickoff ? thread.id : undefined), source: 'system', runId })
@@ -1036,19 +1042,27 @@ export function createConversation(
     endRun(runId, thread.id, status, error)
 
     try {
-      afterRun({ a, thread, agent, trigger, userInitiated, everywhere, isNudge, live, status, error, finalText, message, runId })
+      afterRun({ a, thread, agent, trigger, userInitiated, isNudge, live, status, error, finalText, message, runId })
     } catch (e) {
       log.error('delivery after run failed', e)
     }
   }
 
-  /** What the owner's reactions say, as the turn's first lines */
-  function toldReactions(threadId: string, live: LiveRun): string {
-    const told = takeReactions(threadId)
+  /** What a turn is given, after what the owner's reactions say. `theirs`: it's a turn of theirs */
+  function withReacted(told: Reacted[], theirs: boolean, text: string): string {
     const last = told.at(-1)
-    if (!last) return ''
-    const header = live.ownerInput ? inputHeader({ source: last.source, createdAt: last.at }, new Date(), tz()) : `[igor · ${ownerName()}'s reactions since your last turn]`
-    return [header, ...told.map((r) => reactionLine(r, s.threads.findMessage(r.messageId)!))].join('\n')
+    if (!last) return text
+    const header = theirs ? inputHeader({ source: last.source, createdAt: last.at }, new Date(), tz()) : `[igor · ${ownerName()}'s reactions since your last turn]`
+    const lines = [header, ...told.map((r) => reactionLine(r, s.threads.findMessage(r.messageId)!))].join('\n')
+    return [lines, text].filter(Boolean).join('\n\n')
+  }
+
+  /** The ones that wait start no turn any more: whichever comes next hears of them. */
+  function holdReactions(a: Actor) {
+    const isOne = (q: QueuedInput) => q.kind === 'reaction'
+    setWaits([...a.queue, ...(a.run?.early ?? [])].filter(isOne), false)
+    a.queue = a.queue.filter((q) => !isOne(q))
+    if (a.run) a.run.early = a.run.early.filter((q) => !isOne(q))
   }
 
   /** A background run failed: tell the owner in the main thread. The same problem pushes at most every few hours; each task is still named. */
@@ -1074,7 +1088,6 @@ export function createConversation(
     agent: Agent
     trigger: MessageSource
     userInitiated: boolean
-    everywhere: boolean
     isNudge: boolean
     live: LiveRun
     status: 'done' | 'error' | 'interrupted'
@@ -1086,11 +1099,9 @@ export function createConversation(
     const { a, thread, agent, trigger, live, finalText, message } = r
 
     if (thread.kind === 'main' && !isPrivate(thread, live)) {
-      const actions = message ? message.parts.filter((p) => p.type === 'action') : []
-      if (r.status !== 'done' || (!finalText && !actions.length) || !message || !r.everywhere) return
-      // the reply text and the run's action cards (Matrix shows each card as a line with a link)
-      const reply: Message = { ...message, parts: [...(finalText ? [{ type: 'text' as const, text: finalText }] : []), ...actions] }
-      emitOutbound({ agentId: agent.id, threadId: thread.id, message: reply, kind: 'reply' })
+      // all that the app shows of it (Matrix shows each action card as a line with a link); what it sent meanwhile went out then
+      const parts = message ? message.parts.filter((p) => p.type === 'text' || p.type === 'action') : []
+      if (r.status === 'done' && message && parts.length) emitOutbound({ agentId: agent.id, threadId: thread.id, message: { ...message, parts }, kind: 'reply' })
       return
     }
 
@@ -1132,22 +1143,29 @@ export function createConversation(
     const wasQuiet = live.quiet
     live.ownerInput = true
     live.quiet = (wasPrivate || wasQuiet) && onlyReacted(items)
-    if (wasPrivate || wasQuiet !== live.quiet) custom(thread.id, live.id, IgorEvent.run, { runId: live.id, status: 'running', private: false, ...(live.quiet ? { quiet: true } : {}) })
+    if (!wasPrivate && wasQuiet === live.quiet) return
+    tellRun(thread, live)
+    changed(thread.id)
   }
 
   // ── public API ───────────────────────────────────────────────────────────
 
-  function react(messageId: string, emoji: string, on: boolean, source: 'web' | 'matrix'): Message {
+  const isWords = (p?: MessagePart) => p?.type === 'text' && !p.private
+
+  function react(messageId: string, emoji: string, on: boolean, source: 'web' | 'matrix', at = -1): Message {
     const before = s.threads.findMessage(messageId)
     const one = asEmoji(emoji)
     if (before?.role !== 'assistant') throw new ReactionError('Only what an assistant said can get a reaction.')
     if (!one) throw new ReactionError('That isn’t one emoji.')
-    const message = s.threads.react(before, one, on)
+    // the last of its texts when none is named (a channel has them as one); a file alone has none
+    const said = isWords(before.parts[at]) ? at : before.parts.findLastIndex(isWords)
+    const part = said < 0 ? undefined : said
+    const message = s.threads.react(before, one, on, part)
     if (message === before) return message
     const { threadId } = message
     // they have read it
     s.threads.markRead(threadId, message.createdAt)
-    const isNews = noteReaction(threadId, { messageId, emoji: one, on, source, at: now() })
+    const isNews = noteReaction(threadId, { messageId, part, emoji: one, on, source, at: now() })
     if (isNews && on && isAnswer(one) && isLatest(message)) {
       const item = inputOf(s.threads.addMessage({ threadId, role: 'system', parts: [], source, runId: null, waits: true }))
       const a = actorFor(threadId)
@@ -1189,20 +1207,28 @@ export function createConversation(
   /** Into the turn that's going, where it is now; when it's refused, into the next one. */
   function steer(a: Actor, thread: Thread, live: LiveRun, session: BrainSession, item: QueuedInput) {
     const { source } = item.message
+    const isTheirs = USER_SOURCES.has(source)
     const input: BrainInput = { ...buildBrainInput([item], tz(), new Date(), s.threads.findMessage), fromUser: OWNER_WROTE.has(source) }
+    let told: Reacted[] = []
     live.steering = live.steering
       .then(() => {
         // one from before waits for the next turn: this one must not get ahead of it. A stopped one would take it and say nothing
         if (a.queue.some((q) => q.kind !== 'reaction') || live.interrupted) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
+        // they reacted before they wrote this
+        if (isTheirs) told = takeReactions(thread.id)
+        input.text = withReacted(told, true, input.text)
         return withTimeout(session.steer(input), controlTimeoutMs, 'steering')
       })
       .then(
         () => {
           live.steered.push(item)
           setWaits([item], false)
-          if (USER_SOURCES.has(source)) ownerJoined(thread, live, [item])
+          if (!isTheirs) return
+          holdReactions(a)
+          ownerJoined(thread, live, [item])
         },
         (e) => {
+          untakeReactions(thread.id, told)
           log.info(`steer failed, queueing for the next run: ${e instanceof Error ? e.message : e}`)
           enqueue(a, item)
           pump(a)
@@ -1253,8 +1279,8 @@ export function createConversation(
       if (going?.run || going?.queue.length) throw new Error('It’s still going.')
       const last = db().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(threadId) as { status: string } | undefined
       const first = 'SELECT id FROM message WHERE thread_id = :id ORDER BY created_at, rowid LIMIT 1'
-      // the owner's last message (or reaction: it has no words, so no role of theirs), and those before it that no turn answered; one they stopped isn't wanted any more
-      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND source IN ('web', 'matrix') AND role <> 'assistant')
+      // what the owner last wrote or did (a reaction, the computer handed back), and what no turn answered before it; one they stopped isn't wanted any more
+      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND source IN ('web', 'matrix', 'takeover') AND role <> 'assistant')
         SELECT id FROM said WHERE n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
           SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL)))
         ORDER BY created_at, n`
@@ -1272,6 +1298,11 @@ export function createConversation(
       pump(a)
     },
 
+    isQuiet(threadId) {
+      const live = actors.get(threadId)?.run
+      return !!live && (live.quiet || isOwn(live))
+    },
+
     waiting(threadId) {
       const a = actors.get(threadId)
       if (!a?.queue.length || a.run) return null
@@ -1283,6 +1314,7 @@ export function createConversation(
       const a = actors.get(threadId)
       if (!a) return
       a.queue = a.queue.filter((q) => q.kind !== 'nudge')
+      holdReactions(a)
       if (a.run) await interruptRun(a.run, 'stopped by the owner')
       else {
         const dropped = a.queue

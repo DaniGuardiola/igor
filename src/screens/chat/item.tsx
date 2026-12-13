@@ -60,6 +60,7 @@ function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
         <AssistantMessage
           message={item.message}
           parts={item.parts}
+          part={item.part}
           reactions={item.reactions}
           live={item.live}
           typing={item.typing}

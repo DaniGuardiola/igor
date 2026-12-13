@@ -41,6 +41,8 @@ export interface Thread {
   unread: number
   /** main: how many of its background tasks are going */
   working: number
+  /** main: the turn that goes is none of the owner's, or they only reacted: it may come to nothing they see */
+  quiet: boolean
   /** main: the last thing said, one line */
   last: { text: string; at: string; role: 'user' | 'assistant' } | null
   /** task: what started it; `id`: the schedule's or watch's */
@@ -77,8 +79,7 @@ export type MessagePart =
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   | ReplyPart
-  /** on a message of the owner's: the assistant's; on an assistant's: the owner's */
-  | { type: 'reaction'; emoji: string }
+  | ReactionPart
   | {
       type: 'tool'
       toolCallId: string
@@ -96,10 +97,20 @@ export type MessagePart =
   /** this message came here, mid-turn: from the owner or another assistant (maybe only the next turn took it), or sent by this one */
   | { type: 'interjection'; messageId: string }
 
+/** On a message of the owner's: the assistant's; on an assistant's: the owner's. */
+export interface ReactionPart {
+  type: 'reaction'
+  emoji: string
+  /** on which of its texts, by their place in `parts`: a turn can say several things */
+  part?: number
+}
+
 /** The message this one answers; always the first part. */
 export interface ReplyPart {
   type: 'reply'
   messageId: string
+  /** which of its texts, as with a reaction; without: all of it */
+  part?: number
   /** the owner wrote the one it answers */
   mine: boolean
   /** how that one begins, on one line */
@@ -711,7 +722,7 @@ export const IgorEvent = {
   run: 'igor.run',
   activity: 'igor.activity',
   takeover: 'igor.takeover',
-  /** { messageId, emojis }: all the reactions there are on a message now */
+  /** { messageId, reactions }: all there are on a message now */
   reaction: 'igor.reaction',
   /**
    * ActionEventValue: the agent posted an action card (show_action) while the run streams. The final

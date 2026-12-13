@@ -1,7 +1,8 @@
 // A chat as this device has it. It outlives the page that shows it, so going back to one shows it at once; only while it
 // is shown does it follow igor. useThread is how a component gets one.
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
-import { reactionsOf } from '@shared/reactions'
+import type { ReplyTo } from '@shared/api'
+import { reactionsOf, toggled } from '@shared/reactions'
 import type { Agent, ReplyPart, ThreadEvent } from '@shared/types'
 import { api, ApiError, humanError, isUnreachable, newId } from './api'
 import { tryAgain, whenBack } from './connection'
@@ -30,8 +31,8 @@ export interface PendingMessage {
 
 export interface ChatView {
   state: ThreadState
-  /** the message that was looked for and is here now; a new object every time */
-  found: { id: string } | null
+  /** the message that was looked for, or one of its texts, and is here now; a new object every time */
+  found: ReplyTo | null
   /** on its way to igor, or not back from it yet */
   pending: PendingMessage[]
   loadError: string | null
@@ -39,6 +40,19 @@ export interface ChatView {
   loadingNewer: boolean
   /** until when the owner has seen it; null: never, or it isn't a main chat */
   readAt: string | null
+}
+
+/** An emoji that was pressed, and igor hasn't said yet that it has it. */
+interface Wish {
+  messageId: string
+  emoji: string
+  part?: number
+  on: boolean
+}
+
+const withWish = (s: ThreadState, { messageId, emoji, part, on }: Wish): ThreadState => {
+  const message = s.messages.find((m) => m.id === messageId)
+  return message ? threadReducer(s, { type: 'react', messageId, reactions: toggled(reactionsOf(message.parts), emoji, part, on) }) : s
 }
 
 export interface ChatOptions {
@@ -59,7 +73,7 @@ export class Chat {
   private isLoading = false
   private leftAt = 0
   /** the message to open at */
-  private target: string | null = null
+  private target: ReplyTo | null = null
 
   /** what came and isn't shown yet */
   private queue: ThreadAction[] = []
@@ -103,7 +117,7 @@ export class Chat {
   }
 
   private apply(actions: ThreadAction[], change: Partial<ChatView> = {}) {
-    const state = actions.reduce(threadReducer, this.view.state)
+    const state = this.wishes.reduce(withWish, actions.reduce(threadReducer, this.view.state))
     // what igor has isn't on its way any more
     const here = new Set(state.messages.map((m) => m.id))
     this.set({ ...change, state })
@@ -144,7 +158,7 @@ export class Chat {
     this.visit = {}
     void this.deliver()
     const { state } = this.view
-    if (this.target && this.has(this.target)) this.find(this.target)
+    if (this.target && this.has(this.target.id)) this.find(this.target)
     // what was open last time was long ago in the chat
     else if (this.target || !state.loaded || state.hasNewer) return void this.load()
     if (state.hasNewer) return
@@ -181,7 +195,7 @@ export class Chat {
     this.set({ loadError: null })
     void this.askWaiting()
     try {
-      const page = await api.messages(this.id, target ? { around: target } : { limit: PAGE })
+      const page = await api.messages(this.id, target ? { around: target.id } : { limit: PAGE })
       if (visit !== this.visit) return
       this.isLoading = false
       this.apply([{ type: 'reset', page }], { readAt: page.readAt })
@@ -203,15 +217,15 @@ export class Chat {
   reload = () => void this.load()
 
   private has = (id: string) => this.view.state.messages.some((m) => m.id === id)
-  private find(id: string) {
+  private find(target: ReplyTo) {
     this.target = null
-    this.set({ found: { id } })
+    this.set({ found: { ...target } })
   }
   /** Shows a message, however long ago it was. Before the chat is shown: that's where it opens. */
-  goTo = (id: string) => {
-    this.target = id
+  goTo = (id: string, part?: number) => {
+    this.target = { id, part }
     if (!this.isShown) return
-    if (this.has(id)) this.find(id)
+    if (this.has(id)) this.find(this.target)
     else void this.load()
   }
   /** back to now, from an earlier part */
@@ -357,7 +371,7 @@ export class Chat {
           this.change(p.id, withResult(p, kept, await bring(kept)))
           continue
         }
-        const replyTo = p.reply ? { id: p.reply.messageId, text: p.reply.text } : undefined
+        const replyTo = p.reply ? { id: p.reply.messageId, part: p.reply.part } : undefined
         const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id), replyTo })
         this.change(p.id, { status: 'sent' })
         // While a turn is live, wait for the stream so the message lands where it was written. An earlier part isn't where it goes.
@@ -394,32 +408,27 @@ export class Chat {
     this.setPending(this.view.pending.filter((p) => p.id !== id))
   }
 
+  private wishes: Wish[] = []
   /** one after the other, as they were pressed */
   private reacting = Promise.resolve()
   /** Puts an emoji on something the assistant said, or takes it off. */
-  react = (messageId: string, emoji: string) => {
-    // it has no name yet
-    if (messageId.startsWith(LIVE_PREFIX)) return
-    const on = this.toggle(messageId, emoji)
-    if (on === null) return
-    this.reacting = this.reacting
-      .then(() => api.react(this.id, messageId, { emoji, on }))
-      .then(
-        () => {},
-        (e) => {
-          this.toggle(messageId, emoji, !on)
-          host.error(humanError(e))
-        },
-      )
-  }
-  /** whether it's there now; null: the message isn't here */
-  private toggle(messageId: string, emoji: string, on?: boolean): boolean | null {
+  react = (messageId: string, emoji: string, part?: number) => {
     const message = this.view.state.messages.find((m) => m.id === messageId)
-    if (!message) return null
-    const others = reactionsOf(message.parts).filter((e) => e !== emoji)
-    const isOn = on ?? others.length === reactionsOf(message.parts).length
-    this.apply([{ type: 'react', messageId, emojis: isOn ? [...others, emoji] : others }])
-    return isOn
+    // it has no name yet
+    if (!message || messageId.startsWith(LIVE_PREFIX)) return
+    const before = reactionsOf(message.parts)
+    const on = toggled(before, emoji, part).length > before.length
+    const wish = { messageId, emoji, part, on }
+    this.wishes = [...this.wishes, wish]
+    this.apply([])
+    const over = () => void (this.wishes = this.wishes.filter((w) => w !== wish))
+    this.reacting = this.reacting
+      .then(() => api.react(this.id, messageId, { emoji, part, on }))
+      .then(over, (e) => {
+        over()
+        this.set({ state: withWish(this.view.state, { ...wish, on: !on }) })
+        host.error(humanError(e))
+      })
   }
 
   interrupt = async () => {

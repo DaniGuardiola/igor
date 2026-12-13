@@ -1,5 +1,5 @@
 // What a chat shows, in order: days, messages, the turn that's going, and cards. Last comes what waits for the person.
-import type { TurnOutcome } from '@shared/api'
+import type { ReplyTo, TurnOutcome } from '@shared/api'
 import { reactionsOf } from '@shared/reactions'
 import { asNotes, isQuiet, type LiveTurn, type ThreadState } from '@shared/thread-reducer'
 import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
@@ -21,7 +21,7 @@ interface InGroup {
 interface Said extends InGroup {
   /** it says where it comes from, when that isn't this chat */
   showsSource: boolean
-  /** the other side's */
+  /** the other side's emoji */
   reactions: string[]
 }
 
@@ -30,10 +30,10 @@ export type TimelineItem =
   /** seen: they wrote it into a turn that's going, and the assistant has it */
   | (Said & { kind: 'user'; message: Message; seen: boolean })
   /**
-   * `message`: the stored one, of which this can be a part; null: it's being written. `typing`: what it says next goes
-   * here, under what it said already (`parts` can be empty)
+   * `message`: the stored one, of which this can be a piece; null: it's being written. `part`: the text in it, by its place
+   * in the message. `typing`: what it says next comes here
    */
-  | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; live: boolean; typing: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
+  | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; part?: number; live: boolean; typing: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
   /** isNow: nothing came after it */
   | { kind: 'note'; key: string; message: Message; isNow: boolean }
   | { kind: 'approval'; key: string; approval: Approval }
@@ -70,7 +70,7 @@ export const isMine = (m: Message) => m.role === 'user' && !m.fromAgent
 export const isHello = (s: ThreadState) => s.loaded && s.running && !s.messages.some((m) => m.parts.length)
 
 /** A turn goes that they know of: it can be stopped, and what they write goes into it. */
-export const isAtWork = (s: ThreadState) => s.running && !isHello(s) && !isQuiet(s)
+export const isAtWork = (s: ThreadState, showsWork: boolean) => s.running && !isHello(s) && !isQuiet(s, showsWork)
 
 /** What it's doing, in words for under its name. */
 export const doing = (s: Pick<ThreadState, 'activity'>, showsWork: boolean) => (!showsWork ? 'Typing…' : s.activity ? `${s.activity}…`.replace(/……$/, '…') : 'Working…')
@@ -78,6 +78,7 @@ export const doing = (s: Pick<ThreadState, 'activity'>, showsWork: boolean) => (
 const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running'
 /** what there is of a message when it looks like texting: not how it got there */
 const isSaid = (p: MessagePart) => p.type !== 'tool' && p.type !== 'thinking' && !(p.type === 'text' && p.private)
+const isWords = (p: MessagePart) => p.type === 'text' && !p.private
 
 interface Piece {
   parts: MessagePart[]
@@ -85,17 +86,21 @@ interface Piece {
   next: Message | null
 }
 
-/** A turn cut where messages came into it, which its parts say. The same for one that goes on and one that's stored, so nothing moves when it ends. */
+/**
+ * A turn cut where messages came into it, which its parts say, and before each of its texts: every one is a message to the
+ * owner. The same for one that goes on and one that's stored, so nothing moves when it ends.
+ */
 function cut(parts: MessagePart[], byId: Map<string, Message>): Piece[] {
-  const pieces: Piece[] = []
-  let from = 0
-  parts.forEach((p, i) => {
+  const pieces: Piece[] = [{ parts: [], next: null }]
+  for (const p of parts) {
+    const piece = pieces.at(-1)!
     const next = p.type === 'interjection' && byId.get(p.messageId)
-    if (!next) return
-    pieces.push({ parts: parts.slice(from, i), next })
-    from = i + 1
-  })
-  pieces.push({ parts: from ? parts.slice(from) : parts, next: null })
+    if (next) {
+      piece.next = next
+      pieces.push({ parts: [], next: null })
+    } else if (isWords(p) && piece.parts.some(isWords)) pieces.push({ parts: [p], next: null })
+    else piece.parts.push(p)
+  }
   return pieces
 }
 
@@ -170,7 +175,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   }
 
   const pushUser = (m: Message, seen = false) =>
-    push({ kind: 'user', showsTime: true, ...ALONE, showsSource: showsWork, key: m.id, at: m.createdAt, message: m, reactions: reactionsOf(m.parts), seen })
+    push({ kind: 'user', showsTime: true, ...ALONE, showsSource: showsWork, key: m.id, at: m.createdAt, message: m, reactions: reactionsOf(m.parts).map((r) => r.emoji), seen })
   type Assistant = Omit<Extract<TimelineItem, { kind: 'assistant' }>, 'kind' | keyof typeof ALONE>
   /** nothing of it can be seen (a takeover that's open has its card at the end): not an item */
   const pushAssistant = (item: Assistant) => {
@@ -195,13 +200,19 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
           showsSource: showsWork,
           message: m,
           parts: shownOf(m.parts),
-          reactions: reactionsOf(m.parts),
+          ...ofPart(m, m.parts),
           live: false,
           typing: false,
           approvals: NONE,
           outcome: null,
         })
     })
+  }
+  /** which text of the message a piece has, and the emoji on that */
+  const ofPart = (m: Message, piece: MessagePart[]) => {
+    const at = m.parts.indexOf(piece.find(isWords)!)
+    const part = at < 0 ? undefined : at
+    return { part, reactions: reactionsOf(m.parts).flatMap((r) => (r.part === part ? [r.emoji] : [])) }
   }
 
   const newest = s.messages.findLast((m) => m.parts.length)
@@ -227,7 +238,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         showsSource: showsWork && !n,
         message: m,
         parts,
-        reactions: n === saysWhen ? reactionsOf(m.parts) : NONE,
+        ...ofPart(m, parts),
         live: false,
         typing: false,
         approvals: isEnd && ends ? answered(m.runId) : NONE,
@@ -250,16 +261,17 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     time = live.startedAt
     // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
     const parts = shownOf(live.private ? asNotes(live.parts) : live.parts)
-    const quiet = isQuiet(s)
+    const quiet = isQuiet(s, showsWork)
     const runs = live.status === 'running' && !quiet
     const list = cut(quiet ? parts.filter((p) => p.type !== 'thinking') : parts, byId)
-    const end = list.length - 1
-    // of texting: the piece with the words that come in now, if they do
-    const writes = live.open?.startsWith('text ') ? list.findLastIndex((p) => p.parts.some((x) => x.type === 'text')) : -1
-    const tail = list[end]!.parts.at(-1)
+    const tail = list.at(-1)!.parts.at(-1)
     /** a line about what it does stands under it */
     const isWorking = runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && !!s.activity))
+    // of texting: the piece with the words that come in now, if they do; else there are dots, where the next ones will be
+    const writes = live.open?.startsWith('text ') ? list.findLastIndex((p) => p.parts.some(isWords)) : -1
     const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)
+    const typing = runs && !showsWork && writes !== list.length - 1 && !waitsForThem
+    if (typing && list.at(-1)!.parts.some(isWords)) list.push({ parts: [], next: null })
     pushTurn(
       list,
       (parts, n, isEnd) => ({
@@ -272,7 +284,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         reactions: NONE,
         // a call goes on while what was written meanwhile stands below it
         live: runs && (showsWork ? isEnd || parts.some(isRunning) : n === writes),
-        typing: runs && !showsWork && isEnd && writes !== end && !live.private && !waitsForThem,
+        typing: typing && isEnd,
         approvals: isEnd ? answered(live.runId) : NONE,
         outcome: isEnd && !runs ? outcomeOf(live.runId) : null,
       }),
@@ -315,10 +327,19 @@ export function kept(before: TimelineItem[], now: TimelineItem[]): TimelineItem[
 }
 const isSame = (a: unknown, b: unknown) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]))
 
-/** The message to go to for one that's looked for: itself, or what's next to it when it isn't shown. */
-export function nearest(items: TimelineItem[], messages: Message[], id: string): string {
-  const shown = new Set(items.flatMap((i) => ('message' in i && i.message ? [i.message.id] : [])))
+/** Changes when there's something new at the end. Dots and "working" are nothing yet. */
+export function newest(items: TimelineItem[]): string {
+  const last = items.findLast((i) => (i.kind === 'assistant' ? i.parts.some(isShown) : i.kind !== 'working'))
+  return `${last?.key} ${last?.kind === 'assistant' ? last.parts.filter(isShown).length : ''}`
+}
+
+/** What to go to for a message that's looked for, or one of its texts. `isIt`: false when it isn't shown, and this is next to it */
+export function nearest(items: TimelineItem[], messages: Message[], { id, part }: ReplyTo): { key: string; isIt: boolean } | null {
+  const of = (id?: string) => items.filter((i) => 'message' in i && i.message?.id === id)
+  const [first, ...rest] = of(id)
+  if (first) return { key: (rest.find((i) => i.kind === 'assistant' && i.part === part) ?? first).key, isIt: true }
   const at = messages.findIndex((m) => m.id === id)
-  if (shown.has(id) || at < 0) return id
-  return (messages.slice(at).find((m) => shown.has(m.id)) ?? messages.slice(0, at).findLast((m) => shown.has(m.id)))?.id ?? id
+  const around = at < 0 ? [] : [...messages.slice(at), ...messages.slice(0, at).reverse()]
+  const next = around.flatMap((m) => of(m.id))[0]
+  return next ? { key: next.key, isIt: false } : null
 }

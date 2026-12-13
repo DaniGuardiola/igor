@@ -10,7 +10,7 @@ import type { Hono } from 'hono'
 import { SEARCH_PAGE } from '../../../shared/api'
 import type { MessagesPage, PostMessageInput, ReactionInput, TurnOutcome } from '../../../shared/api'
 import { asEmoji, isAnswer } from '../../../shared/emoji'
-import { reactionsOf, withReactions } from '../../../shared/reactions'
+import { reactionsOf, toggled, withReactions } from '../../../shared/reactions'
 import { findThings } from '../../../server/things'
 import { excerpt, oneLine, replyPart, searchText, searchWords } from '../../../server/threads/visible'
 import type { Agent, Message, MessagePart, News, SearchHit, SearchResult, Thread, ThreadEvent } from '../../../shared/types'
@@ -34,7 +34,7 @@ interface ThreadLog {
   messages: Message[]
   outcomes: Record<string, TurnOutcome>
   /** the turn that's going, and what it has so far */
-  running: { runId: string; abort(): void; parts: MessagePart[] } | null
+  running: { runId: string; abort(): void; parts: MessagePart[]; quiet?: boolean } | null
 }
 
 export let threads = new Map<string, ThreadLog>()
@@ -91,6 +91,7 @@ function main(agent: Agent): Thread {
     status: t.running ? 'running' : 'idle',
     unread: unreadOf(id).length,
     working: tasks.filter((t) => t.agentId === agent.id && t.status === 'running').length,
+    quiet: !!t.running?.quiet,
     last: last ? { text: oneLine(last.parts), at: last.createdAt, role: last.role === 'user' ? 'user' : 'assistant' } : null,
     from: null,
     lastRun: null,
@@ -111,14 +112,14 @@ export function say(threadId: string, m: Message) {
   if (agent) appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
 }
 
-function react(threadId: string, messageId: string, emoji: string, on: boolean): Message {
+function react(threadId: string, messageId: string, emoji: string, on: boolean, part?: number): Message {
   const { messages, running } = log(threadId)
   const at = messages.findIndex((m) => m.id === messageId)
   const before = reactionsOf(messages[at]!.parts)
-  if (before.includes(emoji) === on) return messages[at]!
-  const emojis = on ? [...before, emoji] : before.filter((e) => e !== emoji)
-  messages[at] = withReactions(messages[at]!, emojis)
-  custom(threadId, running?.runId ?? null, 'igor.reaction', { messageId, emojis })
+  const reactions = toggled(before, emoji, part, on)
+  if (reactions === before) return messages[at]!
+  messages[at] = withReactions(messages[at]!, reactions)
+  custom(threadId, running?.runId ?? null, 'igor.reaction', { messageId, reactions })
   return messages[at]
 }
 
@@ -177,8 +178,11 @@ async function hello({ threadId, runId, agent, parts, signal }: Script) {
 }
 
 /** the owner answered with a reaction */
-async function answered({ threadId, runId, parts, signal, text }: Script) {
+async function answered({ threadId, runId, agent, parts, signal, text }: Script) {
   await sleep(1200, signal)
+  log(threadId).running!.quiet = false
+  custom(threadId, runId, 'igor.run', { runId, status: 'running' })
+  appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
   await streamText(threadId, runId, text.startsWith('👎') ? 'Ok, I’ll leave it.' : 'On it. I’ll tell you when it’s done.', parts, signal)
 }
 
@@ -285,7 +289,7 @@ export async function run(threadId: string, agent: Agent, text: string | null, q
   const { signal } = ctrl
   const runId = nid('r')
   const parts: MessagePart[] = []
-  const turn = (t.running = { runId, parts, abort: () => ctrl.abort() })
+  const turn = (t.running = { runId, parts, quiet, abort: () => ctrl.abort() })
   const came = (status: 'running' | 'done' | 'stopped') => {
     if (!task) return
     const now = new Date().toISOString()
@@ -446,7 +450,7 @@ export function threadRoutes(app: Hono) {
     const agent = agentOf(id)
     if (!agent) return c.json({ error: 'No such thread.' }, 404)
     const answers = t.messages.find((m) => m.id === replyTo?.id)
-    const reply = answers && replyPart(answers, replyTo?.text)
+    const reply = answers && replyPart(answers, replyTo?.part)
     const parts: MessagePart[] = reply ? [reply] : []
     for (const fid of fileIds ?? []) {
       const f = files.get(fid)
@@ -482,13 +486,13 @@ export function threadRoutes(app: Hono) {
 
   app.put('/api/threads/:id/messages/:messageId/reaction', async (c) => {
     const { id, messageId } = c.req.param()
-    const { emoji, on } = (await c.req.json()) as ReactionInput
+    const { emoji, on, part } = (await c.req.json()) as ReactionInput
     const { messages, running } = log(id)
     const before = messages.find((m) => m.id === messageId)
     const one = asEmoji(emoji)
     if (before?.role !== 'assistant') return c.json({ error: before ? 'Only what an assistant said can get a reaction.' : 'That message is gone.' }, 400)
     if (!one) return c.json({ error: 'That isn’t one emoji.' }, 400)
-    const after = react(id, messageId, one, on)
+    const after = react(id, messageId, one, on, part)
     const agent = agentOf(id)
     const isLatest = !messages.some((m) => m.role === 'user' && m.createdAt > before.createdAt)
     if (agent && !running && on && after !== before && isLatest && isAnswer(one)) void run(id, agent, one, true)

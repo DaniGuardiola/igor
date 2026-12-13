@@ -65,10 +65,12 @@ export const interject = (turn: Turn, messageId: string): Turn =>
 export const closed = (parts: MessagePart[], isDone: boolean): MessagePart[] =>
   parts.map((p) => (p.type === 'tool' && p.status === 'running' ? (isDone ? { ...p, status: 'done' } : { ...p, status: 'error', result: p.result ?? 'Stopped' }) : p))
 
+const BLANK = /^[\s\u200B-\u200D\u2060]*$/
+
 function write(turn: Turn, type: 'text' | 'thinking', messageId: string, delta: string): Turn {
-  if (!delta) return turn
   const open = `${type} ${messageId}`
-  if (turn.open !== open) return { parts: [...turn.parts, { type, text: delta }], open }
+  // it begins with its first word: a model that has nothing to say may write an empty line, or a space nobody sees
+  if (turn.open !== open) return BLANK.test(delta) ? turn : { parts: [...turn.parts, { type, text: delta }], open }
   const at = turn.parts.findLastIndex((p) => p.type === type)
   return { open, parts: turn.parts.map((p, i) => (i === at && p.type === type ? { type, text: p.text + delta } : p)) }
 }

@@ -121,6 +121,7 @@ async function setup(say: Record<string, FakeStep[]> = {}) {
 }
 const short = (m: Message) => `#${m.id.slice(0, 6)}`
 const replies = (m: Message) => m.parts.filter((p) => p.type === 'reply')
+const emojis = (m: Message) => reactionsOf(m.parts).map((r) => r.emoji)
 const said = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
 const rows = (m: Message) => getDb().prepare('SELECT event_id, emoji FROM channel_event WHERE message_id = ? ORDER BY rowid').all(m.id)
 
@@ -211,7 +212,7 @@ test('a reaction on Matrix is one in the app, written the same; taking it back t
   const t = await setup(ASKS)
   await t.write('hi')
   const [asked] = t.sent()
-  const now = () => reactionsOf(t.last('assistant').parts)
+  const now = () => emojis(t.last('assistant'))
 
   const heart = await t.react(asked.event_id, '❤')
   assert.deepEqual(now(), ['❤️'])
@@ -231,7 +232,7 @@ test('a reaction on Matrix is one in the app, written the same; taking it back t
   await t.react(asked.event_id, 'ok')
   await t.react(hi, '👍')
   await t.react('$gone', '👍')
-  assert.ok(t.messages().every((m) => !reactionsOf(m.parts).length))
+  assert.ok(t.messages().every((m) => !emojis(m).length))
   assert.equal(t.sent().length, 1, 'and nothing is said about it')
   await t.end()
 })
@@ -240,7 +241,7 @@ test('👍 on what it asked is the answer: a turn of theirs from Matrix', async 
   const t = await setup({ ...ASKS, 'book it?"': [{ text: 'Booked!' }], 'Booked!"': [] })
   await t.write('hi')
   const up = await t.react(t.sent()[0].event_id, '👍️')
-  assert.deepEqual(reactionsOf(t.messages()[1].parts), ['👍'])
+  assert.deepEqual(emojis(t.messages()[1]), ['👍'])
   assert.match(t.told().at(-1)!, /^\[matrix · [^#]*\]\nreacted 👍 to your message #\S+: "Want me to book it\?"$/)
   assert.deepEqual(
     t.sent().map((e) => e.content.body),
@@ -268,8 +269,7 @@ test('typing in a turn that a reaction started begins with the first thing it do
   const off = bus.onThread(t.thread, (e) => void (/^(REASONING|TEXT)_MESSAGE_CONTENT$/.test(e.type) && seen.push(e.type)))
   await t.react(t.sent()[0].event_id, '👍')
   off()
-  // (the channel hears of each first)
-  assert.deepEqual(seen, ['REASONING_MESSAGE_CONTENT', 'typing', 'TEXT_MESSAGE_CONTENT', 'done'])
+  assert.deepEqual(seen, ['REASONING_MESSAGE_CONTENT', 'TEXT_MESSAGE_CONTENT', 'typing', 'done'])
   await t.end()
 })
 
@@ -291,10 +291,10 @@ test('back after being offline: reactions, and their redactions, whatever is lef
   const t = await setup(ASKS)
   await t.write('hi')
   const [asked] = t.sent()
-  const emojis = () => reactionsOf(t.messages()[1].parts)
+  const now = () => emojis(t.messages()[1])
   const annotates = (key: string) => ({ 'm.relates_to': { rel_type: 'm.annotation', event_id: asked.event_id, key } })
   const laugh = await t.react(asked.event_id, '😂')
-  assert.deepEqual(emojis(), ['😂'])
+  assert.deepEqual(now(), ['😂'])
 
   const from = t.events.length
   // the one from before was taken back; one stays; one came and went (the server keeps no content), and one whose content is still there
@@ -305,14 +305,14 @@ test('back after being offline: reactions, and their redactions, whatever is lef
   const there = t.add(OWNER, 'm.reaction', annotates('🙏'))
   t.add(OWNER, 'm.room.redaction', { redacts: there.event_id })
   await catchUp(t, from)
-  assert.deepEqual(emojis(), ['😮'])
+  assert.deepEqual(now(), ['😮'])
   await catchUp(t, from)
-  assert.deepEqual(emojis(), ['😮'])
+  assert.deepEqual(now(), ['😮'])
 
   // stopped after it was taken in, before it was seen: the same again changes nothing
   getDb().prepare('DELETE FROM matrix_seen WHERE channel_id = ?').run(t.ch.id)
   await catchUp(t, from)
-  assert.deepEqual(emojis(), ['😮'])
+  assert.deepEqual(now(), ['😮'])
   assert.equal(t.told().length, 1)
   await t.write('so?')
   const told = t.told().at(-1)!
@@ -328,10 +328,10 @@ test('messages from before their events were noted are found by what they were s
   const message = t.last('assistant')
   getDb().prepare('DELETE FROM channel_event').run()
   const heart = await t.react(asked.event_id, '❤️')
-  assert.deepEqual(reactionsOf(t.last('assistant').parts), ['❤️'])
+  assert.deepEqual(emojis(t.last('assistant')), ['❤️'])
   assert.equal(rows(message).length, 2)
   await t.redact(heart)
-  assert.deepEqual(reactionsOf(t.last('assistant').parts), [])
+  assert.deepEqual(emojis(t.last('assistant')), [])
   getDb().prepare('DELETE FROM channel_event').run()
   await t.write('for two', inReplyTo(asked.event_id))
   assert.equal(replies(t.last('user'))[0].messageId, message.id)

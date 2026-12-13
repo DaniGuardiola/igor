@@ -12,11 +12,12 @@ import { runStartSeq } from '../../threads/threads'
 import { frame, sseResponse } from '../sse'
 import { agentOr404, HttpError, json, madeId, threadOr404 } from './common'
 
+const partSchema = z.number().int().min(0).optional()
 const postMessageSchema = z.object({
   id: madeId.optional(),
   text: z.string().max(100_000, 'That’s too long for one message.').default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
-  replyTo: z.object({ id: z.string().max(64), text: z.string().max(100_000).optional() }).optional(),
+  replyTo: z.object({ id: z.string().max(64), part: partSchema }).optional(),
 })
 
 export function threadRoutes(api: Hono, s: Services) {
@@ -57,11 +58,11 @@ export function threadRoutes(api: Hono, s: Services) {
   })
   api.put('/threads/:id/messages/:messageId/reaction', async (c) => {
     const { id } = threadOr404(s, c.req.param('id'))
-    const { emoji, on } = await json(c.req, z.object({ emoji: z.string().max(64), on: z.boolean() }))
+    const { emoji, on, part } = await json(c.req, z.object({ emoji: z.string().max(64), on: z.boolean(), part: partSchema }))
     const messageId = c.req.param('messageId')
     if (s.threads.findMessage(messageId)?.threadId !== id) throw new HttpError(400, 'That message is gone.')
     try {
-      return c.json(s.conversation.react(messageId, emoji, on, 'web'))
+      return c.json(s.conversation.react(messageId, emoji, on, 'web', part))
     } catch (e) {
       if (e instanceof ReactionError) throw new HttpError(400, e.message)
       throw e

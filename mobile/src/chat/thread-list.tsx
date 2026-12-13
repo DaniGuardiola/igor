@@ -10,7 +10,7 @@ import { withUniwind } from 'uniwind'
 import type { PendingMessage } from '@client/chat'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
-import { nearest, type TimelineItem } from '@client/timeline'
+import { nearest, newest, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import type { Agent } from '@shared/types'
@@ -69,9 +69,9 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   })
   const turns = useMemo(() => inTurns(items), [items])
   /** it may be one that isn't shown */
-  const target = found && nearest(items, state.messages, found.id)
-  const lit = useMemo(() => (found && target ? { id: target } : null), [found, target])
-  const indexOf = (id: string) => turns.findIndex((t) => t.items.some((i) => is(i, id)))
+  const to = found && nearest(items, state.messages, found)
+  const target = to && to.key
+  const indexOf = (key: string) => turns.findIndex((t) => t.items.some((i) => i.key === key))
 
   // ---- at the end, or not ----
   const [isAtEnd, setAtEnd] = useState(!found)
@@ -87,7 +87,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
     return () => stops.forEach((stop) => stop?.())
   }, [isLoaded])
   const isFollowing = isAtEnd && !state.hasNewer
-  const last = `${items.at(-1)?.key} ${state.live?.parts.length}`
+  const last = newest(items)
   const [seen, setSeen] = useState(last)
   if (isFollowing && seen !== last) setSeen(last)
 
@@ -154,13 +154,13 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   const seekTo = (index: number, y: number, animated: boolean) => list.current!.scrollToIndex({ index, animated, viewPosition: 0, viewOffset: LOOKED_AT - y })
   /** to one that's drawn already, the way is shown */
   const glide = useEffectEvent(async () => {
-    const index = indexOf(target!)
+    const index = target ? indexOf(target) : -1
     const { startBuffered, endBuffered } = list.current!.getState()
     const y = yOf()
     if (isOpen && !calm && y !== null && index >= startBuffered && index <= endBuffered) await seekTo(index, y, true)
   })
   const seek = useEffectEvent((stops: number[]) => {
-    const index = indexOf(target!)
+    const index = target ? indexOf(target) : -1
     const y = yOf()
     if (y !== null) stops.push(list.current!.getState().scroll)
     const last = stops.slice(-3)
@@ -185,56 +185,54 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
 
   return (
     <Selectable value={false}>
-      <Found value={lit}>
-        <KeyboardAwareLegendList
-          ref={list}
-          style={{ flex: 1, opacity: Number(isOpen) }}
-          data={turns}
-          keyExtractor={(t) => t.key}
-          renderItem={({ item }: { item: Turn }) => (
-            <TurnRow
-              turn={item}
-              thread={thread}
-              agent={agent}
-              onEdit={onEdit}
-              height={item.key === top?.id && top.width === width ? top.height : 0}
-              onReady={rise}
-              onEmpty={(height) => empty.set(height)}
-              found={target && item.items.some((i) => is(i, target)) ? found : null}
-              target={target}
-              onFound={(y) => (inTurn.current = { in: found, y })}
-            />
-          )}
-          extraData={[thread, agent, top, width, found]}
-          estimatedItemSize={300}
-          drawDistance={600}
-          alwaysRender={LAST}
-          alignItemsAtEnd
-          recycleItems={false}
-          initialScrollAtEnd
-          maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
-          maintainScrollAtEndThreshold={NEAR}
-          maintainVisibleContentPosition
-          contentInsetEndAdjustment={inset}
-          keyboardOffset={keyboardOffset}
-          onLoad={() => setLoaded(true)}
-          onContentSizeChange={(_, height) => setTall(height)}
-          onStartReached={() => void loadOlder()}
-          onStartReachedThreshold={2}
-          onEndReached={() => void loadNewer()}
-          onEndReachedThreshold={1}
-          ListHeaderComponent={<More loading={thread.loadingOlder} />}
-          ListFooterComponent={
-            <View style={{ paddingBottom: END }}>
-              {end}
-              {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
-            </View>
-          }
-          keyboardShouldPersistTaps="handled"
-          scrollsChildToFocus={false}
-        />
-      </Found>
-      {isFollowing || isRising || isSeeking ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
+      <KeyboardAwareLegendList
+        ref={list}
+        style={{ flex: 1, opacity: Number(isOpen) }}
+        data={turns}
+        keyExtractor={(t) => t.key}
+        renderItem={({ item }: { item: Turn }) => (
+          <TurnRow
+            turn={item}
+            thread={thread}
+            agent={agent}
+            onEdit={onEdit}
+            height={item.key === top?.id && top.width === width ? top.height : 0}
+            onReady={rise}
+            onEmpty={(height) => empty.set(height)}
+            found={to && item.items.some((i) => i.key === to.key) ? found : null}
+            target={to}
+            onFound={(y) => (inTurn.current = { in: found, y })}
+          />
+        )}
+        extraData={[thread, agent, top, width, found]}
+        estimatedItemSize={300}
+        drawDistance={600}
+        alwaysRender={LAST}
+        alignItemsAtEnd
+        recycleItems={false}
+        initialScrollAtEnd
+        maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
+        maintainScrollAtEndThreshold={NEAR}
+        maintainVisibleContentPosition
+        contentInsetEndAdjustment={inset}
+        keyboardOffset={keyboardOffset}
+        onLoad={() => setLoaded(true)}
+        onContentSizeChange={(_, height) => setTall(height)}
+        onStartReached={() => void loadOlder()}
+        onStartReachedThreshold={2}
+        onEndReached={() => void loadNewer()}
+        onEndReachedThreshold={1}
+        ListHeaderComponent={<More loading={thread.loadingOlder} />}
+        ListFooterComponent={
+          <View style={{ paddingBottom: END }}>
+            {end}
+            {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
+          </View>
+        }
+        keyboardShouldPersistTaps="handled"
+        scrollsChildToFocus={false}
+      />
+      {isFollowing || isRising || isSeeking ? null : <Jump isNew={!state.hasNewer && seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
     </Selectable>
   )
 }
@@ -244,8 +242,6 @@ interface Turn {
   key: string
   items: TimelineItem[]
 }
-
-const is = (item: TimelineItem, id: string) => item.key === id || ('message' in item && item.message?.id === id)
 
 function inTurns(items: TimelineItem[]): Turn[] {
   const turns: Turn[] = []
@@ -270,7 +266,7 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent' | 'onEdi
   onEmpty: (height: number) => void
   /** it's in this turn */
   found: object | null
-  target: string | null
+  target: ReturnType<typeof nearest>
   onFound: (y: number) => void
 }
 
@@ -284,7 +280,7 @@ const TurnRow = memo(
     const shown = useRef<typeof found>(null)
     const look = () => {
       if (!found || found === shown.current) return
-      const y = ys.current.get(turn.items.find((i) => is(i, target!))!.key)
+      const y = ys.current.get(target!.key)
       if (y === undefined) return
       shown.current = found
       onFound(y)
@@ -310,7 +306,9 @@ const TurnRow = memo(
                 look()
               }}
             >
-              <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} onEdit={onEdit} />
+              <Found value={target?.isIt && target.key === item.key ? found : null}>
+                <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} onEdit={onEdit} />
+              </Found>
             </View>
           ))}
         </View>

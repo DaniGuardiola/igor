@@ -7,13 +7,19 @@ test('only what a person sees of a message is copied or answered', () => {
   assert.equal(wordsOf([{ type: 'thinking', text: 'hm' }, { type: 'text', text: 'note', private: true }, file, { type: 'text', text: 'Here. ' }]), 'Here.')
   assert.equal(wordsOf([file]), 'bill.pdf')
   assert.deepEqual(
-    replyTo('a1', false, [
-      { type: 'reply', messageId: 'u1', mine: true, text: 'Where?' },
-      { type: 'text', text: 'Here. '.repeat(200) },
-    ]),
+    replyTo(
+      'a1',
+      false,
+      [
+        { type: 'reply', messageId: 'u1', mine: true, text: 'Where?' },
+        { type: 'text', text: 'Here. '.repeat(200) },
+      ],
+      1,
+    ),
     {
       type: 'reply',
       messageId: 'a1',
+      part: 1,
       mine: false,
       text: 'Here. '.repeat(200).slice(0, 500),
     },

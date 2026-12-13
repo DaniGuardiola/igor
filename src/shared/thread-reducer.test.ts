@@ -4,7 +4,7 @@ import type { MessagesPage } from '@shared/api'
 import type { Approval, Message, MessagePart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { reactionsOf } from './reactions'
-import { emptyThread, isHiddenTool, isQuiet, LIVE_PREFIX, threadActivity, threadReducer, type ThreadState } from './thread-reducer'
+import { emptyThread, isHiddenTool, LIVE_PREFIX, threadActivity, threadReducer, type ThreadState } from './thread-reducer'
 
 let seq = 0
 const ev = (type: string, data: Record<string, unknown> = {}, runId: string | null = 'r1'): ThreadEvent => ({
@@ -153,7 +153,7 @@ test('a message sent during a run shows inside the live turn, then lands in the 
 test('approvals and takeovers upsert by id and drive the activity', () => {
   let s = loaded()
   s = apply(s, ev('RUN_STARTED'))
-  assert.equal(threadActivity(s), 'working')
+  assert.equal(threadActivity(s, true), 'working')
   const approval = {
     id: 'ap1',
     agentId: 'a',
@@ -169,11 +169,11 @@ test('approvals and takeovers upsert by id and drive the activity', () => {
     resolvedVia: null,
   }
   s = apply(s, custom('igor.approval', approval))
-  assert.equal(threadActivity(s), 'approval')
+  assert.equal(threadActivity(s, true), 'approval')
   s = apply(s, custom('igor.approval', { ...approval, status: 'approved', resolvedVia: 'matrix' }))
   assert.equal(s.approvals.length, 1)
   assert.equal(s.approvals[0].status, 'approved')
-  assert.equal(threadActivity(s), 'working')
+  assert.equal(threadActivity(s, true), 'working')
 })
 
 test('activity line updates in place and clears when the run ends', () => {
@@ -309,30 +309,27 @@ test('text uses TEXT_MESSAGE_CONTENT deltas only, never accumulated content', ()
 test('igor.reaction says all that a message has now, on its parts', () => {
   const u1 = msg({ id: 'u1', createdAt: '2026-12-06T08:00:00.000Z' })
   const a1 = msg({ id: 'a1', role: 'assistant', createdAt: '2026-12-06T09:00:00.000Z' })
-  const react = (messageId: string, emojis?: string[]) => custom('igor.reaction', { messageId, emojis })
-  const of = (s: ThreadState) => s.messages.map((m) => reactionsOf(m.parts))
+  const react = (messageId: string, emojis: string[]) => custom('igor.reaction', { messageId, reactions: emojis.map((emoji) => ({ type: 'reaction', emoji })) })
+  const of = (s: ThreadState) => s.messages.map((m) => reactionsOf(m.parts).map((r) => r.emoji))
   let s = apply(loaded([u1, a1]), react('a1', ['👍']), react('a1', ['👍', '🎉']), react('a1', ['👍', '🎉']), react('gone', ['👍']))
   assert.deepEqual(of(s), [[], ['👍', '🎉']])
   assert.equal(s.messages[0], u1, 'the others are the same')
   s = apply(s, react('a1', ['🎉']), react('u1', ['❤️']), custom('igor.reaction', { messageId: 'a1', emoji: '👀', runId: 'r1' }))
   assert.deepEqual(of(s), [['❤️'], ['🎉']])
-  s = threadReducer(s, { type: 'react', messageId: 'a1', emojis: [] })
+  s = threadReducer(s, { type: 'react', messageId: 'a1', reactions: [] })
   assert.deepEqual(s.messages[1].parts, a1.parts)
 })
 
-test('a turn a reaction started is quiet until it says or does something, or they write', () => {
+test('a turn a reaction started is quiet until igor says it isn’t; one that isn’t theirs, while its work is hidden', () => {
   const start = apply(loaded(), custom('igor.run', { runId: 'r1', status: 'running', quiet: true }), ev('RUN_STARTED', { runId: 'r1' }))
-  assert.deepEqual([start.running, isQuiet(start), threadActivity(start)], [true, true, 'idle'])
-  const thinks = apply(start, ev('REASONING_MESSAGE_CONTENT', { messageId: 't', delta: 'Hm' }))
-  assert.equal(isQuiet(thinks), true)
-  for (const e of [
-    ev('TEXT_MESSAGE_CONTENT', { messageId: 'm', delta: 'Booked' }),
-    ev('TOOL_CALL_START', { toolCallId: 'c', toolCallName: 'mail_search' }),
-    custom('igor.run', { runId: 'r1', status: 'running', private: false }),
-  ])
-    assert.equal(threadActivity(apply(start, e)), 'working')
+  const activity = (s: ThreadState) => [false, true].map((showsWork) => threadActivity(s, showsWork))
+  assert.deepEqual([start.running, ...activity(start)], [true, 'idle', 'idle'])
+  const loud = apply(start, custom('igor.run', { runId: 'r1', status: 'running' }))
+  assert.deepEqual(activity(loud), ['working', 'working'])
   const ended = apply(start, custom('igor.run', { runId: 'r1', status: 'done' }))
   assert.deepEqual([ended.running, ended.live], [false, null])
+  const theirs = apply(loaded(), custom('igor.run', { runId: 'r1', status: 'running', private: true }))
+  assert.deepEqual(activity(theirs), ['idle', 'working'])
 })
 
 test('an action card streams into the live turn once, then the stored message replaces it', () => {

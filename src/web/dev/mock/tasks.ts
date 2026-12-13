@@ -23,6 +23,7 @@ function task(id: string, title: string, from: Thread['from'], min: number, over
     status: lastRun.status === 'running' ? 'running' : lastRun.status === 'error' ? 'error' : 'idle',
     unread: 0,
     working: 0,
+    quiet: false,
     last: null,
     from,
     lastRun,

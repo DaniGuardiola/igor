@@ -5,10 +5,9 @@ import type { PendingMessage } from '@client/chat'
 import { useConnection } from '@client/connection'
 import { cn, formatClock } from '@client/format'
 import { asTyped } from '@client/markdown'
-import { oneLine } from '@client/reply'
+import { oneLine, replyTo } from '@client/reply'
 import { isMine } from '@client/timeline'
 import { useAgents } from '@client/queries'
-import { reactionsOf } from '@shared/reactions'
 import { Appear, Expand, Fold, Icon, Markdown, Pop, Press, Spinner, Text, Typing, View, Working } from '@ui'
 import { AlertCircle, ChevronRight, RotateCcw, Square, X } from '@ui/icons'
 import { ActionCard, ProblemCard } from './action-card'
@@ -18,12 +17,12 @@ import { StepsBlock } from './steps'
 import { Label, TaskLabel, useChatAgent } from './task-link'
 
 interface FrameProps {
-  /** null while it's being written: nothing can be done with it yet, and it stays as it is when it's all there */
-  id: string | null
   parts: MessagePart[]
   mine: boolean
-  from: string | null
+  /** null while it's being written: nothing can be done with it yet, and it stays as it is when it's all there */
   at: string | null
+  /** what an answer to it begins with; null: it can't be answered */
+  to: ReplyPart | null
   /** the line under it: when it was sent */
   foot: ReactNode
   /** what it has, the other side's */
@@ -67,7 +66,7 @@ const FOLDED = 12 * 26
 interface Answer {
   reply?: ReplyPart | null
   /** to the message it answers */
-  goTo?: (messageId: string) => void
+  goTo?: (messageId: string, part?: number) => void
 }
 
 /** What somebody says. `last`: nothing of theirs stands right under it, so it points to them. */
@@ -82,9 +81,9 @@ const Bubble = ({ mine, last, reply, goTo, className, children }: Answer & { min
 function Answered({ to, goTo }: { to: ReplyPart; goTo?: Answer['goTo'] }) {
   const { name } = useChatAgent()
   return (
-    <Press onPress={() => goTo?.(to.messageId)} disabled={!goTo} className="mt-0.5 mb-1.5 max-w-80 min-w-0 self-start rounded-xs border-l-2 border-brand/60 pl-2.5">
-      <Text className="text-[13px] leading-snug font-medium">{to.mine ? 'You' : name}</Text>
-      <Text className="line-clamp-2 text-[13.5px] leading-snug break-words text-muted-foreground">{oneLine(to.text)}</Text>
+    <Press onPress={() => goTo?.(to.messageId, to.part)} disabled={!goTo} className="mt-0.5 mb-1.5 max-w-full min-w-0 self-start rounded-xs border-l-2 border-brand/60 pl-2.5">
+      <Text className="max-w-80 text-[13px] leading-snug font-medium">{to.mine ? 'You' : name}</Text>
+      <Text className="line-clamp-2 max-w-80 text-[13.5px] leading-snug wrap-anywhere text-muted-foreground">{oneLine(to.text)}</Text>
     </Press>
   )
 }
@@ -108,7 +107,7 @@ function Reactions({ of, onReact, className }: { of: string[]; onReact?: (emoji:
     )
   }
   return (
-    <View role="group" className={cn('-mt-3 flex-row', className)} label={onReact && `Reacted with ${of.join(' ')}`}>
+    <View role="group" className={cn('-mt-3 max-w-full flex-row flex-wrap', className)} label={onReact && `Reacted with ${of.join(' ')}`}>
       {of.map((emoji) => (old.includes(emoji) ? <View key={emoji}>{pill(emoji)}</View> : <Pop key={emoji}>{pill(emoji)}</Pop>))}
     </View>
   )
@@ -142,11 +141,11 @@ export const UserMessage = memo(function UserMessage({
   const files = message.parts.filter((p) => p.type === 'file')
   const text = textOf(message, '\n\n')
   const agents = useAgents().data
-  const frame = { id: message.id, parts: message.parts, at: message.createdAt, reactions }
+  const frame = { parts: message.parts, at: message.createdAt, reactions }
   if (!isMine(message)) {
     const from = agents?.find((a) => a.id === message.fromAgent)
     return (
-      <Frame {...frame} mine={false} from={from?.name ?? null} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
+      <Frame {...frame} mine={false} to={null} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
         <View className={THEIRS}>
           <Label source="agent" text={from && `from ${from.name}`} href={from && `/a/${encodeURIComponent(from.slug)}`} />
           <Files files={files} />
@@ -169,7 +168,7 @@ export const UserMessage = memo(function UserMessage({
       </View>
     ) : null
   return (
-    <Frame {...frame} mine from={null} foot={foot}>
+    <Frame {...frame} mine to={replyTo(message.id, true, message.parts)} foot={foot}>
       <View className={MINE}>
         <Mine text={text} files={files} reply={replyIn(message.parts)} goTo={goTo} last={isLast} />
         <Reactions of={reactions} className="mr-2" />
@@ -262,6 +261,8 @@ interface AssistantMessageProps {
   /** null: it's being written */
   message: Message | null
   parts: MessagePart[]
+  /** the text in it, by its place in the message */
+  part?: number
   reactions?: string[]
   live: boolean
   /** what it says next comes here */
@@ -274,7 +275,7 @@ interface AssistantMessageProps {
   answers?: ReactNode
   outcome?: ReactNode
   goTo?: Answer['goTo']
-  onReact?: (messageId: string, emoji: string) => void
+  onReact?: (messageId: string, emoji: string, part?: number) => void
   Frame?: MessageFrame
 }
 
@@ -282,6 +283,7 @@ interface AssistantMessageProps {
 export function AssistantMessage({
   message,
   parts,
+  part,
   reactions = [],
   live,
   typing,
@@ -299,24 +301,21 @@ export function AssistantMessage({
   // the run's flow; cards sit after it
   const flow = blocks.filter((b) => b.kind !== 'action')
   const answersAt = flow.at(-1)?.kind === 'text' ? flow.length - 1 : flow.length
-  const firstText = flow.findIndex((b) => b.kind === 'text')
-  const lastText = typing ? -1 : flow.findLastIndex((b) => b.kind === 'text')
   const reply = replyIn(parts)
-  const react = message && onReact ? (emoji: string) => onReact(message.id, emoji) : undefined
+  const react = message && onReact ? (emoji: string) => onReact(message.id, emoji, part) : undefined
   return (
     <Frame
-      id={message && message.id}
       parts={parts}
       mine={false}
-      from={null}
       at={message && message.createdAt}
+      to={message && replyTo(message.id, false, parts, part)}
       foot={showsTime ? <Foot at={message && message.createdAt} /> : null}
-      reactions={message ? reactionsOf(message.parts) : []}
+      reactions={reactions}
       onReact={react}
     >
       <View className={THEIRS}>
         {showsSource && message ? message.taskId ? <TaskLabel id={message.taskId} source={message.source} /> : PROACTIVE.has(message.source) ? <Label source={message.source} /> : null : null}
-        {reply && firstText < 0 ? <Bubble last={false} reply={reply} goTo={goTo} /> : null}
+        {reply && !flow.some((b) => b.kind === 'text') ? <Bubble last={false} reply={reply} goTo={goTo} /> : null}
         {flow.map((b, i) => (
           <Fragment key={b.key}>
             {i === answersAt ? answers : null}
@@ -324,7 +323,7 @@ export function AssistantMessage({
               <StepsBlock parts={b.parts} live={live && i === flow.length - 1} failed={failed} />
             ) : b.kind === 'text' ? (
               <View className={WORDS}>
-                <Bubble last={isLast && i === lastText} reply={i === firstText ? reply : null} goTo={goTo}>
+                <Bubble last={isLast} reply={reply} goTo={goTo}>
                   <Markdown text={b.text} streaming={live && i === flow.length - 1} />
                 </Bubble>
               </View>

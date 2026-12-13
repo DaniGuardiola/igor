@@ -1,7 +1,7 @@
 // What each assistant is doing, and which of them want something from the person.
 import { useQueries } from '@tanstack/react-query'
 import type { Agent, Takeover, Thread } from '@shared/types'
-import { approvalsQuery, threadQuery, useAgents, useComputer } from './queries'
+import { approvalsQuery, threadQuery, useAgents, useComputer, useShowsWork } from './queries'
 
 export interface AssistantNow {
   agent: Agent
@@ -29,10 +29,11 @@ export function useAssistants(open: string | null = null): AssistantNow[] {
   const threads = useQueries({ queries: agents.map((a) => threadQuery(a.mainThreadId)) })
   const approvals = useQueries({ queries: agents.map((a) => approvalsQuery(a.id)) })
   const takeover = useOpenTakeover()
+  const { showsWork } = useShowsWork()
   return agents.map((agent, i) => {
     const thread = threads[i].data
     // before anything was said it's their hello, which isn't work
-    const isWorking = thread?.status === 'running' && !!thread.last
+    const isWorking = thread?.status === 'running' && !!thread.last && (showsWork || !thread.quiet)
     const approval = approvals[i].data?.find((a) => a.status === 'pending')
     const hands = takeover?.agentId === agent.id ? takeover : null
     const status = approval ? 'approval' : hands ? 'hands' : isWorking ? 'working' : 'idle'

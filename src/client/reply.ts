@@ -21,5 +21,5 @@ export const joinWords = (a: string, b: string) => [a.trimEnd(), b].filter(Boole
 
 const LENGTH = 500
 
-/** What an answer to a message (or to this piece of it) begins with. Until it's sent, `text` is as it was written: show it with oneLine. */
-export const replyTo = (messageId: string, mine: boolean, parts: MessagePart[]): ReplyPart => ({ type: 'reply', messageId, mine, text: wordsOf(parts).slice(0, LENGTH) })
+/** What an answer to a message, or to one of its texts, begins with. Until it's sent, `text` is as it was written: show it with oneLine. */
+export const replyTo = (messageId: string, mine: boolean, parts: MessagePart[], part?: number): ReplyPart => ({ type: 'reply', messageId, part, mine, text: wordsOf(parts).slice(0, LENGTH) })

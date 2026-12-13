@@ -4,7 +4,7 @@ import { createContext, useContext, useRef, useState, type KeyboardEvent, type P
 import { toast } from 'sonner'
 import { api } from '@client/api'
 import { cn, formatMoment } from '@client/format'
-import { replyTo, wordsOf } from '@client/reply'
+import { wordsOf } from '@client/reply'
 import type { ReplyPart } from '@shared/types'
 import type { MessageFrame } from '@screens/chat/messages'
 import { Button, buttonVariants } from '../ui/button'
@@ -55,15 +55,16 @@ function useLongPress(onLong: () => void) {
   }
 }
 
-export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions, onReact, children }) => {
+export const WebFrame: MessageFrame = ({ parts, mine, at, to, foot, reactions, onReact, children }) => {
   const reply = useContext(ReplyTo)
   /** null: it never was, and most of a long chat's never are */
   const [open, setOpen] = useState<boolean | null>(null)
   const [copied, setCopied] = useState(false)
+  const toolbar = useRef<HTMLDivElement>(null)
   const press = useLongPress(() => setOpen(true))
   const words = wordsOf(parts)
-  // steps alone: there is nothing in it to answer
-  const isSaid = !!id && !!words
+  // steps alone: there is nothing in it to do something with
+  const isSaid = !!at && !!words
   const files = parts.filter((p) => p.type === 'file')
   const hasText = parts.some((p) => p.type === 'text' && !p.private && p.text.trim())
 
@@ -76,7 +77,7 @@ export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions, o
       () => toast.error('Couldn’t copy that.'),
     )
   const actions: Action[] = [
-    { label: 'Reply', icon: ReplyIcon, run: () => reply(replyTo(id!, mine, parts)) },
+    ...(to ? [{ label: 'Reply', icon: ReplyIcon, run: () => reply(to) }] : []),
     ...(hasText ? [{ label: 'Copy', icon: copied ? Check : Copy, run: () => void copy() }] : []),
     ...(files.length === 1 ? [{ label: 'Save', icon: Download, href: api.fileUrl(files[0].fileId), name: files[0].name }] : []),
   ]
@@ -88,17 +89,20 @@ export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions, o
         data-message=""
         className={cn('group/message flex flex-col pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] [&_a]:[-webkit-touch-callout:default]', mine ? 'items-end' : 'items-start')}
         {...(isSaid && press)}
+        // an emoji that's taken back with a key goes, and the focus with it
+        onClick={(e) => !e.detail && (e.target as Element).closest('[aria-label^="Take back"]') && toolbar.current!.querySelector('button')!.focus()}
       >
         <div className="relative max-w-full min-w-0">
           {children}
           {isSaid ? (
             // in the room beside it (messages.tsx); in a narrow window there is none, and it floats
             <div
+              ref={toolbar}
               role="toolbar"
               aria-label="This message"
               onKeyDown={onArrow}
               className={cn(
-                'absolute z-10 flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:not-focus-within:sr-only',
+                'absolute z-10 flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:not-has-focus-visible:sr-only',
                 'max-sm:-top-5 max-sm:rounded-full max-sm:border max-sm:bg-popover max-sm:shadow-float',
                 reactions.length ? 'sm:bottom-6' : 'sm:bottom-2',
                 mine ? 'flex-row-reverse max-sm:right-2 sm:left-0 sm:w-32 sm:pr-1.5' : 'max-sm:left-2 sm:right-0 sm:w-32 sm:pl-1.5',

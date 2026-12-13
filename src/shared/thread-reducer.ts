@@ -4,7 +4,7 @@
 import type { MessagesPage, TurnOutcome } from '@shared/api'
 import { add, closed, emptyTurn, fold, interject, type Turn } from '@shared/fold'
 import { withReactions } from '@shared/reactions'
-import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type Takeover, type ThreadEvent } from '@shared/types'
+import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type ReactionPart, type Takeover, type ThreadEvent } from '@shared/types'
 
 export type RunOutcome = 'running' | 'done' | 'error' | 'interrupted'
 
@@ -13,7 +13,7 @@ export interface LiveTurn extends Turn {
   runId: string | null
   /** a turn the owner didn't start: its text is the assistant's own note, not a reply */
   private?: boolean
-  /** a reaction of the owner's started it */
+  /** a reaction of the owner's started it, and it hasn't said or done anything */
   quiet?: boolean
   status: RunOutcome
   startedAt: string
@@ -44,7 +44,7 @@ export type ThreadAction =
   | { type: 'events'; events: ThreadEvent[] }
   | { type: 'upsertMessage'; message: Message }
   /** all that a message has now */
-  | { type: 'react'; messageId: string; emojis: string[] }
+  | { type: 'react'; messageId: string; reactions: ReactionPart[] }
   | { type: 'upsertApproval'; approval: Approval }
   | { type: 'upsertTakeover'; takeover: Takeover }
   /** these don't wait for an answer any more, whatever it was */
@@ -116,7 +116,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     case 'upsertMessage':
       return upsertMessage(state, action.message)
     case 'react':
-      return { ...state, messages: state.messages.map((m) => (m.id === action.messageId ? withReactions(m, action.emojis) : m)) }
+      return { ...state, messages: state.messages.map((m) => (m.id === action.messageId ? withReactions(m, action.reactions) : m)) }
     case 'upsertApproval':
       return { ...state, approvals: upsertApproval(state.approvals, action.approval) }
     case 'upsertTakeover':
@@ -215,9 +215,9 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       return live.parts.some((p) => p.type === 'action' && sameAction(p, part)) ? s : withLive(s, { ...live, ...add(live, part) })
     }
     case IgorEvent.reaction: {
-      const { messageId, emojis } = value as { messageId: string; emojis?: string[] }
+      const { messageId, reactions } = value as { messageId: string; reactions?: ReactionPart[] }
       // an igor from before told of one at a time
-      return emojis ? threadReducer(s, { type: 'react', messageId, emojis }) : s
+      return reactions ? threadReducer(s, { type: 'react', messageId, reactions }) : s
     }
     default:
       return s
@@ -282,8 +282,8 @@ function endRun(s: ThreadState, runId: string | null, status: Exclude<RunOutcome
 
 const hasDone = (parts: MessagePart[]) => parts.some((p) => p.type !== 'interjection')
 
-/** A reaction started this turn, and it hasn't said or done anything: there may be nothing to see of it. */
-export const isQuiet = (s: ThreadState) => !!s.live?.quiet && !s.live.parts.some((p) => p.type !== 'interjection' && p.type !== 'thinking')
+/** There may be nothing to see of the turn that goes: a reaction started it, or (while the work is hidden) not the owner. */
+export const isQuiet = ({ live }: ThreadState, showsWork: boolean) => !!live && (!!live.quiet || (!!live.private && !showsWork))
 
 /** Move a live turn into the message list as a temporary message (until its stored version arrives). */
 function retireLive(s: ThreadState): ThreadState {
@@ -364,9 +364,9 @@ function str(v: unknown): string | null {
 
 export type AgentActivity = 'idle' | 'working' | 'approval' | 'hands'
 
-export function threadActivity(s: ThreadState): AgentActivity {
+export function threadActivity(s: ThreadState, showsWork: boolean): AgentActivity {
   if (s.approvals.some((a) => a.status === 'pending')) return 'approval'
   if (s.takeovers.some(isOpen)) return 'hands'
-  if (s.running && !isQuiet(s)) return 'working'
+  if (s.running && !isQuiet(s, showsWork)) return 'working'
   return 'idle'
 }

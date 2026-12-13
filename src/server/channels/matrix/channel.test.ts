@@ -488,7 +488,7 @@ test('a reaction from the assistant reaches Matrix on the message it reacted to,
   msg.run('mx1', 'matrix', '$own1')
   msg.run('web1', 'web', null)
   const react = (messageId: string, emoji: string, thread = 'main1') =>
-    bus.publishThread(thread, { seq: 1, runId: 'r', type: 'CUSTOM', data: { type: 'CUSTOM', name: 'igor.reaction', value: { messageId, emojis: [emoji] } } })
+    bus.publishThread(thread, { seq: 1, runId: 'r', type: 'CUSTOM', data: { type: 'CUSTOM', name: 'igor.reaction', value: { messageId, reactions: [{ type: 'reaction', emoji }] } } })
   react('mx1', '👍')
   react('mx1', '👍') // same reaction again: same txn id, Matrix dedupes
   react('web1', '❤️') // from the web: shown there only

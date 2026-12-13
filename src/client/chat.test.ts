@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
 import type { ReactionInput } from '@shared/api'
-import { reactionsOf, withReactions } from '@shared/reactions'
+import { reactionsOf, toggled, withReactions } from '@shared/reactions'
 import type { Approval, Message, ReplyPart, ThreadEvent } from '@shared/types'
 import { Chat, chatFor } from './chat'
 import { backAgain, connection, setConnection } from './connection'
@@ -144,10 +144,10 @@ beforeEach(async () => {
       reacts.push(input)
       const m = messages.find((x) => u.pathname === `/api/threads/t/messages/${x.id}/reaction`)
       if (!m || input.emoji === '🚫') return Response.json({ error: 'That message is gone.' }, { status: 400 })
-      const emojis = [...reactionsOf(m.parts).filter((e) => e !== input.emoji), ...(input.on ? [input.emoji] : [])]
-      messages = messages.map((x) => (x === m ? withReactions(m, emojis) : x))
-      custom('igor.reaction', { messageId: m.id, emojis })
-      return Response.json(withReactions(m, emojis))
+      const reactions = toggled(reactionsOf(m.parts), input.emoji, input.part, input.on)
+      messages = messages.map((x) => (x === m ? withReactions(m, reactions) : x))
+      custom('igor.reaction', { messageId: m.id, reactions })
+      return Response.json(withReactions(m, reactions))
     }
     if (init.method === 'POST') {
       const p = JSON.parse(init.body as string) as { id: string; text: string; at?: string }
@@ -331,7 +331,7 @@ test('a message is there once: sent, its answer lost, sent again by itself', asy
 })
 
 test('what it answers goes along, also after a restart', async () => {
-  const reply: ReplyPart = { type: 'reply', messageId: 'a1', mine: false, text: '**Where** to?' }
+  const reply: ReplyPart = { type: 'reply', messageId: 'a1', part: 1, mine: false, text: '**Where** to?' }
   await open()
   isUp = false
   chat.send('home', [], reply)
@@ -344,7 +344,7 @@ test('what it answers goes along, also after a restart', async () => {
   assert.deepEqual(
     posts.map((p) => [p.text, p.replyTo]),
     [
-      ['home', { id: 'a1', text: '**Where** to?' }],
+      ['home', { id: 'a1', part: 1 }],
       ['now', undefined],
     ],
   )
@@ -353,7 +353,7 @@ test('what it answers goes along, also after a restart', async () => {
 test('a reaction is there at once, goes one after the other, and is taken back when igor doesn’t take it', async () => {
   write('a1')
   await open()
-  const on = () => reactionsOf(chat.look().state.messages[0].parts)
+  const on = () => reactionsOf(chat.look().state.messages[0].parts).map((r) => r.emoji)
   chat.react('a1', '👍')
   chat.react('a1', '❤️')
   chat.react('a1', '👍')
@@ -377,6 +377,29 @@ test('a reaction is there at once, goes one after the other, and is taken back w
   chat.react('live:r1', '👍')
   await pass(100)
   assert.equal(reacts.length, 4)
+})
+
+test('a reaction that’s on its way stays while igor says what it had before', async () => {
+  write('a1')
+  await open()
+  const ask = globalThis.fetch
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    if (args[1]?.method === 'PUT') await new Promise((r) => setTimeout(r, 500))
+    return ask(...args)
+  }) as typeof fetch
+  for (const emoji of ['❤️', '😂', '😢']) chat.react('a1', emoji)
+  const seen = new Set<string>()
+  const off = chat.watch(() =>
+    seen.add(
+      reactionsOf(chat.look().state.messages[0].parts)
+        .map((r) => r.emoji)
+        .join(' '),
+    ),
+  )
+  for (let i = 0; i < 20; i++) await pass(100)
+  off()
+  assert.equal(reacts.length, 3)
+  assert.deepEqual([...seen], ['❤️ 😂 😢'])
 })
 
 test('what igor doesn’t take waits for the person, and nothing waits for it', async () => {

@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid'
 import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
 import { SEARCH_PAGE, type TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
-import { reactionsOf, withReactions } from '@shared/reactions'
+import { reactionsOf, toggled, withReactions } from '@shared/reactions'
 import type { AguiEvent } from '../brains/types'
 import { ReactionError, type Services, type ThreadsService } from '../services'
 import { bus } from '../bus'
@@ -258,7 +258,9 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     title: r.title,
     parentThreadId: r.parent_thread_id,
     status: r.status as Thread['status'],
-    ...(r.kind === 'main' ? { unread: unread(r.id, r.read_at), working: working(r.agent_id), last: last(r.id), lastRun: null } : { unread: 0, working: 0, last: null, lastRun: lastRun(r.id) }),
+    ...(r.kind === 'main'
+      ? { unread: unread(r.id, r.read_at), working: working(r.agent_id), quiet: !!s.conversation?.isQuiet(r.id), last: last(r.id), lastRun: null }
+      : { unread: 0, working: 0, quiet: false, last: null, lastRun: lastRun(r.id) }),
     from: r.source ? { kind: r.source as TaskOrigin, id: r.source_id } : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -403,14 +405,14 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       return row ? rowToMessage(row) : null
     },
 
-    react(message, emoji, on) {
-      const emojis = reactionsOf(message.parts)
-      if (emojis.includes(emoji) === on) return message
-      if (on && emojis.length >= MAX_REACTIONS) throw new ReactionError('That’s enough reactions.')
-      const after = on ? [...emojis, emoji] : emojis.filter((e) => e !== emoji)
-      const { parts } = withReactions(message, after)
+    react(message, emoji, on, part) {
+      const before = reactionsOf(message.parts)
+      const reactions = toggled(before, emoji, part, on)
+      if (reactions === before) return message
+      if (reactions.length > MAX_REACTIONS) throw new ReactionError('That’s enough reactions.')
+      const { parts } = withReactions(message, reactions)
       db().prepare('UPDATE message SET parts = ? WHERE id = ?').run(JSON.stringify(parts), message.id)
-      this.appendEvent(message.threadId, null, { type: 'CUSTOM', name: IgorEvent.reaction, value: { messageId: message.id, emojis: after } })
+      this.appendEvent(message.threadId, null, { type: 'CUSTOM', name: IgorEvent.reaction, value: { messageId: message.id, reactions } })
       return { ...message, parts }
     },
 

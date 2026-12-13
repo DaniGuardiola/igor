@@ -172,16 +172,18 @@ export interface PostMessageInput {
   replyTo?: ReplyTo
 }
 
-/** The message of the same chat that's answered. `text`: the piece of it that's meant, when it isn't all of it */
+/** The message of the same chat that's answered, or one of its texts (see ReplyPart) */
 export interface ReplyTo {
   id: string
-  text?: string
+  part?: number
 }
 
 /** PUT /api/threads/:id/messages/:messageId/reaction: an emoji of the owner's on a message of the assistant's, or off it again */
 export interface ReactionInput {
   emoji: string
   on: boolean
+  /** on which of its texts; without: the last one */
+  part?: number
 }
 
 export interface UploadedFile {

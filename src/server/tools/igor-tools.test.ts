@@ -76,34 +76,32 @@ const add = (threadId: string, id: string, role: string, source: string, at: str
     .run(id, threadId, role, JSON.stringify([{ type: 'text', text: `this is ${id}` }]), source, day + at + 'Z')
 const partsOf = (id: string) => JSON.parse((db.prepare('SELECT parts FROM message WHERE id = ?').get(id) as { parts: string }).parts)
 
-test("react stores the reaction on Sam's message, the latest or the one that's named, and says which it has now", async () => {
+test("react stores the reaction on the message of Sam's that's named, and says which it has now", async () => {
   addThread('task-thread-x')
-  // nothing from Sam yet: the model is told to answer in text
-  assert.equal((await call('react', { emoji: '👍' })).isError, true)
-
   add('task-thread-x', 'user-one', 'user', 'web', '1')
   add('task-thread-x', 'user-two', 'user', 'matrix', '2')
   add('task-thread-x', 'assistant-one', 'assistant', 'matrix', '3')
   add('task-thread-x', 'schedule-one', 'user', 'schedule', '4') // not Sam
   const before = events.length
-  assert.equal((await call('react', { emoji: '👍' })).isError, undefined)
+  const react = (emoji: string, message = '#user-t') => call('react', { emoji, message })
+  assert.equal((await react('👍')).isError, undefined)
   assert.equal(events.length, before + 1)
   assert.equal(events.at(-1)!.threadId, 'task-thread-x')
-  assert.deepEqual([events.at(-1)!.ev.name, events.at(-1)!.ev.value], ['igor.reaction', { messageId: 'user-two', emojis: ['👍'] }])
-  await call('react', { emoji: '👍' }) // same emoji again: stored and said once
+  assert.deepEqual([events.at(-1)!.ev.name, events.at(-1)!.ev.value], ['igor.reaction', { messageId: 'user-two', reactions: [{ type: 'reaction', emoji: '👍' }] }])
+  await react('👍') // same emoji again: stored and said once
   assert.equal(events.length, before + 1)
-  await call('react', { emoji: '❤' })
-  assert.deepEqual(events.at(-1)!.ev.value, { messageId: 'user-two', emojis: ['👍', '❤️'] })
+  await react('❤')
   assert.deepEqual(partsOf('user-two'), [
     { type: 'text', text: 'this is user-two' },
     { type: 'reaction', emoji: '👍' },
     { type: 'reaction', emoji: '❤️' },
   ])
-  for (const emoji of ['thumbs up please', 'a', '👍👍', '']) assert.equal((await call('react', { emoji })).isError, true, emoji)
+  for (const emoji of ['thumbs up please', 'a', '👍👍', '']) assert.equal((await react(emoji)).isError, true, emoji)
 
-  await call('react', { emoji: '😂', message: '#user-o' })
+  await react('😂', '#user-o')
   assert.deepEqual(partsOf('user-one').at(-1), { type: 'reaction', emoji: '😂' })
-  for (const message of ['#nobody', '#assist', '#schedu', '#user']) assert.equal((await call('react', { emoji: '😂', message })).isError, true, message)
+  for (const message of ['#nobody', '#assist', '#schedu', '#user', '']) assert.equal((await react('😂', message)).isError, true, message)
+  assert.equal((await call('react', { emoji: '😂' })).isError, true, 'it has to say which')
 })
 
 test('send_to_user answers a message of the main chat, and sends nothing when there is no such message', async () => {

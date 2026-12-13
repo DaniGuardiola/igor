@@ -519,13 +519,14 @@ test('answering a message and reacting to it', async () => {
   const [mine, theirs] = [messages.find((m: { role: string }) => m.role === 'user'), messages.find((m: { role: string }) => m.role === 'assistant')]
   const react = (id: string, body: unknown) => api('PUT', `${thread}/${id}/reaction`, body)
   const on = await react(theirs.id, { emoji: '❤', on: true })
-  assert.deepEqual([on.json.id, on.json.parts.at(-1)], [theirs.id, { type: 'reaction', emoji: '❤️' }])
+  assert.deepEqual([on.json.id, on.json.parts.at(-1)], [theirs.id, { type: 'reaction', emoji: '❤️', part: 0 }])
   assert.deepEqual((await react(theirs.id, { emoji: '❤️', on: false })).json.parts, theirs.parts)
   for (const [id, body] of [
     [mine.id, { emoji: '👍', on: true }],
     ['nope', { emoji: '👍', on: true }],
     [theirs.id, { emoji: 'ok', on: true }],
     [theirs.id, { emoji: '👍' }],
+    [theirs.id, { emoji: '👍', on: true, part: -1 }],
   ] as const)
     assert.equal((await react(id, body)).status, 400, JSON.stringify(body))
   const posted = await api('POST', thread, { text: 'this one', replyTo: { id: theirs.id } })

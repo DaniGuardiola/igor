@@ -1,7 +1,9 @@
 // How a chat scrolls: it stays at its end while it grows, until the person scrolls up or what's new doesn't fit; a message can be
 // gone to; what comes in above doesn't move what's being read; and it opens where it was left.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReplyTo } from '@shared/api'
 import type { Chat } from '@client/chat'
+import type { nearest } from '@client/timeline'
 
 interface Scrolled {
   /** what it shows; null: not loaded yet, or an empty page, which reads from its top */
@@ -9,9 +11,9 @@ interface Scrolled {
   /** there is more after it that isn't here */
   hasNewer: boolean
   /** goes there once, instead of to the end */
-  found: { id: string } | null
+  found: ReplyTo | null
   /** what to go to for a message, which may not be shown */
-  nearest: (id: string) => string
+  nearest: (to: ReplyTo) => ReturnType<typeof nearest>
   /** the key of the first thing that wasn't seen yet */
   unread: string | null
   /** the end is in view */
@@ -138,7 +140,8 @@ export function useScroll({ end, hasNewer, found, place, ...o }: Scrolled) {
     if (!isLoaded) return
     const wasOpen = isOpen.current
     isOpen.current = true
-    const message = found && content.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(now.current.nearest(found.id))}"]`)
+    const to = found && now.current.nearest(found)
+    const message = to && find(content.current!, to.key)
     const left = place.current
     const was = left && find(content.current!, left.key)
     place.current = null
@@ -163,6 +166,7 @@ export function useScroll({ end, hasNewer, found, place, ...o }: Scrolled) {
     top.current = el.scrollTop
     // where the first message was doesn't count any more
     first.current = null
+    if (!to.isIt) return
     // its bubbles, pictures and cards, whatever shape they have
     const lit = message.querySelector('[data-message] > *') ?? message
     const glow = (much: number, offset: number) => {

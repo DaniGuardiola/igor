@@ -54,11 +54,18 @@ const start = (text: string, length: number) =>
 export const called = (id: string) => `#${id.slice(0, REF)}`
 export const REF = 6
 
-/** What an answer to it keeps of a message. `piece`: what's meant, when it isn't all of it. null: there's nothing to see in it */
-export function replyPart(m: Message, piece?: string): ReplyPart | null {
-  const text = (piece && clip(plain(piece), QUOTE)) || oneLine(m.parts, QUOTE)
+/** One of its texts, or all of it */
+export function pieceOf(parts: MessagePart[], part = -1): MessagePart[] {
+  const one = parts[part]
+  return one?.type === 'text' && !one.private ? [one] : parts
+}
+
+/** What an answer to a message, or to one of its texts, keeps of it. null: there's nothing to see in it */
+export function replyPart(m: Message, part?: number): ReplyPart | null {
+  const piece = pieceOf(m.parts, part)
+  const text = oneLine(piece, QUOTE)
   const mine = m.role === 'user' && (m.source === 'web' || m.source === 'matrix')
-  return text && m.role !== 'system' ? { type: 'reply', messageId: m.id, mine, text } : null
+  return text && m.role !== 'system' ? { type: 'reply', messageId: m.id, ...(piece === m.parts ? {} : { part }), mine, text } : null
 }
 
 /** What a message comes to, for a notification: what it says after its last step, line by line. `max`: bytes as JSON */

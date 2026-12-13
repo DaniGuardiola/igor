@@ -38,10 +38,19 @@ test('👍 on what it just asked is the answer: a turn of the owner’s, quiet u
   const { seen, off } = runEvents(id)
   try {
     const after = react(asked, '👍')
+    assert.equal(k.s.threads.get(id)!.quiet, true)
     assert.deepEqual(emojis(after), ['👍'])
     await idle(k, id)
     assert.match(input(), new RegExp(`^\\[web · [^#]*\\]\\nreacted 👍 to your message ${short(asked)}: "Want me to book it\\?"$`))
-    assert.deepEqual([seen[0].status, seen[0].quiet, seen[0].private, seen.at(-1).status], ['running', true, undefined, 'done'])
+    assert.deepEqual(
+      seen.map((v) => [v.status, v.quiet, v.private]),
+      [
+        ['running', true, undefined],
+        ['running', undefined, undefined],
+        ['done', undefined, undefined],
+      ],
+    )
+    assert.equal(k.s.threads.get(id)!.quiet, false)
     assert.equal(runs(id).at(-1).trigger, 'web')
     assert.deepEqual(
       k.outbound.map((o) => [o.kind, says(o.message)]),
@@ -212,19 +221,109 @@ test('a reaction and a message that wait together: the message’s turn, and not
   }
 })
 
+/** a turn that asks something on the way, and what the owner's 👍 on that comes to */
+async function asks() {
+  const c = await chat((t) => (t.input.text.endsWith('go') ? [{ tool: 'send_to_user', args: { text: 'Window seat?' } }, { wait: 150 }, { text: 'Looking.' }] : [{ text: 'Window it is.' }]), {
+    brain: { answerSteers: false },
+  })
+  await c.k.s.conversation.post(c.id, { text: 'go', source: 'web' })
+  await waitFor(() => says(last(c.k, c.id)) === 'Window seat?')
+  c.react(last(c.k, c.id), '👍')
+  return c
+}
+const YES = /reacted 👍 to your message #\S+: "Window seat\?"/g
+
 test('an answer to what it sent while it goes on: its own turn, right after', async () => {
-  const { k, id, react } = await chat((t) =>
-    t.input.text.endsWith('go') ? [{ tool: 'send_to_user', args: { text: 'Window seat?' } }, { wait: 150 }, { text: 'Looking.' }] : [{ text: 'Window it is.' }],
-  )
+  const { k, id, input } = await asks()
+  try {
+    await waitFor(() => says(last(k, id)) === 'Window it is.')
+    assert.equal(input().match(YES)?.length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('… and when they write something after it, both go into the turn, in that order', async () => {
+  const { k, id } = await asks()
+  try {
+    await k.s.conversation.post(id, { text: 'and an aisle for Ana', source: 'web' })
+    await idle(k, id)
+    assert.match(k.brain.stats.steerInputs[0]!.text, /^\[web · [^#]*\]\nreacted 👍 to [^\n]*\n\n\[web · [^\]]*\]\nand an aisle for Ana$/)
+    assert.equal(k.brain.stats.inputs.length, 2, 'no turn of its own any more')
+    assert.equal(pending(id), null)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('… and when the turn doesn’t take that: the next one does, once', async () => {
+  const { k, id, input } = await asks()
+  try {
+    k.brain.o.rejectSteer = true
+    await k.s.conversation.post(id, { text: 'and an aisle for Ana', source: 'web' })
+    await waitFor(() => k.brain.stats.inputs.length === 3)
+    await idle(k, id)
+    assert.equal(input().match(YES)?.length, 1)
+    assert.match(input(), /and an aisle for Ana$/)
+    assert.equal(pending(id), null)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('… and when they stop the turn: nothing starts, and the next one hears of it', async () => {
+  const { k, id, input } = await asks()
+  try {
+    await k.s.conversation.interrupt(id)
+    await idle(k, id)
+    await sleep(40)
+    assert.equal(k.brain.stats.inputs.length, 2)
+    await k.s.conversation.post(id, { text: 'so', source: 'web' })
+    await idle(k, id)
+    assert.equal(input().match(YES)?.length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a turn that says several things: the one that’s meant gets it, or else the last', async () => {
+  const { k, id, react, input } = await chat((t) => (t.input.text.endsWith('go') ? [{ text: 'Done.' }, { tool: 'get_time' }, { text: 'The other?' }] : []))
   try {
     await k.s.conversation.post(id, { text: 'go', source: 'web' })
-    await waitFor(() => says(last(k, id)) === 'Window seat?')
-    react(last(k, id), '👍')
-    // what they write meanwhile still goes into the turn
-    await k.s.conversation.post(id, { text: 'quick', source: 'web' })
-    await waitFor(() => k.brain.stats.steers.length === 1)
-    await waitFor(() => says(last(k, id)) === 'Window it is.')
-    assert.match(k.brain.stats.inputs.at(-1)!.text, /reacted 👍 to your message #\S+: "Window seat\?"$/)
+    await idle(k, id)
+    const said = last(k, id)
+    k.s.conversation.react(said.id, '❤️', true, 'web', 0)
+    assert.deepEqual(
+      react(said, '👍').parts.flatMap((p) => (p.type === 'reaction' ? [[p.emoji, p.part]] : [])),
+      [
+        ['❤️', 0],
+        ['👍', 2],
+      ],
+    )
+    await idle(k, id)
+    assert.match(input(), /reacted ❤️ to your message #\S+: "Done\."\nreacted 👍 to your message #\S+: "The other\?"$/)
+    await k.s.conversation.post(id, { text: 'this', source: 'web', replyTo: { id: said.id, part: 0 } })
+    assert.partialDeepStrictEqual(last(k, id).parts[0], { type: 'reply', messageId: said.id, part: 0, text: 'Done.' })
+    await idle(k, id)
+    assert.match(input(), /\[answers your message #\S+: "Done\."\]\nthis$/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('“Try again” after they gave the computer back: that, and not the 👍 from before', async () => {
+  let fails = true
+  const { k, id, asked, react, input } = await chat((t) => (t.input.text.includes('gave it back') ? (fails ? [{ error: 'boom' }] : [{ text: 'Booked!' }]) : []))
+  try {
+    react(asked, '👍')
+    await idle(k, id)
+    await k.s.conversation.post(id, { text: '', context: 'Sam gave it back.', source: 'takeover' })
+    await idle(k, id)
+    fails = false
+    k.s.conversation.retry(id)
+    await idle(k, id)
+    assert.match(input(), /gave it back/)
+    assert.equal(says(last(k, id)), 'Booked!')
   } finally {
     await k.dispose()
   }
@@ -244,6 +343,7 @@ test('into a turn that goes on without them and still opens: it’s theirs then,
       [
         ['running', true, false],
         ['running', false, true],
+        ['running', false, false],
         ['done', false, false],
       ],
     )
@@ -379,10 +479,7 @@ test('a reply names the message it answers: for the chat, and for the model with
     assert.ok(answers.startsWith(`[answers your message ${short(asked)}: "Want me to book it? one two`) && answers.endsWith('…"]') && answers.length > 480, answers)
     assert.deepEqual([text, rest], ['yes please', []])
 
-    // a piece of it, and one of their own
-    await k.s.conversation.post(id, { text: 'this', source: 'web', replyTo: { id: asked.id, text: '- one' } })
-    await idle(k, id)
-    assert.match(input(), /\n\[answers your message #\S+: "…one two two/)
+    // one of their own
     const again = await k.s.conversation.post(id, { text: 'well?', source: 'web', replyTo: { id: yes.id } })
     assert.deepEqual(again.parts[0], { type: 'reply', messageId: yes.id, mine: true, text: 'yes please' })
     await idle(k, id)

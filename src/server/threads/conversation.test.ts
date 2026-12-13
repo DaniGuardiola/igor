@@ -59,7 +59,7 @@ test('a web message runs the brain and stores the folded reply', async () => {
   }
 })
 
-test('a matrix turn replies with only the text written after the last tool call', async () => {
+test('a matrix turn replies with all that the app shows of it: what’s said before a step, too', async () => {
   const k = makeServices({
     brain: { script: () => [{ text: 'let me check' }, { tool: 'get_time' }, { text: 'it is late' }] },
   })
@@ -69,7 +69,10 @@ test('a matrix turn replies with only the text written after the last tool call'
     await waitFor(() => k.outbound.length === 1, 3000, 'reply')
     const o = k.outbound[0]
     assert.equal(o.kind, 'reply')
-    assert.deepEqual(o.message.parts, [{ type: 'text', text: 'it is late' }])
+    assert.deepEqual(o.message.parts, [
+      { type: 'text', text: 'let me check' },
+      { type: 'text', text: 'it is late' },
+    ])
     const stored = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
     assert.deepEqual(
       stored.parts.map((p) => p.type),
@@ -1002,7 +1005,7 @@ test('a takeover note on the main thread still counts as Sam acting, and they ge
     assert.deepEqual(seen, [{ trigger: 'takeover', userInitiated: true }])
     assert.deepEqual(
       k.outbound.map((o) => [o.kind, o.message.parts.map((p) => p.type)]),
-      [['reply', ['text', 'action']]],
+      [['reply', ['action', 'text']]],
     )
   } finally {
     await k.dispose()
@@ -1082,7 +1085,7 @@ test('the owner writing into a private turn makes it theirs: the reply reaches t
     await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
     off()
     const flags = events.filter((e) => e.type === 'CUSTOM' && e.data.name === 'igor.run' && (e.data.value as any).status === 'running').map((e) => (e.data.value as any).private)
-    assert.deepEqual(flags, [true, false])
+    assert.deepEqual(flags, [true, undefined])
     assert.equal(k.outbound.length, 1)
     assert.equal(k.outbound[0].kind, 'reply')
     assert.match(textOf(k.outbound[0].message), /here is what the helper found$/)
@@ -1153,7 +1156,7 @@ test('a hello asks before it sends something, until the owner writes into it; it
     assert.deepEqual(asked, ['Tell Wren', 'Tell Otto'])
     assert.deepEqual(
       k.outbound.map((o) => [o.kind, o.message.parts.map((p) => p.type)]),
-      [['reply', ['text', 'action']]],
+      [['reply', ['action', 'text']]],
     )
 
     asked.length = 0

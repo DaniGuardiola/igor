@@ -24,8 +24,7 @@ import {
   type Room,
 } from 'matrix-js-sdk'
 import { asEmoji } from '@shared/emoji'
-import { emptyTurn, fold, type Turn } from '@shared/fold'
-import type { Approval, MatrixAccount, Message, ReplyPart, ThreadEvent } from '@shared/types'
+import type { Approval, MatrixAccount, Message, ReactionPart, ReplyPart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { ReactionError, type Outbound, type Services } from '../../services'
 import type { DB } from '../../db'
@@ -107,10 +106,6 @@ export class MatrixChannel {
 
   /** the direct room with the owner for this agent ('' until it is opened on the first connect) */
   private room: string
-  /** the main chat's turn in progress is private (a helper's result…): no typing for it */
-  private privateRun = false
-  /** a reaction of theirs started the turn in progress: no typing until there's something in it */
-  private quiet: Turn | null = null
   private readonly owner: string
   private readonly bot: string
   private readonly server: string
@@ -314,7 +309,7 @@ export class MatrixChannel {
     )
     for (const t of this.connTimers) t.unref()
     this.pollInbound()
-    if (this.deps.s.conversation.isRunning(this.mainThreadId) && !this.privateRun && !this.quiet) this.typingOn()
+    if (this.deps.s.conversation.isRunning(this.mainThreadId) && !this.deps.s.conversation.isQuiet(this.mainThreadId)) this.typingOn()
     // Close approval messages left open (e.g. expired by a restart) so they stop inviting an answer.
     this.deps.s.approvals.pending(this.agentId) // expires approvals left over from a previous process
     this.onApprovalsChanged()
@@ -762,23 +757,15 @@ export class MatrixChannel {
     const t = this.taps.get(threadId)
     if (t) t.lastAt = Date.now()
     const data = ev.data as { type?: string; name?: string; value?: any }
-    if (this.quiet && threadId === this.mainThreadId) {
-      this.quiet = fold(this.quiet, data)
-      if (this.quiet.parts.some((p) => p.type !== 'thinking')) {
-        this.quiet = null
-        this.typingOn()
-      }
-    }
     if (data?.type !== 'CUSTOM') return
     if (data.name === IgorEvent.reaction && threadId === this.mainThreadId) this.reactToOwner(data.value)
     if (data.name === IgorEvent.run && threadId === this.mainThreadId) {
       const status = data.value?.status
-      // a private turn (a helper's result, another assistant) may end with nothing for the owner
-      if (status === 'running') this.privateRun = !!data.value?.private
-      this.quiet = status === 'running' && data.value?.quiet ? emptyTurn : null
-      if (status === 'running' && this.privateRun) this.typingOff()
-      else if (status === 'running' && !this.quiet) this.typingOn()
-      else if (status === 'done' || status === 'error' || status === 'interrupted') {
+      if (status === 'running') {
+        // a turn the owner didn't start, or only reacted to, may end with nothing for them
+        if (data.value.private || data.value.quiet) this.typingOff()
+        else this.typingOn()
+      } else if (status === 'done' || status === 'error' || status === 'interrupted') {
         this.typingOff()
         this.clearEyes()
       }
@@ -790,13 +777,13 @@ export class MatrixChannel {
    * The assistant reacted (react tool) to a message of the owner's: mirror it on Matrix when that
    * message came from there. What the app sent shows it there only, and so do the owner's own.
    */
-  private reactToOwner({ messageId, emojis }: { messageId: string; emojis: string[] }) {
+  private reactToOwner({ messageId, reactions }: { messageId: string; reactions: ReactionPart[] }) {
     const row = this.deps.db.prepare('SELECT source, external_id FROM message WHERE id = ?').get(messageId) as { source: string; external_id: string | null } | undefined
     const target = row?.source === 'matrix' ? row.external_id : null
     if (!target) return
     this.clearEyes() // the reaction is the sign of life
     // the others went out when they came
-    const emoji = emojis.at(-1)
+    const emoji = reactions.at(-1)?.emoji
     if (emoji) this.outbox.push({ label: `reaction ${emoji}`, send: () => this.react(target, emoji, `react-${seenKey(`${target} ${emoji}`).slice(0, 32)}`).then(() => {}) })
   }
 

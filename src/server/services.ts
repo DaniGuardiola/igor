@@ -99,7 +99,7 @@ export interface ThreadsService {
   findByRef(threadId: string, ref: string): Message | null
   latestOfOwner(threadId: string): Message | null
   /** put a reaction on a message, or take it off (ReactionError: it has too many). The same message back: it was so already */
-  react(message: Message, emoji: string, on: boolean): Message
+  react(message: Message, emoji: string, on: boolean, part?: number): Message
   /** what a task sent into other chats, oldest first */
   sent(threadId: string): Message[]
   /** append to the thread's event log + publish on the bus */
@@ -166,15 +166,17 @@ export interface ConversationService {
   post(threadId: string, msg: IncomingMessage): Promise<Message>
   /**
    * The owner's reaction to something an assistant said, or it's taken back. The assistant hears of it with its next turn;
-   * an answer (👍, ❌ …) to what was said last starts that turn. ReactionError: it can't be.
+   * an answer (👍, ❌ …) to what was said last starts that turn. ReactionError: it can't be. `part`: see ReactionPart.
    */
-  react(messageId: string, emoji: string, on: boolean, source: 'web' | 'matrix'): Message
+  react(messageId: string, emoji: string, on: boolean, source: 'web' | 'matrix', part?: number): Message
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
   startTask(agentId: string, opts: { title: string; task: string; context?: string; from: NonNullable<Thread['from']>; parentThreadId?: string | null }): Promise<string>
   /** What failed, once more: a task from its first message, a chat from what the owner wrote last. Throws when it runs, or there's nothing to do again. */
   retry(threadId: string): void
   /** It has work that hasn't started: `for` the provider ("Claude"), or null: only its turn. */
   waiting(threadId: string): { for: string | null } | null
+  /** The turn that goes in a main chat may come to nothing the owner sees (Thread.quiet). */
+  isQuiet(threadId: string): boolean
   /**
    * Start a run from a note only the assistant sees (not stored as a message, not shown): how a new
    * assistant gets to speak first. The run counts as the owner's (web): nothing is pushed elsewhere.

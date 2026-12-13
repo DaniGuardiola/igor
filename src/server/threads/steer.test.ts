@@ -31,9 +31,10 @@ function steering(k: Kit, steer: (input: BrainInput, take: () => Promise<void>) 
   }
 }
 
+const said = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))
 const work: FakeStep[] = [{ text: 'Looking.' }, { tool: 'get_time' }, { wait: 150 }, { text: 'All done.' }]
 
-test('what the owner writes mid-turn is where they wrote it, and the text after it is still the reply on Matrix', async () => {
+test('what the owner writes mid-turn is where they wrote it, and Matrix gets all that was said', async () => {
   const k = makeServices({ brain: { script: () => work, answerSteers: false } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
@@ -45,8 +46,8 @@ test('what the owner writes mid-turn is where they wrote it, and the text after 
     await idle(k, t)
     assert.deepEqual(shape(k, list(k, t).at(-1)!), ['Looking.', '(get_time)', '→ for two', '→ outside', 'All done.'])
     assert.deepEqual(
-      k.outbound.map((o) => o.message.parts),
-      [[{ type: 'text', text: 'All done.' }]],
+      k.outbound.map((o) => said(o.message)),
+      [['Looking.', 'All done.']],
     )
     assert.equal(runs(t).length, 1)
   } finally {
@@ -142,8 +143,8 @@ test('refused only after the turn is over: still where it was written, still ans
       [['Looking.', '(get_time)', '→ for two', 'All done.'], ['And that.']],
     )
     assert.deepEqual(
-      k.outbound.map((o) => (o.message.parts[0] as { text: string }).text),
-      ['All done.', 'And that.'],
+      k.outbound.map((o) => said(o.message)),
+      [['Looking.', 'All done.'], ['And that.']],
     )
     assert.equal(lastUserLine(k.brain.stats.inputs[1].text), 'for two')
   } finally {
@@ -285,7 +286,7 @@ test('pressing stop while the turn ends doesn’t take its answer back', async (
     await k.s.conversation.interrupt(t)
     refuse(new Error('too late'))
     await waitFor(() => k.outbound.length >= 1)
-    assert.deepEqual(k.outbound[0].message.parts, [{ type: 'text', text: 'All done.' }])
+    assert.deepEqual(said(k.outbound[0].message), ['Looking.', 'All done.'])
     assert.equal(runs(t)[0].status, 'done')
   } finally {
     await k.dispose()
@@ -310,4 +311,15 @@ test('the fold: a sentence goes on where it was, calls keep their results, and c
     ['I will look.', 'm1', 'm2', 'done', 'm3', 'action', 'Done.', 'm4'],
   )
   assert.equal(f.finalText(), 'I will look.\n\nDone.')
+})
+
+test('the fold: words begin with a word. A model with nothing to say may write what nobody sees', () => {
+  const f = new RunFold()
+  const say = (messageId: string, delta: string) => f.add({ type: 'TEXT_MESSAGE_CONTENT', messageId, delta })
+  for (const nothing of ['\n\n', ' ', '\u200B', '\u200B\n']) say('t1', nothing)
+  assert.deepEqual(f.result(), [])
+  say('t1', 'Yes.')
+  say('t1', '\n\n')
+  say('t1', 'No.')
+  assert.deepEqual(f.result(), [{ type: 'text', text: 'Yes.\n\nNo.' }])
 })

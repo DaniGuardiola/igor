@@ -75,13 +75,13 @@ function Chat({ agent }: { agent: Agent }) {
   const zone = useProfile().data?.timezone ?? browserTimezone()
   const due = useTodos(agent.id).data?.map((t) => (t.done ? 'none' : dueState(t.due, zone, new Date(now)))) ?? []
   const dot = needs.length ? 'bg-warning' : due.includes('late') ? 'bg-destructive' : due.includes('today') ? 'bg-brand' : null
-  const activity = isHello(thread.state) ? 'idle' : threadActivity(thread.state)
+  const { showsWork } = useShowsWork()
+  const activity = isHello(thread.state) ? 'idle' : threadActivity(thread.state, showsWork)
   const ask = { onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
   const { messages, hasMore, running } = thread.state
   // nobody has answered their hello yet
   const helloOnly = messages.length > 0 && !hasMore && !running && !thread.pending.length && messages.every((m) => m.role === 'assistant')
 
-  const { showsWork } = useShowsWork()
   const status = activity === 'working' ? { text: doing(thread.state, showsWork), className: 'text-brand-text' } : null
 
   return (

@@ -88,7 +88,8 @@ function Chat({ agent }: { agent: Agent }) {
     }, [dock]),
   )
   const ask = { agent, onSend: send, onType: (text: string) => composer.current?.setText(text) }
-  const running = isAtWork(state)
+  const { showsWork } = useShowsWork()
+  const running = isAtWork(state, showsWork)
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
   // nobody has answered their hello yet
   const helloOnly = state.messages.length > 0 && !state.hasMore && !state.running && !thread.pending.length && state.messages.every((x) => x.role === 'assistant')
@@ -163,7 +164,7 @@ const DOCK = 66
 function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHello>[0] }) {
   const { needs, working } = groupTasks(useTasks(agent.id).data ?? [], useAsks(agent.id))
   const { showsWork } = useShowsWork()
-  const activity = isHello(state) ? 'idle' : threadActivity(state)
+  const activity = isHello(state) ? 'idle' : threadActivity(state, showsWork)
   const status =
     activity === 'approval'
       ? { text: 'Needs your OK', look: 'text-warning-foreground' }

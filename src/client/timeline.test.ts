@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { Approval, Message, MessagePart, Takeover, Thread, ThreadEvent } from '@shared/types'
 import { emptyThread, threadReducer, type ThreadState } from '@shared/thread-reducer'
-import { buildTimeline, doing, dayLabel, kept, nearest } from './timeline'
+import { buildTimeline, doing, dayLabel, kept, nearest, newest } from './timeline'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, min)).toISOString()
 const msg = (id: string, role: Message['role'], min: number, runId: string | null = null): Message => ({
@@ -197,13 +197,8 @@ test('what was said into a turn stands where it came, while it runs, when it end
   mock.timers.reset()
 })
 
-test('a message that isn’t here is no gap: the turn stays in one piece', () => {
+test('a message that isn’t here is no gap', () => {
   const stored: Message = { ...msg('a1', 'assistant', 3, 'r1'), parts: [text('One.'), { type: 'interjection', messageId: 'gone' }, text('Two.')] }
-  const items = buildTimeline(state({ messages: [stored] }), { now })
-  assert.deepEqual(
-    items.map((i) => i.kind),
-    ['day', 'assistant'],
-  )
   assert.deepEqual(order(state({ messages: [stored] })), ['One.', 'Two.'])
 })
 
@@ -270,7 +265,7 @@ test('what hasn’t changed is the same object', () => {
     two.map((i) => one.includes(i)),
     [true, true, true, false],
   )
-  const reacted = threadReducer(s, { type: 'react', messageId: 'a1', emojis: ['👍'] })
+  const reacted = threadReducer(s, { type: 'react', messageId: 'a1', reactions: [{ type: 'reaction', emoji: '👍', part: 0 }] })
   assert.deepEqual(
     kept(one, buildTimeline(reacted, { now })).map((i) => one.includes(i)),
     [true, true, false],
@@ -313,6 +308,7 @@ test('texting: steps, thoughts, notes to itself, helpers and other assistants ar
     [
       ['u1', true, false, false],
       ['run-r1-0', false, false, false],
+      ['run-r1-1', false, true, false],
       ['d1', true, true, false],
     ],
     'what’s hidden leaves no gap and no time of its own',
@@ -366,9 +362,10 @@ test('texting: the dots are where the next message comes, unless it’s coming i
     [
       ['run-r1-0', false, true],
       ['run-r1-0', true, false],
-      ['run-r1-0', false, true],
+      ['run-r1-0', false, false],
+      ['run-r1-1', false, true],
     ],
-    'one and the same thing, so the dots become the words',
+    'one and the same thing, so the dots become the words, and the next ones are another',
   )
 })
 
@@ -437,13 +434,12 @@ test('what it is doing, under its name', () => {
   )
 })
 
-test('a turn a reaction started shows nothing until it says or does something', () => {
+test('a turn a reaction started shows nothing while it’s quiet', () => {
   for (const showsWork of [false, true]) {
     const kinds = (s: ThreadState) => buildTimeline(s, { now, showsWork }).map((i) => i.kind)
     assert.deepEqual(kinds(going(null, [], {}, { quiet: true })), ['day', 'user'])
     assert.deepEqual(kinds(going('thinking t', [thought], {}, { quiet: true })), ['day', 'user'])
-    assert.deepEqual(kinds(going(null, [thought, tool('bash', 'running')], {}, { quiet: true })), ['day', 'user', 'assistant'])
-    assert.deepEqual(kinds(going('text m', [text('Boo')], {}, { quiet: true })), ['day', 'user', 'assistant'])
+    assert.deepEqual(kinds(going(null, [thought, tool('bash', 'running')])), ['day', 'user', 'assistant'])
   }
 })
 
@@ -459,19 +455,42 @@ test('texting: while it’s read, only pages that are there', () => {
   assert.deepEqual(look(s), ['> u1'])
 })
 
-test('reactions stand on the message: the last piece of a turn that says something', () => {
-  const reaction: MessagePart = { type: 'reaction', emoji: '👍' }
-  const messages = [msg('u1', 'user', 0), msg('u2', 'user', 1), said('a1', 'assistant', 3, 'r1', text('Looking.'), came('u2'), text('Done.'), tool('bash'), came('u3'), reaction), msg('u3', 'user', 2)]
-  for (const showsWork of [false, true])
+test('a turn that says several things: each is a message, with its own reactions, to be found on its own', () => {
+  const on = (part: number, emoji: string): MessagePart => ({ type: 'reaction', emoji, part })
+  const parts = [text('Looking.'), came('u2'), tool('bash'), text('Done.'), text('The other, too.'), tool('bash'), on(0, '😮'), on(3, '👍')]
+  const s = state({ messages: [msg('u1', 'user', 0), msg('u2', 'user', 1), said('a1', 'assistant', 3, 'r1', ...parts), msg('u3', 'user', 5)] })
+  for (const showsWork of [false, true]) {
+    const items = buildTimeline(s, { now, showsWork })
     assert.deepEqual(
-      buildTimeline(state({ messages }), { now, showsWork }).flatMap((i) => (i.kind === 'assistant' ? [i.reactions] : [])),
-      [[], ['👍']],
+      items.flatMap((i) => (i.kind === 'assistant' ? [[i.key, i.part, i.reactions]] : [])),
+      [
+        ['run-r1-0', 0, ['😮']],
+        ['run-r1-1', 3, ['👍']],
+        ['run-r1-2', 4, []],
+      ],
     )
+    assert.deepEqual(
+      [undefined, 0, 3, 4].map((part) => nearest(items, s.messages, { id: 'a1', part })!.key),
+      ['run-r1-0', 'run-r1-0', 'run-r1-1', 'run-r1-2'],
+    )
+  }
+})
+
+test('what’s new at the end: not the dots, nor what nobody sees', () => {
+  const is = (s: ThreadState) => newest(texting(s))
+  const before = is(state({ messages: [said('u1', 'user', 0, null, text('find a hotel'))] }))
+  assert.equal(is(going(null, [])), before)
+  assert.equal(is(going(null, [tool('bash'), text('Nothing new.')], {}, { private: true })), before)
+  const spoke = is(going('text m', [text('I fou')]))
+  assert.notEqual(spoke, before)
+  assert.equal(is(going(null, [text('I found two.'), tool('bash', 'running')])), spoke)
 })
 
 test('what is looked for and isn’t shown: what’s next to it', () => {
   const s = state({ messages: [msg('u1', 'user', 0), { ...msg('o1', 'user', 1), fromAgent: 'otto' }, msg('a1', 'assistant', 2, 'r1'), said('p1', 'assistant', 3, 'r2', tool('bash'))] })
-  const to = (id: string, showsWork = false) => nearest(buildTimeline(s, { now, showsWork }), s.messages, id)
-  assert.deepEqual([to('u1'), to('o1'), to('p1'), to('gone')], ['u1', 'a1', 'a1', 'gone'])
-  assert.equal(to('o1', true), 'o1')
+  const to = (id: string, showsWork = false) => nearest(buildTimeline(s, { now, showsWork }), s.messages, { id })
+  assert.deepEqual(to('u1'), { key: 'u1', isIt: true })
+  assert.deepEqual([to('o1'), to('p1')], Array(2).fill({ key: 'run-r1-0', isIt: false }))
+  assert.equal(to('gone'), null)
+  assert.deepEqual(to('o1', true), { key: 'o1', isIt: true })
 })

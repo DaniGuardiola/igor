@@ -37,15 +37,15 @@ export class RunFold {
     this.turn = interject(this.turn, messageId)
   }
 
-  /** The message parts, with empty text dropped and unfinished tool calls closed. Empty: it did nothing. */
+  /** The message parts, with unfinished tool calls closed. Empty: it did nothing. */
   result(opts: { interrupted?: boolean } = {}): MessagePart[] {
-    const said = this.turn.parts.filter((p) => (p.type !== 'text' && p.type !== 'thinking') || p.text.trim())
+    const { parts } = this.turn
     // what came before it had done anything is before its message
-    const from = said.findIndex((p) => p.type !== 'interjection')
-    return from < 0 ? [] : closed(said.slice(from), !opts.interrupted)
+    const from = parts.findIndex((p) => p.type !== 'interjection')
+    return from < 0 ? [] : closed(parts.slice(from), !opts.interrupted)
   }
 
-  /** What the agent wrote after its last tool call: the reply (an action card or a message of the owner's doesn't split it). */
+  /** What the agent wrote after its last tool call: what it came to (an action card or a message of the owner's doesn't split it). */
   finalText(): string {
     const texts: string[] = []
     for (let i = this.turn.parts.length - 1; i >= 0; i--) {

@@ -136,10 +136,10 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const emoji = asEmoji(str(args.emoji))
         if (!emoji) return errorResult('emoji must be a single emoji, like 👍.')
         const ref = str(args.message).trim()
-        const message = ref ? s.threads.findByRef(ctx.threadId, ref) : s.threads.latestOfOwner(ctx.threadId)
-        if (message?.role !== 'user') return errorResult(`There is no message ${ref ? `${ref} ` : ''}from ${owner} here to react to. Answer in text instead.`)
+        const message = s.threads.findByRef(ctx.threadId, ref)
+        if (message?.role !== 'user') return errorResult(`There is no message ${ref} from ${owner} here to react to. Answer in text instead.`)
         s.threads.react(message, emoji, true)
-        return text(`Reacted ${emoji} to ${ref || `${owner}'s latest message`}.`)
+        return text(`Reacted ${emoji} to ${ref}.`)
       },
     },
     {
