@@ -136,6 +136,8 @@ export const Manifest = z
         own: z.literal(true).optional(),
         /** one the project registered */
         clientId: line(300).optional(),
+        /** with a code that igor shows and the owner types on the service's page: nothing has to come back, so it takes no secret and no address of igor's */
+        device: z.literal(true).optional(),
         scope: line(500).optional(),
         /** more for the address of the sign-in page */
         params: z.record(z.string(), line(60)).optional(),
@@ -172,6 +174,7 @@ export const Manifest = z
         bad('has to be https://, a name and a path, or a field and a path', 'server', 'url')
     }
     if (m.oauth && !m.server) bad('only for a "server"', 'oauth')
+    if (m.oauth?.device && !m.oauth.clientId) bad('needs a "clientId"', 'oauth', 'device')
     for (const name of Object.keys(m.oauth?.params ?? {})) if (OAUTH_OWN.includes(name)) bad('igor sets that itself', 'oauth', 'params', name)
     if (m.watch) {
       if (!m.builtin && !m.hosts) bad('only for a plugin with code', 'watch')

@@ -459,6 +459,7 @@ test('probe: how one signs in, and which way back it takes', async (t) => {
         authorization_endpoint: `${at()}/a`,
         token_endpoint: `${at()}/t`,
         registration_endpoint: `${at()}/r`,
+        device_authorization_endpoint: `${at()}/d`,
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
       })
@@ -471,8 +472,9 @@ test('probe: how one signs in, and which way back it takes', async (t) => {
   })
   await new Promise<void>((ok) => hub.listen(0, '127.0.0.1', ok))
   t.after(() => hub.close())
-  const [, signIn, here, elsewhere] = await probe(`${at()}/mcp`)
+  const [, signIn, code, here, elsewhere] = await probe(`${at()}/mcp`)
   assert.match(signIn, /^One signs in at http:.*, for read\.$/)
+  assert.equal(code, 'It signs in with a code, too.')
   assert.equal(here, 'It takes http://localhost:7420.')
   assert.match(elsewhere, /^It refuses \(Only localhost\.\) https:/)
 })

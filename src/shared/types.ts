@@ -293,6 +293,8 @@ export interface FlowStep {
   progress: number | null
   /** the thing to press; `url` opens here, null: igor does it on its machine (POST …/connect/act) */
   action: { label: string; url: string | null } | null
+  /** what to type on the page that `action` opens (you) */
+  code: string | null
   fields: FlowField[]
   /** other ways to answer, a button each, or what to pick from (a country has many banks) (ask): its `id` goes back as the value `choice`, and the fields don't matter then */
   choices: { id: string; label: string }[]

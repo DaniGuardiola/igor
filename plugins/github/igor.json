@@ -1,6 +1,6 @@
 {
   "id": "github",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
   "name": "GitHub",
   "about": "Issues, pull requests, notifications and code.",
@@ -9,20 +9,13 @@
   "server": {
     "url": "https://api.githubcopilot.com/mcp/",
     "headers": {
-      "Authorization": "Bearer {token}",
       "X-MCP-Toolsets": "context,issues,notifications,pull_requests,repos"
     }
   },
-  "fields": {
-    "token": {
-      "label": "Access token",
-      "kind": "secret",
-      "placeholder": "ghp_…"
-    }
-  },
-  "link": {
-    "label": "Make one on GitHub",
-    "url": "https://github.com/settings/tokens/new?scopes=repo,read:org,notifications&description=igor"
+  "oauth": {
+    "device": true,
+    "clientId": "Ov23liirRMxNSTUTovog",
+    "scope": "repo read:org notifications"
   },
   "tools": {
     "get_me": "read",

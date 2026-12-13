@@ -1,10 +1,12 @@
 // Signing in on a service's own page (OAuth), for connectors that are an MCP server at an address. The SDK does the
 // protocol: finding the page, registering igor there, PKCE, the tokens. Here is what's igor's: what the owner sees, the
-// way back, where a sign-in is kept, and that parallel calls don't lose it.
+// way back (or a code to type there, which needs none), where a sign-in is kept, and that parallel calls don't lose it.
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
 import {
   auth,
+  discoverOAuthServerInfo,
   extractWWWAuthenticateParams,
   refreshAuthorization,
   selectClientAuthMethod,
@@ -13,8 +15,10 @@ import {
   type OAuthDiscoveryState,
 } from '@modelcontextprotocol/sdk/client/auth.js'
 import { InvalidClientError, InvalidGrantError, OAuthError, ServerError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
-import type { OAuthClientInformationMixed, OAuthMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { OAuthTokensSchema, type OAuthClientInformationMixed, type OAuthMetadata, type OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
+import { z } from 'zod'
 import type { Manifest } from '@shared/plugin'
 import { settings } from '../config'
 import { errMsg, writePrivateJson } from '../connectors/common'
@@ -145,6 +149,11 @@ export async function signIn(flow: ConnectFlow, to: SignInTo): Promise<{ provide
     throw new Error(`Couldn’t reach ${name}.`)
   })
   const options = { serverUrl: to.url, resourceMetadataUrl: about.resourceMetadataUrl, scope: oauth.scope ?? about.scope, fetchFn: request }
+  const save = () => writePrivateJson(to.file, kept)
+  if (oauth.device) {
+    kept = { ...kept, ...(await withCode(flow, name, client!.id, options)) }
+    return { provider, save }
+  }
 
   /** the address of its page; the first time igor registers itself there */
   async function open(): Promise<URL> {
@@ -176,12 +185,58 @@ export async function signIn(flow: ConnectFlow, to: SignInTo): Promise<{ provide
       const [from, asked] = [query.get('iss'), kept.discovery?.authorizationServerMetadata?.issuer]
       if (from && asked && new URL(from).href !== new URL(asked).href) throw new Error(`${from} answered instead of ${asked}`)
       await auth(provider, { ...options, authorizationCode: code })
-      return { provider, save: () => writePrivateJson(to.file, kept) }
+      return { provider, save }
     } catch (e) {
       if (flow.signal.aborted) throw new FlowStopped()
       log.warn(`${name}: signing in failed: ${errMsg(e)}`)
       if (client && (e instanceof InvalidClientError || e instanceof UnauthorizedClientError)) throw new Error(`${name} doesn’t take that client ID and secret.`)
       wrong = e instanceof OAuthError && !(e instanceof ServerError) && e.message ? e.message.slice(0, 200) : `${name} didn’t finish the sign-in.`
+    }
+  }
+}
+
+const Code = z.object({ device_code: z.string(), user_code: z.string(), verification_uri: z.url({ protocol: /^https?$/ }), expires_in: z.number(), interval: z.number().default(5) })
+
+/** The owner types a code on the service's page, and igor asks the service until they did (RFC 8628). */
+async function withCode(
+  flow: ConnectFlow,
+  name: string,
+  client_id: string,
+  { serverUrl, scope, fetchFn, ...options }: { serverUrl: string; resourceMetadataUrl?: URL; scope?: string; fetchFn: FetchLike },
+): Promise<Pick<Kept, 'discovery' | 'tokens'>> {
+  const no = (why: unknown): never => {
+    if (flow.signal.aborted) throw new FlowStopped()
+    log.warn(`${name}: no sign-in with a code: ${errMsg(why)}`)
+    throw new Error(`${name} doesn’t let igor sign in.`)
+  }
+  /** what's wrong is in its `error`, whatever the status; nothing in it: it couldn't be asked */
+  const ask = (url: string, more: Record<string, string>): Promise<Record<string, unknown>> =>
+    fetchFn(url, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams({ client_id, ...more }) })
+      .then(async (r) => (await r.json()) ?? {})
+      .catch(() => ({}))
+
+  const discovery = await discoverOAuthServerInfo(serverUrl, { ...options, fetchFn }).catch(no)
+  const service = discovery.authorizationServerMetadata as OAuthMetadata | undefined
+  // a code that nobody typed in time is followed by another one
+  for (;;) {
+    const given = await ask(String(service?.device_authorization_endpoint), { ...(scope && { scope }) })
+    const code = Code.safeParse(given)
+    if (!code.success) return no(given.error ?? code.error)
+    const { device_code, user_code, verification_uri, expires_in, interval } = code.data
+    flow.you({ title: `Sign in to ${name}`, code: user_code, action: { label: `Open ${name}`, url: verification_uri } })
+    const over = Date.now() + expires_in * 1000
+    for (let every = interval; ;) {
+      await sleep(every * 1000, undefined, { signal: flow.signal }).catch(no)
+      const said = await ask(service!.token_endpoint, { device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
+      if (said.access_token) {
+        flow.working('Signing in')
+        return { discovery, tokens: await OAuthTokensSchema.parseAsync(said).catch(no) }
+      }
+      if (said.error === 'access_denied') throw new Error(`${name} said no.`)
+      // whatever it calls it once the code is over; while it can't be asked, there's no other code to get either
+      if (said.error === 'expired_token' || (said.error && Date.now() > over)) break
+      if (said.error === 'slow_down') every += 5
+      else if (said.error && said.error !== 'authorization_pending') no(said.error)
     }
   }
 }

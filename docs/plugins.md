@@ -240,6 +240,14 @@ If the service runs an MCP server, the plugin is only `igor.json` and an icon. `
 `bun plugins probe acme` asks the server what it wants: nothing, a key, or a sign-in, and whether igor can sign in there.
 
 - **A sign-in on the service's page** is `"oauth": {}`. igor does all of it.
+- **A service that igor can't register itself at** takes an app you register there: its public client ID goes in `clientId`. With
+  `"device": true` the owner types a code on the service's page instead of being sent back to igor, which needs no secret and works from
+  every device. The service has to support that (the probe says so):
+
+  ```json
+  "oauth": { "device": true, "clientId": "your-client-id", "scope": "read" },
+  ```
+
 - **A key** is a field, and goes into a header:
 
   ```json
@@ -268,7 +276,7 @@ It has to be the service's own server, or one at an address the owner types.
 | `again` | what connecting it once more is for, like "Add or renew a bank". Without it, "Use another account", or "Change…" when it has `fields` |
 | `hosts` | it has code, and up to 10 names it can reach, over https |
 | `server` | `url` and `headers` of an MCP server, with `{field}` for what the owner typed |
-| `oauth` | sign in on the service's page. `scope`: what to ask for. `params`: more for the address of the sign-in page. `own: true`: the owner brings a client ID and secret. `clientId`: one you registered |
+| `oauth` | sign in on the service's page. `scope`: what to ask for. `params`: more for the address of the sign-in page. `own: true`: the owner brings a client ID and secret. `clientId`: one you registered. `device: true`: with that and a code |
 | `fields` | up to one step of questions: `label`, `kind` (`text`, `secret` or `file`), `placeholder`, `help` |
 | `link` | a button beside them: `label`, `url` |
 | `tools` | by name: an effect, `"off"`, or `effect` with more: `label` (what its page calls it), `said` (how the chat calls it, while and after), `line` (what the owner is asked, with `{argument}`s; without it, what `said` says), `about` (instead of the server's own description). One that asks first needs `said` or `line` |

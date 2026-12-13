@@ -61,6 +61,7 @@ test('what a manifest may not say', () => {
     ['an address instead of a name', { ...code, hosts: ['192.168.1.1'] }],
     ['signing in without a server', { ...code, oauth: {} }, /only for a "server"/],
     ['what igor says when signing in', { ...server, oauth: { params: { redirect_uri: 'https://example.com' } } }, /igor sets that itself/],
+    ['a code without an app of the project’s', { ...server, oauth: { device: true } }, /needs a "clientId"/],
     ['a watch of a server', { ...server, watch: code.watch }, /only for a plugin with code/],
     ['an example that can not match', { ...code, watch: { ...(code.watch as Input), example: { city: 'Brest' } } }, /isn't in "match"/],
     ['an id of igor', { ...server, id: 'todo' }, /igor uses that word itself/],

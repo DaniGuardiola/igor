@@ -208,6 +208,18 @@ function makeFlows(speed: number) {
       await pause(600, f.signal)
       await f.ask({ title: 'Which coast?', choices: Array.from({ length: 40 }, (_, i) => ({ id: String(i), label: `${['North', 'South', 'East', 'West'][i % 4]} coast ${i + 1}` })) })
     },
+    // the first code isn't typed in time
+    async github(f) {
+      for (const [code, ms] of [
+        ['WDJB-MJHT', 15_000],
+        ['KXRN-PQZV', 10_000],
+      ] as const) {
+        f.you({ title: 'Sign in to GitHub', code, action: { label: 'Open GitHub', url: 'https://github.com/login/device' } })
+        await pause(ms, f.signal)
+      }
+      f.working('Signing in')
+      await pause(900, f.signal)
+    },
   } satisfies typeof apps)
 
   /** on the service's own page */

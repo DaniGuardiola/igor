@@ -209,6 +209,7 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
     voice.stop()
   }
   const isRecording = voice.state !== 'idle'
+  useStay(isRecording)
   const { cancel } = voice
   useEffect(() => {
     if (!isRecording) return

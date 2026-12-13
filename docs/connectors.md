@@ -90,7 +90,7 @@ that. Many banks answer only four times a day.
 - **Weather** and **Flights** need nothing.
 - **Notion, Linear, Todoist, TickTick, Atlassian, ClickUp, Airtable, Canva, Evernote, Fastmail, Granola and Raindrop.io**: press
   **Connect** and sign in on their page.
-- **GitHub** needs a token: the button opens the page where you make one.
+- **GitHub**: press **Connect** and type the code igor shows you on GitHub's page. A company may have to allow igor first.
 - **[Google Calendar](../plugins/googlecalendar/README.md)** and **[Google Drive](../plugins/googledrive/README.md)** need a project of
   your own at Google, once.
 - **[Home Assistant](../plugins/homeassistant/README.md)** needs its address and a token.

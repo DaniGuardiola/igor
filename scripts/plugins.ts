@@ -391,6 +391,7 @@ export async function probe(url: string): Promise<string[]> {
     const metadata = await discoverAuthorizationServerMetadata(server).catch(() => undefined)
     if (!metadata) return [...out, 'It says nothing about signing in: it needs a key, or it isn’t an MCP server.']
     out.push(`One signs in at ${metadata.issuer}${about?.scopes_supported ? `, for ${about.scopes_supported.join(' ')}` : ''}.`)
+    if ('device_authorization_endpoint' in metadata) out.push('It signs in with a code, too.')
     if (!metadata.registration_endpoint) return [...out, 'igor can’t register itself there: it takes a client of the project’s or the owner’s.']
     for (const home of ['http://localhost:7420', 'https://igor.example.com']) {
       const clientMetadata = { client_name: 'igor', redirect_uris: [home + BACK_PATH], grant_types: ['authorization_code', 'refresh_token'], token_endpoint_auth_method: 'none' }

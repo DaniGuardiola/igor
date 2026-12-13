@@ -13,6 +13,7 @@ import { useAppEvents } from '@client/app-events'
 import { useConnection } from '@client/connection'
 import { openSharedAppEvents } from './lib/app-events'
 import { useDesktopCommand } from './lib/desktop'
+import { keepCurrent } from './lib/stale'
 import { queryClient } from '@client/queries'
 import { useIsDark, useSystemThemeSync } from './lib/theme'
 import { loadAllPages, router } from './router'
@@ -57,6 +58,8 @@ function App() {
 
 // the first page comes first
 window.addEventListener('load', () => (window.requestIdleCallback ?? setTimeout)(() => void loadAllPages()))
+
+keepCurrent((look) => router.subscribe('onResolved', look))
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
