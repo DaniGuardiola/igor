@@ -551,23 +551,22 @@ test('igor says what it is and where, and from elsewhere only does what works th
 
 test('the news: what waits for an OK, and what assistants wrote by themselves', async () => {
   assert.deepEqual((await api('GET', '/api/news')).json, [])
-  const reply = (text: string, push: boolean) => k.s.conversation.deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text }], source: 'schedule', push })
-  reply('an answer in an open chat', false)
-  const { id, createdAt } = reply(`Call the dentist.\n\n${'x'.repeat(400)}`, true)
+  const reply = (text: string) => k.s.conversation.deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text }], source: 'schedule' })
+  const { id, createdAt } = reply(`Call the **dentist**.\n\n${'x'.repeat(400)}`)
   const pending = k.s.approvals.pending
   const asked = { id: 'a1', agentId: agent.id, title: 'Send an email to Ana', createdAt: '2999-01-01T00:00:00.000Z' }
   k.s.approvals.pending = () => [asked, { ...asked, agentId: 'deleted' }] as any
   try {
     const { slug } = k.s.agents.get(agent.id)!
     const [message, approval, ...more] = (await api('GET', '/api/news')).json
-    assert.deepEqual({ ...message, text: message.text.slice(0, 20) }, { id, kind: 'message', from: agent.name, text: 'Call the dentist. xx', path: `/a/${slug}`, at: createdAt })
+    assert.deepEqual({ ...message, text: message.text.slice(0, 20) }, { id, kind: 'message', from: agent.name, text: 'Call the dentist. xx', path: `/a/${slug}?m=${id}`, at: createdAt })
     assert.equal(message.text.length, 300)
     assert.deepEqual(approval, { id: 'a1', kind: 'approval', from: agent.name, text: 'Send an email to Ana', path: `/a/${slug}`, at: asked.createdAt })
     assert.deepEqual(more, [])
   } finally {
     k.s.approvals.pending = pending
   }
-  for (let i = 0; i < 30; i++) reply(`${i}`, true)
+  for (let i = 0; i < 30; i++) reply(`${i}`)
   const all = (await api('GET', '/api/news')).json
   assert.deepEqual([all.length, all.at(-1).text], [20, '29'])
 })

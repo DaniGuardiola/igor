@@ -166,7 +166,7 @@ export function createTakeovers(s: Services, hooks: { onChange?: () => void } = 
       try {
         // an expired request isn't the owner acting: it must not count as them talking to the agent
         const source = outcome === 'expired' ? 'system' : 'takeover'
-        await s.conversation.post(r.thread_id, { text: finishText(outcome, r.reason, note), source })
+        await s.conversation.post(r.thread_id, { text: '', context: finishText(outcome, r.reason, note), source })
       } catch (e) {
         log.error('could not tell the agent the takeover ended', e)
       }

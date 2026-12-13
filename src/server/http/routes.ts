@@ -14,6 +14,7 @@ import { matrixRoutes } from './routes/matrix'
 import { memoryRoutes } from './routes/memory'
 import { planRoutes } from './routes/plans'
 import { profileRoutes } from './routes/profile'
+import { searchRoutes } from './routes/search'
 import { threadRoutes } from './routes/threads'
 import { serviceRoutes } from './service-api'
 import { frame, sseResponse } from './sse'
@@ -27,6 +28,7 @@ const ROUTES = [
   planRoutes,
   fileRoutes,
   approvalRoutes,
+  searchRoutes,
   connectorRoutes,
   brainRoutes,
   matrixRoutes,

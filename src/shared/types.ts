@@ -42,7 +42,7 @@ export interface Thread {
   title: string
   parentThreadId: string | null
   status: ThreadStatus
-  /** main: messages the owner hasn't seen */
+  /** main: messages the owner hasn't seen (100: or more) */
   unread: number
   /** main: the last thing said, one line */
   last: { text: string; at: string; role: 'user' | 'assistant' } | null
@@ -534,7 +534,7 @@ export interface ServiceStatus {
 /** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */
 export interface News {
   id: string
-  /** an approval is gone once it is answered; a message stays until newer ones take its place */
+  /** an approval is gone once it is answered, a message once it is read */
   kind: 'approval' | 'message'
   /** the assistant's name */
   from: string

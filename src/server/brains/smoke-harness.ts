@@ -117,6 +117,7 @@ export function stubServices(agent: Agent, home: string, events: { threadId: str
     get: () => null,
     messages: () => ({ messages: [], hasMore: false }),
   } as unknown as Services['threads']
+  s.connectors = { words: () => null } as unknown as Services['connectors']
   // the container is expected to run already (no start, no image work)
   s.computer = {
     status: async () => ({ state: 'running' }),

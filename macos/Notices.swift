@@ -23,7 +23,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
                 content.title = item.headline
                 content.body = item.text
                 content.sound = .default
-                content.threadIdentifier = item.path
+                content.threadIdentifier = item.from
                 content.userInfo = ["path": item.path]
                 center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: nil))
             }

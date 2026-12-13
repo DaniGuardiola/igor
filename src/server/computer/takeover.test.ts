@@ -63,8 +63,8 @@ test('request → open → done, with events and the follow-up message', async (
   assert.equal(posted.length, 1)
   assert.equal(posted[0].threadId, 'task-1')
   assert.equal(posted[0].msg.source, 'takeover')
-  assert.match(posted[0].msg.text, /^The user finished on the computer: done/)
-  assert.match(posted[0].msg.text, /all good/)
+  assert.match(posted[0].msg.context, /^The user finished on the computer: done/)
+  assert.match(posted[0].msg.context, /all good/)
   // idempotent
   await t.finish(token, 'cant')
   assert.equal(posted.length, 1)
@@ -82,7 +82,7 @@ test("can't → cancelled", async () => {
     events.map((e) => e.threadId),
     ['m'],
   )
-  assert.match(posted.at(-1).msg.text, /couldn't do it/)
+  assert.match(posted.at(-1).msg.context, /couldn't do it/)
 })
 
 test('unknown or malformed tokens', async () => {
@@ -108,7 +108,7 @@ test('old open takeovers expire with a note to the agent', async () => {
     ],
   )
   assert.equal(openTakeover(), null)
-  assert.match(posted.at(-1).msg.text, /expired/)
+  assert.match(posted.at(-1).msg.context, /expired/)
 })
 
 test('finishText variants', () => {

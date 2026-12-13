@@ -49,7 +49,7 @@ export class RunFold {
   private parts: MessagePart[] = []
   /** messageId of the text/thinking part currently at the end, if any */
   private lastId: string | null = null
-  private tools = new Map<string, number>()
+  private tools = new Map<string, ToolPart>()
   private userMessageIds = new Set<string>()
   error: string | null = null
   /** called when a show_action call succeeded and its card joined the message */
@@ -77,15 +77,16 @@ export class RunFold {
       case 'TOOL_CALL_START': {
         const id = String(ev.toolCallId)
         if (this.tools.has(id)) return
-        this.tools.set(id, this.parts.length)
-        this.parts.push({
+        const part: ToolPart = {
           type: 'tool',
           toolCallId: id,
           name: cleanToolName(String(ev.toolCallName ?? ev.toolName ?? 'tool')),
           args: '',
           status: 'running',
           ...(ev.words ? { words: ev.words as ToolWords } : {}),
-        })
+        }
+        this.tools.set(id, part)
+        this.parts.push(part)
         this.lastId = null
         return
       }
@@ -148,14 +149,24 @@ export class RunFold {
     return this.parts.filter((p): p is ActionPart => p.type === 'action')
   }
 
+  /** the owner wrote this message now, while it was at work */
+  interject(messageId: string) {
+    this.parts.push({ type: 'interjection', messageId })
+  }
+
+  /** that message waits for the next run */
+  withdraw(messageId: string) {
+    this.parts = this.parts.filter((p) => p.type !== 'interjection' || p.messageId !== messageId)
+  }
+
   private tool(id: unknown): ToolPart | null {
-    const i = this.tools.get(String(id))
-    return i === undefined ? null : (this.parts[i] as ToolPart)
+    return this.tools.get(String(id)) ?? null
   }
 
   private appendText(type: 'text' | 'thinking', id: string, delta: string) {
     if (!delta) return
-    const last = this.parts[this.parts.length - 1]
+    // a sentence goes on where it was, also when the owner wrote in the middle of it
+    const last = this.parts.findLast((p) => p.type !== 'interjection')
     if (last && last.type === type && this.lastId === id) {
       last.text += delta
       return
@@ -164,11 +175,13 @@ export class RunFold {
     this.lastId = id
   }
 
-  /** The message parts, with empty text dropped and unfinished tool calls closed. */
+  /** The message parts, with empty text dropped and unfinished tool calls closed. Empty: it did nothing. */
   result(opts: { interrupted?: boolean } = {}): MessagePart[] {
     const out: MessagePart[] = []
     for (const p of this.parts) {
       if ((p.type === 'text' || p.type === 'thinking') && !p.text.trim()) continue
+      // written before it had done anything: that's before its message
+      if (p.type === 'interjection' && !out.length) continue
       if (p.type === 'tool' && p.status === 'running') {
         out.push({ ...p, status: opts.interrupted ? 'error' : 'done', result: p.result ?? (opts.interrupted ? 'Stopped' : undefined) })
         continue
@@ -178,7 +191,7 @@ export class RunFold {
     return out
   }
 
-  /** What the agent wrote after its last tool call: the reply (an action card doesn't split it). */
+  /** What the agent wrote after its last tool call: the reply (an action card or a message of the owner's doesn't split it). */
   finalText(): string {
     const texts: string[] = []
     for (let i = this.parts.length - 1; i >= 0; i--) {

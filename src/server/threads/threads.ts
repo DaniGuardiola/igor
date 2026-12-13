@@ -1,12 +1,13 @@
 // Thread storage: threads, messages (+ full-text index), and the per-thread AG-UI event log.
 import { nanoid } from 'nanoid'
-import type { BrainId, Message, MessagePart, TaskOrigin, Thread, ThreadEvent } from '@shared/types'
+import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 import type { Services, ThreadsService } from '../services'
 import { bus } from '../bus'
 import { getDb, now } from '../db'
 import { logger } from '../log'
+import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchWords, visibleText } from './visible'
 
 const log = logger('threads')
 
@@ -15,6 +16,13 @@ const EVENT_TTL_MS = 2 * 24 * 60 * 60 * 1000
 const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000
 /** Longest string kept inside a stored event (tool results can be huge). */
 const MAX_EVENT_STRING = 20_000
+/** messages on each side of the one a page is asked for */
+const AROUND = 30
+const MAX_HITS = 30
+/** nobody counts further than this ("99+") */
+const MANY = 100
+/** the newest runs of one schedule or watch */
+const RUNS_OF_ONE = 20
 
 interface ThreadRow {
   id: string
@@ -27,6 +35,7 @@ interface ThreadRow {
   status: string
   source: string | null
   source_id: string | null
+  read_at: string | null
   created_at: string
   updated_at: string
 }
@@ -41,8 +50,12 @@ interface MessageRow {
   external_id: string | null
   context: string | null
   from_agent: string | null
+  /** the thread its run is in */
+  run_thread: string | null
   created_at: string
 }
+
+const MESSAGE = 'SELECT m.*, r.thread_id AS run_thread FROM message m LEFT JOIN run r ON r.id = m.run_id'
 
 interface EventRow {
   seq: number
@@ -50,21 +63,6 @@ interface EventRow {
   type: string
   data: string
 }
-
-export const rowToThread = (r: ThreadRow): Thread => ({
-  id: r.id,
-  agentId: r.agent_id,
-  kind: r.kind as Thread['kind'],
-  title: r.title,
-  parentThreadId: r.parent_thread_id,
-  status: r.status as Thread['status'],
-  unread: 0,
-  last: null,
-  from: r.source ? { kind: r.source as TaskOrigin, id: r.source_id } : null,
-  lastRun: null,
-  createdAt: r.created_at,
-  updatedAt: r.updated_at,
-})
 
 function parseParts(json: string): MessagePart[] {
   try {
@@ -82,7 +80,7 @@ const rowToMessage = (r: MessageRow): Message => ({
   parts: parseParts(r.parts),
   source: r.source as Message['source'],
   runId: r.run_id,
-  taskId: null,
+  taskId: r.run_thread === r.thread_id ? null : r.run_thread,
   fromAgent: r.from_agent,
   context: r.context,
   createdAt: r.created_at,
@@ -163,7 +161,7 @@ export function ftsQuery(q: string): string | null {
   return words.map((w) => `"${w}"`).join(' ')
 }
 
-export function createThreads(_s: Services): ThreadsService & { pruneEvents(): number; dispose(): void } {
+export function createThreads(s: Services): ThreadsService & { pruneEvents(): number; dispose(): void } {
   const db = () => getDb()
   /** last seq per thread; seeded lazily from the db and cleared on prune (the db keeps the max row) */
   const seqs = new Map<string, number>()
@@ -212,10 +210,59 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     if (t) bus.publish({ type: 'thread.changed', threadId, agentId: t.agent_id })
   }
 
+  /** how much an assistant said since the owner last looked */
+  const unread = (threadId: string, readAt: string | null): number =>
+    (
+      db()
+        .prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ? AND m.created_at > ? AND m.role = 'assistant' AND ${IS_VISIBLE} LIMIT ${MANY})`)
+        .get(threadId, readAt ?? '') as { n: number }
+    ).n
+
+  /** the last thing the owner or the assistant said */
+  function last(threadId: string): Thread['last'] {
+    const row = db()
+      .prepare(
+        `SELECT m.role, m.parts, m.created_at FROM message m
+          WHERE m.thread_id = ? AND (m.role = 'assistant' OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE}
+          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`,
+      )
+      .get(threadId) as Pick<MessageRow, 'role' | 'parts' | 'created_at'> | undefined
+    return row ? { text: oneLine(parseParts(row.parts)), at: row.created_at, role: row.role as 'user' | 'assistant' } : null
+  }
+
+  function lastRun(threadId: string): TaskRun | null {
+    const waiting = s.conversation?.waiting(threadId)
+    if (waiting) return { status: 'waiting', waitingFor: waiting.for, error: null, sentToUser: false, startedAt: null, endedAt: null }
+    const r = db()
+      .prepare(
+        `SELECT status, error, sent_to_user AS sent, started_at AS startedAt, ended_at AS endedAt FROM run
+          WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(threadId) as { status: 'running' | 'done' | 'error' | 'interrupted'; error: string | null; sent: number; startedAt: string; endedAt: string | null } | undefined
+    if (!r) return null
+    const { status, startedAt, endedAt } = r
+    return { status: status === 'interrupted' ? 'stopped' : status, waitingFor: null, error: status === 'error' ? r.error : null, sentToUser: !!r.sent, startedAt, endedAt }
+  }
+
+  const toThread = (r: ThreadRow): Thread => ({
+    id: r.id,
+    agentId: r.agent_id,
+    kind: r.kind as Thread['kind'],
+    title: r.title,
+    parentThreadId: r.parent_thread_id,
+    status: r.status as Thread['status'],
+    ...(r.kind === 'main' ? { unread: unread(r.id, r.read_at), last: last(r.id), lastRun: null } : { unread: 0, last: null, lastRun: lastRun(r.id) }),
+    from: r.source ? { kind: r.source as TaskOrigin, id: r.source_id } : null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  })
+
+  const newestMessage = (threadId: string) => (db().prepare('SELECT MAX(created_at) AS m FROM message WHERE thread_id = ?').get(threadId) as { m: string | null }).m
+
   return {
     get(id) {
       const row = db().prepare('SELECT * FROM thread WHERE id = ?').get(id) as ThreadRow | undefined
-      return row ? rowToThread(row) : null
+      return row ? toThread(row) : null
     },
 
     getSession(id) {
@@ -241,11 +288,19 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
       return this.get(id)!
     },
 
-    listTasks(agentId, limit = 50) {
-      const rows = db()
-        .prepare(`SELECT * FROM thread WHERE agent_id = ? AND kind = 'task' ORDER BY updated_at DESC LIMIT ?`)
-        .all(agentId, Math.max(1, Math.min(500, limit))) as unknown as ThreadRow[]
-      return rows.map(rowToThread)
+    listTasks(agentId, of) {
+      const list = (where: string, ...args: (string | number)[]) =>
+        (
+          db()
+            .prepare(`SELECT *${where}`)
+            .all(...args) as unknown as ThreadRow[]
+        ).map(toThread)
+      if (of) return list(` FROM thread WHERE agent_id = ? AND source_id = ? AND kind = 'task' ORDER BY created_at DESC, rowid DESC LIMIT ?`, agentId, of, RUNS_OF_ONE)
+      return [
+        ...list(` FROM thread WHERE agent_id = ? AND kind = 'task' AND source_id IS NULL ORDER BY updated_at DESC LIMIT 50`, agentId),
+        // with MAX, SQLite takes the other columns from the newest row
+        ...list(`, MAX(created_at) FROM thread WHERE agent_id = ? AND kind = 'task' AND source_id IS NOT NULL GROUP BY source_id ORDER BY updated_at DESC LIMIT 50`, agentId),
+      ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     },
 
     setStatus(id, status) {
@@ -254,21 +309,39 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     },
 
     messages(threadId, opts = {}) {
+      /** one more than asked for, so it shows whether there are others */
+      const page = (than: '<' | '>', at: { created_at: string; rowid: number }, limit: number) => {
+        const order = than === '<' ? 'DESC' : 'ASC'
+        const rows = db()
+          .prepare(`${MESSAGE} WHERE m.thread_id = ? AND (m.created_at, m.rowid) ${than} (?, ?) ORDER BY m.created_at ${order}, m.rowid ${order} LIMIT ?`)
+          .all(threadId, at.created_at, at.rowid, limit + 1) as unknown as MessageRow[]
+        const messages = rows.slice(0, limit).map(rowToMessage)
+        return { messages: than === '<' ? messages.reverse() : messages, others: rows.length > limit }
+      }
       const limit = Math.max(1, Math.min(200, opts.limit ?? 50))
-      const rows = (opts.before
-        ? db()
-            .prepare(`SELECT * FROM message WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
-            .all(threadId, opts.before, limit + 1)
-        : db()
-            .prepare(`SELECT * FROM message WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
-            .all(threadId, limit + 1)) as unknown as MessageRow[]
-      const hasMore = rows.length > limit
-      return { messages: rows.slice(0, limit).reverse().map(rowToMessage), hasMore }
+      if (opts.around) {
+        const at = db().prepare('SELECT rowid, created_at FROM message WHERE id = ? AND thread_id = ?').get(opts.around, threadId) as { rowid: number; created_at: string } | undefined
+        if (!at) return { messages: [], hasMore: false, hasNewer: false }
+        const older = page('<', at, AROUND)
+        // from just before it, so it's the first of these
+        const newer = page('>', { ...at, rowid: at.rowid - 1 }, AROUND + 1)
+        return { messages: [...older.messages, ...newer.messages], hasMore: older.others, hasNewer: newer.others }
+      }
+      if (opts.after) {
+        const { messages, others } = page('>', { created_at: opts.after, rowid: Number.MAX_SAFE_INTEGER }, limit)
+        const older = db().prepare('SELECT 1 FROM message WHERE thread_id = ? AND created_at <= ? LIMIT 1').get(threadId, opts.after)
+        return { messages, hasMore: !!older, hasNewer: others }
+      }
+      const { messages, others } = page('<', { created_at: opts.before ?? '9999', rowid: 0 }, limit)
+      return { messages, hasMore: others, hasNewer: false }
     },
 
     addMessage(m) {
       const id = m.id ?? nanoid(16)
-      const createdAt = now()
+      // each one later than the one before it: pages, what was read and the order all go by it
+      const before = newestMessage(m.threadId)
+      const time = now()
+      const createdAt = before && before >= time ? new Date(Date.parse(before) + 1).toISOString() : time
       const parts = JSON.stringify(m.parts)
       const text = [m.context, messageText(m.parts)].filter(Boolean).join('\n')
       const d = db()
@@ -285,17 +358,17 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
         d.exec('ROLLBACK')
         throw e
       }
-      return { id, threadId: m.threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId, taskId: null, fromAgent: m.fromAgent ?? null, context: m.context ?? null, createdAt }
+      return this.findMessage(id)!
     },
 
     findMessage(id) {
-      const row = db().prepare('SELECT * FROM message WHERE id = ?').get(id) as MessageRow | undefined
+      const row = db().prepare(`${MESSAGE} WHERE m.id = ?`).get(id) as MessageRow | undefined
       return row ? rowToMessage(row) : null
     },
 
     findByExternalId(externalId) {
       if (!externalId) return null
-      const row = db().prepare('SELECT * FROM message WHERE external_id = ? LIMIT 1').get(externalId) as MessageRow | undefined
+      const row = db().prepare(`${MESSAGE} WHERE m.external_id = ? LIMIT 1`).get(externalId) as MessageRow | undefined
       return row ? rowToMessage(row) : null
     },
 
@@ -318,12 +391,38 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     lastSeq,
 
     markRead(id, at) {
+      const thread = db().prepare("SELECT read_at FROM thread WHERE id = ? AND kind = 'main'").get(id) as { read_at: string | null } | undefined
+      if (!thread) return
       // a clock that's ahead must not mark what is still to come
-      const upTo = [new Date(at).toISOString(), now()].sort()[0]
-      db().prepare("UPDATE thread SET read_at = ? WHERE id = ? AND kind = 'main' AND (read_at IS NULL OR read_at < ?)").run(upTo, id, upTo)
+      const newest = [now(), newestMessage(id) ?? ''].sort()[1]
+      const upTo = [new Date(at).toISOString(), newest].sort()[0]
+      if (thread.read_at && thread.read_at >= upTo) return
+      const before = unread(id, thread.read_at)
+      db().prepare('UPDATE thread SET read_at = ? WHERE id = ?').run(upTo, id)
+      if (unread(id, upTo) !== before) changed(id)
     },
 
-    search: () => [],
+    search(query) {
+      const words = searchWords(query)
+      if (!words.length) return []
+      const rows = db()
+        .prepare(
+          `SELECT m.id, m.thread_id, m.role, m.parts, m.created_at, t.agent_id FROM message_fts f
+             JOIN message m ON m.id = f.message_id
+             JOIN thread t ON t.id = m.thread_id AND t.kind = 'main'
+            WHERE message_fts MATCH ? AND m.role IN ('user', 'assistant')
+            ORDER BY f.rowid DESC`, // as they came in, so it needn't look at more than it takes
+        )
+        .iterate(searchQuery(words)) as unknown as Iterable<Pick<MessageRow, 'id' | 'thread_id' | 'role' | 'parts' | 'created_at'> & { agent_id: string }>
+      const hits: SearchHit[] = []
+      for (const r of rows) {
+        // the index has what only the model reads, too
+        const found = excerpt(visibleText(parseParts(r.parts)), words)
+        if (found) hits.push({ threadId: r.thread_id, agentId: r.agent_id, messageId: r.id, role: r.role as SearchHit['role'], at: r.created_at, excerpt: found })
+        if (hits.length === MAX_HITS) break
+      }
+      return hits
+    },
 
     recall(agentId, query, limit = 10) {
       const q = ftsQuery(query)

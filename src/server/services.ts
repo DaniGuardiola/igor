@@ -29,7 +29,7 @@ import type {
   ToolWords,
 } from '@shared/types'
 import type { Manifest } from '@shared/plugin'
-import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, UpdateAgentInput } from '@shared/api'
+import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, MessagesPage, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
 import type { Brain } from './brains/types'
 import type { ToolContext, ToolDef, ToolResult } from './tools/types'
@@ -85,9 +85,11 @@ export interface ThreadsService {
   getSession(id: string): { brain: BrainId | null; sessionId: string | null }
   setSession(id: string, brain: BrainId, sessionId: string | null): void
   createTask(agentId: string, title: string, parentThreadId: string | null, from?: Thread['from']): Thread
-  listTasks(agentId: string, limit?: number): Thread[]
+  /** helpers, and the newest run of each schedule and watch; `of`: the last runs of that one */
+  listTasks(agentId: string, of?: string): Thread[]
   setStatus(id: string, status: Thread['status']): void
-  messages(threadId: string, opts?: { before?: string; limit?: number }): { messages: Message[]; hasMore: boolean }
+  /** the newest ones, those before or after a time, or a message (its id) with some from before and after it; oldest first */
+  messages(threadId: string, opts?: { before?: string; after?: string; around?: string; limit?: number }): Pick<MessagesPage, 'messages' | 'hasMore' | 'hasNewer'>
   addMessage(m: NewMessage): Message
   findMessage(id: string): Message | null
   findByExternalId(externalId: string): Message | null
@@ -178,6 +180,7 @@ export interface ToolsService {
 export interface ApprovalsService {
   /** blocks until answered (or timeout → false). Emits igor.approval events + outbound to Matrix. */
   request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<boolean>
+  get(id: string): Approval | null
   resolve(id: string, approved: boolean, via: 'web' | 'matrix'): Approval | null
   pending(agentId?: string): Approval[]
   /** latest pending approval for an agent (Matrix yes/no answers) */

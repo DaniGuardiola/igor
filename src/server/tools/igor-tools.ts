@@ -394,7 +394,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           return errorResult(`You've sent ${target.name} many messages in the last few minutes; wait for an answer instead of sending more.`)
         }
         await withTimeout(
-          s.conversation.post(target.mainThreadId, { text: `[message from ${agent.name}, another of ${owner}'s agents]\n${message}`, source: 'agent' }),
+          s.conversation.post(target.mainThreadId, { text: message, context: `[message from ${agent.name}, another of ${owner}'s agents]`, fromAgent: agent.id, source: 'agent' }),
           15_000,
           `Could not reach ${target.name} in time.`,
         )

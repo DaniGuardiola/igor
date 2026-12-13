@@ -299,7 +299,7 @@ test('a helper reports back to its parent thread; that turn is private, so only 
     assert.ok(k.brain.stats.inputs.at(-1)!.text.endsWith(nudgeText()))
     const main = k.s.threads.messages(agent.mainThreadId).messages
     assert.equal(main[0].role, 'system')
-    assert.match(textOf(main[0]), /^Helper finished \(“Flights”\): 3 flights under \$100$/)
+    assert.deepEqual([main[0].parts, main[0].context], [[], 'Helper finished (“Flights”): 3 flights under $100'], 'only for the assistant')
     assert.equal(main.filter((m) => m.role === 'system').length, 1, 'the reminder is never stored')
     // what it wrote to itself is a note, not a reply
     assert.deepEqual(
@@ -356,14 +356,27 @@ test('a background failure is pushed to Sam once, and every failed task is still
   const k = makeServices({ brain: { failOpen: 'Claude is signed out.' } })
   try {
     const agent = await newAgent(k.s)
+    const tasks: string[] = []
     for (let i = 0; i < 2; i++) {
-      const t = await k.s.conversation.startTask(agent.id, { title: `Job ${i}`, task: 'x', from: { kind: 'schedule', id: null } })
+      const t = (tasks[i] = await k.s.conversation.startTask(agent.id, { title: `Job ${i}`, task: 'x', from: { kind: 'schedule', id: null } }))
       await waitFor(() => runs(t).length === 1 && !k.s.conversation.isRunning(t))
     }
     assert.equal(k.outbound.length, 1)
-    assert.match(textOf(k.outbound[0].message), /couldn't run\. Claude is signed out\./)
-    const main = k.s.threads.messages(agent.mainThreadId).messages.map(textOf)
-    assert.ok(main.some((t) => /“Job 1”.*couldn't run either/.test(t)))
+    const said = (job: string) => [
+      { type: 'text', text: `Claude is signed out, so “${job}” didn’t finish.`, problem: true },
+      { type: 'action', action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' },
+    ]
+    assert.deepEqual(k.outbound[0].message.parts, said('Job 0'))
+    const main = k.s.threads.messages(agent.mainThreadId).messages
+    assert.deepEqual(
+      main.map((m) => m.parts),
+      [said('Job 0'), said('Job 1')],
+    )
+    assert.deepEqual(
+      main.map((m) => m.taskId),
+      tasks,
+      'and where it went wrong',
+    )
   } finally {
     await k.dispose()
   }
@@ -687,7 +700,7 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
     const main = k.s.threads
       .messages(agent.mainThreadId)
       .messages.filter((m) => m.role === 'system')
-      .map(textOf)
+      .map((m) => m.context ?? '')
     assert.ok(main.some((t) => /^Helper finished \(“Flights”\): 3 flights under \$100$/.test(t)))
   } finally {
     await k.dispose()
@@ -842,7 +855,10 @@ test('background work waits while the brain is signed out, says so once, and run
     assert.deepEqual(tasks.flatMap(runs), [])
     assert.deepEqual(tasks.map(k.s.conversation.waiting), [{ for: 'Claude' }, { for: 'Claude' }])
     assert.equal(k.outbound[0].kind, 'push')
-    assert.match(textOf(k.outbound[0].message), /^Background tasks are waiting for Claude \(fake\)\. /)
+    assert.deepEqual(k.outbound[0].message.parts, [
+      { type: 'text', text: 'Claude is signed out, so “Water plants” is waiting.', problem: true },
+      { type: 'action', action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' },
+    ])
     assert.equal(k.s.conversation.anyRunning(), false)
     // the owner's own turn isn't held
     await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'web' })
@@ -855,7 +871,7 @@ test('background work waits while the brain is signed out, says so once, and run
       tasks.map((t) => runs(t)[0].status),
       ['done', 'done'],
     )
-    assert.equal(k.outbound.filter((o) => /waiting for/.test(textOf(o.message))).length, 1)
+    assert.equal(k.outbound.filter((o) => /is waiting/.test(textOf(o.message))).length, 1)
   } finally {
     await k.dispose()
   }
@@ -896,7 +912,7 @@ test('a scheduled task cut off by a restart is not run again; Sam is told once w
     await waitFor(() => k2.outbound.length === 1, 3000, 'the notice')
     await sleep(50)
     assert.equal(k2.outbound[0].kind, 'push')
-    assert.equal(textOf(k2.outbound[0].message), "igor restarted while these were running, so they didn't finish: “Pay rent”, “Book dentist”.")
+    assert.equal(textOf(k2.outbound[0].message), 'igor restarted, so these didn’t finish: “Pay rent”, “Book dentist”.')
     assert.deepEqual(
       cut.map((t) => runs(t).map((r) => r.status)),
       [['interrupted'], ['interrupted']],
@@ -916,7 +932,7 @@ test("background work doesn't wait for a computer that isn't up: the run starts 
     k.brain.state = 'waiting'
     const t = await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', from: { kind: 'schedule', id: null } })
     await waitFor(() => runs(t)[0]?.status === 'done', 3000, 'the task')
-    assert.equal(k.outbound.filter((o) => /waiting for/.test(textOf(o.message))).length, 0)
+    assert.equal(k.outbound.filter((o) => /is waiting/.test(textOf(o.message))).length, 0)
   } finally {
     await k.dispose()
   }

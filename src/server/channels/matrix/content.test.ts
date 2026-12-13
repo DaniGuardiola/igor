@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { actionLines, approvalText, formattedMessage, joinUrl, mapInbound, outboundFiles, outboundText, parseApprovalAnswer, sanitizeName, stripReplyFallback, takeoverText } from './content'
+import { actionLines, approvalText, formattedMessage, joinUrl, mapInbound, outboundFiles, outboundText, parseApprovalAnswer, sanitizeName, stripReplyFallback } from './content'
 
 const OWNER = '@owner:example.org'
 const msg = (content: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -119,11 +119,10 @@ test('outbound text joins text parts only; files are listed separately', () => {
   )
 })
 
-test('takeover link and url joining', () => {
+test('url joining', () => {
   assert.equal(joinUrl('https://igor.example.org/', '/takeover/abc'), 'https://igor.example.org/takeover/abc')
   assert.equal(joinUrl('https://igor.example.org', 'takeover/abc'), 'https://igor.example.org/takeover/abc')
   assert.equal(joinUrl('https://igor.example.org', 'https://other/x'), 'https://other/x')
-  assert.equal(takeoverText(' log in to the bank ', 'https://igor.example.org/t/1'), 'I need your hands for a sec: log in to the bank → https://igor.example.org/t/1')
 })
 
 test('file names are made safe', () => {
@@ -140,6 +139,10 @@ test('action cards become lines with a link into the web app', () => {
   assert.equal(
     actionLines(parts, 'https://igor.example.org/', 'juniper'),
     'Connect your calendar (Read-only is fine.): https://igor.example.org/connectors/calendar\nMy settings: https://igor.example.org/a/juniper/settings',
+  )
+  assert.equal(
+    actionLines([{ type: 'action', action: 'take_over', target: 'tok', title: 'I need you on the computer', note: 'Solve the captcha' }], 'https://igor.example.org', 'juniper'),
+    'I need you on the computer: Solve the captcha\nhttps://igor.example.org/takeover/tok',
   )
   assert.equal(outboundText(parts), 'You could connect your calendar.', 'cards are not text')
   assert.equal(actionLines([{ type: 'text', text: 'x' }], 'https://x', 'a'), '')
