@@ -189,7 +189,7 @@ function WholePicture({ file, onClose }: { file: FileToSee; onClose: () => void 
       onClick={(e) => e.target === e.currentTarget && onClose()}
       // what is dragged there isn't a swipe to the next one
       onPointerDown={(e) => real && e.stopPropagation()}
-      className={cn('flex min-h-0 flex-1 p-2 sm:px-16 sm:pb-6', real && 'overflow-auto overscroll-contain')}
+      className={cn('flex min-h-0 flex-1 p-2 sm:px-16 sm:pb-6', real ? 'overflow-auto overscroll-contain' : 'touch-pinch-zoom')}
     >
       <img src={file.url} alt={file.name} onClick={press} className={cn('m-auto rounded-lg', real ? 'max-w-none cursor-zoom-out' : 'max-h-full max-w-full cursor-zoom-in object-contain')} />
     </div>
