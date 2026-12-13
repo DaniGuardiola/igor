@@ -25,6 +25,16 @@
     "restore": {
       "effect": "write",
       "said": ["Restoring in Drive", "Restored in Drive"]
+    },
+    "share": {
+      "effect": "external",
+      "line": "Share {path} with {people}",
+      "said": ["Sharing from Drive", "Shared from Drive"]
+    },
+    "share_link": {
+      "effect": "external",
+      "line": "Make a link anybody can open: {path}",
+      "said": ["Making a Drive link", "Made a Drive link"]
     }
   }
 }
