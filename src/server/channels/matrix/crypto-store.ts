@@ -23,8 +23,6 @@ type Snapshot = {
   }[]
 }[]
 
-export type CryptoStore = Awaited<ReturnType<typeof openCryptoStore>>
-
 const request = <T>(r: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result)

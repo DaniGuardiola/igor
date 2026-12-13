@@ -310,5 +310,3 @@ export function createTerminals(deps: TerminalDeps) {
     },
   }
 }
-
-export type Terminals = ReturnType<typeof createTerminals>

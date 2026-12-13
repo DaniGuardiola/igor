@@ -135,11 +135,6 @@ export async function authenticate(get: HeaderGetter, verifier: AccessVerifier):
   return (await hasAccessToken(get, verifier)) ? 'access' : null
 }
 
-/** Is this request allowed in? (the local key, or a valid Access token in the header or cookie) */
-export async function isAuthorized(get: HeaderGetter, verifier: AccessVerifier): Promise<boolean> {
-  return (await authenticate(get, verifier)) !== null
-}
-
 /** The live view's host (settings().computer.viewOrigin)? Only the live view is served there. */
 export const isViewHost = (host: string | undefined | null) => {
   const h = hostName(host)

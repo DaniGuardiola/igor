@@ -493,8 +493,6 @@ export function createImageManager(d: ImageDeps) {
   }
 }
 
-export type ImageManager = ReturnType<typeof createImageManager>
-
 /** why there's no image, where it can only be downloaded */
 export function downloadFailure(why: PullFailure, detail: string): string {
   if (why === 'network') return 'It couldn’t be downloaded. Check this Mac’s internet connection.'

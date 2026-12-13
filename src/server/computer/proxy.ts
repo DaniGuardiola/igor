@@ -355,5 +355,3 @@ export function createProxy(opts: { stream: () => Stream | null; statusLine?: ()
     },
   }
 }
-
-export type ComputerProxy = ReturnType<typeof createProxy>
