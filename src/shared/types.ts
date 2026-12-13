@@ -174,10 +174,12 @@ export interface Approval {
   /** details shown when expanded (the full args, rendered readably) */
   detail: string
   effect: ToolEffect
-  /** "always" can be the answer */
+  /** "never ask again" can be the answer */
   canAlways: boolean
+  /** how a plugin's tool is said ("Sending an email"); null: one of igor's own */
+  words: ToolWords | null
   status: 'pending' | 'approved' | 'denied' | 'expired'
-  /** the answer was "always" */
+  /** the answer was "never ask again" */
   always: boolean
   createdAt: string
   resolvedAt: string | null

@@ -283,7 +283,7 @@ tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **e
 
 Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat, also a background task's (and as a
 Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
-(timeout 30 min → denied). "Always" (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
+(timeout 30 min → denied). "Never ask before …" (`always`, where it `canAlways`) sets that connector tool's policy to `allow` and then says yes; it
 isn't there for `money`, `destructive` or igor's own tools.
 A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
 `src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).

@@ -311,8 +311,8 @@ function Sessions({ h }: { h: ComputerHealth }) {
         open={!!asked}
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`Stop ${asked?.agentName ?? 'this session'}?`}
-        description={`If ${asked?.agentName ?? 'it'} is in the middle of something${asked?.threadTitle ? ` in ${asked.threadTitle}` : ''}, that stops too. It opens again by itself the next time it’s needed.`}
-        confirmLabel="Stop it"
+        description={`Whatever they’re doing${asked?.threadTitle ? ` in ${asked.threadTitle}` : ''} stops, too.`}
+        confirmLabel="Stop"
         destructive
         loading={!!asked && stopping === asked.session}
         onConfirm={() => asked && stop(asked.session)}

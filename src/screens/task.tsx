@@ -82,7 +82,7 @@ function Asked({ text }: { text: string }) {
         <View className={cn('transition-transform', open && 'rotate-90')}>
           <Icon of={ChevronRight} className="size-3.5 text-muted-foreground group-hover:text-foreground" strokeWidth={2} />
         </View>
-        <Text className="text-[13.5px] text-muted-foreground group-hover:text-foreground">What it was asked</Text>
+        <Text className="text-[13.5px] text-muted-foreground group-hover:text-foreground">What they were asked</Text>
       </Press>
       <Expand open={open}>
         <Text className="pt-1 pb-2 text-[14px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</Text>

@@ -81,7 +81,7 @@ const inChat = (id: string) =>
 test('“always” lets the tool through now, in what still runs, and the next time', async () => {
   const t = await start('post_slow {"ms":1}')
   const a = await asked(t)
-  assert.deepEqual([a.toolName, a.effect, a.canAlways], ['post_slow', 'external', true])
+  assert.deepEqual([a.toolName, a.effect, a.canAlways, a.words?.from], ['post_slow', 'external', true, 'post'])
   assert.equal((await api('POST', `/approvals/${a.id}`, { approved: false, always: true })).status, 400)
   assert.deepEqual(inChat(a.id), ['pending'])
 

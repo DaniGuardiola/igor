@@ -110,7 +110,7 @@ export class Answer {
     else if (custom?.name === IgorEvent.message || custom?.name === IgorEvent.sent) this.message(custom.value)
     if (custom?.name === IgorEvent.approval) this.approval(custom.value)
     if (custom?.name === IgorEvent.takeover && custom.value?.status === 'requested')
-      this.emit({ type: 'link', title: `Needs your hands in its computer: ${custom.value.reason}`, url: this.web + custom.value.url })
+      this.emit({ type: 'link', title: `Needs your hands on the computer: ${custom.value.reason}`, url: this.web + custom.value.url })
     if (custom?.name === IgorEvent.run && custom.value?.status !== 'running') this.ended = { run: custom.value.runId, status: custom.value.status, joined: custom.value.runId === this.joined }
   }
 
@@ -270,7 +270,7 @@ export class Printer {
     const closed = new AbortController()
     this.waiting.set(e.id, closed)
     const detail = plain(e.detail).trim()
-    this.aside(`\nIt wants your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
+    this.aside(`\nNeeds your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
     if (!canAsk()) return this.aside('Answer it in igor, in the app or in a browser.')
     // one question at a time
     this.queue = this.queue.then(async () => {

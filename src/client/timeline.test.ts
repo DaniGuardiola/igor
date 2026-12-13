@@ -27,6 +27,7 @@ const approval = (id: string, runId: string | null, min: number): Approval => ({
   detail: '',
   effect: 'external',
   canAlways: false,
+  words: null,
   status: 'approved',
   always: false,
   createdAt: at(min),

@@ -87,7 +87,7 @@ test('writing again in the middle of an answer prints nothing twice, and neither
     assert.equal(answer.text, 'One.\n\nTwo.')
     assert.deepEqual(
       printed.map((e) => (e.type === 'text' ? e.text.trim() : e.type === 'tool' ? e.name.replace('mcp__igor__', '') : e.type === 'link' ? e.title : e.type)),
-      ['One.', 'get_time', 'Needs your hands in its computer: Solve the captcha', 'computer_request_human', 'Two.'],
+      ['One.', 'get_time', 'Needs your hands on the computer: Solve the captcha', 'computer_request_human', 'Two.'],
     )
   } finally {
     await k.dispose()
