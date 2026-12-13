@@ -13,7 +13,7 @@ import type { Services } from '../services'
 import { checkRemoteAccess, remoteAccess, saveRemoteAccess, webAccess, WebAccessError } from '../web-access'
 import { isLocalRequest } from './auth'
 import { collectNews } from './news'
-import { HttpError, json } from './routes'
+import { HttpError, json } from './routes/common'
 import { localAddress, signInLink } from './sign-in-link'
 import { viewUrlFor } from './view'
 

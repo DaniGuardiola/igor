@@ -9,7 +9,7 @@ import { kvGet } from '../db'
 import { seenTools, seesKey, type StoredSees } from '../agents/sees'
 import type { Services } from '../services'
 import { FileOpError, looksLikeText, parseTreePath } from '../computer/files'
-import { HttpError } from './routes'
+import { HttpError } from './routes/common'
 import { viewUrlFor } from './view'
 
 /** a panel failure → an HTTP error (FileOpError and errors with a `status` keep theirs; others are 409) */
