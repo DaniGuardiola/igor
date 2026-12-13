@@ -98,6 +98,10 @@ function Thing({ of: t }: { of: FoundThing }) {
   )
 }
 
+/** What was found is in the two lines there's room for, so little of what's before it. */
+const close = ([first, ...rest]: SearchHit['excerpt']) =>
+  first && !first.hit && first.text.length > 40 ? [{ ...first, text: `…${first.text.slice(first.text.indexOf(' ', first.text.length - 30) + 1)}` }, ...rest] : first ? [first, ...rest] : []
+
 function Said({ hit }: { hit: SearchHit }) {
   const agent = useAssistants().find((a) => a.agent.id === hit.agentId)?.agent
   if (!agent) return null
@@ -106,7 +110,7 @@ function Said({ hit }: { hit: SearchHit }) {
       <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={28} />
       <View className="min-w-0 flex-1">
         <Text className="line-clamp-2 text-[14.5px] leading-snug text-muted-foreground">
-          {hit.excerpt.map((piece, i) =>
+          {close(hit.excerpt).map((piece, i) =>
             piece.hit ? (
               <Text key={i} className="font-semibold text-foreground">
                 {piece.text}

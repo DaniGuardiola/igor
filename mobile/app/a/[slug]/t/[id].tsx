@@ -1,12 +1,12 @@
 import { useLocalSearchParams } from 'expo-router'
-import { humanError } from '@client/api'
+import { ApiError, humanError } from '@client/api'
 import { useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
 import { TaskStory } from '@screens/task'
 import { TaskAction, TaskWhen } from '@screens/task-bar'
 import type { Agent, Thread } from '@shared/types'
-import { go, Icon, LoadError, Page, Press, Text } from '@ui'
+import { Empty, go, Icon, LoadError, Page, Press, Text } from '@ui'
 import { ChevronRight } from '@ui/icons'
 import { useRouteAgent } from '../../../../src/route-agent'
 
@@ -16,6 +16,12 @@ export default function TaskPage() {
   const { agent, trouble } = useRouteAgent()
   const task = useThreadMeta(id)
   if (agent && task.data) return <Task agent={agent} task={task.data} />
+  if (task.error instanceof ApiError && task.error.status === 404)
+    return (
+      <Page>
+        <Empty title="This task isn’t here any more" />
+      </Page>
+    )
   return <Page>{trouble ?? (task.error ? <LoadError text={humanError(task.error)} onRetry={() => void task.refetch()} loading={task.isFetching} /> : null)}</Page>
 }
 
