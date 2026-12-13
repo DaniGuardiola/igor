@@ -85,7 +85,7 @@ export function useStepToShow(now: FlowStep | null): Shown {
   return shown
 }
 
-const failed = (title: string): FlowStep => ({ n: 0, kind: 'failed', title, detail: null, progress: null, action: null, fields: [], choices: [], error: null })
+const failed = (title: string): FlowStep => ({ n: 0, kind: 'failed', title, detail: null, progress: null, action: null, code: null, fields: [], choices: [], error: null })
 
 /** `finished`: if it's over, that's because it worked */
 export function whereItIs(s: Started, step: FlowStep | null, finished: boolean): Pick<Connecting, 'step' | 'done'> {

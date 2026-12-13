@@ -26,8 +26,8 @@ export interface ConnectFlow {
   home: string
   /** igor is busy with something worth a line. `progress` is 0 to 1, when that's known. */
   working(title: string, progress?: number | null): void
-  /** the owner does something elsewhere (signs in on a page, says yes in an app); whoever calls it notices when it's done */
-  you(step: Shown): void
+  /** the owner does something elsewhere (signs in on a page, says yes in an app); whoever calls it notices when it's done. `code`: to type there */
+  you(step: Shown & { code?: string }): void
   /** the same, until `done` says so (asked again every other second; nobody presses "Check again") */
   until(step: Shown, done: () => Promise<boolean> | boolean): Promise<void>
   /** asks for something; resolves with the trimmed answer (a secret or a file as it is; a file's name is under `<key>Name`), or with `choice` and no fields when one of the choices was pressed */
@@ -67,7 +67,7 @@ export class Flow implements ConnectFlow {
     return this.n
   }
 
-  private show(kind: FlowStep['kind'], s: Asked & { progress?: number | null }) {
+  private show(kind: FlowStep['kind'], s: Asked & { progress?: number | null; code?: string }) {
     if (this.signal.aborted) throw new FlowStopped()
     const same = kind === 'working' && this.step?.kind === kind && this.step.title === s.title
     this.act = s.action && 'run' in s.action ? s.action.run : null
@@ -79,6 +79,7 @@ export class Flow implements ConnectFlow {
       detail: s.detail ?? null,
       progress: s.progress ?? null,
       action: s.action ? { label: s.action.label, url: 'url' in s.action ? s.action.url : null } : null,
+      code: s.code ?? null,
       fields: (s.fields ?? []).map((f) => (s.error && f.kind === 'text' && f.value === undefined && this.typed[f.key] ? { ...f, value: this.typed[f.key] } : f)),
       choices: s.choices ?? [],
       error: s.error ?? null,
@@ -92,7 +93,7 @@ export class Flow implements ConnectFlow {
     this.show('working', { title, progress })
   }
 
-  you(step: Shown) {
+  you(step: Shown & { code?: string }) {
     this.show('you', step)
   }
 
@@ -170,7 +171,7 @@ export class Flow implements ConnectFlow {
   fail(e: unknown) {
     this.act = null
     this.answered = null
-    this.step = { n: ++this.n, kind: 'failed', title: e instanceof Error ? e.message : String(e), detail: null, progress: null, action: null, fields: [], choices: [], error: null }
+    this.step = { n: ++this.n, kind: 'failed', title: e instanceof Error ? e.message : String(e), detail: null, progress: null, action: null, code: null, fields: [], choices: [], error: null }
     this.changed()
   }
 }

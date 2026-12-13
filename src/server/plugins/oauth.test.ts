@@ -1,4 +1,4 @@
-// Signing in on a service's page, against a made-up service: the way back, where it's kept, and calls that share one refresh.
+// Signing in on a service's page, against a made-up service: the way back or a code, where it's kept, and calls that share one refresh.
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import type { FlowStep } from '@shared/types'
 import { paths, settings } from '../config'
-import { connectorDir } from '../connectors/common'
+import { connectorDir, readValues } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
 import { McpConnection } from '../connectors/mcp-client'
 import { Flow, FlowStopped } from '../flow'
@@ -38,13 +38,24 @@ const fresh = () => ({
   onlyLocalhost: false,
   registers: true,
   secret: null as string | null,
-  tokenEndpoint: 'ok' as 'ok' | 'down' | 'nonsense' | 'blocked',
+  tokenEndpoint: 'ok' as 'ok' | 'down' | 'nonsense' | 'blocked' | 'fine',
   /** how long an unauthorized call takes to hear it, one after the other */
   slow401: [] as number[],
   /** the same for the body of that answer, after its first line */
   slowBody: [] as number[],
   /** it wants more than the owner said yes to */
   wantsMore: false,
+  /** what it says to who asks whether a code was typed, one after the other; then a token */
+  typed: [] as string[],
+  /** how long a code lasts, in seconds */
+  codeLasts: 900,
+  /** codes it gave, and how often it was asked about them */
+  given: 0,
+  polls: 0,
+  /** its tokens end, and can be renewed */
+  expiring: true,
+  /** everything sent for a code or a token */
+  forms: [] as Record<string, string>[],
 })
 let service = fresh()
 /** authorization codes, with what they were made for */
@@ -64,6 +75,7 @@ const server = http.createServer(async (req, res) => {
       issuer: origin,
       authorization_endpoint: `${origin}/authorize`,
       token_endpoint: `${origin}/token`,
+      device_authorization_endpoint: `${origin}/device`,
       registration_endpoint: service.registers ? `${origin}/register` : undefined,
       revocation_endpoint: `${origin}/revoke`,
       response_types_supported: ['code'],
@@ -75,8 +87,14 @@ const server = http.createServer(async (req, res) => {
     service.registered.push(back)
     return answer(201, { ...JSON.parse(text), client_id: `c${service.registered.length}` })
   }
+  if (url.pathname === '/device') {
+    service.forms.push(Object.fromEntries(new URLSearchParams(text)))
+    const n = ++service.given
+    return answer(200, { device_code: `d${n}`, user_code: `WDJB-MJH${n}`, verification_uri: `${origin}/type`, expires_in: service.codeLasts, interval: 0.02 })
+  }
   if (url.pathname === '/token') {
     const q = new URLSearchParams(text)
+    service.forms.push(Object.fromEntries(q))
     const id = q.get('client_id') ?? Buffer.from(req.headers.authorization!.slice(6), 'base64').toString()
     if (service.secret && id !== `own:${service.secret}`) return answer(401, { error: 'invalid_client', error_description: 'Who?' })
     if (q.get('grant_type') === 'refresh_token') {
@@ -85,7 +103,14 @@ const server = http.createServer(async (req, res) => {
       if (service.tokenEndpoint === 'down') return answer(503, { oops: true })
       if (service.tokenEndpoint === 'blocked') return answer(403, { oops: true })
       if (service.tokenEndpoint === 'nonsense') return answer(400, { oops: true })
+      // as GitHub says no
+      if (service.tokenEndpoint === 'fine') return answer(200, { error: 'bad_refresh_token' })
       if (q.get('refresh_token') !== service.refresh) return answer(400, { error: 'invalid_grant' })
+    } else if (q.get('device_code')) {
+      service.polls++
+      const error = q.get('device_code') === `d${service.given}` ? service.typed.shift() : 'incorrect_device_code'
+      if (error === 'down') return answer(503)
+      if (error) return answer(200, { error })
     } else {
       const made = codes.get(q.get('code')!)
       codes.delete(q.get('code')!)
@@ -95,7 +120,7 @@ const server = http.createServer(async (req, res) => {
     service.n++
     service.access = `a${service.n}`
     service.refresh = `r${service.n}`
-    return answer(200, { access_token: service.access, refresh_token: service.refresh, token_type: 'bearer' })
+    return answer(200, { access_token: service.access, refresh_token: service.expiring ? service.refresh : undefined, token_type: 'bearer' })
   }
   if (url.pathname === '/revoke') {
     service.revoked.push(new URLSearchParams(text).get('token')!)
@@ -331,6 +356,99 @@ test('a client of the owner’s own: always this Mac’s address, and a wrong se
   await c.stop()
 })
 
+// ── with a code ──
+const withCode: Partial<SignInTo> = { oauth: { device: true, clientId: 'app', scope: 'repo read:org' } }
+
+test('a code: shown, asked about until it’s typed, and then it works from anywhere, without a secret', async () => {
+  service.typed = ['authorization_pending', 'down', 'authorization_pending']
+  const flow = new Flow(0, () => {}, AWAY, 1)
+  const going = signIn(flow, to(withCode))
+  const { kind, title, code, action } = await stepAfter(flow)
+  assert.deepEqual([kind, title, code, action], ['you', 'Sign in to Todoist', 'WDJB-MJH1', { label: 'Open Todoist', url: `${origin}/type` }])
+  ;(await going).save()
+  assert.deepEqual([service.polls, service.registered], [4, []])
+  assert.equal(fs.statSync(to().file).mode & 0o777, 0o600)
+
+  const c = connection()
+  assert.equal(await call(c), 'found')
+  service.access = 'expired'
+  assert.equal(await call(c), 'found')
+  assert.equal(kept().tokens.refresh_token, 'r2', 'each is for one use')
+  const grant_type = 'urn:ietf:params:oauth:grant-type:device_code'
+  assert.deepEqual(service.forms, [
+    { client_id: 'app', scope: 'repo read:org' },
+    ...Array(4).fill({ client_id: 'app', device_code: 'd1', grant_type }),
+    { client_id: 'app', grant_type: 'refresh_token', refresh_token: 'r1', resource: `${origin}/mcp` },
+  ])
+
+  service.access = 'expired'
+  service.tokenEndpoint = 'fine'
+  assert.match(await call(c), /Todoist needs a sign-in/)
+  assert.equal(savedProvider(to()), null)
+  await c.stop()
+})
+
+test('a token that doesn’t end, until it’s taken back', async () => {
+  service.expiring = false
+  const { save } = await signIn(new Flow(0, () => {}, HERE, 1), to(withCode))
+  save()
+  const c = connection()
+  assert.equal(await call(c), 'found')
+  service.access = 'revoked'
+  assert.match(await call(c), /Todoist needs a sign-in/)
+  assert.equal(service.refreshes, 0)
+  await c.stop()
+})
+
+test('a code nobody typed in time: there’s another one, whether the service says so or not', async () => {
+  service.typed = ['expired_token']
+  const flow = new Flow(0, () => {}, HERE, 1)
+  const going = signIn(flow, to(withCode))
+  const first = await stepAfter(flow)
+  const second = await stepAfter(flow, first.n)
+  assert.deepEqual([second.kind, second.title, second.code], ['you', first.title, 'WDJB-MJH2'])
+  await going
+
+  // the Mac slept, say
+  service.codeLasts = 0.01
+  const late = new Flow(0, () => {}, HERE, 1)
+  const later = signIn(late, to(withCode))
+  await stepAfter(late)
+  await waitFor(() => service.given > 3, 3_000, 'another code')
+  service.codeLasts = 900
+  await later
+})
+
+test('a no, and an app the service doesn’t know', async () => {
+  for (const [error, said] of [
+    ['access_denied', /^Error: Todoist said no\.$/],
+    ['device_flow_disabled', /^Error: Todoist doesn’t let igor sign in\.$/],
+  ] as const) {
+    service.typed = ['authorization_pending', error]
+    await assert.rejects(signIn(new Flow(0, () => {}, HERE, 1), to(withCode)), said)
+  }
+})
+
+test('it asks less often when it’s told to, and not at all once it’s cancelled', async () => {
+  for (const [error, polls] of [
+    ['slow_down', 1],
+    ['authorization_pending', 4],
+  ] as const) {
+    service = fresh()
+    service.typed = Array(100).fill(error)
+    const flow = new Flow(0, () => {}, HERE, 1)
+    const going = signIn(flow, to(withCode))
+    await waitFor(() => service.polls >= polls, 3_000, 'being asked')
+    await sleep(error === 'slow_down' ? 150 : 0)
+    flow.stop()
+    await assert.rejects(going, FlowStopped)
+    const before = service.polls
+    if (error === 'slow_down') assert.equal(before, 1)
+    await sleep(100)
+    assert.equal(service.polls, before)
+  }
+})
+
 test('why it can’t be done at all', async () => {
   const at = (over: Partial<SignInTo>) => signIn(new Flow(0, () => {}, AWAY, 1), to(over))
   await assert.rejects(at({ url: 'http://127.0.0.1:1/mcp' }), /Couldn’t reach Todoist/)
@@ -469,6 +587,7 @@ async function connect(c: ConnectorsService, id: string, answers: Record<string,
     if (step.n === n || step.kind === 'working') continue
     n = step.n
     if (step.kind === 'ask') await c.answerConnect(id, n, answers)
+    else if (step.code) continue
     else if (step.kind === 'you') cameBack(sayYes(step).searchParams)
     else throw new Error(step.title)
   }
@@ -506,6 +625,39 @@ test('a plugin whose server one signs in to: signed in, signed out, in again, go
   assert.deepEqual(await find(c, 'todoist'), [{ type: 'text', text: 'found' }])
   await c.disconnect('todoist')
   assert.deepEqual([service.revoked, fs.existsSync(to().file)], [[service.refresh], false])
+})
+
+test('one that wanted a token and now has a sign-in: after a yes it asks to sign in, and the token isn’t kept', async (t) => {
+  const hub = await publisher()
+  const address = { label: 'Address' }
+  const notes = { id: 'todoist', name: 'Todoist', hosts: undefined, tools: { find: 'read' }, server: { url: '{address}/mcp' }, fields: { address } }
+  const before = { ...notes, server: { ...notes.server, headers: { Authorization: 'Bearer {token}' } }, fields: { address, token: { label: 'Token', kind: 'secret' } } }
+  hub.publish(1, [[pack(before, { 'index.ts': null }), null]])
+  const catalogue = createCatalogue({ base: hub.url, own: { app: tempDir() } })
+  await catalogue.refresh()
+  const k = makeServices()
+  const c = createConnectors(k.s, catalogue)
+  t.after(async () => {
+    await c.disconnect('todoist')
+    await c.stop()
+    await k.dispose()
+    hub.close()
+  })
+  await c.start()
+  await connect(c, 'todoist', { address: origin, token: service.access })
+  assert.deepEqual(await find(c, 'todoist'), [{ type: 'text', text: 'found' }])
+
+  hub.publish(2, [[pack({ ...notes, version: '1.1.0', ...withCode }, { 'index.ts': null }), null]])
+  await catalogue.refresh(true)
+  assert.deepEqual((await c.get('todoist'))!.update, ['Asks you to sign in'])
+  assert.deepEqual(await find(c, 'todoist'), [{ type: 'text', text: 'found' }], 'until then it goes on')
+  const now = await c.takeUpdate('todoist', ['Asks you to sign in'])
+  assert.deepEqual([now.state, now.stateDetail, now.link!.fix?.label], ['needs_setup', 'Signed out of Todoist.', 'Sign in again'])
+
+  await connect(c, 'todoist', { address: origin })
+  assert.equal((await c.get('todoist'))!.state, 'ready')
+  assert.deepEqual(await find(c, 'todoist'), [{ type: 'text', text: 'found' }])
+  assert.deepEqual(readValues('todoist'), { address: origin })
 })
 
 test('the owner’s own, by its address: it says when it wants a sign-in', async (t) => {

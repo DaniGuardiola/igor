@@ -3,8 +3,9 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useStepToShow, type Connecting, type FlowHandlers } from '@client/connecting'
 import { found } from '@client/plugins'
 import type { FlowField, FlowStep } from '@shared/types'
-import { Button, Fading, Field, Input, pickText, Press, Progress, Scroll, Spinner, Text, View } from '@ui'
-import { ExternalLink, FileText } from '@ui/icons'
+import { Button, Fading, Field, Icon, Input, pickText, Press, Progress, Scroll, Spinner, Text, View } from '@ui'
+import { Check, Copy, ExternalLink, FileText } from '@ui/icons'
+import { useCopy } from '../use-copy'
 import { Emblem, Moment, Problem, StepTitle, Waiting } from './parts'
 
 /** whether something is typed that would be lost: what's around it may ask before it closes */
@@ -82,26 +83,50 @@ function FlowView({ step, checking, kept, ...on }: { step: FlowStep; checking: b
 /** Something to do elsewhere. It was opened: then it's waited for, and the button is there for another go. */
 function You({ step, onAct }: { step: FlowStep; onAct: FlowHandlers['onAct'] }) {
   const [opened, setOpened] = useState(false)
+  const [copied, copy] = useCopy(step.code ?? '')
   return (
     <>
-      <StepAction step={step} again={opened} onAct={onAct} onDone={() => setOpened(true)} />
+      {step.code ? (
+        <Press label={copied ? 'Copied' : `Copy ${step.code}`} onPress={copy} className="relative mb-1 min-h-18 items-center justify-center rounded-2xl border bg-card px-11 hover:bg-accent/50">
+          <Text className="font-mono text-[28px] font-semibold tracking-[0.08em]">{step.code}</Text>
+          <View className="absolute right-4">
+            <Icon of={copied ? Check : Copy} className="size-4.5 text-muted-foreground" />
+          </View>
+        </Press>
+      ) : null}
+      <StepAction step={step} again={opened} onAct={onAct} onOpen={step.code ? copy : undefined} onDone={() => setOpened(true)} />
       {opened || !step.action ? <Waiting /> : null}
     </>
   )
 }
 
-function StepAction({ step, again, small, onAct, onDone }: { step: FlowStep; again?: boolean; small?: boolean; onAct: FlowHandlers['onAct']; onDone?: () => void }) {
+interface StepActionProps {
+  step: FlowStep
+  again?: boolean
+  small?: boolean
+  onAct: FlowHandlers['onAct']
+  /** its page is about to open */
+  onOpen?: () => void
+  onDone?: () => void
+}
+
+function StepAction({ step, again, small, onAct, onOpen, onDone }: StepActionProps) {
   const [busy, setBusy] = useState(false)
   const a = step.action
   if (!a) return null
   const look = { variant: again || small ? ('outline' as const) : ('primary' as const), size: small ? ('md' as const) : ('lg' as const), leads: !again && !small }
-  if (a.url)
-    return (
+  if (a.url) {
+    const open = () => {
+      onOpen?.()
       // not at once: on the Mac the page it opens takes the focus, and this one would change under the pointer
-      <Button {...look} icon={ExternalLink} href={a.url} onPress={() => setTimeout(() => onDone?.(), 300)}>
+      setTimeout(() => onDone?.(), 300)
+    }
+    return (
+      <Button {...look} icon={ExternalLink} href={a.url} onPress={open}>
         {a.label}
       </Button>
     )
+  }
   const act = async () => {
     setBusy(true)
     const ok = await onAct(step.n)

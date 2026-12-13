@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { FlowStep } from '@shared/types'
 import { stepToShow, whereItIs } from './connecting'
 
-const step: FlowStep = { n: 3, kind: 'you', title: 'Sign in to Proton', detail: null, progress: null, action: null, fields: [], choices: [], error: null }
+const step: FlowStep = { n: 3, kind: 'you', title: 'Sign in to Proton', detail: null, progress: null, action: null, code: null, fields: [], choices: [], error: null }
 
 test('a step from before this one started is not shown', () => {
   assert.deepEqual(whereItIs({ going: false, error: null }, step, false), { step: null, done: false })
