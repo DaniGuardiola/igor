@@ -6,7 +6,7 @@ import { Modal, Pressable, Text as RNText, View as RNView } from 'react-native'
 import { useUniwind, withUniwind } from 'uniwind'
 import { cn, formatDuration, hash, initials } from '@client/format'
 import { Button, Dot, Glyph, Text } from './base'
-import { Pause, Play, Sparkles } from './icons'
+import { ImageOff, Pause, Play, Sparkles } from './icons'
 import { source } from './source'
 
 const Shown = withUniwind(ExpoImage)
@@ -16,21 +16,30 @@ export const Image = ({ src, label, className }: { src: string; label?: string; 
   <Shown source={source(src)} accessibilityLabel={label} accessible={!!label} contentFit="cover" transition={120} className={className} />
 )
 
-/** A picture in a chat: small, and the whole of it when pressed. */
-export function Picture({ src, name }: { src: string; name: string }) {
+/** A picture in a chat: small, and the whole of it when pressed. One that's gone is its name. `inRow`: next to others, all as high. */
+export function Picture({ src, name, inRow }: { src: string; name: string; inRow?: boolean }) {
   const [open, setOpen] = useState(false)
   const [ratio, setRatio] = useState(4 / 3)
+  const [gone, setGone] = useState(false)
   const from = source(src)
+  const height = inRow ? 160 : 240
+  if (gone)
+    return (
+      <RNView className="max-w-full flex-row items-center gap-2 rounded-xl bg-muted px-4" style={{ height: inRow ? height : 56 }}>
+        <Glyph of={ImageOff} size={16} className="text-muted-foreground" strokeWidth={1.75} />
+        <Text className="max-w-48 truncate text-[13px] text-muted-foreground">{name}</Text>
+      </RNView>
+    )
   return (
     <>
       <Pressable
         onPress={() => setOpen(true)}
         accessibilityRole="imagebutton"
         accessibilityLabel={`Open ${name}`}
-        style={{ aspectRatio: ratio, width: Math.min(288, 288 * ratio) }}
+        style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
         className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
       >
-        <Shown source={from} onLoad={(e) => setRatio(e.source.width / e.source.height)} transition={120} className="size-full" />
+        <Shown source={from} onLoad={(e) => setRatio(e.source.width / e.source.height)} onError={() => setGone(true)} contentFit="cover" transition={120} className="size-full" />
       </Pressable>
       <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable className="flex-1 bg-black" onPress={() => setOpen(false)} accessibilityLabel={`${name}. Close`}>

@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown'
 import remend from 'remend'
 import { useCSSVariable, useUniwind } from 'uniwind'
+import { withoutHalfTable } from '@client/markdown'
 import { follow } from './actions'
 
 const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-border', '--color-border-strong']
@@ -47,7 +48,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
   return (
     <EnrichedMarkdownText
       flavor="github"
-      markdown={streaming ? remend(words) : words}
+      markdown={streaming ? remend(withoutHalfTable(words)) : words}
       streamingAnimation={streaming}
       enableTaskListItemToggle={false}
       onLinkPress={({ url }) => follow(url)}

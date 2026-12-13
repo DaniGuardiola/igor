@@ -190,7 +190,12 @@ export function Fold({ height, children }: { height: number; children: ReactNode
         <div ref={inside}>{children}</div>
       </div>
       {isLong ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn('mt-1.5 block self-start text-[13px] font-medium text-muted-foreground hover:text-foreground', RING)}>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className={cn('mt-1.5 block self-start text-[13px] font-medium text-muted-foreground hover:text-foreground', RING)}
+        >
           {open ? 'Show less' : 'Show all'}
         </button>
       ) : null}

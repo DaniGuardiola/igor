@@ -67,6 +67,11 @@
     translate: 0 -3px;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .animate-typing {
+    animation: none;
+  }
+}
 
 @keyframes pulse-dot {
   0%,

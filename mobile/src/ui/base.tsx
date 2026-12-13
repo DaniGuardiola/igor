@@ -212,3 +212,46 @@ export const Expand = ({ open, children }: { open: boolean; children: ReactNode 
     ) : null}
   </Reanimated.View>
 )
+
+/** What's longer is cut there, until the rest is asked for. */
+export function Fold({ height, children }: { height: number; children: ReactNode }) {
+  const [whole, setWhole] = useState(0)
+  const [open, setOpen] = useState(false)
+  // a line more isn't worth a button
+  const isLong = whole > height + 30
+  return (
+    <>
+      <RNView className="overflow-hidden" style={isLong && !open ? { height } : undefined}>
+        {/* what's inside is as high as it is, however much of it shows */}
+        <RNView className={isLong && !open ? 'absolute inset-x-0 top-0' : undefined} onLayout={(e) => setWhole(e.nativeEvent.layout.height)}>
+          {children}
+        </RNView>
+      </RNView>
+      {isLong ? (
+        <Press onPress={() => setOpen((o) => !o)} expanded={open} className="mt-1.5 self-start">
+          <Text className="text-[13px] font-medium text-muted-foreground">{open ? 'Show less' : 'Show all'}</Text>
+        </Press>
+      ) : null}
+    </>
+  )
+}
+
+/** Somebody is about to say something. */
+export function Typing() {
+  const at = useLoop(1200)
+  return (
+    <RNView className="h-9 flex-row items-center gap-1 rounded-full bg-muted px-3.5" importantForAccessibility="no-hide-descendants">
+      {[0.1, 0.25, 0.4].map((from) => (
+        <Animated.View
+          key={from}
+          style={{
+            opacity: at.interpolate({ inputRange: [from - 0.1, from + 0.1, from + 0.3], outputRange: [0.35, 1, 0.35], extrapolate: 'clamp' }),
+            transform: [{ translateY: at.interpolate({ inputRange: [from - 0.1, from + 0.1, from + 0.3], outputRange: [0, -3, 0], extrapolate: 'clamp' }) }],
+          }}
+        >
+          <RNView className="size-1.5 rounded-full bg-muted-foreground" />
+        </Animated.View>
+      ))}
+    </RNView>
+  )
+}
