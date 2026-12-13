@@ -230,9 +230,12 @@ export function toolName(id: string, tool: string): string {
     .slice(0, 64)
 }
 
-/** Some servers start every name with their own: "notion-search" → "search". For people; assistants have it by its whole name. */
+/**
+ * Some servers start every name with their own: "notion-search" → "search", and in Home Assistant "light__HassLightSet" → "LightSet".
+ * For people; assistants have it by its whole name.
+ */
 export function bareTool(id: string, tool: string): string {
-  return tool.replace(new RegExp(`^${id}[-_]+(?=.)`, 'i'), '')
+  return tool.replace(new RegExp(`^${id}[-_]+(?=.)|^[a-z_]+__Hass(?=[A-Z])`), '')
 }
 
 /** "list_calendars" → "List calendars", "searchChats" → "Search chats" */
