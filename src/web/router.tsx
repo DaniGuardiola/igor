@@ -100,8 +100,8 @@ const taskRoute = createRoute({
 const pluginsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/plugins',
-  // ?add=1 asks for one of the owner's own (action cards link here)
-  validateSearch: (s: Record<string, unknown>): { add?: 1 } => (s.add ? { add: 1 } : {}),
+  // ?q= is looked for (action cards link here)
+  validateSearch: (s: Record<string, unknown>): { q?: string } => (s.q ? { q: String(s.q) } : {}),
   component: page(() => import('./routes/plugins'), 'PluginsPage'),
 })
 

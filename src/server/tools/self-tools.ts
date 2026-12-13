@@ -170,12 +170,12 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id or name), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. It appears where you call it, only in a reply to the owner; call it "the card", never "below" or "above". When a connection would help, show the card right away instead of asking whether to.',
+        'Put a card in your reply with a button that opens a place in igor, where the owner does the rest: open_connector (target: a plugin, by id or name), add_connector (the plugins; target: what to look for, one word like "calendar"), sign_in_brain (target: claude or chatgpt), and the others. When a plugin would help, show it right away instead of asking whether to; speak of “the card”, not of where it is.',
       inputSchema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: TOOL_ACTION_KINDS },
-          target: { type: 'string', description: 'Connection id or name, or brain id, when the action takes one.' },
+          target: { type: 'string' },
           title: { type: 'string', description: 'A few words, up to 60 characters ("Connect your calendar").' },
           note: { type: 'string', description: 'Optional line under the title, up to 160 characters.' },
         },
@@ -192,7 +192,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
           const c = await s.connectors.get(part.target).catch(() => null)
           if (!c) {
             const near = similar(String(args.target), [...(await s.connectors.list()), ...(await s.connectors.plugins())])
-            return errorResult(`No connection "${String(args.target).trim()}".${near.length ? ` Close to it (id: name): ${near.map((x) => `${x.id}: ${x.name}`).join(', ')}.` : ''}`)
+            return errorResult(`No plugin "${String(args.target).trim()}".${near.length ? ` Close to it (id: name): ${near.map((x) => `${x.id}: ${x.name}`).join(', ')}.` : ''}`)
           }
         }
         if (part.action === 'sign_in_brain' && part.target && !(BRAIN_IDS as readonly string[]).includes(part.target)) return errorResult('target must be claude or chatgpt.')

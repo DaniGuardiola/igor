@@ -9,14 +9,14 @@ import { canRetry } from '@client/tasks'
 import { usePlugins } from '@client/plugins'
 import { useBrains, useConnectors, useTasks } from '@client/queries'
 import { Appear, Button, Icon, Link, Text, View, type IconType } from '@ui'
-import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, Plus, RotateCcw, Settings, SlidersHorizontal } from '@ui/icons'
+import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, RotateCcw, Settings, SlidersHorizontal } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 import { Done, Line, Quiet } from './line'
 import { useChatAgent } from './task-link'
 
 const BUTTON: Record<ActionKind, string> = {
   open_connector: 'Set up',
-  add_connector: 'Add a plugin',
+  add_connector: 'Open Plugins',
   connect_matrix: 'Set up Matrix',
   sign_in_brain: 'Sign in',
   open_settings: 'Open Settings',
@@ -27,7 +27,7 @@ const BUTTON: Record<ActionKind, string> = {
 
 const ICON: Record<ActionKind, IconType> = {
   open_connector: Plug,
-  add_connector: Plus,
+  add_connector: Plug,
   connect_matrix: MessageSquare,
   sign_in_brain: Brain,
   open_settings: Settings,

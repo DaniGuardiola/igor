@@ -10,8 +10,8 @@ import { Button } from '@web/components/ui/button'
 
 /** The list as it was left, by its place in the tab's history: Back finds it there. */
 const places = new Map<string, Place & { top: number }>()
-const placeOf = (key: string) => {
-  const place = places.get(key) ?? { query: '', yours: [], rest: [], top: 0 }
+const placeOf = (key: string, query: string) => {
+  const place = places.get(key) ?? { query, yours: [], rest: [], top: 0 }
   places.set(key, place)
   return place
 }
@@ -19,8 +19,8 @@ const placeOf = (key: string) => {
 export function PluginsPage() {
   const navigate = useNavigate()
   const key = useLocation({ select: (l) => l.state.__TSR_key ?? '' })
-  // /plugins?add=1 is where an assistant's card leads
-  const { add } = useSearch({ from: '/shell/plugins' })
+  // what an assistant's card is about
+  const { q = '' } = useSearch({ from: '/shell/plugins' })
   const [own, setOwn] = useState(false)
   const [app, setApp] = useState<ConnectorInfo | PluginInfo | null>(null)
   return (
@@ -34,17 +34,9 @@ export function PluginsPage() {
       >
         <h1 className="text-[15px] font-semibold tracking-tight">Plugins</h1>
       </PageHeader>
-      <Body key={key} place={placeOf(key)} onConnect={setApp} onOwn={() => setOwn(true)} />
+      <Body key={key} place={placeOf(key, q)} onConnect={setApp} onOwn={() => setOwn(true)} />
       {app ? <ConnectAppDialog app={app} onClose={() => setApp(null)} /> : null}
-      {own || add ? (
-        <AddOwnDialog
-          onClose={() => {
-            setOwn(false)
-            if (add) void navigate({ to: '/plugins', search: {}, replace: true })
-          }}
-          onDone={(id) => void navigate({ to: '/plugins/$id', params: { id }, replace: !!add })}
-        />
-      ) : null}
+      {own ? <AddOwnDialog onClose={() => setOwn(false)} onDone={(id) => void navigate({ to: '/plugins/$id', params: { id } })} /> : null}
     </div>
   )
 }

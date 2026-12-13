@@ -127,7 +127,7 @@ export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlu
     case 'open_connector':
       return part.target ? `/plugins/${encodeURIComponent(part.target)}` : '/plugins'
     case 'add_connector':
-      return '/plugins?add=1'
+      return part.target ? `/plugins?q=${encodeURIComponent(part.target)}` : '/plugins'
     case 'connect_matrix':
       return '/settings/matrix'
     case 'sign_in_brain':

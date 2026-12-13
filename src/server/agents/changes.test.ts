@@ -207,7 +207,7 @@ test('show_action: a checked card in the reply, an igor.action event, and a line
           { text: 'You could connect your calendar.' },
           { tool: 'show_action', args: { action: 'open_connector', target: 'nope', title: 'Calendar' } },
           { tool: 'show_action', args: { action: 'sign_in_brain', target: 'chatgpt', title: '  Sign in to ChatGPT ', note: 'It takes a minute.' } },
-          { tool: 'show_action', args: { action: 'add_connector', target: 'ignored', title: 'x'.repeat(61) } },
+          { tool: 'show_action', args: { action: 'add_connector', target: 'calendar', title: 'x'.repeat(61) } },
           { text: 'Tap it when you like.' },
         ]
       : [{ text: 'ok' }],
@@ -395,10 +395,10 @@ test('show_action takes a connection by its name, and a miss gets what is close 
     }
     for (const it of ['calendar', 'Proton Calendar', 'proton calendar', 'Home Assistant', 'Café']) assert.match(await said(it), /is in your reply/, it)
     assert.equal((normalizeAction({ action: 'open_connector', target: 'Proton Calendar', title: 'x' }) as ActionPart).target, 'calendar', 'and that is where the card leads')
-    assert.equal(await said('日記'), 'No connection "日記".')
-    assert.equal(await said('Google Calendar'), 'No connection "Google Calendar". Close to it (id: name): calendar: Proton Calendar.')
+    assert.equal(await said('日記'), 'No plugin "日記".')
+    assert.equal(await said('Google Calendar'), 'No plugin "Google Calendar". Close to it (id: name): calendar: Proton Calendar.')
     assert.equal((await said('music')).split(': Plugin').length, 6, 'five at most')
-    assert.equal(await said('zzz'), 'No connection "zzz".')
+    assert.equal(await said('zzz'), 'No plugin "zzz".')
   } finally {
     await k.dispose()
   }
