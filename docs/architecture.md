@@ -307,7 +307,7 @@ igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on t
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
 `delegate` (background helper task thread; result comes back to the main thread), `ask_agent` (hand a
 message to another agent), `update_profile` (the agent's own name, line and picture), `set_owner_profile`, `show_action` (a card
-with one button, like connecting a plugin), `computer_request_human` (below).
+with one button, like connecting a plugin), `computer_request_human` and `computer_ask_ok` (below).
 
 ## Plugins (`src/server/connectors`, `src/server/plugins`)
 
@@ -381,8 +381,8 @@ A start that failed is `ComputerStatus.failed` with the reason in `detail`, unti
 igor's own words; what Docker, Colima or a test said is in the log.
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
-around agent-browser, screenshots with `import -window root` + reading the image). igor adds one tool:
-`computer_request_human` (non-blocking: creates a takeover, sends a `take_over` card in the conversation, returns at
+around agent-browser, screenshots with `import -window root` + reading the image). igor adds two tools: `computer_ask_ok` puts the usual approval
+card in the chat for one thing in the browser, in any approval mode, and waits for the answer; `computer_request_human` (non-blocking: creates a takeover, sends a `take_over` card in the conversation, returns at
 once; when the owner presses Done, a message for the agent alone is added to the thread and it gets a new turn).
 While a takeover is open igor keeps `/run/igor/takeover` in the container and `browser` refuses.
 `send_to_user`'s `files` take paths on the computer: igor's files/agents/shared folders (same path on both sides)
@@ -485,6 +485,8 @@ until the owner picks one.
 - A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
 - What the owner gave a plugin (a key in its settings or its headers) is taken out of everything its program prints and of every error, before
   the log or an assistant gets it (`redact`).
+- Approvals hold for tools. In the computer's browser and shell nothing stops an assistant: not to pay or send there without a yes is an
+  instruction (`prompts/base.md`), and `computer_ask_ok` is how it asks.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
 - The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
   folders (`shared-folders.ts`): the rest of its home can't get into a prompt, a note or a message that way.

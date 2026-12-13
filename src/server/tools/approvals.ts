@@ -7,7 +7,8 @@ import { bus } from '../bus'
 import { getDb, now } from '../db'
 import { logger } from '../log'
 import type { ApprovalAnswer, ApprovalsService, Services } from '../services'
-import type { ToolContext } from './types'
+import { ownerName } from '../owner'
+import { errorResult, type ToolContext, type ToolResult } from './types'
 
 const log = logger('approvals')
 export const APPROVAL_TIMEOUT_MS = 30 * 60_000
@@ -192,3 +193,11 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
     },
   }
 }
+
+/** "Not approved:" is what DENIED_RE (src/shared/tool-result.ts) looks for */
+export const notApproved = (answer: 'denied' | 'expired', ctx: Pick<ToolContext, 'signal'>): ToolResult =>
+  errorResult(
+    ctx.signal.aborted
+      ? `The run was stopped before ${ownerName()} answered; nothing was done.`
+      : `Not approved: ${answer === 'denied' ? `${ownerName('The user')} said no` : `${ownerName('The user')} didn't answer in time, which isn't a no`}, so it was not done. Don't retry unless they ask.`,
+  )

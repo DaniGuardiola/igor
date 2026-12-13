@@ -111,8 +111,9 @@ They use it for whatever no plugin covers: booking forms, shops, portals.
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
   files (with the history of every change) and its health, where its updates are.
 - The first start downloads 2.4 GB. If the computer couldn't start, the page says why, and **Try again** goes on from there.
-- They never buy, pay or send anything as you in the browser without your go-ahead for that
-  exact thing.
+- They're told never to buy, pay or send anything as you in the browser without your go-ahead for that
+  exact thing, and ask for it with a card in the chat. igor can't hold them to it there, like it does with plugins: what you sign in to in
+  that browser, they can use.
 
 ## Assistants
 

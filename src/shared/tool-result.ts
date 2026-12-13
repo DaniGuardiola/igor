@@ -31,7 +31,7 @@ function textOf(content: unknown): string {
 }
 
 /**
- * Start of the tool result a denied approval returns (tools/registry.ts). Matched loosely so a
+ * Start of the tool result a denied approval returns (tools/approvals.ts). Matched loosely so a
  * prefix the CLI adds ("<tool_use_error>", "Error: ") doesn't hide it.
  */
 const DENIED_RE = /^(?:<tool_use_error>\s*)?(?:error:\s*)?(?:denied\b|not approved:)/i
