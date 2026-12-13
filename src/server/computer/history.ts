@@ -190,8 +190,6 @@ export function createHistory(deps: HistoryDeps) {
   let timer: NodeJS.Timeout | null = null
   let firstPendingAt = 0
   let chain: Promise<unknown> = Promise.resolve()
-  /** the index may have a repository in it: one an older igor recorded, or a file that became one while it was added */
-  let mayHoldRepos = true
 
   const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
   const git = (args: string[], o: { binary?: boolean; input?: string; head?: number } = {}): Promise<RunResult> =>
@@ -298,21 +296,19 @@ export function createHistory(deps: HistoryDeps) {
 
   const status = (...more: string[]) => git(['status', '--porcelain=v1', '-z', '--ignore-submodules=all', ...more, '--', ...HISTORY_DIRS])
 
-  /** take repositories out of the index (neither command looks at the files) */
+  /** Take repositories out of the index: what an older igor recorded, or a file that became one while it was added. Neither command looks at the files. */
   async function dropRepos(): Promise<boolean> {
     const all = await git(['ls-files', '--stage', '-z'], { head: 100_000_000 })
     const repos = all.stdout.split('\0').flatMap((l) => (l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : []))
     const dropped = all.code !== 0 || !repos.length ? all : await git(['update-index', '--force-remove', '-z', '--stdin'], { input: repos.join('\0') + '\0' })
-    mayHoldRepos = dropped.code !== 0
-    if (mayHoldRepos) deps.log?.warn(`history: git could not look for repositories: ${dropped.stderr.slice(0, 300)}`)
-    return !mayHoldRepos
+    if (dropped.code !== 0) deps.log?.warn(`history: git could not look for repositories: ${dropped.stderr.slice(0, 300)}`)
+    return dropped.code === 0
   }
 
   /** commit what changed under agents/ and shared/, one commit per author */
   async function commitPending(): Promise<number> {
     if (!ready) return 0
     clearStaleLock()
-    if (mayHoldRepos && !(await dropRepos())) return 0
     const st = await status('--untracked-files=all')
     if (st.code !== 0) {
       deps.log?.warn(`history: git status failed: ${st.stderr.slice(0, 300)}`)
@@ -320,6 +316,8 @@ export function createHistory(deps: HistoryDeps) {
     }
     // it lists files; a folder is one with a repository of its own
     let changed = parseStatus(st.stdout).filter((p) => !ignoredPath(p) && !isFolder(p))
+    // adding one that is in the index would have git go into it
+    if (changed.length && !(await dropRepos())) return 0
     const large = changed.filter((p) => {
       try {
         return fs.statSync(path.join(deps.home, p)).size > MAX_TRACKED_BYTES
@@ -347,7 +345,6 @@ export function createHistory(deps: HistoryDeps) {
     for (const [who, files] of groups) {
       const name = cleanWho(who)
       const add = await git(['add', '-A', ...pathspecArgs], { input: pathspecInput(files) })
-      if (!(await dropRepos())) return commits
       if (add.code !== 0) {
         deps.log?.warn(`history: git add failed: ${add.stderr.slice(0, 300)}`)
         continue
