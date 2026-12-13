@@ -114,7 +114,6 @@ export const findhub: ConnectorDef = {
   name: 'Find Hub',
   description: 'Your Google Find Hub tracker tags (unofficial).',
   icon: 'map-pin',
-  capabilities: ['List trackers', 'See where a tracker was last seen', 'Ring a tracker'],
   via: `${FIND_MY_TOOLS.name} (unofficial)`,
   available: () => fs.existsSync(credentials()),
   async connect(flow) {

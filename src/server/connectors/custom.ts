@@ -6,10 +6,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { npmPackage } from '@shared/npm'
+import { PLUGIN_ID, RESERVED_IDS } from '@shared/plugin'
 import type { CustomTransport } from '@shared/types'
 import { HOME } from '../config'
 import { getDb } from '../db'
-import { CATALOG } from './catalog'
+import { BUILTINS } from '../plugins/builtin'
 import { broken, connectorDir, ConnectorInputError, expandHome, explainNpm, ready, writePrivateJson, type ConnectorDef, type Health } from './common'
 import type { McpLaunch } from './mcp-client'
 import { childEnv, resolveBin } from './proc'
@@ -40,42 +41,6 @@ export const LIMITS = {
   id: 24,
 }
 
-/**
- * Ids are [a-z][a-z0-9]* (no "_"), so `<id>_<tool>` can't be confused with another connector's
- * tools; they also must not be a built-in id, a tool origin, or the first word of igor's own tool
- * names (send_to_user, todo_add, …), and not a word the API uses after /connectors/.
- */
-export const ID_RE = /^[a-z][a-z0-9]{0,23}$/
-const RESERVED = new Set([
-  'igor',
-  'scheduler',
-  'computer',
-  'matrix',
-  'connector',
-  'connectors',
-  'mcp',
-  'api',
-  'test',
-  'new',
-  'check',
-  'settings',
-  'tools',
-  'ask',
-  'cancel',
-  'delegate',
-  'forget',
-  'list',
-  'react',
-  'recall',
-  'remember',
-  'schedule',
-  'send',
-  'todo',
-  'watch',
-  'system',
-  'user',
-  'agent',
-])
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
 /** an HTTP header name: the RFC 9110 token characters (the web form checks the same set) */
 const HEADER_KEY = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
@@ -90,7 +55,7 @@ export function slugId(name: string, taken: (id: string) => boolean): string {
   if (!base) base = 'custom'
   if (!/^[a-z]/.test(base)) base = `c${base}`
   base = base.slice(0, LIMITS.id)
-  const unusable = (id: string) => RESERVED.has(id) || CATALOG.some((d) => d.id === id) || taken(id)
+  const unusable = (id: string) => RESERVED_IDS.has(id) || BUILTINS.some((d) => d.id === id) || taken(id)
   if (!unusable(base)) return base
   for (let n = 2; ; n++) {
     const suffix = String(n)
@@ -207,7 +172,7 @@ export function maskTransport(t: SavedTransport): CustomTransport {
 const transportFile = (id: string) => path.join(connectorDir(id), 'connector.json')
 
 export function readTransport(id: string): SavedTransport | null {
-  if (!ID_RE.test(id)) return null
+  if (!PLUGIN_ID.test(id)) return null
   try {
     const raw = JSON.parse(fs.readFileSync(transportFile(id), 'utf8'))?.transport
     const args = Array.isArray(raw?.args) ? raw.args.map(String) : []
@@ -221,13 +186,13 @@ export function readTransport(id: string): SavedTransport | null {
 const strings = (r: unknown): Record<string, string> => (r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).filter(([, v]) => typeof v === 'string')) : {})
 
 export function writeTransport(id: string, t: SavedTransport) {
-  if (!ID_RE.test(id)) throw new Error(`Bad connector id "${id}".`)
+  if (!PLUGIN_ID.test(id)) throw new Error(`Bad connector id "${id}".`)
   writePrivateJson(transportFile(id), { transport: t })
 }
 
 /** Remove a custom connector's folder (its transport and anything else it kept). */
 export function removeFiles(id: string) {
-  if (!ID_RE.test(id)) return
+  if (!PLUGIN_ID.test(id)) return
   fs.rmSync(connectorDir(id), { recursive: true, force: true })
 }
 
@@ -282,7 +247,6 @@ export function customDef(row: CustomRow): ConnectorDef {
     name: row.name,
     description: row.description,
     icon: row.icon || 'plug',
-    capabilities: [],
     async health() {
       return transportHealth(readTransport(id))
     },

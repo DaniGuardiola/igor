@@ -36,6 +36,7 @@ import type {
   Message,
   NewConnector,
   OwnerProfile,
+  PluginInfo,
   RemoteAccess,
   Schedule,
   ServiceStatus,
@@ -180,6 +181,7 @@ export const api = {
   resolveApproval: (id: string, approved: boolean) => request<Approval>(`/api/approvals/${enc(id)}`, { body: { approved } }),
 
   connectors: () => request<ConnectorInfo[]>('/api/connectors'),
+  plugins: () => request<PluginInfo[]>('/api/plugins'),
   setConnectorEnabled: (id: string, enabled: boolean) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: { enabled } }),
   connectConnector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/connect`, { method: 'POST', timeout: 30_000 }),
   answerConnect: (id: string, n: number, values: Record<string, string>) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/connect/answer`, { body: { n, values }, timeout: 30_000 }),
@@ -190,6 +192,7 @@ export const api = {
   checkConnector: (id: string) => request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
   connector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`),
   updateConnector: (id: string, patch: ConnectorPatch) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
+  updatePlugin: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/update`, { method: 'POST', timeout: 75_000 }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
   createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
   /** a throwaway connection; the server gives up after 30 s, or 90 when it has to download it first */

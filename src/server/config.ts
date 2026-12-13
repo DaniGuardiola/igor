@@ -31,6 +31,8 @@ export const paths = {
   shared: path.join(IGOR_HOME, 'shared'),
   agents: path.join(IGOR_HOME, 'agents'),
   connectors: path.join(IGOR_HOME, 'connectors'),
+  /** plugins from the index, as they were published; what they keep is in connectors/ */
+  plugins: path.join(IGOR_HOME, 'plugins'),
   channels: path.join(IGOR_HOME, 'channels'),
   files: path.join(IGOR_HOME, 'files'),
   logs: path.join(IGOR_HOME, 'logs'),
@@ -142,7 +144,7 @@ function deepMerge<T>(base: T, over: any): T {
 }
 
 export function ensureHome() {
-  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.channels, paths.files, paths.logs, paths.providers]) {
+  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.plugins, paths.channels, paths.files, paths.logs, paths.providers]) {
     fs.mkdirSync(dir, { recursive: true })
   }
   fs.chmodSync(paths.home, 0o700)

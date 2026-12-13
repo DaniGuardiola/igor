@@ -15,7 +15,7 @@ import { MAX_UPLOAD_BYTES, getFile, saveFile, toUploaded } from '../files'
 import { logger } from '../log'
 import { frame, sseResponse } from './sse'
 import { runStartSeq } from '../threads/threads'
-import { fileResponse } from './static'
+import { fileResponse, PICTURE_HEADERS } from './static'
 import { schedulerStore } from '../scheduler/scheduler'
 import { deleteMemory, listMemory, readMemory, writeMemory } from './memory'
 import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, saveOwnerProfile } from '../owner'
@@ -371,6 +371,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   // Owner only: these routes are the one way to add or change connectors (a command connector runs
   // code on this Mac). Agent tools never reach them.
   api.get('/connectors', async (c) => c.json(await withTimeout(s.connectors.list(), 15_000, 'Listing connectors')))
+  api.get('/plugins', async (c) => c.json(await withTimeout(s.connectors.plugins(), 15_000, 'Listing plugins')))
   api.post('/connectors/test', async (c) => {
     const input = await json(c.req, testConnectorSchema)
     return c.json(await connectorCall(s.connectors.test(input), 95_000, 'Testing the connector'))
@@ -383,6 +384,11 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const d = await withTimeout(s.connectors.detail(c.req.param('id')), 20_000, 'Loading the connector')
     if (!d) throw notFound('Connector')
     return c.json(d)
+  })
+  api.get('/connectors/:id/icon', (c) => {
+    const svg = s.connectors.icon(c.req.param('id'))
+    if (!svg) throw notFound('Logo')
+    return c.body(svg, 200, { ...PICTURE_HEADERS, 'Content-Type': 'image/svg+xml', 'X-Content-Type-Options': 'nosniff' })
   })
   api.patch('/connectors/:id', async (c) => {
     const id = c.req.param('id')
@@ -409,11 +415,15 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     if (!(await s.connectors.get(c.req.param('id')))) throw notFound('Connector')
     return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the connector'))
   })
-  // connecting a built-in: it answers at once, each step comes as connectors.changed
+  api.post('/connectors/:id/update', async (c) => c.json(await connectorCall(s.connectors.takeUpdate(c.req.param('id')), 60_000, 'Updating')))
+  // connecting one: it answers at once, each step comes as connectors.changed
   const stepNumber = z.number().int().positive()
-  api.post('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.connect(c.req.param('id')), 20_000, 'Connecting')))
+  /** the address the owner has igor open at: worked out here, because their sign-ins are sent there */
+  const homeOf = (c: Context) => (isLocalRequest((n) => c.req.header(n)) ? `http://${c.req.header('host')}` : new URL(settings().publicUrl).origin)
+  api.post('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.connect(c.req.param('id'), homeOf(c)), 20_000, 'Connecting')))
   api.post('/connectors/:id/connect/answer', async (c) => {
-    const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(4_000)) }))
+    // a file's text is one of them
+    const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(20_000)) }))
     return c.json(await connectorCall(s.connectors.answerConnect(c.req.param('id'), n, values), 20_000, 'Going on'))
   })
   api.post('/connectors/:id/connect/act', async (c) => {
@@ -487,9 +497,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   api.get('/matrix/setup', (c) => c.json(s.matrix.setup.current()))
   api.post('/matrix/setup', async (c) => {
     const { origin, again } = await json(c.req, z.object({ origin: z.string().max(300), again: z.string().max(200).optional() }))
-    // only igor itself: somebody's sign-in is sent there
-    const own = isLocalRequest((n) => c.req.header(n)) ? `http://${c.req.header('host')}` : new URL(settings().publicUrl).origin
-    if (origin !== own) throw new HttpError(400, 'Open igor at its own address first.')
+    if (origin !== homeOf(c)) throw new HttpError(400, 'Open igor at its own address first.')
     return c.json(await matrixCall(async () => s.matrix.setup.start(origin, again)))
   })
   api.post('/matrix/setup/answer', async (c) => {

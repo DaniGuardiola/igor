@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Flow, FlowStopped } from './flow'
 
-const make = (from = 0) => new Flow(from, () => {}, 1)
+const make = (from = 0) => new Flow(from, () => {}, '', 1)
 
 test('an answer goes to the step it is for, trimmed, and only once', async () => {
   const f = make(7)
@@ -23,6 +23,13 @@ test('an answer goes to the step it is for, trimmed, and only once', async () =>
   // busy until the next step, with nothing of what was typed
   assert.equal(f.step!.kind, 'working')
   assert.doesNotMatch(JSON.stringify(f.step), /sam@|" p "/)
+})
+
+test('a file is answered as it is, with its name beside it', async () => {
+  const f = make()
+  const asked = f.ask({ title: 'Your key', fields: [{ key: 'pem', label: 'Key file', kind: 'file' }] })
+  assert.equal(f.answer(f.step!.n, { pem: 'a key\n', pemName: 'app.pem', other: 'x' }), true)
+  assert.deepEqual(await asked, { pem: 'a key\n', pemName: 'app.pem' })
 })
 
 test('a choice is an answer of its own', async () => {
@@ -63,7 +70,7 @@ test('cancelling ends whatever it waits for', async () => {
 
 test('progress is the same step, and only said when it can be seen', () => {
   let news = 0
-  const f = new Flow(0, () => news++, 1)
+  const f = new Flow(0, () => news++, '', 1)
   f.working('Getting it', 0.101)
   f.working('Getting it', 0.102)
   assert.equal(news, 1)

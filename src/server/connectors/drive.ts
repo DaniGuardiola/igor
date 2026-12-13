@@ -574,7 +574,6 @@ export const drive: ConnectorDef = {
   name: 'Proton Drive',
   description: 'Your files in Proton Drive.',
   icon: 'hard-drive',
-  capabilities: ['Browse folders', 'Download and read files', 'Upload, organise and rename', 'Trash and restore'],
   via: 'Proton’s Drive CLI',
   connect,
   async disconnect() {

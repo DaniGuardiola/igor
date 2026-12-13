@@ -22,13 +22,15 @@ export interface Asked extends Shown {
 export interface ConnectFlow {
   /** aborted when it's cancelled: stop the programs it started */
   signal: AbortSignal
+  /** the address the owner has igor open at ("http://localhost:7420"): where a page they sign in on can send them back to */
+  home: string
   /** igor is busy with something worth a line. `progress` is 0 to 1, when that's known. */
   working(title: string, progress?: number | null): void
   /** the owner does something elsewhere (signs in on a page, says yes in an app); whoever calls it notices when it's done */
   you(step: Shown): void
   /** the same, until `done` says so (asked again every other second; nobody presses "Check again") */
   until(step: Shown, done: () => Promise<boolean> | boolean): Promise<void>
-  /** asks for something; resolves with the trimmed answer (a secret as typed), or with `choice` and no fields when one of the choices was pressed */
+  /** asks for something; resolves with the trimmed answer (a secret or a file as it is; a file's name is under `<key>Name`), or with `choice` and no fields when one of the choices was pressed */
   ask(step: Asked): Promise<Record<string, string>>
 }
 
@@ -55,6 +57,7 @@ export class Flow implements ConnectFlow {
   constructor(
     from: number,
     private changed: () => void,
+    readonly home = '',
     private every = LOOK_AGAIN,
   ) {
     this.n = from
@@ -138,7 +141,12 @@ export class Flow implements ConnectFlow {
     const choice = this.step.choices.find((c) => c.id === values.choice)
     if (choice) out.choice = choice.id
     else if (!this.step.fields.length) return false
-    else for (const f of this.step.fields) out[f.key] = f.kind === 'secret' ? (values[f.key] ?? '') : (values[f.key] ?? '').trim()
+    else
+      for (const f of this.step.fields) {
+        const value = values[f.key] ?? ''
+        out[f.key] = f.kind === 'secret' || f.kind === 'file' ? value : value.trim()
+        if (f.kind === 'file') out[`${f.key}Name`] = values[`${f.key}Name`] ?? ''
+      }
     const go = this.answered
     this.typed = Object.fromEntries(this.step.fields.filter((f) => f.kind === 'text' && out[f.key]).map((f) => [f.key, out[f.key]!]))
     // until the next step comes

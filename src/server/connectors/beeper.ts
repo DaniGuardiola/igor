@@ -411,7 +411,6 @@ export const beeper: ConnectorDef = {
   name: 'Beeper',
   description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through the Beeper app.',
   icon: 'messages-square',
-  capabilities: ['Find chats and read messages', 'Send messages and react', 'Download attachments', 'Notice new messages for watches'],
   via: 'the Beeper app',
   health,
   connect,

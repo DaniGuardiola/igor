@@ -7,7 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { bank, Banking, BankError, jwt, Store } from './bank'
 import { copyDownload, newMessageEvents, pollMessages, type BeeperCheckpoint, type BeeperSearchPage } from './beeper'
-import { effectFor, fillApproval, mcpRegistryTimeout, nativeTimeouts, toolName, trimDescription, withDeadline } from './connectors'
+import { effectFor, fillApproval, mcpRegistryTimeout, nativeTimeouts, trimDescription, withDeadline } from './connectors'
 import { driveTools, summarize } from './drive'
 import { groupIds, mailEvent, parseId } from './mail'
 import type { ConnectorEvent } from '../services'
@@ -16,13 +16,6 @@ import { connectorDir, type McpSpec } from './common'
 import { findhub } from './findhub'
 import type { McpTool } from './mcp-client'
 import { resolveBin } from './proc'
-
-test('tool names are short, prefixed and model-safe', () => {
-  assert.equal(toolName('mail', 'search'), 'mail_search')
-  assert.equal(toolName('beeper', 'search-chats'), 'beeper_search_chats')
-  assert.equal(toolName('pass', 'Generate Item TOTP'), 'pass_generate_item_totp')
-  assert.ok(toolName('x', 'a'.repeat(100)).length <= 64)
-})
 
 test('effects: explicit map, then annotations, then external', () => {
   const spec = { effects: { send: 'external', list: 'read' }, launch: () => ({}) as never } as McpSpec

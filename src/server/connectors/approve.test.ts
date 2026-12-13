@@ -127,7 +127,7 @@ const until = async (ok: (d: ConnectorInfo) => boolean) => {
 const step = (title: string) => until((d) => d.link!.step?.title === title).then((d) => d.link!.step!)
 const connected = async () => {
   yes()
-  await connectors.connect('beeper')
+  await connectors.connect('beeper', 'http://localhost:7420')
   // its tools can't be listed here, which is another matter
   return until((d) => d.state !== 'disabled' && !d.link!.step)
 }
@@ -147,7 +147,7 @@ test('each thing in the way is a step of its own, then a yes connects it', async
   state = 'closed'
   installed = false
   yes()
-  await connectors.connect('beeper')
+  await connectors.connect('beeper', 'http://localhost:7420')
   assert.equal((await step('Get Beeper')).action?.url, 'https://www.beeper.com/download')
   installed = true
   await connectors.actConnect('beeper', (await step('Open Beeper')).n)
@@ -172,7 +172,7 @@ test('a no, no answer, and an answer that isn’t to igor’s question', async (
       strange = (await back(new URL(url), { code: 'code-1', state: 'other' })).status
       await back(url, { error, state })
     })
-    await connectors.connect('beeper')
+    await connectors.connect('beeper', 'http://localhost:7420')
     why.push((await until((x) => x.link!.step?.kind === 'failed')).link!.step!.title)
   }
   assert.equal(strange, 404)
@@ -184,8 +184,8 @@ test('a no, no answer, and an answer that isn’t to igor’s question', async (
 })
 
 test('waiting can be cancelled, and pressing twice asks once', async () => {
-  await connectors.connect('beeper')
-  await connectors.connect('beeper')
+  await connectors.connect('beeper', 'http://localhost:7420')
+  await connectors.connect('beeper', 'http://localhost:7420')
   assert.match((await step('Say yes in Beeper')).detail!, /Never/)
   assert.equal(opened.filter((x) => x !== 'Beeper').length, 1)
   assert.equal((await connectors.cancelConnect('beeper')).link!.step, null)

@@ -142,8 +142,10 @@ export interface UploadedFile {
  * GET    /api/approvals?agentId=<id>        → Approval[] (pending)
  * POST   /api/approvals/:id         { approved: boolean } → Approval
  *
- * GET    /api/connectors                    → ConnectorInfo[] (built-ins, then the owner's own by creation time)
- * GET    /api/connectors/:id                → ConnectorDetail
+ * GET    /api/connectors                    → ConnectorInfo[] (what the owner has: connected, being connected, or their own)
+ * GET    /api/plugins                       → PluginInfo[]    (the rest of what there is: built-ins, official ones by name, other people's by name)
+ * GET    /api/connectors/:id                → ConnectorDetail (any of them; before it's connected its tools are what it says it has)
+ * GET    /api/connectors/:id/icon           → image/svg+xml   (headers like /avatars; 404 when it has none)
  * PATCH  /api/connectors/:id        { enabled?, name?, description?, transport?: CustomTransport } → ConnectorDetail
  *                                   (name/description/transport: custom only; env/header value null = keep)
  * PUT    /api/connectors/:id/tools/:tool  { policy: ToolPolicy } → ConnectorDetail
@@ -151,13 +153,15 @@ export interface UploadedFile {
  * POST   /api/connectors/test       NewConnector | { id, transport } → ConnectorTestResult
  * DELETE /api/connectors/:id                → { ok: true } (custom only; also leaves every agent)
  * POST   /api/connectors/:id/check          → ConnectorInfo
- * POST   /api/connectors/:id/connect        → ConnectorDetail (built-ins: start connecting, or the one in progress; `link.step` says
+ * POST   /api/connectors/:id/update         → ConnectorDetail (take the new version that waits for a yes: `update`; 400 when none does)
+ * POST   /api/connectors/:id/connect        → ConnectorDetail (start connecting, or the one in progress; `link.step` says
  *                                   what it waits for. One that's connected stays as it is until the new sign-in worked.)
  * POST   /api/connectors/:id/connect/answer { n, values: Record<string, string> } → ConnectorDetail (an `ask` step; 400 when it's over)
  * POST   /api/connectors/:id/connect/act  { n } → ConnectorDetail (the step's action, on igor's machine: open an app, ask again)
  * DELETE /api/connectors/:id/connect        → ConnectorDetail (stop connecting, or put away why it failed)
  * POST   /api/connectors/:id/open           → { ok: true }      (opens its app on igor's machine: `link.fix` is 'open')
- * POST   /api/connectors/:id/disconnect     → ConnectorDetail (built-ins: signs igor out of it and forgets the account)
+ * POST   /api/connectors/:id/disconnect     → ConnectorDetail (signs igor out of it and forgets the account; not for the owner's own)
+ * GET    /api/connect/back?code&state       → a page (where a service's sign-in page sends the browser; works once)
  *
  * GET    /api/brains                        → BrainStatus[]
  * GET    /api/brains/:id/login              → BrainLogin | null (the sign-in in progress, or how the last one failed)

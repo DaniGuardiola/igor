@@ -113,7 +113,6 @@ export const pass: ConnectorDef = {
   name: NAME,
   description: 'Your saved logins, passwords and 2FA codes.',
   icon: 'key-round',
-  capabilities: ['Find logins and read the fields needed', 'Generate 2FA codes', 'Save new logins and notes', 'Edit and trash items (permanent deletes ask first)'],
   via: 'Proton’s Pass CLI',
   async connect(flow) {
     await runtime.ensure(flow)

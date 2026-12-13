@@ -1,0 +1,7 @@
+{
+  // The process around a plugin's code (host.ts) uses Bun's own API, which the rest of src/ keeps clear of.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["node", "bun"] },
+  "include": ["."],
+  "exclude": []
+}

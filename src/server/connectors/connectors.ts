@@ -1,4 +1,4 @@
-// Connector manager: the built-in catalog plus the owner's own MCP servers (custom.ts), enabled
+// Connector manager: the built-ins (plugins/builtin.ts) plus the owner's own MCP servers (custom.ts), enabled
 // flags and per-tool policies (connector_setting), connecting built-ins (flow.ts), live state +
 // health, tool defs for agents (MCP servers started lazily, one shared process per connector),
 // elicitation → igor approvals, and the no-model event sources (new mail, new chat messages) that
@@ -10,10 +10,10 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
+import { toolLabel, toolName } from '@shared/plugin'
 import { mainArg } from '@shared/tool-labels'
-import { humanName } from '../tools/policy'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
-import { CATALOG, catalogById } from './catalog'
+import { BUILTINS, builtinById } from '../plugins/builtin'
 import { broken, connectorDir, ConnectorInputError, ConnectorNotFoundError, errMsg, readLinked, writeLinked, writeValues, type ConnectorDef, type Health, type McpSpec } from './common'
 import {
   checkDescription,
@@ -70,14 +70,6 @@ function callLine(connector: string, tool: string, args: unknown): string {
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/_/g, ' ')
     .toLowerCase()}${what ? ` (${what})` : ''}`
-}
-
-export function toolName(connectorId: string, tool: string) {
-  return `${connectorId}_${tool}`
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, '_')
-    .replace(/_+/g, '_')
-    .slice(0, 64)
 }
 
 export function effectFor(spec: McpSpec, t: McpTool): ToolEffect {
@@ -160,17 +152,6 @@ interface ToolSpec {
   effect: ToolEffect
 }
 
-/** "list_calendars" → "List calendars", "searchChats" → "Search chats" */
-export function toolLabel(name: string): string {
-  return humanName(
-    name
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .replace(/[-_.\s]+/g, ' ')
-      .trim()
-      .toLowerCase(),
-  )
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
 
 export function createConnectors(s: Services): ConnectorsService {
@@ -199,13 +180,13 @@ export function createConnectors(s: Services): ConnectorsService {
   const bump = (id: string) => revisions.set(id, (revisions.get(id) ?? 0) + 1)
 
   // ── which connectors exist ──
-  /** every connector: the built-ins in catalog order, then the owner's own by creation time */
+  /** every connector: the built-ins in their order, then the owner's own by creation time */
   function allDefs(): ConnectorDef[] {
-    return [...CATALOG, ...listRows().map(customDef)]
+    return [...BUILTINS, ...listRows().map(customDef)]
   }
 
   function defById(id: string): ConnectorDef | null {
-    const builtin = catalogById.get(id)
+    const builtin = builtinById.get(id)
     if (builtin) return builtin
     const row = getRow(id)
     return row ? customDef(row) : null
@@ -217,11 +198,11 @@ export function createConnectors(s: Services): ConnectorsService {
     return def
   }
 
-  const isCustom = (def: ConnectorDef) => !catalogById.has(def.id)
+  const isCustom = (def: ConnectorDef) => !builtinById.has(def.id)
 
   /** built-ins are on once they're connected; what the owner added is on until they turn it off */
   function enabled(id: string): boolean {
-    if (catalogById.has(id)) return readLinked(id) !== null
+    if (builtinById.has(id)) return readLinked(id) !== null
     const row = getDb().prepare('SELECT enabled FROM connector_setting WHERE id = ?').get(id) as { enabled: number } | undefined
     return row?.enabled !== 0
   }
@@ -361,13 +342,17 @@ export function createConnectors(s: Services): ConnectorsService {
   }
 
   /** connect in the background; each step arrives as connectors.changed */
-  function startConnect(def: ConnectorDef) {
+  function startConnect(def: ConnectorDef, home: string) {
     const cur = flows.get(def.id)
     if (cur?.step && cur.step.kind !== 'failed') return
-    const flow: Flow = new Flow(steps, () => {
-      steps = Math.max(steps, flow.last)
-      if (flows.get(def.id) === flow) changed()
-    })
+    const flow: Flow = new Flow(
+      steps,
+      () => {
+        steps = Math.max(steps, flow.last)
+        if (flows.get(def.id) === flow) changed()
+      },
+      home,
+    )
     flows.set(def.id, flow)
     flow.working(`Connecting ${def.name}`)
     let late = false
@@ -533,9 +518,14 @@ export function createConnectors(s: Services): ConnectorsService {
       name: def.name,
       description: def.description,
       icon: def.icon,
-      capabilities: def.capabilities,
       toolCount,
       custom,
+      by: null,
+      source: null,
+      version: null,
+      unofficial: false,
+      try: null,
+      update: null,
     }
     const link = (fix?: ConnectorLink['fix']) => (def.connect ? { link: linkOf(def, fix) } : {})
     if (!enabled(def.id)) return { ...base, ...link(), state: 'disabled', stateDetail: null }
@@ -722,6 +712,9 @@ export function createConnectors(s: Services): ConnectorsService {
           .map((d) => info(d)),
       ),
 
+    // every one there is comes with igor and is in list()
+    plugins: async () => [],
+
     async get(id) {
       const def = defById(id)
       return def ? info(def) : null
@@ -742,9 +735,9 @@ export function createConnectors(s: Services): ConnectorsService {
       return info(def)
     },
 
-    async connect(id) {
+    async connect(id, home) {
       const def = builtin(id)
-      startConnect(def)
+      startConnect(def, home)
       return detailOf(def)
     },
 
@@ -819,6 +812,12 @@ export function createConnectors(s: Services): ConnectorsService {
       changed()
       return detailOf(defOrThrow(id))
     },
+
+    async takeUpdate(id) {
+      throw new ConnectorInputError(`There’s nothing new for ${defOrThrow(id).name}.`)
+    },
+
+    icon: () => null,
 
     async setToolPolicy(id, tool, policy) {
       const def = defOrThrow(id)
@@ -906,6 +905,16 @@ export function createConnectors(s: Services): ConnectorsService {
 
     revision: (id) => revisions.get(id) ?? 0,
 
+    words: () => null,
+
+    watchable() {
+      throw new Error('Not yet.')
+    },
+
+    watching() {
+      throw new Error('Not yet.')
+    },
+
     async readyIds() {
       const all = await Promise.all(
         allDefs()
@@ -942,7 +951,7 @@ export function createConnectors(s: Services): ConnectorsService {
       pollTimers.clear()
       for (const ac of pollAborts.values()) ac.abort()
       for (const id of flows.keys()) stopConnect(id)
-      await Promise.allSettled([...[...conns.values()].map((c) => c.stop()), ...CATALOG.map((d) => d.native?.stop?.())])
+      await Promise.allSettled([...[...conns.values()].map((c) => c.stop()), ...BUILTINS.map((d) => d.native?.stop?.())])
     },
   }
 }

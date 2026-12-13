@@ -88,6 +88,13 @@ test('built-ins are listed in catalog order, and not one is connected by itself'
   assert.equal((await api('PATCH', '/api/connectors/mail', { enabled: true })).status, 400, 'connected or not: nothing to switch on')
 })
 
+test('plugins: nothing besides the built-ins yet, and no logo or update to have', async () => {
+  assert.deepEqual((await api('GET', '/api/plugins')).json, [])
+  assert.equal((await api('GET', '/api/connectors/mail/icon')).status, 404)
+  assert.equal((await api('POST', '/api/connectors/mail/update')).status, 400)
+  assert.equal((await api('POST', '/api/connectors/nope/update')).status, 404)
+})
+
 test('connecting says whose account it is; disconnecting forgets it', async () => {
   events.length = 0
   await connectBank()

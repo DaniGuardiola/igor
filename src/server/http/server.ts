@@ -18,7 +18,7 @@ import { noteVisit } from '../web-access'
 import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
-import { fileResponse, serveWeb } from './static'
+import { fileResponse, PICTURE_HEADERS, serveWeb } from './static'
 import { takeCode } from './sign-in-link'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { viewApp } from './view'
@@ -102,15 +102,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   app.get('/avatars/*', (c) => {
     const a = avatarFile(c.req.path.slice('/avatars/'.length))
     if (!a || !fs.existsSync(a.path)) return c.text('Not found', 404)
-    return fileResponse(
-      a.path,
-      {
-        'Content-Type': a.mime,
-        'Cache-Control': 'public, max-age=31536000, immutable',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
-      },
-      c.req.method,
-    )
+    return fileResponse(a.path, { ...PICTURE_HEADERS, 'Content-Type': a.mime }, c.req.method)
   })
 
   app.all('*', (c) => serveWeb(c.req.path, c.req.method) ?? c.text('Not found', 404))

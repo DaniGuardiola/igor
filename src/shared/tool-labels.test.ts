@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activityLine, describeTool, isOpaque, summarizeSteps } from './tool-labels'
+import { activityLine, describeTool, isOpaque, summarizeSteps, toolWords } from './tool-labels'
 
 const tool = (name: string, args = '', status: 'running' | 'done' = 'done') => ({
   type: 'tool' as const,
@@ -21,6 +21,12 @@ test('connector tools read like plain words', () => {
   assert.equal(describeTool(tool('mail_send')).label, 'Sent an email')
   assert.equal(describeTool(tool('beeper_send_message')).label, 'Sent a message')
   assert.equal(describeTool(tool('calendar_create_event')).label, 'Added an event')
+})
+
+test('words for any tool, by its verb and what it is about', () => {
+  assert.deepEqual(toolWords('find-tasks', 'Todoist'), { doing: 'Searching Todoist', done: 'Searched Todoist' })
+  assert.deepEqual(toolWords('getWeather', 'the weather'), { doing: 'Checking the weather', done: 'Checked the weather' })
+  assert.deepEqual(toolWords('turn-on', 'your home'), { doing: 'Using your home: turn on', done: 'Used your home: turn on' })
 })
 
 test('igor tools and built-ins have fixed labels', () => {

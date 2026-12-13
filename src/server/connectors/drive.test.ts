@@ -98,7 +98,7 @@ async function until(title: string | null) {
 }
 
 async function signIn(who: string) {
-  await connectors.connect('drive')
+  await connectors.connect('drive', 'http://localhost:7420')
   await until('Sign in to Proton')
   tell('answer', who)
   return until(null)
@@ -112,7 +112,7 @@ async function use(tool: string, args: unknown) {
 }
 
 test('connecting gets the program, shows Proton’s page and says whose Drive it is', async () => {
-  await connectors.connect('drive')
+  await connectors.connect('drive', 'http://localhost:7420')
   const d = await until('Sign in to Proton')
   assert.equal(d.state, 'disabled')
   assert.deepEqual(d.link?.step?.action, { label: 'Open Proton', url: 'https://account.proton.me/desktop/login?app=drive#payload=key' })
@@ -144,7 +144,7 @@ test('connecting gets the program, shows Proton’s page and says whose Drive it
 test('another account only counts once it works', async () => {
   await signIn('sam@proton.me')
   const session = readValues('drive')!.session
-  await connectors.connect('drive')
+  await connectors.connect('drive', 'http://localhost:7420')
   await until('Sign in to Proton')
   assert.equal((await use('info', { path: '/my-files' })).isError, false)
   await connectors.cancelConnect('drive')

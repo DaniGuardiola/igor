@@ -37,7 +37,7 @@ export const Emblem = ({ connected, children }: { connected: boolean; children: 
   </motion.div>
 )
 
-export const IconTile = ({ name }: { name: string }) => (
+export const IconTile = ({ name }: { name: string | null }) => (
   <span className="flex size-16 items-center justify-center rounded-[20px] border bg-card shadow-soft">
     <ConnectorIcon name={name} className="size-7 text-foreground/80" />
   </span>

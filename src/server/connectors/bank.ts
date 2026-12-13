@@ -336,7 +336,6 @@ export const bank: ConnectorDef = {
   name: 'Banks',
   description: 'Your bank accounts, to look at only.',
   icon: 'landmark',
-  capabilities: ['See accounts and balances', 'Read transactions', 'No payments'],
   health,
   via: 'Enable Banking',
   available: () => existsSync(path.join(connectorDir(ID), 'banking.json')),

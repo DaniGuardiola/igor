@@ -154,7 +154,6 @@ export const calendar: ConnectorDef = {
   name: NAME,
   description: 'Your Proton calendars and what’s in them.',
   icon: 'calendar',
-  capabilities: ['See calendars and events', 'Create, move and edit events', 'Delete events (asks first)'],
   via: 'proton-cal (unofficial)',
   async connect(flow) {
     await runtime.ensure(flow)

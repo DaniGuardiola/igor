@@ -150,6 +150,14 @@ export function normalizeToolName(name: string): string {
     .toLowerCase()
 }
 
+/** How a call reads when nobody said: by the verb its name starts with, and what it's about ("search_events", "calendar"). */
+export function toolWords(tool: string, noun: string): { doing: string; done: string } {
+  const name = normalizeToolName(tool)
+  for (const [re, done, doing] of VERBS) if (re.test(name)) return { doing: `${doing} ${noun}`, done: `${done} ${noun}` }
+  const what = name.replace(/[_.-]+/g, ' ').trim()
+  return { doing: `Using ${noun}${what && `: ${what}`}`, done: `Used ${noun}${what && `: ${what}`}` }
+}
+
 export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status'>): ToolLabel {
   const name = normalizeToolName(part.name)
   const running = part.status === 'running'
@@ -162,16 +170,11 @@ export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status'>): 
     const m = name.match(re)
     if (!m) continue
     const rest = name.slice(m[0].length).replace(/^_+/, '')
-    for (const [vre, done, doing] of VERBS) {
-      if (!vre.test(rest)) continue
-      if (done === 'Sent with' && kind === 'mail') return { label: running ? 'Sending an email' : 'Sent an email', detail, kind }
-      if (done === 'Sent with' && kind === 'chat') return { label: running ? 'Sending a message' : 'Sent a message', detail, kind }
-      if (done === 'Added to' && kind === 'calendar' && /event/.test(rest)) return { label: running ? 'Adding an event' : 'Added an event', detail, kind }
-      return { label: `${running ? doing : done} ${noun}`, detail, kind }
-    }
-    const action = rest.replace(/_/g, ' ').trim()
-    const prefix = running ? 'Using' : 'Used'
-    return { label: action ? `${prefix} ${noun}: ${action}` : `${prefix} ${noun}`, detail, kind }
+    const words = toolWords(rest, noun)
+    if (kind === 'mail' && words.done.startsWith('Sent')) return { label: running ? 'Sending an email' : 'Sent an email', detail, kind }
+    if (kind === 'chat' && words.done.startsWith('Sent')) return { label: running ? 'Sending a message' : 'Sent a message', detail, kind }
+    if (kind === 'calendar' && words.done.startsWith('Added') && /event/.test(rest)) return { label: running ? 'Adding an event' : 'Added an event', detail, kind }
+    return { label: running ? words.doing : words.done, detail, kind }
   }
   const words = name.replace(/_/g, ' ').trim()
   return { label: running ? `Running ${words}` : capitalize(words), detail, kind: 'other' }

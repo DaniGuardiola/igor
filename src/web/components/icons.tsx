@@ -68,8 +68,10 @@ const BY_NAME: Record<string, LucideIcon> = {
   plug: Plug,
 }
 
-export function ConnectorIcon({ name, className }: { name: string; className?: string }) {
-  const key = name
+/** its logo (an address), or one of the icons above */
+export function ConnectorIcon({ name, className }: { name: string | null; className?: string }) {
+  if (name?.startsWith('/')) return <img src={name} alt="" className={className} />
+  const key = (name ?? '')
     .replace(/Icon$/, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .toLowerCase()

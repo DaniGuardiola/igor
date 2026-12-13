@@ -182,14 +182,14 @@ const until = async (ok: (d: ConnectorInfo) => boolean) => {
 const step = (title: string) => until((d) => d.link!.step?.title === title && d.link!.step.kind !== 'working').then((d) => d.link!.step!)
 const answer = async (user: string, pass: string) => connectors.answerConnect('mail', (await step('Connect your mailbox')).n, { user, password: pass })
 const connected = async () => {
-  await connectors.connect('mail')
+  await connectors.connect('mail', 'http://localhost:7420')
   await answer('sam@example.com', 'right')
   return until((d) => d.state === 'ready' && !d.link!.step)
 }
 
 test('each thing in the way is a step of its own, and a wrong password asks again', async () => {
   installed = false
-  await connectors.connect('mail')
+  await connectors.connect('mail', 'http://localhost:7420')
   assert.equal((await step('Get Proton Mail Bridge')).action?.url, 'https://proton.me/mail/bridge')
   installed = true
   await connectors.actConnect('mail', (await step('Open Proton Mail Bridge')).n)
@@ -289,6 +289,6 @@ test('closed, offline and refused are told apart, and a refused login isn’t tr
   }
   // right again after all: nothing to type
   password = 'right'
-  await connectors.connect('mail')
+  await connectors.connect('mail', 'http://localhost:7420')
   assert.equal((await until((x) => x.state === 'ready' && !x.link!.step)).link!.account, 'sam@example.com')
 })

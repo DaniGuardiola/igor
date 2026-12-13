@@ -1,4 +1,4 @@
-import type { ToolEffect, MessageSource } from '@shared/types'
+import type { ToolEffect, MessageSource, ToolWords } from '@shared/types'
 
 /** JSON Schema object (draft 2020-12 subset) for tool input */
 export type JsonSchema = { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
@@ -42,6 +42,8 @@ export interface ToolDef {
    * Optional; default is "<name>(<args>)".
    */
   describe?(args: any): string
+  /** how a call reads in the chat and while it runs */
+  words?: ToolWords
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** per-call timeout (default 120 s) */
   timeoutMs?: number

@@ -836,7 +836,6 @@ export const mail: ConnectorDef = {
   name: 'Proton Mail',
   description: 'Your Proton Mail through Proton Mail Bridge.',
   icon: 'mail',
-  capabilities: ['Search and read email', 'Save attachments', 'Send, reply and forward', 'Draft, file, trash and flag', 'Notice new mail for watches'],
   via: 'Proton Mail Bridge',
   health,
   deepCheck,

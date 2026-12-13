@@ -74,7 +74,6 @@ export interface ConnectorDef {
   description: string
   /** lucide icon name */
   icon: string
-  capabilities: string[]
   /** cheap readiness check of one that's connected (< 3 s, no side effects); used for the connectors list */
   health(): Promise<Health>
   /** thorough check for the Check button (e.g. a real login); defaults to health + starting the server */

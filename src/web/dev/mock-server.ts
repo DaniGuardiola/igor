@@ -892,7 +892,7 @@ app.post('/api/connectors', async (c) => {
     icon: 'plug',
     state: 'starting',
     stateDetail: null,
-    capabilities: [],
+    ...data.NOTHING_NEW,
     toolCount: 0,
     custom: true,
     tools: [],
@@ -919,7 +919,7 @@ app.delete('/api/connectors/:id', (c) => {
 function begin(key: string, what: string, show: (step: FlowStep | null) => void, work: (f: Flow) => Promise<void>) {
   const was = running.get(key)
   if (was?.step && was.step.kind !== 'failed') return
-  const f: Flow = new Flow(was?.last ?? 0, () => running.get(key) === f && show(f.step), 400)
+  const f: Flow = new Flow(was?.last ?? 0, () => running.get(key) === f && show(f.step), '', 400)
   running.set(key, f)
   f.working(`Connecting ${what}`)
   void work(f)

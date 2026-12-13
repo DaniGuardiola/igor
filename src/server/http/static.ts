@@ -27,6 +27,12 @@ const TYPES: Record<string, string> = {
 
 export const webRoot = () => path.join(paths.repo, 'dist', 'web')
 
+/** For a picture that never changes at its address. An SVG opened on its own loads and runs nothing. */
+export const PICTURE_HEADERS = {
+  'Cache-Control': 'public, max-age=31536000, immutable',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+}
+
 /** Stream a file from disk as a Response. */
 export function fileResponse(file: string, headers: Record<string, string> = {}, method = 'GET'): Response {
   const st = fs.statSync(file)
