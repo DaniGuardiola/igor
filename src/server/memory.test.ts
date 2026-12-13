@@ -51,15 +51,26 @@ test('refuses links that lead out of the shared folders, also to somewhere else 
   for (const note of ['shared/memory/one.md', 'shared/all/made-up.md', 'shared/memory/new.md', 'agents/linked/memory/made-up.md']) {
     assert.throws(() => readMemory(note), MemoryPathError, note)
     assert.throws(() => writeMemory(note, 'hi'), MemoryPathError, note)
-    assert.throws(() => deleteMemory(note), MemoryPathError, note)
   }
+  for (const note of ['shared/all/made-up.md', 'agents/linked/memory/made-up.md']) assert.throws(() => deleteMemory(note), MemoryPathError, note)
+  for (const note of ['one.md', 'new.md']) deleteMemory(`shared/memory/${note}`)
+  assert.deepEqual(fs.readdirSync(path.join(root, 'shared', 'memory')), [])
   assert.deepEqual(listMemory({ slug: 'linked' }), [])
   assert.deepEqual(fs.readdirSync(paths.secrets), ['made-up.md'])
 
-  // one that stays in them is fine
+  // one that stays in them is fine, and the note it leads to isn't changed through it
   writeMemory('shared/memory/real.md', 'Likes tea.')
-  fs.symlinkSync(path.join(root, 'shared', 'memory', 'real.md'), path.join(root, 'shared', 'memory', 'alias.md'))
+  for (const name of ['alias.md', 'other.md']) fs.symlinkSync('real.md', path.join(root, 'shared', 'memory', name))
   assert.equal(readMemory('shared/memory/alias.md'), 'Likes tea.\n')
+  deleteMemory('shared/memory/alias.md')
+  writeMemory('shared/memory/other.md', 'Likes coffee.')
+  assert.deepEqual(
+    listMemory(null).map((f) => [f.path, readMemory(f.path)]),
+    [
+      ['shared/memory/other.md', 'Likes coffee.\n'],
+      ['shared/memory/real.md', 'Likes tea.\n'],
+    ],
+  )
   for (const gone of ['shared', 'agents']) fs.rmSync(path.join(root, gone), { recursive: true })
 })
 

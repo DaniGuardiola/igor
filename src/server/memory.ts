@@ -17,6 +17,7 @@ const MAX_FILE_BYTES = 256 * 1024
 const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]*$/u
 
 export class MemoryPathError extends Error {}
+const OUTSIDE = "Memory path points outside igor's shared folders."
 
 /** The two folders an agent's memory may live in, relative to igor's home. */
 export function memoryDirs(agent: Pick<Agent, 'slug'> & { id?: string }) {
@@ -48,9 +49,17 @@ export function resolveMemoryPath(rel: string): { rel: string; abs: string; scop
     throw new MemoryPathError('Memory lives in "shared/…" or "agents/<slug>/memory/…".')
   }
 
-  const abs = sharedPath(path.join(paths.home, ...parts))
-  if (!abs) throw new MemoryPathError("Memory path points outside igor's shared folders.")
-  return { rel: norm, abs, scope, slug }
+  // a link to another note stays one here: writing takes its place, and deleting takes only the link
+  const folder = sharedPath(path.join(paths.home, ...parts.slice(0, -1)))
+  if (!folder) throw new MemoryPathError(OUTSIDE)
+  return { rel: norm, abs: path.join(folder, parts.at(-1)!), scope, slug }
+}
+
+/** The same for one to read or write: a link that leads out is refused. */
+function resolveNote(rel: string) {
+  const r = resolveMemoryPath(rel)
+  if (!sharedPath(r.abs)) throw new MemoryPathError(OUTSIDE)
+  return r
 }
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -111,14 +120,14 @@ export function listMemory(agent: (Pick<Agent, 'slug'> & { id?: string }) | null
 
 /** Contents of a memory file. Throws MemoryPathError for bad paths, ENOENT-ish Error when missing. */
 export function readMemory(rel: string): string {
-  const { abs } = resolveMemoryPath(rel)
+  const { abs } = resolveNote(rel)
   if (!fs.existsSync(abs)) throw new MemoryPathError(`No memory file "${rel}".`)
   return fs.readFileSync(abs, 'utf8')
 }
 
 /** Writes (creates or replaces) a memory file atomically. */
 export function writeMemory(rel: string, content: string): MemoryFile {
-  const r = resolveMemoryPath(rel)
+  const r = resolveNote(rel)
   if (typeof content !== 'string') throw new MemoryPathError('Memory content must be text.')
   if (Buffer.byteLength(content) > MAX_FILE_BYTES) throw new MemoryPathError('Memory file is too large (max 256 KB). Split it into topics.')
   fs.mkdirSync(path.dirname(r.abs), { recursive: true })
@@ -152,13 +161,13 @@ export function createMemory(dir: string, title: string, text = ''): MemoryFile 
 
 export function deleteMemory(rel: string): void {
   const { abs } = resolveMemoryPath(rel)
-  if (!fs.existsSync(abs)) throw new MemoryPathError(`No memory file "${rel}".`)
+  if (!fs.lstatSync(abs, { throwIfNoEntry: false })) throw new MemoryPathError(`No memory file "${rel}".`)
   fs.unlinkSync(abs)
 }
 
 export function memoryExists(rel: string): boolean {
   try {
-    return fs.existsSync(resolveMemoryPath(rel).abs)
+    return fs.existsSync(resolveNote(rel).abs)
   } catch {
     return false
   }
