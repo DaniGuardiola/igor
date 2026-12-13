@@ -1,5 +1,5 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Pressable, TextInput, View as RNView, type KeyboardTypeOptions } from 'react-native'
 import Reanimated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useCSSVariable, useUniwind, withUniwind } from 'uniwind'
@@ -16,8 +16,8 @@ interface InputProps {
   /** what it is, for screen readers */
   label: string
   placeholder?: string
-  /** what is typed: the keyboard, capitals and corrections follow from it */
-  kind?: 'text' | 'email' | 'url' | 'number' | 'code'
+  /** what is typed: the keyboard, capitals and corrections follow from it; name: an account, an ID */
+  kind?: 'text' | 'email' | 'url' | 'number' | 'code' | 'name'
   /** a password or a key: hidden, unless the eye says otherwise */
   secret?: boolean
   autoFocus?: boolean
@@ -96,6 +96,15 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   )
 }
 
+/** A field with its name above it. */
+export const Field = ({ label, help, children }: { label: string; help?: string; children: ReactNode }) => (
+  <RNView>
+    <Text className="mb-1.5 text-[13px] font-medium">{label}</Text>
+    {children}
+    {help ? <Text className="mt-1.5 text-[13px] text-muted-foreground">{help}</Text> : null}
+  </RNView>
+)
+
 interface Option<T extends string> {
   value: T
   label: string
@@ -139,7 +148,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   )
 }
 
-const Field = ({ label, text, icon, onPress, faint }: { label: string; text: string; icon: IconType; onPress: () => void; faint?: boolean }) => (
+const Opens = ({ label, text, icon, onPress, faint }: { label: string; text: string; icon: IconType; onPress: () => void; faint?: boolean }) => (
   <Press onPress={onPress} label={faint ? label : `${label}, ${text}`} className={cn(FIELD, 'min-h-12 flex-row items-center gap-2 py-2')}>
     <Text className={cn('min-w-0 flex-1 truncate text-[16px]', faint && 'text-subtle-foreground')}>{text}</Text>
     <Icon of={icon} className="text-subtle-foreground" />
@@ -151,21 +160,54 @@ export function Choose<T extends string>({ value, onChange, options, label }: On
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Field label={label} text={options.find((o) => o.value === value)?.label ?? ''} icon={ChevronDown} onPress={() => setOpen(true)} />
-      <Sheet open={open} onClose={() => setOpen(false)} title={label}>
-        {options.map((o) => (
-          <Pick
-            key={o.value}
-            label={o.label}
-            icon={o.icon}
-            chosen={o.value === value}
-            onPress={() => {
-              setOpen(false)
-              onChange(o.value)
-            }}
-          />
-        ))}
-      </Sheet>
+      <Opens label={label} text={options.find((o) => o.value === value)?.label ?? ''} icon={ChevronDown} onPress={() => setOpen(true)} />
+      <Choices open={open} onClose={() => setOpen(false)} title={label} value={value} onChange={onChange} options={options} />
+    </>
+  )
+}
+
+const Choices = <T extends string>({ open, onClose, title, about, value, onChange, options }: Omit<OneOf<T>, 'label'> & { open: boolean; onClose: () => void; title: string; about?: string }) => (
+  <Sheet open={open} onClose={onClose} title={title}>
+    {about ? <Text className="mb-2 text-[13.5px] text-muted-foreground">{about}</Text> : null}
+    {options.map((o) => (
+      <Pick
+        key={o.value}
+        label={o.label}
+        icon={o.icon}
+        chosen={o.value === value}
+        onPress={() => {
+          onClose()
+          onChange(o.value)
+        }}
+      />
+    ))}
+  </Sheet>
+)
+
+interface ChooseRowProps<T extends string> extends Pick<OneOf<T>, 'value' | 'onChange' | 'options'> {
+  title: string
+  /** more about it, beside the choices */
+  about?: string
+  /** what's chosen is worth a second look */
+  warn?: boolean
+  /** what's chosen goes without saying */
+  isQuiet?: boolean
+  /** under a bigger one */
+  small?: boolean
+}
+
+/** The whole row opens the choice; what's chosen is at its end. */
+export function ChooseRow<T extends string>({ title, about, value, onChange, options, warn, isQuiet, small }: ChooseRowProps<T>) {
+  const [open, setOpen] = useState(false)
+  const chosen = options.find((o) => o.value === value)?.label ?? ''
+  return (
+    <>
+      <Press onPress={() => setOpen(true)} label={`${title}, ${chosen}`} className={cn('-mt-px flex-row items-center gap-3 border-t border-border py-2 pr-3 pl-4', small ? 'min-h-12' : 'min-h-14')}>
+        <Text className={cn('min-w-0 flex-1', !small && 'font-medium')}>{title}</Text>
+        {isQuiet ? null : <Text className={cn('shrink-0 text-[14px]', warn ? 'text-warning-foreground' : 'text-muted-foreground')}>{chosen}</Text>}
+        <Icon of={ChevronDown} className="size-3.5 text-subtle-foreground" />
+      </Press>
+      <Choices open={open} onClose={() => setOpen(false)} title={title} about={about} value={value} onChange={onChange} options={options} />
     </>
   )
 }
@@ -180,7 +222,7 @@ export function DatePick({ value, onChange, label }: { value: string; onChange: 
   const day = value ? new Date(`${value}T00:00`) : new Date()
   return (
     <>
-      <Field
+      <Opens
         label={label}
         text={value ? day.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : label}
         faint={!value}
