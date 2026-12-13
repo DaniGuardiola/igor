@@ -31,20 +31,25 @@ interface PageProps {
 /** A screen: its bar, and what's in it. */
 export function Screen({ title, detail, icon, actions, leave, children }: PageProps) {
   const insets = useSafeAreaInsets()
+  const isHere = useConnection() === 'here'
   return (
     <RNView className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
       <RNView className="min-h-14 flex-row items-center gap-1 px-2 py-1">
         <Button variant="quiet" size="icon" icon={leave?.icon ?? ArrowLeft} label={leave?.label ?? 'Back'} onPress={back} />
         {icon ? <RNView className="mr-2">{icon}</RNView> : null}
-        <RNView className="mr-2 min-w-0 flex-1">
-          {typeof title === 'string' ? (
-            <Text heading className="truncate text-[18px] leading-tight font-semibold tracking-tight">
-              {title}
-            </Text>
-          ) : (
-            title
-          )}
-          {detail}
+        <RNView className="mr-2 min-h-10 min-w-0 flex-1 justify-center">
+          {/* it's said where the title is, so it covers nothing else */}
+          <RNView className={isHere ? undefined : 'opacity-0'}>
+            {typeof title === 'string' ? (
+              <Text heading className="truncate text-[18px] leading-tight font-semibold tracking-tight">
+                {title}
+              </Text>
+            ) : (
+              title
+            )}
+            {detail}
+          </RNView>
+          <Reconnecting />
         </RNView>
         {actions}
       </RNView>
@@ -52,7 +57,6 @@ export function Screen({ title, detail, icon, actions, leave, children }: PagePr
         {children}
         {/* what scrolls goes under the bar without an edge */}
         <RNView pointerEvents="none" className="absolute inset-x-0 top-0 h-4 bg-linear-to-b from-background to-background/0" />
-        <Reconnecting />
       </RNView>
     </RNView>
   )
