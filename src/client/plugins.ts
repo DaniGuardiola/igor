@@ -1,10 +1,10 @@
 // Plugins as the owner sees them: what one line says about each, what there is to press, and who may use it.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { Agent, ConnectorDetail, ConnectorInfo, ConnectorTool, PluginInfo, ToolEffect, ToolPolicy } from '@shared/types'
 import { api, humanError } from './api'
 import { host } from './host'
-import { keys, storeConnector, useConnectors } from './queries'
+import { keys, storeConnector, useAgents, useConnectors } from './queries'
 
 /** connected, or the owner's own: the rest can be had */
 export const isYours = (c: ConnectorInfo) => c.custom || c.state !== 'disabled'
@@ -105,32 +105,39 @@ export const usePlugins = () => useQuery({ queryKey: keys.plugins, queryFn: api.
 /** One of them is signed out, broken, stopped, or waits for a yes: the dot beside Plugins. */
 export const usePluginsNeedYou = (): boolean => !!useConnectors().data?.some(needsYou)
 
-/** Who may use it: shown at once, and back if it didn't get there. */
+interface Wish {
+  id: string
+  agentId: string
+  on: boolean
+}
+const GIVE = ['give']
+
+/** The assistants, and what they may use as it was just switched, though igor is still at it. */
+export function useWho(): Agent[] | undefined {
+  const { data } = useAgents()
+  const wishes = useMutationState({ filters: { mutationKey: GIVE, status: 'pending' }, select: (m) => m.state.variables as Wish })
+  return data?.map((a) => wishes.reduce((x, w) => (w.agentId === a.id ? { ...x, connectors: switched(x.connectors, w) } : x), a))
+}
+const switched = (was: string[], { id, on }: Wish) => (on ? [...new Set([...was, id])].sort() : was.filter((x) => x !== id))
+
+/** Who may use it */
 export function useGive(id: string) {
   const qc = useQueryClient()
-  const put = (agentId: string, connectors: (was: string[]) => string[]) =>
-    qc.setQueryData(keys.agents, (list: Agent[] | undefined) => list?.map((a) => (a.id === agentId ? { ...a, connectors: connectors(a.connectors) } : a)))
-  const change = (on: boolean) => (was: string[]) => (on ? [...new Set([...was, id])].sort() : was.filter((x) => x !== id))
-  return useMutation({
+  const { mutate } = useMutation({
+    mutationKey: GIVE,
     // one after the other: each sends the whole list
     scope: { id: 'give' },
-    mutationFn: async ({ agentId, on }: { agentId: string; on: boolean }) => {
-      const { agent } = await api.agent(agentId)
-      return api.updateAgent(agentId, { connectors: change(on)(agent.connectors) })
-    },
-    onMutate: async ({ agentId, on }) => {
-      await qc.cancelQueries({ queryKey: keys.agents })
-      put(agentId, change(on))
+    mutationFn: async (wish: Wish) => {
+      const { agent } = await api.agent(wish.agentId)
+      return api.updateAgent(wish.agentId, { connectors: switched(agent.connectors, wish) })
     },
     onSuccess: (detail, { agentId }) => {
       qc.setQueryData(keys.agent(agentId), detail)
-      put(agentId, () => detail.agent.connectors)
+      qc.setQueryData(keys.agents, (list: Agent[] | undefined) => list?.map((a) => (a.id === agentId ? detail.agent : a)))
     },
-    onError: (e, { agentId, on }) => {
-      put(agentId, change(!on))
-      host.error(humanError(e))
-    },
-  }).mutate
+    onError: (e) => host.error(humanError(e)),
+  })
+  return (agentId: string, on: boolean) => mutate({ id, agentId, on })
 }
 
 /** Whether it works now; `open`: its app is opened first, and waited for. */
@@ -179,23 +186,22 @@ export function useTakeUpdate(c: ConnectorDetail) {
   })
 }
 
-/** When these tools ask first: shown at once. */
-export function useToolPolicy(id: string) {
+interface Choice {
+  tools: string[]
+  policy: ToolPolicy
+}
+
+/** When each of its tools asks first, as it was just chosen, though igor is still at it. */
+export function useToolPolicy(id: string, tools: ConnectorTool[]) {
   const qc = useQueryClient()
-  const key = keys.connector(id)
-  return useMutation({
+  const mutationKey = ['tools', id]
+  const { mutate } = useMutation({
+    mutationKey,
     scope: { id: `tools ${id}` },
-    mutationFn: ({ tools, policy }: { tools: string[]; policy: ToolPolicy }) => api.setToolPolicy(id, tools, policy),
-    onMutate: async ({ tools, policy }) => {
-      await qc.cancelQueries({ queryKey: key })
-      const before = qc.getQueryData<ConnectorDetail>(key)
-      qc.setQueryData<ConnectorDetail>(key, (d) => d && { ...d, tools: d.tools.map((t) => (tools.includes(t.name) ? { ...t, policy } : t)) })
-      return before
-    },
+    mutationFn: ({ tools, policy }: Choice) => api.setToolPolicy(id, tools, policy),
     onSuccess: (c) => storeConnector(qc, c),
-    onError: (e, _, before) => {
-      if (before) qc.setQueryData(key, before)
-      host.error(humanError(e))
-    },
-  }).mutate
+    onError: (e) => host.error(humanError(e)),
+  })
+  const choices = useMutationState({ filters: { mutationKey, status: 'pending' }, select: (m) => m.state.variables as Choice })
+  return { tools: tools.map((t) => ({ ...t, policy: choices.findLast((c) => c.tools.includes(t.name))?.policy ?? t.policy })), choose: mutate }
 }

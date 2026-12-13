@@ -997,9 +997,9 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       return detailOf(defOrThrow(id))
     },
 
-    async takeUpdate(id) {
+    async takeUpdate(id, lines) {
       defOrThrow(id)
-      await follow.take(id)
+      await follow.take(id, lines)
       return detailOf(defOrThrow(id))
     },
 

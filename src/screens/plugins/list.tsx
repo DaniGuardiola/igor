@@ -2,8 +2,8 @@
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
-import { found, isBroken, isYours, lineOf, steady, todoOf, useCheck, usePlugins } from '@client/plugins'
-import { useAgents, useConnectors } from '@client/queries'
+import { found, isBroken, isYours, lineOf, steady, todoOf, useCheck, usePlugins, useWho } from '@client/plugins'
+import { useConnectors } from '@client/queries'
 import { IconTile } from '@screens/connect/parts'
 import type { Agent, ConnectorInfo, PluginInfo } from '@shared/types'
 import { Avatar, Button, Empty, Glide, Icon, Input, Link, LoadError, Press, Skeleton, Text, View } from '@ui'
@@ -29,7 +29,7 @@ const BOX = 'overflow-hidden rounded-2xl border bg-card shadow-soft'
 export function PluginList({ place, onConnect, onOwn }: ListProps) {
   const connectors = useConnectors()
   const plugins = usePlugins()
-  const { data: agents = [] } = useAgents()
+  const agents = useWho() ?? []
   const [query, setQuery] = useState(place.query)
   const searched = useDeferredValue(query)
   const [{ yours, rest }, setOrder] = useState(place)

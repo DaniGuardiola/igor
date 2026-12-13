@@ -229,7 +229,7 @@ export interface ConnectorsService {
   /** sign igor out of it and forget the account; not for the owner's own */
   disconnect(id: string): Promise<ConnectorDetail>
   /** take the version that waits for the owner's yes (ConnectorInfo.update) */
-  takeUpdate(id: string): Promise<ConnectorDetail>
+  takeUpdate(id: string, lines: string[]): Promise<ConnectorDetail>
   /** custom connectors only. Transport env/header values: null = keep the saved one; keys left out are removed. */
   update(id: string, patch: { name?: string; description?: string; transport?: CustomTransport }): Promise<ConnectorDetail>
   setToolPolicy(id: string, tools: string[], policy: ToolPolicy): Promise<ConnectorDetail>

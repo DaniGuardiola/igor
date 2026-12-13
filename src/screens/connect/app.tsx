@@ -85,7 +85,7 @@ export function Finish({ c, onDone }: { c: ConnectorInfo; onDone: () => void }) 
   const [mode, setMode] = useState<'one' | 'several' | 'none' | null>(null)
   if (!mode && !isLoading) setMode(!agents?.length || agents.some((a) => a.connectors.includes(c.id)) ? 'none' : agents.length === 1 ? 'one' : 'several')
   const only = mode === 'one' ? agents?.[0]?.id : undefined
-  const giveOnly = useEffectEvent((agentId: string) => give({ agentId, on: true }))
+  const giveOnly = useEffectEvent((agentId: string) => give(agentId, true))
   useEffect(() => {
     if (only) giveOnly(only)
   }, [only])
@@ -122,7 +122,7 @@ export function Finish({ c, onDone }: { c: ConnectorInfo; onDone: () => void }) 
         <Button
           size="lg"
           onPress={() => {
-            for (const agentId of picked) give({ agentId, on: true })
+            for (const agentId of picked) give(agentId, true)
             onDone()
           }}
         >

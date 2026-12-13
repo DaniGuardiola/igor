@@ -1,7 +1,7 @@
 // A plugin of the owner's own, an MCP server: added from whatever its docs say, and how it runs.
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState, type SubmitEvent } from 'react'
+import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { toast } from 'sonner'
 import { fillIn, readSetup } from '@client/connector-paste'
 import { api, humanError } from '@client/api'
@@ -29,6 +29,12 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const [error, setError] = useState<string | null>(null)
   const [isSettled, setSettled] = useState(false)
   const [made, setMade] = useState<ConnectorDetail | null>(null)
+  // closed while it was being tried: then it isn't added
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => void (gone.current = true)
+  }, [])
 
   const read = readSetup(text)
   const setup = read && 'transport' in read ? read : null
@@ -45,8 +51,10 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
     try {
       const transport = fillIn(setup, values)
       const tried = await api.testConnector({ name: name.trim(), transport })
+      if (gone.current) return
       if (!tried.ok && !tried.signIn) return setError(tried.error)
       const c = await api.createConnector({ name: name.trim(), transport })
+      if (gone.current) return void (await api.deleteConnector(c.id))
       storeConnector(qc, c)
       setMade(c)
     } catch (err) {

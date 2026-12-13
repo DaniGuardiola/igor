@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { isRisky, policyOf, toolGroups, useToolPolicy, type ToolGroup } from '@client/plugins'
 import { cn } from '@client/format'
-import type { ConnectorTool, ToolPolicy } from '@shared/types'
+import type { ConnectorDetail, ConnectorTool, ToolPolicy } from '@shared/types'
 import { ChooseRow, Expand, Icon, Press, Text, View } from '@ui'
 import { ChevronRight } from '@ui/icons'
 
@@ -24,20 +24,20 @@ export const CanDo = ({ tools }: { tools: ConnectorTool[] }) => (
   </View>
 )
 
-export function Tools({ id, tools }: { id: string; tools: ConnectorTool[] }) {
-  const set = useToolPolicy(id)
+export function Tools({ c }: { c: ConnectorDetail }) {
+  const { tools, choose } = useToolPolicy(c.id, c.tools)
   return (
     <View className="gap-4">
       {toolGroups(tools).map((g) => (
         <View key={g.id} className={BOX}>
-          {g.id === 'read' ? <Reads group={g} onSet={set} /> : <Group group={g} onSet={set} />}
+          {g.id === 'read' ? <Reads group={g} onSet={choose} /> : <Group group={g} onSet={choose} />}
         </View>
       ))}
     </View>
   )
 }
 
-type Set = ReturnType<typeof useToolPolicy>
+type Set = ReturnType<typeof useToolPolicy>['choose']
 
 /** Looking never asks, so there's nothing to choose, unless something was. */
 function Reads({ group, onSet }: { group: ToolGroup; onSet: Set }) {

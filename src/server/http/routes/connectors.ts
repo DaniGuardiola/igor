@@ -102,19 +102,14 @@ export function connectorRoutes(api: Hono, s: Services) {
     return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the connector'))
   })
   api.post('/connectors/:id/update', async (c) => {
-    const id = c.req.param('id')
     const { update } = await json(c.req, z.object({ update: z.array(z.string().max(1000)).max(500) }))
-    const current = await s.connectors.get(id)
-    if (!current) throw notFound('Connector')
-    // a yes is for what was on the screen
-    if (current.update && JSON.stringify(current.update) !== JSON.stringify(update)) throw new HttpError(400, 'There’s a newer one now. Look at what it can do.')
-    return c.json(await connectorCall(s.connectors.takeUpdate(id), 60_000, 'Updating'))
+    return c.json(await connectorCall(s.connectors.takeUpdate(c.req.param('id'), update), 60_000, 'Updating'))
   })
   // connecting one: it answers at once, each step comes as connectors.changed
   api.post('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.connect(c.req.param('id'), homeOf(c)), 20_000, 'Connecting')))
   api.post('/connectors/:id/connect/answer', async (c) => {
     // a file's text is one of them
-    const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(20_000)) }))
+    const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(20_000, 'That’s too long.')) }))
     return c.json(await connectorCall(s.connectors.answerConnect(c.req.param('id'), n, values), 20_000, 'Going on'))
   })
   api.post('/connectors/:id/connect/act', async (c) => {
