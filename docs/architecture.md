@@ -530,7 +530,7 @@ window quits the app.
   An igor without assistants says welcome with the same screen, in a browser, too (`/welcome`). Which igor isn't a question there:
   its address was the answer. Who has just set one up in the app goes on at `/new`, which without any assistant is the rest of
   the first run (`src/web/routes/first-run.tsx`): their name, the assistant, apps, where to chat, and a provider. Where they are is
-  in the address and what they typed is in the browser (`src/client/draft.ts`), so a reload or a restart loses nothing.
+  in the address and what they typed is in the browser (`src/client/typed.ts`), so a reload or a restart loses nothing.
 - **Here**: the app starts igor, and gives the window its key as a cookie. The key is for this Mac's igor only. Cookies don't know
   ports, so it is taken out of the window before that shows another igor with an address on this machine (SSH leads to it).
 - **Elsewhere**: what somebody typed is cut down to its origin: https, or http on this machine and private networks. A code from a

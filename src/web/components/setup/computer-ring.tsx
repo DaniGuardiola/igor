@@ -10,13 +10,14 @@ import { keys } from '@client/queries'
 
 const ROUND = 2 * Math.PI * 9
 
-export function ComputerRing() {
+/** `quiet`: what went wrong is on the page already */
+export function ComputerRing({ quiet }: { quiet: boolean }) {
   const c = useComputerSetup()
   const qc = useQueryClient()
   const again = useMutation({ mutationFn: api.startComputer, onSuccess: (now) => qc.setQueryData(keys.computer, now) })
   if (!c || c.state === 'running') return null
   if (c.state !== 'starting' && !c.setup && !again.isPending)
-    return (
+    return quiet ? null : (
       <Button variant="quiet" size="icon" aria-label="The computer couldn’t start. Try again" onClick={() => again.mutate()}>
         <RotateCcw className="text-warning" />
       </Button>

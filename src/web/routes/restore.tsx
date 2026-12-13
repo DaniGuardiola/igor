@@ -130,7 +130,7 @@ function Open({ backup: b, hasSome, busy, problem, onRestore }: { backup: FoundB
           {problem}
         </p>
       ) : null}
-      <Next>
+      <Next decision>
         <Button type="submit" size="lg" className="min-w-40" loading={busy} disabled={b.needsKey && !key.trim()}>
           Restore
         </Button>

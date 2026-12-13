@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readDraft } from './draft'
+import { readTyped } from './typed'
 import { firstRunSearch, stepFor, STEPS } from './first-run'
 import { setHost } from './host'
 import { suggestionsFor } from './suggestions'
@@ -22,15 +22,15 @@ test('a step waits for the names before it', () => {
   }
 })
 
-test('a draft comes back as it was left, and a broken one is blank', () => {
+test('what was typed comes back as it was left, and if it’s broken, blank', () => {
   let kept: string | null = null
   setHost({ address: '', headers: () => ({}), awake: () => true, onAwake: () => () => {}, error: () => {}, store: { get: () => kept, set: (_, v) => void (kept = v) } })
   const blank = { name: '', job: '' }
-  assert.deepEqual(readDraft('x', blank), blank)
+  assert.deepEqual(readTyped('x', blank), blank)
   kept = '{"name":"Juni"}'
-  assert.deepEqual(readDraft('x', blank), { name: 'Juni', job: '' }, 'what a newer igor added is blank')
+  assert.deepEqual(readTyped('x', blank), { name: 'Juni', job: '' }, 'what a newer igor added is blank')
   kept = '{"name'
-  assert.deepEqual(readDraft('x', blank), blank)
+  assert.deepEqual(readTyped('x', blank), blank)
 })
 
 test('first things to ask: the morning comes first with mail or a calendar', () => {
@@ -39,5 +39,6 @@ test('first things to ask: the morning comes first with mail or a calendar', () 
   assert.deepEqual(of('mail'), [MORNING, 'Anything in my inbox I should deal with?', 'Remind me tomorrow at 6 to …'])
   assert.deepEqual(of('calendar'), [MORNING, 'What’s on my calendar today?', 'Remind me tomorrow at 6 to …'])
   assert.deepEqual(of('googlecalendar', 'email', 'beeper'), [MORNING, 'What’s on my calendar today?', 'Anything in my inbox I should deal with?'])
+  assert.deepEqual(of('local-files'), ['Remind me tomorrow at 6 to …'], 'not every “cal” is a calendar')
   assert.deepEqual(of(), ['Remind me tomorrow at 6 to …'])
 })

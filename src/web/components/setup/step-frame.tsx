@@ -33,7 +33,7 @@ export function StepFrame({ at = 0, of = 0, onBack, closable, corner, children }
   })
   useKey('Enter', (e) => {
     if (e.target instanceof Element && e.target.closest('a, button, input, textarea, select')) return
-    main.current?.querySelector<HTMLElement>('[data-next] button, a[data-next]')?.click()
+    main.current?.querySelector<HTMLElement>('[data-next=""] button, a[data-next=""]')?.click()
   })
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -114,9 +114,9 @@ export const BigInput = ({ className, ...props }: ComponentProps<'input'>) => (
   <Input maxLength={60} {...props} className={cn('mx-auto block h-14 max-w-xs rounded-2xl text-center text-[19px] font-medium sm:text-[19px]', className)} />
 )
 
-/** What leads on; Enter presses it. As high as its button, also when there isn't one yet. */
-export const Next = ({ children }: { children: ReactNode }) => (
-  <div data-next className="mt-8 flex h-11 justify-center">
+/** What leads on; Enter presses it, unless that takes a `decision`. As high as its button, also when there isn't one yet. */
+export const Next = ({ decision = false, children }: { decision?: boolean; children: ReactNode }) => (
+  <div data-next={decision ? 'decision' : ''} className="mt-8 flex h-11 justify-center">
     {children}
   </div>
 )

@@ -268,18 +268,19 @@ const Screen = ({ title, detail, children }: { title: string; detail?: string | 
 function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone: (s: BrainStatus) => void }) {
   const [text, setText] = useState('')
   const field = useRef<HTMLInputElement>(null)
-  const submit = useMutation({ mutationFn: (code: string) => api.submitBrainCode(id, code), onSuccess: onDone, onError: () => field.current?.focus() })
+  // a refused one is marked, so the next one takes its place
+  const submit = useMutation({ mutationFn: (code: string) => api.submitBrainCode(id, code), onSuccess: onDone, onError: () => field.current?.select() })
   const send = (code: string) => {
     if (code.trim() && !submit.isPending) submit.mutate(code.trim())
   }
   const paste = async () => {
     // it can say no
-    const copied = await navigator.clipboard.readText().catch(() => '')
-    setText(copied.trim())
-    if (copied.trim()) send(copied)
-    else field.current?.focus()
+    const copied = (await navigator.clipboard.readText().catch(() => '')).trim()
+    if (!copied) return field.current?.select()
+    setText(copied)
+    send(copied)
   }
-  const canPaste = !text.trim() && !!navigator.clipboard?.readText
+  const canPaste = (!text.trim() || submit.isError) && !!navigator.clipboard?.readText
   return (
     <form
       className="space-y-3"
@@ -293,9 +294,14 @@ function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone
           ref={field}
           autoFocus
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            if (submit.isError) submit.reset()
+          }}
           onPaste={(e) => {
-            if (text) return
+            const { value, selectionStart, selectionEnd } = e.currentTarget
+            // into the middle of something it's only text
+            if (selectionEnd! - selectionStart! < value.length) return
             e.preventDefault()
             const code = e.clipboardData.getData('text')
             setText(code.trim())

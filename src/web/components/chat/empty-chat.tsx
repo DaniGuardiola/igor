@@ -31,10 +31,12 @@ export function EmptyChat(props: AskProps) {
 
 /** First things to ask, once there is somebody to answer. */
 export function Suggestions({ agent, onSend, onType, className }: AskProps & { className?: string }) {
-  const brains = useBrains()
-  if (brains.data?.find((b) => b.id === agent.brain)?.state !== 'ready') return null
+  const ready = useBrains().data?.find((b) => b.id === agent.brain)?.state === 'ready'
+  // once they were waited for, their hello is about to come, and takes this place
+  const [waited] = useState(!ready)
+  if (!ready) return null
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={cn('flex flex-wrap gap-2', className)}>
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: waited ? 1.5 : 0 }} className={cn('flex flex-wrap gap-2', className)}>
       {suggestionsFor(agent).map((s) => (
         <button
           key={s}
