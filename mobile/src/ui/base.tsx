@@ -20,8 +20,8 @@ export const box = (className?: string) => (className?.includes('border') ? cn('
 /** In a bubble, what's set apart has other colours (./markdown.tsx), as in web/prose.css. */
 export const InBubble = createContext(false)
 
-export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status' | 'alert'> }) => (
-  <RNView className={box(className)} aria-label={label} role={role}>
+export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status' | 'alert' | 'img'> }) => (
+  <RNView className={box(className)} aria-label={label} role={role} accessible={role === 'img' || undefined}>
     {className?.includes('bg-bubble') ? <InBubble value>{children}</InBubble> : children}
   </RNView>
 )

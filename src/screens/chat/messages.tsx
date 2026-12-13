@@ -96,21 +96,19 @@ function Reactions({ of, onReact, className }: { of: string[]; onReact?: (emoji:
   if (!of.length) return null
   const look = cn('min-h-7 min-w-8 items-center justify-center rounded-full border-2 border-background px-1.5 py-0.5', onReact ? 'bg-bubble' : 'bg-bubble-theirs')
   const pill = (emoji: string) => {
-    const face = (
-      <Text className="text-[14px] leading-tight" label={onReact ? undefined : `Reacted with ${emoji}`}>
-        {emoji}
-      </Text>
-    )
+    const face = <Text className="text-[14px] leading-tight">{emoji}</Text>
     return onReact ? (
       <Press label={`Take back ${emoji}`} onPress={() => onReact(emoji)} className={look}>
         {face}
       </Press>
     ) : (
-      <View className={look}>{face}</View>
+      <View role="img" label={`Reacted with ${emoji}`} className={look}>
+        {face}
+      </View>
     )
   }
   return (
-    <View role="group" className={cn('-mt-3 flex-row', className)} label={`Reacted with ${of.join(' ')}`}>
+    <View role="group" className={cn('-mt-3 flex-row', className)} label={onReact && `Reacted with ${of.join(' ')}`}>
       {of.map((emoji) => (old.includes(emoji) ? <View key={emoji}>{pill(emoji)}</View> : <Pop key={emoji}>{pill(emoji)}</Pop>))}
     </View>
   )

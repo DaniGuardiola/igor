@@ -38,7 +38,7 @@ interface Box {
 const COLUMN = 'flex flex-col'
 const RING = 'outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
 
-export function View({ className, children, label, role }: Box & { role?: 'list' | 'listitem' | 'group' | 'status' | 'alert' }) {
+export function View({ className, children, label, role }: Box & { role?: 'list' | 'listitem' | 'group' | 'status' | 'alert' | 'img' }) {
   if (role === 'list')
     return (
       <List aria-label={label} className={cn(COLUMN, className)}>
