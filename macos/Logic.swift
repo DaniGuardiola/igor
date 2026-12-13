@@ -208,13 +208,12 @@ enum Answer: Equatable {
         }
     }
 
-    /// What the igor that the window shows is doing, when it says this
-    func state(at address: URL?) -> IgorState {
+    /// what an igor elsewhere is doing, when it says this
+    var state: IgorState {
         switch self {
         case .igor: return .running
         case .signIn: return .signedOut
-        // behind a sign-in it is for a moment: igor can't reach Cloudflare to check who this is
-        case .closed where address.map(takesLinks) == true: return .refusing
+        case .closed: return .refusing
         default: return .unreachable
         }
     }
@@ -255,7 +254,7 @@ struct LocalState: Decodable, Equatable {
 enum IgorState: Equatable {
     case starting, running, stopping, stopped
     case failed(detail: String, log: String)
-    /// of one elsewhere: a sign-in is in front of it; it wants a link of its own; or nobody can say
+    /// of one elsewhere: a sign-in is in front of it; it is there, and doesn't let this window in; or nobody can say
     case signedOut, refusing, unreachable
 }
 

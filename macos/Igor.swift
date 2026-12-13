@@ -67,7 +67,7 @@ final class Igor {
             defer { done() }
             guard let answer, !isActing else { return }
             if !isHere || status != nil {
-                state = answer.state(at: connection?.address)
+                state = answer.state
                 return plan()
             }
             // stopped, and nothing has changed about that

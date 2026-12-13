@@ -548,8 +548,9 @@ window quits the app.
   something else, so a wrong address never shows a stranger's page as the sign-in.
 - **Following it**: `Igor` asks the same every 30 seconds, with the window's cookies and without following redirects. When Access
   asks who this is, the window goes to igor's address, which leads to the sign-in. When a session ends with the page open, that page
-  loads again, and is usually back at once. A 401 of igor's own means over SSH that it takes a new link, and a cover says so; behind
-  Access it is igor that can't check the sign-in for a moment, which counts as no answer. When nobody answers, an open page stays as it is
+  loads again, and is usually back at once. A 401 of igor's own means over SSH that it takes a new link, and a cover says so. Behind
+  Access it means that igor isn't set up for that sign-in, or can't reach Cloudflare to check it for a moment: an open page stays, and a
+  cover says it when igor's 401 is all there is. When nobody answers, an open page stays as it is
   and connects again by itself; without one, or when it breaks off or hangs while it loads, there's a cover for that, too.
 - **Signing in** happens in the window (`SignIn` in `Logic.swift`): where igor's address leads stays in it until igor's page is there,
   and only then links to other sites go to the browser again. Those pages get nothing from the shell. They are below a title

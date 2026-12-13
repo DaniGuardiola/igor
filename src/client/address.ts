@@ -30,7 +30,8 @@ export function typed(text: string): { address: string } | { problem: string } {
   if (!url || /[\s\\]/.test(t) || !/^https?:$/.test(url.protocol) || !isHostName(url.hostname, t)) return wrong('notAnAddress')
   if (url.username || url.password) return wrong('hasPassword')
   if (isThisMachine(url.hostname) || (url.protocol === 'http:' && url.port)) return wrong('notHttps')
-  return { address: `https://${url.host}` }
+  // that port is http's: a left-over, as in http://igor.example.com:80
+  return { address: `https://${url.port === '80' ? url.hostname : url.host}` }
 }
 
 /** Numbers are an address as everybody writes it (1.2.3.4), not one of the other ways a computer understands. */

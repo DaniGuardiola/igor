@@ -16,6 +16,7 @@
     { "typed": "igor.example.com:8443", "is": "https://igor.example.com:8443" },
     { "typed": "http://igor.example.com", "is": "https://igor.example.com" },
     { "typed": "http://igor.example.com:80/a", "is": "https://igor.example.com" },
+    { "typed": "igor.example.com:80", "is": "https://igor.example.com" },
     { "typed": "studio.local", "is": "https://studio.local" },
     { "typed": "bücher.example", "is": "https://xn--bcher-kva.example" },
     { "typed": "аpple.example", "is": "https://xn--pple-43d.example" },

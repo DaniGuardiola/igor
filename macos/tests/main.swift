@@ -92,8 +92,7 @@ same(Answer.closed.complaint(at: link), nil, "the link signs the window in")
 same(Answer.closed.complaint(at: overSsh)?.text.contains("igor open"), true)
 same(Answer.nobody.complaint(at: overSsh)?.text.contains("SSH connection forwards port 7420"), true)
 same(sshHelp(far.url), nil)
-same([said["igor"]!, .signIn, .closed, .nobody, .other, .offline].map { $0.state(at: far.url) }, [.running, .signedOut, .unreachable, .unreachable, .unreachable, .unreachable])
-same(Answer.closed.state(at: overSsh.url), .refusing)
+same([said["igor"]!, .signIn, .closed, .nobody, .other, .offline].map(\.state), [.running, .signedOut, .refusing, .unreachable, .unreachable, .unreachable])
 
 // what lets the app in there
 func cookie(_ name: String, _ domain: String, _ value: String = "v", path: String = "/", secure: Bool = false, for seconds: Double = 60) -> HTTPCookie {

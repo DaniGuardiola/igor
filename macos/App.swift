@@ -284,6 +284,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .refusing:
             // the link's turn, under the cover until it is clear whether it still works (pageLoaded)
             if wanted?.hasPrefix(Self.link) == true { return showWanted() }
+            if let address = igor.connection?.address, !takesLinks(address) {
+                // igor says so as well while it can't reach Cloudflare to check who this is
+                if main.showsPage { return }
+                return cover("igor at \(name) lets nobody in yet", "Finish Web access in its Settings.", "", [button("Try again", #selector(startIgor)), button("Connect to another igor…", #selector(chooseAnother))])
+            }
             cover("igor at \(name) doesn't know this window", "Run \"igor open\" over SSH on the computer igor runs on, then enter the link it prints. It works once, within a minute.", "", [button("Enter the link…", #selector(chooseAnother))])
         case .unreachable:
             if main.showsPage { return }
@@ -317,10 +322,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func pageLoaded() {
-        if let igor, igor.state == .refusing { return igor.check { [self] in if igor.state == .refusing { igorChanged() } else { main.uncover() } } }
-        main.uncover()
-        // igor's page after a sign-in
-        if igor?.state == .signedOut, !main.browser.signIn.isOpen { checkStatus() }
+        if igor?.state != .refusing { main.uncover() }
+        guard let igor, igor.state == .refusing || igor.state == .signedOut && !main.browser.signIn.isOpen else { return }
+        // after a link or a sign-in: it is igor's page, or only igor saying no
+        igor.check { [self] in
+            guard igor.state == .refusing else { return main.uncover() }
+            main.forgetPage()
+            igorChanged()
+        }
     }
 
     /// It answered a moment ago. This Mac's was just stopped: look what it does now, and try again.
