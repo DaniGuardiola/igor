@@ -279,6 +279,11 @@
   }
 }
 
+/* what's around the terminal shows through */
+.xterm .xterm-viewport {
+  background: transparent !important;
+}
+
 /* the terminal's scrollbar: thin, like the app's own (xterm 6 draws it itself; colors come from its theme) */
 .xterm .xterm-scrollable-element > .scrollbar.vertical {
   width: 8px !important;

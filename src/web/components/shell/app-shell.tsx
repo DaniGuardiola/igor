@@ -39,7 +39,7 @@ export function AppShell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'k' || e.shiftKey || e.altKey || !(isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return
-      if ((e.target as Element).closest?.('.xterm')) return
+      if (!isMac && (e.target as Element).closest?.('.xterm')) return
       e.preventDefault()
       setPaletteOpen((o) => !o)
     }

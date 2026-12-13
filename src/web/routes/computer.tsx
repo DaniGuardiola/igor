@@ -40,6 +40,7 @@ const HealthNews = ({ className, ...props }: ComponentProps<typeof Activity>) =>
   <span className={cn('relative', className)}>
     <Activity {...props} className="size-full" />
     <span className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-brand" />
+    <span className="sr-only">Update ready, </span>
   </span>
 )
 
@@ -144,7 +145,7 @@ export function ComputerPage() {
           ) : null}
           {terminalOpened && running ? (
             <div className={cn('h-full', tab !== 'terminal' && 'hidden')}>
-              <TerminalPanel active={tab === 'terminal'} />
+              <TerminalPanel active={tab === 'terminal'} onLeave={() => document.getElementById(tabId(PANEL_ID, 'terminal'))?.focus()} />
             </div>
           ) : null}
           {tab === 'terminal' ? instead : null}
