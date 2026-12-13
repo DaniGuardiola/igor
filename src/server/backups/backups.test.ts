@@ -29,7 +29,8 @@ let k: ReturnType<typeof makeServices>
 let key: string
 const disk = tmp('disk')
 const folder = path.join(disk, FOLDER)
-const backups = () => fs.readdirSync(folder)
+/** oldest first: another minute, another file */
+const backups = () => fs.readdirSync(folder).sort()
 const done = () => waitFor(() => !k.s.backups.status().running, 20_000, 'the backup')
 
 before(async () => {
@@ -47,6 +48,7 @@ before(async () => {
   write(path.join(paths.channels, 'matrix-1/token'), 'a session')
   write(path.join(paths.connectors, 'drive/runtime/program'), 'big')
   write(path.join(paths.vm, 'disk'), 'very big')
+  write(path.join(paths.home, 'server.lock-journal'), 'the lock')
   // an assistant's own, that are only called the same
   write(path.join(paths.agents, 'juniper/secrets/local-key'), 'a story')
   write(path.join(paths.shared, 'connectors/ideas/runtime/plan.md'), 'plans')
@@ -89,7 +91,7 @@ test('what is in it: everything but what is this machine’s own', async () => {
   await openBackup(path.join(folder, backups()[0]!), key, into)
   assert.equal(read(into, 'shared/memory/garden.md'), 'The roses are by the gate.\n')
   assert.equal(read(into, 'secrets/backup-key'), key)
-  for (const left of ['secrets/local-key', 'channels', 'connectors/drive/runtime', 'vm', 'logs', 'igor.db-wal', 'server.lock']) assert.ok(!fs.existsSync(path.join(into, left)), left)
+  for (const left of ['secrets/local-key', 'channels', 'connectors/drive/runtime', 'vm', 'logs', 'igor.db-wal', 'server.lock-journal']) assert.ok(!fs.existsSync(path.join(into, left)), left)
   assert.equal(read(into, 'agents/juniper/secrets/local-key'), 'a story')
   assert.equal(read(into, 'shared/connectors/ideas/runtime/plan.md'), 'plans')
   const raw = fs.readFileSync(path.join(folder, backups()[0]!))
@@ -111,7 +113,7 @@ test('into a fresh home, with another path', () => {
   db.close()
   const now = JSON.parse(read(home, 'settings.json'))
   assert.equal(now.owner.name, 'Sam')
-  assert.equal(now.port, 7420, 'the port is this machine’s')
+  assert.equal(now.port, undefined, 'the port is this machine’s')
   assert.ok(!fs.existsSync(path.join(home, 'restore')))
 })
 
@@ -277,7 +279,9 @@ test('which there are to go back to', async () => {
   const mine = await k.s.backups.found()
   assert.deepEqual(
     mine.map((b) => [path.basename(b.file), b.needsKey]),
-    backups().map((n) => [n, false]),
+    backups()
+      .reverse()
+      .map((n) => [n, false]),
   )
   const there: FoundBackup[] = await k.s.backups.found(other)
   assert.deepEqual(there, [{ file: path.join(other, name), place: other, at: new Date(2026, 0, 2, 3, 4).toISOString(), sizeBytes: 1, needsKey: true }])

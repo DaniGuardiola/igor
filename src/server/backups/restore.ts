@@ -8,7 +8,7 @@
 // So it can be cut short anywhere, and the next start goes on from there.
 import fs from 'node:fs'
 import path from 'node:path'
-import { ensureHome, paths, rereadSettings, savedSettings, settings } from '../config'
+import { ensureHome, paths, rereadSettings, savedSettings } from '../config'
 import { openBackup, stays, withDb } from './archive'
 
 const opening = path.join(paths.restore, 'opening')
@@ -42,7 +42,7 @@ function moveIn(from: string) {
   // the port is this machine's, and so is the computer, but for where it comes from and where it can be seen
   const file = path.join(opening, 'settings.json')
   const theirs = savedSettings(file)
-  const { port, computer } = settings()
+  const { port, computer } = savedSettings()
   const { imageRepo, viewHost, viewOrigin } = theirs.computer ?? {}
   // the same synced folder, in the home of who is here now
   const [was, is] = [`${path.dirname(from)}/`, `${path.dirname(paths.home)}/`]

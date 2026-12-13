@@ -22,23 +22,9 @@ export class WrongKeyError extends BackupError {
  * what can be fetched again, and igor's Matrix sessions. Those can't go back to how they were yesterday without losing
  * messages, so on another Mac each account is signed in to again.
  */
-export const STAYS = [
-  'backups',
-  'before-restore',
-  'cache',
-  'channels',
-  'connectors.pids',
-  'docker',
-  'logs',
-  'restore',
-  'runtime',
-  'secrets/local-key',
-  'secrets/screen-password',
-  'server.json',
-  'server.lock',
-  'vm',
-]
-export const stays = (rel: string) => STAYS.includes(rel) || /^boo\.igor\.server.*\.plist$|^connectors\/[^/]+\/runtime$/.test(rel)
+const STAYS = ['backups', 'before-restore', 'cache', 'channels', 'connectors.pids', 'docker', 'logs', 'restore', 'runtime', 'secrets/local-key', 'secrets/screen-password', 'vm']
+/** (`server.`: the lock and where igor is, with what SQLite and a write that is under way put beside them) */
+export const stays = (rel: string) => STAYS.includes(rel) || /^(server\.|boo\.igor\.server.*\.plist$|connectors\/[^/]+\/runtime$)/.test(rel)
 
 /** the assistants' working folders, as they were in their computer */
 export const WORKSPACE = 'workspace.tar.gz'

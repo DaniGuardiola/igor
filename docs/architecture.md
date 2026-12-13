@@ -369,14 +369,14 @@ until the owner picks one.
   session that goes back a day loses messages, so on another Mac each account is signed in to again. Of the computer there are
   the assistants' working folders (`/config/workspace`), when it runs.
 - **One counts when it opens.** It is written as `….partial`, decrypted and unpacked, its database checked
-  (`PRAGMA quick_check`), and only then gets its name, and older ones go: kept are the last of each of 7 days and of 4 weeks. A part
-  of the name says which key opens it, so igors that share a folder leave each other's alone.
+  (`PRAGMA quick_check`), and only then gets its name, and older ones go: kept are all of the last week, and the last of each of
+  7 days and of 4 weeks. A part of the name says which key opens it, so igors that share a folder leave each other's alone.
 - **When it doesn't work** it's tried again every hour, Settings says why, and after three days a chat does, once. A folder that is
   gone is never made again: it could be an unplugged disk's, and would fill this one.
 - **Restoring** (`restore.ts`) opens the backup beside what is there, changes the whole paths in it to this home's and keeps this
-  machine's ports and image. igor then starts again, and before it opens anything, with the home to itself, moves what is there to
-  `before-restore/<when>` and the backup in. Cut short, the next start goes on. `workspace.tar.gz` is unpacked into the computer when
-  that is up; files that are there already stay.
+  machine's port and computer (its image, the size of its VM). igor then starts again, and before it opens anything, with the home
+  to itself, moves what is there to `before-restore/<when>` and the backup in. Cut short, the next start goes on. `workspace.tar.gz`
+  is unpacked into the computer when that is up; files that are there already stay.
 
 ## Channels
 
