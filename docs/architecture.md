@@ -466,6 +466,11 @@ the key.
 The Mac app can show an igor that runs somewhere else instead ([below](#which-igor)). Its credential is then what a browser
 there would have: the cookies of its sign-in.
 
+A phone's app has the cookies of its sign-in, too. Besides, it sends `x-igor-phone`, the id it got from `POST /api/phones`
+(`src/server/http/routes/phones.ts`). That opens nothing: who signs in is the owner, whatever they hold. It says which phone asks, for the
+list in Settings, for its notifications, and to be taken off: with an id that isn't on the list, a request gets a 401 with
+`code: "removed"` although its sign-in is good, and the app forgets igor. `ServiceStatus.api` goes up only when an older app would break.
+
 Managing the igor of this machine is something else, kept apart: `src/service`, which the command uses and the Mac
 app reaches by running the command (`macos/LocalService.swift`).
 

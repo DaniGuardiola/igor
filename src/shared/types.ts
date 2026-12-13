@@ -502,6 +502,8 @@ export interface OwnerProfile {
  */
 export interface ServiceStatus {
   version: string
+  /** raised only when an older app would break (API in shared/api.ts) */
+  api: number
   /** goes up with every build of the app; null from source */
   build: number | null
   /** the app anybody can install, or a checkout of the code */
@@ -530,6 +532,16 @@ export interface ServiceStatus {
   busy: string | null
   /** the first assistant is set up */
   setUp: boolean
+}
+
+/** A phone with igor's app on it */
+export interface Phone {
+  id: string
+  /** "Pixel 8" */
+  name: string
+  seenAt: string
+  /** it is the one that asks */
+  here: boolean
 }
 
 /** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */

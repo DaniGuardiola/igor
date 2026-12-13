@@ -1,7 +1,7 @@
 // Settings → Web access: igor's address where it runs, and the one it can have on the web, behind a Cloudflare sign-in. That
 // one's address is all it takes: igor looks at the sign-in in front of it, and asks for the rest only when that doesn't say.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { RemoteAccess, ServiceStatus, WebAccess as Access } from '@shared/types'
 import { api, humanError } from '@client/api'
 import { formatRelative } from '@client/format'
@@ -16,8 +16,7 @@ const GUIDE = 'https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md'
 const NONE: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
 const onError = () => {}
 
-/** `qr`: a picture of an address, for a phone's camera */
-export function WebAccess({ qr }: { qr: (text: string) => ReactNode }) {
+export function WebAccess() {
   const service = useService()
   const access = useWebAccess()
   const error = service.error ?? access.error
@@ -37,7 +36,7 @@ export function WebAccess({ qr }: { qr: (text: string) => ReactNode }) {
   return (
     <>
       <Here service={service.data} />
-      <Section title="From anywhere">{access.data.remote.publicUrl ? <On key={access.data.remote.publicUrl} access={access.data} service={service.data} qr={qr} /> : <Steps />}</Section>
+      <Section title="From anywhere">{access.data.remote.publicUrl ? <On key={access.data.remote.publicUrl} access={access.data} service={service.data} /> : <Steps />}</Section>
     </>
   )
 }
@@ -139,7 +138,7 @@ function Steps() {
   )
 }
 
-function On({ access: { remote, lastVisitAt }, service, qr }: { access: Access; service: ServiceStatus; qr: (text: string) => ReactNode }) {
+function On({ access: { remote, lastVisitAt }, service }: { access: Access; service: ServiceStatus }) {
   const save = useSave(true)
   const off = useSave()
   const [more, setMore] = useState(false)
@@ -156,8 +155,7 @@ function On({ access: { remote, lastVisitAt }, service, qr }: { access: Access; 
   return (
     <>
       <View className={`${LIST} items-center px-4 py-6`}>
-        {qr(remote.publicUrl)}
-        <Text className="mt-4 text-center text-[15px] font-medium break-words">{remote.publicUrl.replace('https://', '')}</Text>
+        <Text className="text-center text-[15px] font-medium break-words">{remote.publicUrl.replace('https://', '')}</Text>
         <View role="status" className="mt-1.5 items-center gap-1">
           {troubles.length ? (
             troubles.map((t) => (

@@ -25,6 +25,18 @@ import type {
   Watch,
 } from './types'
 
+/** What this API is: an app made for another one says who has to be updated */
+export const API = 1
+
+/** Says which phone asks (its id from POST /api/phones); it opens nothing */
+export const PHONE_HEADER = 'x-igor-phone'
+
+/** Where a phone's notifications go: a subscription of Web Push */
+export interface PhonePush {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+}
+
 export interface CreateAgentInput {
   name: string
   description: string
@@ -126,6 +138,9 @@ export interface UploadedFile {
 /**
  * Route table (method path → request → response):
  *
+ * Who isn't let in gets a 401 with a `code`, which is how an app knows that it is igor who says no: `sign-in`, or `removed`
+ * for a phone that was taken off the list. No answer ever leads somewhere else: apps send along what lets them in.
+ *
  * GET    /api/setup                         → SetupState
  * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
  * GET    /api/news                          → News[]           (what waits for the person's OK, and what assistants wrote to them by themselves; oldest first)
@@ -141,6 +156,10 @@ export interface UploadedFile {
  * POST   /api/web-access/look  Omit<RemoteAccess, 'teamDomain'> → RemoteAccess (asks that address who stands in front of it and saves nothing;
  *                                            `aud` is '' when it has to be asked for; 400 { error } says what to fix)
  * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
+ * GET    /api/phones                        → Phone[]
+ * POST   /api/phones           { name }     → { id } (201)     (the phone sends it along from then on, as `x-igor-phone`)
+ * PUT    /api/phones/:id/push  PhonePush | null → { ok: true }
+ * DELETE /api/phones/:id                    → { ok: true }     (it and POST publish `phones.changed`)
  * GET    /api/backups                       → BackupStatus
  * GET    /api/backups/places                → BackupPlace[]    (synced folders and disks of igor's machine)
  * PUT    /api/backups          { folder }   → { status: BackupStatus; key: string | null }  (an "igor backups" folder is made in it;

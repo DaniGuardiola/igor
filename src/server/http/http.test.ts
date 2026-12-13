@@ -534,6 +534,7 @@ test('igor says what it is and where, and from elsewhere only does what works th
   assert.deepEqual(
     { ...json, version: '', machine: { ...json.machine, name: '' } },
     {
+      api: 1,
       version: '',
       build: null,
       install: 'source',

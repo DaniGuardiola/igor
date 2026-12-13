@@ -231,6 +231,10 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   UPDATE thread SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE kind = 'main';
   UPDATE thread SET source = 'helper' WHERE kind = 'task' AND parent_thread_id IS NOT NULL;
   `,
+  /* 8 */ `
+  -- the phones with igor's app on them; push: where their notifications go (PhonePush), once the phone says so
+  CREATE TABLE phone (id TEXT PRIMARY KEY, name TEXT NOT NULL, push TEXT, created_at TEXT NOT NULL, seen_at TEXT NOT NULL);
+  `,
 ]
 
 /** what this igor writes; the database says which one it is in `user_version` */
