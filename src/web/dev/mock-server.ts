@@ -7,7 +7,8 @@
 // computer being set up (about 40 s; POST /__mock/computer/failed or /on ends it), so it starts at /new.
 //
 // Things that happen by themselves (POST, each is described where it is):
-//   /__mock/approval/:threadId[?money=1] · /__mock/takeover/:agentId · /__mock/unread/:agentId · /__mock/run/:threadId · /__mock/offline?s=20
+//   /__mock/approval/:threadId[?money=1] · /__mock/takeover/:agentId · /__mock/unread/:agentId · /__mock/run/:threadId ·
+//   /__mock/offline?s=20 · /__mock/elsewhere/on · /__mock/computer/:state
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { agentRoutes, resetAgents } from './mock/agents'
