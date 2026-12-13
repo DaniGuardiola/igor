@@ -56,7 +56,7 @@ function Body({ place, ...on }: { place: Place & { top: number }; onConnect: (ap
   }, [place])
   return (
     <div ref={ref} onScroll={(e) => (place.top = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-      <div className="mx-auto w-full max-w-[680px] px-4 pt-2 pb-16 sm:px-6 sm:pt-4">
+      <div className="mx-auto w-full max-w-[640px] px-4 pt-2 pb-16 sm:px-6 sm:pt-4">
         <PluginList place={place} {...on} />
       </div>
     </div>

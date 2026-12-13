@@ -55,7 +55,7 @@ export function SettingsPage() {
       </PageHeader>
       <div className="flex min-h-0 flex-1">
         {hasRoom ? (
-          <nav data-side aria-label="Settings" className="w-[320px] shrink-0 overflow-y-auto px-4 pb-8 scrollbar-thin">
+          <nav data-side aria-label="Settings" className="w-[320px] shrink-0 overflow-y-auto px-4 pt-3.5 pb-8 scrollbar-thin">
             <List />
           </nav>
         ) : null}

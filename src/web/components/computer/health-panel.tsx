@@ -35,11 +35,11 @@ export function HealthPanel() {
   const [more, setMore] = useState(false)
   const h = health.data
   const c = computer.data
-  if (health.isLoading) return <Skeleton className="mx-auto h-40 w-full max-w-[720px] rounded-2xl" />
+  if (health.isLoading) return <Skeleton className="mx-auto h-40 w-full max-w-[592px] rounded-2xl" />
   if (!h) return <LoadError text={humanError(health.error)} onRetry={() => void health.refetch()} loading={health.isFetching} className="h-full justify-center" />
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="mx-auto w-full max-w-[720px] space-y-6 pb-8">
+      <div className="mx-auto w-full max-w-[592px] space-y-6 pb-8">
         {c && c.state !== 'running' ? <ComputerSetupCard status={c} /> : null}
         {c?.state === 'running' && c.detail ? <Line tone="warning">{c.detail}</Line> : null}
         {h.state === 'running' ? <Update h={h} /> : null}
