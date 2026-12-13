@@ -32,6 +32,9 @@ export function formatBytes(n: number): string {
 /** "2:14 AM", "9:00". The phone and the browser differ with '2-digit', and some places put a 0 before the hour. */
 const clock = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/^0(?=[1-9])/, '')
 
+/** igor's server writes "Weekdays at 18:00": here as the clock on this device has it */
+export const inClock = (text: string) => text.replace(/\b(\d{1,2}):(\d{2})\b/g, (_, h, m) => clock(new Date(2000, 0, 1, +h, +m)))
+
 const weekday = (d: Date) => d.toLocaleDateString([], { weekday: 'long' })
 const date = (d: Date, now: Date) => d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
 

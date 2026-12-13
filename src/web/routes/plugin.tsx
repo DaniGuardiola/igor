@@ -1,6 +1,6 @@
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PluginView } from '@screens/plugins/page'
 import { EditOwnDialog } from '@web/components/own-plugin'
 import { ConnectAppDialog } from '@web/components/setup/connect-screen'
@@ -16,8 +16,13 @@ export function PluginPage() {
   const { id } = useParams({ from: '/shell/plugins/$id' })
   const q = useConnector(id)
   const isGone = q.error instanceof ApiError && q.error.status === 404
-  // one of your own stays in sight while its page closes after removing it
-  const c = isGone && !q.data?.custom ? undefined : q.data
+  const c = q.data
+  // disconnected or removed while it's looked at
+  const left = isGone && !!c
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (left) void navigate({ to: '/plugins', replace: true })
+  }, [left, navigate])
   useTitle(c && `${c.name} · Plugins`)
   const [open, setOpen] = useState<'connect' | 'again' | 'edit' | null>(null)
   return (

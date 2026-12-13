@@ -10,13 +10,14 @@ const ME = 'sam@proton.me'
 
 /** what each is reached through, and who is connected in the "normal" scenario */
 export const LINKS: Record<string, Pick<ConnectorLink, 'via' | 'account' | 'extra'>> = {
+  email: { via: 'IMAP', account: 'sam@example.com', extra: 'Example Mail' },
   mail: { via: 'Proton Mail Bridge', account: ME, extra: null },
-  calendar: { via: 'proton-cal (unofficial)', account: ME, extra: '3 calendars' },
+  calendar: { via: 'proton-cal', account: ME, extra: '3 calendars' },
   beeper: { via: 'the Beeper app', account: 'sam@example.com', extra: 'WhatsApp, Signal and Telegram' },
   drive: { via: 'Proton’s Drive CLI', account: ME, extra: null },
   pass: { via: 'Proton’s Pass CLI', account: ME, extra: null },
   bank: { via: 'Enable Banking', account: 'Example Bank', extra: null },
-  findhub: { via: 'GoogleFindMyTools (unofficial)', account: 'sam@example.com', extra: null },
+  findhub: { via: 'GoogleFindMyTools', account: 'sam@example.com', extra: null },
   linear: { via: 'Linear', account: null, extra: null },
   weather: { via: 'Open-Meteo', account: 'Lisbon, Portugal', extra: null },
   tides: { via: 'Tides', account: 'Porto', extra: null },
@@ -99,8 +100,51 @@ function makeFlows(speed: number) {
       await get(f, 'Getting Proton Pass ready')
       await page(f, 'Sign in to Proton', 'Open Proton', 'https://account.proton.me/')
     },
+    async email(f) {
+      let error: string | undefined
+      let address = ''
+      for (;;) {
+        const a = await f.ask({
+          title: 'What’s your email address?',
+          fields: [{ key: 'address', label: 'Email address', kind: 'text', value: address, placeholder: 'you@example.com' }],
+          error,
+        })
+        address = a.address!
+        await pause(600, f.signal)
+        if (address.includes('@')) break
+        error = 'That isn’t a whole address.'
+      }
+      error = undefined
+      for (;;) {
+        const a = await f.ask({
+          title: 'Sign in to Example Mail',
+          action: { label: 'Get one', url: 'https://example.com/app-passwords' },
+          fields: [{ key: 'password', label: 'App password', kind: 'secret', help: 'One made just for igor, not your usual password.' }],
+          error,
+        })
+        await pause(900, f.signal)
+        if (a.password !== 'wrong') return
+        error = 'Example Mail didn’t accept that. Copy the app password again.'
+      }
+    },
     async bank(f) {
-      await pause(600, f.signal)
+      await f.ask({
+        title: 'The key of your application',
+        detail: 'Register one for production at Enable Banking, with the redirect URL https://localhost:8766/callback',
+        action: { label: 'Open Enable Banking', url: 'https://example.com/applications' },
+        fields: [{ key: 'key', label: 'Key file', kind: 'file', placeholder: '….pem' }],
+      })
+      f.working('Checking your application')
+      await pause(900, f.signal)
+      await f.ask({ title: 'Where is your bank?', choices: ['Finland', 'Portugal', 'Spain'].map((c) => ({ id: c, label: c })) })
+      const { choice } = await f.ask({ title: 'Your bank', choices: Array.from({ length: 60 }, (_, i) => ({ id: String(i), label: i ? `Example Bank ${i + 1}` : 'Example Bank' })) })
+      await f.ask({
+        title: `Sign in to Example Bank${choice === '0' ? '' : ` ${Number(choice) + 1}`}`,
+        detail: 'The last page won’t load. That’s fine: paste its address here.',
+        action: { label: 'Open the sign-in', url: 'https://example.com/bank' },
+        fields: [{ key: 'address', label: 'The address it ended on', kind: 'text', placeholder: 'https://localhost:8766/callback…' }],
+      })
+      await pause(900, f.signal)
     },
     // one that doesn't work
     async findhub(f) {
