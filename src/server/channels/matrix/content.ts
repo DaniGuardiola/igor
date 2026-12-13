@@ -101,22 +101,23 @@ export interface RawEvent {
   type?: string
   sender?: string
   origin_server_ts?: number
+  /** what a redaction takes away (newer rooms have it in the content) */
+  redacts?: string
   content?: Record<string, any>
 }
 
 export type MediaKind = 'image' | 'file' | 'audio'
 
+/** The event a message answers, and its words when the app put them in front (older ones do) */
+export interface Answers {
+  replyTo?: string
+  quoted?: string
+}
+
 export type Inbound =
   | { kind: 'ignore' }
-  | {
-      kind: 'text'
-      /** what goes to the assistant (with a note of the quoted message, if any) */
-      text: string
-      replyTo?: string
-      /** the reply alone, without the quote note (set only when a reply fallback was stripped); approval answers are read from this */
-      answer?: string
-    }
-  | {
+  | ({ kind: 'text'; text: string } & Answers)
+  | ({
       kind: 'media'
       media: MediaKind
       /** caption written with the attachment, or '' */
@@ -126,15 +127,12 @@ export type Inbound =
       size?: number
       url?: string
       file?: EncryptedFile
-      replyTo?: string
-    }
+    } & Answers)
   | { kind: 'video' }
   | { kind: 'reaction'; target: string; key: string }
+  | { kind: 'redaction'; target: string }
 
-/**
- * Remove the legacy reply fallback ("> <@user> quoted\n> more\n\nreply") and keep a short note of
- * what was quoted so the assistant knows what the owner answered.
- */
+/** Split the legacy reply fallback ("> <@user> quoted\n> more\n\nreply") from the reply. Apps stopped sending it with Matrix 1.13. */
 export function stripReplyFallback(body: string): { text: string; quoted: string | null } {
   const m = /^((?:>[^\n]*\n)+)\n/.exec(body)
   if (!m) return { text: body, quoted: null }
@@ -158,6 +156,10 @@ export function mapInbound(ev: RawEvent, owner: string): Inbound {
     if (rel.rel_type === 'm.annotation' && typeof rel.event_id === 'string' && typeof rel.key === 'string') return { kind: 'reaction', target: rel.event_id, key: rel.key }
     return { kind: 'ignore' }
   }
+  if (ev.type === 'm.room.redaction') {
+    const target = ev.redacts ?? content.redacts
+    return typeof target === 'string' ? { kind: 'redaction', target } : { kind: 'ignore' }
+  }
   if (ev.type !== 'm.room.message') return { kind: 'ignore' }
   if (rel.rel_type === 'm.replace') return { kind: 'ignore' } // edits: the original already went in
   const replyTo = typeof rel['m.in_reply_to']?.event_id === 'string' ? (rel['m.in_reply_to'].event_id as string) : undefined
@@ -165,12 +167,9 @@ export function mapInbound(ev: RawEvent, owner: string): Inbound {
   const body = typeof content.body === 'string' ? content.body : ''
   if (msgtype === 'm.text' || msgtype === 'm.emote' || msgtype === 'm.notice') {
     const { text, quoted } = replyTo ? stripReplyFallback(body) : { text: body, quoted: null }
-    let out = text.trim()
-    if (!out) return { kind: 'ignore' }
-    if (msgtype === 'm.emote') out = `* ${out}`
-    const answer = quoted && msgtype !== 'm.emote' ? out : undefined
-    if (quoted) out = `(replying to: "${oneLine(quoted, 200)}")\n${out}`
-    return { kind: 'text', text: out, ...(replyTo ? { replyTo } : {}), ...(answer !== undefined ? { answer } : {}) }
+    const said = text.trim()
+    if (!said) return { kind: 'ignore' }
+    return { kind: 'text', text: msgtype === 'm.emote' ? `* ${said}` : said, ...(replyTo ? { replyTo } : {}), ...(quoted ? { quoted } : {}) }
   }
   if (msgtype === 'm.video') return { kind: 'video' }
   if (msgtype === 'm.image' || msgtype === 'm.file' || msgtype === 'm.audio') {

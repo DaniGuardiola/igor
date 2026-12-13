@@ -131,6 +131,7 @@ function setup(opts: SetupOpts = {}) {
       sent.push({ room, type, content, txnId })
       return { event_id: `$sent${++n}` }
     },
+    fetchRoomEvent: async () => ({ content: {} }),
     sendReadReceipt: async (ev: any) => void receipts.push(ev.getId()),
     sendTyping: async (_r: string, t: boolean) => void typing.push(t),
     uploadContent: async (data: Buffer, o: any) => {
