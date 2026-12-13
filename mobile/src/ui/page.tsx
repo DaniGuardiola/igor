@@ -1,4 +1,4 @@
-import { usePreventRemove, useNavigation } from 'expo-router'
+import { usePreventRemove } from 'expo-router'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Keyboard, Pressable, View as RNView } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
@@ -36,7 +36,7 @@ export function Screen({ title, detail, icon, actions, leave, children }: PagePr
       <RNView className="min-h-14 flex-row items-center gap-1 px-2 py-1">
         <Button variant="quiet" size="icon" icon={leave?.icon ?? ArrowLeft} label={leave?.label ?? 'Back'} onPress={back} />
         {icon ? <RNView className="mr-2">{icon}</RNView> : null}
-        <RNView className="min-w-0 flex-1">
+        <RNView className="mr-2 min-w-0 flex-1">
           {typeof title === 'string' ? (
             <Text heading className="truncate text-[18px] leading-tight font-semibold tracking-tight">
               {title}
@@ -107,19 +107,18 @@ export const Page = ({ children, ...bar }: PageProps) => (
 
 /** `typed`: something is there that would be lost. Going back asks first, whichever way. */
 export function Unsaved({ typed }: { typed: boolean }) {
-  const navigation = useNavigation()
-  const [leaving, setLeaving] = useState<Parameters<typeof navigation.dispatch>[0] | null>(null)
-  usePreventRemove(typed, ({ data }) => setLeaving(data.action))
+  const [leave, setLeave] = useState<{ again: () => void } | null>(null)
+  usePreventRemove(typed, ({ repeat }) => setLeave({ again: repeat }))
   return (
     <Confirm
-      open={!!leaving}
-      onClose={() => setLeaving(null)}
+      open={!!leave}
+      onClose={() => setLeave(null)}
       title="Discard?"
       action="Discard"
       destructive
       onConfirm={() => {
-        setLeaving(null)
-        if (leaving) navigation.dispatch(leaving)
+        setLeave(null)
+        leave?.again()
       }}
     />
   )

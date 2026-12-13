@@ -28,7 +28,7 @@ export default function AgentSection() {
   const { slug, section, note } = useLocalSearchParams<{ slug: string; section: string; note?: string }>()
   const { agent, trouble } = useRouteAgent()
   const detail = useAgentDetail(agent?.id)
-  const at = SECTIONS[section]
+  const at = Object.hasOwn(SECTIONS, section) ? SECTIONS[section] : undefined
   if (!at) return <Redirect href={{ pathname: '/a/[slug]/settings', params: { slug } }} />
   return (
     <Page title={note ? 'Note' : at.title} icon={agent ? <Avatar name={agent.name} src={agent.avatar} size={28} /> : null}>

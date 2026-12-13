@@ -1,6 +1,6 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker'
-import { useState, type ReactNode } from 'react'
-import { FlatList, Modal, Pressable, TextInput, View as RNView, type KeyboardTypeOptions } from 'react-native'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { FlatList, Modal, Pressable, TextInput, View as RNView, type KeyboardTypeOptions, type TextInputInstance } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import Reanimated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -11,6 +11,8 @@ import { ArrowLeft, CalendarDays, Check, ChevronDown, Eye, EyeOff } from './icon
 import { Pick, Sheet } from './sheet'
 
 const FIELD = 'w-full rounded-xl border border-input bg-card px-3.5 text-[16px] text-foreground'
+/** Only a browser puts a ring around a field. Taking it off changes the field's shadow, and with that Android moves the text. */
+const ringless = (className?: string) => className?.replace('focus:ring-0', '')
 
 interface InputProps {
   value: string
@@ -33,9 +35,18 @@ const KEYBOARD: Partial<Record<NonNullable<InputProps['kind']>, KeyboardTypeOpti
 export function Input({ value, onChange, label, placeholder, kind = 'text', secret, autoFocus, disabled, onSubmit, className }: InputProps) {
   const [shown, setShown] = useState(false)
   const words = kind === 'text' && !secret
+  const field = useRef<TextInputInstance>(null)
+  const now = useRef(value)
+  useEffect(() => void (now.current = value), [value])
+  /** The keyboard goes, unless what was written was taken: then the next one can follow. */
+  const submit = () => {
+    onSubmit?.()
+    requestAnimationFrame(() => now.current && field.current?.blur())
+  }
   return (
     <RNView className="justify-center">
       <TextInput
+        ref={field}
         value={value}
         onChangeText={onChange}
         accessibilityLabel={label}
@@ -49,8 +60,9 @@ export function Input({ value, onChange, label, placeholder, kind = 'text', secr
         secureTextEntry={secret && !shown}
         autoFocus={autoFocus}
         editable={!disabled}
-        onSubmitEditing={onSubmit}
-        className={cn(FIELD, 'min-h-12 py-2 font-sans focus:border-brand/60', kind === 'code' && 'font-mono', secret && 'pr-12', disabled && 'opacity-60', className)}
+        submitBehavior="submit"
+        onSubmitEditing={submit}
+        className={cn(FIELD, 'min-h-12 py-2 font-sans focus:border-brand/60', kind === 'code' && 'font-mono', secret && 'pr-12', disabled && 'opacity-60', ringless(className))}
       />
       {secret ? (
         <Press onPress={() => setShown(!shown)} label={shown ? 'Hide' : 'Show'} className="absolute right-0 size-12 items-center justify-center">
@@ -74,7 +86,7 @@ export const TextArea = ({ value, onChange, label, placeholder, autoFocus, disab
     autoFocus={autoFocus}
     editable={!disabled}
     textAlignVertical="top"
-    className={cn(FIELD, 'min-h-24 py-3 font-sans leading-relaxed focus:border-brand/60', disabled && 'opacity-60', className)}
+    className={cn(FIELD, 'min-h-24 py-3 font-sans leading-relaxed focus:border-brand/60', disabled && 'opacity-60', ringless(className))}
   />
 )
 

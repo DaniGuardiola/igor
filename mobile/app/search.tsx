@@ -39,7 +39,7 @@ export default function Search() {
   return (
     <Screen
       title={
-        <Box className="pr-2 pl-1">
+        <Box className="pl-1">
           <Input label="Search" placeholder="Search" kind="name" value={query} onChange={setQuery} autoFocus className="min-h-11 rounded-full py-1.5" />
         </Box>
       }

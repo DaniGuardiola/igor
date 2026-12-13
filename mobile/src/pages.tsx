@@ -1,5 +1,5 @@
 // A few pages side by side: their names in the bar, and a finger goes from one to the next.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Reanimated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
@@ -35,7 +35,7 @@ export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: Page
   const [width, setWidth] = useState(0)
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: (place.get() * width) / count }] }))
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} className="mr-2 ml-1 rounded-full bg-muted p-1">
+    <View accessibilityRole="tablist" accessibilityLabel={label} className="ml-1 rounded-full bg-muted p-1">
       <View className="flex-row" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
         {width ? <Moving style={[{ width: width / count }, thumb]} className="absolute inset-y-0 rounded-full bg-segment shadow-soft" /> : null}
         {tabs.map((t, i) => (
@@ -57,12 +57,15 @@ export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: Page
   )
 }
 
-/** Each scrolls by itself, and is there once it was looked at. A row in it that a finger pushes away goes first. */
+/** Each scrolls by itself. The others are made once the first is there. A row in it that a finger pushes away goes first. */
 export function Pages({ of: { count, at, place, settle }, children }: { of: PagesNow; children: (i: number) => ReactNode }) {
   const { width } = useWindowDimensions()
-  const [seen, setSeen] = useState([at])
-  const look = (i: number) => i >= 0 && i < count && setSeen((s) => (s.includes(i) ? s : [...s, i]))
-  if (!seen.includes(at)) look(at)
+  const [first] = useState(at)
+  const [isThere, setThere] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(setThere, 350, true)
+    return () => clearTimeout(t)
+  }, [])
   const from = useSharedValue(at)
   const arrive = (i: number) => {
     settle(i)
@@ -71,11 +74,7 @@ export function Pages({ of: { count, at, place, settle }, children }: { of: Page
   const swipe = Gesture.Pan()
     .activeOffsetX([-16, 16])
     .failOffsetY([-12, 12])
-    .onStart((e) => {
-      from.set(Math.round(place.get()))
-      // the one it may lead to
-      scheduleOnRN(look, from.get() + (e.translationX < 0 ? 1 : -1))
-    })
+    .onStart(() => from.set(Math.round(place.get())))
     .onUpdate((e) => {
       const to = from.get() - e.translationX / width
       const over = to < 0 ? to : to > count - 1 ? to - (count - 1) : 0
@@ -95,7 +94,7 @@ export function Pages({ of: { count, at, place, settle }, children }: { of: Page
       <Reanimated.View style={[{ flex: 1, flexDirection: 'row', width: width * count }, row]}>
         {Array.from({ length: count }, (_, i) => (
           <View key={i} style={{ width }} importantForAccessibility={i === at ? 'auto' : 'no-hide-descendants'}>
-            {seen.includes(i) ? <Body className="px-2">{children(i)}</Body> : null}
+            {isThere || i === first || i === at ? <Body className="px-2">{children(i)}</Body> : null}
           </View>
         ))}
       </Reanimated.View>

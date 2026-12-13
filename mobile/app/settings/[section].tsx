@@ -25,7 +25,7 @@ const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
 
 export default function SettingsSection() {
   const { section } = useLocalSearchParams<{ section: string }>()
-  const at = SECTIONS[section]
+  const at = Object.hasOwn(SECTIONS, section) ? SECTIONS[section] : undefined
   // what's about the machine igor runs on is a page of igor's
   if (!at) return <IgorPage path={`/settings/${encodeURIComponent(section)}`} onSignIn={signInAgain} />
   return <Page title={at.title}>{at.body()}</Page>
