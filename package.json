@@ -24,6 +24,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
+    "audit": "bun audit --audit-level=high && cd mobile && bun audit --audit-level=high",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts && tsc --noEmit -p src/plugin",
     "test": "bun test --parallel --timeout=120000",
     "mobile": "cd mobile && PATH=${PATH#*/bun-node-*:} bunx expo start --dev-client",

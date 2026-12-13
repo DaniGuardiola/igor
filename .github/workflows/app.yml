@@ -29,6 +29,8 @@ jobs:
       - run: shellcheck scripts/app/*.sh mobile/scripts/*.sh
       - name: A version that could be released, with its notes
         run: bun scripts/app/release.ts check
+      - name: No package with a serious known problem, in igor or in the phone's app
+        run: bun run audit
 
   app:
     name: Mac app
