@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES, type BakeResult } from '@shared/api'
 import type { AgentSees, ComputerStatus } from '@shared/types'
+import { settings } from '../config'
 import { kvGet } from '../db'
 import { seenTools, seesKey, type StoredSees } from '../agents/sees'
 import type { Services } from '../services'
@@ -71,8 +72,12 @@ const historyRel = (raw: string) => {
   return t.path
 }
 
-/** the computer's status, with the live view's address for the browser that asks */
-export const withView = (c: Context, st: ComputerStatus): ComputerStatus => ({ ...st, ...viewFor((n) => c.req.header(n)) })
+/** the computer's status, with the live view's address for the browser that asks, or why there's none */
+export function withView(c: Context, st: ComputerStatus): ComputerStatus {
+  const view = viewFor((n) => c.req.header(n))
+  const detail = st.detail ?? (view.noView === 'port' && st.state === 'running' ? `Port ${settings().computer.viewPort} is in use` : null)
+  return { ...st, ...view, detail }
+}
 
 export function computerPanelRoutes(api: Hono, s: Services) {
   const panels = () => s.computer.panels

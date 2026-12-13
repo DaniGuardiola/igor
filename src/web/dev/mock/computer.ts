@@ -11,6 +11,8 @@ export let takeovers = new Map<string, Takeover>()
 
 /** the computer's first start: when it began, or 'failed'; null once it's done */
 let setupAt: number | 'failed' | null = null
+/** it runs, but there's nowhere to show its screen from */
+let noView: ComputerStatus['noView'] = null
 const SETUP: { step: ComputerSetup['step']; ms: number }[] = [
   { step: 'vm', ms: 6_000 },
   { step: 'download', ms: 24_000 },
@@ -28,6 +30,7 @@ function mockSetup(): ComputerSetup | null {
     t -= ms
   }
   setupAt = null
+  setMockComputerOn(true)
   // like the real server: sign-ins can be read (and done) now
   setTimeout(() => appEvent({ type: 'brains.changed' }), 0)
   return null
@@ -79,12 +82,17 @@ export function requestTakeover(agent: Agent, threadId: string, runId: string | 
 }
 
 function status(): ComputerStatus {
-  const base = { detail: null, failed: false, viewUrl: '/computer/', noView: null, takeover: null, image: mockImageStatus() }
+  const base = { detail: null, failed: false, viewUrl: noView ? null : '/computer/', noView, takeover: null, image: mockImageStatus() }
   const setup = mockSetup()
-  if (setup) return { ...base, state: 'starting', detail: 'Getting the computer ready (first time only)', setup, viewUrl: null }
-  if (setupAt === 'failed') return { ...base, state: 'stopped', failed: true, detail: "The computer image isn't ready: couldn't download it (no internet connection).", viewUrl: null }
+  if (setup) return { ...base, state: 'starting', setup, viewUrl: null }
+  if (setupAt === 'failed') return { ...base, state: 'stopped', failed: true, detail: 'It couldn’t be downloaded. Check this Mac’s internet connection.', viewUrl: null }
   if (!mockComputerOn()) return { ...base, state: 'stopped' }
-  return { ...base, state: 'running', takeover: [...takeovers.values()].find((t) => t.status === 'requested' || t.status === 'active') ?? null }
+  return {
+    ...base,
+    state: 'running',
+    detail: noView === 'port' ? 'Port 7430 is in use' : null,
+    takeover: [...takeovers.values()].find((t) => t.status === 'requested' || t.status === 'active') ?? null,
+  }
 }
 
 export function computerRoutes(app: Hono) {
@@ -94,11 +102,12 @@ export function computerRoutes(app: Hono) {
     const agent = agentById(c.req.param('agentId'))
     return agent ? c.json(requestTakeover(agent, agent.mainThreadId)) : c.json({ error: 'No such assistant.' }, 404)
   })
-  /** screenshots of the computer being off: POST /__mock/computer/off (or on) */
+  /** how the computer is: POST /__mock/computer/off (on, failed, setup; no-address and no-port: no screen to show) */
   app.post('/__mock/computer/:state', (c) => {
     const state = c.req.param('state')
-    setupAt = state === 'failed' ? 'failed' : null
-    setMockComputerOn(state !== 'off')
+    setupAt = state === 'failed' ? 'failed' : state === 'setup' ? Date.now() : null
+    noView = state === 'no-address' ? 'address' : state === 'no-port' ? 'port' : null
+    setMockComputerOn(state !== 'off' && state !== 'failed' && state !== 'setup')
     appEvent({ type: 'computer.changed' })
     return c.json({ ok: true })
   })
