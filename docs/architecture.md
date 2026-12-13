@@ -305,7 +305,8 @@ igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on t
 `remember`, `forget`, `recall` (FTS over memory + past messages), `schedule` / `list_schedules` /
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
 `delegate` (background helper task thread; result comes back to the main thread), `ask_agent` (hand a
-message to another agent), `computer_request_human` (below).
+message to another agent), `update_profile` (the agent's own name, line and picture), `set_owner_profile`, `show_action` (a card
+with one button, like connecting a plugin), `computer_request_human` (below).
 
 ## Plugins (`src/server/connectors`, `src/server/plugins`)
 
@@ -651,6 +652,8 @@ share/          Lima's templates and guest agent
 server/         the server (main.mjs) and the command (cli.mjs) as a few .mjs files (Bun's bundler); no TypeScript, no node_modules
 dist/web/       the web app
 prompts/ computer/ connectors/    read by the server at run time
+plugins/        the list of plugins as it was at this commit, their packs, and the helpers of the built-in ones
+plugin-host/    what runs a plugin's code, and its sandbox
 version.json    {version, build, commit}
 LICENSE THIRD-PARTY-NOTICES
 ```
