@@ -87,7 +87,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
         )
       ) : step === 'channels' ? (
         open ? (
-          <Matrix onDone={list} />
+          <Matrix name={assistant.name.trim()} onDone={list} />
         ) : (
           <Channels onOpen={() => go(step, 'matrix')} onNext={next} />
         )
@@ -207,14 +207,14 @@ function Channels({ onOpen, onNext }: { onOpen: () => void; onNext: () => void }
   )
 }
 
-function Matrix({ onDone }: { onDone: () => void }) {
+function Matrix({ name, onDone }: { name: string; onDone: () => void }) {
   const { data, refetch } = useMatrixAccounts()
   // as it was when this was opened: what's connected here is shown by ConnectMatrix
   const [mine, setMine] = useState<MatrixAccount | null>()
   const [leaving, setLeaving] = useState(false)
   if (mine === undefined && data) setMine(free(data) ?? null)
   if (mine === undefined) return null
-  if (!mine) return <ConnectMatrix onDone={onDone} />
+  if (!mine) return <ConnectMatrix name={name} onDone={onDone} />
   return (
     <>
       <Emblem connected>

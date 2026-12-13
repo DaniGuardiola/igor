@@ -250,10 +250,11 @@ export interface UploadedFile {
  *
  * GET    /api/matrix/accounts               → MatrixAccount[]
  * GET    /api/matrix/setup                  → MatrixSetup      (adding an account for an assistant, step by step)
- * POST   /api/matrix/setup     { origin: string; again?: string } → MatrixSetup (starts it, or goes on with the one in progress, unless that's about
+ * POST   /api/matrix/setup     { origin: string; again?: string; name?: string } → MatrixSetup (starts it, or goes on with the one in progress, unless that's about
  *                                   another account or would come back to another address; `origin`: the address
  *                                   the owner has igor open at, where the server's sign-in page comes back to; `again`: the id of an
- *                                   account that's signed out, to sign in to that one again: its assistant and chat stay)
+ *                                   account that's signed out, to sign in to that one again: its assistant and chat stay; `name`: the assistant it's for,
+ *                                   who may not be made yet)
  * POST   /api/matrix/setup/answer { n, values } → MatrixSetup    (409 when it's over)
  * POST   /api/matrix/setup/act    { n } → MatrixSetup
  * DELETE /api/matrix/setup                  → MatrixSetup      (stops it, or puts away why it failed)

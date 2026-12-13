@@ -19,9 +19,9 @@ export function matrixRoutes(api: Hono, s: Services) {
   // adding one: it answers at once, each step comes as agents.changed
   api.get('/matrix/setup', (c) => c.json(s.matrix.setup.current()))
   api.post('/matrix/setup', async (c) => {
-    const { origin, again } = await json(c.req, z.object({ origin: z.string().max(300), again: z.string().max(200).optional() }))
+    const { origin, ...o } = await json(c.req, z.object({ origin: z.string().max(300), again: z.string().max(200).optional(), name: z.string().trim().min(1).max(100).optional() }))
     if (origin !== homeOf(c)) throw new HttpError(400, 'Open igor at its own address first.')
-    return c.json(await matrixCall(async () => s.matrix.setup.start(origin, again)))
+    return c.json(await matrixCall(async () => s.matrix.setup.start(origin, o)))
   })
   api.post('/matrix/setup/answer', async (c) => {
     const { n, values } = await json(c.req, z.object({ n: stepNumber, values: z.record(z.string().max(60), z.string().max(4_000)) }))

@@ -270,7 +270,7 @@ export const api = {
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),
   matrixSetup: () => request<MatrixSetup>('/api/matrix/setup'),
   /** `origin`: where this app is, for a sign-in that comes back to it. `again`: a new sign-in for that account */
-  startMatrixSetup: (origin: string, again?: string) => request<MatrixSetup>('/api/matrix/setup', { body: { origin, again }, timeout: 30_000 }),
+  startMatrixSetup: (origin: string, o: { again?: string; name?: string }) => request<MatrixSetup>('/api/matrix/setup', { body: { origin, ...o }, timeout: 30_000 }),
   answerMatrixSetup: (n: number, values: Record<string, string>) => request<MatrixSetup>('/api/matrix/setup/answer', { body: { n, values }, timeout: 30_000 }),
   actMatrixSetup: (n: number) => request<MatrixSetup>('/api/matrix/setup/act', { body: { n }, timeout: 45_000 }),
   stopMatrixSetup: () => request<MatrixSetup>('/api/matrix/setup', { method: 'DELETE', timeout: 30_000 }),

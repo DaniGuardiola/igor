@@ -189,12 +189,12 @@ function makeFlows(speed: number) {
   const signIn = (f: ConnectFlow) => page(f, 'Sign in to go on', 'Open the sign-in page', 'https://example.com/')
 
   /** the new account's ID */
-  async function matrix(f: ConnectFlow, owner: string | null, saveOwner: (id: string) => void): Promise<string> {
+  async function matrix(f: ConnectFlow, owner: string | null, saveOwner: (id: string) => void, name: string | undefined): Promise<string> {
     let error: string | undefined
     while (!owner) {
       const a = await f.ask({
         title: 'Your Matrix ID',
-        detail: 'Your assistant writes to you there.',
+        detail: `${name ?? 'Your assistant'} writes to you there.`,
         fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@you:matrix.org' }],
         choices: [{ id: 'none', label: 'I don’t have one' }],
         error,
@@ -212,7 +212,7 @@ function makeFlows(speed: number) {
     }
     saveOwner(owner)
     const { choice } = await f.ask({
-      title: 'An account for your assistant',
+      title: `An account for ${name ?? 'your assistant'}`,
       detail: 'They write to you from their own account.',
       choices: [
         { id: 'new', label: 'Make one on matrix.org' },
@@ -227,7 +227,7 @@ function makeFlows(speed: number) {
       id = (
         await f.ask({
           title: 'Its Matrix ID',
-          detail: 'Only your assistant uses it: its name, picture and chats are replaced.',
+          detail: `Only ${name ?? 'your assistant'} uses it: its name, picture and chats are replaced.`,
           fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@helper:matrix.org' }],
         })
       ).id!
