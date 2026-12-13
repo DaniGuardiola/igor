@@ -447,6 +447,12 @@ test('news: only while somebody waits for it, from then on, and nothing twice', 
   const then = looks()
   await new Promise((r) => real(r, 150))
   assert.equal(looks(), then, 'nobody waits any more')
+
+  heard.length = 0
+  schedulerStore.restoreWatch('w1')
+  c.watchingAgain()
+  await waitFor(() => heard.length > 0, 10_000, 'news')
+  assert.equal(heard[0].summary, `High water ${then} to ${then + 1}`, 'back, and nothing in between is lost')
 })
 
 test('igor starts again: they are there, and one that was never connected isn’t', async (t) => {

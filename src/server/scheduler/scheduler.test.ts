@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import type { Agent } from '@shared/types'
+import { bus } from '../bus'
 import { getDb, openDb } from '../db'
+import { ownerTimezone, patchOwnerProfile } from '../owner'
 import type { ConnectorEvent, Services } from '../services'
 import type { ToolContext } from '../tools/types'
 import { createScheduler, runNow, schedulerStore } from './scheduler'
+import { localParts } from './time'
 
 type TaskOptions = Parameters<Services['conversation']['startTask']>[1]
 /** `reads`: what the model gets */
@@ -356,8 +359,28 @@ test('a one-off comes back for its time, unless that has passed', async () => {
   assert.ok(schedulerStore.setScheduleOn(before.id, true))
   assert.deepEqual(schedulerStore.listSchedules('ag1'), [before])
   getDb().exec(`UPDATE schedule SET enabled = 0, next_run_at = NULL, "when" = '2020-01-01T09:00:00.000Z'`)
-  assert.equal(schedulerStore.setScheduleOn(before.id, true), false)
+  for (const on of [true, false]) assert.equal(schedulerStore.setScheduleOn(before.id, on), false)
   assert.deepEqual(schedulerStore.listSchedules('ag1'), [])
+})
+
+test('in another zone, a schedule’s next time is the one its words say', async () => {
+  const zone = ownerTimezone()
+  await call('schedule', { title: 'Morning briefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * 1' })
+  await call('schedule', { title: 'Plumber', task: 'Remind Sam to call the plumber.', when: '2099-01-01T09:00' })
+  await call('schedule', { title: 'Paused', task: 'Send Sam the plans for tomorrow.', when: '0 19 * * *' })
+  schedulerStore.setScheduleOn(schedulerStore.listSchedules('ag1').find((x) => x.title === 'Paused')!.id, false)
+  const next = () => Object.fromEntries(schedulerStore.listSchedules('ag1').map((x) => [x.title, x.nextRunAt]))
+  const before = next()
+  try {
+    for (const timezone of ['Pacific/Auckland', 'America/Los_Angeles']) {
+      patchOwnerProfile({ timezone })
+      bus.publish({ type: 'profile.changed' })
+      assert.equal(localParts(new Date(next()['Morning briefing']!), timezone).time, '08:00', timezone)
+      assert.deepEqual([next().Plumber, next().Paused], [before.Plumber, null], 'a moment stays that moment')
+    }
+  } finally {
+    patchOwnerProfile({ timezone: zone })
+  }
 })
 
 test('run now: at once, with the next time as it was, and not twice at the same time', async () => {

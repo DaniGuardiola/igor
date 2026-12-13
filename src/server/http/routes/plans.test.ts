@@ -18,13 +18,13 @@ let scheduler: ReturnType<typeof createScheduler>
 let server: Server
 let base = ''
 let agent: Agent
-/** connectors whose first watch was set */
-const watched: string[] = []
+/** how often a watch came back */
+let again = 0
 
 before(async () => {
   k = makeServices({ brain: { script: () => [{ wait: 10_000 }] } })
   k.s.connectors.watchable = () => [{ id: 'mail', watch: { what: 'new email', match: { from: { in: ['from'], help: 'sender' } }, example: { from: 'ana@' } } }]
-  k.s.connectors.watching = (id) => void watched.push(id)
+  k.s.connectors.watchingAgain = () => void again++
   scheduler = createScheduler(k.s)
   server = await startHttp(k.s, 0)
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -109,17 +109,16 @@ test('run now starts its task, and once at a time', async () => {
   assert.equal((await api('POST', path)).status, 404, 'deleted')
 })
 
-test('a deleted watch comes back, and its connector looks for news again', async () => {
+test('a deleted watch comes back, and its connector goes on looking for news', async () => {
   await call('watch', { source: 'mail', description: 'Mail from school', match: { from: 'school' }, task: 'Add the dates to the calendar.', repeat: true })
   const [w] = schedulerStore.listWatches(agent.id)
   const path = `/watches/${w.id}`
   await api('DELETE', path)
   assert.deepEqual((await api('GET', `/agents/${agent.id}/watches`)).json, [])
-  watched.length = 0
   let back: unknown
   assert.equal(await changes(async () => (back = await api('PATCH', path, { on: true }))), 1)
   assert.deepEqual(back, { status: 200, json: w })
-  assert.deepEqual(watched, ['mail'])
+  assert.equal(again, 1)
   assert.equal((await api('PATCH', path, { on: false })).status, 400)
   assert.equal((await api('PATCH', '/watches/nope', { on: true })).status, 404)
   getDb().prepare("UPDATE watch SET status = 'fired' WHERE id = ?").run(w.id)

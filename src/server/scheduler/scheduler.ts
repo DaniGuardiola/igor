@@ -87,16 +87,18 @@ export const schedulerStore = {
   cancelSchedule(id: string): boolean {
     return Number(getDb().prepare('UPDATE schedule SET enabled = 0, next_run_at = NULL WHERE id = ? AND enabled = 1').run(id).changes) > 0
   },
-  /** Off: paused. On: goes on at its next time. Both bring back a cancelled one. False: there is no next time. */
+  /** Off: paused. On: goes on at its next time. Both bring back a cancelled one. False: its time is over. */
   setScheduleOn(id: string, on: boolean): boolean {
     const r = schedulerStore.getSchedule(id)
     if (!r) return false
     if (on && r.enabled && !r.paused) return true
-    const next = !on ? null : r.recurring ? nextCronRun(r.when, tz(), new Date()) : new Date(r.when)
-    if (on && !(next && next.getTime() > Date.now())) return false
+    const next = r.recurring ? nextCronRun(r.when, tz(), new Date()) : new Date(r.when)
+    const over = !next || next.getTime() <= Date.now()
+    // a paused one may outlive its time (it can still be run now), one that ran doesn't come back
+    if (over && (on || (!r.enabled && !r.paused))) return false
     getDb()
       .prepare('UPDATE schedule SET enabled = 1, paused = ?, next_run_at = ? WHERE id = ?')
-      .run(on ? 0 : 1, next?.toISOString() ?? null, id)
+      .run(on ? 0 : 1, on ? next!.toISOString() : null, id)
     return true
   },
   getWatch(id: string): Watch | null {
@@ -249,6 +251,21 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       const watch = toWatch(r)
       log.info(`watch ${id}: firing ${b.events.length} event(s) matched before the restart`)
       pending.set(id, { watch, events: b.events, first: Number(b.first) || Date.now(), timer: setTimeout(() => void flush(id), Math.max(restOf(watch), Math.min(quiet, 1_000))) })
+    }
+  }
+
+  /** The owner may be in another zone: "0 8 * * *" is 8:00 there. */
+  function moveSchedules() {
+    try {
+      const rows = getDb().prepare('SELECT * FROM schedule WHERE enabled = 1 AND recurring = 1 AND next_run_at > ?').all(now()) as Row[]
+      for (const r of rows.map(toSchedule)) {
+        const next = nextCronRun(r.when, tz(), new Date())?.toISOString()
+        if (!next || next === r.nextRunAt) continue
+        getDb().prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?').run(next, r.id)
+        changed(r.agentId)
+      }
+    } catch (e) {
+      log.error('could not move the schedules to the zone', e)
     }
   }
 
@@ -586,7 +603,12 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       if (timer) return
       stopped = false
       recoverBatches()
-      unsubscribe = s.connectors.onEvent(onEvent)
+      const offNews = s.connectors.onEvent(onEvent)
+      const offBus = bus.on((e) => e.type === 'profile.changed' && moveSchedules())
+      unsubscribe = () => {
+        offNews()
+        offBus()
+      }
       timer = setInterval(() => void tick(), opts.tickMs ?? TICK_MS)
       timer.unref()
       void tick()

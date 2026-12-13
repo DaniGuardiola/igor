@@ -180,6 +180,7 @@ export function stubConnectors(): ConnectorsService {
       return []
     },
     watching() {},
+    watchingAgain() {},
     async readyIds() {
       return []
     },

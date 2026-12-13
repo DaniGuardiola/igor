@@ -1115,6 +1115,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       clearTimeout(pollTimers.get(id))
       if (!stopped) schedulePoll(id, 0)
     },
+    watchingAgain: syncPolls,
 
     async readyIds() {
       return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)

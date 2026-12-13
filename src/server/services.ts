@@ -252,6 +252,8 @@ export interface ConnectorsService {
   watchable(ids: string[]): { id: string; watch: NonNullable<Manifest['watch']> }[]
   /** the first watch on it was set: from now on it looks for news, and what was there before isn't news */
   watching(id: string): void
+  /** a deleted watch is back: its connector goes on from where it was */
+  watchingAgain(): void
   /** ids of connectors that are ready (default set for a new agent) */
   readyIds(): Promise<string[]>
   /** subscribe to connector event sources (new mail, new chat message) */

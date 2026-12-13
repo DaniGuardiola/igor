@@ -164,7 +164,7 @@ export function planRoutes(app: Hono) {
     const s = scheduleById(c.req.param('id'))
     if (!s) return c.json({ error: 'Schedule not found.' }, 404)
     const { on } = (await c.req.json()) as { on: boolean }
-    if (on && !s.recurring && Date.parse(s.when) < Date.now()) return c.json({ error: 'That time has passed.' }, 409)
+    if (!s.recurring && Date.parse(s.when) < Date.now() && (on || (!s.enabled && !s.paused))) return c.json({ error: 'That time has passed.' }, 409)
     Object.assign(s, { paused: !on, enabled: true, nextRunAt: on ? nextTime(s) : null })
     changed(s.agentId)
     return c.json(s)
@@ -203,6 +203,7 @@ export function planRoutes(app: Hono) {
     if (!isDue(patch.due)) return c.json({ error: 'That isn’t a date.' }, 400)
     if (patch.text !== undefined && !isText(patch.text)) return c.json({ error: 'A todo has 1 to 500 characters.' }, 400)
     Object.assign(t, patch)
+    t.text = t.text.trim()
     t.doneAt = t.done ? (t.doneAt ?? new Date().toISOString()) : null
     changed(t.agentId)
     return c.json(t)
