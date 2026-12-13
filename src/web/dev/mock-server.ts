@@ -609,12 +609,17 @@ app.get('/api/threads/:id/stream', (c) => {
       t.listeners.delete(listener)
       wake?.()
     })
+    // the mock was started again: like the real one when its log doesn't go on from there
+    if (after > seq) await stream.writeSSE({ event: 'reset', data: '{}' })
     let lastPing = Date.now()
+    let ready = false
     while (!stream.aborted) {
       while (queue.length) {
         const ev = queue.shift()!
         await stream.writeSSE({ id: String(ev.seq), event: 'message', data: JSON.stringify(ev) })
       }
+      if (!ready) await stream.writeSSE({ event: 'ready', data: JSON.stringify({ lastSeq: seq }) })
+      ready = true
       await new Promise<void>((r) => {
         wake = r
         setTimeout(r, 5000)

@@ -312,6 +312,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
       return rows.map((r) => ({ seq: r.seq, runId: r.run_id, type: r.type, data: JSON.parse(r.data) }))
     },
 
+    firstSeq: (threadId) => (db().prepare('SELECT MIN(seq) AS m FROM event WHERE thread_id = ?').get(threadId) as { m: number | null }).m,
     lastSeq,
 
     search(agentId, query, limit = 10) {

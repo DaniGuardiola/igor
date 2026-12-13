@@ -428,6 +428,13 @@ test('posting a message streams the run live and the stream cleans up after itse
   // a client ahead of the log is told to reset
   const ahead = await readSse(`/api/threads/${thread}/stream?after=99999`, (fs) => fs.some((f) => f.event === 'ready'))
   assert.equal(ahead[0].event, 'reset')
+  // and one that was away for longer than events are kept: what it missed is gone
+  const last = events.at(-1)!.seq
+  getDb().prepare('DELETE FROM event WHERE thread_id = ? AND seq < ?').run(thread, last)
+  const first = async (after: number) => (await readSse(`/api/threads/${thread}/stream?after=${after}`, (fs) => fs.some((f) => f.event === 'ready')))[0]
+  assert.equal((await first(last - 3)).event, 'reset')
+  assert.equal((await first(last - 1)).event, 'message', 'nothing is missing')
+  assert.equal((await first(last)).event, 'ready')
   await waitFor(() => listeners(thread) === baseline && openStreams() === 0, 2000, 'stream cleanup')
 
   assert.equal((await api('POST', `/api/threads/${thread}/messages`, { text: ' ' })).status, 400)

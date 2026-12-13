@@ -87,6 +87,8 @@ export interface ThreadsService {
   /** append to the thread's event log + publish on the bus */
   appendEvent(threadId: string, runId: string | null, ev: AguiEvent): ThreadEvent
   eventsAfter(threadId: string, seq: number): ThreadEvent[]
+  /** the oldest one that is still there (they go after two days); null: none */
+  firstSeq(threadId: string): number | null
   lastSeq(threadId: string): number
   /** full-text search over past messages of an agent */
   search(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]

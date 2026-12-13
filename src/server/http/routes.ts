@@ -295,8 +295,8 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const fromQuery = Number(c.req.query('after'))
     let after = Number.isFinite(fromHeader) && c.req.header('last-event-id') ? fromHeader : Number.isFinite(fromQuery) ? fromQuery : 0
     return sseResponse(c.req.raw.signal, (sink) => {
-      // a client ahead of the log (db was reset) starts over
-      if (after > s.threads.lastSeq(id)) {
+      // ahead of the log (the db was reset), or what came next is gone: whoever this is has to read the messages again
+      if (after > s.threads.lastSeq(id) || after + 1 < (s.threads.firstSeq(id) ?? 0)) {
         sink.write(frame({}, { event: 'reset' }))
         after = 0
       }

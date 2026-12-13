@@ -58,6 +58,8 @@ export type ThreadAction =
   | { type: 'upsertMessage'; message: Message }
   | { type: 'upsertApproval'; approval: Approval }
   | { type: 'upsertTakeover'; takeover: Takeover }
+  /** these don't wait for an answer any more, whatever it was */
+  | { type: 'answered'; ids: string[] }
 
 export const MAX_RESULT_CHARS = 4000
 export const LIVE_PREFIX = 'live:'
@@ -82,18 +84,23 @@ export const emptyThread: ThreadState = {
 export function threadReducer(state: ThreadState, action: ThreadAction): ThreadState {
   switch (action.type) {
     case 'reset': {
-      const messages = sortMessages(dedupe(action.page.messages))
+      // read again: what is shown stays when the page goes on from it, so nothing jumps
+      const page = new Set(action.page.messages.map((m) => m.id))
+      const first = action.page.messages[0]?.createdAt ?? ''
+      const older = state.messages.some((m) => page.has(m.id)) ? state.messages.filter((m) => !page.has(m.id) && m.createdAt <= first && !m.id.startsWith(LIVE_PREFIX)) : []
+      const messages = sortMessages(dedupe([...older, ...action.page.messages]))
       return {
         ...emptyThread,
-        // keep approvals/takeovers/reactions we already know about (they may have been loaded separately)
+        // keep what isn't in the page but known already (approvals and takeovers are loaded separately)
         approvals: state.approvals,
         takeovers: state.takeovers,
         reactions: state.reactions,
+        outcomes: state.outcomes,
         messages,
         foldedRuns: foldedFromPage(messages, action.page.running),
         running: action.page.running,
         lastSeq: action.page.lastSeq,
-        hasMore: action.page.hasMore,
+        hasMore: older.length ? state.hasMore : action.page.hasMore,
         loaded: true,
       }
     }
@@ -120,8 +127,16 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
       return { ...state, approvals: upsertById(state.approvals, action.approval) }
     case 'upsertTakeover':
       return { ...state, takeovers: upsertById(state.takeovers, action.takeover) }
+    case 'answered':
+      return {
+        ...state,
+        approvals: state.approvals.filter((a) => a.status !== 'pending' || !action.ids.includes(a.id)),
+        takeovers: state.takeovers.filter((t) => !isOpen(t) || !action.ids.includes(t.id)),
+      }
   }
 }
+
+const isOpen = (t: Takeover) => t.status === 'requested' || t.status === 'active'
 
 // ---------------------------------------------------------------------------------------------
 
@@ -584,7 +599,7 @@ export type AgentActivity = 'idle' | 'working' | 'approval' | 'hands'
 
 export function threadActivity(s: ThreadState): AgentActivity {
   if (s.approvals.some((a) => a.status === 'pending')) return 'approval'
-  if (s.takeovers.some((t) => t.status === 'requested' || t.status === 'active')) return 'hands'
+  if (s.takeovers.some(isOpen)) return 'hands'
   if (s.running) return 'working'
   return 'idle'
 }

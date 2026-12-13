@@ -131,7 +131,9 @@ export interface UploadedFile {
  *
  * GET    /api/threads/:id                   → Thread
  * GET    /api/threads/:id/messages?before=<iso>&limit=<n> → MessagesPage (oldest→newest)
- * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message)
+ * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message), what's left
+ *                                   of the log first. Other events: `ready` { lastSeq } (that was all until now), `ping`,
+ *                                   and `reset` (what came after <seq> isn't all there: read the messages again)
  * POST   /api/threads/:id/messages  PostMessageInput → Message
  * POST   /api/threads/:id/interrupt         → { ok: true }
  *
