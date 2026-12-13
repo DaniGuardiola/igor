@@ -120,9 +120,19 @@ function makeFlows(speed: number) {
           title: 'Sign in to Example Mail',
           action: { label: 'Get one', url: 'https://example.com/app-passwords' },
           fields: [{ key: 'password', label: 'App password', kind: 'secret', help: 'One made just for igor, not your usual password.' }],
+          choices: [{ id: 'servers', label: 'Other servers' }],
           error,
         })
+        if (a.choice)
+          await f.ask({
+            title: 'Where’s your mail?',
+            fields: [
+              { key: 'imap', label: 'Incoming mail (IMAP)', kind: 'text', value: 'imap.example.com' },
+              { key: 'smtp', label: 'Outgoing mail (SMTP)', kind: 'text', value: 'smtp.example.com' },
+            ],
+          })
         await pause(900, f.signal)
+        if (a.choice) continue
         if (a.password !== 'wrong') return
         error = 'Example Mail didn’t accept that. Copy the app password again.'
       }
@@ -136,7 +146,6 @@ function makeFlows(speed: number) {
           { id: 'add', label: 'Add a bank' },
           { id: 'renewOther', label: 'Renew Other Bank' },
           { id: 'remove', label: 'Remove a bank' },
-          { id: 'keep', label: 'Keep them as they are' },
         ],
       })
       if (choice === 'add') return apps.bank!(f)

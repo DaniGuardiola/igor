@@ -233,20 +233,19 @@ test('the address it ended on: pasted wrong, refused, used up, of another bank',
   assert.equal((await sam.store.read()).banks.length, 1)
 })
 
-test('connecting again: keeps, adds, renews', async (t) => {
+test('connecting again: renews, adds, removes', async (t) => {
   const is = service(t)
   const sam = owner(t)
   await has(sam.store, [bank('Other Bank', { accounts: [{ uid: 'old', account_id: { iban: 'FI99' } }] }), bank('Example Bank', { needsReconnect: true })])
-  const [yours] = await sam.connect({ choice: 'keep' })
-  assert.deepEqual(
-    yours.choices!.map((c) => c.label),
-    ['Renew Example Bank', 'Add a bank', 'Renew Other Bank', 'Remove a bank', 'Keep them as they are'],
-  )
   assert.equal((await plugin.check!(sam.igor))!.account, 'Other Bank, Example Bank')
 
   const back = () => ({ address: `${BACK}?code=c&state=${is.state}` })
   is.says['/auth'] = fails(400, 'ASPSP_ERROR')
   const steps = await sam.connect({ choice: 'Example Bank' }, () => (delete is.says['/auth'], { choice: 'Example Bank' }), back)
+  assert.deepEqual(
+    steps[0].choices!.map((c) => c.label),
+    ['Renew Example Bank', 'Add a bank', 'Renew Other Bank', 'Remove a bank'],
+  )
   assert.deepEqual(says(steps), [
     ['Your banks', undefined],
     ['Your banks', 'The bank has a problem. Try again later.'],

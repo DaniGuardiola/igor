@@ -2,7 +2,7 @@
 // downloads meanwhile, and only the last step may have to wait for it. Where you are is in the address, and what was typed stays
 // (client/remembered.ts), so Back, a reload and a restart lose nothing. The assistant is made by the last button.
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import type { BrainStatus, MatrixAccount } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { ComputerRing } from '@web/components/setup/computer-ring'
@@ -33,6 +33,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   usePlugins()
   useMatrixAccounts()
   const [assistant, setAssistant] = useNewAssistant()
+  const [apps, setApps] = useState<string[]>([])
   const make = useMakeAssistant()
   const isMaking = make.isPending || make.isSuccess
   const step = stepFor(search.step ?? 'you', profile?.name ?? '', assistant.name)
@@ -83,7 +84,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
         open ? (
           <App key={open} id={open} onDone={list} />
         ) : (
-          <Connections onOpen={(id) => go(step, id)} onNext={next} />
+          <Connections order={apps} onOrder={setApps} onOpen={(id) => go(step, id)} onNext={next} />
         )
       ) : step === 'channels' ? (
         open ? (
@@ -165,13 +166,13 @@ function You({ onNext }: { onNext: () => void }) {
   )
 }
 
-function Connections({ onOpen, onNext }: { onOpen: (id: string) => void; onNext: () => void }) {
+function Connections({ onNext, ...list }: ComponentProps<typeof AppsToConnect> & { onNext: () => void }) {
   const { data } = useConnectors()
   return (
     <>
       <StepTitle>Connect your apps</StepTitle>
       <div className="mt-8">
-        <AppsToConnect onOpen={onOpen} />
+        <AppsToConnect {...list} />
       </div>
       <Next>
         <Continue onClick={onNext}>{data?.some(isYours) ? 'Continue' : 'Not now'}</Continue>

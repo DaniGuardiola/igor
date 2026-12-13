@@ -12,14 +12,17 @@ export const isBroken = (c: ConnectorInfo) => c.state === 'needs_setup' || c.sta
 /** signed out, broken, stopped, about to end, or a new version waits for a yes */
 export const needsYou = (c: ConnectorInfo) => isBroken(c) || !!c.update || (isYours(c) && !!c.link?.fix)
 
-/** What's wrong, or as whom: "sam@proton.me · 3 calendars" */
+/** as whom: "sam@proton.me · 3 calendars" */
+export const whoseOf = (c: ConnectorInfo): string => [c.link?.account, c.link?.extra].filter(Boolean).join(' · ') || 'Connected'
+
+/** What's wrong, or as whom */
 export function lineOf(c: ConnectorInfo): string {
   if (c.state === 'disabled') return c.custom ? 'Off' : c.description
   if (c.state === 'starting') return 'Starting…'
   if (isBroken(c)) return c.stateDetail ?? 'Not working right now'
   if (c.link?.fix && c.stateDetail) return c.stateDetail
   if (c.update?.[0]) return c.update[0]
-  return [c.link?.account, c.link?.extra].filter(Boolean).join(' · ') || 'Connected'
+  return whoseOf(c)
 }
 
 /** what there is to press on its row. see: more than a button can say is on its page */

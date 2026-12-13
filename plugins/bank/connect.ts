@@ -46,7 +46,6 @@ export async function connect(igor: Connecting): Promise<void> {
   const mine = banks.filter(() => is.app.id === app?.id)
   for (let error: string | undefined; ;) {
     const renew = mine.length ? await yours(igor, mine, error) : null
-    if (renew === 'keep') return
     if (renew === 'remove') {
       const gone = await which(igor, mine)
       if (!gone) continue
@@ -126,8 +125,8 @@ const called = (b: Bank, banks: Bank[]) =>
 
 const SOON = 14 * 24 * 3600_000
 
-/** one of them to renew, null for another bank, or 'remove' or 'keep' */
-async function yours(igor: Connecting, banks: Bank[], error?: string): Promise<Bank | null | 'remove' | 'keep'> {
+/** one of them to renew, null for another bank, or 'remove' */
+async function yours(igor: Connecting, banks: Bank[], error?: string): Promise<Bank | null | 'remove'> {
   const renew = (b: Bank) => ({ id: b.id, label: `Renew ${called(b, banks)}` })
   const isDue = (b: Bank) => !works(b) || Date.parse(b.expiresAt) < Date.now() + SOON
   const { choice } = await igor.ask({
@@ -139,10 +138,9 @@ async function yours(igor: Connecting, banks: Bank[], error?: string): Promise<B
       ...banks.filter((b) => !isDue(b)).map(renew),
       // the last one goes by disconnecting
       ...(banks.length > 1 ? [{ id: 'remove', label: 'Remove a bank' }] : []),
-      ...(banks.some(works) ? [{ id: 'keep', label: 'Keep them as they are' }] : []),
     ],
   })
-  return choice === 'keep' || choice === 'remove' ? choice : (banks.find((b) => b.id === choice) ?? null)
+  return choice === 'remove' ? choice : (banks.find((b) => b.id === choice) ?? null)
 }
 
 /** the one to remove, or null */
