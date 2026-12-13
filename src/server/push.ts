@@ -68,8 +68,8 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
   const told = () => kvGet<string[]>(TOLD) ?? []
 
   async function send(phone: string, news: PhoneNews, { urgency, until }: { urgency: 'high' | 'normal'; until: number }) {
-    for (const pause of [0, ...retries]) {
-      if (pause) await new Promise((r) => setTimeout(r, pause).unref())
+    for (let tries = 0; ; tries++) {
+      if (tries) await new Promise((r) => setTimeout(r, retries[Math.min(tries, retries.length) - 1]).unref())
       const row = getDb().prepare('SELECT push FROM phone WHERE id = ?').get(phone) as { push: string | null } | undefined
       const left = Math.round((until - Date.now()) / 1000)
       if (stopped || !row?.push || left <= 0 || ('id' in news && !told().includes(news.id))) return
@@ -108,7 +108,9 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
 
     const gone = [...known].filter((id) => !here.has(id))
     // what's older came to light because something else was read
-    const fresh = all.filter((w) => !known.has(w.id) && Date.parse(w.at) > now - DAY).map((w) => ({ w, at: Date.parse(w.at) + (w.kind === 'approval' && open.has(w.agent.mainThreadId) ? waitOpen : wait) }))
+    const fresh = all
+      .filter((w) => !known.has(w.id) && Date.parse(w.at) > now - DAY)
+      .map((w) => ({ w, at: Date.parse(w.at) + (w.kind === 'approval' && open.has(w.agent.mainThreadId) ? waitOpen : wait) }))
     const ripe = fresh.filter((f) => f.at <= now).map((f) => f.w)
     kvSet(TOLD, [...[...known].filter((id) => here.has(id)), ...ripe.map((w) => w.id)])
 

@@ -194,19 +194,23 @@ test('tried again while it is news; a phone that is gone from the push service i
   const a = await newAgent(k.s)
   const one = phone('one')
   let status = 503
-  const { sent, stop } = start([one], { answer: () => status })
+  const { sent, fresh, stop } = start([one], { answer: () => status })
   try {
     say(a.mainThreadId, 'Hi!')
-    await waitFor(() => sent.length === 3)
+    await waitFor(() => sent.length === 4)
+    read(a.mainThreadId)
     await settle()
-    assert.equal(sent.length, 3)
+    const tries = fresh().length
+    await settle()
+    assert.equal(fresh().length, tries, 'it was read')
     assert.ok(one.push())
     status = 410
     say(a.mainThreadId, 'Still there?')
     await waitFor(() => one.push() === null)
+    const all = sent.length
     say(a.mainThreadId, 'Hello?')
     await settle()
-    assert.equal(sent.length, 4)
+    assert.equal(sent.length, all)
   } finally {
     stop()
   }
