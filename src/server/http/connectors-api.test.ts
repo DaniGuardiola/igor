@@ -1,6 +1,6 @@
 // The connectors API end to end: real connectors service (built-in catalog + custom connectors),
 // a throwaway igor home, and the stdio MCP fixture as a custom connector.
-import { makeServices, testHome, waitFor } from '../threads/testkit'
+import { makeServices, testHome } from '../threads/testkit'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
