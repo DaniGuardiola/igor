@@ -57,7 +57,7 @@ function FlowView({ step, checking, kept, ...on }: { step: FlowStep; checking: b
           )
         ) : step.kind === 'failed' ? (
           <View className="items-center">
-            <Button size="lg" onPress={on.onRetry}>
+            <Button size="lg" leads onPress={on.onRetry}>
               Try again
             </Button>
           </View>
@@ -86,7 +86,7 @@ function StepAction({ step, again, small, onAct, onDone }: { step: FlowStep; aga
   const [busy, setBusy] = useState(false)
   const a = step.action
   if (!a) return null
-  const look = { variant: again || small ? ('outline' as const) : ('primary' as const), size: small ? ('md' as const) : ('lg' as const) }
+  const look = { variant: again || small ? ('outline' as const) : ('primary' as const), size: small ? ('md' as const) : ('lg' as const), leads: !again && !small }
   if (a.url)
     return (
       // not at once: on the Mac the page it opens takes the focus, and this one would change under the pointer
@@ -139,7 +139,8 @@ function Ask({ step, checking, kept, onAnswer, onAct }: { step: FlowStep; checki
     setValues(next)
     if (f.kind === 'code' && step.fields.length === 1 && /^\d+$/.test(next[f.key]!) && next[f.key]!.length === CODE) void answer('form', next)
   }
-  const firstEmpty = step.fields.find((f) => !values[f.key])?.key ?? step.fields.at(-1)?.key
+  // all there already: what was refused is most likely the password
+  const toType = step.fields.find((f) => !values[f.key]) ?? step.fields.find((f) => f.kind === 'secret') ?? step.fields[0]
 
   if (!step.fields.length)
     return (
@@ -153,7 +154,7 @@ function Ask({ step, checking, kept, onAnswer, onAct }: { step: FlowStep; checki
     <>
       <View className="gap-4">
         {step.fields.map((f) => (
-          <Asked key={f.key} field={f} values={values} focus={f.key === firstEmpty} disabled={!!busy} onChange={(v) => change(f, v)} onSubmit={submit} />
+          <Asked key={f.key} field={f} values={values} focus={f === toType} disabled={!!busy} onChange={(v) => change(f, v)} onSubmit={submit} />
         ))}
       </View>
       {step.error ? <Problem>{step.error}</Problem> : null}
@@ -223,16 +224,20 @@ function Asked({ field: f, values, focus, disabled, onChange, onSubmit }: AskedP
 
 /** more than this many are looked through by typing */
 const MANY = 8
+/** with one more the first is what most people want; a longer list is of equals */
+const FEW = 2
 
 /** Picking one is the whole question. */
 function Choices({ step, busy, onPick }: { step: FlowStep; busy: string | null; onPick: (id: string) => void }) {
   const [query, setQuery] = useState('')
-  if (step.choices.length <= MANY)
+  if (step.choices.length <= MANY) {
+    const hasFirst = !step.action && step.choices.length <= FEW
     return step.choices.map((c, i) => (
-      <Button key={c.id} variant={i === 0 && !step.action ? 'primary' : 'outline'} size="lg" loading={busy === c.id} disabled={!!busy} onPress={() => onPick(c.id)}>
+      <Button key={c.id} variant={hasFirst && i === 0 ? 'primary' : 'outline'} leads={hasFirst && i === 0} size="lg" loading={busy === c.id} disabled={!!busy} onPress={() => onPick(c.id)}>
         {c.label}
       </Button>
     ))
+  }
   return (
     <>
       <Input label="Search" placeholder="Search" kind="name" autoFocus value={query} onChange={setQuery} />

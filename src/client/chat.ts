@@ -313,7 +313,7 @@ export class Chat {
   /** the owner looks at the end of it */
   markRead = () => {
     const { messages, live, hasNewer } = this.view.state
-    const at = [...messages, ...(live?.interjections ?? []).map((i) => i.message)].findLast((m) => m.role === 'assistant' && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
+    const at = [...messages, ...(live?.interjections ?? []).map((i) => i.message)].findLast((m) => m.role !== 'user' && m.parts.length && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
     if (!this.o.isMain || hasNewer || at <= this.readAt) return
     const before = this.readAt
     this.readAt = at

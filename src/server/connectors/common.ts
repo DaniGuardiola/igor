@@ -31,7 +31,6 @@ export interface Linked {
 }
 
 export const ready: Health = { state: 'ready', detail: null }
-export const needsSetup = (detail: string): Health => ({ state: 'needs_setup', detail })
 /** its sign-in is over: connecting it again is what helps */
 export const signedOut = (detail: string, label = 'Sign in again'): Health => ({ state: 'needs_setup', detail, fix: { kind: 'connect', label } })
 /** its app has to run (ConnectorDef.open) */

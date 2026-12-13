@@ -29,7 +29,9 @@ export function useAssistants(open: string | null = null): AssistantNow[] {
   const takeover = useOpenTakeover()
   return agents.map((agent, i) => {
     const thread = threads[i].data
-    const status = approvals[i].data?.some((a) => a.status === 'pending') ? 'approval' : takeover?.agentId === agent.id ? 'hands' : thread?.status === 'running' ? 'working' : 'idle'
+    // before anything was said it's their hello, which isn't work
+    const isWorking = thread?.status === 'running' && !!thread.last
+    const status = approvals[i].data?.some((a) => a.status === 'pending') ? 'approval' : takeover?.agentId === agent.id ? 'hands' : isWorking ? 'working' : 'idle'
     return { agent, thread, status, unread: agent.slug === open ? 0 : (thread?.unread ?? 0) }
   })
 }

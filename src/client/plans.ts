@@ -39,11 +39,7 @@ export function planActions(qc: QueryClient, agentId: string) {
 
   return {
     async removeSchedule(s: Schedule) {
-      const restore = async () => {
-        await api.setSchedule(s.id, true)
-        if (s.paused) await api.setSchedule(s.id, false)
-      }
-      if (await change(schedules, without(s), () => api.deleteSchedule(s.id))) host.undo(`Deleted “${s.title}”`, () => void change(schedules, back(s), restore))
+      if (await change(schedules, without(s), () => api.deleteSchedule(s.id))) host.undo(`Deleted “${s.title}”`, () => void change(schedules, back(s), () => api.setSchedule(s.id, !s.paused)))
     },
     async removeWatch(w: Watch) {
       if (await change(watches, without(w), () => api.deleteWatch(w.id))) host.undo(`Deleted “${w.description}”`, () => void change(watches, back(w), () => api.restoreWatch(w.id)))

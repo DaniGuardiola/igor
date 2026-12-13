@@ -21,7 +21,6 @@ import { QrCode } from '@web/components/ui/qr'
 import { Segmented } from '@web/components/ui/segmented'
 import { useMedia } from '@web/lib/media'
 import { setThemePref, useThemePref, type ThemePref } from '@web/lib/theme'
-import { useTitle } from '@web/lib/title'
 
 const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
   you: { title: 'You', body: () => <You /> },
@@ -42,7 +41,6 @@ export function SettingsPage() {
   const machine = useMachineName()
   const at = SECTIONS[section]
   const title = section === 'machine' ? machine : at?.title
-  useTitle(title ?? 'Settings')
 
   if (!section && hash in SECTIONS) return <Navigate to="/settings/$section" params={{ section: hash }} replace />
   if (section && !at) return <Navigate to="/settings" replace />

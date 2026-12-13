@@ -18,7 +18,7 @@ export function PluginPage() {
   const isGone = q.error instanceof ApiError && q.error.status === 404
   // one of your own stays in sight while its page closes after removing it
   const c = isGone && !q.data?.custom ? undefined : q.data
-  useTitle(c?.name)
+  useTitle(c && `${c.name} · Plugins`)
   const [open, setOpen] = useState<'connect' | 'again' | 'edit' | null>(null)
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -548,7 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let help = menu("Help", [item("igor Help", #selector(openHelp)), logsMenuItem])
         goMenu.items = [
             item("Go To…", #selector(search), "k"), .separator(), item("Back", #selector(goBack), "["), item("Forward", #selector(goForward), "]"), .separator(),
-            item("Connectors", #selector(openConnectors)), item("Computer", #selector(openComputer)), .separator(),
+            item("Plugins", #selector(openPlugins)), item("Computer", #selector(openComputer)), .separator(),
         ]
         let go = NSMenuItem()
         go.submenu = goMenu
@@ -576,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(openSettings), #selector(openCommandSettings), #selector(newAssistant), #selector(openConnectors), #selector(openComputer), #selector(openAssistant), #selector(openInBrowser), #selector(chooseAnother),
+        case #selector(openSettings), #selector(openCommandSettings), #selector(newAssistant), #selector(openPlugins), #selector(openComputer), #selector(openAssistant), #selector(openInBrowser), #selector(chooseAnother),
             #selector(showLogs), #selector(stopIgor), #selector(startIgor): return igor != nil
         case #selector(reloadPage), #selector(goBack), #selector(goForward): return hasWindow && isThere && !main.isChoosing
         case #selector(toggleSidebar), #selector(search): return hasWindow && isThere && !main.isChoosing && !main.browser.signIn.isOpen
@@ -593,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openSettings() { openPage("/settings") }
     /// what it does, and the button for it
     @objc private func openCommandSettings() { openPage("/settings/machine") }
-    @objc private func openConnectors() { openPage("/connectors") }
+    @objc private func openPlugins() { openPage("/plugins") }
     @objc private func openComputer() { openPage("/computer") }
     @objc private func newAssistant() { openPage("/new") }
     private func openPage(_ path: String) {

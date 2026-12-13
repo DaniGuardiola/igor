@@ -33,7 +33,7 @@ export function StepFrame({ at = 0, of = 0, onBack, closable, corner, children }
   })
   useKey('Enter', (e) => {
     if (e.target instanceof Element && e.target.closest('a, button, input, textarea, select')) return
-    main.current?.querySelector<HTMLElement>('[data-next=""] button, a[data-next=""]')?.click()
+    main.current?.querySelector<HTMLElement>('[data-next=""] button, button[data-next=""], a[data-next=""]')?.click()
   })
   return (
     <div className="flex min-h-dvh flex-col bg-background">

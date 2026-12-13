@@ -247,5 +247,5 @@ function Matrix({ onDone }: { onDone: () => void }) {
 /** Why the computer couldn't start, where it's needed */
 function ComputerTrouble() {
   const c = useComputerSetup()
-  return c && !c.setup && (c.state === 'stopped' || c.state === 'unavailable') ? <ComputerSetupCard status={c} className="mt-4" /> : null
+  return c && (c.state === 'stopped' || c.state === 'unavailable') ? <ComputerSetupCard status={c} className="mt-4" /> : null
 }

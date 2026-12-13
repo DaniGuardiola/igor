@@ -121,6 +121,7 @@ export function Finish({ c, onDone }: { c: ConnectorInfo; onDone: () => void }) 
       <View className="mt-8 items-center">
         <Button
           size="lg"
+          leads
           onPress={() => {
             for (const agentId of picked) give(agentId, true)
             onDone()

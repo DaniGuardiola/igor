@@ -16,8 +16,8 @@ import { api, humanError } from '@client/api'
 import { accountLine, isConnected } from '@client/brains'
 import { useStart } from '@client/connecting'
 import { keys, storeBrain } from '@client/queries'
-import { Connected, Emblem, Moment } from './connect-screen'
-import { Fading, Problem, Waiting } from './flow-view'
+import { Connected, Emblem, Moment, Problem, Waiting } from '@screens/connect/parts'
+import { Fading } from '../ui/motion'
 import { StepTitle } from './step-frame'
 
 /** what to bring back from the page when it can't come back by itself */

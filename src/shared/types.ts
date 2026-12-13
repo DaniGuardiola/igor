@@ -27,11 +27,6 @@ export interface Agent {
   previousSlugs: string[]
 }
 
-export interface AgentFiles {
-  /** role + personality, markdown (agents/<slug>/AGENTS.md) */
-  instructions: string
-}
-
 export type ThreadKind = 'main' | 'task'
 export type ThreadStatus = 'idle' | 'running' | 'error'
 

@@ -13,12 +13,10 @@ import { LoadError } from '@web/components/ui/misc'
 import { api, ApiError, humanError } from '@client/api'
 import { cn } from '@client/format'
 import { keys, useAgents, useComputer } from '@client/queries'
-import { useTitle } from '@web/lib/title'
 import { Splash } from './index-redirect'
 
 /** The computer's screen to lend an assistant a hand: from the chat, or from a link sent elsewhere. Made for phones first. */
 export function TakeoverPage() {
-  useTitle('Take over')
   const { token } = useParams({ from: '/takeover/$token' })
   const takeover = useQuery({ queryKey: keys.takeover(token), queryFn: () => api.takeover(token), refetchInterval: 10_000 })
   const agents = useAgents()

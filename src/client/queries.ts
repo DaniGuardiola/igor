@@ -76,12 +76,6 @@ export const tasksQuery = (agentId: string, of?: string) => queryOptions({ query
 export const useSetup = () => useQuery(setupQuery)
 export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: api.getProfile })
 
-/** The owner's name for UI copy, or `fallback` ("you") until onboarding asked for it. */
-export function useOwnerName(fallback = 'you'): string {
-  const setup = useSetup()
-  return setup.data?.owner?.name.trim() || fallback
-}
-
 /** Save the owner's profile and refresh everything that shows it. */
 export function useSaveProfile() {
   const qc = useQueryClient()

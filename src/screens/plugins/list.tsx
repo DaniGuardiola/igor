@@ -107,7 +107,7 @@ function Row({ id, icon, name, line, isWrong, end, children }: { id: string; ico
         </Glide>
         <View className="min-w-0 flex-1">
           <Text className="truncate text-[15px] font-medium">{name}</Text>
-          <Text className={cn('truncate text-[13px]', isWrong ? 'text-warning-foreground' : 'text-muted-foreground')}>{line}</Text>
+          <Text className={cn('line-clamp-2 text-[13px] sm:line-clamp-1', isWrong ? 'text-warning-foreground' : 'text-muted-foreground')}>{line}</Text>
         </View>
         {end}
       </Link>

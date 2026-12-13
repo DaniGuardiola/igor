@@ -136,23 +136,26 @@ interface ButtonProps extends ButtonLook {
   onPress?: () => void
   /** a page on the web that it opens */
   href?: string
+  /** it's what goes on from here: Enter presses it where nothing else wants that key */
+  leads?: boolean
   loading?: boolean
   disabled?: boolean
 }
 
-export function Button({ icon, children, label, onPress, href, loading, disabled, ...look }: ButtonProps) {
+export function Button({ icon, children, label, onPress, href, leads, loading, disabled, ...look }: ButtonProps) {
+  const next = leads ? '' : undefined
   const inside = (
     <>
       {icon ? <Icon of={icon} strokeWidth={children ? 2.25 : 1.75} /> : null}
-      {children}
+      {children ? <span className="min-w-0 truncate">{children}</span> : null}
     </>
   )
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} onClick={onPress} className={buttonVariants(look)}>
+    <a data-next={next} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} onClick={onPress} className={buttonVariants({ ...look, className: 'max-w-full' })}>
       {inside}
     </a>
   ) : (
-    <WebButton onClick={onPress} aria-label={label} loading={loading} disabled={disabled} {...look}>
+    <WebButton data-next={next} onClick={onPress} aria-label={label} loading={loading} disabled={disabled} className="max-w-full" {...look}>
       {inside}
     </WebButton>
   )

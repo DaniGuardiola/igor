@@ -605,11 +605,6 @@ function clip(s: string): string {
 
 // --- derived ---------------------------------------------------------------------------------
 
-/** Pending approvals for this thread, newest last */
-export function pendingApprovals(s: ThreadState): Approval[] {
-  return s.approvals.filter((a) => a.status === 'pending')
-}
-
 export type AgentActivity = 'idle' | 'working' | 'approval' | 'hands'
 
 export function threadActivity(s: ThreadState): AgentActivity {

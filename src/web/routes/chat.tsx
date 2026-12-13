@@ -22,14 +22,12 @@ import { cn } from '@client/format'
 import { useAsks } from '@screens/panel/parts'
 import { threadActivity } from '@shared/thread-reducer'
 import { writeLocal } from '@web/lib/storage'
-import { useTitle } from '@web/lib/title'
 import { LAST_AGENT_KEY } from './index-redirect'
 
 export function ChatPage() {
   const { slug } = useParams({ from: '/shell/a/$slug' })
   const { agent, moved, isLoading, error } = useAgentBySlug(slug)
   const { refetch, isFetching } = useAgents()
-  useTitle(agent?.name)
 
   useEffect(() => {
     if (agent) writeLocal(LAST_AGENT_KEY, agent.slug)

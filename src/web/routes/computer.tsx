@@ -16,7 +16,6 @@ import { humanError } from '@client/api'
 import { useAgents, useComputer } from '@client/queries'
 import { cn } from '@client/format'
 import { readLocal, writeLocal } from '@web/lib/storage'
-import { useTitle } from '@web/lib/title'
 import { useMedia } from '@web/lib/media'
 
 // xterm is the big one: load each panel when its tab is first opened
@@ -51,7 +50,6 @@ const HealthNews = ({ className, ...props }: ComponentProps<typeof Activity>) =>
 )
 
 export function ComputerPage() {
-  useTitle('Computer')
   const search = useSearch({ from: '/shell/computer' })
   const navigate = useNavigate({ from: '/computer' })
   const tab = search.tab ?? lastTab()

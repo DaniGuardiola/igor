@@ -1,5 +1,5 @@
 import { useRouterState } from '@tanstack/react-router'
-import { useAgents, useConnectors } from '@client/queries'
+import { useAgents } from '@client/queries'
 import { useAgentSlug, useAttention } from '@web/lib/attention'
 import { COMPUTER, useSettingsSections } from '@web/lib/places'
 import { readLocal } from '@web/lib/storage'
@@ -12,13 +12,12 @@ export function PageTitle() {
   const agent = useAgents().data?.find((a) => a.slug === slug)
   const [, page, at] = pathname.split('/')
   const section = useSettingsSections().find((s) => page === 'settings' && s.id === at)
-  const plugin = useConnectors().data?.find((c) => page === 'plugins' && c.id === at)
 
   const title = () => {
     if (agent) return pathname.startsWith(`/a/${slug}/settings`) ? `Settings · ${agent.name}` : agent.name
     if (page === 'new') return 'New assistant'
     if (page === 'restore') return 'Restore a backup'
-    if (page === 'plugins') return plugin ? `${plugin.name} · Plugins` : 'Plugins'
+    if (page === 'plugins') return 'Plugins'
     if (page === 'computer') {
       const tab = search.tab ?? readLocal('igor.computer.tab') ?? 'screen'
       return `${COMPUTER.find((t) => t.id === tab)?.name ?? 'Screen'} · Computer`
