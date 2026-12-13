@@ -172,7 +172,7 @@ export function IgorPage({ path, onSignIn }: { path: string; onSignIn: () => Pro
   const leave = (url: string) => {
     const to = URL.parse(url)
     if (to?.origin !== host.address || !isApps(to)) return false
-    router.dismissTo(to.pathname as Href)
+    router.dismissTo((to.pathname + to.search) as Href)
     return true
   }
   if (!uri) return null
