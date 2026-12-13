@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { formatClock, formatDue, formatRelative } from './format'
+
+// Sunday, on this computer's clock
+const now = new Date(2026, 11, 13, 15, 30).getTime()
+const at = (day: number, hour: number, min = 0) => new Date(2026, 11, day, hour, min).toISOString()
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+test('how long ago, and until when', () => {
+  const clock = formatClock(at(13, 9))
+  assert.match(clock, /^9:00/)
+  const said = [at(13, 15, 30), at(13, 15, 5), at(13, 15, 50), at(13, 9), at(12, 9), at(14, 9), at(18, 9), at(8, 9)].map((iso) => formatRelative(iso, now))
+  assert.deepEqual(said, ['just now', '25 min ago', 'in 20 min', clock, `yesterday ${clock}`, `tomorrow ${clock}`, `Friday ${clock}`, `Tuesday ${clock}`])
+  for (const iso of [at(20, 9), at(6, 9)]) assert.doesNotMatch(formatRelative(iso, now), /Sunday|:/)
+  assert.equal(formatRelative('soon', now), '')
+})
+
+test('when a todo is due', () => {
+  const said = ['2026-12-13', '2026-12-13T18:00', '2026-12-14', '2026-12-12', '2026-12-18', 'soon'].map((due) => formatDue(due, zone, now))
+  assert.deepEqual(said, ['Today', `Today ${formatClock(at(13, 18))}`, 'Tomorrow', 'Yesterday', 'Friday', 'soon'])
+})

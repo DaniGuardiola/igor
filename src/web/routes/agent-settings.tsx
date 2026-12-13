@@ -28,10 +28,10 @@ import { useUnsaved } from '@web/lib/unsaved'
 import { cn, formatBytes, formatRelative } from '@client/format'
 
 export function AgentSettingsPage() {
-  const { slug } = useParams({ from: '/shell/a/$slug/settings' })
+  const { slug = '' } = useParams({ strict: false })
   const { agent, moved, isLoading } = useAgentBySlug(slug)
   const detail = useAgentDetail(agent?.id)
-  if (moved) return <MovedRedirect slug={moved} suffix="settings" />
+  if (moved) return <MovedRedirect slug={moved} />
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>

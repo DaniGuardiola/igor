@@ -4,8 +4,10 @@ import { CalendarClock, Check, ChevronRight, Eye, Layers, ListTodo, Repeat, Tras
 import { useState } from 'react'
 import type { Agent, Schedule, Thread, Todo, Watch } from '@shared/types'
 import { api, humanError } from '@client/api'
-import { keys, useSchedules, useTasks, useTodos, useWatches } from '@client/queries'
-import { cn, formatRelative } from '@client/format'
+import { keys, useProfile, useSchedules, useTasks, useTodos, useWatches } from '@client/queries'
+import { browserTimezone, cn, formatDue, formatRelative } from '@client/format'
+import { useNow } from '@client/use-now'
+import { dueState } from '@shared/due'
 import { toast } from 'sonner'
 import { Button } from '../ui/button'
 import { Empty, Skeleton } from '../ui/misc'
@@ -73,6 +75,7 @@ function Tasks({ agent }: { agent: Agent }) {
 }
 
 function TaskRow({ agent, task }: { agent: Agent; task: Thread }) {
+  const now = useNow()
   return (
     <li>
       <Link to="/a/$slug/t/$threadId" params={{ slug: agent.slug, threadId: task.id }} className="group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-accent">
@@ -82,7 +85,7 @@ function TaskRow({ agent, task }: { agent: Agent; task: Thread }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px]">{task.title || 'Background task'}</span>
           <span className="block text-[12.5px] text-muted-foreground">
-            {task.status === 'running' ? 'Working now' : task.status === 'error' ? 'Ran into a problem' : 'Done'} · {formatRelative(task.updatedAt)}
+            {task.status === 'running' ? 'Working now' : task.status === 'error' ? 'Ran into a problem' : 'Done'} · {formatRelative(task.updatedAt, now)}
           </span>
         </span>
         <ChevronRight className="size-4 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100" />
@@ -129,9 +132,9 @@ function Later({ agent }: { agent: Agent }) {
   )
 }
 
-function describeWhen(s: Schedule): string {
-  if (s.recurring) return s.nextRunAt ? `Repeats · next ${formatRelative(s.nextRunAt)}` : `Repeats · ${s.when}`
-  return s.nextRunAt ? formatRelative(s.nextRunAt) : formatRelative(s.when)
+function describeWhen(s: Schedule, now: number): string {
+  if (s.recurring) return s.nextRunAt ? `Repeats · next ${formatRelative(s.nextRunAt, now)}` : `Repeats · ${s.when}`
+  return formatRelative(s.nextRunAt ?? s.when, now)
 }
 
 function RemoveButton({ label, onRemove }: { label: string; onRemove: () => Promise<unknown> }) {
@@ -161,12 +164,13 @@ function RemoveButton({ label, onRemove }: { label: string; onRemove: () => Prom
 
 function ScheduleRow({ schedule, agentId }: { schedule: Schedule; agentId: string }) {
   const qc = useQueryClient()
+  const now = useNow()
   return (
     <li className="group flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-accent/60">
       <span className="mt-0.5 text-muted-foreground">{schedule.recurring ? <Repeat className="size-4" strokeWidth={1.75} /> : <CalendarClock className="size-4" strokeWidth={1.75} />}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-[14px] leading-snug">{schedule.task}</span>
-        <span className="block text-[12.5px] text-muted-foreground">{describeWhen(schedule)}</span>
+        <span className="block text-[12.5px] text-muted-foreground">{describeWhen(schedule, now)}</span>
       </span>
       <RemoveButton
         label="Cancel this"
@@ -181,6 +185,7 @@ function ScheduleRow({ schedule, agentId }: { schedule: Schedule; agentId: strin
 
 function WatchRow({ watch, agentId }: { watch: Watch; agentId: string }) {
   const qc = useQueryClient()
+  const now = useNow()
   return (
     <li className="group flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-accent/60">
       <Eye className="mt-0.5 size-4 text-muted-foreground" strokeWidth={1.75} />
@@ -188,7 +193,7 @@ function WatchRow({ watch, agentId }: { watch: Watch; agentId: string }) {
         <span className="block text-[14px] leading-snug">{watch.description}</span>
         <span className="block text-[12.5px] text-muted-foreground">
           In {watch.source}
-          {watch.expiresAt ? ` · until ${formatRelative(watch.expiresAt)}` : ''}
+          {watch.expiresAt ? ` · until ${formatRelative(watch.expiresAt, now)}` : ''}
         </span>
       </span>
       <RemoveButton
@@ -255,7 +260,9 @@ function Todos({ agent }: { agent: Agent }) {
 }
 
 function TodoRow({ todo, onToggle }: { todo: Todo; onToggle: () => void }) {
-  const overdue = !todo.done && todo.due && new Date(todo.due).getTime() < Date.now()
+  const now = useNow()
+  const zone = useProfile().data?.timezone ?? browserTimezone()
+  const late = !todo.done && dueState(todo.due, zone, new Date(now)) === 'late'
   return (
     <li className="flex items-start gap-3 rounded-xl px-3 py-2 hover:bg-accent/60">
       <button
@@ -273,12 +280,7 @@ function TodoRow({ todo, onToggle }: { todo: Todo; onToggle: () => void }) {
       </button>
       <span className="min-w-0 flex-1">
         <span className={cn('block text-[14px] leading-snug', todo.done && 'text-muted-foreground line-through')}>{todo.text}</span>
-        {todo.due ? (
-          <span className={cn('block text-[12.5px] text-muted-foreground', overdue && 'text-destructive')}>
-            {overdue ? 'Was due ' : 'Due '}
-            {formatRelative(todo.due)}
-          </span>
-        ) : null}
+        {todo.due ? <span className={cn('block text-[12.5px] text-muted-foreground', late && 'text-destructive')}>{formatDue(todo.due, zone, now)}</span> : null}
       </span>
     </li>
   )

@@ -48,15 +48,30 @@ const takeoverRoute = createRoute({
 
 const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: 'shell', component: AppShell })
 
+const PANELS = ['background', 'later', 'todos'] as const
+export type PanelTab = (typeof PANELS)[number]
+
 const chatRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/a/$slug',
+  // ?panel=later&open=<id> opens the panel beside the chat, at one thing in it; ?m=<id> goes to a message
+  validateSearch: (s: Record<string, unknown>): { panel?: PanelTab; open?: string; m?: string } => ({
+    ...((PANELS as readonly unknown[]).includes(s.panel) ? { panel: s.panel as PanelTab } : {}),
+    ...(typeof s.open === 'string' && s.open ? { open: s.open } : {}),
+    ...(typeof s.m === 'string' && s.m ? { m: s.m } : {}),
+  }),
   component: lazyRouteComponent(() => import('./routes/chat'), 'ChatPage'),
 })
 
 const agentSettingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/a/$slug/settings',
+  component: lazyRouteComponent(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
+})
+
+const agentSettingsSectionRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/a/$slug/settings/$section',
   component: lazyRouteComponent(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
 })
 
@@ -99,6 +114,12 @@ const settingsRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsPage'),
 })
 
+const settingsSectionRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/settings/$section',
+  component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsPage'),
+})
+
 const backupsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/backups',
@@ -111,7 +132,7 @@ const routeTree = rootRoute.addChildren([
   newAgentRoute,
   restoreRoute,
   takeoverRoute,
-  shellRoute.addChildren([chatRoute, agentSettingsRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute, backupsRoute]),
+  shellRoute.addChildren([chatRoute, agentSettingsRoute, agentSettingsSectionRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute, settingsSectionRoute, backupsRoute]),
 ])
 
 export const router = createRouter({

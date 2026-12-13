@@ -1,4 +1,4 @@
-import { useRouterState } from '@tanstack/react-router'
+import { useParams, useRouterState } from '@tanstack/react-router'
 import { Moon, Sun, SunMoon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -23,14 +23,16 @@ import { browserTimezone } from '@client/format'
 export function SettingsPage() {
   const brains = useBrains()
   const theme = useThemePref()
-  // /settings#brains, /settings#voice, /settings#matrix, /settings#web (assistants and the Mac app link here): scroll there once the page has content
+  // /settings/brains, or /settings#brains (links in old messages and older Mac apps): scroll there once the page has content
+  const { section } = useParams({ strict: false })
   const hash = useRouterState({ select: (s) => s.location.hash })
+  const at = section ?? hash
   const ready = !brains.isLoading
   useEffect(() => {
-    if (!hash || !ready) return
-    const t = setTimeout(() => document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+    if (!at || !ready) return
+    const t = setTimeout(() => document.getElementById(at)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
     return () => clearTimeout(t)
-  }, [hash, ready])
+  }, [at, ready])
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>
@@ -44,7 +46,7 @@ export function SettingsPage() {
           <MatrixSection />
           <WebAccessSection />
           <MachineSection />
-          <Section title="Appearance">
+          <Section id="appearance" title="Appearance">
             <Segmented
               label="Theme"
               value={theme}
@@ -65,7 +67,7 @@ export function SettingsPage() {
 function YouSection() {
   const profile = useProfile()
   return (
-    <Section title="You" description="What your assistants know about you. They read this before every conversation.">
+    <Section id="you" title="You" description="What your assistants know about you. They read this before every conversation.">
       {profile.isLoading ? (
         <Skeleton className="h-64 rounded-2xl" />
       ) : profile.error ? (

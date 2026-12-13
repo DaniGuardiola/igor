@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { daysUntil, parseDue } from '@shared/due'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -28,40 +29,51 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
 }
 
-// the phone and the browser differ with '2-digit'
-const CLOCK = { hour: 'numeric', minute: '2-digit' } as const
+/** "2:14 AM", "9:00". The phone and the browser differ with '2-digit', and some places put a 0 before the hour. */
+const clock = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/^0(?=[1-9])/, '')
 
-/** "just now", "5 min ago", "yesterday 14:02", "3 Dec" */
+/** "Friday" within six days, else "3 Dec" */
+function dayName(d: Date, daysAway: number, now: Date) {
+  if (Math.abs(daysAway) <= 6) return d.toLocaleDateString([], { weekday: 'long' })
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+}
+
+const midnight = (d: Date) => new Date(d).setHours(0, 0, 0, 0)
+
+/** "just now", "5 min ago", "yesterday 14:02", "Friday 9:00", "3 Dec" */
 export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return ''
-  const t = new Date(iso).getTime()
-  if (Number.isNaN(t)) return ''
-  const diff = now - t
-  const abs = Math.abs(diff)
-  const future = diff < 0
-  const min = 60_000
-  const hour = 60 * min
-  if (abs < min) return future ? 'in a moment' : 'just now'
-  if (abs < hour) {
-    const m = Math.round(abs / min)
-    return future ? `in ${m} min` : `${m} min ago`
-  }
-  const d = new Date(t)
+  const d = new Date(iso)
+  const diff = d.getTime() - now
+  if (Number.isNaN(diff)) return ''
+  const future = diff > 0
+  const min = Math.round(Math.abs(diff) / 60_000)
+  if (Math.abs(diff) < 60_000) return future ? 'in a moment' : 'just now'
+  if (Math.abs(diff) < 3_600_000) return future ? `in ${min} min` : `${min} min ago`
   const today = new Date(now)
-  const sameDay = d.toDateString() === today.toDateString()
-  const time = d.toLocaleTimeString([], CLOCK)
-  if (sameDay) return future ? `today ${time}` : time
-  const yesterday = new Date(now - 86_400_000)
-  if (d.toDateString() === yesterday.toDateString()) return `yesterday ${time}`
-  const tomorrow = new Date(now + 86_400_000)
-  if (d.toDateString() === tomorrow.toDateString()) return `tomorrow ${time}`
-  const sameYear = d.getFullYear() === today.getFullYear()
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' })
+  // rounded: a day can have 23 or 25 hours
+  const days = Math.round((midnight(d) - midnight(today)) / 86_400_000)
+  const time = clock(d)
+  if (days === 0) return future ? `today ${time}` : time
+  if (days === -1) return `yesterday ${time}`
+  if (days === 1) return `tomorrow ${time}`
+  const name = dayName(d, days, today)
+  return Math.abs(days) <= 6 ? `${name} ${time}` : name
+}
+
+/** "Today", "Today 18:00", "Friday", "3 Dec" */
+export function formatDue(due: string, zone: string, now = Date.now()): string {
+  const d = parseDue(due, zone)
+  if (!d) return due
+  const days = daysUntil(d, zone, new Date(now))
+  const at = new Date(`${d.day}T${d.time ?? '12:00'}`)
+  const name = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : dayName(at, days, new Date(now))
+  return d.time ? `${name} ${clock(at)}` : name
 }
 
 export function formatClock(iso: string): string {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], CLOCK)
+  return Number.isNaN(d.getTime()) ? '' : clock(d)
 }
 
 export function formatDuration(ms: number): string {
