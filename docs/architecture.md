@@ -161,7 +161,8 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
     into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
     next turn, in the order it was written.
   - A `reply` part, always the first, is the message it answers: its id, whose it is and how it begins. A `reaction` part is an
-    emoji of the other side's. Assistants name messages by the first 6 characters of their id, which is in the header of each one the
+    emoji of the other side's. A turn can say several things, each in a bubble of its own (on Matrix they're one message): `part` is the
+    place of the one that's meant. Assistants name messages by the first 6 characters of their id, which is in the header of each one the
     owner wrote (`#k3J9xa`).
   - An assistant hears of the owner's reactions with its next turn in that chat (`threads/reactions.ts`, kept in kv until a turn has
     told it). A yes or no (`isAnswer` in `shared/emoji.ts`) on something the owner hasn't written after starts one at once.
@@ -203,8 +204,8 @@ Besides brain events, igor emits `CUSTOM` events:
 | `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web); not one with nothing to show |
 | `igor.message` | a stored assistant/system message (final, folded) |
 | `igor.approval` | `Approval` (requested / resolved); a task's is in the agent's main thread, too |
-| `igor.reaction` | `{ messageId, emojis }`: all the reactions on that message now |
-| `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted) |
+| `igor.reaction` | `{ messageId, reactions }`: all that are on that message now |
+| `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted), with `private` and `quiet` while it runs |
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
 
