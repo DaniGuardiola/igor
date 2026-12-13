@@ -1,6 +1,8 @@
 // What igor adds to the live view's page (proxy.ts puts it in the HTML). The streaming client's own side
 // drawer is off (docker.ts), and with it went the only ways to type and paste on a phone: two small
-// buttons bring those back, on touch screens only. They talk to the client with its own page messages.
+// buttons bring those back, on touch screens only. They talk to the client with its own page messages. And the picture can
+// be zoomed there (view-zoom.ts).
+import { closeUp, settle, zoomAt, zoomByTouch } from './view-zoom'
 
 const icon = (paths: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
@@ -10,7 +12,7 @@ const PASTE = icon('<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 
 
 const EXTRAS = `<style>
 #igor-touch{display:none;position:fixed;z-index:2147483000;right:12px;bottom:max(12px,env(safe-area-inset-bottom));gap:8px}
-@media (pointer:coarse){#igor-touch{display:flex}}
+@media (pointer:coarse){#igor-touch{display:flex}html{touch-action:none}}
 #igor-touch button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid rgb(255 255 255/.14);border-radius:50%;background:rgb(38 37 35/.88);color:#fff;touch-action:manipulation}
 #igor-touch button:active{transform:scale(.95)}
 </style>
@@ -45,7 +47,9 @@ const EXTRAS = `<style>
       }, 300)
     }, function () {})
   })
-})()</script>`
+})()
+${[settle, zoomAt, closeUp].join('\n')}
+;(${zoomByTouch})()</script>`
 
 /** the client's page with igor's touch buttons in it */
 export function withViewExtras(html: string): string {
