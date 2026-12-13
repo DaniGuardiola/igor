@@ -40,6 +40,7 @@ const { signInLink } = await import('./http/sign-in-link')
 const { browser } = await import('./open-browser')
 const { ownerProfile, ownerTimezone, saveOwnerProfile } = await import('./owner')
 const { createBackups } = await import('./backups/backups')
+const { startPush } = await import('./push')
 import type { Services } from './services'
 import type { ToolDef } from './tools/types'
 
@@ -88,6 +89,7 @@ log.info(`igor core (dev) on http://127.0.0.1:${port}  ·  home ${process.env.IG
 announce(port)
 await s.connectors.start()
 s.scheduler.start()
+startPush(s)
 // past the first run, which wants a computer
 if (!ownerProfile()) saveOwnerProfile({ name: 'Sam', timezone: ownerTimezone() })
 if (!s.agents.list().length) await s.agents.create({ name: 'Juniper', description: '', instructions: '', brain: 'claude' })

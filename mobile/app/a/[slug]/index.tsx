@@ -6,6 +6,7 @@ import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
+import { useConnection } from '@client/connection'
 import { host } from '@client/host'
 import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
@@ -21,6 +22,7 @@ import { EmptyChat, Suggestions } from '../../../src/chat/empty-chat'
 import { ReplyTo } from '../../../src/chat/message-frame'
 import { ThreadList } from '../../../src/chat/thread-list'
 import { LAST_CHAT } from '../../../src/host'
+import { askToNotify, lookAt } from '../../../src/notifications'
 import { Reconnecting } from '../../../src/reconnecting'
 
 export default function ChatPage() {
@@ -28,6 +30,7 @@ export default function ChatPage() {
   const agents = useAgents()
   const { agent, moved } = useAgentBySlug(slug)
   const insets = useSafeAreaInsets()
+  const isHere = useConnection() === 'here'
   const isNobody = !!agents.data && !agent && !moved && !agents.isFetching
   useEffect(() => {
     if (moved) router.setParams({ slug: moved })
@@ -35,8 +38,11 @@ export default function ChatPage() {
   }, [moved, isNobody])
   useFocusEffect(
     useCallback(() => {
-      if (agent) host.store.set(LAST_CHAT, agent.slug)
-    }, [agent]),
+      if (!agent) return
+      host.store.set(LAST_CHAT, agent.slug)
+      // while igor can't be reached, what it says isn't seen here
+      if (isHere) return lookAt(agent.mainThreadId)
+    }, [agent, isHere]),
   )
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
@@ -73,7 +79,11 @@ function Chat({ agent }: { agent: Agent }) {
   const insets = useSafeAreaInsets()
   const composer = useRef<ComposerHandle>(null)
   const [dock, setDock] = useState(DOCK + insets.bottom)
-  const ask = { agent, onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
+  const send = (...message: Parameters<typeof thread.send>) => {
+    thread.send(...message)
+    askToNotify()
+  }
+  const ask = { agent, onSend: send, onType: (text: string) => composer.current?.setText(text) }
   const running = state.running && !isHello(state)
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
   // nobody has answered their hello yet
@@ -123,7 +133,7 @@ function Chat({ agent }: { agent: Agent }) {
                 threadId={agent.mainThreadId}
                 running={running}
                 placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
-                onSend={thread.send}
+                onSend={send}
                 onStop={() => void thread.interrupt()}
               />
             </View>

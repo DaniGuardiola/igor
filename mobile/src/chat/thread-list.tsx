@@ -3,7 +3,7 @@
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Reanimated, { FadeIn, FadeOut, useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
@@ -83,7 +83,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
   }, [isFollowing, inFront, markRead, state.messages])
 
   // coming back to the app with the keyboard open, the list hears of it too late
-  const keepEnd = useEffectEvent(() => void (isFollowing && !isRising && list.current?.scrollToEnd({ animated: false })))
+  const keepEnd = useEffectEvent(() => void (isFollowing && !isRising && !isSeeking && list.current?.scrollToEnd({ animated: false })))
   useEffect(() => {
     const opened = KeyboardEvents.addListener('keyboardDidShow', () => keepEnd())
     return () => opened.remove()
@@ -104,7 +104,9 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
 
   // ---- what they just sent rises to the top ----
   const sent = pending.findLast((p) => p.status === 'sending')?.id
-  const [top, setTop] = useState<{ id: string; height: number }>()
+  const [top, setTop] = useState<{ id: string; height: number; width: number }>()
+  // of a phone held the other way the room is another
+  const { width } = useWindowDimensions()
   const [rising, setRising] = useState<string>()
   const isRising = !!rising || (!!sent && sent !== top?.id)
   useLayoutEffect(() => {
@@ -115,28 +117,45 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     // by then the composer is as high as one line again
     const soon = setTimeout(() => {
       const covered = dock + Math.max(0, KeyboardController.state().height - keyboardOffset)
-      setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END })
+      setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END, width })
     }, 50)
     return () => clearTimeout(soon)
-  }, [rising, isLoaded, dock, keyboardOffset])
+  }, [rising, isLoaded, dock, keyboardOffset, width])
   const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
 
   // ---- what was looked for ----
-  const opensAt = useRef(found && indexOf(found.id)).current
-  const shown = useRef(found)
-  const show = (index: number, y: number, animated = false) => void list.current?.scrollToIndex({ index, animated, viewOffset: LOOKED_AT - y })
-  useEffect(() => {
-    if (!found || found === shown.current) return
-    shown.current = found
-    const index = indexOf(found.id)
-    if (index >= 0) show(index, 0)
+  // Where it is comes out on the way there, as what's around it is measured: it goes there until that stays the same.
+  // Nobody needs to see it when the chat opens there.
+  const [reached, setReached] = useState<typeof found>(null)
+  const isSeeking = !!found && found !== reached
+  const [isOpen, setOpen] = useState(false)
+  if (isLoaded && !isSeeking && !isOpen) setOpen(true)
+  const inTurn = useRef<{ in: typeof found; y: number }>(null)
+  const seek = useEffectEvent((stops: number[]) => {
+    const index = indexOf(found!.id)
+    const y = inTurn.current?.in === found ? inTurn.current.y : null
+    if (y !== null) stops.push(list.current!.getState().scroll)
+    const last = stops.slice(-3)
+    if (index < 0 || (last.length === 3 && Math.max(...last) - Math.min(...last) < 1)) setReached(found)
+    // the last one would go to its end otherwise
+    else void list.current?.scrollToIndex({ index, animated: false, viewPosition: 0, viewOffset: LOOKED_AT - (y ?? 0) })
   })
+  useEffect(() => {
+    if (!isLoaded || !isSeeking) return
+    const stops: number[] = []
+    const again = setInterval(() => seek(stops), 30)
+    const enough = setTimeout(() => setReached(found), 1_000)
+    return () => {
+      clearInterval(again)
+      clearTimeout(enough)
+    }
+  }, [isLoaded, isSeeking, found])
 
   return (
     <Selectable value={false}>
       <KeyboardAwareLegendList
         ref={list}
-        style={{ flex: 1 }}
+        style={{ flex: 1, opacity: Number(isOpen) }}
         data={turns}
         keyExtractor={(t) => t.key}
         renderItem={({ item }: { item: Turn }) => (
@@ -144,20 +163,20 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
             turn={item}
             thread={thread}
             agent={agent}
-            height={item.key === top?.id ? top.height : 0}
+            height={item.key === top?.id && top.width === width ? top.height : 0}
             onReady={rise}
             found={found && item.items.some((i) => is(i, found.id)) ? found : null}
-            onFound={(y) => show(turns.indexOf(item), y)}
+            onFound={(y) => (inTurn.current = { in: found, y })}
           />
         )}
-        extraData={[thread, agent, top, found]}
+        extraData={[thread, agent, top, width, found]}
         estimatedItemSize={300}
         drawDistance={600}
         alwaysRender={LAST}
         alignItemsAtEnd
         recycleItems={false}
-        {...(opensAt !== null && opensAt >= 0 ? { initialScrollIndex: { index: opensAt, viewOffset: LOOKED_AT } } : { initialScrollAtEnd: true })}
-        maintainScrollAtEnd={!state.hasNewer && !isRising}
+        initialScrollAtEnd
+        maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
         maintainScrollAtEndThreshold={NEAR}
         maintainVisibleContentPosition
         contentInsetEndAdjustment={inset}
@@ -178,7 +197,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
         keyboardShouldPersistTaps="handled"
         scrollsChildToFocus={false}
       />
-      {isFollowing || isRising ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
+      {isFollowing || isRising || isSeeking ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
     </Selectable>
   )
 }
@@ -228,7 +247,7 @@ const TurnRow = memo(
       const y = ys.current.get(turn.items.find((i) => is(i, found.id))!.key)
       if (y === undefined) return
       shown.current = found
-      if (y) onFound(y)
+      onFound(y)
     }
     useEffect(look)
     return (
@@ -271,6 +290,13 @@ const Moving = withUniwind(Reanimated.View)
 
 /** the way to the end, over the composer */
 function Jump({ isNew, onPress, dock, keyboardOffset }: { isNew: boolean; onPress: () => void; dock: number; keyboardOffset: number }) {
+  // while the keyboard goes, the list is off its end for a moment
+  const [isSure, setSure] = useState(false)
+  useEffect(() => {
+    const soon = setTimeout(() => setSure(true), 400)
+    return () => clearTimeout(soon)
+  }, [])
+  if (!isSure) return null
   return (
     <KeyboardStickyView offset={{ opened: keyboardOffset }} pointerEvents="box-none" style={{ position: 'absolute', bottom: 0, alignSelf: 'center' }}>
       <Moving entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={{ paddingBottom: dock + 8 }} pointerEvents="box-none">

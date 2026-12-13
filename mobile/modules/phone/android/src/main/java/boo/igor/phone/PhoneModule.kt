@@ -2,6 +2,7 @@ package boo.igor.phone
 
 import android.webkit.WebStorage
 import android.webkit.WebView
+import androidx.core.app.NotificationManagerCompat
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -24,13 +25,29 @@ class PhoneModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("Phone")
-    OnCreate { thread { Igor.warmUp() } }
+    Events("unsent")
+    OnCreate {
+      thread { Igor.warmUp() }
+      Notifications.onUnsent = { sendEvent("unsent") }
+    }
+    OnDestroy {
+      Notifications.onUnsent = null
+      Notifications.looking = null
+    }
+    OnActivityEntersForeground {
+      Notifications.isInFront = true
+      Notifications.seen(context)
+    }
+    OnActivityEntersBackground { Notifications.isInFront = false }
 
     Function("igor") { Igor.address(context)?.let { mapOf("address" to it, "id" to Igor.id(context)) } }
     Function("connect") { to: Connection -> Igor.connect(context, to.address, to.id) }
     Function("headers") { address: String -> Igor.headers(context, address) }
     Function("dropCookies") { address: String? -> Igor.dropCookies(address) }
     AsyncFunction("disconnect") {
+      Push.unregister(context)
+      Notifications.forget(context)
+      Faces.dropShortcuts(context)
       Igor.disconnect(context)
       // what igor's own pages kept, and the pictures, files and answers that came along
       WebStorage.getInstance().deleteAllData()
@@ -40,6 +57,15 @@ class PhoneModule : Module() {
       }
       context.cacheDir.listFiles { file -> file.name != "WebView" }?.forEach { it.deleteRecursively() }
     }.runOnQueue(Queues.MAIN)
+
+    Function("mayNotify") { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    AsyncFunction("register") { key: String -> Push.register(context, key) }
+    Function("looking") { chat: String? ->
+      Notifications.looking = chat
+      Notifications.seen(context)
+    }
+    AsyncFunction("shortcuts") { all: List<Contact> -> Faces.setShortcuts(context, all) }
+    Function("unsent") { chats: List<String> -> Notifications.takeUnsent(context, chats).map { mapOf("id" to it.id, "chat" to it.chat, "text" to it.text) } }
 
     AsyncFunction("scan") { promise: Promise ->
       val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()

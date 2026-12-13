@@ -10,6 +10,7 @@ import { VERSION } from '../../service/install'
 import { setStartsAtLogin, startsAtLogin } from '../../service/service'
 import { IS_APP, IS_SERVICE } from '../config'
 import { browser } from '../open-browser'
+import { pushKey } from '../push'
 import type { Services } from '../services'
 import { checkRemoteAccess, lookAtRemoteAccess, remoteAccess, saveRemoteAccess, webAccess, WebAccessError } from '../web-access'
 import { isLocalRequest } from './auth'
@@ -54,6 +55,7 @@ export function serviceRoutes(api: Hono, s: Services) {
       working,
       busy: working ? 'an assistant is working' : s.computer.busy(),
       setUp: s.agents.list().length > 0,
+      pushKey: pushKey(),
     }
   }
 

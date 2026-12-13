@@ -35,12 +35,31 @@ export function oneLine(parts: MessagePart[], max = LINE): string {
     return p.type === 'action' ? [p.action === 'take_over' ? `${p.title}: ${p.note}` : p.title] : []
   })
   const text = plain(visibleText(parts)) || rest.join(', ').replace(/\s+/g, ' ')
-  if (text.length <= max) return text
-  // not half an emoji
-  return `${text
-    .slice(0, max - 1)
+  return text.length <= max ? text : `${start(text, max - 1)}…`
+}
+
+/** not half an emoji */
+const start = (text: string, length: number) =>
+  text
+    .slice(0, length)
     .replace(/[\uD800-\uDBFF]$/, '')
-    .trimEnd()}…`
+    .trimEnd()
+
+/** What a message comes to, for a notification: what it says after its last step, line by line. `max`: bytes as JSON */
+export function summary(parts: MessagePart[], max: number): string {
+  const end = parts.slice(parts.findLastIndex((p) => p.type === 'tool' && p.name !== 'show_action') + 1)
+  const lines = (visibleText(end).trim() || visibleText(parts)).split('\n').flatMap((line) => {
+    const text = plain(line)
+    return text ? [/^\s*[-*+]\s/.test(line) ? `• ${text}` : text] : []
+  })
+  return cut(lines.join('\n') || oneLine(parts), max)
+}
+
+/** `max`: bytes as JSON */
+export function cut(text: string, max: number): string {
+  let out = text
+  while (Buffer.byteLength(JSON.stringify(out)) > max) out = `${start(out, Math.min(max, Math.floor(out.length * 0.95)))}…`
+  return out
 }
 
 // ── search ──────────────────────────────────────────────────────────────────

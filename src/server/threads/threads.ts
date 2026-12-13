@@ -408,14 +408,13 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
 
     markRead(id, at) {
       const thread = db().prepare("SELECT read_at FROM thread WHERE id = ? AND kind = 'main'").get(id) as { read_at: string | null } | undefined
-      if (!thread) return
+      const newest = newestMessage(id)
+      if (!thread || !newest) return
       // a clock that's ahead must not mark what is still to come
-      const newest = [now(), newestMessage(id) ?? ''].sort()[1]
       const upTo = [new Date(at).toISOString(), newest].sort()[0]
       if (thread.read_at && thread.read_at >= upTo) return
-      const before = unread(id, thread.read_at)
       db().prepare('UPDATE thread SET read_at = ? WHERE id = ?').run(upTo, id)
-      if (unread(id, upTo) !== before) changed(id)
+      changed(id)
     },
 
     search(query) {

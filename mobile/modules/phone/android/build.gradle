@@ -17,4 +17,10 @@ android {
 dependencies {
   // Google's own scanner: it needs no camera permission
   implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+  implementation 'androidx.core:core-ktx:1.17.0'
+  // Web Push through Play services, with igor's own key
+  implementation 'org.unifiedpush.android:connector:3.3.6'
+  implementation 'org.unifiedpush.android:embedded-fcm-distributor:3.1.0'
+  // the pictures assistants drew (expo-image brings it along anyway)
+  implementation 'com.caverock:androidsvg-aar:1.4'
 }

@@ -17,6 +17,7 @@ import { Button, Text } from '@ui'
 import { putOnList } from '../src/connect'
 import { useIgor } from '../src/host'
 import { SignIn, useIsSigningIn } from '../src/igor-page'
+import { useNotifications } from '../src/notifications'
 import { Toasts } from '../src/toast'
 
 // back leads home from wherever the app was opened
@@ -60,6 +61,7 @@ const RELEASES = 'https://github.com/DaniGuardiola/igor/releases'
 function Igor() {
   useAppEvents(queryClient, openEvents)
   useUnsent()
+  useNotifications()
   // asked for whenever they change: a phone that was taken off the list hears it then
   usePhones()
   useEffect(() => void putOnList(), [])
