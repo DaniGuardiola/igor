@@ -239,6 +239,7 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   ALTER TABLE approval ADD COLUMN always INTEGER NOT NULL DEFAULT 0;   -- the yes was for good
   CREATE INDEX approval_agent ON approval(agent_id, created_at);
   ALTER TABLE message ADD COLUMN waits INTEGER NOT NULL DEFAULT 0;     -- no turn has taken it yet
+  CREATE INDEX message_run ON message(run_id) WHERE run_id IS NOT NULL;
   CREATE INDEX message_waits ON message(created_at) WHERE waits = 1;
   UPDATE message SET waits = 1 WHERE role = 'user' AND thread_id IN (SELECT id FROM thread WHERE kind = 'task' AND id NOT IN (SELECT thread_id FROM run));
   `,

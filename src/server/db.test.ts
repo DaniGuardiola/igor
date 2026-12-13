@@ -34,7 +34,7 @@ test('an assistant that was being set up in its chat: finished if it has a name,
   old.exec(`
     CREATE TABLE agent (id TEXT PRIMARY KEY, name TEXT, folder TEXT, setup INTEGER, setup_ready INTEGER, self_edited_at TEXT);
     CREATE TABLE thread (id TEXT PRIMARY KEY, agent_id TEXT REFERENCES agent(id) ON DELETE CASCADE, kind TEXT, parent_thread_id TEXT, created_at TEXT);
-    CREATE TABLE message (id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, created_at TEXT);
+    CREATE TABLE message (id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, run_id TEXT, created_at TEXT);
     CREATE TABLE approval (id TEXT PRIMARY KEY, agent_id TEXT, created_at TEXT);
     CREATE TABLE schedule (id TEXT PRIMARY KEY, task TEXT);
     CREATE TABLE watch (id TEXT PRIMARY KEY);
@@ -47,7 +47,7 @@ test('an assistant that was being set up in its chat: finished if it has a name,
     INSERT INTO event SELECT id FROM thread;
     INSERT INTO run SELECT id FROM thread;
     INSERT INTO thread VALUES ('later', 'done', 'task', NULL, '2026-12-01T08:00:00.000Z');
-    INSERT INTO message VALUES ('asked', 't-done', 'user', ''), ('never begun', 'later', 'user', '');
+    INSERT INTO message VALUES ('asked', 't-done', 'user', NULL, ''), ('never begun', 'later', 'user', NULL, '');
     INSERT INTO schedule VALUES ('s-1', 'Remind Sam to water the plants');
     PRAGMA user_version = 5;
   `)

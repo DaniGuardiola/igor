@@ -48,6 +48,11 @@ export function Todos({ agent }: { agent: Agent }) {
     })
   }
 
+  // it arrived after all, and only igor's answer was lost
+  useEffect(() => {
+    for (const u of unsent) if (u.error && todos.data?.some((t) => t.id === u.id)) add.discard(u.id)
+  }, [unsent, todos.data])
+
   return (
     <Loaded what="the todos" from={[todos]}>
       {() => {

@@ -104,3 +104,14 @@ test('two ticked quickly, one after the other at igor: only what failed is taken
   assert.ok(isRead)
   assert.equal(told.length, 1)
 })
+
+test('one changed while the assistant deletes it: gone again when igor says so, and never half of one', async () => {
+  const milk = there[0]
+  qc.setQueryData(key, there.slice(1))
+  const changed = planActions(qc, 'a').changeTodo(milk, { text: 'oat milk' })
+  await tick()
+  assert.deepEqual(qc.getQueryData<Todo[]>(key)!.at(-1), { ...milk, text: 'oat milk' })
+  line[0].fail()
+  assert.equal(await changed, false)
+  assert.deepEqual(shown(), ['eggs', 'tea'])
+})

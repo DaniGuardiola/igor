@@ -962,8 +962,8 @@ export function createConversation(
     if (r.userInitiated && thread.kind !== 'main') return // the owner is talking to it directly (web): they see the reply
 
     if (thread.parentThreadId) {
-      // a helper: its result goes back to whoever started it, once its queue is done
-      if (a.queue.length) return
+      // a helper: its result goes back to whoever started it, once its queue is done. A turn of the owner's doesn't tell them
+      if (a.queue.length && !a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))) return
       if (r.status === 'done') reportToParent(thread, 'finished', finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.'))
       else if (r.status === 'error') reportToParent(thread, 'failed', r.error ?? 'unknown error')
       else reportToParent(thread, 'was stopped', stopping ? RESTARTED : undefined)
