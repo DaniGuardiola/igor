@@ -4,7 +4,7 @@ import { Pressable, TextInput, View as RNView, type KeyboardTypeOptions } from '
 import Reanimated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useCSSVariable, useUniwind, withUniwind } from 'uniwind'
 import { cn } from '@client/format'
-import { Icon, Press, Text, Words, type IconType } from './base'
+import { Button, Icon, Press, Text, Words, type IconType } from './base'
 import { CalendarDays, ChevronDown, Eye, EyeOff } from './icons'
 import { Pick, Sheet } from './sheet'
 
@@ -139,9 +139,9 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   )
 }
 
-const Field = ({ label, text, icon, onPress, faint }: { label: string; text: string; icon: IconType; onPress: () => void; faint?: boolean }) => (
-  <Press onPress={onPress} label={faint ? label : `${label}, ${text}`} className={cn(FIELD, 'min-h-12 flex-row items-center gap-2 py-2')}>
-    <Text className={cn('min-w-0 flex-1 truncate text-[16px]', faint && 'text-subtle-foreground')}>{text}</Text>
+const Field = ({ label, text, icon, onPress }: { label: string; text: string; icon: IconType; onPress: () => void }) => (
+  <Press onPress={onPress} label={`${label}, ${text}`} className={cn(FIELD, 'min-h-12 flex-row items-center gap-2 py-2')}>
+    <Text className="min-w-0 flex-1 truncate text-[16px]">{text}</Text>
     <Icon of={icon} className="text-subtle-foreground" />
   </Press>
 )
@@ -180,13 +180,9 @@ export function DatePick({ value, onChange, label }: { value: string; onChange: 
   const day = value ? new Date(`${value}T00:00`) : new Date()
   return (
     <>
-      <Field
-        label={label}
-        text={value ? day.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : label}
-        faint={!value}
-        icon={CalendarDays}
-        onPress={() => setOpen(true)}
-      />
+      <Button size={value ? 'sm' : 'icon-sm'} variant={value ? 'primary' : 'outline'} icon={CalendarDays} label={value ? `${label}, ${value}` : label} onPress={() => setOpen(true)}>
+        {value ? day.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : undefined}
+      </Button>
       {open ? (
         <DateTimePicker
           style={{ position: 'absolute' }}
