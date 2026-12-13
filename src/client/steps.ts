@@ -8,7 +8,7 @@ import { browserTimezone, formatDue, formatRelative, inClock } from './format'
 export type ToolPart = Extract<MessagePart, { type: 'tool' }>
 
 /** Once done, something else in the chat says it: the message, the emoji, the helper's line, the card. */
-const TOLD = new Set(['send_to_user', 'react', 'delegate', 'computer_request_human'])
+const TOLD = new Set(['send_to_user', 'react', 'delegate', 'computer_request_human', 'computer_ask_ok'])
 
 /** What was said no to isn't a step: the answer says so. */
 export function isShown(p: MessagePart): boolean {

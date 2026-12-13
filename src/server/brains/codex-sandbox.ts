@@ -22,6 +22,7 @@ import {
   type ToolBridgeProvisioner,
 } from '@tanstack/ai-sandbox'
 import { IGOR_RUN, killSession, shq, spawnExec } from '../computer/docker'
+import { redact } from '../log'
 
 /** Codex's home in the computer: its sessions and model cache, on the /config volume. (No login: see chatgpt-relay.ts.) */
 export const CODEX_HOME = '/config/.codex'
@@ -80,13 +81,6 @@ export function hideBearer(command: string): { command: string; secretEnv: Recor
     command: command.replace(re, `'mcp_servers.${m[1]}.bearer_token_env_var="${BRIDGE_TOKEN_ENV}"'`),
     secretEnv: { [BRIDGE_TOKEN_ENV]: m[2] },
   }
-}
-
-/** Replace secret values (and any bearer) in text the owner or the logs may see. */
-export function redact(text: string, secrets: string[] = []): string {
-  let out = text
-  for (const s of secrets) if (s.length >= 8) out = out.split(s).join('[redacted]')
-  return out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
 }
 
 /** igor-run's argv for a shell command run in `cwd` (created first: the workspace may be new). */

@@ -8,6 +8,7 @@ import type { OwnerProfileInput } from '@shared/api'
 import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
 import { paths, settings, updateSettings, writeAtomic, type Settings } from './config'
 import { getDb } from './db'
+import { sharedPath } from './shared-folders'
 
 export const OWNER_NAME_MAX = 60
 /** matches what the prompt reads of shared/USER.md (agents' USER_PROFILE_CAP) */
@@ -53,7 +54,7 @@ export function ownerName(fallback = 'the user'): string {
 /** shared/USER.md, which the assistants write in, too */
 export function ownerAbout(): string {
   try {
-    return fs.readFileSync(userFile(), 'utf8').trim()
+    return fs.readFileSync(sharedPath(userFile()) ?? '', 'utf8').trim()
   } catch {
     return ''
   }

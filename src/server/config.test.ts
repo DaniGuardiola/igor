@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import { paths, rereadSettings, settings, settingsProblem, updateSettings } from './config'
+import { ensureHome, paths, rereadSettings, settings, settingsProblem, updateSettings } from './config'
+
+test('igor’s home and its secrets are for its owner’s account alone', () => {
+  const own = [paths.home, paths.secrets]
+  for (const dir of own) {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.chmodSync(dir, 0o755)
+  }
+  ensureHome()
+  assert.deepEqual(
+    own.map((dir) => fs.statSync(dir).mode & 0o777),
+    [0o700, 0o700],
+  )
+})
 
 test('settings that can’t be read are said to be, and never written over', () => {
   assert.equal(settingsProblem(), null, 'none yet')

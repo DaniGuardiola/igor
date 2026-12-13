@@ -11,6 +11,9 @@ export interface ToolResult {
   isError?: boolean
 }
 
+/** Sources that mean "a fresh message from the owner": what a turn says goes to them */
+export const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
+
 /** Who/what a tool call runs for. Built by the conversation actor for each run. */
 export interface ToolContext {
   agentId: string
@@ -18,7 +21,7 @@ export interface ToolContext {
   /** main thread of this agent (where send_to_user posts) */
   mainThreadId: string
   runId: string
-  /** what started the run: 'web'/'matrix' = a fresh message from the owner; others are background */
+  /** what started the run; those not in USER_SOURCES are background */
   trigger: MessageSource
   /** true when the run was started by a message from the owner in this run's thread */
   userInitiated: boolean

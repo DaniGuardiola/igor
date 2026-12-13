@@ -1,5 +1,5 @@
 // HTTP server: Hono app (auth, API, SSE, avatars, the web app) on 127.0.0.1, plus the live view
-// on its own host (settings().computer.viewOrigin): the same tunnel and Access app, but only the
+// on its own host (settings().computer.viewOrigin): the same tunnel, behind Access, too, but only the
 // computer's web client is served there, and it is never served on igor's host. On this Mac the live
 // view has its own port (view.ts).
 import fs from 'node:fs'
@@ -57,7 +57,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   })
 
   // the live view's host: an Access sign-in, then only the computer's web client
-  const view = viewApp(s, (get) => hasAccessToken(get, verifier))
+  const view = viewApp(s, (get) => hasAccessToken(get, verifier, 'view'))
   app.use('*', async (c, next) => {
     if (isViewHost(c.req.header('host'))) return view.fetch(c.req.raw, c.env)
     await next()
@@ -161,7 +161,7 @@ export async function startHttp(s: Services, port: number, opts: AppOptions = {}
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return
     }
-    hasAccessToken(get, verifier)
+    hasAccessToken(get, verifier, 'view')
       .then((ok) => {
         if (!ok) {
           socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')

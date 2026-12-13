@@ -5,7 +5,7 @@ import { cleanToolName } from '@shared/fold'
 import type { Agent, BrainId, BrainStatus, Message, MessagePart, MessageSource, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
-import type { ToolContext } from '../tools/types'
+import { USER_SOURCES, type ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
 import { bus } from '../bus'
 import { TimeoutError, withTimeout } from '../timeout'
@@ -14,6 +14,7 @@ import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { RunFold } from './fold'
 import { because, problem } from './problem'
+import { quoted } from './quoted'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
 import { localParts, shortDay } from '../scheduler/time'
@@ -22,8 +23,6 @@ const log = logger('conversation')
 
 export const nudgeText = () => `${ownerName()} hasn't seen your reply: text here stays private. If they should see it, call send_to_user now. If not, you're done.`
 
-/** Sources that mean "a fresh message from the owner" */
-const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
 /** Sources whose text the owner wrote themselves (a steered one is presented to the model as their words) */
 const OWNER_WROTE = new Set<MessageSource>(['web', 'matrix'])
 
@@ -826,7 +825,10 @@ export function createConversation(
       mainThreadId: agent.mainThreadId,
       runId,
       trigger,
-      userInitiated,
+      // they didn't ask for a hello, nor for what is done in it
+      get userInitiated() {
+        return userInitiated && (!live.kickoff || live.ownerInput)
+      },
       signal: live.abort.signal,
       pause: slot.pause,
       markSent: () => {
@@ -1047,8 +1049,8 @@ export function createConversation(
     if (thread.parentThreadId) {
       // a helper: its result goes back to whoever started it, once its queue is done. A turn of the owner's doesn't tell them
       if (a.queue.length && !a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))) return
-      if (r.status === 'done') reportToParent(thread, 'finished', finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.'))
-      else if (r.status === 'error') reportToParent(thread, 'failed', [r.error ?? 'unknown error', finalText].filter(Boolean).join('\n'))
+      if (r.status === 'done') reportToParent(thread, 'finished', finalText ? '' : live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.', finalText)
+      else if (r.status === 'error') reportToParent(thread, 'failed', r.error ?? 'unknown error', finalText)
       else reportToParent(thread, 'was stopped')
       return
     }
@@ -1061,10 +1063,10 @@ export function createConversation(
   }
 
   /** what came of a helper, for the one who started it */
-  function reportToParent(helper: Thread, what: 'finished' | 'failed' | 'was stopped', result?: string) {
+  function reportToParent(helper: Thread, what: 'finished' | 'failed' | 'was stopped', why?: string, report?: string) {
     if (!helper.parentThreadId || !s.threads.get(helper.parentThreadId)) return
     const title = helper.title ? ` (“${helper.title}”)` : ''
-    const context = `Helper ${what}${title}${result ? `: ${result}` : '.'}`
+    const context = `Helper ${what}${title}${why ? `: ${why}` : '.'}${report ? ` Its report ${quoted(report)}` : ''}`
     void post(helper.parentThreadId, { text: '', context, source: 'system' }).catch((e) => log.warn('could not report helper result', e))
   }
 

@@ -6,8 +6,8 @@ import { withTimeout } from '../timeout'
 import type { Services, ToolsService } from '../services'
 import { activityLine } from '@shared/tool-labels'
 import { describeCall, detailOf, needsApproval, truncate } from './policy'
+import { notApproved } from './approvals'
 import { errorResult, type ToolContext, type ToolDef, type ToolResult } from './types'
-import { ownerName } from '../owner'
 
 const log = logger('tools')
 
@@ -65,12 +65,7 @@ export function createTools(s: Services): ToolsService {
           effect: tool.effect,
         })
         if (answer !== 'approved') {
-          return errorResult(
-            ctx.signal.aborted
-              ? `The run was stopped before ${ownerName()} answered; nothing was done.`
-              : // stable "Not approved:" prefix: src/shared/tool-result.ts DENIED_RE matches it
-                `Not approved: ${answer === 'denied' ? `${ownerName('The user')} said no` : `${ownerName('The user')} didn't answer in time, which isn't a no`}, so it was not done. Don't retry unless they ask.`,
-          )
+          return notApproved(answer, ctx)
         }
       }
 

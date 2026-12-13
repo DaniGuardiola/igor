@@ -368,7 +368,7 @@ test('show_action takes a connection by its name, and a miss gets what is close 
     const agent = await k.s.agents.create({ name: 'Cardy', description: '', instructions: '', brain: 'claude' })
     const show = selfTools(k.s, agent).find((t) => t.name === 'show_action')!
     const said = async (target: string) => {
-      const r = await show.run({ action: 'open_connector', target, title: 'Connect it' }, { userInitiated: true } as never)
+      const r = await show.run({ action: 'open_connector', target, title: 'Connect it' }, { trigger: 'web' } as never)
       return (r.content[0] as { text: string }).text
     }
     for (const it of ['calendar', 'Proton Calendar', 'proton calendar', 'Home Assistant', 'Café']) assert.match(await said(it), /is in your reply/, it)

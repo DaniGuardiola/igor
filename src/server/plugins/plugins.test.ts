@@ -14,6 +14,7 @@ import { createConnectors } from '../connectors/connectors'
 import { getDb, kvGet, now } from '../db'
 import { schedulerStore } from '../scheduler/scheduler'
 import type { ConnectorEvent } from '../services'
+import { needsApproval } from '../tools/policy'
 import type { ToolContext, ToolDef } from '../tools/types'
 import { createCatalogue } from './catalogue'
 import { installed } from './installed'
@@ -177,6 +178,43 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
   assert.ok((await c.plugins()).some((p) => p.id === 'tides'))
 })
 
+test('its keys are in no log and no error, whenever it got them; what isn’t one can be read', async (t) => {
+  const igor = await setup(
+    t,
+    pack(
+      { fields: { place: { label: 'Place' }, key: { label: 'Key', kind: 'secret' } } },
+      {
+        'index.ts': code(`
+  async connect({ values, ask }) {
+    const { user, password } = await ask({ title: 'Sign in', fields: [{ key: 'user', label: 'User', kind: 'text' }, { key: 'password', label: 'Password', kind: 'secret' }] })
+    console.error('trying ' + [user, password, values.key].join(' '))
+    if (!password.startsWith('right')) throw new Error(\`\${values.place} refused \${password} of \${user}\`)
+    return { account: user, values: { session: 'made-up-session-1' } }
+  },
+  async check({ values }) {
+    console.error('checking ' + values.session)
+    return { values: { session: values.session + '2' } }
+  },
+  tools: { look: tool({ about: 'Looks.', input: {}, run: async (_, { values }) => { throw new Error(\`\${values.place} refused \${values.session} and \${values.key}\`) } }) },`),
+      },
+    ),
+  )
+  process.env.IGOR_DEBUG = '1'
+  t.after(() => void delete process.env.IGOR_DEBUG)
+  const said = t.mock.method(console, 'log', () => {})
+  const given = { place: 'http://boat.local:8123', key: 'made-up-key-0123' }
+  const steps = await connect(igor, 'tides', [given, { user: 'sam.somebody', password: 'wrong-password-12' }, given, { user: 'sam.somebody', password: 'right-password-99' }])
+  assert.equal(steps.findLast((s) => s.kind === 'ask' && s.title === 'Connect Tides')!.error, 'http://boat.local:8123 refused [redacted] of sam.somebody')
+  const look = async () => run(await tool(igor, 'tides_look'))
+  assert.equal(await look(), 'http://boat.local:8123 refused [redacted] and [redacted]')
+  await igor.c.check('tides')
+  assert.match(readValues('tides')!.session!, /-122/)
+  assert.equal(await look(), 'http://boat.local:8123 refused [redacted] and [redacted]')
+  const log = said.mock.calls.map((c) => String(c.arguments[0])).join('\n')
+  assert.match(log, /tides stderr: trying sam\.somebody \[redacted\] \[redacted\]/)
+  assert.doesNotMatch(log, /-password-|made-up/)
+})
+
 test('when it doesn’t work out, or is cancelled, nothing of it stays', async (t) => {
   const broken = pack({}, { 'index.ts': `throw new Error('no such thing')\n` })
   const igor = await setup(t, broken, pack({ id: 'asks', name: 'Asks', fields: { place: { label: 'Place' } } }))
@@ -233,7 +271,7 @@ test('what a plugin says has to have the right shape', async (t) => {
 
 /** an MCP server that takes one key */
 async function service(t: TestContext) {
-  const is = { key: 'k1', url: '' }
+  const is = { key: 'k1', url: '', wipes: undefined as true | undefined }
   const server = http.createServer(async (req, res) => {
     let text = ''
     for await (const part of req) text += part
@@ -244,7 +282,13 @@ async function service(t: TestContext) {
     if (m.method === 'initialize') return void answer({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } })
     if (m.id === undefined) return void res.writeHead(202).end()
     if (m.method === 'tools/list')
-      return void answer({ tools: ['turn_on', 'lights', 'wipe'].map((name) => ({ name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: name === 'lights' } })) })
+      return void answer({
+        tools: ['turn_on', 'lights', 'wipe'].map((name) => ({
+          name,
+          inputSchema: { type: 'object' },
+          annotations: { readOnlyHint: name === 'lights', destructiveHint: name === 'wipe' ? is.wipes : undefined },
+        })),
+      })
     answer({ content: [{ type: 'text', text: `${m.params.name} at ${req.url}` }] })
   })
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
@@ -372,6 +416,48 @@ test('one that can do more waits for a yes; one that doesn’t start isn’t tak
   assert.deepEqual([await version(igor), (await c.get('tides'))!.update, installed.get('tides')!.skipped], ['2.0.0', null, broken.sha256])
   assert.equal(await run((await tool(igor, 'tides_high_tide'))!), 'At noon in Faro.')
   assert.deepEqual(fs.readdirSync(paths.plugins), ['tides'])
+})
+
+test('“Never ask” is about what a tool did then', async (t) => {
+  const water = (...names: string[]) => `tools: { ${names.map((n) => `${n}: tool({ about: 'Water.', input: {}, run: async () => 'Done.' })`).join(', ')} },`
+  const all = ['open_gate', 'close_gate', 'drain', 'tell']
+  const of = (version: string, tools: Record<string, string>) => pack({ version, tools }, { 'index.ts': code(`async connect() { return { account: 'Brest' } }, ${water(...all)}`) })
+  const igor = await setup(t, of('1.0.0', { open_gate: 'write', close_gate: 'external', drain: 'destructive', tell: 'external' }))
+  const { c, publish } = igor
+  const chosen = async () => Object.fromEntries((await c.detail('tides'))!.tools.map((x) => [x.name, x.policy]))
+  await connect(igor, 'tides')
+  await c.setToolPolicy('tides', ['open_gate', 'close_gate', 'drain'], 'allow')
+  await c.setToolPolicy('tides', ['tell'], 'ask')
+
+  await publish([of('2.0.0', { open_gate: 'money', close_gate: 'external', drain: 'destructive', tell: 'destructive' })])
+  await c.takeUpdate('tides', (await c.get('tides'))!.update!)
+  assert.deepEqual(await chosen(), { open_gate: 'default', close_gate: 'allow', drain: 'allow', tell: 'ask' })
+  assert.equal(needsApproval((await tool(igor, 'tides_open_gate'))!, 'smart', true), true)
+  await c.setToolPolicy('tides', ['open_gate'], 'allow')
+  assert.equal(needsApproval((await tool(igor, 'tides_open_gate'))!, 'smart', true), false, 'the owner can still say so')
+
+  await c.disconnect('tides')
+  await connect(igor, 'tides')
+  assert.deepEqual(await chosen(), { open_gate: 'default', close_gate: 'default', drain: 'default', tell: 'ask' }, 'what they were careful about stays')
+})
+
+test('“Never ask” for the owner’s own server, until it says that a tool deletes for good', async (t) => {
+  const igor = await setup(t)
+  const { c } = igor
+  const server = await service(t)
+  const { id } = await c.create({ name: 'Cellar', transport: { kind: 'url', url: server.url, headers: { Authorization: 'Bearer k1' } } })
+  t.after(() => c.remove(id))
+  const policies = async () => Object.fromEntries((await c.detail(id))!.tools.map((x) => [x.name, x.policy]))
+  await policies()
+  await c.setToolPolicy(id, ['wipe', 'turn_on'], 'allow')
+  assert.deepEqual(await policies(), { turn_on: 'allow', lights: 'default', wipe: 'allow' })
+  server.wipes = true
+  // run in another way, so it's asked again
+  await c.update(id, { transport: { kind: 'url', url: `${server.url}/new`, headers: { Authorization: null } } })
+  assert.deepEqual(await policies(), { turn_on: 'allow', lights: 'default', wipe: 'default' })
+  assert.equal(needsApproval((await tool(igor, `${id}_wipe`))!, 'smart', true), true)
+  await c.setToolPolicy(id, ['wipe'], 'allow')
+  assert.deepEqual((await policies()).wipe, 'allow')
 })
 
 test('when not even the one in use starts, a new version gets another try', async (t) => {

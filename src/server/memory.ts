@@ -5,25 +5,21 @@
 //
 // Paths are always relative to IGOR_HOME ("shared/USER.md", "agents/helper/memory/travel.md") and are
 // checked so nothing outside those folders can be read or written (no "..", no absolute paths, no
-// symlinks pointing out).
+// links that lead out).
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Agent, MemoryFile } from '@shared/types'
 import { paths, writeAtomic } from './config'
 import { agentFolder } from './agents/folder'
+import { sharedPath } from './shared-folders'
 
 const MAX_FILE_BYTES = 256 * 1024
 const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]*$/u
 
 export class MemoryPathError extends Error {}
+const OUTSIDE = "Memory path points outside igor's shared folders."
 
-/** Root that memory paths are relative to (IGOR_HOME). Overridable for tests. */
-let root = paths.home
-export function setMemoryRoot(dir: string) {
-  root = dir
-}
-
-/** The two folders an agent's memory may live in, relative to the root. */
+/** The two folders an agent's memory may live in, relative to igor's home. */
 export function memoryDirs(agent: Pick<Agent, 'slug'> & { id?: string }) {
   return { shared: 'shared', agent: `agents/${agentFolder(agent)}/memory` }
 }
@@ -53,30 +49,17 @@ export function resolveMemoryPath(rel: string): { rel: string; abs: string; scop
     throw new MemoryPathError('Memory lives in "shared/…" or "agents/<slug>/memory/…".')
   }
 
-  const abs = path.join(root, ...parts)
-  // Symlinks must not lead outside the memory root.
-  if (!isConfined(root, abs)) throw new MemoryPathError("Memory path points outside igor's folder.")
-  return { rel: norm, abs, scope, slug }
+  // a link to another note stays one here: writing takes its place, and deleting takes only the link
+  const folder = sharedPath(path.join(paths.home, ...parts.slice(0, -1)))
+  if (!folder) throw new MemoryPathError(OUTSIDE)
+  return { rel: norm, abs: path.join(folder, parts.at(-1)!), scope, slug }
 }
 
-/**
- * `abs` (which may not exist yet) stays inside `dir` once symlinks are followed: its nearest existing
- * ancestor (itself, when it exists) resolves to `dir` or below. Shared by the Files panel.
- */
-export function isConfined(dir: string, abs: string): boolean {
-  const realRoot = safeRealpath(dir) ?? dir
-  let probe = abs
-  while (!fs.existsSync(probe) && probe.startsWith(dir) && probe !== dir) probe = path.dirname(probe)
-  const realProbe = safeRealpath(probe) ?? probe
-  return realProbe === realRoot || realProbe.startsWith(realRoot + path.sep)
-}
-
-function safeRealpath(p: string): string | null {
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    return null
-  }
+/** The same for one to read or write: a link that leads out is refused. */
+function resolveNote(rel: string) {
+  const r = resolveMemoryPath(rel)
+  if (!sharedPath(path.join(paths.home, r.rel))) throw new MemoryPathError(OUTSIDE)
+  return r
 }
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -103,7 +86,8 @@ function info(rel: string, abs: string, scope: 'shared' | 'agent', words: string
 
 function walk(relDir: string, scope: 'shared' | 'agent', words: string[], out: MemoryFile[], depth = 0) {
   if (depth > 4) return
-  const absDir = path.join(root, relDir)
+  const absDir = sharedPath(path.join(paths.home, relDir))
+  if (!absDir) return
   let entries: fs.Dirent[]
   try {
     entries = fs.readdirSync(absDir, { withFileTypes: true })
@@ -116,7 +100,7 @@ function walk(relDir: string, scope: 'shared' | 'agent', words: string[], out: M
     if (e.isDirectory()) walk(rel, scope, words, out, depth + 1)
     else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
       try {
-        const note = info(rel, path.join(root, rel), scope, words)
+        const note = info(rel, path.join(absDir, e.name), scope, words)
         if (note) out.push(note)
       } catch {}
     }
@@ -136,14 +120,14 @@ export function listMemory(agent: (Pick<Agent, 'slug'> & { id?: string }) | null
 
 /** Contents of a memory file. Throws MemoryPathError for bad paths, ENOENT-ish Error when missing. */
 export function readMemory(rel: string): string {
-  const { abs } = resolveMemoryPath(rel)
+  const { abs } = resolveNote(rel)
   if (!fs.existsSync(abs)) throw new MemoryPathError(`No memory file "${rel}".`)
   return fs.readFileSync(abs, 'utf8')
 }
 
 /** Writes (creates or replaces) a memory file atomically. */
 export function writeMemory(rel: string, content: string): MemoryFile {
-  const r = resolveMemoryPath(rel)
+  const r = resolveNote(rel)
   if (typeof content !== 'string') throw new MemoryPathError('Memory content must be text.')
   if (Buffer.byteLength(content) > MAX_FILE_BYTES) throw new MemoryPathError('Memory file is too large (max 256 KB). Split it into topics.')
   fs.mkdirSync(path.dirname(r.abs), { recursive: true })
@@ -177,13 +161,13 @@ export function createMemory(dir: string, title: string, text = ''): MemoryFile 
 
 export function deleteMemory(rel: string): void {
   const { abs } = resolveMemoryPath(rel)
-  if (!fs.existsSync(abs)) throw new MemoryPathError(`No memory file "${rel}".`)
+  if (!fs.lstatSync(abs, { throwIfNoEntry: false })) throw new MemoryPathError(`No memory file "${rel}".`)
   fs.unlinkSync(abs)
 }
 
 export function memoryExists(rel: string): boolean {
   try {
-    return fs.existsSync(resolveMemoryPath(rel).abs)
+    return fs.existsSync(resolveNote(rel).abs)
   } catch {
     return false
   }

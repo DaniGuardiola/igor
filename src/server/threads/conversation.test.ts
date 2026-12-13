@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { getDb } from '../db'
 import { saveFile } from '../files'
 import { bus } from '../bus'
+import { createTools } from '../tools/registry'
+import { selfTools } from '../tools/self-tools'
 import type { Message, ThreadEvent } from '@shared/types'
 import { buildBrainInput, inputHeader, nudgeText } from './conversation'
 import { runStartSeq } from './threads'
@@ -573,7 +575,8 @@ test('a helper reports back to its parent thread; that turn is private, so only 
     assert.ok(k.brain.stats.inputs.at(-1)!.text.endsWith(nudgeText()))
     const main = k.s.threads.messages(agent.mainThreadId).messages
     assert.equal(main[0].role, 'system')
-    assert.deepEqual([main[0].parts, main[0].context], [[], 'Helper finished (“Flights”): 3 flights under $100'], 'only for the assistant')
+    assert.deepEqual(main[0].parts, [], 'only for the assistant')
+    assert.match(main[0].context!, /^Helper finished \(“Flights”\)\.[^]*\n3 flights under \$100\n/)
     assert.equal(main.filter((m) => m.role === 'system').length, 1, 'the reminder is never stored')
     // what it wrote to itself is a note, not a reply
     assert.deepEqual(
@@ -975,20 +978,32 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
       .messages(agent.mainThreadId)
       .messages.filter((m) => m.role === 'system')
       .map((m) => m.context ?? '')
-    assert.ok(main.some((t) => /^Helper finished \(“Flights”\): 3 flights under \$100$/.test(t)))
+    assert.ok(main.some((t) => /^Helper finished \(“Flights”\)\.[^]*\n3 flights under \$100\n/.test(t)))
   } finally {
     await k.dispose()
   }
 })
 
-test('a takeover note on the main thread still counts as Sam acting', async () => {
+test('a takeover note on the main thread still counts as Sam acting, and they get its cards', async () => {
   const seen: { trigger: string; userInitiated: boolean }[] = []
-  const k = makeServices({ brain: { script: (t) => (seen.push({ trigger: t.ctx.trigger, userInitiated: t.ctx.userInitiated }), [{ text: 'thanks' }]) } })
+  const card = { tool: 'show_action', args: { action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' } }
+  const k: ReturnType<typeof makeServices> = makeServices({
+    brain: {
+      script: (t) => (seen.push({ trigger: t.ctx.trigger, userInitiated: t.ctx.userInitiated }), [card, { text: 'thanks' }]),
+      execute: (tool, args, ctx) => k.s.tools.execute(tool, args, ctx),
+    },
+  })
   try {
+    k.s.tools = createTools(k.s)
+    k.s.tools.addProvider('igor', (agent) => selfTools(k.s, agent))
     const agent = await newAgent(k.s)
     await k.s.conversation.post(agent.mainThreadId, { text: 'Sam finished on the computer: done.', source: 'takeover' })
     await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
     assert.deepEqual(seen, [{ trigger: 'takeover', userInitiated: true }])
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, o.message.parts.map((p) => p.type)]),
+      [['reply', ['text', 'action']]],
+    )
   } finally {
     await k.dispose()
   }
@@ -1096,6 +1111,57 @@ test("a reminder about a private turn never rides along with the owner's next me
       k.outbound.map((o) => [o.kind, textOf(o.message)]),
       [['reply', 'it found 3 flights']],
     )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a hello asks before it sends something, until the owner writes into it; its reply and its cards reach them', async () => {
+  const k: ReturnType<typeof makeServices> = makeServices({
+    brain: {
+      script: () => [
+        { tool: 'tell', args: { to: 'Wren' } },
+        { wait: 80 },
+        { tool: 'tell', args: { to: 'Otto' } },
+        { tool: 'show_action', args: { action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' } },
+        { text: 'Hi Sam.' },
+      ],
+      execute: (tool, args, ctx) => k.s.tools.execute(tool, args, ctx),
+    },
+  })
+  try {
+    k.s.tools = createTools(k.s)
+    k.s.tools.addProvider('chat', (agent) => [
+      ...selfTools(k.s, agent),
+      {
+        name: 'tell',
+        origin: 'chat',
+        effect: 'external',
+        description: '',
+        inputSchema: { type: 'object' },
+        describe: (a) => `Tell ${a.to}`,
+        run: async () => ({ content: [{ type: 'text', text: 'Told.' }] }),
+      },
+    ])
+    const asked: string[] = []
+    const { request } = k.s.approvals
+    k.s.approvals.request = (ctx, a) => (asked.push(a.title), request.call(k.s.approvals, ctx, a))
+    const agent = await newAgent(k.s)
+    const over = () => waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    k.s.conversation.kickoff(agent.mainThreadId, '[Say hello.]')
+    await over()
+    assert.deepEqual(asked, ['Tell Wren', 'Tell Otto'])
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, o.message.parts.map((p) => p.type)]),
+      [['reply', ['text', 'action']]],
+    )
+
+    asked.length = 0
+    k.s.conversation.kickoff(agent.mainThreadId, '[Say hello.]')
+    await waitFor(() => asked.length === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Tell Otto, too', source: 'web' })
+    await over()
+    assert.deepEqual(asked, ['Tell Wren'])
   } finally {
     await k.dispose()
   }
@@ -1218,7 +1284,7 @@ test('what waited when igor stopped goes on: what the owner wrote, and a helper 
 
   const k2 = makeServices({ brain: { script: (t) => [{ text: t.opts.threadId === helper ? 'Found it.' : 'Yes.' }] } })
   try {
-    await waitFor(() => k2.brain.stats.inputs.some((i) => i.text.includes('Helper finished (“Look it up”): Found it.')), 3000, 'the report')
+    await waitFor(() => k2.brain.stats.inputs.some((i) => /Helper finished \(“Look it up”\)\.[^]*\nFound it\.\n/.test(i.text)), 3000, 'the report')
     await waitFor(() => !k2.s.conversation.anyRunning())
     assert.equal(k2.brain.stats.inputs.filter((i) => i.text.includes('are you there?')).length, 1)
     assert.equal(runs(helper).length, 1)

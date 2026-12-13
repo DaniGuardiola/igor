@@ -16,6 +16,7 @@ import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
 import { builtinById } from '../plugins/builtin'
 import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
+import { sharedPath } from '../shared-folders'
 import { MatrixAccountError } from '../channels/matrix/errors'
 
 const log = logger('agents')
@@ -96,7 +97,7 @@ const shortId = customAlphabet('abcdefghijkmnpqrstuvwxyz23456789', 6)
 
 function readText(file: string, cap?: number): string | null {
   try {
-    const t = fs.readFileSync(file, 'utf8')
+    const t = fs.readFileSync(sharedPath(file) ?? '', 'utf8')
     if (cap && t.length > cap) return t.slice(0, cap) + `\n… (cut; read ${path.relative(paths.home, file)} for the rest)`
     return t
   } catch {
@@ -138,7 +139,7 @@ function listMarkdown(dir: string, max = 200): string[] {
       if (out.length >= max) return
     }
   }
-  walk(dir, 0)
+  if (sharedPath(dir)) walk(dir, 0)
   return out
 }
 
@@ -183,7 +184,8 @@ export function avatarFile(fileParam: string): { path: string; mime: string } | 
     file = path.join(paths.agents, legacy[1], `avatar.${legacy[2]}`)
     ext = legacy[2]
   }
-  return fs.existsSync(file) ? { path: file, mime: AVATAR_MIME[ext] } : null
+  const real = sharedPath(file)
+  return real && fs.existsSync(real) ? { path: real, mime: AVATAR_MIME[ext] } : null
 }
 
 /** "/avatars/x/u-1.png?v=2" → "x/u-1.png" */
@@ -244,6 +246,12 @@ function restoreNotes(agentId: string, taken: Record<string, string>) {
 export function createAgents(s: Services): AgentsService {
   const db = () => getDb()
   const dirOfFolder = (folder: string) => path.join(paths.agents, folder)
+  /** one to write in */
+  const ownFolder = (folder: string, ...names: string[]) => {
+    const dir = path.join(dirOfFolder(folder), ...names)
+    if (!sharedPath(dir)) throw new Error(`${path.relative(paths.home, dir)} is a link to somewhere else.`)
+    return dir
+  }
   const dirOf = (agent: { id: string; slug: string }) => dirOfFolder(agentFolder(agent))
   const prompt = (name: string) => fs.readFileSync(path.join(paths.repo, 'prompts', name), 'utf8')
   /** goes up when the owner edits what's in the system prompt: open chats reopen with the new one */
@@ -297,20 +305,17 @@ export function createAgents(s: Services): AgentsService {
     } catch {}
     for (const name of names) {
       const param = `${folder}/${name}`
-      if (!AVATAR_PATH.test(param)) continue
-      let st: fs.Stats
-      try {
-        st = fs.statSync(path.join(dir, name))
-      } catch {
-        continue
-      }
+      const file = AVATAR_PATH.test(param) && avatarFile(param)
+      if (!file) continue
+      const st = fs.statSync(file.path)
       out.push({ url: `/avatars/${param}`, current: param === current, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
     }
     for (const ext of Object.keys(AVATAR_MIME)) {
-      const legacy = path.join(dirOfFolder(folder), `avatar.${ext}`)
-      if (!fs.existsSync(legacy) || !LEGACY_AVATAR_PATH.test(`${folder}.${ext}`)) continue
-      const st = fs.statSync(legacy)
-      out.push({ url: `/avatars/${folder}.${ext}`, current: current === `${folder}.${ext}`, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
+      const param = `${folder}.${ext}`
+      const file = avatarFile(param)
+      if (!file) continue
+      const st = fs.statSync(file.path)
+      out.push({ url: `/avatars/${param}`, current: param === current, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
     }
     return out
       .sort((a, b) => b.t - a.t || b.url.localeCompare(a.url))
@@ -349,7 +354,7 @@ export function createAgents(s: Services): AgentsService {
     if (!m) throw new Error('The avatar must be an image (data: URL).')
     const raw = m[3] ? Buffer.from(m[4], 'base64') : Buffer.from(decodeURIComponent(m[4]), 'utf8')
     const img = avatarImage(m[1], raw)
-    const dir = path.join(dirOfFolder(folder), 'avatars')
+    const dir = ownFolder(folder, 'avatars')
     fs.mkdirSync(dir, { recursive: true })
     const name = `u-${Date.now().toString(36)}${shortId().slice(0, 3)}`.toLowerCase()
     fs.writeFileSync(path.join(dir, `${name}.${img.ext}`), img.bytes)
@@ -621,7 +626,7 @@ export function createAgents(s: Services): AgentsService {
       const text = patch.instructions.trim()
       const content = text ? text + '\n' : defaultInstructions()
       instructionsChanged = content !== before
-      if (instructionsChanged) writeAtomic(file, content)
+      if (instructionsChanged) writeAtomic(path.join(ownFolder(folder), 'AGENTS.md'), content)
     }
 
     const hadMatrix = patch.matrixBotId !== undefined && s.matrix.accounts().some((a) => a.agentId === id)
@@ -764,6 +769,7 @@ export function createAgents(s: Services): AgentsService {
       if (fs.existsSync(dir)) {
         // keep the files (memory is precious): move them aside instead of deleting
         const trash = path.join(paths.agents, '.deleted')
+        if (!sharedPath(trash)) fs.rmSync(trash) // a link to somewhere else
         fs.mkdirSync(trash, { recursive: true })
         fs.renameSync(dir, path.join(trash, `${folder}-${new Date().toISOString().replace(/[:.]/g, '-')}`))
       }

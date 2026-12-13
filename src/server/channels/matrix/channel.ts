@@ -33,6 +33,7 @@ import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
 import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, type Inbound } from './content'
+import { sharedPath } from '../../shared-folders'
 import { withTimeout } from '../../timeout'
 import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, TooLargeError } from './media'
 import { createOutbox, sleep } from './outbox'
@@ -882,7 +883,8 @@ export class MatrixChannel {
   private async sendFile(fileId: string, txnId: string) {
     const row = this.deps.db.prepare('SELECT name, mime, size, path FROM file WHERE id = ?').get(fileId) as { name: string; mime: string; size: number; path: string } | undefined
     if (!row) throw new PermanentError(`file ${fileId} not found`)
-    const size = await stat(row.path).then(
+    const file = sharedPath(row.path) ?? ''
+    const size = await stat(file).then(
       (st) => st.size,
       () => -1,
     )
@@ -893,7 +895,7 @@ export class MatrixChannel {
     }
     await this.checkDM()
     const session = this.requireSession()
-    const encrypted = encryptAttachment(await readFile(row.path))
+    const encrypted = encryptAttachment(await readFile(file))
     const upload = await session.client.uploadContent(encrypted.ciphertext, { type: 'application/octet-stream', includeFilename: false })
     const msgtype = row.mime.startsWith('image/') ? MsgType.Image : row.mime.startsWith('audio/') ? MsgType.Audio : row.mime.startsWith('video/') ? MsgType.Video : MsgType.File
     await this.sendOnce({ msgtype, body: row.name, filename: row.name, info: { mimetype: row.mime, size }, file: { ...encrypted.file, url: upload.content_uri } }, txnId)

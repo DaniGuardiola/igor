@@ -1,7 +1,7 @@
 // MatrixChannel behaviour with a fake Matrix client and fake services (no network, no crypto).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -274,7 +274,8 @@ test('a message that keeps failing is retried, then given up with a notice so la
 
 test('outbound reply: markdown text with stable txn id, then an encrypted file', async () => {
   const t = setup()
-  const path = join(home, 'report.pdf')
+  const path = join(paths.files, 'report.pdf')
+  mkdirSync(paths.files, { recursive: true })
   writeFileSync(path, 'PDFDATA')
   db.prepare("INSERT INTO file (id, thread_id, name, mime, size, path, created_at) VALUES ('fo1','main1','report.pdf','application/pdf',7,?,'now')").run(path)
   t.ch.sendMessage({
@@ -301,6 +302,14 @@ test('outbound reply: markdown text with stable txn id, then an encrypted file',
   assert.equal(t.sent[1].content.msgtype, 'm.file')
   assert.equal(t.sent[1].content.file.url, 'mxc://matrix.org/up')
   assert.equal(t.sent[1].content.info.size, 7)
+
+  // a link to what the computer isn't given, put in its place there
+  const other = join(home, 'made-up-secret')
+  writeFileSync(other, 'SECRET')
+  rmSync(path)
+  symlinkSync(other, path)
+  await assert.rejects(t.ch.sendFile('fo1', 'igor-link'), /missing on disk/)
+  assert.equal(t.sent.length, 2)
   await t.ch.stop()
 })
 

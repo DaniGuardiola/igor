@@ -30,7 +30,7 @@ function machineName(): string {
   return (name ||= os.hostname().replace(/\.local$/, ''))
 }
 
-const remoteSchema = z.object({ publicUrl: z.string().max(500), teamDomain: z.string().max(500), aud: z.string().max(500), viewUrl: z.string().max(500) })
+const remoteSchema = z.object({ publicUrl: z.string().max(500), teamDomain: z.string().max(500), aud: z.string().max(500), viewAud: z.string().max(500).default(''), viewUrl: z.string().max(500) })
 
 export function serviceRoutes(api: Hono, s: Services) {
   const isHere = (c: Context) => isLocalRequest((n) => c.req.header(n))

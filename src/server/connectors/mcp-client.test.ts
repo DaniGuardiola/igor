@@ -217,6 +217,38 @@ test('a server that stops instead of answering: its own words, or plain ones', a
   await assert.rejects(dies((lines) => (lines[0] === 'loading' ? 'Say this.' : null)).listTools(), { message: 'Say this.' })
 })
 
+test('what igor gave a program is neither in the log nor in what an assistant reads', async () => {
+  const logged: string[] = []
+  const keep = (m: string, e?: unknown) => void logged.push(`${m} ${e ?? ''}`)
+  const given = { API_KEY: 'made-up-key-0123', PEM: 'first made-up line\nsecond made-up line' }
+  const c = conn({
+    launch: () => ({
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['-e', 'console.error(`Error: ${process.env.API_KEY} is invalid\\n${process.env.PEM}`); process.exit(1)'],
+      env: childEnv(given),
+      secrets: new Set(Object.values(given)),
+    }),
+    log: { debug: keep, info: keep, warn: keep, error: keep },
+  })
+  assert.equal(textOf(await c.callTool('echo', {}, ctx())), 'Fixture stopped right away. It said: Error: [redacted] is invalid')
+  assert.ok(logged.includes('fixture stderr: Error: [redacted] is invalid '), logged.join('\n'))
+  assert.doesNotMatch(logged.join('\n') + c.lastError, /made-up/)
+})
+
+test('a server that repeats the key it was asked with', async () => {
+  const answers = http.createServer((req, res) => res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: `No such key: ${req.headers['x-key']}` })))
+  await new Promise<void>((r) => answers.listen(0, '127.0.0.1', r))
+  try {
+    const c = conn({
+      launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(answers.address() as AddressInfo).port}/mcp`, headers: { 'X-Key': 'made-up-key-0123' }, secrets: new Set(['made-up-key-0123']) }),
+    })
+    assert.equal(textOf(await c.callTool('echo', {}, ctx())), 'No such key: [redacted]')
+  } finally {
+    answers.close()
+  }
+})
+
 test('dispose gives up a start still waiting out its crash backoff, and never starts again', async () => {
   let launches = 0
   let fail = true
@@ -280,6 +312,7 @@ const plugin = (answer: (asked: unknown) => unknown = () => {}, over: Partial<Co
         data: path.join(tmp, 'tides'),
         hosts: ['api.example.com'],
         given: { id: 'tides', values: {}, owner: { name: 'Sam', timezone: 'Europe/Lisbon' } },
+        secrets: new Set(),
       }),
     setup: (client) =>
       client.setRequestHandler(z.object({ method: z.literal('igor/ask'), params: z.any() }) as never, (async (r: { params: unknown }) => ({ value: await answer(r.params) })) as never),

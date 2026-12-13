@@ -9,6 +9,9 @@
 // The git is the Mac's if it has one (most don't: /usr/bin/git is only an offer to install Apple's
 // developer tools), else the computer's, run in a throwaway container that sees just these folders
 // and the repository, which the VM shares for it. The assistants' own container never does.
+//
+// A folder with a repository of its own (one an assistant cloned) has no history. Git would go into it as a submodule and do
+// what its settings say, programs included, on the Mac. So none is ever in the index, and git is told to ignore them.
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FileVersion } from '@shared/types'
@@ -189,7 +192,7 @@ export function createHistory(deps: HistoryDeps) {
   let chain: Promise<unknown> = Promise.resolve()
 
   const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
-  const git = (args: string[], o: { binary?: boolean; input?: string } = {}): Promise<RunResult> =>
+  const git = (args: string[], o: { binary?: boolean; input?: string; head?: number } = {}): Promise<RunResult> =>
     runGit!(
       [
         '--git-dir',
@@ -211,7 +214,7 @@ export function createHistory(deps: HistoryDeps) {
       ],
       {
         timeoutMs: 60_000,
-        head: 4_000_000,
+        head: o.head ?? 4_000_000,
         tail: 0,
         binary: o.binary,
         maxBytes: 8 * 1024 * 1024,
@@ -249,6 +252,8 @@ export function createHistory(deps: HistoryDeps) {
     })
     fs.writeFileSync(file, `${EXCLUDE}${MARK}\n${all.join('\n')}${all.length ? '\n' : ''}`)
   }
+
+  const isFolder = (rel: string) => !!fs.lstatSync(path.join(deps.home, rel), { throwIfNoEntry: false })?.isDirectory()
 
   /** a note for this path, or for the nearest folder above it (a folder renamed or trashed from the web) */
   function noteFor(rel: string): string | null {
@@ -289,16 +294,30 @@ export function createHistory(deps: HistoryDeps) {
     } catch {}
   }
 
+  const status = (...more: string[]) => git(['status', '--porcelain=v1', '-z', '--ignore-submodules=all', ...more, '--', ...HISTORY_DIRS])
+
+  /** Take repositories out of the index: what an older igor recorded, or a file that became one while it was added. Neither command looks at the files. */
+  async function dropRepos(): Promise<boolean> {
+    const all = await git(['ls-files', '--stage', '-z'], { head: 100_000_000 })
+    const repos = all.stdout.split('\0').flatMap((l) => (l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : []))
+    const dropped = all.code !== 0 || !repos.length ? all : await git(['update-index', '--force-remove', '-z', '--stdin'], { input: repos.join('\0') + '\0' })
+    if (dropped.code !== 0) deps.log?.warn(`history: git could not look for repositories: ${dropped.stderr.slice(0, 300)}`)
+    return dropped.code === 0
+  }
+
   /** commit what changed under agents/ and shared/, one commit per author */
   async function commitPending(): Promise<number> {
     if (!ready) return 0
     clearStaleLock()
-    const st = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...HISTORY_DIRS])
+    const st = await status('--untracked-files=all')
     if (st.code !== 0) {
       deps.log?.warn(`history: git status failed: ${st.stderr.slice(0, 300)}`)
       return 0
     }
-    let changed = parseStatus(st.stdout).filter((p) => !ignoredPath(p))
+    // it lists files; a folder is one with a repository of its own
+    let changed = parseStatus(st.stdout).filter((p) => !ignoredPath(p) && !isFolder(p))
+    // adding one that is in the index would have git go into it
+    if (changed.length && !(await dropRepos())) return 0
     const large = changed.filter((p) => {
       try {
         return fs.statSync(path.join(deps.home, p)).size > MAX_TRACKED_BYTES
@@ -377,11 +396,11 @@ export function createHistory(deps: HistoryDeps) {
    */
   async function setAsideIfBroken() {
     clearStaleLock()
-    let st = await git(['status', '--porcelain=v1', '-z', '--', ...HISTORY_DIRS])
+    let st = await status()
     if (st.code === 0) return
     if (/index/i.test(st.stderr)) {
       fs.rmSync(path.join(gitDir, 'index'), { force: true })
-      st = await git(['status', '--porcelain=v1', '-z', '--', ...HISTORY_DIRS])
+      st = await status()
       if (st.code === 0) return
     }
     // git itself didn't run: that says nothing about the repository

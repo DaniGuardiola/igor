@@ -38,6 +38,7 @@ const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   command_execution: { done: 'Ran a command', doing: 'Running a command', kind: 'computer' },
   file_change: { done: 'Edited files', doing: 'Editing files', kind: 'files' },
   computer_request_human: { done: 'Asked for your hands', doing: 'Asking for your hands', kind: 'computer' },
+  computer_ask_ok: { done: 'Asked for your OK', doing: 'Asking for your OK', kind: 'computer' },
   websearch: { done: 'Searched the web', doing: 'Searching the web', kind: 'web' },
   web_search: { done: 'Searched the web', doing: 'Searching the web', kind: 'web' },
   webfetch: { done: 'Read a page', doing: 'Reading a page', kind: 'web' },

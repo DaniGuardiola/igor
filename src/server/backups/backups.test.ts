@@ -140,6 +140,20 @@ test('over an igor that is in use: what it had is moved aside, and what is this 
   assert.equal(read(aside, 'shared/memory/new.md'), 'newer')
 })
 
+test('what is back is for its owner’s account alone', () => {
+  const home = tmp('open-home')
+  fs.chmodSync(home, 0o755)
+  const at = (...p: string[]) => path.join(home, ...p)
+  elsewhere(home, `await prepareRestore(${JSON.stringify(path.join(folder, backups()[0]!))}, ${JSON.stringify(key)})`)
+  for (const dir of [home, at('secrets'), at('restore/next/secrets')]) fs.chmodSync(dir, 0o755)
+  elsewhere(home, 'finishRestore()')
+  assert.equal(read(home, 'secrets/backup-key'), key)
+  assert.deepEqual(
+    [home, at('secrets')].map((dir) => fs.statSync(dir).mode & 0o777),
+    [0o700, 0o700],
+  )
+})
+
 test('cut short while it takes its place, it goes on at the next start', () => {
   for (const half of ['old', 'new'] as const) {
     const home = tmp(`half-${half}`)
@@ -247,6 +261,51 @@ test('a folder that is gone, can’t be written to, or is full: it says why, and
   assert.deepEqual(backups(), before)
 })
 
+test('a file that can’t be read: the backup is made, says what it is without, and the last complete one stays', async () => {
+  const config = path.join(paths.connectors, 'mail/config.json')
+  const closed = path.join(paths.agents, 'juniper/closed')
+  write(path.join(closed, 'a.txt'), 'a')
+  const old = Array.from({ length: 10 }, (_, i) => path.join(folder, nameFor(key, new Date(Date.now() - (400 + i) * DAY))))
+  for (const file of old) fs.writeFileSync(file, 'old')
+  // the oldest is the last one that had everything
+  kvSet('backups', { ...kvGet<object>('backups'), since: Date.now() - 409 * DAY })
+  const make = async () => {
+    k.s.backups.run()
+    await done()
+    return k.s.backups.status()
+  }
+  fs.chmodSync(config, 0)
+  const one = await make()
+  assert.match(one.error!, /^igor can’t read .*mail\/config\.json, so the last backup is without it\.$/)
+  assert.ok(Date.now() - Date.parse(one.last!.at) < 60_000)
+  fs.chmodSync(closed, 0)
+  assert.match((await make()).error!, /^igor can’t read .* and \d more, so the last backup is without them\.$/)
+  assert.deepEqual(
+    old.slice(-2).map((file) => fs.existsSync(file)),
+    [false, true],
+  )
+  fs.chmodSync(config, 0o600)
+  fs.chmodSync(closed, 0o700)
+  assert.equal((await make()).error, null)
+  assert.ok(!fs.existsSync(old.at(-1)!), 'now it can go')
+  for (const file of old) fs.rmSync(file, { force: true })
+})
+
+test('what a Mac’s zip leaves beside the files is neither in it nor missed', async () => {
+  const photos = path.join(paths.files, 'photos')
+  // the start of what macOS writes there
+  const extra = Buffer.from('00051607000200004d6163204f5320582020202020202020000100000009000000320000000e', 'hex')
+  for (const rel of ['photo.jpg', '._photo.jpg', '__MACOSX/in/._photo.jpg']) write(path.join(photos, rel), rel)
+  for (const rel of ['._photo.jpg', '__MACOSX/in/._photo.jpg']) fs.writeFileSync(path.join(photos, rel), extra)
+  k.s.backups.run()
+  await done()
+  assert.equal(k.s.backups.status().error, null)
+  const into = tmp('photos')
+  await openBackup(path.join(folder, backups().at(-1)!), key, into)
+  assert.deepEqual((fs.readdirSync(path.join(into, 'files/photos'), { recursive: true }) as string[]).sort(), ['__MACOSX', '__MACOSX/in', 'photo.jpg'])
+  fs.rmSync(photos, { recursive: true })
+})
+
 test('a disk that fills up: it says so, and leaves nothing behind', async () => {
   const before = backups()
   // the real thing up to what the system says once the disk is full
@@ -317,7 +376,7 @@ test('one notice when they keep failing, in a chat', async () => {
   assert.equal(notices().length, 1)
   const card = notices()[0] as ActionPart
   assert.equal(actionPath(card, 'x'), '/settings/backups')
-  assert.match(card.title, /^No backup since \w+day,? \d+ \w+$/)
+  assert.match(card.title, /^No complete backup since \w+day,? \d+ \w+$/)
   assert.match(card.note!, /^Can’t reach/)
   fs.renameSync(`${folder}-away`, folder)
   await tick()

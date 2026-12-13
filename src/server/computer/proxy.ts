@@ -66,6 +66,7 @@ function viewHeaders(headers: Headers): Headers {
   headers.delete('x-frame-options')
   headers.delete('content-security-policy')
   headers.delete('content-security-policy-report-only')
+  headers.delete('clear-site-data') // it would take igor's cookies along: they know no ports, and this header no subdomains
   headers.set('content-security-policy', frameAncestors())
   headers.set('x-content-type-options', 'nosniff')
   return headers

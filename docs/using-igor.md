@@ -111,8 +111,9 @@ They use it for whatever no plugin covers: booking forms, shops, portals.
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
   files (with the history of every change) and its health, where its updates are.
 - The first start downloads 2.4 GB. If the computer couldn't start, the page says why, and **Try again** goes on from there.
-- They never buy, pay or send anything as you in the browser without your go-ahead for that
-  exact thing.
+- They're told never to buy, pay or send anything as you in the browser without your go-ahead for that
+  exact thing, and ask for it with a card in the chat, unless **Asks first** says never. igor can't hold them to it there, like it does with plugins: what you sign in to in
+  that browser, they can use.
 
 ## Assistants
 
@@ -123,6 +124,9 @@ Their settings have their picture, name and what they're for on top, and a page 
 you can edit whenever you like), which provider and model they think with, when they ask first, the plugins they can use, their
 [Matrix](phone.md#matrix) account, their memory, and what they see: word for word what they were given the last time they answered. A
 choice counts at once. What you type waits for **Save**, or ⌘S.
+
+Instructions and notes are files in `~/.igor/agents` and `~/.igor/shared`. They can be links to each other, but not to files elsewhere on
+your Mac: igor leaves such a link alone, as the assistants' computer could have made it, and its log says so.
 
 Drag them into the order you like, or press Alt with ↑ or ↓ on one.
 

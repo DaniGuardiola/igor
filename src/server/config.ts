@@ -64,7 +64,8 @@ export interface Settings {
   /** igor runs in the background from the moment its person logs in (Settings → igor on this Mac) */
   startAtLogin: boolean
   publicUrl: string
-  access: { teamDomain: string; aud: string }
+  /** viewAud: the Access application of the screen's address, when it has one of its own; '' = the same as igor's */
+  access: { teamDomain: string; aud: string; viewAud: string }
   /** Claude Code runs inside the computer (the image's pinned CLI), and keeps its sign-in there */
   claude: { defaultModel: string }
   /** ChatGPT (Codex in the computer; its sign-in stays out of there, in secrets/) */
@@ -115,7 +116,7 @@ const defaults: Settings = {
   port: 7420,
   startAtLogin: true,
   publicUrl: '',
-  access: { teamDomain: '', aud: '' },
+  access: { teamDomain: '', aud: '', viewAud: '' },
   claude: {
     defaultModel: 'claude-opus-5-5',
   },

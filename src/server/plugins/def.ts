@@ -151,8 +151,16 @@ const signInTo = (m: Manifest, values: Values): SignInTo => ({
 })
 
 // ── running it ──
-const launchCode = ({ manifest: { id, hosts }, dir }: Version, values: Values): Promise<McpLaunch> =>
-  launchPlugin({ id, dir, data: path.join(connectorDir(id), 'data'), hosts: hosts!, given: { id, values, owner: { name: ownerName(''), timezone: ownerTimezone() } } })
+/** What nobody reads in the log or in an error: all of these values but plain text that was asked for, so also what its code keeps itself. */
+function hide(secrets: Set<string>, fields: Pick<FlowField, 'key' | 'kind'>[], values: Values = {}): Set<string> {
+  const plain = new Set(['choice', ...fields.flatMap((f) => (f.kind === 'text' ? [f.key] : f.kind === 'file' ? [`${f.key}Name`] : []))])
+  for (const [key, value] of Object.entries(values)) if (!plain.has(key)) secrets.add(value)
+  return secrets
+}
+const secretsOf = (m: Manifest, values: Values) => hide(new Set(), fieldsOf(m), values)
+
+const launchCode = ({ manifest: m, dir }: Version, values: Values, secrets = secretsOf(m, values)): Promise<McpLaunch> =>
+  launchPlugin({ id: m.id, dir, data: path.join(connectorDir(m.id), 'data'), hosts: m.hosts!, given: { id: m.id, values, owner: { name: ownerName(''), timezone: ownerTimezone() } }, secrets })
 
 /** runs it for this only, beside the one that may be in use */
 async function once<T>(m: Manifest, launch: McpConnectionOptions['launch'], use: (c: McpConnection) => Promise<T>, setup?: McpConnectionOptions['setup']): Promise<T> {
@@ -215,7 +223,7 @@ async function connectServer(flow: ConnectFlow, { manifest: m }: Version, values
   const is = m.oauth && (await signIn(flow, signInTo(m, values)))
   await once(
     m,
-    () => ({ transport: 'http', url, headers: headersOf(m, values), authProvider: is?.provider }),
+    () => ({ transport: 'http', url, headers: headersOf(m, values), secrets: secretsOf(m, values), authProvider: is?.provider }),
     (c) => c.listTools(flow.signal),
   )
   return { account: null, values, save: is?.save }
@@ -223,9 +231,15 @@ async function connectServer(flow: ConnectFlow, { manifest: m }: Version, values
 
 async function connectCode(flow: ConnectFlow, p: Version, values: Values, ask: (step: Step) => Promise<Values>): Promise<Connected> {
   const { name } = p.manifest
+  const secrets = secretsOf(p.manifest, values)
   const request = (method: string) => z.object({ method: z.literal(method), params: z.record(z.string(), z.unknown()) })
   const setup: McpConnectionOptions['setup'] = (client) => {
-    client.setRequestHandler(request('igor/ask'), async ({ params }) => ({ value: await ask(read(name, Asking, params.step)) }))
+    client.setRequestHandler(request('igor/ask'), async ({ params }) => {
+      const step = read(name, Asking, params.step)
+      const value = await ask(step)
+      hide(secrets, step.fields ?? [], value)
+      return { value }
+    })
     client.setNotificationHandler(request('igor/you'), ({ params }) => flow.you(read(name, Asking, params.step)))
     client.setNotificationHandler(request('igor/working'), ({ params }) => {
       const { title, progress } = read(name, z.object({ title: z.string().min(1).max(200), progress: z.number().min(0).max(1).optional() }), params)
@@ -234,14 +248,15 @@ async function connectCode(flow: ConnectFlow, p: Version, values: Values, ask: (
   }
   const first = await once(
     p.manifest,
-    () => launchCode(p, values),
+    () => launchCode(p, values, secrets),
     async (c) => read(name, Account, (await c.request('igor/connect', {}, flow.signal)).value),
     setup,
   )
   const all = { ...values, ...first?.values }
+  hide(secrets, fieldsOf(p.manifest), all)
   const then = await once(
     p.manifest,
-    () => launchCode(p, all),
+    () => launchCode(p, all, secrets),
     async (c) => read(name, Account, (await c.request('igor/check', {}, AbortSignal.any([flow.signal, AbortSignal.timeout(CHECK_LIMIT)]))).value),
   )
   return { account: then?.account || first?.account || null, extra: then?.extra || first?.extra || null, ends: then?.ends ?? first?.ends, values: { ...all, ...then?.values } }
@@ -280,6 +295,8 @@ export function pluginDef(p: Installed, hooks: PluginHooks): ConnectorDef {
   const m = p.manifest
   const { id, name } = m
   const values = () => readValues(id) ?? {}
+  /** of the one that runs */
+  let secrets = new Set<string>()
 
   async function health(): Promise<Health> {
     const why = hooks.pulled()
@@ -295,10 +312,11 @@ export function pluginDef(p: Installed, hooks: PluginHooks): ConnectorDef {
     launch() {
       const why = hooks.pulled()
       if (why) throw new Error(why)
-      if (m.hosts) return launchCode(p, values())
+      secrets = secretsOf(m, values())
+      if (m.hosts) return launchCode(p, values(), secrets)
       const signedIn = m.oauth && savedProvider(signInTo(m, values()))
       if (signedIn === null) throw new SignedOutError(`${name} needs a sign-in.`)
-      return { transport: 'http', url: addressOf(m, values()), headers: headersOf(m, values()), authProvider: signedIn?.provider, fetch: signedIn?.fetch }
+      return { transport: 'http', url: addressOf(m, values()), headers: headersOf(m, values()), secrets, authProvider: signedIn?.provider, fetch: signedIn?.fetch }
     },
   }
 
@@ -314,6 +332,7 @@ export function pluginDef(p: Installed, hooks: PluginHooks): ConnectorDef {
         if (h.state !== 'ready') return h
         const is = read(name, Account, (await hooks.ask('igor/check', {}, AbortSignal.timeout(CHECK_LIMIT))).value)
         if (is?.values) writeValues(id, { ...values(), ...is.values })
+        hide(secrets, fieldsOf(m), is?.values)
         const was = readLinked(id)
         return is?.account || is?.ends ? { ...ready, linked: { account: is.account ?? was?.account ?? null, extra: is.extra, ends: is.ends ?? was?.ends } } : ready
       },

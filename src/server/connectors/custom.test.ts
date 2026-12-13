@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { explainNpm, readValues, writeValues } from './common'
 import { paths } from '../config'
 import { PLUGIN_ID } from '@shared/plugin'
-import { downloads, maskTransport, resolveTransport, slugId } from './custom'
+import { downloads, launchFor, maskTransport, resolveTransport, slugId } from './custom'
 import { nvmDirs, programDirs } from './proc'
 
 const nodeBin = path.join(paths.helpers, 'node-bin')
@@ -59,6 +59,16 @@ test('a connector from npm: the package is checked, its values stay when the way
   const asCommand = resolveTransport({ kind: 'command', command: 'npx', args: ['-y', '@scope/server'], env: { TOKEN: null } }, npm)
   assert.deepEqual(asCommand.kind === 'command' && asCommand.env, { TOKEN: 'secret' })
   assert.deepEqual([downloads(npm), downloads(asCommand), downloads({ kind: 'command', command: '/opt/x/server', args: [], env: {} })], [true, true, false])
+})
+
+test('its keys are known when it runs, so that nobody reads them in an error', () => {
+  const secrets = (t: Parameters<typeof launchFor>[0]) => [...launchFor(t).secrets!].filter(Boolean)
+  const env = (...values: string[]) => secrets({ kind: 'command', command: process.execPath, args: [], env: Object.fromEntries(values.map((v, i) => [`V${i}`, v])) })
+  assert.deepEqual(env('made-up', '/made+up/key=='), ['made-up', '/made+up/key=='])
+  assert.deepEqual(secrets({ kind: 'url', url: 'https://example.com/mcp', headers: { Authorization: 'Token made-up' } }), ['Token made-up', 'Token', 'made-up'])
+  // but where things are can be read
+  assert.deepEqual(env(path.join(paths.home, 'Notes'), '~/Notes', 'http://boat.local:8123', 'https://example.com'), [])
+  assert.deepEqual(env('https://hooks.example.com/made/up', 'https://example.com?key=made-up', 'https://sam:made-up@example.com/x'), ['/made/up', '?key=made-up', 'https://sam:made-up@example.com/x'])
 })
 
 test("npm's errors in plain words", () => {

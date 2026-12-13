@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { toolDefinition } from '@tanstack/ai'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
-import { BRIDGE_BIND, BRIDGE_HOST, dockerSandbox, harnessArgv, hideBearer, loopbackBridgeProvisioner, redact, sessionName } from './codex-sandbox'
+import { BRIDGE_BIND, BRIDGE_HOST, dockerSandbox, harnessArgv, hideBearer, loopbackBridgeProvisioner, sessionName } from './codex-sandbox'
 import { localComputer } from './fixtures/local-computer'
 
 const echo = toolDefinition({ name: 'echo', description: 'echo', inputSchema: { type: 'object', properties: {} } }).server(async () => 'hi')
@@ -68,11 +68,6 @@ test('hideBearer moves the bridge token out of the command line into an env var'
   assert.match(r.command, /--config 'mcp_servers\.tanstack\.bearer_token_env_var="IGOR_BRIDGE_TOKEN"'/)
   assert.match(r.command, /--config 'x=1'$/)
   assert.deepEqual(hideBearer('echo hi'), { command: 'echo hi', secretEnv: {} })
-})
-
-test('redact hides secrets and bearers in error text', () => {
-  assert.equal(redact('failed: token=abcdefgh12345678 here', ['abcdefgh12345678']), 'failed: token=[redacted] here')
-  assert.equal(redact('Authorization: Bearer 0123456789abcdef'), 'Authorization: Bearer [redacted]')
 })
 
 test('harness argv: igor-run with the session, creating and entering the cwd first', () => {
