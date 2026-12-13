@@ -313,7 +313,7 @@ function pageOf(list: Message[], o: { before?: string; after?: string; around?: 
     if (to < 0) to = list.length
     from = to - o.limit
   }
-  return { messages: list.slice(Math.max(0, from), to), hasMore: from > 0, hasNewer: to < list.length }
+  return { messages: list.slice(Math.max(0, from), to), hasMore: from > 0, hasNewer: !o.before && to < list.length }
 }
 
 export function threadRoutes(app: Hono) {
@@ -400,7 +400,7 @@ export function threadRoutes(app: Hono) {
     const mine = message(id, { id: messageId ?? nid('m'), role: 'user', parts })
     say(id, mine)
     // writing reads everything before it
-    if (readAt[id] !== undefined) readAt[id] = mine.createdAt
+    readAt[id] = mine.createdAt
     if (t.running) {
       // before the turn has said anything it's simply one more message for it
       if (t.running.parts.length) t.running.parts.push({ type: 'interjection', messageId: mine.id })

@@ -5,7 +5,7 @@ import { agentById, agents } from './agents'
 import { schedules, watches } from './plans'
 import { ago, appEvent, nid } from './state'
 import { BRIEFING, called, message, text } from './talk'
-import { run, threads } from './threads'
+import { run } from './threads'
 
 const DAY = 24 * 60
 const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, startedAt: null, endedAt: null }
@@ -111,7 +111,6 @@ export function taskRoutes(app: Hono) {
     const t = taskById(c.req.param('id'))
     if (!t) return c.json({ error: 'Thread not found.' }, 404)
     if (t.lastRun?.status !== 'error' && t.lastRun?.status !== 'stopped') return c.json({ error: 'It’s still going.' }, 409)
-    threads.delete(t.id)
     void run(t.id, agentById(t.agentId) ?? agents[0]!, briefOf(t))
     return c.json({ ok: true })
   })
