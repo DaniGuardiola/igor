@@ -156,6 +156,7 @@ async function signIn(hs: ReturnType<typeof fakeHomeserver>, answers: [title: st
       // once whoever asks is listening
       setTimeout(() => (typeof does === 'function' ? does() : flow.answer(step.n, does!)))
     },
+    '',
     50,
   )
   const account = await keepSession(login, password, flow, { fetch: hs.handler as typeof fetch })

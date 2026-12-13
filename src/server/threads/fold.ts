@@ -1,5 +1,5 @@
 // Folds a run's AG-UI events into the parts of one assistant Message.
-import type { ActionPart, MessagePart } from '@shared/types'
+import type { ActionPart, MessagePart, ToolWords } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 import { normalizeAction } from '../tools/action'
 
@@ -78,7 +78,14 @@ export class RunFold {
         const id = String(ev.toolCallId)
         if (this.tools.has(id)) return
         this.tools.set(id, this.parts.length)
-        this.parts.push({ type: 'tool', toolCallId: id, name: cleanToolName(String(ev.toolCallName ?? ev.toolName ?? 'tool')), args: '', status: 'running' })
+        this.parts.push({
+          type: 'tool',
+          toolCallId: id,
+          name: cleanToolName(String(ev.toolCallName ?? ev.toolName ?? 'tool')),
+          args: '',
+          status: 'running',
+          ...(ev.words ? { words: ev.words as ToolWords } : {}),
+        })
         this.lastId = null
         return
       }

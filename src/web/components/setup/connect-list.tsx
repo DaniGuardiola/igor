@@ -8,7 +8,7 @@ import { Button } from '@web/components/ui/button'
 export const ConnectList = ({ children }: { children: ReactNode }) => <ul className="divide-y overflow-hidden rounded-3xl border bg-card shadow-soft">{children}</ul>
 
 interface RowProps {
-  icon: string
+  icon: string | null
   name: string
   line: ReactNode
   /** connected, and working */

@@ -1,0 +1,28 @@
+{
+  "id": "calendar",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Proton Calendar",
+  "about": "Your Proton calendars and what’s in them.",
+  "category": "calendar",
+  "unofficial": true,
+  "via": "proton-cal",
+  "noun": "calendar",
+  "try": "What’s on my calendar today?",
+  "builtin": true,
+  "tools": {
+    "list_calendars": "read",
+    "get_calendar": "read",
+    "list_events": "read",
+    "get_event": "read",
+    "create_event": {
+      "effect": "write",
+      "said": ["Adding an event", "Added an event"]
+    },
+    "update_event": "write",
+    "create_calendar": "write",
+    "update_calendar": "write",
+    "delete_event": "destructive",
+    "delete_calendar": "off"
+  }
+}

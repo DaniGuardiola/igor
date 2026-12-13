@@ -3,7 +3,7 @@
 // to the fold and dropped, so memory stays bounded by what is on screen.
 import type { MessagesPage } from '@shared/api'
 import { isToolDenied, isToolError } from '@shared/tool-result'
-import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type Takeover, type ThreadEvent } from '@shared/types'
+import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type Takeover, type ThreadEvent, type ToolWords } from '@shared/types'
 
 export type RunOutcome = 'running' | 'done' | 'error' | 'interrupted'
 
@@ -172,7 +172,7 @@ function applyEvent(s: ThreadState, ev: ThreadEvent): ThreadState {
       const name = str(d.toolCallName) ?? str(d.toolName) ?? 'tool'
       return withLive(s, runId, (live) => {
         if (findTool(live.parts, toolCallId) >= 0) return live
-        const part: MessagePart = { type: 'tool', toolCallId, name, args: '', status: 'running' }
+        const part: MessagePart = { type: 'tool', toolCallId, name, args: '', status: 'running', ...(d.words ? { words: d.words as ToolWords } : {}) }
         return { ...live, parts: [...live.parts, part], openText: null, openThinking: null }
       })
     }

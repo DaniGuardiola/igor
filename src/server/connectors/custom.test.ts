@@ -6,9 +6,9 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { explainNpm, readValues, writeValues } from './common'
 import { paths } from '../config'
-import { downloads, ID_RE, maskTransport, resolveTransport, slugId } from './custom'
+import { PLUGIN_ID } from '@shared/plugin'
+import { downloads, maskTransport, resolveTransport, slugId } from './custom'
 import { nvmDirs, programDirs } from './proc'
-import { toolLabel, toolName } from './connectors'
 
 const nodeBin = path.join(paths.helpers, 'node-bin')
 
@@ -34,9 +34,7 @@ test('custom connector ids: short slugs, never a built-in, reserved word or take
     slugId('A very long connector name that goes on', (id) => id === long),
     `${long.slice(0, 23)}2`,
   )
-  for (const id of ['mynotes', 'c123go', long]) assert.match(id, ID_RE)
-  // no "_" in ids: a custom connector's tool names can't look like another connector's
-  assert.equal(toolName('mynotes', 'search'), 'mynotes_search')
+  for (const id of ['mynotes', 'c123go', long]) assert.match(id, PLUGIN_ID)
 })
 
 test('transports: nulls keep saved values, missing keys go, masks hide values', () => {
@@ -108,12 +106,6 @@ test('node and npx on a Mac without Node', () => {
   fs.symlinkSync(script, path.join(home, 'node_modules/.bin/server'))
   assert.equal(run('npx', '-y', 'server', '-y', '--port', '1'), 'node undefined -y --port 1')
   assert.throws(() => run('npx', '--call', 'server'), /needs a real npx/)
-})
-
-test('tool labels read like words', () => {
-  assert.equal(toolLabel('list_calendars'), 'List calendars')
-  assert.equal(toolLabel('search-chats'), 'Search chats')
-  assert.equal(toolLabel('getDocument'), 'Get document')
 })
 
 test('writeValues: atomic, private, keeps the rest of config.json', async () => {

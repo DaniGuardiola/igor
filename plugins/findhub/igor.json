@@ -1,0 +1,28 @@
+{
+  "id": "findhub",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Find Hub",
+  "about": "Your Google Find Hub tracker tags.",
+  "category": "other",
+  "unofficial": true,
+  "via": "GoogleFindMyTools",
+  "try": "Where are my keys?",
+  "builtin": true,
+  "tools": {
+    "list_devices": "read",
+    "locate_device": {
+      "effect": "read",
+      "said": ["Looking for a tracker", "Looked for a tracker"]
+    },
+    "ring_device": {
+      "effect": "write",
+      "line": "Ring a tracker",
+      "said": ["Ringing a tracker", "Rang a tracker"]
+    },
+    "stop_ringing": {
+      "effect": "write",
+      "said": ["Stopping a tracker’s sound", "Stopped a tracker’s sound"]
+    }
+  }
+}

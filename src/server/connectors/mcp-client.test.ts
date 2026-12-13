@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
+import { z } from 'zod'
 import type { Logger } from '../log'
+import { launchPlugin } from '../plugins/sandbox'
 import type { ToolContext } from '../tools/types'
-import { callForElicitation, convertResult, McpConnection, type ElicitParams } from './mcp-client'
+import { callForElicitation, convertResult, McpConnection, SignedOutError, type ElicitParams } from './mcp-client'
 import { childEnv } from './proc'
 
 const FIXTURE = path.join(import.meta.dirname, 'test-fixtures/mcp-fixture.mjs')
@@ -257,4 +263,80 @@ test('convertResult keeps text and images, clips huge text, describes the rest',
   assert.equal(r.content[1].type, 'image')
   assert.deepEqual(convertResult({ content: [], structuredContent: { a: 1 } }).content, [{ type: 'text', text: '{"a":1}' }])
   assert.equal(convertResult({ content: [], isError: true }).isError, true)
+})
+
+// ── a plugin with code, in its sandbox ──
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-mcp-client-'))
+after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+
+/** `answer`: what the owner says to its question */
+const plugin = (answer: (asked: unknown) => unknown = () => {}, over: Partial<ConstructorParameters<typeof McpConnection>[0]> = {}) =>
+  conn({
+    name: 'Tides',
+    launch: () =>
+      launchPlugin({
+        id: 'tides',
+        dir: path.join(import.meta.dirname, '../../plugin/test-fixtures/tides'),
+        data: path.join(tmp, 'tides'),
+        hosts: ['api.example.com'],
+        given: { id: 'tides', values: {}, owner: { name: 'Sam', timezone: 'Europe/Lisbon' } },
+      }),
+    setup: (client) =>
+      client.setRequestHandler(z.object({ method: z.literal('igor/ask'), params: z.any() }) as never, (async (r: { params: unknown }) => ({ value: await answer(r.params) })) as never),
+    ...over,
+  })
+
+test('igor’s own requests to a plugin, and what it asks back', async () => {
+  const asked: unknown[] = []
+  const c = plugin((question) => {
+    asked.push(question, c.busy)
+    return { place: 'Brest' }
+  })
+  assert.equal(c.busy, 0)
+  assert.deepEqual(await c.request('igor/connect', {}, new AbortController().signal), { value: { account: 'Brest', values: { place: 'Brest' } } })
+  assert.deepEqual(asked, [{ step: { title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] } }, 1])
+  assert.equal(c.busy, 0)
+  await c.stop()
+})
+
+test('a request ends with its signal, and says whether that was the time or somebody', async () => {
+  const c = plugin(() => new Promise(() => {}))
+  await c.listTools()
+  await assert.rejects(c.request('igor/connect', {}, AbortSignal.timeout(150)), /Tides took too long/)
+  const ac = new AbortController()
+  setTimeout(() => ac.abort(), 20)
+  await assert.rejects(c.request('igor/connect', {}, ac.signal), /Stopped/)
+  await c.stop()
+})
+
+test('a plugin that’s signed out says so', async () => {
+  let out = 0
+  const c = plugin(undefined, { onSignedOut: () => out++ })
+  await assert.rejects(c.request('igor/check', {}, new AbortController().signal), SignedOutError)
+  assert.equal(textOf(await c.callTool('signed_out', {}, ctx())), 'Tides needs a sign-in. Ask the owner to sign in again.')
+  assert.equal(out, 2)
+  await c.stop()
+})
+
+test('a server that wants a sign-in igor doesn’t have', async () => {
+  let onAsked = () => {}
+  const server = http.createServer((_q, r) => {
+    onAsked()
+    setTimeout(() => r.writeHead(401).end(), 20)
+  })
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+  let out = 0
+  const make = () => conn({ launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` }), onSignedOut: () => out++ })
+  const c = make()
+  await assert.rejects(c.listTools(), SignedOutError)
+  assert.equal(out, 1)
+  assert.equal(c.lastError, 'Fixture needs a sign-in.')
+
+  const replaced = make()
+  const asked = new Promise<void>((ok) => (onAsked = ok))
+  const late = assert.rejects(replaced.listTools(), SignedOutError)
+  await asked
+  await Promise.all([replaced.dispose(), late])
+  assert.equal(out, 1, 'one that was replaced says nothing')
+  server.close()
 })

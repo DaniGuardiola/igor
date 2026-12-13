@@ -60,6 +60,8 @@ export type MessagePart =
       type: 'tool'
       toolCallId: string
       name: string
+      /** what a connector's tool does, from when it was called (without: tool-labels.ts finds some for the name) */
+      words?: ToolWords
       /** JSON-encoded arguments */
       args: string
       /** short human summary of the result, or the error */
@@ -68,6 +70,16 @@ export type MessagePart =
     }
   /** a card the agent put in its reply (show_action): one button that navigates inside the app */
   | ActionPart
+
+/** How a call of a connector's tool reads in the chat. */
+export interface ToolWords {
+  /** "Searching mail" */
+  doing: string
+  /** "Searched mail" */
+  done: string
+  /** connector id: its logo */
+  from: string
+}
 
 /** What an action card's button opens. Cards only navigate (or open a dialog); they never change anything. */
 export const ACTION_KINDS = ['open_connector', 'add_connector', 'connect_matrix', 'sign_in_brain', 'open_settings', 'open_assistant_settings', 'open_computer'] as const
@@ -154,21 +166,43 @@ export interface ConnectorInfo {
   id: string
   name: string
   description: string
-  /** lucide icon name */
-  icon: string
+  /** address of its logo (an SVG): "/api/connectors/<id>/icon?<first 8 of its hash>"; null: it has none */
+  icon: string | null
   state: ConnectorState
   /** human explanation when not ready, e.g. "Proton Mail Bridge isn't running" */
   stateDetail: string | null
-  /** what an agent can do with it, plain words */
-  capabilities: string[]
   toolCount: number
   /** added by the owner (an MCP server they pointed igor at); can be edited and removed */
   custom: boolean
-  /** built-ins: how it's connected, or gets connected. Absent on custom ones. */
+  /** who made it (a GitHub name), when it isn't official */
+  by: string | null
+  /** its code on GitHub */
+  source: string | null
+  version: string | null
+  /** it uses the service in a way its maker doesn't offer */
+  unofficial: boolean
+  /** a first thing to ask */
+  try: string | null
+  /** what a new version can do more, a line each, waiting for a yes (POST …/update) */
+  update: string[] | null
+  /** how it's connected, or gets connected. Absent on the owner's own that don't sign in. */
   link?: ConnectorLink
 }
 
-/** A built-in connector and the owner's account: through what, as whom, and what connecting it waits for. */
+/** A plugin that can be had and isn't connected. Connected it's a ConnectorInfo, with the same id. */
+export interface PluginInfo {
+  id: string
+  name: string
+  description: string
+  /** address of its logo, like ConnectorInfo.icon */
+  icon: string
+  /** one of CATEGORIES (plugin.ts) */
+  category: string
+  by: string | null
+  unofficial: boolean
+}
+
+/** A connector and the owner's account: through what, as whom, and what connecting it waits for. */
 export interface ConnectorLink {
   /** through what igor reaches it, as it goes in a sentence after "through": "Proton Mail Bridge", "the Beeper app", "Proton’s Drive CLI" */
   via: string
@@ -206,8 +240,11 @@ export interface FlowStep {
 export interface FlowField {
   key: string
   label: string
-  /** secret: hidden while typing, used once or kept private, never sent back; code: short, from an app or a message */
-  kind: 'text' | 'secret' | 'code'
+  /**
+   * secret: hidden while typing, used once or kept private, never sent back; code: short, from an app or a message;
+   * file: a text file, answered with its text under `key` and its name under `<key>Name`
+   */
+  kind: 'text' | 'secret' | 'code' | 'file'
   /** what's there to begin with */
   value?: string
   placeholder?: string

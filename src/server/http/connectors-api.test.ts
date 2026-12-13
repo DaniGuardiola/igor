@@ -7,9 +7,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
-import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult } from '@shared/types'
+import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, PluginInfo } from '@shared/types'
 import { bus, type AppEvent } from '../bus'
 import { paths } from '../config'
+import { readLinked } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
 import { getDb } from '../db'
 import type { ConnectorsService } from '../services'
@@ -67,34 +68,68 @@ async function connectBank() {
   const bank = { id: 'b', aspsp: { name: 'Test Bank', country: 'FR' }, sessionId: 's', accounts: [], expiresAt: new Date(Date.now() + 1e9).toISOString() }
   fs.writeFileSync(path.join(BANK, 'banking.json'), JSON.stringify({ app: { id: 'a', privateKey: 'k' }, banks: [bank], cursors: {} }))
   assert.equal((await api('POST', '/api/connectors/bank/connect')).status, 200)
-  await waitFor(() => fs.existsSync(path.join(BANK, 'config.json')), 3_000, 'connected')
+  await waitFor(() => readLinked('bank') !== null, 3_000, 'connected')
 }
 
-test('built-ins are listed in catalog order, and not one is connected by itself', async () => {
-  const r = await api<ConnectorInfo[]>('GET', '/api/connectors')
+test('nothing is connected by itself; what can be is listed apart, in its order', async () => {
+  assert.deepEqual((await api('GET', '/api/connectors')).json, [])
+  const r = await api<PluginInfo[]>('GET', '/api/plugins')
   assert.equal(r.status, 200)
   assert.deepEqual(
-    r.json.map((c) => c.id),
+    r.json.map((p) => p.id),
     ['mail', 'calendar', 'beeper', 'drive', 'pass'],
     "banks and Find Hub can't be connected from nothing yet: not listed",
   )
-  for (const c of r.json) {
-    assert.deepEqual([c.state, c.custom], ['disabled', false])
+  assert.deepEqual(
+    { ...r.json[1], icon: '' },
+    { id: 'calendar', name: 'Proton Calendar', description: 'Your Proton calendars and what’s in them.', icon: '', category: 'calendar', by: null, unofficial: true },
+  )
+  for (const p of r.json) {
+    const c = (await api<ConnectorDetail>('GET', `/api/connectors/${p.id}`)).json
+    assert.deepEqual([c.state, c.custom, c.icon, c.toolsKnown], ['disabled', false, p.icon, true])
+    assert.ok(c.toolCount > 3 && c.toolCount === c.tools.length, 'what it can do, before it is connected')
     const { via, ...link } = c.link!
     assert.ok(via, 'what it goes through')
     assert.deepEqual(link, { account: null, extra: null, fix: null, step: null })
   }
+  const calendar = (await api<ConnectorDetail>('GET', '/api/connectors/calendar')).json.tools
+  assert.equal(calendar.find((t) => t.name === 'delete_event')!.effect, 'destructive')
+  assert.ok(!calendar.some((t) => t.name === 'delete_calendar'), 'what is off is not shown')
   assert.deepEqual(await connectors.readyIds(), [], 'a new assistant starts with none')
   assert.equal((await api('PATCH', '/api/connectors/mail', { enabled: true })).status, 400, 'connected or not: nothing to switch on')
+})
+
+test('a built-in has nothing to update to', async () => {
+  assert.equal((await api('POST', '/api/connectors/mail/update')).status, 400)
+  assert.equal((await api('POST', '/api/connectors/nope/update')).status, 404)
+})
+
+test('a logo is at its address, and opened on its own it runs nothing', async () => {
+  const { icon } = (await connectors.get('mail'))!
+  assert.match(icon!, /^\/api\/connectors\/mail\/icon\?[0-9a-f]{8}$/)
+  const res = await fetch(base + icon, { headers: { 'x-igor-key': KEY } })
+  assert.match(await res.text(), /^<svg /)
+  assert.equal(res.headers.get('content-type'), 'image/svg+xml')
+  assert.match(res.headers.get('content-security-policy')!, /default-src 'none'.*sandbox/)
+})
+
+test('connecting starts from the address the owner has igor open at', async () => {
+  const homes: string[] = []
+  k.s.connectors = { ...connectors, connect: async (id, home) => (homes.push(home), (await connectors.detail(id))!) }
+  await api('POST', '/api/connectors/mail/connect')
+  k.s.connectors = connectors
+  assert.deepEqual(homes, [base])
 })
 
 test('connecting says whose account it is; disconnecting forgets it', async () => {
   events.length = 0
   await connectBank()
-  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'bank')!
-  const c = await get()
+  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'bank')
+  const offered = async () => (await api<PluginInfo[]>('GET', '/api/plugins')).json.some((p) => p.id === 'bank')
+  const c = (await get())!
   assert.deepEqual([c.state, c.link!.account, c.link!.step], ['ready', 'Test Bank', null])
   assert.ok(events.some((e) => e.type === 'connectors.changed'))
+  assert.equal(await offered(), false, 'it is in one list or the other')
   assert.deepEqual(await connectors.readyIds(), ['bank'])
   assert.equal(fileMode(path.join(BANK, 'config.json')), 0o600)
 
@@ -102,7 +137,7 @@ test('connecting says whose account it is; disconnecting forgets it', async () =
   assert.deepEqual([gone.status, gone.json.state, gone.json.link!.account], [200, 'disabled', null])
   const tool = gone.json.tools[0].name
   await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'ask' })
-  assert.equal((await get()).state, 'disabled', 'a tool rule does not connect it either')
+  assert.deepEqual([await get(), await offered()], [undefined, true], 'a tool rule does not connect it either')
   await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'default' })
 })
 
@@ -116,6 +151,10 @@ test('why it could not be connected is said until it is put away; answers to not
     s = await step()
   }
   assert.match(s!.title, /No bank is linked/)
+  assert.ok(
+    (await connectors.list()).some((c) => c.id === 'bank'),
+    'what is being connected is the owner’s',
+  )
   assert.equal((await api('POST', '/api/connectors/bank/connect/answer', { n: s!.n, values: {} })).status, 400)
   assert.equal((await api<ConnectorDetail>('DELETE', '/api/connectors/bank/connect')).json.link!.step, null)
   assert.equal((await api('POST', '/api/connectors/nope/connect')).status, 404)

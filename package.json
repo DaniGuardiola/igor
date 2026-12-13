@@ -19,11 +19,12 @@
     "start": "bun src/server/main.ts",
     "igor": "bun src/cli/main.ts",
     "app:server": "bun scripts/app/build-server.ts",
+    "plugins": "bun scripts/plugins.ts",
     "check": "bun run --parallel --no-exit-on-error format:check lint typecheck test",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p scripts && tsc --noEmit -p src/plugin",
     "test": "bun test --parallel --timeout=120000"
   },
   "dependencies": {

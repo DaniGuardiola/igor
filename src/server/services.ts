@@ -15,13 +15,16 @@ import type {
   MessagePart,
   MessageSource,
   NewConnector,
+  PluginInfo,
   SetupState,
   Takeover,
   Thread,
   ThreadEvent,
   ToolEffect,
   ToolPolicy,
+  ToolWords,
 } from '@shared/types'
+import type { Manifest } from '@shared/plugin'
 import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
 import type { Brain } from './brains/types'
@@ -176,15 +179,22 @@ export interface ConnectorEvent {
  * Input problems the owner can fix throw ConnectorInputError (connectors/common.ts).
  */
 export interface ConnectorsService {
-  /** built-ins in catalog order, then the owner's own by creation time */
+  /** what the owner has: connected, being connected, or their own (by creation time, last) */
   list(): Promise<ConnectorInfo[]>
+  /** what there is besides: built-ins in their order, official ones by name, other people's by name */
+  plugins(): Promise<PluginInfo[]>
+  /** its logo, SVG text */
+  icon(id: string): string | null
   get(id: string): Promise<ConnectorInfo | null>
   /** tools with their policies, the transport of a custom one (values masked) */
   detail(id: string): Promise<ConnectorDetail | null>
   setEnabled(id: string, enabled: boolean): Promise<ConnectorInfo>
   check(id: string): Promise<ConnectorInfo>
-  /** built-ins: start connecting (or go on with it); answers at once, each step comes as connectors.changed (`link.step`) */
-  connect(id: string): Promise<ConnectorDetail>
+  /**
+   * Start connecting (or go on with it); answers at once, each step comes as connectors.changed (`link.step`).
+   * `home`: the address the owner has igor open at (ConnectFlow.home).
+   */
+  connect(id: string, home: string): Promise<ConnectorDetail>
   /** the owner's answer to an `ask` step; `n` is the step it's for */
   answerConnect(id: string, n: number, values: Record<string, string>): Promise<ConnectorDetail>
   /** do the step's action on this machine (open an app, ask again) */
@@ -193,8 +203,10 @@ export interface ConnectorsService {
   cancelConnect(id: string): Promise<ConnectorDetail>
   /** open its app on this machine */
   openApp(id: string): Promise<void>
-  /** built-ins: sign igor out of it and forget the account */
+  /** sign igor out of it and forget the account; not for the owner's own */
   disconnect(id: string): Promise<ConnectorDetail>
+  /** take the version that waits for the owner's yes (ConnectorInfo.update) */
+  takeUpdate(id: string): Promise<ConnectorDetail>
   /** custom connectors only. Transport env/header values: null = keep the saved one; keys left out are removed. */
   update(id: string, patch: { name?: string; description?: string; transport?: CustomTransport }): Promise<ConnectorDetail>
   setToolPolicy(id: string, tool: string, policy: ToolPolicy): Promise<ConnectorDetail>
@@ -211,6 +223,12 @@ export interface ConnectorsService {
   revision(id: string): number
   /** tool defs for the given connector ids (starts MCP servers lazily) */
   tools(ids: string[]): Promise<ToolDef[]>
+  /** how a call reads in the chat, by the tool's full name ("mail_search"); null: not a connector's tool */
+  words(toolName: string): ToolWords | null
+  /** what can be watched for, of these connectors */
+  watchable(ids: string[]): { id: string; watch: NonNullable<Manifest['watch']> }[]
+  /** the first watch on it was set: from now on it looks for news, and what was there before isn't news */
+  watching(id: string): void
   /** ids of connectors that are ready (default set for a new agent) */
   readyIds(): Promise<string[]>
   /** subscribe to connector event sources (new mail, new chat message) */

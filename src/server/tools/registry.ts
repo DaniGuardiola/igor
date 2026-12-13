@@ -99,7 +99,7 @@ export function createTools(s: Services): ToolsService {
 
       if (!extras.quiet && tool.origin !== 'igor') {
         try {
-          ctx.activity(activityLine(tool.name, input) ?? describeCall(tool, input))
+          ctx.activity(tool.words?.doing ?? activityLine(tool.name) ?? describeCall(tool, input))
         } catch {}
       }
 

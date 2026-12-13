@@ -1,32 +1,46 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activityLine, describeTool, isOpaque, summarizeSteps } from './tool-labels'
+import type { ToolWords } from '@shared/types'
+import { activityLine, describeTool, isOpaque, summarizeSteps, toolWords } from './tool-labels'
 
-const tool = (name: string, args = '', status: 'running' | 'done' = 'done') => ({
+const tool = (name: string, args = '', status: 'running' | 'done' = 'done', words?: ToolWords) => ({
   type: 'tool' as const,
   toolCallId: name,
   name,
+  words,
   args,
   status,
 })
 
-test('connector tools read like plain words', () => {
+test("a connector's call reads as it was said when it started", () => {
+  const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+  assert.deepEqual(describeTool(tool('mail_send', '{"to":"ana@example.com"}', 'running', words)), { label: 'Sending an email', detail: 'ana@example.com', kind: 'other', from: 'mail' })
+  assert.equal(describeTool(tool('mail_send', '', 'done', words)).label, 'Sent an email')
+  assert.equal(summarizeSteps([tool('mail_send', '', 'running', words), tool('WebSearch')]), 'Sent an email · searched the web')
+})
+
+test('from before calls came with words: the verb and the first word of the name', () => {
   assert.deepEqual(describeTool(tool('mail_query', '{"query":"invoice from Example Energy"}')), {
     label: 'Searched mail',
     detail: 'invoice from Example Energy',
-    kind: 'mail',
+    kind: 'other',
+    from: null,
   })
-  assert.equal(describeTool(tool('mail_query', '', 'running')).label, 'Searching mail')
+  assert.equal(describeTool(tool('mcp__igor__mail_query', '', 'running')).label, 'Searching mail')
   assert.equal(describeTool(tool('calendar_list_events')).label, 'Checked calendar')
-  assert.equal(describeTool(tool('mail_send')).label, 'Sent an email')
-  assert.equal(describeTool(tool('beeper_send_message')).label, 'Sent a message')
-  assert.equal(describeTool(tool('calendar_create_event')).label, 'Added an event')
+  assert.equal(describeTool(tool('homeassistant_turn_on')).label, 'Homeassistant turn on')
+})
+
+test('words for any tool, by its verb and what it is about', () => {
+  assert.deepEqual(toolWords('find-tasks', 'Todoist'), { doing: 'Searching Todoist', done: 'Searched Todoist' })
+  assert.deepEqual(toolWords('getWeather', 'the weather'), { doing: 'Checking the weather', done: 'Checked the weather' })
+  assert.deepEqual(toolWords('turn-on', 'your home'), { doing: 'Using your home: turn on', done: 'Used your home: turn on' })
 })
 
 test('igor tools and built-ins have fixed labels', () => {
   assert.equal(describeTool(tool('mcp__igor__remember')).label, 'Remembered')
   assert.equal(describeTool(tool('WebSearch', '{"query":"weather"}')).label, 'Searched the web')
-  assert.deepEqual(describeTool(tool('command_execution', '{"command":"browser open https://x.com"}')), { label: 'Ran a command', detail: 'browser open https://x.com', kind: 'computer' })
+  assert.deepEqual(describeTool(tool('command_execution', '{"command":"browser open https://x.com"}')), { label: 'Ran a command', detail: 'browser open https://x.com', kind: 'computer', from: null })
 })
 
 test('unknown tools fall back to their words', () => {
@@ -39,9 +53,8 @@ test('a group of steps summarizes to one line', () => {
   assert.equal(summarizeSteps([{ type: 'thinking', text: 'hm' }]), 'Thought it through')
 })
 
-test('the status line says what it does, never a raw ID', () => {
+test('the main argument is never a raw ID', () => {
   const uri = 'pass://cHsTo9OsS5TI2cpZdv7TiNWuuzuaxQjeMqKGpcoEbIdsnjaJfnKZFH3KmsjqO9VX7e2E4g4'
-  assert.equal(activityLine('pass_view_item', { uri }), 'Checking passwords')
   assert.equal(describeTool(tool('pass_view_item', JSON.stringify({ uri, name: uri }))).detail, null)
   assert.equal(describeTool(tool('mail_query', JSON.stringify({ query: 'invoice' }))).detail, 'invoice')
   assert.equal(describeTool(tool('web_fetch', JSON.stringify({ url: 'https://example.com/a/very/long/path?x=1' }))).detail, 'https://example.com/a/very/long/path?x=1')
@@ -72,12 +85,9 @@ test('IDs are opaque, words and addresses are not', () => {
   for (const ok of words) assert.ok(!isOpaque(ok), ok)
 })
 
-test('only whole connector names count, and unknown tools are left to the connector', () => {
-  assert.equal(activityLine('mailchimp_list_campaigns', {}), null)
-  assert.equal(activityLine('homeassistant_call_service', {}), null)
-  assert.equal(activityLine('calendar_create_calendar', { name: 'Work' }), 'Adding to calendar')
-  assert.equal(activityLine('calendar_create_event', { summary: 'Dinner' }), 'Adding an event')
-  assert.equal(activityLine('beeper_send_message', { chatID: '!aXbQrTfLmZpWkvJyHU:example.org', text: 'hi' }), 'Sending a message')
+test("the status line has words for igor's own tools only", () => {
+  assert.equal(activityLine('computer_request_human'), 'Asking for your hands')
+  assert.equal(activityLine('mail_search'), null)
 })
 
 test("a private turn's note sums up as a note", () => {

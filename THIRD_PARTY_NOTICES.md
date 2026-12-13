@@ -19,8 +19,14 @@ from its maker when you press **Connect**, and stays under its own license.
 
 Connecting Proton Pass also installs that project's own npm dependencies from its lockfile. Connecting
 Find Hub installs the Python packages pinned in
-`src/server/connectors/findhub-helper/requirements.txt` from PyPI into a private virtual
+`plugins/findhub/findhub-helper/requirements.txt` from PyPI into a private virtual
 environment. Each of those packages keeps its own license.
+
+## Logos
+
+The logos in `plugins/*/icon.svg` are trademarks of their owners (Proton, Automattic for Beeper, Google) and are there only to show
+what a plugin connects to. igor isn't made or endorsed by any of them. The files for Proton's products and Find Hub come from
+[dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0), Beeper's from its website.
 
 ## The computer image
 

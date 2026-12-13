@@ -3,7 +3,8 @@
 // computer's web client is served there, and it is never served on igor's host. On this Mac the live
 // view has its own port (view.ts).
 import fs from 'node:fs'
-import { BACK_PATH } from '../channels/matrix/setup'
+import { BACK_PATH as MATRIX_BACK_PATH } from '../channels/matrix/setup'
+import { BACK_PATH } from '../plugins/oauth'
 import type { Server } from 'node:http'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
@@ -18,7 +19,7 @@ import { noteVisit } from '../web-access'
 import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
 import { HttpError, apiRoutes } from './routes'
 import { MemoryPathError } from './memory'
-import { fileResponse, serveWeb } from './static'
+import { fileResponse, PICTURE_HEADERS, serveWeb } from './static'
 import { takeCode } from './sign-in-link'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { viewApp } from './view'
@@ -75,8 +76,9 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     const get = (n: string) => c.req.header(n)
     const how = await authenticate(get, verifier)
     if (how === 'access') noteVisit()
-    // back from a Matrix server's sign-in page: the browser doesn't bring the cookie along, and the random address works once
-    if (!how && !(c.req.method === 'GET' && c.req.path.startsWith(`${BACK_PATH}/`))) {
+    // back from a service's sign-in page: the browser doesn't bring the cookie along, and what's random in the address works once
+    const back = c.req.method === 'GET' && (c.req.path === BACK_PATH || c.req.path.startsWith(`${MATRIX_BACK_PATH}/`))
+    if (!how && !back) {
       if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.' }, 401)
       if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
       // the cookie is for localhost; 127.0.0.1 is another host to the browser
@@ -102,15 +104,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
   app.get('/avatars/*', (c) => {
     const a = avatarFile(c.req.path.slice('/avatars/'.length))
     if (!a || !fs.existsSync(a.path)) return c.text('Not found', 404)
-    return fileResponse(
-      a.path,
-      {
-        'Content-Type': a.mime,
-        'Cache-Control': 'public, max-age=31536000, immutable',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
-      },
-      c.req.method,
-    )
+    return fileResponse(a.path, { ...PICTURE_HEADERS, 'Content-Type': a.mime }, c.req.method)
   })
 
   app.all('*', (c) => serveWeb(c.req.path, c.req.method) ?? c.text('Not found', 404))

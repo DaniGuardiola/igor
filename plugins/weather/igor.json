@@ -1,0 +1,19 @@
+{
+  "id": "weather",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Weather",
+  "about": "The weather at home, or anywhere else.",
+  "category": "home",
+  "via": "Open-Meteo",
+  "noun": "the weather",
+  "try": "Do I need an umbrella today?",
+  "hosts": ["api.open-meteo.com", "geocoding-api.open-meteo.com"],
+  "fields": {
+    "city": { "label": "Your city", "placeholder": "Lisbon" }
+  },
+  "tools": {
+    "now": { "effect": "read", "said": ["Checking the weather", "Checked the weather"] },
+    "forecast": { "effect": "read", "said": ["Checking the forecast", "Checked the forecast"] }
+  }
+}

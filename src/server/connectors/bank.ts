@@ -5,7 +5,7 @@ import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { connectorDir, fail, json, needsSetup, ready, type ConnectorDef, type Health, type NativeTool } from './common'
+import { builtin, connectorDir, fail, json, needsSetup, ready, type Health, type NativeTool } from './common'
 import { ownerName } from '../owner'
 
 const ID = 'bank'
@@ -275,7 +275,6 @@ function tool(name: string, description: string, properties: Record<string, unkn
   return {
     name,
     description,
-    effect: 'read',
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     async run(args, ctx) {
       try {
@@ -331,14 +330,23 @@ async function health(): Promise<Health> {
   return ready
 }
 
-export const bank: ConnectorDef = {
+const manifest = {
   id: ID,
+  version: '1.0.0',
+  api: 1,
   name: 'Banks',
-  description: 'Your bank accounts, to look at only.',
-  icon: 'landmark',
-  capabilities: ['See accounts and balances', 'Read transactions', 'No payments'],
-  health,
+  about: 'Your bank accounts, to look at only.',
+  category: 'money',
   via: 'Enable Banking',
+  noun: 'the bank',
+  builtin: true,
+  tools: { list_accounts: 'read', get_balances: 'read', get_transactions: 'read' },
+}
+const icon =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0f766e"/><path fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M6 18h12M7.5 15v-4.5M10.5 15v-4.5M13.5 15v-4.5M16.5 15v-4.5M12 6l6 3H6z"/></svg>'
+
+export const bank = builtin(manifest, icon, {
+  health,
   available: () => existsSync(path.join(connectorDir(ID), 'banking.json')),
   // what's linked was linked elsewhere, so there's nothing to sign out of either
   async connect() {
@@ -347,4 +355,4 @@ export const bank: ConnectorDef = {
     return { account: [...new Set(banks.map((b) => b.aspsp.name))].join(', ') }
   },
   native: { tools: bankTools },
-}
+})

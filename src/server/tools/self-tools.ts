@@ -17,6 +17,21 @@ import { errorResult, text, type ToolDef } from './types'
 export const INSTRUCTIONS_MAX = 20_000
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+/** Up to five connections with a word of `wanted` in their name, or in what they are. */
+export function similar<C extends { id: string; name: string; description: string }>(wanted: string, all: C[]): C[] {
+  const words = wanted
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 2)
+  const hits = (text: string) => words.filter((w) => text.toLowerCase().includes(w)).length
+  return all
+    .map((c) => ({ c, n: 2 * hits(`${c.id} ${c.name}`) + hits(c.description) }))
+    .filter((x) => x.n)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 5)
+    .map((x) => x.c)
+}
+
 export function selfTools(s: Services, agent: Agent): ToolDef[] {
   return [
     {
@@ -155,12 +170,12 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       effect: 'write',
       quiet: true,
       description:
-        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. It appears where you call it, only in a reply to the owner; call it "the card", never "below" or "above". When a connection would help, show the card right away instead of asking whether to.',
+        'Put a card in your reply with one button that opens a place in igor: open_connector (target: connection id or name), add_connector, connect_matrix, sign_in_brain (target: claude or chatgpt), open_settings, open_assistant_settings, open_computer. It only opens the page; the owner does the rest. It appears where you call it, only in a reply to the owner; call it "the card", never "below" or "above". When a connection would help, show the card right away instead of asking whether to.',
       inputSchema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: [...ACTION_KINDS] },
-          target: { type: 'string', description: 'Connection id or brain id, when the action takes one.' },
+          target: { type: 'string', description: 'Connection id or name, or brain id, when the action takes one.' },
           title: { type: 'string', description: 'A few words, up to 60 characters ("Connect your calendar").' },
           note: { type: 'string', description: 'Optional line under the title, up to 160 characters.' },
         },
@@ -176,8 +191,8 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
         if (part.action === 'open_connector' && part.target) {
           const c = await s.connectors.get(part.target).catch(() => null)
           if (!c) {
-            const ids = (await s.connectors.list().catch(() => [])).map((x) => x.id)
-            return errorResult(`No connection "${part.target}".${ids.length ? ` Connection ids: ${ids.join(', ')}.` : ''}`)
+            const near = similar(String(args.target), [...(await s.connectors.list()), ...(await s.connectors.plugins())])
+            return errorResult(`No connection "${String(args.target).trim()}".${near.length ? ` Close to it (id: name): ${near.map((x) => `${x.id}: ${x.name}`).join(', ')}.` : ''}`)
           }
         }
         if (part.action === 'sign_in_brain' && part.target && !(BRAIN_IDS as readonly string[]).includes(part.target)) return errorResult('target must be claude or chatgpt.')

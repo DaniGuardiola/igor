@@ -113,6 +113,12 @@ export function stubConnectors(): ConnectorsService {
     async list() {
       return []
     },
+    async plugins() {
+      return []
+    },
+    icon() {
+      return null
+    },
     async get() {
       return null
     },
@@ -146,6 +152,9 @@ export function stubConnectors(): ConnectorsService {
     async update(id) {
       throw new Error(`Unknown connector ${id}`)
     },
+    async takeUpdate(id) {
+      throw new Error(`Unknown connector ${id}`)
+    },
     async setToolPolicy(id) {
       throw new Error(`Unknown connector ${id}`)
     },
@@ -164,6 +173,13 @@ export function stubConnectors(): ConnectorsService {
     async tools() {
       return []
     },
+    words() {
+      return null
+    },
+    watchable() {
+      return []
+    },
+    watching() {},
     async readyIds() {
       return []
     },

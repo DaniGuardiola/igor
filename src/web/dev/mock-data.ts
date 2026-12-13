@@ -42,6 +42,9 @@ const tool = (name: string, label: string, effect: ConnectorTool['effect'], desc
   policy,
 })
 
+/** nothing that only some plugins have */
+export const NOTHING_NEW = { by: null, source: null, version: null, unofficial: false, try: null, update: null }
+
 /** Every connector with the details its page shows. The list endpoint strips the extra fields. */
 export const connectors: ConnectorDetail[] = [
   {
@@ -51,7 +54,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'mail',
     state: 'ready',
     stateDetail: null,
-    capabilities: ['Search mail', 'Read threads', 'Send and reply', 'Label and archive'],
+    ...NOTHING_NEW,
     toolCount: 9,
     custom: false,
     toolsKnown: true,
@@ -75,7 +78,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'calendar',
     state: 'ready',
     stateDetail: null,
-    capabilities: ['Check availability', 'Create events', 'Move events'],
+    ...NOTHING_NEW,
     toolCount: 6,
     custom: false,
     toolsKnown: true,
@@ -96,7 +99,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'message-circle',
     state: 'ready',
     stateDetail: null,
-    capabilities: ['Read chats', 'Search messages', 'Send messages'],
+    ...NOTHING_NEW,
     toolCount: 7,
     custom: false,
     toolsKnown: true,
@@ -118,7 +121,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'hard-drive',
     state: 'ready',
     stateDetail: null,
-    capabilities: ['Search files', 'Upload', 'Organize folders'],
+    ...NOTHING_NEW,
     toolCount: 5,
     custom: false,
     toolsKnown: true,
@@ -138,7 +141,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'key-round',
     state: 'needs_setup',
     stateDetail: 'Proton Pass is signed out.',
-    capabilities: ['Find logins', 'Get 2FA codes'],
+    ...NOTHING_NEW,
     toolCount: 0,
     custom: false,
     toolsKnown: false,
@@ -152,7 +155,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'landmark',
     state: 'error',
     stateDetail: 'The bank consent expired on 2 Dec.',
-    capabilities: ['Balances', 'Transactions'],
+    ...NOTHING_NEW,
     toolCount: 0,
     custom: false,
     toolsKnown: true,
@@ -170,7 +173,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'map-pin',
     state: 'disabled',
     stateDetail: null,
-    capabilities: ['Locate devices', 'Ring a device'],
+    ...NOTHING_NEW,
     toolCount: 0,
     custom: false,
     toolsKnown: true,
@@ -184,7 +187,7 @@ export const connectors: ConnectorDetail[] = [
     icon: 'plug',
     state: 'ready',
     stateDetail: null,
-    capabilities: [],
+    ...NOTHING_NEW,
     toolCount: 5,
     custom: true,
     toolsKnown: true,

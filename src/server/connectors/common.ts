@@ -4,12 +4,13 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { npmName } from '@shared/npm'
-import type { ConnectorLink, ConnectorState, ToolEffect } from '@shared/types'
+import { Manifest } from '@shared/plugin'
+import type { ConnectorLink, ConnectorState } from '@shared/types'
 import { HOME, paths } from '../config'
 import type { ConnectorEvent } from '../services'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
 import type { ConnectFlow } from '../flow'
-import type { McpLaunch } from './mcp-client'
+import type { McpLaunch, McpTool } from './mcp-client'
 
 export interface Health {
   state: Extract<ConnectorState, 'ready' | 'needs_setup' | 'error'>
@@ -25,6 +26,8 @@ export interface Health {
 export interface Linked {
   account: string | null
   extra?: string | null
+  /** their Matrix ID, when it says: whom the assistants' Matrix accounts may write to */
+  matrixId?: string | null
 }
 
 export const ready: Health = { state: 'ready', detail: null }
@@ -40,7 +43,8 @@ export interface NativeTool {
   name: string
   description: string
   inputSchema: JsonSchema
-  effect: ToolEffect
+  /** what it does, when the manifest can't say it */
+  annotations?: McpTool['annotations']
   describe?(args: any): string
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** overall deadline for one call (default 240 s); the registry limit is set just above it */
@@ -51,18 +55,20 @@ export interface EventSource {
   intervalMs: number
   /** check for new items since the stored checkpoint and emit them; throw with a human message on failure */
   poll(emit: (e: ConnectorEvent) => void, signal: AbortSignal): Promise<void>
+  /** looked at only while somebody waits for something; none: all the time */
+  onDemand?: {
+    wanted(): boolean
+    /** what's there already isn't news */
+    fromNow(): void
+  }
 }
 
 export interface McpSpec {
-  launch(): McpLaunch
+  launch(): McpLaunch | Promise<McpLaunch>
   timeoutMs?: number
-  /** effect per upstream tool name; unknown tools fall back to annotations, then 'external' */
-  effects: Record<string, ToolEffect>
-  /** upstream tools not exposed to agents */
-  hide?: string[]
-  /** replace (string) or rewrite (function) an upstream tool description */
-  descriptions?: Record<string, string | ((upstream: string) => string)>
-  /** one-line approval summaries per upstream tool */
+  /** rewrite an upstream tool's description (`about` in the manifest replaces it) */
+  descriptions?: Record<string, (upstream: string) => string>
+  /** one-line approval summaries per upstream tool, for what `line` in the manifest can't say */
   describe?: Record<string, (args: any) => string>
   /** rewrite a tool's result (e.g. copy a downloaded file into igor's files folder) */
   transform?: Record<string, (r: ToolResult) => ToolResult | Promise<ToolResult>>
@@ -72,22 +78,26 @@ export interface ConnectorDef {
   id: string
   name: string
   description: string
-  /** lucide icon name */
-  icon: string
-  capabilities: string[]
+  /** what its tools do, what can be watched for, how it's talked about; null: the owner's own connector */
+  manifest: Manifest | null
+  /** its logo, SVG text */
+  icon: string | null
+  /** GitHub name of who made it; null or none: official, or the owner's own */
+  by?: string | null
+  /** its code on GitHub, when it's from the index */
+  source?: string
   /** cheap readiness check of one that's connected (< 3 s, no side effects); used for the connectors list */
   health(): Promise<Health>
   /** thorough check for the Check button (e.g. a real login); defaults to health + starting the server */
   deepCheck?(): Promise<Health>
   mcp?: McpSpec
+  /** tools in igor itself, also beside those of `mcp` */
   native?: { tools(): NativeTool[]; stop?(): Promise<void> }
   /** for one that can't be connected from igor alone: whether what it needs is there. Not listed until then. */
   available?(): boolean
   events?: EventSource
-  /** built-ins: through what igor reaches it (ConnectorLink.via) */
-  via?: string
   /**
-   * Built-ins: from pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say
+   * From pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say
    * yes, makes sure it works, and only then puts the new sign-in in the old one's place. Throws a message for the owner.
    * `values` replace the saved ones (readValues).
    */
@@ -100,12 +110,20 @@ export interface ConnectorDef {
   reset?(): Promise<void> | void
 }
 
+/** A plugin that runs inside igor: what its folder says about it (igor.json, icon.svg), and its code. */
+export function builtin(json: unknown, icon: string, code: Omit<ConnectorDef, 'id' | 'name' | 'description' | 'manifest' | 'icon'>): ConnectorDef {
+  const manifest = Manifest.parse(json)
+  return { id: manifest.id, name: manifest.name, description: manifest.about, manifest, icon, ...code }
+}
+
 /** A request the owner can fix (bad input): the HTTP layer answers 400 with the message. */
 export class ConnectorInputError extends Error {}
 /** No such connector (or tool on it): the HTTP layer answers 404. */
 export class ConnectorNotFoundError extends Error {}
 
 export const connectorDir = (id: string) => path.join(paths.connectors, id)
+/** the sign-in on its service's page (plugins/oauth.ts) */
+export const oauthFile = (id: string) => path.join(connectorDir(id), 'oauth.json')
 
 const configFile = (id: string) => path.join(connectorDir(id), 'config.json')
 
@@ -140,13 +158,13 @@ export function readLinked(id: string): Required<Linked> | null {
   const l = readConfigFile(id).linked as Linked | undefined
   if (!l || typeof l !== 'object') return null
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
-  return { account: text(l.account), extra: text(l.extra) }
+  return { account: text(l.account), extra: text(l.extra), matrixId: text(l.matrixId) }
 }
 
 /** null forgets the saved values with it */
 export function writeLinked(id: string, linked: Linked | null) {
   const { linked: _linked, values, ...rest } = readConfigFile(id)
-  writePrivateJson(configFile(id), linked ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null } } : rest)
+  writePrivateJson(configFile(id), linked ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null, matrixId: linked.matrixId ?? undefined } } : rest)
 }
 
 /** Write JSON readable only by the owner (folder 0700, file 0600), atomically (temp file + rename). */

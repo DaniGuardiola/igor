@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { RESERVED_IDS } from '@shared/plugin'
 import type { Agent } from '@shared/types'
 import { makeCtx, prepareHome, stubServices, testAgent } from '../brains/smoke-harness'
 import type { AguiEvent } from '../brains/types'
@@ -42,6 +43,7 @@ test('tool names, effects and schemas are well-formed', () => {
   )
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object')
+    assert.ok(RESERVED_IDS.has(t.name.split('_')[0]), `no plugin can have a tool by the name ${t.name}`)
     assert.ok(t.description.length < 600, `${t.name} description is short`)
   }
   assert.equal(byName('recall').effect, 'read')

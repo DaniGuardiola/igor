@@ -1,20 +1,40 @@
-// Connector manager: the built-in catalog plus the owner's own MCP servers (custom.ts), enabled
-// flags and per-tool policies (connector_setting), connecting built-ins (flow.ts), live state +
-// health, tool defs for agents (MCP servers started lazily, one shared process per connector),
-// elicitation → igor approvals, and the no-model event sources (new mail, new chat messages) that
-// feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
-import { randomUUID } from 'node:crypto'
+// Connector manager: the built-ins (plugins/builtin.ts), the plugins from the index (plugins/def.ts; follow.ts keeps them
+// at its version) and the owner's own MCP servers (custom.ts), enabled flags and per-tool policies (connector_setting), what
+// each tool does (effectOf), connecting (flow.ts), live state + health, tool defs for agents (MCP servers started lazily, one
+// shared process per connector), elicitation → igor approvals, and the no-model event sources (new mail, new chat messages)
+// that feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import type { ConnectorDetail, ConnectorInfo, ConnectorLink, ConnectorTestResult, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
+import type { ConnectorDetail, ConnectorInfo, ConnectorLink, ConnectorTestResult, ConnectorTool, PluginInfo, ToolEffect, ToolPolicy, ToolWords } from '@shared/types'
 import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
-import { mainArg } from '@shared/tool-labels'
-import { humanName } from '../tools/policy'
+import { effectIn, toolLabel, toolName } from '@shared/plugin'
+import { settings } from '../config'
+import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
-import { CATALOG, catalogById } from './catalog'
-import { broken, connectorDir, ConnectorInputError, ConnectorNotFoundError, errMsg, readLinked, writeLinked, writeValues, type ConnectorDef, type Health, type McpSpec } from './common'
+import { BUILTINS, builtinById } from '../plugins/builtin'
+import { createCatalogue, type Catalogue } from '../plugins/catalogue'
+import { offeredDef, pluginDef, type PluginHooks } from '../plugins/def'
+import { createFollow } from '../plugins/follow'
+import { installed } from '../plugins/installed'
+import {
+  broken,
+  connectorDir,
+  ConnectorInputError,
+  ConnectorNotFoundError,
+  errMsg,
+  oauthFile,
+  readLinked,
+  writeLinked,
+  writeValues,
+  type ConnectorDef,
+  type EventSource,
+  type Health,
+  type McpSpec,
+  type NativeTool,
+} from './common'
 import {
   checkDescription,
   checkName,
@@ -72,26 +92,38 @@ function callLine(connector: string, tool: string, args: unknown): string {
     .toLowerCase()}${what ? ` (${what})` : ''}`
 }
 
-export function toolName(connectorId: string, tool: string) {
-  return `${connectorId}_${tool}`
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, '_')
-    .replace(/_+/g, '_')
-    .slice(0, 64)
-}
-
-export function effectFor(spec: McpSpec, t: McpTool): ToolEffect {
-  const known = spec.effects[t.name]
+/**
+ * What a tool does: what the manifest says, else what the server says about it. What says nothing in the owner's own connector
+ * counts as speaking for them; in a plugin it's a tool nobody looked at, so it asks, as MCP has it. 'off': not for assistants.
+ */
+export function effectOf(def: Pick<ConnectorDef, 'manifest'>, t: Pick<McpTool, 'name' | 'annotations'>): ToolEffect | 'off' {
+  const known = def.manifest && effectIn(def.manifest, t.name)
   if (known) return known
   if (t.annotations?.readOnlyHint) return 'read'
-  if (t.annotations?.destructiveHint) return 'destructive'
-  return 'external' // unknown and not declared read-only: treat as speaking for the owner
+  if (def.manifest) return t.annotations?.destructiveHint === false ? 'external' : 'destructive'
+  return t.annotations?.destructiveHint ? 'destructive' : 'external'
 }
 
-export function describeTool(spec: McpSpec, t: McpTool): string {
-  const o = spec.descriptions?.[t.name]
-  const d = typeof o === 'string' ? o : o ? o(t.description) : t.description
-  return trimDescription(d)
+/** the rest of what the manifest says about a tool */
+function saidOf(def: ConnectorDef, tool: string): { about?: string; line?: string; said?: [string, string] } {
+  const t = def.manifest && Object.hasOwn(def.manifest.tools, tool) ? def.manifest.tools[tool] : null
+  return t && typeof t === 'object' ? t : {}
+}
+
+function wordsOf(def: ConnectorDef, tool: string): ToolWords {
+  const { said } = saidOf(def, tool)
+  return { ...(said ? { doing: said[0], done: said[1] } : toolWords(tool, def.manifest?.noun ?? def.name)), from: def.id }
+}
+
+/** "Comment: {body}" with the call's arguments in it */
+export function fillLine(line: string, args: unknown): string {
+  const given = args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
+  return line.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const v = Object.hasOwn(given, name) ? given[name] : null
+    const text = v === null || v === undefined ? '…' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)
+    const one = text.replace(/\s+/g, ' ').trim()
+    return one.length > 120 ? `${one.slice(0, 119)}…` : one
+  })
 }
 
 export function trimDescription(d: string, max = MAX_DESCRIPTION) {
@@ -160,20 +192,9 @@ interface ToolSpec {
   effect: ToolEffect
 }
 
-/** "list_calendars" → "List calendars", "searchChats" → "Search chats" */
-export function toolLabel(name: string): string {
-  return humanName(
-    name
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .replace(/[-_.\s]+/g, ' ')
-      .trim()
-      .toLowerCase(),
-  )
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
 
-export function createConnectors(s: Services): ConnectorsService {
+export function createConnectors(s: Services, catalogue: Catalogue = createCatalogue()): ConnectorsService {
   const conns = new Map<string, McpConnection>()
   const health = new Map<string, { at: number; h: Health }>()
   /** quick checks going on: whoever asks meanwhile gets the same answer */
@@ -181,10 +202,15 @@ export function createConnectors(s: Services): ConnectorsService {
   /** bumped when what's known of a connector is forgotten: a check that started before then is about the old one */
   const forgotten = new Map<string, number>()
   const listeners = new Set<(e: ConnectorEvent) => void>()
+  /** connectors that are looked at for news, each with the next look */
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
   const pollFailing = new Map<string, string>()
-  /** built-ins being connected now, or why the last try failed */
+  /** the owner's plugins from the index */
+  const plugins = new Map<string, ConnectorDef>()
+  /** said that the owner isn't signed in, and nothing changed since */
+  const signedOutNow = new Set<string>()
+  /** being connected now, or why the last try failed */
   const flows = new Map<string, Flow>()
   /** step numbers never repeat, whatever was cancelled in between */
   let steps = 0
@@ -192,23 +218,57 @@ export function createConnectors(s: Services): ConnectorsService {
   const revisions = new Map<string, number>()
   /** bumped when a custom connector is created or removed: tools handed out before belong to the old one */
   const lives = new Map<string, number>()
-  let stopped = false
+  /** nothing is looked at for news before start() */
+  let stopped = true
 
   const changed = () => bus.publish({ type: 'connectors.changed' })
   /** the owner changed this connector: open chats pick up its new tools and rules at their next turn */
   const bump = (id: string) => revisions.set(id, (revisions.get(id) ?? 0) + 1)
 
   // ── which connectors exist ──
-  /** every connector: the built-ins in catalog order, then the owner's own by creation time */
+  const hooksOf = (id: string): PluginHooks => ({
+    pulled: () => catalogue.pulled(id),
+    signedOut: () => signedOutNow.has(id),
+    ask: (method, params, signal) => conn(defOrThrow(id)).request(method, params, signal),
+  })
+
+  /** the version on the disk is the one in use */
+  function usePlugin(id: string) {
+    const p = installed.get(id)
+    if (p) plugins.set(id, pluginDef(p, hooksOf(id)))
+  }
+  for (const { manifest } of installed.all()) {
+    if (readLinked(manifest.id)) usePlugin(manifest.id)
+    // igor was stopped while it was being connected, or disconnected
+    else installed.remove(manifest.id)
+  }
+
+  /**
+   * Every connector: the built-ins in their order, the plugins by name, what's being connected for the first time, then the owner's
+   * own by creation time (which keep an id a newer plugin has, too).
+   */
   function allDefs(): ConnectorDef[] {
-    return [...CATALOG, ...listRows().map(customDef)]
+    const own = listRows().map((row) => customDef(row, () => signedOutNow.has(row.id)))
+    const theirs = [...plugins.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    const defs = [...BUILTINS, ...theirs.filter((d) => !builtinById.has(d.id)), ...offered().filter((d) => flows.has(d.id))]
+    return [...defs.filter((d) => !own.some((o) => o.id === d.id)), ...own]
+  }
+
+  /** what's in the index besides */
+  function offered(): ConnectorDef[] {
+    const own = new Set(listRows().map((r) => r.id))
+    return catalogue
+      .entries()
+      .filter((e) => !own.has(e.manifest.id) && !plugins.has(e.manifest.id))
+      .map((e) => offeredDef(e, catalogue))
   }
 
   function defById(id: string): ConnectorDef | null {
-    const builtin = catalogById.get(id)
-    if (builtin) return builtin
     const row = getRow(id)
-    return row ? customDef(row) : null
+    if (row) return customDef(row, () => signedOutNow.has(id))
+    const def = builtinById.get(id) ?? plugins.get(id)
+    const entry = def ? null : catalogue.find(id)
+    return def ?? (entry && offeredDef(entry, catalogue))
   }
 
   function defOrThrow(id: string): ConnectorDef {
@@ -217,11 +277,11 @@ export function createConnectors(s: Services): ConnectorsService {
     return def
   }
 
-  const isCustom = (def: ConnectorDef) => !catalogById.has(def.id)
+  const isCustom = (def: ConnectorDef) => !def.manifest
 
-  /** built-ins are on once they're connected; what the owner added is on until they turn it off */
+  /** plugins are on once they're connected; what the owner added is on until they turn it off */
   function enabled(id: string): boolean {
-    if (catalogById.has(id)) return readLinked(id) !== null
+    if (!getRow(id)) return (builtinById.has(id) || plugins.has(id)) && readLinked(id) !== null
     const row = getDb().prepare('SELECT enabled FROM connector_setting WHERE id = ?').get(id) as { enabled: number } | undefined
     return row?.enabled !== 0
   }
@@ -232,8 +292,8 @@ export function createConnectors(s: Services): ConnectorsService {
       .run(id, on ? 1 : 0)
   }
 
-  /** built-ins that can't be connected from igor alone are listed only once what they need is there */
-  const listed = (def: ConnectorDef) => !def.available || enabled(def.id) || def.available()
+  /** what the owner has: their own, and what is connected or being connected */
+  const had = (def: ConnectorDef) => isCustom(def) || enabled(def.id) || flows.has(def.id)
 
   // ── per-tool policies: connector_setting.config = {"tools": {"<upstream name>": "ask"|"allow"|"off"}} ──
   function readConfig(id: string): Record<string, unknown> {
@@ -261,11 +321,16 @@ export function createConnectors(s: Services): ConnectorsService {
       .run(id, enabled(id) ? 1 : 0, JSON.stringify(config))
   }
 
-  /** why a tool handed out earlier can't run any more (connector removed or off, tool turned off), or null */
+  /** why a plugin of the owner's may not run any more, or null */
+  const pulled = (id: string) => (plugins.has(id) ? catalogue.pulled(id) : null)
+
+  /** why a tool handed out earlier can't run any more (connector removed, off or pulled, tool turned off), or null */
   function noLongerAllowed(id: string, tool: string, life: number): string | null {
     const def = defById(id)
     if (!def || (lives.get(id) ?? 0) !== life) return 'This connector was removed, so this was not done.'
     if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : "isn't connected any more"}, so this was not done.`
+    const why = pulled(id)
+    if (why) return `${def.name} was stopped, so this was not done: ${why}`
     if (policies(id)[tool] === 'off') return `This ${def.name} action is turned off, so it was not done.`
     return null
   }
@@ -301,6 +366,7 @@ export function createConnectors(s: Services): ConnectorsService {
     health.delete(id)
     checking.delete(id)
     doubted.delete(id)
+    signedOutNow.delete(id)
     forgotten.set(id, (forgotten.get(id) ?? 0) + 1)
   }
 
@@ -319,6 +385,13 @@ export function createConnectors(s: Services): ConnectorsService {
       checking.set(def.id, (going = mine))
     }
     return Promise.race([going, sleep(PATIENCE).then(() => health.get(def.id)?.h ?? going)])
+  }
+
+  function signOut(id: string) {
+    if (signedOutNow.has(id)) return
+    forgetHealth(id)
+    signedOutNow.add(id)
+    changed()
   }
 
   async function lookAt(def: ConnectorDef, thorough: boolean): Promise<Health> {
@@ -344,7 +417,7 @@ export function createConnectors(s: Services): ConnectorsService {
   /** a check that saw the account says what it's called now */
   function noteLinked(def: ConnectorDef, h: Health) {
     const cur = h.linked && readLinked(def.id)
-    if (!cur || (cur.account === h.linked!.account && cur.extra === (h.linked!.extra ?? null))) return
+    if (!cur || (cur.account === h.linked!.account && cur.extra === (h.linked!.extra ?? null) && cur.matrixId === (h.linked!.matrixId ?? null))) return
     writeLinked(def.id, h.linked!)
     changed()
   }
@@ -358,16 +431,21 @@ export function createConnectors(s: Services): ConnectorsService {
     } catch (e) {
       log.warn(`${def.id}: starting over failed`, errMsg(e))
     }
+    syncPolls()
   }
 
   /** connect in the background; each step arrives as connectors.changed */
-  function startConnect(def: ConnectorDef) {
+  function startConnect(def: ConnectorDef, home: string) {
     const cur = flows.get(def.id)
     if (cur?.step && cur.step.kind !== 'failed') return
-    const flow: Flow = new Flow(steps, () => {
-      steps = Math.max(steps, flow.last)
-      if (flows.get(def.id) === flow) changed()
-    })
+    const flow: Flow = new Flow(
+      steps,
+      () => {
+        steps = Math.max(steps, flow.last)
+        if (flows.get(def.id) === flow) changed()
+      },
+      home,
+    )
     flows.set(def.id, flow)
     flow.working(`Connecting ${def.name}`)
     let late = false
@@ -382,9 +460,11 @@ export function createConnectors(s: Services): ConnectorsService {
         if (values) writeValues(def.id, values)
         writeLinked(def.id, linked)
         log.info(`${def.id}: connected`)
-        await startOver(def)
+        usePlugin(def.id)
+        const now = defOrThrow(def.id)
+        await startOver(now)
         // learns its tools, too
-        await checkDef(def, CREATE_CHECK_TIMEOUT)
+        await checkDef(now, CREATE_CHECK_TIMEOUT)
       })
       .then(() => {
         if (flows.get(def.id) !== flow) return
@@ -410,7 +490,7 @@ export function createConnectors(s: Services): ConnectorsService {
     return !!flow
   }
 
-  const builtin = (id: string): ConnectorDef => {
+  const connectable = (id: string): ConnectorDef => {
     const def = defOrThrow(id)
     if (!def.connect) throw new ConnectorInputError(`${def.name} isn't connected this way.`)
     return def
@@ -418,11 +498,14 @@ export function createConnectors(s: Services): ConnectorsService {
 
   function linkOf(def: ConnectorDef, fix: ConnectorLink['fix'] = null): ConnectorLink | undefined {
     if (!def.connect) return undefined
-    return { via: def.via ?? def.name, ...(readLinked(def.id) ?? { account: null, extra: null }), fix, step: flows.get(def.id)?.step ?? null }
+    const linked = readLinked(def.id)
+    return { via: def.manifest?.via ?? def.name, account: linked?.account ?? null, extra: linked?.extra ?? null, fix, step: flows.get(def.id)?.step ?? null }
   }
 
   /** thorough check: deepCheck (or health), then start the MCP server and list its tools */
   async function checkDef(def: ConnectorDef, timeoutMs?: number) {
+    // it may be signed in by now, which only a new connection finds out
+    if (signedOutNow.has(def.id)) await dropConnection(def.id)
     const since = forgotten.get(def.id)
     let h: Health
     try {
@@ -451,7 +534,8 @@ export function createConnectors(s: Services): ConnectorsService {
   function conn(def: ConnectorDef): McpConnection {
     let c = conns.get(def.id)
     if (!c) {
-      const spec = def.mcp!
+      // a chat may still have a tool of the version before
+      const spec = defById(def.id)?.mcp ?? def.mcp!
       const created: McpConnection = new McpConnection({
         id: def.id,
         // read fresh: renaming a custom connector doesn't restart it
@@ -465,6 +549,7 @@ export function createConnectors(s: Services): ConnectorsService {
           if (conns.get(def.id) === created) kvSet(`connector.tools.${def.id}`, tools)
         },
         onElicit: (ctx, params) => elicit(def, ctx, params),
+        onSignedOut: () => signOut(def.id),
       })
       c = created
       conns.set(def.id, c)
@@ -510,32 +595,41 @@ export function createConnectors(s: Services): ConnectorsService {
     return conns.get(def.id)?.tools ?? kvGet<McpTool[]>(`connector.tools.${def.id}`)
   }
 
-  function visible(def: ConnectorDef, tools: McpTool[]) {
-    const hide = new Set(def.mcp?.hide ?? [])
-    return tools.filter((t) => !hide.has(t.name))
+  const specOf = (def: ConnectorDef, t: Pick<McpTool, 'name' | 'annotations'> & { description: string }): ToolSpec[] => {
+    const effect = effectOf(def, t)
+    return effect === 'off' ? [] : [{ name: t.name, description: saidOf(def, t.name).about ?? t.description, effect }]
   }
 
-  /** the tools igor knows a connector has (hidden ones left out), or null when an MCP server's list hasn't been seen yet */
+  /** the tools igor knows a connector has (those that are off left out), or null when an MCP server's list hasn't been seen yet */
   function knownTools(def: ConnectorDef): ToolSpec[] | null {
-    if (def.native) return def.native.tools().map((t) => ({ name: t.name, description: t.description, effect: t.effect }))
-    if (!def.mcp) return []
-    const list = cachedTools(def)
-    return list ? visible(def, list).map((t) => ({ name: t.name, description: t.description, effect: effectFor(def.mcp!, t) })) : null
+    // one that isn't connected yet has neither
+    const list = def.mcp ? cachedTools(def) : def.native ? [] : null
+    return list && [...(def.native?.tools() ?? []), ...list].flatMap((t) => specOf(def, t))
   }
+
+  /** until then, what the manifest says */
+  const promisedTools = (def: ConnectorDef): ToolSpec[] => Object.keys(def.manifest?.tools ?? {}).flatMap((name) => specOf(def, { name, description: '' }))
 
   // ── what the API shows ──
+  /** the address changes with the picture, so it can be kept for good */
+  const iconOf = (def: ConnectorDef) => (def.icon ? `/api/connectors/${def.id}/icon?${createHash('sha256').update(def.icon).digest('hex').slice(0, 8)}` : null)
+
   async function info(def: ConnectorDef): Promise<ConnectorInfo> {
-    const custom = isCustom(def)
     const pol = policies(def.id)
-    const toolCount = (knownTools(def) ?? []).filter((t) => pol[t.name] !== 'off').length
+    const toolCount = (knownTools(def) ?? promisedTools(def)).filter((t) => pol[t.name] !== 'off').length
     const base = {
       id: def.id,
       name: def.name,
       description: def.description,
-      icon: def.icon,
-      capabilities: def.capabilities,
+      icon: iconOf(def),
       toolCount,
-      custom,
+      custom: isCustom(def),
+      by: def.by ?? null,
+      source: def.source ?? null,
+      version: def.manifest?.version ?? null,
+      unofficial: def.manifest?.unofficial ?? false,
+      try: def.manifest?.try ?? null,
+      update: plugins.has(def.id) ? follow.waiting(def.id) : null,
     }
     const link = (fix?: ConnectorLink['fix']) => (def.connect ? { link: linkOf(def, fix) } : {})
     if (!enabled(def.id)) return { ...base, ...link(), state: 'disabled', stateDetail: null }
@@ -547,6 +641,13 @@ export function createConnectors(s: Services): ConnectorsService {
     // it works, but not for long
     return { ...base, ...link(h.fix), state: 'ready', stateDetail: null }
   }
+
+  const infos = () =>
+    Promise.all(
+      allDefs()
+        .filter(had)
+        .map((d) => info(d)),
+    )
 
   async function detailOf(def: ConnectorDef): Promise<ConnectorDetail> {
     let base = await info(def)
@@ -561,7 +662,8 @@ export function createConnectors(s: Services): ConnectorsService {
       base = await info(def)
     }
     const pol = policies(def.id)
-    const tools: ConnectorTool[] = (list ?? []).map((t) => ({
+    const promised = promisedTools(def)
+    const tools: ConnectorTool[] = (list ?? promised).map((t) => ({
       name: t.name,
       label: toolLabel(t.name),
       description: trimDescription(t.description, UI_DESCRIPTION),
@@ -569,21 +671,30 @@ export function createConnectors(s: Services): ConnectorsService {
       policy: pol[t.name] ?? 'default',
     }))
     const transport = isCustom(def) ? readTransport(def.id) : null
-    return { ...base, tools, toolsKnown: list !== null, transport: transport ? maskTransport(transport) : null }
+    return { ...base, tools, toolsKnown: list !== null || promised.length > 0, transport: transport ? maskTransport(transport) : null }
   }
 
   // ── tools for agents ──
-  function mcpToolDef(def: ConnectorDef, t: McpTool): ToolDef {
-    const spec = def.mcp!
-    const custom = spec.describe?.[t.name]
+  type ToolCode = Pick<ToolDef, 'description' | 'inputSchema' | 'timeoutMs' | 'describe' | 'run'>
+
+  function nativeCode(def: ConnectorDef, t: NativeTool): ToolCode {
+    const { deadline, registry } = nativeTimeouts(t)
     return {
-      name: toolName(def.id, t.name),
-      origin: def.id,
-      description: describeTool(spec, t),
+      description: t.description,
       inputSchema: t.inputSchema,
-      effect: effectFor(spec, t),
+      timeoutMs: registry,
+      describe: t.describe,
+      run: (args, ctx) => withDeadline(def.name, t.run(args, ctx), ctx.signal, deadline),
+    }
+  }
+
+  function mcpCode(def: ConnectorDef, t: McpTool): ToolCode {
+    const spec = def.mcp!
+    return {
+      description: spec.descriptions?.[t.name]?.(t.description) ?? t.description,
+      inputSchema: t.inputSchema,
       timeoutMs: mcpRegistryTimeout(spec),
-      describe: (args) => (custom ? custom(args) : callLine(def.name, t.name, args)),
+      describe: spec.describe?.[t.name],
       run: async (args, ctx) => {
         const r = await conn(def).callTool(t.name, args, ctx, spec.timeoutMs)
         const fix = spec.transform?.[t.name]
@@ -600,41 +711,33 @@ export function createConnectors(s: Services): ConnectorsService {
 
   async function toolsFor(def: ConnectorDef): Promise<ToolDef[]> {
     const pol = policies(def.id)
-    if (def.native) {
-      return def.native.tools().flatMap((t) => {
-        const { deadline, registry } = nativeTimeouts(t)
-        const d = withPolicy(
-          def,
-          t.name,
-          {
-            name: toolName(def.id, t.name),
-            origin: def.id,
-            description: trimDescription(t.description),
-            inputSchema: t.inputSchema,
-            effect: t.effect,
-            timeoutMs: registry,
-            describe: t.describe ?? ((args) => callLine(def.name, t.name, args)),
-            run: (args, ctx) => withDeadline(def.name, t.run(args, ctx), ctx.signal, deadline),
-          },
-          pol[t.name],
-        )
-        return d ? [d] : []
-      })
-    }
-    if (!def.mcp) return []
-    let list = cachedTools(def)
+    let list = def.mcp ? cachedTools(def) : []
     if (!list) {
       try {
         list = await conn(def).listTools()
       } catch (e) {
         log.warn(`${def.id}: no tools (${errMsg(e)})`)
-        return []
+        list = []
       }
     }
-    return visible(def, list).flatMap((t) => {
-      const d = withPolicy(def, t.name, mcpToolDef(def, t), pol[t.name])
+    /** with what the manifest and the owner say about it */
+    const give = (t: Pick<McpTool, 'name' | 'annotations'>, code: ToolCode): ToolDef[] => {
+      const effect = effectOf(def, t)
+      if (effect === 'off') return []
+      const { about, line } = saidOf(def, t.name)
+      const tool: ToolDef = {
+        ...code,
+        name: toolName(def.id, t.name),
+        origin: def.id,
+        description: trimDescription(about ?? code.description),
+        effect,
+        words: wordsOf(def, t.name),
+        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, t.name, args))),
+      }
+      const d = withPolicy(def, t.name, tool, pol[t.name])
       return d ? [d] : []
-    })
+    }
+    return [...(def.native?.tools() ?? []).flatMap((t) => give(t, nativeCode(def, t))), ...list.flatMap((t) => give(t, mcpCode(def, t)))]
   }
 
   // ── throwaway test connection ──
@@ -683,7 +786,6 @@ export function createConnectors(s: Services): ConnectorsService {
 
   async function pollOnce(def: ConnectorDef) {
     const src = def.events!
-    if (!enabled(def.id)) return
     const h = await healthOf(def)
     if (h.state === 'needs_setup') return
     const ac = new AbortController()
@@ -704,23 +806,83 @@ export function createConnectors(s: Services): ConnectorsService {
     }
   }
 
-  function schedulePoll(def: ConnectorDef, delay: number) {
-    if (stopped) return
+  /** it's connected, has news, and somebody wants to know */
+  function polled(def: ConnectorDef | null): def is ConnectorDef & { events: EventSource } {
+    return !!def?.events && enabled(def.id) && (def.events.onDemand?.wanted() ?? true)
+  }
+
+  function schedulePoll(id: string, delay: number) {
     const t = setTimeout(async () => {
-      await pollOnce(def).catch((e) => log.error(`${def.id} events crashed`, e))
-      schedulePoll(def, def.events!.intervalMs)
+      const def = defById(id)
+      if (polled(def)) await pollOnce(def).catch((e) => log.error(`${id} events crashed`, e))
+      // not when it was disconnected or started afresh meanwhile
+      if (pollTimers.get(id) !== t) return
+      const now = defById(id)
+      if (polled(now)) schedulePoll(id, now.events.intervalMs)
+      else pollTimers.delete(id)
     }, delay)
     t.unref()
-    pollTimers.set(def.id, t)
+    pollTimers.set(id, t)
+  }
+
+  /** what is connected and has news is looked at, the rest isn't (any more) */
+  function syncPolls() {
+    if (stopped) return
+    const defs = allDefs().filter(polled)
+    for (const [id, t] of pollTimers) {
+      if (defs.some((d) => d.id === id)) continue
+      clearTimeout(t)
+      pollTimers.delete(id)
+    }
+    let i = 0
+    for (const def of defs) if (!pollTimers.has(def.id)) schedulePoll(def.id, 5_000 + 2_000 * i++)
+  }
+
+  // ── plugins from the index ──
+  const follow = createFollow({
+    catalogue,
+    busy: (id) => (conns.get(id)?.busy ?? 0) > 0,
+    replaced(id) {
+      usePlugin(id)
+      kvDelete(`connector.tools.${id}`)
+      void startOver(plugins.get(id)!)
+      changed()
+    },
+    pulled({ manifest: { id, name } }, why) {
+      void dropConnection(id)
+      bump(id)
+      changed()
+      if (why) tellOwner(id, `${name} was stopped. ${why} ${settings().publicUrl}/plugins/${id}`)
+    },
+    changed,
+  })
+
+  /** in the chat of one assistant that uses it, one on Matrix if there is one */
+  function tellOwner(id: string, text: string) {
+    const mine = s.agents.list().filter((a) => a.connectors.includes(id))
+    const who = mine.find((a) => s.matrix.status(a.id)?.roomId) ?? mine[0]
+    if (who) s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
   }
 
   return {
-    list: () =>
-      Promise.all(
-        allDefs()
-          .filter(listed)
-          .map((d) => info(d)),
-      ),
+    list: infos,
+
+    async plugins() {
+      // what's new in it comes as connectors.changed
+      void catalogue.refresh()
+      const builtins = allDefs().filter((d) => builtinById.has(d.id) && (!d.available || d.available()))
+      return [...builtins, ...offered()]
+        .filter((d) => !had(d))
+        .map((d): PluginInfo => ({
+          id: d.id,
+          name: d.name,
+          description: d.description,
+          icon: iconOf(d)!,
+          category: d.manifest!.category,
+          by: d.by ?? null,
+          unofficial: d.manifest!.unofficial ?? false,
+        }))
+    },
 
     async get(id) {
       const def = defById(id)
@@ -742,50 +904,60 @@ export function createConnectors(s: Services): ConnectorsService {
       return info(def)
     },
 
-    async connect(id) {
-      const def = builtin(id)
-      startConnect(def)
+    async connect(id, home) {
+      const def = connectable(id)
+      const why = pulled(id)
+      if (why) throw new ConnectorInputError(why)
+      startConnect(def, home)
       return detailOf(def)
     },
 
     async answerConnect(id, n, values) {
-      const def = builtin(id)
+      const def = connectable(id)
       if (!flows.get(id)?.answer(n, values)) throw new ConnectorInputError('That question is over. Look at what it asks now.')
       return detailOf(def)
     },
 
     async actConnect(id, n) {
-      const def = builtin(id)
+      const def = connectable(id)
       if (!(await flows.get(id)?.perform(n))) throw new ConnectorInputError('That step is over. Look at what it needs now.')
       return detailOf(def)
     },
 
     async cancelConnect(id) {
-      const def = builtin(id)
+      const def = connectable(id)
       if (stopConnect(id)) changed()
       return detailOf(def)
     },
 
     async openApp(id) {
-      const def = builtin(id)
+      const def = connectable(id)
       if (!def.open) throw new ConnectorInputError(`${def.name} has no app to open.`)
       await def.open()
     },
 
     async disconnect(id) {
-      const def = builtin(id)
+      const def = connectable(id)
+      if (isCustom(def)) throw new ConnectorInputError(`${def.name} is yours: remove it instead.`)
       stopConnect(id)
       // first what its tools run on, then its sign-in
       await Promise.race([dropConnection(id), sleep(4_000)])
       try {
         await def.disconnect?.()
       } finally {
-        writeLinked(id, null)
+        if (builtinById.has(id)) writeLinked(id, null)
+        else {
+          plugins.delete(id)
+          fs.rmSync(connectorDir(id), { recursive: true, force: true })
+          installed.remove(id)
+          for (const key of [`connector.tools.${id}`, `connector.${id}.since`, `connector.${id}.pulled`]) kvDelete(key)
+        }
         log.info(`${id}: disconnected`)
         await startOver(def)
         changed()
       }
-      return detailOf(def)
+      // one that isn't in the index any more is gone for good
+      return detailOf(defById(id) ?? def)
     },
 
     async check(id) {
@@ -797,7 +969,7 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async update(id, patch) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is built in: its name, description and how it runs can't be changed.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin: its name, description and how it runs can't be changed.`)
       const row = getRow(id)!
       const name = patch.name !== undefined ? checkName(patch.name) : row.name
       const description = patch.description !== undefined ? checkDescription(patch.description) : row.description
@@ -806,6 +978,8 @@ export function createConnectors(s: Services): ConnectorsService {
         const saved = readTransport(id)
         const next = resolveTransport(patch.transport, saved)
         if (JSON.stringify(next) !== JSON.stringify(saved)) transport = next
+        // signed in there, not here
+        if (next.kind !== 'url' || saved?.kind !== 'url' || next.url !== saved.url) fs.rmSync(oauthFile(id), { force: true })
       }
       if (transport) writeTransport(id, transport)
       getDb().prepare('UPDATE custom_connector SET name = ?, description = ? WHERE id = ?').run(name, description, id)
@@ -819,6 +993,14 @@ export function createConnectors(s: Services): ConnectorsService {
       changed()
       return detailOf(defOrThrow(id))
     },
+
+    async takeUpdate(id) {
+      defOrThrow(id)
+      await follow.take(id)
+      return detailOf(defOrThrow(id))
+    },
+
+    icon: (id) => defById(id)?.icon ?? null,
 
     async setToolPolicy(id, tool, policy) {
       const def = defOrThrow(id)
@@ -838,11 +1020,11 @@ export function createConnectors(s: Services): ConnectorsService {
       const name = checkName(input.name)
       const description = checkDescription(input.description)
       const transport = resolveTransport(input.transport, null)
-      const id = slugId(name, (x) => !!getRow(x) || fs.existsSync(connectorDir(x)))
+      const id = slugId(name, (x) => !!getRow(x) || !!defById(x) || catalogue.pulled(x) !== null || fs.existsSync(connectorDir(x)))
       writeTransport(id, transport)
       try {
         tx(() => {
-          getDb().prepare('INSERT INTO custom_connector (id, name, description, icon, created_at) VALUES (?, ?, ?, ?, ?)').run(id, name, description, 'plug', now())
+          getDb().prepare('INSERT INTO custom_connector (id, name, description, created_at) VALUES (?, ?, ?, ?)').run(id, name, description, now())
           // nothing left over from an earlier connector with the same id
           getDb().prepare('DELETE FROM connector_setting WHERE id = ?').run(id)
           kvDelete(`connector.tools.${id}`)
@@ -865,7 +1047,7 @@ export function createConnectors(s: Services): ConnectorsService {
     async test(input) {
       if ('id' in input) {
         const def = defOrThrow(input.id)
-        if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is built in; use Check again instead.`)
+        if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin; use Check again instead.`)
         return testTransport(def.name, resolveTransport(input.transport, readTransport(def.id)))
       }
       const name = input.name?.trim().slice(0, LIMITS.name) || 'The connector'
@@ -874,7 +1056,8 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async remove(id) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is built in and can't be removed; you can disconnect it instead.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin and can't be removed; you can disconnect it instead.`)
+      stopConnect(id)
       tx(() => {
         getDb().prepare('DELETE FROM custom_connector WHERE id = ?').run(id)
         getDb().prepare('DELETE FROM connector_setting WHERE id = ?').run(id)
@@ -884,6 +1067,8 @@ export function createConnectors(s: Services): ConnectorsService {
       void dropConnection(id)
       bump(id)
       lives.set(id, (lives.get(id) ?? 0) + 1)
+      // it has read its sign-in by the time that's gone
+      void def.disconnect?.()
       removeFiles(id)
       for (const a of s.agents.list()) {
         if (a.connectors.includes(id)) await s.agents.update(a.id, { connectors: a.connectors.filter((c) => c !== id) })
@@ -896,7 +1081,7 @@ export function createConnectors(s: Services): ConnectorsService {
       const out: ToolDef[] = []
       for (const id of new Set(ids)) {
         const def = defById(id)
-        if (!def || !enabled(id)) continue
+        if (!def || !enabled(id) || pulled(id)) continue
         const h = await healthOf(def)
         if (h.state === 'needs_setup') continue // "app not running" still lists tools: calls explain the problem
         out.push(...(await toolsFor(def)))
@@ -906,13 +1091,33 @@ export function createConnectors(s: Services): ConnectorsService {
 
     revision: (id) => revisions.get(id) ?? 0,
 
+    words(name) {
+      const called = normalizeToolName(name)
+      const def = called.includes('_') ? defById(called.slice(0, called.indexOf('_'))) : null
+      if (!def) return null
+      const tool = (knownTools(def) ?? promisedTools(def)).find((t) => toolName(def.id, t.name) === called)
+      return wordsOf(def, tool?.name ?? called.slice(def.id.length + 1))
+    },
+
+    watchable: (ids) =>
+      ids.flatMap((id) => {
+        const def = defById(id)
+        return def?.events && def.manifest?.watch && enabled(id) ? [{ id, watch: def.manifest.watch }] : []
+      }),
+
+    watching(id) {
+      const news = defById(id)?.events?.onDemand
+      // the rest are looked at all the time
+      if (!news) return
+      pollAborts.get(id)?.abort()
+      pollAborts.delete(id)
+      news.fromNow()
+      clearTimeout(pollTimers.get(id))
+      if (!stopped) schedulePoll(id, 0)
+    },
+
     async readyIds() {
-      const all = await Promise.all(
-        allDefs()
-          .filter(listed)
-          .map((d) => info(d)),
-      )
-      return all.filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)
+      return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)
     },
 
     onEvent(fn) {
@@ -924,12 +1129,11 @@ export function createConnectors(s: Services): ConnectorsService {
       stopped = false
       const left = endLeftovers()
       if (left.length) log.info(`ended ${left.length} connector program(s) left over from an igor that crashed`)
-      const defs = allDefs()
-      let i = 0
-      for (const def of defs) if (def.events) schedulePoll(def, 5_000 + 2_000 * i++)
+      syncPolls()
+      follow.start()
       // first run ever: learn each MCP connector's tool list once so the UI and agents see it
       void Promise.all(
-        defs.map(async (d) => {
+        allDefs().map(async (d) => {
           if (!d.mcp || !enabled(d.id) || cachedTools(d)) return
           if ((await healthOf(d)).state === 'ready') await conn(d).listTools()
         }),
@@ -938,11 +1142,12 @@ export function createConnectors(s: Services): ConnectorsService {
 
     async stop() {
       stopped = true
+      follow.stop()
       for (const t of pollTimers.values()) clearTimeout(t)
       pollTimers.clear()
       for (const ac of pollAborts.values()) ac.abort()
       for (const id of flows.keys()) stopConnect(id)
-      await Promise.allSettled([...[...conns.values()].map((c) => c.stop()), ...CATALOG.map((d) => d.native?.stop?.())])
+      await Promise.allSettled([...[...conns.values()].map((c) => c.stop()), ...BUILTINS.map((d) => d.native?.stop?.())])
     },
   }
 }

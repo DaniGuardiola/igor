@@ -15,9 +15,12 @@
     "esModuleInterop": true,
     "types": ["node", "vite/client"],
     "paths": {
+      "igor/plugin": ["./src/plugin/index.ts"],
+      "@server/*": ["./src/server/*"],
       "@shared/*": ["./src/shared/*"],
       "@web/*": ["./src/web/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "plugins"],
+  "exclude": ["src/plugin/host.ts"]
 }
