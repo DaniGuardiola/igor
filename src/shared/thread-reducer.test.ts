@@ -392,3 +392,14 @@ test("a turn the owner didn't start is private while it runs, until they write i
   assert.equal(s.live?.private, false)
   assert.equal(s.running, true)
 })
+
+test("a connector's call keeps the words it started with", () => {
+  const words = { doing: 'Searching mail', done: 'Searched mail', from: 'mail' }
+  const s = apply(
+    loaded(),
+    ev('RUN_STARTED', { runId: 'r1' }),
+    ev('TOOL_CALL_START', { toolCallId: 'c1', toolCallName: 'mail_search', words }),
+    ev('TOOL_CALL_RESULT', { toolCallId: 'c1', content: 'Found 2 mails' }),
+  )
+  assert.deepEqual(s.live?.parts, [{ type: 'tool', toolCallId: 'c1', name: 'mail_search', words, args: '', status: 'done', result: 'Found 2 mails' }])
+})

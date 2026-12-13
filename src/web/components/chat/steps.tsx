@@ -4,11 +4,15 @@ import { useState } from 'react'
 import type { MessagePart } from '@shared/types'
 import { describeTool, parseArgs, summarizeSteps } from '@shared/tool-labels'
 import { cn } from '@web/lib/utils'
-import { ToolIcon } from '../icons'
+import { useConnectors } from '@web/lib/queries'
+import { ConnectorIcon, ToolIcon } from '../icons'
 import { Spinner } from '../ui/spinner'
 
 /** steps: tool calls, thinking, and a private turn's own note */
 export type StepPart = Extract<MessagePart, { type: 'tool' } | { type: 'thinking' }> | { type: 'text'; text: string; private: true }
+
+/** the logo of a connector (ToolWords.from); none: it has none, or it isn't there any more */
+const useLogo = (from: string | null | undefined) => useConnectors().data?.find((c) => c.id === from)?.icon ?? null
 
 /**
  * A run of tool calls and thinking, folded to one quiet line ("Checked mail · searched calendar").
@@ -19,7 +23,10 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
   const current = live ? [...parts].reverse().find((p) => p.type === 'tool' && p.status === 'running') : undefined
   const thinkingNow = live && !current && parts[parts.length - 1]?.type === 'thinking'
   const writingNow = live && !current && parts[parts.length - 1]?.type === 'text'
-  const toolCount = parts.filter((p) => p.type === 'tool').length
+  const tools = parts.filter((p) => p.type === 'tool')
+  const toolCount = tools.length
+  // the line starts with what it did first
+  const logo = useLogo(tools[0]?.words?.from)
   const note = toolCount === 0 && parts.some((p) => p.type === 'text')
   const failed = parts.some((p) => p.type === 'tool' && (p.status === 'error' || p.status === 'denied'))
 
@@ -57,6 +64,8 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
             <NotebookPen className="size-3.5" strokeWidth={1.75} />
           ) : toolCount === 0 ? (
             <Lightbulb className="size-3.5" strokeWidth={1.75} />
+          ) : logo ? (
+            <ConnectorIcon name={logo} className="size-3.5" />
           ) : (
             <Check className="size-3.5" strokeWidth={2} />
           )}
@@ -91,6 +100,7 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
 function ToolStep({ part }: { part: Extract<MessagePart, { type: 'tool' }> }) {
   const [open, setOpen] = useState(false)
   const l = describeTool(part)
+  const logo = useLogo(l.from)
   const args = parseArgs(part.args)
   const hasDetail = (args && Object.keys(args).length > 0) || !!part.result
   return (
@@ -102,7 +112,7 @@ function ToolStep({ part }: { part: Extract<MessagePart, { type: 'tool' }> }) {
         aria-expanded={hasDetail ? open : undefined}
         className="-mx-2 flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] text-muted-foreground enabled:hover:bg-accent/70 enabled:hover:text-foreground"
       >
-        <ToolIcon kind={l.kind} className="size-3.5 shrink-0" />
+        {l.from ? <ConnectorIcon name={logo} className="size-3.5 shrink-0" /> : <ToolIcon kind={l.kind} className="size-3.5 shrink-0" />}
         <span className={cn('shrink-0', part.status === 'running' && 'shimmer-text')}>{l.label}</span>
         {l.detail ? <span className="min-w-0 truncate text-subtle-foreground">{l.detail}</span> : null}
         <span className="ml-auto flex shrink-0 items-center">

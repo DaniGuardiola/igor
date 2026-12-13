@@ -10,7 +10,7 @@ import { bus } from '../bus'
 import { getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
-import { RunFold } from './fold'
+import { cleanToolName, RunFold } from './fold'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
 import { localParts, shortDay } from '../scheduler/time'
@@ -772,6 +772,11 @@ export function createConversation(
       if (noteLines.length) input.text = `[igor · changes the owner made]\n${noteLines.join('\n')}\n\n${input.text}`
       live.phase = 'streaming'
       const outcome = await consume(entry.session.send(input, { runId, ctx }), live, (ev) => {
+        if (ev.type === 'TOOL_CALL_START') {
+          // kept with the call, so it reads the same everywhere, also when the plugin is gone
+          const words = s.connectors.words(cleanToolName(String(ev.toolCallName ?? '')))
+          if (words) ev = { ...ev, words }
+        }
         s.threads.appendEvent(thread.id, runId, ev)
         fold.add(ev)
       })
