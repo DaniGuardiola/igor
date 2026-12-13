@@ -33,7 +33,7 @@ export function usePages(count: number, first: number) {
 type PagesNow = ReturnType<typeof usePages>
 
 export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: PagesNow; label: string; tabs: { label: string; icon: IconType }[] }) {
-  const { fontScale } = useWindowDimensions()
+  const window = useWindowDimensions()
   const [width, setWidth] = useState(0)
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: (place.get() * width) / count }] }))
   return (
@@ -48,10 +48,10 @@ export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: Page
             accessibilityRole="tab"
             accessibilityLabel={t.label}
             accessibilityState={{ selected: i === at }}
-            className="h-9 flex-1 flex-row items-center justify-center gap-1.5 px-1"
+            className="h-9 flex-1 flex-row items-center justify-center gap-1.5"
           >
             {/* large words take its place */}
-            {fontScale < 1.3 ? <Icon of={t.icon} className={cn('size-4', i === at ? 'text-foreground' : 'text-muted-foreground')} /> : null}
+            {window.width / window.fontScale > 340 ? <Icon of={t.icon} className={cn('size-4', i === at ? 'text-foreground' : 'text-muted-foreground')} /> : null}
             <Words className={cn('shrink text-[13px] font-medium', i === at ? 'text-foreground' : 'text-muted-foreground')}>{t.label}</Words>
           </Pressable>
         ))}

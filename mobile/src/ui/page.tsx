@@ -143,7 +143,7 @@ const ROW = '-mt-px min-h-14 flex-row items-center gap-3.5 border-t border-borde
 
 /** With a value beside it, it's the value that gives way. */
 const RowText = ({ title, detail, hasValue }: Pick<RowProps, 'title' | 'detail'> & { hasValue?: boolean }) => (
-  <View className={hasValue && !detail ? 'max-w-[75%] shrink-0 grow' : 'min-w-0 flex-1'}>
+  <View className={hasValue && !detail ? 'max-w-[75%] shrink-0' : 'min-w-0 flex-1'}>
     <Text className="text-[15px] font-medium">{title}</Text>
     {detail ? <Text className="text-[13px] text-muted-foreground">{detail}</Text> : null}
   </View>
@@ -157,7 +157,11 @@ export function Row(props: RowProps) {
     <>
       {icon}
       <RowText {...props} hasValue={!!children} />
-      {typeof children === 'string' ? <Text className="min-w-0 shrink truncate text-[14px] text-muted-foreground">{children}</Text> : children}
+      {children ? (
+        <View className="ml-auto min-w-0 shrink flex-row items-center gap-3.5">
+          {typeof children === 'string' ? <Text className="min-w-0 shrink truncate text-[14px] text-muted-foreground">{children}</Text> : children}
+        </View>
+      ) : null}
       {onPress ? <Icon of={ChevronRight} className="text-subtle-foreground" /> : null}
     </>
   )
