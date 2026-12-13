@@ -275,6 +275,8 @@ export interface ConnectorsService {
   watching(id: string): void
   /** a deleted watch is back: its connector goes on from where it was */
   watchingAgain(): void
+  /** the last look there for news failed: why, and since when they do (null: it isn't connected) */
+  cantLook(id: string): { since: string | null; why: string } | null
   /** ids of connectors that are ready (default set for a new agent) */
   readyIds(): Promise<string[]>
   /** subscribe to connector event sources (new mail, new chat message) */

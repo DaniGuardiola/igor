@@ -521,6 +521,43 @@ test('news: only while somebody waits for it, from then on, and nothing twice', 
   assert.equal(heard[0].summary, `High water ${then} to ${then + 1}`, 'back, and nothing in between is lost')
 })
 
+test('a service that can’t be looked at: its page says so, and a chat that waits for it, once', async (t) => {
+  const watch = { what: 'high water', every: 3600, match: { place: { in: ['place'], help: 'where' } }, example: { place: 'Brest' } }
+  const body = `watch: async (_, { dir }) => { if (!fs.existsSync(dir + '/well')) throw new Error('The service says 500.'); return { since: 1, events: [] } }, tools: { ${HIGH} },`
+  const igor = await setup(t, v('1.0.0', { watch }, body))
+  const { c, k } = igor
+  await c.start()
+  await newAgent(k.s)
+  await connect(igor, 'tides')
+  const who = await newAgent(k.s)
+  // each hour is a short one
+  const real = setTimeout
+  getDb().exec('DELETE FROM watch')
+  let looks = 0
+  t.mock.method(globalThis, 'setTimeout', ((fn: () => void, ms?: number) => real(fn, ms === 3_600_000 ? (looks++, 30) : ms)) as typeof setTimeout)
+  getDb()
+    .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, repeat, status, created_at) VALUES ('w2', ?, 'tides', 'high water in Brest', '{}', 't', 1, 'active', ?)")
+    .run(who.id, now())
+  assert.equal(c.cantLook('tides'), null)
+  c.watching('tides')
+  await waitFor(() => looks > 0, 3_000, 'the first look')
+  assert.equal(c.cantLook('tides')!.why, 'The service says 500.')
+  assert.equal((await c.get('tides'))!.state, 'ready', 'one that fails is nothing yet')
+  await waitFor(() => looks > 4, 3_000, 'more of them')
+  assert.deepEqual(state(await c.detail('tides')), ['error', 'igor can’t look for high water: The service says 500.', undefined])
+  assert.deepEqual(
+    k.outbound.map((o) => [o.agentId, (o.message.parts[0] as { text: string }).text]),
+    [[who.id, 'igor can’t look at Tides, so it isn’t watching for “high water in Brest”. http://localhost:7420/plugins/tides']],
+  )
+
+  fs.writeFileSync(path.join(connectorDir('tides'), 'data/well'), '')
+  await waitFor(() => c.cantLook('tides') === null, 3_000, 'a look that works')
+  assert.equal((await c.get('tides'))!.state, 'ready')
+  await c.disconnect('tides')
+  assert.equal(c.cantLook('tides')!.why, 'It isn’t connected.')
+  schedulerStore.cancelWatch('w2')
+})
+
 test('igor starts again: they are there, and one that was never connected isn’t', async (t) => {
   const igor = await setup(t, v('1.0.0'))
   await connect(igor, 'tides')

@@ -348,7 +348,8 @@ They run on the Mac, not in the computer: some need its apps (Bridge, Beeper Des
 assistants can read them.
 
 Event sources (new mail, new chat message) feed **watches** without calling the model unless a watch
-matches.
+matches. When a source can't be looked at for an hour, its page
+says so and one chat hears it once; a watch that ends meanwhile is told that nobody looked, not that nothing arrived.
 
 ## Computer (`src/server/computer`, `computer/`)
 

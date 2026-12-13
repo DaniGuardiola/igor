@@ -108,6 +108,10 @@ export const schedulerStore = {
   listWatches(agentId: string): Watch[] {
     return (getDb().prepare("SELECT * FROM watch WHERE agent_id = ? AND status = 'active' ORDER BY created_at DESC").all(agentId) as Row[]).map(toWatch)
   },
+  /** what is waited for of this connector */
+  watchesOn(source: string): Watch[] {
+    return (getDb().prepare("SELECT * FROM watch WHERE source = ? AND status = 'active' ORDER BY created_at").all(source) as Row[]).map(toWatch)
+  },
   /** somebody waits for something of this connector */
   isWatched(source: string): boolean {
     return getDb().prepare("SELECT 1 FROM watch WHERE source = ? AND status = 'active' LIMIT 1").get(source) !== undefined
@@ -300,8 +304,16 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         if (Number(db.prepare("UPDATE watch SET status = 'expired' WHERE id = ? AND status = 'active'").run(w.id).changes) === 0) continue
         log.info(`watch ${w.id} expired${w.onTimeout ? ', running its timeout task' : ''}`)
         if (w.onTimeout) {
-          const context = `[watch ${w.id} timed out · set ${formatLocal(new Date(w.createdAt), tz())}]\nNothing matching "${w.description}" arrived by ${formatLocal(new Date(w.expiresAt!), tz())}.\n`
-          void start(`watch ${w.id}`, s.conversation.startTask(w.agentId, { title: `No news: ${short(w.description, 50)}`, context, task: w.onTimeout, from: { kind: 'watch', id: w.id } }))
+          const blind = s.connectors.cantLook(w.source)
+          const by = formatLocal(new Date(w.expiresAt!), tz())
+          const came = blind
+            ? `igor couldn't look at ${w.source}${blind.since ? ` from ${formatLocal(new Date(blind.since), tz())} on` : ''} (${blind.why}), so "${w.description}" may have arrived by ${by} without anybody noticing.`
+            : `Nothing matching "${w.description}" arrived by ${by}.`
+          const context = `[watch ${w.id} timed out · set ${formatLocal(new Date(w.createdAt), tz())}]\n${came}\n`
+          void start(
+            `watch ${w.id}`,
+            s.conversation.startTask(w.agentId, { title: `${blind ? 'Couldn’t look' : 'No news'}: ${short(w.description, 50)}`, context, task: w.onTimeout, from: { kind: 'watch', id: w.id } }),
+          )
         }
         changed(w.agentId)
       }

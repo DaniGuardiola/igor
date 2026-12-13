@@ -13,6 +13,7 @@ import type { ConnectorEvent, ConnectorsService, Services } from '../services'
 import { bareTool, effectIn, labelOf, toolLabel, toolName, type Manifest } from '@shared/plugin'
 import { settings } from '../config'
 import { ownerTimezone } from '../owner'
+import { schedulerStore } from '../scheduler/scheduler'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 import { BUILTINS, builtinById } from '../plugins/builtin'
@@ -69,6 +70,8 @@ const PATIENCE = 3_000
 const DOUBTED_TTL = 60_000
 const WEEK = 7 * 24 * 60 * 60_000
 const ENDINGS_EVERY = 6 * 60 * 60_000
+/** looks for news that fail for this long are worth a word */
+const BLIND_AFTER = 60 * 60_000
 const MAX_DESCRIPTION = 1500
 const NATIVE_DEADLINE = 240_000
 const MCP_TIMEOUT = 120_000
@@ -219,6 +222,17 @@ interface ToolSpec {
   effect: ToolEffect
 }
 
+/** looks for news that failed one after the other, up to the last one. Counted in looks: a Mac that slept didn't fail. */
+interface Blind {
+  since: string
+  why: string
+  looks: number
+  /** the owner was told */
+  told: boolean
+}
+const blindKey = (id: string) => `connector.${id}.blind`
+const isLong = (src: EventSource, b: Blind | null) => !!b && b.looks > 1 && b.looks * src.intervalMs >= BLIND_AFTER
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
 
 export function createConnectors(s: Services, catalogue: Catalogue = createCatalogue()): ConnectorsService {
@@ -232,7 +246,6 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   /** connectors that are looked at for news, each with the next look */
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
-  const pollFailing = new Map<string, string>()
   /** the owner's plugins from the index */
   const plugins = new Map<string, ConnectorDef>()
   /** said that the owner isn't signed in, and nothing changed since */
@@ -459,6 +472,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     } catch (e) {
       log.warn(`${def.id}: starting over failed`, errMsg(e))
     }
+    kvDelete(blindKey(def.id))
     syncPolls()
   }
 
@@ -677,6 +691,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const c = def.mcp ? conns.get(def.id) : undefined
     if (c?.state === 'starting') return { ...base, ...link(), state: 'starting', stateDetail: null }
     if (c?.state === 'error') return { ...base, ...link(), state: 'error', stateDetail: c.lastError }
+    const blind = polled(def) ? kvGet<Blind>(blindKey(def.id)) : null
+    if (blind && isLong(def.events!, blind)) return { ...base, ...link(), state: 'error', stateDetail: `igor can’t look for ${def.manifest?.watch?.what ?? 'news'}: ${blind.why}` }
     return { ...base, ...link(), state: 'ready', stateDetail: null, ...ends }
   }
 
@@ -827,23 +843,45 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   async function pollOnce(def: ConnectorDef) {
     const src = def.events!
     const h = await healthOf(def)
-    if (h.state === 'needs_setup') return
+    if (h.state !== 'ready') return couldNotLook(def, src, h.detail ?? 'It isn’t working right now.')
     const ac = new AbortController()
     pollAborts.set(def.id, ac)
     const deadline = setTimeout(() => ac.abort(), Math.min(src.intervalMs * 2, 120_000))
     try {
       await src.poll(emit, ac.signal)
-      if (pollFailing.has(def.id)) log.info(`${def.id} events: working again`)
-      pollFailing.delete(def.id)
+      if (pollAborts.get(def.id) !== ac || !kvGet(blindKey(def.id))) return
+      log.info(`${def.id} events: working again`)
+      kvDelete(blindKey(def.id))
+      changed()
     } catch (e) {
-      if (pollAborts.get(def.id) !== ac) return // what it looked at is over
-      const m = ac.signal.aborted && !stopped ? 'timed out' : errMsg(e)
-      if (pollFailing.get(def.id) !== m) log.warn(`${def.id} events: ${m}`)
-      pollFailing.set(def.id, m)
+      if (stopped || pollAborts.get(def.id) !== ac) return // what it looked at is over
+      couldNotLook(def, src, ac.signal.aborted ? `${def.name} didn’t answer in time.` : errMsg(e))
     } finally {
       clearTimeout(deadline)
       if (pollAborts.get(def.id) === ac) pollAborts.delete(def.id)
     }
+  }
+
+  /** One failed look is nothing. When it goes on, its page says so, and a chat does once if an assistant waits for something there. */
+  function couldNotLook(def: ConnectorDef, src: EventSource, why: string) {
+    const was = kvGet<Blind>(blindKey(def.id))
+    if (was?.why !== why) log.warn(`${def.id} events: ${why}`)
+    const is: Blind = { since: was?.since ?? now(), why: why.slice(0, 300), looks: (was?.looks ?? 0) + 1, told: was?.told ?? false }
+    if (isLong(src, is) && !is.told) is.told = tellBlind(def)
+    kvSet(blindKey(def.id), is)
+    if (isLong(src, is) && !isLong(src, was)) changed()
+  }
+
+  function tellBlind(def: ConnectorDef): boolean {
+    const watches = schedulerStore.watchesOn(def.id)
+    if (!watches.length) return false
+    const what = watches.slice(0, 3).map((w) => `“${w.description}”`)
+    if (watches.length > 3) what.push(`${watches.length - 3} more`)
+    return tellOwner(
+      def.id,
+      `igor can’t look at ${def.name}, so it isn’t watching for ${new Intl.ListFormat('en-GB').format(what)}. ${settings().publicUrl}/plugins/${def.id}`,
+      s.agents.list().filter((a) => watches.some((w) => w.agentId === a.id)),
+    )
   }
 
   /** it's connected, has news, and somebody wants to know */
@@ -863,6 +901,13 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     }, delay)
     t.unref()
     pollTimers.set(id, t)
+  }
+
+  function lookNow(id: string) {
+    pollAborts.get(id)?.abort()
+    pollAborts.delete(id)
+    clearTimeout(pollTimers.get(id))
+    if (!stopped) schedulePoll(id, 0)
   }
 
   /** what is connected and has news is looked at, the rest isn't (any more) */
@@ -898,8 +943,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   })
 
   /** in the chat of one assistant that uses it, one on Matrix if there is one */
-  function tellOwner(id: string, text: string) {
-    const mine = s.agents.list().filter((a) => a.connectors.includes(id))
+  function tellOwner(id: string, text: string, agents = s.agents.list()) {
+    const mine = agents.filter((a) => a.connectors.includes(id))
     const who = mine.find((a) => s.matrix.status(a.id)?.roomId) ?? mine[0]
     if (who) s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
     return !!who
@@ -1028,6 +1073,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     async check(id) {
       const def = defOrThrow(id)
       await checkDef(def, CREATE_CHECK_TIMEOUT)
+      if (kvGet(blindKey(id))) lookNow(id)
       changed()
       return info(def)
     },
@@ -1176,13 +1222,16 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       const news = defById(id)?.events?.onDemand
       // the rest are looked at all the time
       if (!news) return
-      pollAborts.get(id)?.abort()
-      pollAborts.delete(id)
       news.fromNow()
-      clearTimeout(pollTimers.get(id))
-      if (!stopped) schedulePoll(id, 0)
+      kvDelete(blindKey(id))
+      lookNow(id)
     },
     watchingAgain: syncPolls,
+
+    cantLook(id) {
+      if (!defById(id) || !enabled(id)) return { since: null, why: 'It isn’t connected.' }
+      return kvGet<Blind>(blindKey(id))
+    },
 
     async readyIds() {
       return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)

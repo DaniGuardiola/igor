@@ -22,6 +22,8 @@ const WATCH: Record<string, ReturnType<Services['connectors']['watchable']>[numb
 /** connectors whose first watch was set */
 const watched: string[] = []
 let listener: ((e: ConnectorEvent) => void) | null = null
+/** why a connector can't be looked at, and since when */
+let blind: { since: string | null; why: string } | null = null
 const s = {
   conversation: {
     startTask: async (agentId: string, o: TaskOptions) => {
@@ -38,6 +40,7 @@ const s = {
   connectors: {
     watchable: (ids: string[]) => ids.filter((id) => WATCH[id]).map((id) => ({ id, watch: WATCH[id] })),
     // what there is of it is in the database by now
+    cantLook: () => blind,
     watching: (id: string) => watched.push(schedulerStore.isWatched(id) ? id : `${id} too early`),
     onEvent: (fn: (e: ConnectorEvent) => void) => {
       listener = fn
@@ -224,6 +227,20 @@ test('expired watch runs its timeout task; without one it just expires', async (
   assert.match(started[0].reads, /timed out/)
   const statuses = (getDb().prepare('SELECT status FROM watch').all() as { status: string }[]).map((r) => r.status)
   assert.deepEqual(statuses, ['expired', 'expired'])
+})
+
+test('an expired watch on something that couldn’t be looked at doesn’t say that nothing arrived', async (t) => {
+  t.after(() => (blind = null))
+  blind = { since: '2026-12-01T10:00:00.000Z', why: 'The service says 500' }
+  await call('watch', { source: 'mail', description: 'Invoice from Ana', match: { from: 'ana@' }, task: 'File the invoice from Ana.', on_timeout: 'Tell Sam that Ana has not sent the invoice yet.' })
+  getDb()
+    .prepare('UPDATE watch SET expires_at = ?')
+    .run(new Date(Date.now() - 1000).toISOString())
+  await sched.tick()
+  await runs(1)
+  assert.match(started[0].reads, /igor couldn't look at mail from .+ on \(The service says 500\), so "Invoice from Ana" may have arrived/)
+  assert.doesNotMatch(started[0].reads, /Nothing matching/)
+  assert.equal(started[0].title, 'Couldn’t look: Invoice from Ana')
 })
 
 test('watch validation and cancel', async () => {
