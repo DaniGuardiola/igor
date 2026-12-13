@@ -14,14 +14,16 @@ import { source } from './source'
 export const go = (path: string) => router.push(path as Href)
 export const back = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
-/** Goes to a place in igor, or hands a file to Android under the name in `download`. */
+/** Goes to a place in igor, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
 export const Link = ({ href, download, ...rest }: Box & { href: string; download?: string }) => <Press onPress={() => (download ? void hand(href, download) : go(href))} {...rest} />
 
 async function hand(href: string, name: string) {
   try {
     const { uri, headers } = source(href)
     const file = await File.downloadFileAsync(uri, new File(Paths.cache, name.replaceAll('/', '_')), { headers, idempotent: true })
-    await shareAsync(file.uri)
+    // Android doesn't see what a file is when its name has a space or an accent
+    const kind = { mimeType: new File(Paths.cache, `file${file.extension}`).type || undefined }
+    await ((await file.canPreview(kind)) ? file.preview(kind) : shareAsync(file.uri, kind))
   } catch {
     host.error(`Couldn’t get ${name}`)
   }
