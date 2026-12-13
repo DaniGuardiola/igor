@@ -130,24 +130,28 @@ const wren = (): Message[] => [
   you(5 * 60, 'which phone plan should i get? mine ends this month'),
   them(5 * 60 - 4, COMPARISON),
   you(4 * 60, 'send me the details'),
-  them(4 * 60 - 1, [
-    {
-      type: 'file',
-      fileId: 'f-contract',
-      name: 'Northwind M, terms and conditions for private customers, valid from 1 December 2026 (English translation).pdf',
-      mime: 'application/pdf',
-      size: 1_482_000,
-    },
-    { type: 'file', fileId: 'f-esim', name: 'Setting up the eSIM.webm', mime: 'video/webm', size: 15_121 },
-    { type: 'file', fileId: 'f-map', name: 'coverage.webp', mime: 'image/webp', size: 87_366 },
-    { type: 'file', fileId: 'f-shop', name: 'shop.webp', mime: 'image/webp', size: 282_810 },
-    { type: 'file', fileId: 'f-usage', name: 'usage.csv', mime: 'text/csv', size: 320 },
-    { type: 'file', fileId: 'f-notes', name: 'notes.md', mime: 'text/markdown', size: 210 },
-    { type: 'file', fileId: 'f-offer', name: 'offer.html', mime: 'text/html', size: 260 },
-    { type: 'file', fileId: 'f-call', name: 'hotline.wav', mime: 'audio/wav', size: 32_044 },
-    { type: 'file', fileId: 'f-gone', name: 'old-contract.pdf', mime: 'application/pdf', size: 320_000 },
-    text('The terms, how to set up the eSIM, and what you used in the last months.'),
-  ]),
+  them(
+    4 * 60 - 1,
+    [
+      {
+        type: 'file',
+        fileId: 'f-contract',
+        name: 'Northwind M, terms and conditions for private customers, valid from 1 December 2026 (English translation).pdf',
+        mime: 'application/pdf',
+        size: 1_482_000,
+      },
+      { type: 'file', fileId: 'f-esim', name: 'Setting up the eSIM.webm', mime: 'video/webm', size: 15_121 },
+      { type: 'file', fileId: 'f-map', name: 'coverage.webp', mime: 'image/webp', size: 87_366 },
+      { type: 'file', fileId: 'f-shop', name: 'shop.webp', mime: 'image/webp', size: 282_810 },
+      { type: 'file', fileId: 'f-usage', name: 'usage.csv', mime: 'text/csv', size: 320 },
+      { type: 'file', fileId: 'f-notes', name: 'notes.md', mime: 'text/markdown', size: 210 },
+      { type: 'file', fileId: 'f-offer', name: 'offer.html', mime: 'text/html', size: 260 },
+      { type: 'file', fileId: 'f-call', name: 'hotline.wav', mime: 'audio/wav', size: 32_044 },
+      { type: 'file', fileId: 'f-gone', name: 'old-contract.pdf', mime: 'application/pdf', size: 320_000 },
+      text('The terms, how to set up the eSIM, and what you used in the last months.'),
+    ],
+    { id: 'm-contract' },
+  ),
 ]
 
 const TALK: Record<string, () => Message[]> = { 't-juniper': juniper, 't-otto': otto, 't-wren': wren }

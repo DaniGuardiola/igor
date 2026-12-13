@@ -20,7 +20,7 @@ import { Readable } from 'node:stream'
 import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES } from '@shared/api'
 import type { FileContent, FileEntry, FileListing, FilePreview, FileRoot, FileRootInfo } from '@shared/types'
 import { paths } from '../config'
-import { typeOf } from '../files'
+import { chatFiles, typeOf, type ChatFile } from '../files'
 import { isConfined } from '../memory'
 import { IGOR_RUN, RUNTIME_MOUNT, WORKSPACE, type RunResult } from './docker'
 
@@ -216,6 +216,11 @@ function makeEntry(t: TreePath, kind: 'file' | 'dir', size: number, mtimeMs: num
   }
 }
 
+function ofChat(t: TreePath, e: FileEntry, known: Map<string, ChatFile>): FileEntry {
+  const f = known.get(t.parts.join('/'))
+  return f ? { ...e, name: f.name, chat: { agentId: f.agentId, messageId: f.messageId } } : e
+}
+
 const sortEntries = (a: FileEntry, b: FileEntry) => (a.kind !== b.kind ? (a.kind === 'dir' ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
 
 /**
@@ -355,7 +360,8 @@ export function createFiles(deps: FilesDeps) {
     if (!st.isFile() && !st.isDirectory()) throw new FileOpError(404, 'Not found.')
     const name = t.parts[t.parts.length - 1] ?? t.root
     const sniff = st.isFile() && previewOf(name) === 'none' && !extOf(name) && st.size <= FILE_TEXT_MAX_BYTES ? sniffHost(abs) : false
-    return makeEntry(t, st.isDirectory() ? 'dir' : 'file', st.size, st.mtimeMs, st.isFile() ? previewOf(name, sniff) : undefined)
+    const e = makeEntry(t, st.isDirectory() ? 'dir' : 'file', st.size, st.mtimeMs, st.isFile() ? previewOf(name, sniff) : undefined)
+    return t.root === 'files' ? ofChat(t, e, chatFiles()) : e
   }
 
   const stat = (t: TreePath) => (inComputer(t.root) ? wsStat(t) : Promise.resolve(hostStat(t)))
@@ -435,6 +441,7 @@ export function createFiles(deps: FilesDeps) {
         }
         truncated = dirents.length > MAX_ENTRIES
         let sniffed = 0
+        const known: Map<string, ChatFile> = t.root === 'files' ? chatFiles() : new Map()
         for (const d of dirents.slice(0, MAX_ENTRIES)) {
           if (d.name.startsWith('.') || !readableName(d.name)) continue
           const ct = join(t, d.name)
@@ -452,7 +459,7 @@ export function createFiles(deps: FilesDeps) {
             sniffed++
             pv = previewOf(d.name, sniffHost(p))
           }
-          entries.push(makeEntry(ct, st.isDirectory() ? 'dir' : 'file', st.size, st.mtimeMs, pv))
+          entries.push(ofChat(ct, makeEntry(ct, st.isDirectory() ? 'dir' : 'file', st.size, st.mtimeMs, pv), known))
         }
       }
       entries.sort(sortEntries)

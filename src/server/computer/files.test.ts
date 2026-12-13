@@ -5,7 +5,10 @@ import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { MessagePart } from '@shared/types'
 import { paths } from '../config'
+import { getDb, openDb } from '../db'
+import { saveFile } from '../files'
 import { checkNewName, createFiles, FileOpError, fitName, freeName, untrashedName, looksLikeText, parseTreePath, parseWsRows, previewOf, type WorkspaceDeps } from './files'
 import type { RunResult } from './docker'
 
@@ -36,6 +39,8 @@ const status = async (p: Promise<unknown>) => {
   }
   return 200
 }
+
+openDb()
 
 function setupHome() {
   for (const d of [paths.agents, paths.shared, paths.files]) fs.mkdirSync(d, { recursive: true })
@@ -82,6 +87,25 @@ test('kinds: markdown, text, images, pdf; sniffed text for unknown names', () =>
   assert.equal(looksLikeText(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])), false)
   // a multi-byte character cut at the end of the sample is still text
   assert.equal(looksLikeText(Buffer.from('abcdé').subarray(0, 5)), true)
+})
+
+test('a file of a chat is listed by the name it was sent by, with whose chat and which message', async () => {
+  setupHome()
+  const files = createFiles({ workspace: fakeWorkspace().ws })
+  const db = getDb()
+  db.prepare("INSERT INTO agent (id, slug, name, model, created_at) VALUES ('ag1', 'wren', 'Wren', 'm', '2026-01-01')").run()
+  db.prepare("INSERT INTO thread (id, agent_id, kind, created_at, updated_at) VALUES ('main1', 'ag1', 'main', '', '')").run()
+  const sent = saveFile({ name: 'Invoice (final) é.pdf', data: Buffer.from('%PDF-1.4'), threadId: 'main1' })
+  const unsent = saveFile({ name: 'draft 1.txt', data: Buffer.from('hi') })
+  const parts: MessagePart[] = [{ type: 'file', fileId: sent.id, name: sent.name, mime: sent.mime, size: sent.size }]
+  db.prepare("INSERT INTO message (id, thread_id, role, parts, source, created_at) VALUES ('m1', 'main1', 'user', ?, 'web', '')").run(JSON.stringify(parts))
+  const listed = (await files.list('files')).entries
+  const at = (p: string) => listed.find((e) => e.path === `files/${path.basename(p)}`)
+  assert.equal(at(sent.path)?.name, 'Invoice (final) é.pdf')
+  assert.deepEqual(at(sent.path)?.chat, { agentId: 'ag1', messageId: 'm1' })
+  assert.equal(at(unsent.path)?.name, 'draft 1.txt')
+  assert.deepEqual(at(unsent.path)?.chat, { agentId: null, messageId: null })
+  assert.equal((await files.stat(`files/${path.basename(sent.path)}`)).name, 'Invoice (final) é.pdf')
 })
 
 test('host roots: list, read, atomic write, create, rename, trash; owner changes reported', async () => {

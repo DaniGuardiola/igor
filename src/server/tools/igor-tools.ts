@@ -54,7 +54,7 @@ export function reactToLatest(threadId: string, emoji: string): string | null {
 }
 
 /** A file id, or a path inside igor's files folder (registered on the fly). */
-function resolveFile(ref: string, threadId: string): StoredFile | string {
+function resolveFile(ref: string, threadId: string, name?: string): StoredFile | string {
   const byId = getFile(ref)
   if (byId) return byId
   const abs = path.resolve(ref)
@@ -69,7 +69,7 @@ function resolveFile(ref: string, threadId: string): StoredFile | string {
     return `No file at ${ref}.`
   }
   if (!real.startsWith(fs.realpathSync(root) + path.sep)) return `"${ref}" points outside igor's files folder.`
-  return fs.statSync(real).isFile() ? fileAt(real, threadId) : `${ref} is not a file.`
+  return fs.statSync(real).isFile() ? fileAt(real, threadId, name) : `${ref} is not a file.`
 }
 
 // ── memory paths for the tools ──────────────────────────────────────────────
@@ -130,9 +130,9 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         for (const ref of refs) {
           let f = resolveFile(ref, ctx.threadId)
           if (typeof f === 'string') {
-            const copy = await fileToSend(ref, { agentSlug: agentFolder(agent), threadId: ctx.mainThreadId, signal: ctx.signal })
+            const copy = await fileToSend(ref, { agentSlug: agentFolder(agent), signal: ctx.signal })
             if (copy && 'error' in copy) return errorResult(`${copy.error} Nothing was sent.`)
-            if (copy) f = resolveFile(copy.path, ctx.threadId)
+            if (copy) f = resolveFile(copy.path, ctx.threadId, copy.name)
           }
           if (typeof f === 'string') return errorResult(`${f} Nothing was sent.`)
           if (!fs.existsSync(f.path)) return errorResult(`The file ${f.name} is gone from disk. Nothing was sent.`)

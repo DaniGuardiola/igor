@@ -3,22 +3,16 @@
 // sent in place, agents/ and shared/ are copied into files/ (a sent file can later be deleted with
 // its message; the agent's own files must not go with it). Other paths in the computer (/config/…,
 // /tmp/…) are copied out with `docker cp`.
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { nanoid } from 'nanoid'
 import { paths, settings } from '../config'
+import { safeFileName } from '../files'
 import { docker, exec, workspaceDir } from './docker'
 
 export const SEND_FILE_MAX = 100 * 1024 * 1024
 /** where in the computer files can be taken from (besides the mounted folders) */
 const COMPUTER_ROOTS = ['/config', '/tmp']
-
-/** a file name safe for igor's files folder */
-export const safeName = (name: string) =>
-  path
-    .basename(name)
-    .replace(/[^\w.\- ()]/g, '_')
-    .slice(0, 120) || 'file'
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
 
@@ -44,15 +38,16 @@ export function locate(ref: string, agentSlug: string): Located {
   return { kind: 'none' }
 }
 
-/** a folder of its own: the file is sent by its own name */
-function destFor(threadId: string, name: string): string {
-  const dir = path.join(paths.files, threadId.replace(/[^A-Za-z0-9_-]/g, '') || 'sent', randomUUID())
-  fs.mkdirSync(dir, { recursive: true })
-  return path.join(dir, safeName(name))
+interface Copy {
+  path: string
+  /** the one it's sent by */
+  name: string
 }
 
+const destFor = (name: string) => path.join(paths.files, `${nanoid(16)}-${safeFileName(name)}`)
+
 /** Copy a file of agents/ or shared/ into igor's files folder (realpath must stay inside those folders). */
-function copyMounted(p: string, threadId: string): { path: string } | { error: string } {
+function copyMounted(p: string): Copy | { error: string } {
   let real: string
   try {
     real = fs.realpathSync(p)
@@ -70,13 +65,13 @@ function copyMounted(p: string, threadId: string): { path: string } | { error: s
   const st = fs.statSync(real)
   if (!st.isFile()) return { error: `${p} is not a file.` }
   if (st.size > SEND_FILE_MAX) return { error: `${path.basename(real)} is ${(st.size / 1024 / 1024).toFixed(0)} MB; the limit is 100 MB.` }
-  const dest = destFor(threadId, real)
+  const dest = destFor(real)
   fs.copyFileSync(real, dest)
-  return { path: dest }
+  return { path: dest, name: path.basename(real) }
 }
 
 /** Copy a file out of the computer into igor's files folder. */
-async function copyFromComputer(p: string, threadId: string, signal?: AbortSignal): Promise<{ path: string } | { error: string }> {
+async function copyFromComputer(p: string, signal?: AbortSignal): Promise<Copy | { error: string }> {
   const info = await exec(['bash', '-c', 'f=$(realpath -e -- "$1") && [ -f "$f" ] && stat -c %s -- "$f" && printf "%s" "$f"', '_', p], {
     timeoutMs: 15_000,
     cwd: '/config',
@@ -92,25 +87,25 @@ async function copyFromComputer(p: string, threadId: string, signal?: AbortSigna
   if (!real || !Number.isFinite(size)) return { error: `Couldn't read ${p} on the computer.` }
   // a link into a mounted folder: that file is on the Mac already
   const again = locate(real, '')
-  if (again.kind === 'files') return { path: real }
-  if (again.kind === 'mounted') return copyMounted(real, threadId)
+  if (again.kind === 'files') return { path: real, name: path.basename(real) }
+  if (again.kind === 'mounted') return copyMounted(real)
   if (size > SEND_FILE_MAX) return { error: `${path.basename(real)} is ${(size / 1024 / 1024).toFixed(0)} MB; the limit is 100 MB.` }
-  const dest = destFor(threadId, real)
+  const dest = destFor(real)
   const cp = await docker(['cp', '-L', `${settings().computer.container}:${real}`, dest], { timeoutMs: 120_000, signal })
   if (cp.code !== 0 || !fs.existsSync(dest)) {
     fs.rmSync(dest, { force: true })
     return { error: `Couldn't copy ${path.basename(real)} from the computer: ${cp.stderr.trim() || 'unknown error'}` }
   }
-  return { path: dest }
+  return { path: dest, name: path.basename(real) }
 }
 
 /**
  * A path send_to_user can't take as it is: copy it into igor's files folder and return the copy. null
  * when igor's own resolution (file ids, files/ paths) is all there is to it.
  */
-export async function fileToSend(ref: string, o: { agentSlug: string; threadId: string; signal?: AbortSignal }): Promise<{ path: string } | { error: string } | null> {
+export async function fileToSend(ref: string, o: { agentSlug: string; signal?: AbortSignal }): Promise<Copy | { error: string } | null> {
   const where = locate(ref, o.agentSlug)
-  if (where.kind === 'mounted') return copyMounted(where.path, o.threadId)
-  if (where.kind === 'computer') return copyFromComputer(where.path, o.threadId, o.signal)
+  if (where.kind === 'mounted') return copyMounted(where.path)
+  if (where.kind === 'computer') return copyFromComputer(where.path, o.signal)
   return null
 }

@@ -89,12 +89,18 @@ const mimeOf = (name: string) =>
     json: 'application/json',
   })[name.split('.').pop()!.toLowerCase()] ?? (previewOf(name) === 'text' ? 'text/plain; charset=utf-8' : 'application/octet-stream')
 
+/** files of a chat: stored by an id and a plain name */
+const CHAT_FILES: Record<string, Pick<FileEntry, 'name' | 'chat'>> = {
+  'files/Qm3xT9vLk2pR7sYw-floor-plan.svg': { name: 'Floor plan (final).svg', chat: { agentId: 'a-juniper', messageId: null } },
+  'files/b7KdW1nZq8fHc4Ej-Northwind-M-terms.pdf': { name: 'Northwind M, terms.pdf', chat: { agentId: 'a-wren', messageId: 'm-contract' } },
+}
+
 function entry(path: string): FileEntry {
   const n = nodes.get(path)!
   const preview = n.kind === 'dir' ? 'none' : previewOf(nameOf(path))
   return {
     path,
-    name: nameOf(path),
+    ...(CHAT_FILES[path] ?? { name: nameOf(path) }),
     kind: n.kind,
     size: n.kind === 'dir' ? 0 : n.bytes.length,
     modifiedAt: n.modifiedAt,
@@ -195,7 +201,8 @@ export function resetComputerMock() {
   put('agents/.trash/old-note.md', '# Old note\n\nNothing important.\n', ago(60 * 40))
 
   put('files/downloads/Electricity 2026-11.pdf', TINY_PDF, ago(60 * 26))
-  put('files/received/floor-plan.svg', FLOOR_PLAN, ago(60 * 24))
+  put('files/Qm3xT9vLk2pR7sYw-floor-plan.svg', FLOOR_PLAN, ago(60 * 24))
+  put('files/b7KdW1nZq8fHc4Ej-Northwind-M-terms.pdf', TINY_PDF, ago(60 * 4))
   put('files/sent/porto-trip.md', '# Porto, 16–18 Jan\n\n1. Train 09:09 from Santa Apolónia (car 3, seat 41)\n2. Hotel near São Bento\n3. Back on the 18:52\n', ago(60 * 3))
   put('files/received/voice-note.webm', new Uint8Array(48_213), ago(60 * 2))
 

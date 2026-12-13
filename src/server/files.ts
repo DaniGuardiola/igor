@@ -110,16 +110,38 @@ function indexFile(f: Omit<StoredFile, 'createdAt'>): StoredFile {
 }
 
 /** A file that is in igor's files folder already (`file`: its real path). */
-export function fileAt(file: string, threadId: string): StoredFile {
+export function fileAt(file: string, threadId: string, name = path.basename(file)): StoredFile {
   const row = getDb().prepare('SELECT * FROM file WHERE path = ?').get(file) as FileRow | undefined
   if (row) return toFile(row)
-  const name = path.basename(file)
   return indexFile({ id: nanoid(16), threadId, name, mime: typeOf(name) ?? UNKNOWN, size: fs.statSync(file).size, path: file })
 }
 
 export function getFile(id: string): StoredFile | null {
   const row = getDb().prepare('SELECT * FROM file WHERE id = ?').get(id) as FileRow | undefined
   return row ? toFile(row) : null
+}
+
+export interface ChatFile {
+  name: string
+  agentId: string | null
+  /** the message of the assistant's own chat it's in */
+  messageId: string | null
+}
+
+/** What igor knows of the files in its files folder, by their path in it. */
+export function chatFiles(): Map<string, ChatFile> {
+  const rows = getDb()
+    .prepare(
+      `WITH sent AS (
+         SELECT p.value ->> '$.fileId' AS file_id, t.agent_id, m.id AS message_id
+         FROM message m JOIN thread t ON t.id = m.thread_id AND t.kind = 'main', json_each(m.parts) p
+         WHERE instr(m.parts, '"type":"file"') AND p.value ->> '$.type' = 'file' GROUP BY file_id)
+       SELECT f.path, f.name, coalesce(sent.agent_id, t.agent_id) AS agentId, sent.message_id AS messageId
+       FROM file f LEFT JOIN sent ON sent.file_id = f.id LEFT JOIN thread t ON t.id = f.thread_id`,
+    )
+    .all() as unknown as (ChatFile & { path: string })[]
+  const root = fs.realpathSync(paths.files)
+  return new Map(rows.map(({ path: p, ...f }) => [path.relative(p.startsWith(root + path.sep) ? root : paths.files, p), f]))
 }
 
 /** Files that still exist on disk, in the given order; unknown ids are skipped. */

@@ -752,7 +752,10 @@ export type FilePreview = 'markdown' | 'text' | 'image' | 'pdf' | 'none'
 export interface FileEntry {
   /** tree path ("shared/USER.md") */
   path: string
+  /** a file of a chat has the name it was sent by, not the one it's stored by */
   name: string
+  /** a file of a chat: whose, and the message it's in */
+  chat?: { agentId: string | null; messageId: string | null }
   kind: 'file' | 'dir'
   /** bytes (0 for folders) */
   size: number
