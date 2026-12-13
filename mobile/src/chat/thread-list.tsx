@@ -2,9 +2,9 @@
 // top, and the answer fills the space under it.
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard'
 import type { LegendListRef } from '@legendapp/list/react-native'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { View } from 'react-native'
-import { KeyboardController, KeyboardStickyView } from 'react-native-keyboard-controller'
+import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Reanimated, { FadeIn, FadeOut, useAnimatedStyle, useReducedMotion, type SharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
@@ -74,6 +74,13 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
   useEffect(() => {
     if (isFollowing && inFront) markRead()
   }, [isFollowing, inFront, markRead, state.messages])
+
+  // coming back to the app with the keyboard open, the list hears of it too late
+  const keepEnd = useEffectEvent(() => void (isFollowing && !isRising && list.current?.scrollToEnd({ animated: false })))
+  useEffect(() => {
+    const opened = KeyboardEvents.addListener('keyboardDidShow', () => keepEnd())
+    return () => opened.remove()
+  }, [])
 
   const toEnd = async () => {
     await latest()

@@ -21,9 +21,21 @@ hydrate(queryClient, JSON.parse(cache.get(LISTS) ?? '{}'))
 // it's shown, and asked for again
 void queryClient.invalidateQueries({ refetchType: 'none' })
 
-// from the back it may not return
-AppState.addEventListener('change', (state) => {
-  if (state !== 'background' || !getIgor()) return
+function keep() {
+  if (!getIgor()) return
   keepChats()
   cache.set(LISTS, JSON.stringify(dehydrate(queryClient, { shouldDehydrateQuery: (q) => q.state.data !== undefined && KEPT.includes(q.queryKey[0] as string) })))
+}
+
+// from the back it may not return
+AppState.addEventListener('change', (state) => state === 'background' && keep())
+// and it can end without going there: some time after something new, when there's nothing to draw
+let soon = false
+queryClient.getQueryCache().subscribe(({ type, query }) => {
+  if (soon || type !== 'updated' || !KEPT.includes(query.queryKey[0] as string)) return
+  soon = true
+  setTimeout(() => {
+    soon = false
+    requestIdleCallback(keep)
+  }, 5000)
 })
