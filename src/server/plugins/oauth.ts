@@ -227,14 +227,14 @@ async function withCode(
     const over = Date.now() + expires_in * 1000
     for (let every = interval; ;) {
       await sleep(every * 1000, undefined, { signal: flow.signal }).catch(no)
-      if (Date.now() > over) break
       const said = await ask(service!.token_endpoint, { device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
       if (said.access_token) {
         flow.working('Signing in')
-        return { discovery, tokens: OAuthTokensSchema.parse(said) }
+        return { discovery, tokens: await OAuthTokensSchema.parseAsync(said).catch(no) }
       }
-      if (said.error === 'expired_token') break
       if (said.error === 'access_denied') throw new Error(`${name} said no.`)
+      // whatever it calls it once the code is over; while it can't be asked, there's no other code to get either
+      if (said.error === 'expired_token' || (said.error && Date.now() > over)) break
       if (said.error === 'slow_down') every += 5
       else if (said.error && said.error !== 'authorization_pending') no(said.error)
     }

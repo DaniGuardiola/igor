@@ -110,6 +110,7 @@ const server = http.createServer(async (req, res) => {
       service.polls++
       const error = q.get('device_code') === `d${service.given}` ? service.typed.shift() : 'incorrect_device_code'
       if (error === 'down') return answer(503)
+      if (error === 'half a token') return answer(200, { access_token: 'a' })
       if (error) return answer(200, { error })
     } else {
       const made = codes.get(q.get('code')!)
@@ -409,20 +410,22 @@ test('a code nobody typed in time: there’s another one, whether the service sa
   assert.deepEqual([second.kind, second.title, second.code], ['you', first.title, 'WDJB-MJH2'])
   await going
 
-  // the Mac slept, say
-  service.codeLasts = 0.01
-  const late = new Flow(0, () => {}, HERE, 1)
-  const later = signIn(late, to(withCode))
-  await stepAfter(late)
-  await waitFor(() => service.given > 3, 3_000, 'another code')
-  service.codeLasts = 900
-  await later
+  // the Mac slept past its end, and isn't back on the network yet
+  service = { ...fresh(), codeLasts: 0.01, typed: ['down', 'down', 'incorrect_device_code'] }
+  await signIn(new Flow(0, () => {}, HERE, 1), to(withCode))
+  assert.deepEqual([service.given, service.polls], [2, 4])
+
+  // a yes just before the end isn't lost
+  service = { ...fresh(), codeLasts: 0.01 }
+  await signIn(new Flow(0, () => {}, HERE, 1), to(withCode))
+  assert.equal(service.given, 1)
 })
 
-test('a no, and an app the service doesn’t know', async () => {
+test('a no, an app the service doesn’t know, and a token that isn’t one', async () => {
   for (const [error, said] of [
     ['access_denied', /^Error: Todoist said no\.$/],
     ['device_flow_disabled', /^Error: Todoist doesn’t let igor sign in\.$/],
+    ['half a token', /^Error: Todoist doesn’t let igor sign in\.$/],
   ] as const) {
     service.typed = ['authorization_pending', error]
     await assert.rejects(signIn(new Flow(0, () => {}, HERE, 1), to(withCode)), said)
