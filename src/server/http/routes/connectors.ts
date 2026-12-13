@@ -55,20 +55,20 @@ async function connectorCall<T>(p: Promise<T>, ms: number, what: string): Promis
 }
 
 export function connectorRoutes(api: Hono, s: Services) {
-  api.get('/connectors', async (c) => c.json(await withTimeout(s.connectors.list(), 15_000, 'Listing connectors')))
+  api.get('/connectors', async (c) => c.json(await withTimeout(s.connectors.list(), 15_000, 'Listing your plugins')))
   // it's asked for again whenever a connector changes, and mostly nothing in it did
   api.get('/plugins', etag(), async (c) => c.json(await withTimeout(s.connectors.plugins(), 15_000, 'Listing plugins')))
   api.post('/connectors/test', async (c) => {
     const input = await json(c.req, testConnectorSchema)
-    return c.json(await connectorCall(s.connectors.test(input), 95_000, 'Testing the connector'))
+    return c.json(await connectorCall(s.connectors.test(input), 95_000, 'Testing the plugin'))
   })
   api.post('/connectors', async (c) => {
     const input = await json(c.req, newConnectorSchema)
-    return c.json(await connectorCall(s.connectors.create(input), 45_000, 'Adding the connector'), 201)
+    return c.json(await connectorCall(s.connectors.create(input), 45_000, 'Adding the plugin'), 201)
   })
   api.get('/connectors/:id', async (c) => {
-    const d = await withTimeout(s.connectors.detail(c.req.param('id')), 20_000, 'Loading the connector')
-    if (!d) throw notFound('Connector')
+    const d = await withTimeout(s.connectors.detail(c.req.param('id')), 20_000, 'Loading the plugin')
+    if (!d) throw notFound('Plugin')
     return c.json(d)
   })
   api.get('/connectors/:id/icon', (c) => {
@@ -80,13 +80,13 @@ export function connectorRoutes(api: Hono, s: Services) {
     const id = c.req.param('id')
     const { enabled, ...edit } = await json(c.req, patchConnectorSchema)
     const current = await s.connectors.get(id)
-    if (!current) throw notFound('Connector')
+    if (!current) throw notFound('Plugin')
     const editing = edit.name !== undefined || edit.description !== undefined || edit.transport !== undefined
     if (editing && !current.custom) throw new HttpError(400, `${current.name} is built in: its name, description and how it runs can't be changed.`)
-    if (editing) await connectorCall(s.connectors.update(id, edit), 30_000, 'Saving the connector')
-    if (enabled !== undefined) await connectorCall(s.connectors.setEnabled(id, enabled), 30_000, 'Changing the connector')
-    const d = await withTimeout(s.connectors.detail(id), 20_000, 'Loading the connector')
-    if (!d) throw notFound('Connector')
+    if (editing) await connectorCall(s.connectors.update(id, edit), 30_000, 'Saving the plugin')
+    if (enabled !== undefined) await connectorCall(s.connectors.setEnabled(id, enabled), 30_000, 'Changing the plugin')
+    const d = await withTimeout(s.connectors.detail(id), 20_000, 'Loading the plugin')
+    if (!d) throw notFound('Plugin')
     return c.json(d)
   })
   api.put('/connectors/:id/tools', async (c) => {
@@ -94,12 +94,12 @@ export function connectorRoutes(api: Hono, s: Services) {
     return c.json(await connectorCall(s.connectors.setToolPolicy(c.req.param('id'), tools, policy), 20_000, 'Saving the tool choice'))
   })
   api.delete('/connectors/:id', async (c) => {
-    await connectorCall(s.connectors.remove(c.req.param('id')), 20_000, 'Removing the connector')
+    await connectorCall(s.connectors.remove(c.req.param('id')), 20_000, 'Removing the plugin')
     return c.json({ ok: true })
   })
   api.post('/connectors/:id/check', async (c) => {
-    if (!(await s.connectors.get(c.req.param('id')))) throw notFound('Connector')
-    return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the connector'))
+    if (!(await s.connectors.get(c.req.param('id')))) throw notFound('Plugin')
+    return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the plugin'))
   })
   api.post('/connectors/:id/update', async (c) => {
     const { update } = await json(c.req, z.object({ update: z.array(z.string().max(1000)).max(500) }))

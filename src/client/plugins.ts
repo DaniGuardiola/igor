@@ -135,7 +135,6 @@ export function useGive(id: string) {
       qc.setQueryData(keys.agent(agentId), detail)
       qc.setQueryData(keys.agents, (list: Agent[] | undefined) => list?.map((a) => (a.id === agentId ? detail.agent : a)))
     },
-    onError: (e) => host.error(humanError(e)),
   })
   return (agentId: string, on: boolean) => mutate({ id, agentId, on })
 }
@@ -200,7 +199,6 @@ export function useToolPolicy(id: string, tools: ConnectorTool[]) {
     scope: { id: `tools ${id}` },
     mutationFn: ({ tools, policy }: Choice) => api.setToolPolicy(id, tools, policy),
     onSuccess: (c) => storeConnector(qc, c),
-    onError: (e) => host.error(humanError(e)),
   })
   const choices = useMutationState({ filters: { mutationKey, status: 'pending' }, select: (m) => m.state.variables as Choice })
   return { tools: tools.map((t) => ({ ...t, policy: choices.findLast((c) => c.tools.includes(t.name))?.policy ?? t.policy })), choose: mutate }

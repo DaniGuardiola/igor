@@ -159,9 +159,7 @@ function More({ c, onConnect }: PageProps) {
         label="More"
         items={[
           !!c.link && { label: 'Use another account', onPress: () => onConnect(true) },
-          c.custom
-            ? { label: 'Turn off', onPress: () => toggle.mutate({ id: c.id, enabled: false }) }
-            : { label: 'Disconnect', onPress: () => setLeaving(true), destructive: true },
+          c.custom ? { label: 'Turn off', onPress: () => toggle.mutate({ id: c.id, enabled: false }) } : { label: 'Disconnect', onPress: () => setLeaving(true), destructive: true },
         ]}
       />
       <Confirm

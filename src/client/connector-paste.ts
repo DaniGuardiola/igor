@@ -63,10 +63,10 @@ export function parseSetupJson(text: string): PastedSetup | { error: string } | 
     try {
       v = JSON.parse(`{${raw}}`) // one entry copied without the braces around it
     } catch {
-      return { error: "That looks like a setup block from the docs, but it isn't complete. Copy the whole block, including the { } around it." }
+      return { error: 'That looks like a setup block from the docs, but it isn’t complete. Copy the whole block, including the { } around it.' }
     }
   }
-  if (!isObj(v)) return { error: "That setup block doesn't describe a server." }
+  if (!isObj(v)) return { error: 'That setup block doesn’t describe a server.' }
 
   let name: string | null = null
   let server: Record<string, unknown> = v
@@ -74,7 +74,7 @@ export function parseSetupJson(text: string): PastedSetup | { error: string } | 
   const entries = Object.entries(wrapper ?? (v.command || v.url || v.serverUrl ? {} : v))
   if (wrapper || entries.length) {
     const servers = entries.filter(([, x]) => isObj(x))
-    if (servers.length === 0) return { error: "That setup block doesn't describe a server." }
+    if (servers.length === 0) return { error: 'That setup block doesn’t describe a server.' }
     if (servers.length > 1) return { error: `That block sets up ${servers.length} servers. Add them one at a time: copy just one of them.` }
     name = servers[0][0]
     server = servers[0][1] as Record<string, unknown>
@@ -202,7 +202,11 @@ function fromMcpAdd(words: string[]): PastedSetup | { error: string } {
 
 /** Anything from a server's docs: a command, an address (its headers on the lines below), a setup block, a package. null: nothing yet. */
 export function readSetup(text: string): Setup | { error: string } | null {
-  const all = text.trim().replace(/^\$ /, '')
+  const all = text
+    .trim()
+    .replace(/^```\w*\n([\s\S]*)```$/, '$1')
+    .trim()
+    .replace(/^\$ /, '')
   if (!all) return null
   const json = parseSetupJson(all)
   if (json) return 'error' in json ? json : setup(json)

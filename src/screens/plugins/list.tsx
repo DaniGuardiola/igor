@@ -2,7 +2,7 @@
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
-import { found, isBroken, isYours, lineOf, steady, todoOf, useCheck, usePlugins, useWho } from '@client/plugins'
+import { found, isBroken, isYours, lineOf, needsYou, steady, todoOf, useCheck, usePlugins, useWho } from '@client/plugins'
 import { useConnectors } from '@client/queries'
 import { IconTile } from '@screens/connect/parts'
 import type { Agent, ConnectorInfo, PluginInfo } from '@shared/types'
@@ -41,9 +41,9 @@ export function PluginList({ place, onConnect, onOwn }: ListProps) {
     return out
   }, [connectors.data, plugins.data])
 
-  // broken ones first, as it is now; what's shown already stays where it is
+  // those that need the owner first, as it is now; what's shown already stays where it is
   const order = useMemo(() => {
-    const had = (connectors.data ?? []).toSorted((a, b) => Number(isBroken(b)) - Number(isBroken(a)) || byName(a, b))
+    const had = (connectors.data ?? []).toSorted((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || byName(a, b))
     const now = had.filter(isYours).map((c) => c.id)
     const others = [...all.keys()].filter((id) => !now.includes(id))
     return { yours: steady(yours, now), rest: steady(rest, others) }

@@ -58,7 +58,7 @@ test('setup blocks we cannot use say why; plain commands are not JSON', () => {
   assert.equal(parseSetupJson('npx -y foo'), null)
   assert.equal(parseSetupJson('/usr/bin/node'), null)
   assert.match((parseSetupJson(`{"mcpServers": {"a": {"command": "x"}, "b": {"command": "y"}}}`) as { error: string }).error, /2 servers/)
-  assert.match((parseSetupJson(`{"mcpServers": {"a": {"command": "x"`) as { error: string }).error, /isn't complete/)
+  assert.match((parseSetupJson(`{"mcpServers": {"a": {"command": "x"`) as { error: string }).error, /isn’t complete/)
   assert.match((parseSetupJson(`{"mcpServers": {"a": {"args": []}}}`) as { error: string }).error, /no "command" or "url"/)
   assert.match((parseSetupJson(`{"command": "x", "args": "-y"}`) as { error: string }).error, /args/)
 })
@@ -85,6 +85,7 @@ test('anything from a server’s docs, in one field', () => {
     npm('mcp-maps', [], { KEY: '', LANG: 'en' }),
     ['KEY'],
   ])
+  assert.deepEqual(short('```sh\nnpx -y mcp-maps\n```'), ['Maps', npm('mcp-maps'), []])
   assert.deepEqual(short('https://mcp.notion.com/mcp'), ['Notion', { kind: 'url', url: 'https://mcp.notion.com/mcp', headers: {} }, []])
   assert.deepEqual(short('https://example.com/mcp\nAuthorization: Bearer abc\nX-Team: 7'), [
     'Example',
