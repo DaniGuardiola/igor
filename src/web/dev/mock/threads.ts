@@ -1,13 +1,17 @@
 // Chats and background tasks, and turns that are only made up. The text of a message picks one:
 //   contains "email" or "send" → tool steps, then an approval card that waits for an answer
 //   contains "captcha" or "book" → asks for your hands (takeover)
+//   contains "thanks" → a reaction to it, and no words
 //   anything else → thinking, two tool steps, streamed answer
+// 👍 (or another yes or no) on the last thing it said starts a turn too.
 // What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
 import { SEARCH_PAGE } from '../../../shared/api'
-import type { MessagesPage, PostMessageInput, TurnOutcome } from '../../../shared/api'
+import type { MessagesPage, PostMessageInput, ReactionInput, TurnOutcome } from '../../../shared/api'
+import { asEmoji, isAnswer } from '../../../shared/emoji'
+import { reactionsOf, withReactions } from '../../../shared/reactions'
 import { findThings } from '../../../server/things'
-import { excerpt, oneLine, searchText, searchWords } from '../../../server/threads/visible'
+import { excerpt, oneLine, replyPart, searchText, searchWords } from '../../../server/threads/visible'
 import type { Agent, Message, MessagePart, News, SearchHit, SearchResult, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
 import { answeredIn, approvals, askFor } from './approvals'
@@ -106,6 +110,17 @@ export function say(threadId: string, m: Message) {
   if (agent) appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
 }
 
+function react(threadId: string, messageId: string, emoji: string, on: boolean): Message {
+  const { messages, running } = log(threadId)
+  const at = messages.findIndex((m) => m.id === messageId)
+  const before = reactionsOf(messages[at]!.parts)
+  if (before.includes(emoji) === on) return messages[at]!
+  const emojis = on ? [...before, emoji] : before.filter((e) => e !== emoji)
+  messages[at] = withReactions(messages[at]!, emojis)
+  custom(threadId, running?.runId ?? null, 'igor.reaction', { messageId, emojis })
+  return messages[at]
+}
+
 let seq = 0
 function emit(threadId: string, runId: string | null, type: string, payload: Record<string, unknown> = {}) {
   const t = log(threadId)
@@ -160,9 +175,20 @@ async function hello({ threadId, runId, agent, parts, signal }: Script) {
   await streamText(threadId, runId, `Hi ${profile()?.name ?? 'there'}, I’m ${agent.name}. Want me to look at your week and tell you what needs a bit of preparation?`, parts, signal)
 }
 
+/** the owner answered with a reaction */
+async function answered({ threadId, runId, parts, signal, text }: Script) {
+  await sleep(1200, signal)
+  await streamText(threadId, runId, text.startsWith('👎') ? 'Ok, I’ll leave it.' : 'On it. I’ll tell you when it’s done.', parts, signal)
+}
+
 async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   const lower = text.toLowerCase()
   await sleep(500, signal)
+  if (lower.includes('thanks')) {
+    const theirs = log(threadId).messages.findLast((m) => m.role === 'user')
+    if (theirs) react(threadId, theirs.id, '❤️', true)
+    return tool(threadId, runId, 'react', { emoji: '❤️' }, 'Done', parts, signal, 300)
+  }
   const thinkId = nid('th')
   emit(threadId, runId, 'REASONING_MESSAGE_START', { messageId: thinkId, role: 'reasoning' })
   const thought = `${profile()?.name ?? 'The user'} wants this handled end to end. Check mail first, then the calendar, then answer in one short message.`
@@ -241,8 +267,8 @@ async function errand({ threadId, runId, agent, parts, signal }: Script) {
   parts.push({ type: 'text', text: 'Sent.', private: true })
 }
 
-/** `text`: null when it's just made, and says hello */
-export async function run(threadId: string, agent: Agent, text: string | null) {
+/** `text`: null when it's just made, and says hello; `quiet`: it's the owner's reaction */
+export async function run(threadId: string, agent: Agent, text: string | null, quiet = false) {
   const t = log(threadId)
   const task = taskById(threadId)
   t.running?.abort()
@@ -270,10 +296,10 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
   }
   came('running')
   emit(threadId, runId, 'RUN_STARTED', { threadId, runId })
-  custom(threadId, runId, 'igor.run', { runId, status: 'running', ...(task && { private: true }) })
+  custom(threadId, runId, 'igor.run', { runId, status: 'running', ...(task && { private: true }), ...(quiet && { quiet }) })
   appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
   try {
-    await (task ? errand : text === null ? hello : work)({ threadId, runId, agent, parts, signal, text: text ?? '' })
+    await (task ? errand : text === null ? hello : quiet ? answered : work)({ threadId, runId, agent, parts, signal, text: text ?? '' })
     finish('done')
   } catch {
     finish('interrupted')
@@ -403,14 +429,16 @@ export function threadRoutes(app: Hono) {
   })
   app.post('/api/threads/:id/messages', async (c) => {
     const id = c.req.param('id')
-    const { id: messageId, text, fileIds } = (await c.req.json()) as PostMessageInput
+    const { id: messageId, text, fileIds, replyTo } = (await c.req.json()) as PostMessageInput
     if (text.length > 100_000) return c.json({ error: 'That’s too long for one message.' }, 400)
     const t = log(id)
     const before = t.messages.find((m) => m.id === messageId)
     if (before) return c.json(before)
     const agent = agentOf(id)
     if (!agent) return c.json({ error: 'No such thread.' }, 404)
-    const parts: MessagePart[] = []
+    const answers = t.messages.find((m) => m.id === replyTo?.id)
+    const reply = answers && replyPart(answers, replyTo?.text)
+    const parts: MessagePart[] = reply ? [reply] : []
     for (const fid of fileIds ?? []) {
       const f = files.get(fid)
       if (f) parts.push({ type: 'file', fileId: fid, name: f.name, mime: f.mime, size: f.bytes.length })
@@ -441,6 +469,21 @@ export function threadRoutes(app: Hono) {
     }
     void run(id, agent, text)
     return c.json(mine)
+  })
+
+  app.put('/api/threads/:id/messages/:messageId/reaction', async (c) => {
+    const { id, messageId } = c.req.param()
+    const { emoji, on } = (await c.req.json()) as ReactionInput
+    const { messages, running } = log(id)
+    const before = messages.find((m) => m.id === messageId)
+    const one = asEmoji(emoji)
+    if (before?.role !== 'assistant') return c.json({ error: before ? 'Only what an assistant said can get a reaction.' : 'That message is gone.' }, 400)
+    if (!one) return c.json({ error: 'That isn’t one emoji.' }, 400)
+    const after = react(id, messageId, one, on)
+    const agent = agentOf(id)
+    const isLatest = !messages.some((m) => m.role === 'user' && m.createdAt > before.createdAt)
+    if (agent && !running && on && after !== before && isLatest && isAnswer(one)) void run(id, agent, one, true)
+    return c.json(after)
   })
 
   app.post('/api/threads/:id/interrupt', (c) => {

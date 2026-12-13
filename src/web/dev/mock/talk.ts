@@ -16,7 +16,9 @@ export const message = (threadId: string, m: Pick<Message, 'role' | 'parts'> & P
 })
 
 export const text = (text: string): MessagePart => ({ type: 'text', text })
-const you = (min: number, said: string, over: Partial<Message> = {}) => message('', { role: 'user', createdAt: ago(min), parts: [text(said)], ...over })
+const reaction = (emoji: string): MessagePart => ({ type: 'reaction', emoji })
+const you = (min: number, said: string | MessagePart[], over: Partial<Message> = {}) =>
+  message('', { role: 'user', createdAt: ago(min), parts: typeof said === 'string' ? [text(said)] : said, ...over })
 const them = (min: number, parts: string | MessagePart[], over: Partial<Message> = {}) =>
   message('', { role: 'assistant', createdAt: ago(min), runId: `r-${min}`, parts: typeof parts === 'string' ? [text(parts)] : parts, ...over })
 export const called = (name: string, args: unknown, result: string, status: 'done' | 'error' = 'done'): MessagePart => ({
@@ -82,6 +84,20 @@ const juniper = (): Message[] => [
     context: "[message from Otto, another of Sam's agents]",
   }),
   them(20 * 60 - 1, [{ type: 'text', text: 'Told Otto that Saturday morning is free.', private: true }], { source: 'agent' }),
+  // replies and reactions, both ways
+  you(11 * 60, 'riley wants to see the photos from saturday, and what was the wine called?', { id: 'm-wine' }),
+  them(11 * 60 - 1, [text('I’ll put the photos in a folder and send Riley the link.'), reaction('👍')], { id: 'm-photos' }),
+  them(
+    11 * 60 - 1,
+    [{ type: 'reply', messageId: 'm-wine', mine: true, text: 'riley wants to see the photos from saturday, and what was the wine called?' }, text('**Quinta do Vale**, the 2022 red.')],
+    {
+      id: 'm-red',
+      runId: null,
+    },
+  ),
+  you(11 * 60 - 3, [{ type: 'reply', messageId: 'm-photos', mine: false, text: 'I’ll put the photos in a folder and send Riley the link.' }, text('only the ones outside please')]),
+  you(11 * 60 - 3, [text('and thanks for the wine!'), reaction('❤️')]),
+  them(11 * 60 - 5, [text('Only the garden ones then: 14 photos. Sent.'), reaction('🎉'), reaction('❤️')]),
   them(9 * 60 - 2, BRIEFING, { source: 'schedule', taskId: 'tt-s1-0', runId: 'r-tt-s1-0' }),
   you(55, 'what do i have tomorrow?', { source: 'matrix' }),
   them(
