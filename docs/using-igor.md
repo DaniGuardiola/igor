@@ -78,7 +78,7 @@ They don't keep diaries.
   assistant has its own. igor starts out knowing nothing about you: only what you tell it.
 - **See and edit the notes** under **Memory** in an assistant's settings. Search looks inside them, too, and + makes a
   new one. Or just say "remember that…", "forget…", or "that's wrong, it's…".
-- **Nothing you or they write gets lost.** If an assistant changes a note, or "About you", while you're writing in it, you see
+- **Nothing you or they write gets lost.** If an assistant changes a note, "About you" or its instructions while you're writing there, you see
   their text when you save, and choose **Keep both** or **Use mine**. **History** under a note has every earlier version.
 
 ## The computer

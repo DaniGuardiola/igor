@@ -23,25 +23,29 @@ export function Sees({ detail: { agent } }: { detail: AgentDetail }) {
   return (
     <>
       <Text className={`pt-4 pb-2 ${QUIET}`}>{s.openedAt ? [formatRelative(s.openedAt), brain?.name, model].filter(Boolean).join(' · ') : 'Nothing yet'}</Text>
-      <Part title="System prompt" text={s.systemPrompt ?? ''} />
-      <Section title="Tools">
-        <View className="gap-4">
-          {byOrigin(s.tools).map(([origin, tools]) => (
-            <View key={origin} className="gap-1.5">
-              <Text className="text-[12.5px] font-medium text-subtle-foreground">{origin}</Text>
-              {tools.map((t) => (
-                <View key={t.name} className="flex-row items-baseline gap-3">
-                  <Text className="min-w-0 flex-1 text-[14px] break-words">
-                    {t.label || t.name}
-                    {t.label && t.label !== t.name ? <Text className="font-mono text-[12px] text-subtle-foreground">{`  ${t.name}`}</Text> : null}
-                  </Text>
-                  {t.effect && EFFECT[t.effect] ? <Text className="shrink-0 text-[12.5px] text-warning-foreground">{EFFECT[t.effect]}</Text> : null}
+      {s.openedAt ? (
+        <>
+          <Part title="System prompt" text={s.systemPrompt ?? ''} />
+          <Section title="Tools">
+            <View className="gap-4">
+              {byOrigin(s.tools).map(([origin, tools]) => (
+                <View key={origin} className="gap-1.5">
+                  <Text className="text-[12.5px] font-medium text-subtle-foreground">{origin}</Text>
+                  {tools.map((t) => (
+                    <View key={t.name} className="flex-row items-baseline gap-3">
+                      <Text className="min-w-0 flex-1 text-[14px] break-words">
+                        {t.label || t.name}
+                        {t.label && t.label !== t.name ? <Text className="font-mono text-[12px] text-subtle-foreground">{`  ${t.name}`}</Text> : null}
+                      </Text>
+                      {t.effect && EFFECT[t.effect] ? <Text className="shrink-0 text-[12.5px] text-warning-foreground">{EFFECT[t.effect]}</Text> : null}
+                    </View>
+                  ))}
                 </View>
               ))}
             </View>
-          ))}
-        </View>
-      </Section>
+          </Section>
+        </>
+      ) : null}
       <Part title="Memory index" text={s.memoryIndex} />
     </>
   )

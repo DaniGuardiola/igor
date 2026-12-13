@@ -87,7 +87,7 @@ function info(rel: string, abs: string, scope: 'shared' | 'agent', words: string
   const text = fs.readFileSync(abs, 'utf8')
   const title =
     text
-      .match(/^\s*#\s+(.+)$/m)?.[1]
+      .match(/^\s*#{1,6}\s+(.+)$/m)?.[1]
       .trim()
       .slice(0, 120) ?? path.posix.basename(rel).replace(/\.md$/i, '')
   const all = plain(`${title}\n${text}`)

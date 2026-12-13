@@ -48,7 +48,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
           {connectors?.length ? (
             <View className="flex-row items-center gap-2">
               {connectors.slice(0, 5).map((c) => (
-                <ConnectorIcon key={c.id} name={c.icon} className="size-4 text-muted-foreground" />
+                <ConnectorIcon key={c.id} name={c.icon} className="size-4 shrink-0 text-muted-foreground" />
               ))}
               {connectors.length > 5 ? <Text className={VALUE}>{`+${connectors.length - 5}`}</Text> : null}
             </View>
