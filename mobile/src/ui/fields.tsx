@@ -131,7 +131,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   return (
     <RNView accessibilityRole="radiogroup" accessibilityLabel={label} className="rounded-full bg-muted p-1">
       <RNView className="flex-row">
-        {at ? <Moving style={thumb} className="absolute inset-y-0 rounded-full bg-card shadow-soft" /> : null}
+        {at ? <Moving style={thumb} className="absolute inset-y-0 rounded-full bg-segment shadow-soft" /> : null}
         {options.map((o) => (
           <Pressable
             key={o.value}

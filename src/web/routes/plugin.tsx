@@ -1,4 +1,4 @@
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PluginView } from '@screens/plugins/page'
@@ -24,7 +24,8 @@ export function PluginPage() {
     if (left) void navigate({ to: '/plugins', replace: true })
   }, [left, navigate])
   useTitle(c && `${c.name} · Plugins`)
-  const [open, setOpen] = useState<'connect' | 'again' | 'edit' | null>(null)
+  const { edit } = useSearch({ from: '/shell/plugins/$id' })
+  const [open, setOpen] = useState<'connect' | 'again' | 'edit' | null>(edit ? 'edit' : null)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>
@@ -56,7 +57,16 @@ export function PluginPage() {
         </div>
       </div>
       {c && (open === 'connect' || open === 'again') ? <ConnectAppDialog app={c} again={open === 'again'} onClose={() => setOpen(null)} /> : null}
-      {c?.transport && open === 'edit' ? <EditOwnDialog c={c} transport={c.transport} onClose={() => setOpen(null)} /> : null}
+      {c?.transport && open === 'edit' ? (
+        <EditOwnDialog
+          c={c}
+          transport={c.transport}
+          onClose={() => {
+            setOpen(null)
+            if (edit) void navigate({ to: '/plugins/$id', params: { id }, replace: true })
+          }}
+        />
+      ) : null}
     </div>
   )
 }

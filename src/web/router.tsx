@@ -108,6 +108,8 @@ const pluginsRoute = createRoute({
 const pluginRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/plugins/$id',
+  // ?edit=1: how igor reaches one of the owner's own, which the phone app has no page for
+  validateSearch: (s: Record<string, unknown>): { edit?: 1 } => (s.edit ? { edit: 1 } : {}),
   component: page(() => import('./routes/plugin'), 'PluginPage'),
 })
 

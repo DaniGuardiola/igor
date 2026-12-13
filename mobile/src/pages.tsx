@@ -37,7 +37,7 @@ export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: Page
   return (
     <View accessibilityRole="tablist" accessibilityLabel={label} className="mr-2 ml-1 rounded-full bg-muted p-1">
       <View className="flex-row" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-        {width ? <Moving style={[{ width: width / count }, thumb]} className="absolute inset-y-0 rounded-full bg-card shadow-soft" /> : null}
+        {width ? <Moving style={[{ width: width / count }, thumb]} className="absolute inset-y-0 rounded-full bg-segment shadow-soft" /> : null}
         {tabs.map((t, i) => (
           <Pressable
             key={t.label}
@@ -83,7 +83,8 @@ export function Pages({ of: { count, at, place, settle }, children }: { of: Page
       place.set(to - over * 0.8)
     })
     .onEnd((e) => {
-      const went = from.get() - e.translationX / width - e.velocityX / width / 4
+      // a third of the way is enough, and less when it's thrown
+      const went = from.get() - (1.5 * e.translationX) / width - e.velocityX / width / 4
       const to = Math.max(0, Math.min(count - 1, Math.max(from.get() - 1, Math.min(from.get() + 1, Math.round(went)))))
       place.set(withTiming(to, SOFT))
       scheduleOnRN(arrive, to)

@@ -55,7 +55,7 @@ export function Note({ path, onGone }: { path: string; onGone: () => void }) {
         className={`${PLAIN} h-12 text-[22px] font-semibold tracking-tight sm:text-[22px]`}
       />
       {theirs === null ? null : <Theirs text={theirs} />}
-      <TextArea value={body} onChange={(b) => typed.set(joinNote(title, b))} label="Note" autoFocus className={`${PLAIN} min-h-64 py-1`} />
+      <TextArea value={body} onChange={(b) => typed.set(joinNote(title, b))} label="Note" autoFocus={!body.trim()} className={`${PLAIN} min-h-64 py-1`} />
       <View className="mt-4 flex-row items-center gap-1 border-t border-border pt-3">
         <Link href={`/computer?tab=files&path=${encodeURIComponent(path)}&history=1`} className="h-8 flex-row items-center gap-2 rounded-full px-3 hover:bg-accent">
           <Icon of={History} className="size-4 text-muted-foreground" />

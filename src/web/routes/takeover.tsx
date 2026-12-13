@@ -13,6 +13,7 @@ import { LoadError } from '@web/components/ui/misc'
 import { api, ApiError, humanError } from '@client/api'
 import { cn } from '@client/format'
 import { keys, useAgents, useComputer } from '@client/queries'
+import { isPhoneApp } from '@web/lib/phone'
 import { Splash } from './index-redirect'
 
 /** The computer's screen to lend an assistant a hand: from the chat, or from a link sent elsewhere. Made for phones first. */
@@ -96,20 +97,22 @@ function AtTheComputer({ takeover: t, token, name, agent, onAnswered }: { takeov
   )
 }
 
-/** Thanks, and back to where you came from; a link from elsewhere ends here. */
+/** Thanks, and back to where you came from: in the phone app that's the chat. A link from elsewhere ends here. */
 function Answered({ how, name, agent }: { how: 'done' | 'cant'; name: string; agent: Agent | undefined }) {
   const router = useRouter()
   const canGoBack = useCanGoBack()
   // only as it was when the page opened: going back changes it
   const [back] = useState(canGoBack)
+  const chat = isPhoneApp && agent ? `/a/${encodeURIComponent(agent.slug)}` : null
+  const leaves = back || !!chat
   useEffect(() => {
-    if (!back) return
-    const t = setTimeout(() => router.history.back(), how === 'done' ? 1_500 : 0)
+    if (!leaves) return
+    const t = setTimeout(() => (chat ? location.assign(chat) : router.history.back()), how === 'done' ? 1_500 : 0)
     return () => clearTimeout(t)
-  }, [back, how, router])
-  if (back && how === 'cant') return null
+  }, [leaves, chat, how, router])
+  if (leaves && how === 'cant') return null
   return (
-    <Ending title={back ? undefined : how === 'done' ? `Thanks. ${name} takes it from here.` : `Alright. ${name} knows.`} agent={agent}>
+    <Ending title={leaves ? undefined : how === 'done' ? `Thanks. ${name} takes it from here.` : `Alright. ${name} knows.`} agent={agent}>
       {how === 'done' ? (
         <svg viewBox="0 0 64 64" className="size-16 text-success" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Done">
           <motion.circle cx="32" cy="32" r="28" strokeWidth="3" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: 'easeOut' }} />
