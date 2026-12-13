@@ -20,6 +20,7 @@ import { Readable } from 'node:stream'
 import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES } from '@shared/api'
 import type { FileContent, FileEntry, FileListing, FilePreview, FileRoot, FileRootInfo } from '@shared/types'
 import { paths } from '../config'
+import { typeOf } from '../files'
 import { isConfined } from '../memory'
 import { IGOR_RUN, RUNTIME_MOUNT, WORKSPACE, type RunResult } from './docker'
 
@@ -143,34 +144,6 @@ const TEXT_EXT = new Set(
 )
 const TEXT_NAMES = new Set(['makefile', 'dockerfile', 'readme', 'license', 'changelog', 'procfile', 'gemfile', 'rakefile', 'vagrantfile', 'justfile'])
 const MD_EXT = new Set(['md', 'markdown', 'mdx'])
-const IMAGE_TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  avif: 'image/avif',
-  bmp: 'image/bmp',
-  ico: 'image/x-icon',
-}
-const OTHER_TYPES: Record<string, string> = {
-  pdf: 'application/pdf',
-  zip: 'application/zip',
-  gz: 'application/gzip',
-  tgz: 'application/gzip',
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
-  wav: 'audio/wav',
-  ogg: 'audio/ogg',
-  mp4: 'video/mp4',
-  mov: 'video/quicktime',
-  webm: 'video/webm',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-}
-
 const extOf = (name: string) => {
   const i = name.lastIndexOf('.')
   return i > 0 ? name.slice(i + 1).toLowerCase() : ''
@@ -180,21 +153,20 @@ const extOf = (name: string) => {
 export function previewOf(name: string, sniffText?: boolean): FilePreview {
   const ext = extOf(name)
   if (MD_EXT.has(ext)) return 'markdown'
-  if (ext in IMAGE_TYPES) return 'image'
+  const type = typeOf(name)
+  // no browser but Safari shows HEIC
+  if (type?.startsWith('image/') && ext !== 'heic') return 'image'
   if (ext === 'pdf') return 'pdf'
   if (TEXT_EXT.has(ext) || (!ext && TEXT_NAMES.has(name.toLowerCase()))) return 'text'
-  if (ext in OTHER_TYPES) return 'none'
+  if (type) return 'none'
   return sniffText ? 'text' : 'none'
 }
 
 export function mimeOf(name: string): string {
-  const ext = extOf(name)
-  if (IMAGE_TYPES[ext]) return IMAGE_TYPES[ext]
-  if (OTHER_TYPES[ext]) return OTHER_TYPES[ext]
   const p = previewOf(name)
   if (p === 'markdown') return 'text/markdown; charset=utf-8'
   if (p === 'text') return 'text/plain; charset=utf-8'
-  return 'application/octet-stream'
+  return typeOf(name) ?? 'application/octet-stream'
 }
 
 /** Text the editor can hold: valid UTF-8 without NUL bytes. */

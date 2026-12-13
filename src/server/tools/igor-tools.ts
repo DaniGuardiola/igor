@@ -2,12 +2,12 @@
 // Descriptions are part of the prompt: keep them short and exact.
 import fs from 'node:fs'
 import path from 'node:path'
-import { nanoid } from 'nanoid'
 import { IgorEvent, type Agent, type MessagePart } from '@shared/types'
 import { bus } from '../bus'
 import { fileToSend } from '../computer/send-file'
 import { paths } from '../config'
-import { getDb, now } from '../db'
+import { fileAt, getFile, type StoredFile } from '../files'
+import { getDb } from '../db'
 import { deleteMemory, listMemory, memoryExists, readMemory, removeLines, replaceSection, searchMemory, writeMemory } from '../memory'
 import type { Services } from '../services'
 import { withTimeout } from '../timeout'
@@ -53,48 +53,9 @@ export function reactToLatest(threadId: string, emoji: string): string | null {
   return row.id
 }
 
-// ── files ───────────────────────────────────────────────────────────────────
-interface FileRow {
-  id: string
-  thread_id: string | null
-  name: string
-  mime: string
-  size: number
-  path: string
-}
-
-function fileById(id: string): FileRow | null {
-  return (getDb().prepare('SELECT id, thread_id, name, mime, size, path FROM file WHERE id = ?').get(id) as FileRow | undefined) ?? null
-}
-
-function filePart(f: FileRow): MessagePart {
-  return { type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size }
-}
-
-const MIME: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.pdf': 'application/pdf',
-  '.txt': 'text/plain',
-  '.md': 'text/markdown',
-  '.csv': 'text/csv',
-  '.json': 'application/json',
-  '.html': 'text/html',
-  '.zip': 'application/zip',
-  '.mp3': 'audio/mpeg',
-  '.m4a': 'audio/mp4',
-  '.ogg': 'audio/ogg',
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.ics': 'text/calendar',
-}
-
 /** A file id, or a path inside igor's files folder (registered on the fly). */
-function resolveFile(ref: string, threadId: string): FileRow | string {
-  const byId = fileById(ref)
+function resolveFile(ref: string, threadId: string): StoredFile | string {
+  const byId = getFile(ref)
   if (byId) return byId
   const abs = path.resolve(ref)
   const root = path.resolve(paths.files)
@@ -108,20 +69,7 @@ function resolveFile(ref: string, threadId: string): FileRow | string {
     return `No file at ${ref}.`
   }
   if (!real.startsWith(fs.realpathSync(root) + path.sep)) return `"${ref}" points outside igor's files folder.`
-  const st = fs.statSync(real)
-  if (!st.isFile()) return `${ref} is not a file.`
-  const existing = getDb().prepare('SELECT id, thread_id, name, mime, size, path FROM file WHERE path = ?').get(real) as FileRow | undefined
-  if (existing) return existing
-  const row: FileRow = {
-    id: nanoid(),
-    thread_id: threadId,
-    name: path.basename(real),
-    mime: MIME[path.extname(real).toLowerCase()] ?? 'application/octet-stream',
-    size: st.size,
-    path: real,
-  }
-  getDb().prepare('INSERT INTO file (id, thread_id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.id, row.thread_id, row.name, row.mime, row.size, row.path, now())
-  return row
+  return fs.statSync(real).isFile() ? fileAt(real, threadId) : `${ref} is not a file.`
 }
 
 // ── memory paths for the tools ──────────────────────────────────────────────
@@ -188,7 +136,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           }
           if (typeof f === 'string') return errorResult(`${f} Nothing was sent.`)
           if (!fs.existsSync(f.path)) return errorResult(`The file ${f.name} is gone from disk. Nothing was sent.`)
-          parts.push(filePart(f))
+          parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
         }
         const msg = deliverToOwner(ctx, parts)
         return text(`Sent to ${owner} (message ${msg.id}).`)

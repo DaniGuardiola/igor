@@ -468,7 +468,7 @@ function Extras({ h }: { h: ComputerHealth }) {
             open={!!asking}
             onOpenChange={(o) => !o && setAsking(null)}
             title={`Keep ${asking?.name ?? 'it'} in every version?`}
-            description={`${machine} then builds the computer itself.`}
+            description={`From then on the computer is built on ${machine}.`}
             confirmLabel="Keep"
             loading={baking}
             onConfirm={() => asking && void bake(asking)}
