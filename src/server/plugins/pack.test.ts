@@ -20,6 +20,8 @@ test('the same folder is always the same bytes, with its names sorted and withou
   assert.notEqual(pack({ version: '1.0.1' }).sha256, one.sha256)
 })
 
+test('emoji and other scripts are text', () => void pack({}, { 'README.md': '\u2764\ufe0f \u{1f468}\u200d\u{1f469}\u200d\u{1f467} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645\n' }))
+
 test('packed, opened and written, it is the folder again, for nobody else on this Mac', () => {
   const dir = folder({}, { 'lib/b.ts': 'export const b = "é"\n' })
   const p = packFolder(dir)
@@ -58,6 +60,8 @@ test('what can not be in a folder', () => {
     [/Windows/, { 'README.md': 'a\r\nb' }],
     [/can't be seen/, { 'index.ts': `const admin = false /*${String.fromCodePoint(0x202e)} */` }],
     [/can't be seen/, { 'README.md': 'a\0b' }],
+    // zero width, a tag that only a model reads, a variation selector, a letter that looks like nothing
+    ...[0x200b, 0xfeff, 0xe0041, 0xe0100, 0xfe01, 0x3164].map((c): [RegExp, Parameters<typeof folder>[1]] => [/can't be seen/, { 'README.md': `a${String.fromCodePoint(c)}b` }]),
     [/^README\.md is too big/, { 'README.md': 'x'.repeat(500_000) }],
     [/bigger than 400 KB/, { 'README.md': 'x'.repeat(390_000), 'a.ts': 'x'.repeat(20_000) }],
     [/more than 60/, Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`a${i}.ts`, '']))],

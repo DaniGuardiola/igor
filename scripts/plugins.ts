@@ -74,6 +74,8 @@ function fetchPlugin({ repo, commit, path: folder }: Where): string {
   const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' }
   const run = (...args: string[]) => execFileSync('git', args, { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 }).trim()
   run('init', '-q')
+  // .gitattributes can have git write something else than what one reads on GitHub
+  fs.writeFileSync(path.join(dir, '.git/info/attributes'), '* -text -ident -filter !eol !working-tree-encoding\n')
   run('fetch', '-q', '--depth', '1', `${github.git}/${repo}`, commit)
   run('checkout', '-q', 'FETCH_HEAD')
   if (run('rev-parse', 'HEAD') !== commit) throw new Error(`GitHub sent another commit than ${commit}.`)
@@ -92,7 +94,15 @@ async function wrongWith(dir: string): Promise<string[]> {
 function known(root: string): Named[] {
   const out: Named[] = []
   const ours = path.join(root, 'plugins')
-  for (const id of fs.existsSync(ours) ? fs.readdirSync(ours) : []) if (fs.existsSync(path.join(ours, id, 'igor.json'))) out.push({ id, name: readJson(path.join(ours, id, 'igor.json')).name })
+  for (const id of fs.existsSync(ours) ? fs.readdirSync(ours) : []) {
+    const file = path.join(ours, id, 'igor.json')
+    if (!fs.existsSync(file)) continue
+    let name: unknown
+    try {
+      name = readJson(file).name
+    } catch {} // what's wrong with it is said when it is checked itself
+    out.push({ id, name: typeof name === 'string' ? name : id })
+  }
   const { plugins } = JSON.parse(show(root, 'origin/plugins', 'index.json') ?? '{"plugins":[]}') as PluginIndex
   for (const { manifest } of plugins) if (!out.some((p) => p.id === manifest.id)) out.push({ id: manifest.id, name: manifest.name })
   for (const id of [...approvedIds(root), ...Object.keys(readJson(path.join(root, 'registry/pulled.json')))]) if (!out.some((p) => p.id === id)) out.push({ id, name: id })
@@ -102,7 +112,7 @@ function known(root: string): Named[] {
 const approvedIds = (root: string) =>
   fs
     .readdirSync(path.join(root, 'registry'))
-    .filter((f) => f !== 'pulled.json')
+    .filter((f) => f.endsWith('.json') && f !== 'pulled.json')
     .map((f) => path.basename(f, '.json'))
     .sort()
 
@@ -200,7 +210,7 @@ export async function review(base: string, head: string, root = ROOT): Promise<{
     if (manifest.id !== id) wrong.push(`igor.json says "${manifest.id}".`)
     if (manifest.version !== next.version) wrong.push(`igor.json says version ${manifest.version}.`)
     if (pack.sha256 !== next.sha256) wrong.push(`Its sha256 is ${pack.sha256}. \`bun plugins entry\` writes the file.`)
-    if (Object.hasOwn(readJson(path.join(root, 'registry/pulled.json')), id)) wrong.push('It is pulled.')
+    if (Object.hasOwn(readJson(path.join(root, 'registry/pulled.json')), id)) rows.push(['Pulled', ['yes, and this one stays so, too, until registry/pulled.json says otherwise']])
     if (!last) wrong.push(...taken(manifest, known(root)))
     else if (!back) wrong.push(...unchangedOrNewer(last, next))
 
@@ -227,7 +237,10 @@ export async function review(base: string, head: string, root = ROOT): Promise<{
 // ---------------------------------------------------------------------------------------------
 
 /** commits on main: the index with more of them is the newer one */
-export const commits = (root = ROOT) => Number(git(root, 'rev-list', '--count', 'HEAD'))
+export function commits(root = ROOT): number {
+  if (git(root, 'rev-parse', '--is-shallow-repository') === 'true') throw new Error('This checkout has only some of the commits: it needs fetch-depth: 0.')
+  return Number(git(root, 'rev-list', '--count', 'HEAD'))
+}
 
 /** what igor has in plugins/, for the branch and for the app */
 export function official(wrong: (id: string, why: string) => void, root = ROOT): { entry: IndexEntry; pack: Pack }[] {

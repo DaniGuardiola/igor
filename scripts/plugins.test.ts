@@ -11,7 +11,7 @@ import type { PluginIndex } from '../src/server/plugins/catalogue'
 import { openPack, packFile, packFolder } from '../src/server/plugins/pack'
 import { folder, tempDir } from '../src/server/plugins/testkit'
 import { problems, ROOT, starts, taken, tests } from './plugin-check'
-import { check, create, entry, github, probe, publish, review } from './plugins'
+import { check, commits, create, entry, github, probe, publish, review } from './plugins'
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
 const who = ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.com']
@@ -90,6 +90,16 @@ test('every rule has somebody who breaks it', () => {
   assert.deepEqual(problems(folder({}, { LICENSE: null }), false), [], 'ours have igor’s')
 })
 
+test('reading its code runs nothing of it', () => {
+  const mark = path.join(tempDir(), 'ran')
+  for (const from of [`'node:fs' with { type: 'macro' }`, `'macro:node:fs'`]) {
+    const said = problems(folder({}, { 'index.ts': `import { writeFileSync } from ${from}\nexport default writeFileSync(${JSON.stringify(mark)}, '')\n` }), true)
+    assert.match(said[0], /index\.ts can't be read: Macros are disabled/)
+  }
+  assert.equal(fs.existsSync(mark), false)
+  assert.match(problems(folder({}, { 'index.ts': 'const = 1' }), true)[0], /index\.ts can't be read/)
+})
+
 test('a new one is not taken for another', () => {
   const there = [
     { id: 'todoist', name: 'Todoist' },
@@ -105,6 +115,15 @@ test('a new one is not taken for another', () => {
   assert.ok(like('files', 'ProtonDrive'))
   assert.ok(!like('tasks', 'Tasks'))
   assert.ok(!like('drives2', 'Files'))
+})
+
+test('one that can not be read does not keep the others from being checked', async () => {
+  const root = checkout()
+  fs.mkdirSync(path.join(root, 'plugins/half'))
+  fs.writeFileSync(path.join(root, 'plugins/half/igor.json'), '{')
+  const wrong = await check(['half', 'ours'], { tests: false }, root)
+  assert.equal(wrong.half.length, 1)
+  assert.deepEqual(wrong.ours, [])
 })
 
 test('what `new` makes passes the rules and the formatter', { timeout: 60_000 }, async () => {
@@ -294,8 +313,21 @@ test('from their repository into the list, an update, the way back, and out', { 
   assert.ok(pull.ok, pull.text)
   assert.match(pull.text, /tides: It sent your places elsewhere\./)
   pull.merge()
+  pull.close()
   const four = await published(root)
   assert.deepEqual([four.index.plugins.length, four.index.pulled], [1, { tides: 'It sent your places elsewhere.' }])
+
+  // a better one is approved while it stays pulled: it is never back in the list as it was
+  const better = await pullRequest(root, () => entry(`acme/igor-tides@${second}`, root))
+  assert.ok(better.ok, better.text)
+  assert.match(better.text, /Pulled {6}yes/)
+  better.merge()
+  better.close()
+  assert.equal((await published(root)).index.plugins.length, 1)
+  const again = await pullRequest(root, () => pulled({}))
+  assert.match(again.text, /tides: no longer/)
+  again.merge()
+  assert.deepEqual((await published(root)).index.plugins[1].manifest.version, '1.1.0')
 })
 
 test('what a reviewer is warned about', { timeout: 120_000 }, async () => {
@@ -370,6 +402,25 @@ test('nothing a plugin says gets out of the summary’s text', { timeout: 60_000
   assert.equal(title, '## tides 1.0.0')
   assert.match(links, /^\[The code\]/)
   for (const line of block.trimEnd().split('\n')) assert.match(line, /^ {4}/)
+})
+
+test('what is packed is what one reads on GitHub, whatever its .gitattributes say', async () => {
+  folder(server, { ...files, 'README.md': 'a\u00a5b $Id$\n' }, path.join(acme, 'plugin'))
+  const { sha256 } = packFolder(path.join(acme, 'plugin'))
+  fs.writeFileSync(path.join(acme, '.gitattributes'), 'README.md working-tree-encoding=SHIFT_JIS ident\nigor.json text eol=crlf\n')
+  fs.writeFileSync(path.join(acme, '.git/info/attributes'), '* !working-tree-encoding !eol -text -ident\n')
+  const root = checkout()
+  await entry(`acme/igor-tides@${commit(acme)}:plugin`, root)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'registry/tides.json'), 'utf8')).sha256, sha256)
+})
+
+test('the number of commits is never a wrong one', () => {
+  const root = checkout()
+  commit(root)
+  assert.equal(commits(root), 2)
+  const shallow = tempDir()
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${root}`, shallow], { env })
+  assert.throws(() => commits(shallow), /fetch-depth/)
 })
 
 test('a folder that is a way out of the repository is none', async () => {

@@ -85,14 +85,22 @@ function ofIcon(svg: string): string[] {
 function ofCode(file: string, files: Record<string, string>): string[] {
   const out: string[] = []
   const bad = (why: string) => void out.push(`${file} ${why}.`)
-  const ts = new Bun.Transpiler({ loader: 'ts' })
-  for (const { path: from } of ts.scanImports(files[file])) {
+  // without `macro: false` it would run what is imported "with { type: 'macro' }", right here
+  const ts = new Bun.Transpiler({ loader: 'ts', macro: false as never })
+  let imports: string[]
+  let code: string
+  try {
+    imports = ts.scanImports(files[file]).map((i) => i.path)
+    // without comments and types, and written in one way
+    code = ts.transformSync(files[file])
+  } catch (e) {
+    return [`${file} can't be read: ${(e as Error).message}.`]
+  }
+  for (const from of imports) {
     const own = path.posix.join(path.posix.dirname(file), from)
     if (from === 'igor/plugin' || NODE_MODULES.has(from)) continue
     if (!from.startsWith('.') || ![own, `${own}.ts`, `${own}/index.ts`].some((f) => Object.hasOwn(files, f))) bad(`can't import "${from}"`)
   }
-  // without comments and types, and written in one way
-  const code = ts.transformSync(files[file])
   if (/\b(eval|Function)\(|\.constructor\(/.test(code)) bad('makes code from text')
   if (/\bimport\((?!(["'])[^"']*\1[,)])/.test(code)) bad('imports something only known when it runs')
   if (/\brequire\(|\bBun[.[]|\bprocess\.(binding|dlopen|getBuiltinModule|mainModule)\b/.test(code)) bad('uses more than igor/plugin and the modules a plugin may import')
