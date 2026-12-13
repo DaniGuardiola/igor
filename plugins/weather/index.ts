@@ -40,7 +40,7 @@ async function find(place: string, signal: AbortSignal) {
   const { results = [] } = await get('https://geocoding-api.open-meteo.com/v1/search', { name, count: '20' }, signal)
   const is = results.find((r: Record<string, unknown>) => where.every((w) => [r.admin1, r.country, r.country_code].some((x) => String(x).toLowerCase() === w.toLowerCase())))
   if (!is) {
-    const others = results.slice(0, 5).map((r: Record<string, unknown>) => [r.name, r.admin1, r.country].filter(Boolean).join(', '))
+    const others = results.slice(0, 3).map((r: Record<string, unknown>) => [r.name, r.admin1, r.country].filter(Boolean).join(', '))
     throw new Error(`There’s no “${place}” on the map${others.length ? `, only ${others.join('; ')}` : ''}.`)
   }
   return { name: [is.name, is.country].filter(Boolean).join(', '), latitude: String(is.latitude), longitude: String(is.longitude) }
