@@ -33,9 +33,13 @@ const fresh = () => ({
   onlyLocalhost: false,
   registers: true,
   secret: null as string | null,
-  tokenEndpoint: 'ok' as 'ok' | 'down' | 'nonsense',
+  tokenEndpoint: 'ok' as 'ok' | 'down' | 'nonsense' | 'blocked',
   /** how long an unauthorized call takes to hear it, one after the other */
   slow401: [] as number[],
+  /** the same for the body of that answer, after its first line */
+  slowBody: [] as number[],
+  /** it wants more than the owner said yes to */
+  wantsMore: false,
 })
 let service = fresh()
 /** authorization codes, with what they were made for */
@@ -74,6 +78,7 @@ const server = http.createServer(async (req, res) => {
       service.refreshes++
       await sleep(30)
       if (service.tokenEndpoint === 'down') return answer(503, { oops: true })
+      if (service.tokenEndpoint === 'blocked') return answer(403, { oops: true })
       if (service.tokenEndpoint === 'nonsense') return answer(400, { oops: true })
       if (q.get('refresh_token') !== service.refresh) return answer(400, { error: 'invalid_grant' })
     } else {
@@ -94,8 +99,13 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname !== '/mcp' || req.method !== 'POST') return answer(405)
   if (req.headers.authorization !== `Bearer ${service.access}`) {
     await sleep(service.slow401.shift() ?? 0)
-    return answer(401, null, { 'www-authenticate': `Bearer resource_metadata="${metadata}", scope="tasks"` })
+    const slow = service.slowBody.shift()
+    if (!slow) return answer(401, null, { 'www-authenticate': `Bearer resource_metadata="${metadata}", scope="tasks"` })
+    res.writeHead(401, { 'www-authenticate': 'Bearer' }).write('who')
+    await sleep(slow)
+    return res.end('?')
   }
+  if (service.wantsMore) return answer(403, null, { 'www-authenticate': 'Bearer error="insufficient_scope", scope="all"' })
   const m = JSON.parse(text)
   if (m.method === 'initialize')
     return answer(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } } })
@@ -262,7 +272,8 @@ test('from a public address the service refuses: the address it ended on is past
   assert.equal(again.error, 'That’s another address.')
   assert.equal(again.action!.url, step.action!.url)
   const back = sayYes(again)
-  flow.answer(again.n, { address: back.href })
+  // some services put something after it
+  flow.answer(again.n, { address: `${back.href}#_=_` })
   ;(await going).save()
   assert.equal(kept().tokens.access_token, service.access)
   assert.equal(cameBack(back.searchParams), false)
@@ -367,17 +378,45 @@ test('a call that hears late that its token is over takes the new one', async ()
   await c.stop()
 })
 
-test('a service that’s down for a moment doesn’t sign anybody out', async () => {
+test('an answer that comes in pieces, while another call renews the sign-in', async () => {
+  await signedIn()
+  const c = connection()
+  await c.listTools()
+  service.access = 'expired'
+  service.slowBody = [0, 31, 32, 33, 34, 35, 60]
+  assert.deepEqual(await Promise.all(Array.from({ length: 7 }, () => call(c))), Array(7).fill('found'))
+  assert.equal(service.refreshes, 1)
+  await c.stop()
+})
+
+test('a service that’s down for a moment, or has a guard in front, doesn’t sign anybody out', async () => {
   await signedIn()
   let out = 0
   const c = connection(() => out++)
   await c.listTools()
   service.access = 'expired'
-  service.tokenEndpoint = 'down'
-  assert.match(await call(c), /Todoist couldn’t renew the sign-in/)
+  for (const how of ['down', 'blocked'] as const) {
+    service.tokenEndpoint = how
+    assert.match(await call(c), /Todoist couldn’t renew the sign-in/)
+  }
   assert.equal(out, 0)
   service.tokenEndpoint = 'ok'
   assert.equal(await call(c), 'found')
+  await c.stop()
+})
+
+test('a tool that needs more than the owner said yes to: only that call fails', async () => {
+  await signedIn()
+  const { refresh_token: _, ...tokens } = kept().tokens
+  fs.writeFileSync(to().file, JSON.stringify({ ...kept(), tokens }))
+  let out = 0
+  const c = connection(() => out++)
+  await c.listTools()
+  service.wantsMore = true
+  assert.equal(await call(c), 'error: The sign-in to Todoist doesn’t cover that.')
+  service.wantsMore = false
+  assert.equal(await call(c), 'found')
+  assert.equal(out, 0)
   await c.stop()
 })
 

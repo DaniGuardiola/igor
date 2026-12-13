@@ -3,8 +3,16 @@
 // way back, where a sign-in is kept, and that parallel calls don't lose it.
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import { auth, extractWWWAuthenticateParams, selectClientAuthMethod, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
-import { InvalidClientError, OAuthError, ServerError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
+import {
+  auth,
+  extractWWWAuthenticateParams,
+  refreshAuthorization,
+  selectClientAuthMethod,
+  UnauthorizedError,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState,
+} from '@modelcontextprotocol/sdk/client/auth.js'
+import { InvalidClientError, InvalidGrantError, OAuthError, ServerError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import type { OAuthClientInformationMixed, OAuthMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
 import type { Manifest } from '@shared/plugin'
@@ -45,16 +53,6 @@ const readKept = (file: string): Kept | null => {
   }
 }
 
-/** what the SDK reads and writes, as it hands it over */
-const keeping = (read: () => Partial<Kept>, write: (patch: Partial<Kept>) => void) => ({
-  clientInformation: () => read().client,
-  saveClientInformation: (client: OAuthClientInformationMixed) => write({ client }),
-  tokens: () => read().tokens,
-  saveTokens: (tokens: OAuthTokens) => write({ tokens }),
-  discoveryState: () => read().discovery,
-  saveDiscoveryState: (discovery: OAuthDiscoveryState) => write({ discovery }),
-})
-
 // ── the way back ──
 /** by the random `state` in the page's address */
 const waiting = new Map<string, (query: URLSearchParams) => void>()
@@ -81,7 +79,7 @@ async function comeBack(flow: ConnectFlow, state: string, page: URL, o: { name: 
     for (let error = o.wrong; ; error = 'That’s another address.') {
       const fields = [{ key: 'address', label: 'The address it ended on', kind: 'text' as const, placeholder: 'http://localhost…' }]
       const { address } = await flow.ask({ title, detail: 'The last page won’t load. That’s fine: paste its address here.', action, fields, error })
-      const query = new URLSearchParams(address.slice(address.indexOf('?') + 1))
+      const query = new URLSearchParams(address.replace(/^[^?]*\?|#.*$/g, ''))
       if (query.get('state') === state) return query
     }
   }
@@ -110,10 +108,13 @@ export async function signIn(flow: ConnectFlow, to: SignInTo): Promise<{ provide
   let verifier = ''
   let page: URL | null = null
   const provider: OAuthClientProvider = {
-    ...keeping(
-      () => kept,
-      (patch) => (kept = { ...kept, ...patch }),
-    ),
+    // what the SDK hands over is kept as it is
+    clientInformation: () => kept.client,
+    saveClientInformation: (client) => void (kept = { ...kept, client }),
+    tokens: () => kept.tokens,
+    saveTokens: (tokens) => void (kept = { ...kept, tokens }),
+    discoveryState: () => kept.discovery,
+    saveDiscoveryState: (discovery) => void (kept = { ...kept, discovery }),
     get redirectUrl() {
       return backs[0]!
     },
@@ -194,24 +195,10 @@ async function whereToSignIn(url: string, request: (url: string, init: RequestIn
 }
 
 // ── using it ──
-type Answer = { status: number; headers: Headers; body: string }
-/** by refresh token: most services take one only once, and calls in parallel all find out at the same time that they need it */
-const renewing = new Map<string, Promise<Answer>>()
+/** by file: calls in parallel all find out at the same time, and most services take a refresh token only once */
+const renewing = new Map<string, Promise<void>>()
 
-async function renewOnce(token: string, ask: () => Promise<Response>): Promise<Response> {
-  let going = renewing.get(token)
-  if (!going) {
-    going = ask()
-      .then(async (r) => ({ status: r.status, headers: r.headers, body: await r.text() }))
-      // after everybody has it, and has stored what's in it
-      .finally(() => setTimeout(() => renewing.delete(token)))
-    renewing.set(token, going)
-  }
-  const { body, ...init } = await going
-  return new Response(body, init)
-}
-
-/** the sign-in that's kept, and the `fetch` to use with it; null: there is none */
+/** the sign-in that's kept, and the `fetch` to use with it, which renews it; null: there is none */
 export function savedProvider(to: SignInTo, onSignedOut: () => void): { provider: OAuthClientProvider; fetch: typeof fetch } | null {
   const first = readKept(to.file)
   if (!first?.tokens || first.url !== to.url) return null
@@ -219,51 +206,69 @@ export function savedProvider(to: SignInTo, onSignedOut: () => void): { provider
     const kept = readKept(to.file)
     return kept?.at === first.at ? kept : null
   }
-  const write = (patch: Partial<Kept>) => {
-    const kept = read()
-    if (kept) writePrivateJson(to.file, { ...kept, ...patch })
-  }
-  /** the service couldn't renew it just now, which says nothing about the sign-in */
-  let unwell = false
-  const signedOut = (): never => {
-    if (unwell) throw new Error(`${to.name} couldn’t renew the sign-in. Try again in a moment.`)
-    if (read()?.tokens) {
-      write({ tokens: undefined })
-      onSignedOut()
+  const bearer = () => `Bearer ${read()?.tokens?.access_token}`
+
+  async function renew(): Promise<void> {
+    const { client, tokens, discovery } = read() ?? {}
+    if (!tokens) return
+    let renewed: OAuthTokens | null = null
+    if (tokens.refresh_token) {
+      let status = 0
+      renewed = await refreshAuthorization(discovery!.authorizationServerUrl, {
+        metadata: discovery!.authorizationServerMetadata,
+        clientInformation: client!,
+        refreshToken: tokens.refresh_token,
+        resource: discovery!.resourceMetadata?.resource,
+        fetchFn: async (url, init) => {
+          const r = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) })
+          status = r.status
+          return r
+        },
+      }).catch((e) => {
+        log.warn(`${to.name}: renewing the sign-in failed: ${status} ${e instanceof OAuthError ? e.errorCode : errMsg(e)}`)
+        // anything but a clear no says nothing about the sign-in
+        if ([200, 400, 401].includes(status) || e instanceof InvalidGrantError || e instanceof UnauthorizedClientError) return null
+        throw new Error(`${to.name} couldn’t renew the sign-in. Try again in a moment.`)
+      })
     }
-    throw new UnauthorizedError()
-  }
-  const provider: OAuthClientProvider = {
-    ...keeping(() => read() ?? {}, write),
-    // only ever used to sign in, which doesn't happen here: without one the SDK would ask for tokens in its own name
-    redirectUrl: `http://localhost${BACK_PATH}`,
-    clientMetadata: { redirect_uris: [] },
-    saveCodeVerifier() {},
-    codeVerifier: () => '',
-    redirectToAuthorization: signedOut,
-    invalidateCredentials: () => {
-      unwell = false // it said no
-      signedOut()
-    },
+    const kept = read()
+    if (!kept) return
+    writePrivateJson(to.file, { ...kept, tokens: renewed ? { ...tokens, ...renewed } : undefined })
+    if (!renewed) onSignedOut()
   }
 
   const request = async (url: string | URL, init?: RequestInit): Promise<Response> => {
-    const token = init?.body instanceof URLSearchParams && init.body.get('grant_type') === 'refresh_token' && init.body.get('refresh_token')
-    if (token) {
-      unwell = true
-      const r = await renewOnce(token, () => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }))
-      unwell = r.status >= 500 || r.status === 429
-      return r
+    let r = await fetch(url, init)
+    if (r.status === 401) {
+      await r.body?.cancel()
+      const headers = new Headers(init?.headers)
+      // unless another call renewed it while this one was on its way
+      if (headers.get('authorization') === bearer()) {
+        if (!renewing.has(to.file))
+          renewing.set(
+            to.file,
+            renew().finally(() => renewing.delete(to.file)),
+          )
+        await renewing.get(to.file)
+      }
+      if (!read()?.tokens) throw new UnauthorizedError()
+      headers.set('authorization', bearer())
+      r = await fetch(url, { ...init, headers })
     }
-    const r = await fetch(url, init)
-    if (r.status !== 401) return r
-    // another call renewed it while this one was on its way
-    const headers = new Headers(init?.headers)
-    const now = read()?.tokens && `Bearer ${read()!.tokens!.access_token}`
-    if (!now || !headers.get('authorization')?.startsWith('Bearer ') || headers.get('authorization') === now) return r
+    if (r.status !== 401 && extractWWWAuthenticateParams(r).error !== 'insufficient_scope') return r
     await r.body?.cancel()
-    headers.set('authorization', now)
-    return fetch(url, { ...init, headers })
+    throw r.status === 401 ? new UnauthorizedError() : new Error(`The sign-in to ${to.name} doesn’t cover that.`)
+  }
+  const provider: OAuthClientProvider = {
+    tokens: () => read()?.tokens,
+    // the SDK would sign in with these, but it never hears a 401
+    redirectUrl: undefined,
+    clientMetadata: { redirect_uris: [] },
+    clientInformation: () => undefined,
+    saveTokens() {},
+    redirectToAuthorization() {},
+    saveCodeVerifier() {},
+    codeVerifier: () => '',
   }
   return { provider, fetch: request as typeof fetch }
 }
