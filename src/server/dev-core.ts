@@ -13,12 +13,15 @@ import path from 'node:path'
 process.env.IGOR_HOME ??= path.join(os.homedir(), '.igor-dev-core')
 process.env.IGOR_DEV = '1'
 
-const { ensureHome } = await import('./config')
+const { ensureHome, updateSettings } = await import('./config')
 const { openDb } = await import('./db')
 const { logger } = await import('./log')
 const { finishRestore } = await import('./backups/restore')
+const port = Number(process.env.PORT ?? 7421)
 ensureHome()
 finishRestore()
+// the links it writes lead to itself
+updateSettings({ port })
 openDb()
 
 const { createThreads } = await import('./threads/threads')
@@ -41,7 +44,6 @@ import type { Services } from './services'
 import type { ToolDef } from './tools/types'
 
 const log = logger('dev-core')
-const port = Number(process.env.PORT ?? 7421)
 
 const s = {} as Services
 const brain = new FakeBrain({ chunkDelayMs: 25, execute: (tool, args, ctx) => s.tools.execute(tool, args, ctx) })
