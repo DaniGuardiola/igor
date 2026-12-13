@@ -32,7 +32,9 @@ When it needs your OK, it asks right there. `--json` is for scripts, and `igor h
 Reminders, watches and longer errands run on their own, out of the way. They only message you
 when there's something worth saying: something done, something changed, or a decision for you.
 A check that finds nothing says nothing. The button at the top of each conversation
-("Background, later & todos") lists these runs; open one to see exactly what happened.
+("Background, later & todos") lists them, with what came of each: "Wrote to you", "Nothing to say", "Stopped".
+It has a dot when one needs you. Open one to see what it wrote, how it got there and what it was asked; you can
+stop it there while it goes, or try it again when it failed.
 
 It all goes on with igor's window closed, as long as your Mac is on and awake. While the app runs (its icon
 is in the menu bar), a notification tells you when an assistant needs your OK or writes to you by itself.
@@ -59,14 +61,18 @@ Ask in plain words:
 > every weekday at 8, tell me what in my inbox needs me
 >
 > email the plumber about Thursday and tell me what he says
+>
+> whenever the school writes, add the dates to my calendar
 
 - A reminder at a time becomes a schedule; one without a time becomes a todo.
 - A reminder nudges you once, and once more if you haven't said it's done. Ask if you want it to
   keep at it.
 - "Tell me what he says" sets a watch on the reply. You hear about replies that change something,
   not a bare "ok".
-- See and cancel everything an assistant is keeping track of in the same panel (Later and Todos), or
-  just ask it ("what are you watching?").
+- "Whenever…" sets a watch that goes on until you delete it.
+- Everything an assistant is keeping track of is in the same panel, or just ask it ("what are you watching?").
+  Open one under Later to pause it, run it now, or see what it did before.
+- Under Todos you can also add, change and tick them off yourself.
 
 ## Memory
 

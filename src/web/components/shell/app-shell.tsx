@@ -100,13 +100,18 @@ function NavButton({ label, className }: { label: string; className?: string }) 
   )
 }
 
-/** Page header: menu button on phones, title, actions. */
-export function PageHeader({ children, actions, className }: { children: ReactNode; actions?: ReactNode; className?: string }) {
+/** Page header: menu button on phones (or Back, on a page that is inside another), title, actions. */
+export function PageHeader({ children, actions, onBack, className }: { children: ReactNode; actions?: ReactNode; onBack?: () => void; className?: string }) {
   const { sidebarHidden } = useShell()
   return (
     <header className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
       <div className="top-bar flex h-14 w-full items-center gap-2 px-2 sm:px-4">
-        <NavButton label="Open menu" className={sidebarHidden ? undefined : 'lg:hidden'} />
+        <NavButton label="Open menu" className={cn(!sidebarHidden && 'lg:hidden', onBack && 'max-lg:hidden')} />
+        {onBack ? (
+          <Button variant="quiet" size="icon" aria-label="Back" onClick={onBack}>
+            <ArrowLeft strokeWidth={1.75} />
+          </Button>
+        ) : null}
         <div className="flex min-w-0 flex-1 items-center gap-2.5">{children}</div>
         {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>
