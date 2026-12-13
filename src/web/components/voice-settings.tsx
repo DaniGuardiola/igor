@@ -5,8 +5,8 @@ import { toast } from 'sonner'
 import { Button } from '@web/components/ui/button'
 import { Hint, Label, SecretInput } from '@web/components/ui/input'
 import { Section, Skeleton } from '@web/components/ui/misc'
-import { api, humanError } from '@web/lib/api'
-import { keys, useMachine, useVoiceNotes } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys, useMachine, useVoiceNotes } from '@client/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 
 export function VoiceSection() {

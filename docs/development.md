@@ -116,7 +116,9 @@ and a `bin/igor` that prints `{"state":"running"}`.
 | `src/web` | the web app (React), which is the only interface |
 | `src/cli` | the `igor` command |
 | `src/service` | igor in the background: start, stop, login |
-| `src/shared` | types, and the client for the API |
+| `src/client` | what igor's apps do, without a browser or a phone in it |
+| `src/screens` | what igor's apps show, made of `@ui`: classes must work on a phone too (`portable.test.ts`) |
+| `src/shared` | types, and the command's client for the API |
 | `macos` | the Mac app around the web app |
 | `prompts` | what the assistants are told |
 | `computer` | the image of the assistants' computer |

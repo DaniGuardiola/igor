@@ -10,8 +10,8 @@ import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { NO_VIEW, VIEW_FRAME } from '@web/components/computer/view'
 import { Logo } from '@web/components/shell/logo'
-import { api, humanError } from '@web/lib/api'
-import { keys, useAgents, useComputer } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys, useAgents, useComputer } from '@client/queries'
 import { Splash } from './index-redirect'
 
 /** Full-screen live view for lending a hand (the link sent on Matrix). Built for phones first. */

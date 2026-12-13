@@ -6,9 +6,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { ComputerStatus } from '@shared/types'
 import { Button } from '@web/components/ui/button'
-import { api, humanError } from '@web/lib/api'
-import { keys } from '@web/lib/queries'
-import { cn } from '@web/lib/utils'
+import { api, humanError } from '@client/api'
+import { keys } from '@client/queries'
+import { cn } from '@client/format'
 import { ComputerSetupCard } from './computer-setup'
 
 /** "Start it", when the computer is stopped (starting and unavailable have nothing to press) */

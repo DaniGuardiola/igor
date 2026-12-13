@@ -38,7 +38,7 @@ export function sseResponse(signal: AbortSignal, start: (sink: SseSink) => () =>
       let closed = false
       let unsubscribe: (() => void) | null = null
       open++
-      const ping = setInterval(() => sink.write(': ping\n\n'), pingMs)
+      const ping = setInterval(() => sink.write(frame({}, { event: 'ping' })), pingMs)
       const onAbort = () => finish()
       finish = () => {
         if (closed) return

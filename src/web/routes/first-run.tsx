@@ -13,10 +13,10 @@ import { PickProvider } from '@web/components/setup/pick-provider'
 import { BigInput, Next, StepFrame, StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
 import { Skeleton } from '@web/components/ui/misc'
-import { humanError } from '@web/lib/api'
-import { STEPS, type Step } from '@web/lib/first-run'
-import { useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
-import { browserTimezone } from '@web/lib/utils'
+import { humanError } from '@client/api'
+import { STEPS, type Step } from '@client/first-run'
+import { useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@client/queries'
+import { browserTimezone } from '@client/format'
 
 export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const navigate = useNavigate()

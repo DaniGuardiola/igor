@@ -6,13 +6,13 @@ import { LayoutGroup, motion } from 'motion/react'
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { ConnectorInfo } from '@shared/types'
-import { ConnectorIcon } from '@web/components/icons'
+import { ConnectorIcon } from '@screens/icons'
 import { Button, type ButtonProps } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
 import { Spinner } from '@web/components/ui/spinner'
-import { api, humanError } from '@web/lib/api'
-import { useConnectApp, useConnectMatrix, type Connecting } from '@web/lib/connecting'
-import { storeConnector } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { useConnectApp, useConnectMatrix, type Connecting } from '@client/connecting'
+import { storeConnector } from '@client/queries'
 import { Fading, FlowView, useKept, useShownStep } from './flow-view'
 import { StepTitle } from './step-frame'
 
@@ -173,7 +173,7 @@ export function ConnectApp({ app, again = false, onDone }: { app: ConnectorInfo;
 
 /** `again`: the account that needs a new sign-in */
 export function ConnectMatrix({ again, onDone }: { again?: string; onDone: () => void }) {
-  const { added, connecting } = useConnectMatrix(again)
+  const { added, connecting } = useConnectMatrix(location.origin, again)
   return (
     <Steps
       emblem={<IconTile name="message-circle" />}

@@ -1,7 +1,7 @@
 import { Tooltip } from './tooltip'
 import { Eye, EyeOff } from 'lucide-react'
 import { useState, type ComponentProps } from 'react'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export const fieldClass =
   'w-full rounded-xl border border-input bg-card px-3.5 text-[16px] text-foreground shadow-[inset_0_1px_1px_rgb(0_0_0/0.02)] outline-none transition-[border-color,box-shadow] placeholder:text-subtle-foreground focus:border-brand/60 focus:ring-[3px] focus:ring-ring/40 disabled:opacity-60 sm:text-[15px]'

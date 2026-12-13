@@ -4,7 +4,7 @@ import { AnimatePresence, motion, stagger, useReducedMotion, type Variants } fro
 import { useEffect, useEffectEvent, type CSSProperties, type ReactNode } from 'react'
 import { Logo } from '@web/components/shell/logo'
 import { isDesktopApp } from '@web/lib/desktop'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 /** how long the mark takes back to the middle, where the app's cover has it */
 export const LEAVE = 0.45

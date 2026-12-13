@@ -16,6 +16,10 @@
     "types": ["node", "vite/client"],
     "paths": {
       "@shared/*": ["./src/shared/*"],
+      "@client/*": ["./src/client/*"],
+      "@screens/*": ["./src/screens/*"],
+      "@ui": ["./src/web/components/ui/index.tsx"],
+      "@ui/*": ["./src/web/components/ui/*"],
       "@web/*": ["./src/web/*"]
     }
   },

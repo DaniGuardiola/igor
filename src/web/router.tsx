@@ -3,7 +3,7 @@ import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { PageError } from './components/shell/page-error'
 import { UnsavedGuard } from './components/shell/unsaved-guard'
-import { firstRunSearch } from './lib/first-run'
+import { firstRunSearch } from '@client/first-run'
 import { IndexRedirect } from './routes/index-redirect'
 import { WelcomePage } from './routes/welcome'
 

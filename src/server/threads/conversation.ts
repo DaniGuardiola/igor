@@ -474,7 +474,7 @@ export function createConversation(
       assignFileThread(f.id, threadId)
       parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
     }
-    const message = s.threads.addMessage({ threadId, role, parts, source: msg.source, runId: null, externalId: msg.externalId ?? null })
+    const message = s.threads.addMessage({ id: msg.id, threadId, role, parts, source: msg.source, runId: null, externalId: msg.externalId ?? null })
     custom(threadId, null, IgorEvent.userMessage, message)
     return { message, files, kind: 'message' }
   }
@@ -937,10 +937,8 @@ export function createConversation(
   async function post(threadId: string, msg: IncomingMessage): Promise<Message> {
     const thread = s.threads.get(threadId)
     if (!thread) throw new Error('Thread not found.')
-    if (msg.externalId) {
-      const dup = s.threads.findByExternalId(msg.externalId)
-      if (dup) return dup
-    }
+    const before = (msg.id && s.threads.findMessage(msg.id)) || (msg.externalId && s.threads.findByExternalId(msg.externalId))
+    if (before) return before
     if (!(msg.text ?? '').trim() && !getFiles(msg.fileIds).length) throw new Error('The message is empty.')
     const item = storeInput(threadId, msg, msg.source === 'system' ? 'system' : 'user')
     if (msg.source === 'takeover' && thread.kind === 'task') item.trigger = takeoverTrigger(thread)

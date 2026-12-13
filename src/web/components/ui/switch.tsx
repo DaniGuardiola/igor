@@ -1,5 +1,5 @@
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 interface SwitchProps {
   checked: boolean

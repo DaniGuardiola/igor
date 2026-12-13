@@ -1,5 +1,15 @@
 {
   // control characters are in patterns because they are what is looked for
   "rules": { "no-control-regex": "off" },
-  "ignorePatterns": ["computer/**"]
+  "ignorePatterns": ["computer/**"],
+  "overrides": [
+    {
+      // every app's, so nothing that only a browser or only a phone has: that is in Host (src/client/host.ts) and @ui
+      "files": ["src/client/**", "src/screens/**"],
+      "rules": {
+        "no-restricted-globals": ["error", "document", "window", "localStorage", "location", "navigator"],
+        "no-restricted-imports": ["error", { "patterns": ["react-dom*", "react-native*", "expo*", "motion*", "@base-ui/*", "@web/*", "@tanstack/react-router", "sonner", "lucide-*"] }]
+      }
+    }
+  ]
 }

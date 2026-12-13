@@ -1,4 +1,4 @@
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 /** igor's mark: a calm ring with a dot — an eye that's paying attention. */
 export function Logo({ className }: { className?: string }) {

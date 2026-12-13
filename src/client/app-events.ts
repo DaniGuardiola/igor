@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import type { AppEvent } from './api'
 import { keys } from './queries'
-import { openStream } from './sse'
+import { openStream } from './stream'
 
 export function invalidateFor(qc: QueryClient, ev: AppEvent) {
   const inv = (queryKey: readonly unknown[]) => void qc.invalidateQueries({ queryKey })
@@ -55,18 +55,14 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
 
 export function useAppEvents(qc: QueryClient) {
   useEffect(() => {
-    return openStream({
-      url: () => '/api/events',
-      onMessage: (data) => {
-        try {
-          const ev = JSON.parse(data) as AppEvent
-          if (ev && typeof ev.type === 'string') invalidateFor(qc, ev)
-        } catch {
-          // ignore malformed events
-        }
+    const stream = openStream({
+      path: () => '/api/events',
+      onEvent: (data, name) => {
+        if (name === 'message') invalidateFor(qc, data as AppEvent)
       },
       // after a gap we may have missed changes: refresh everything that is on screen
       onReconnect: () => void qc.invalidateQueries(),
     })
+    return stream.close
   }, [qc])
 }

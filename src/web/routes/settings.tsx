@@ -14,11 +14,11 @@ import { MachineSection } from '@web/components/machine-settings'
 import { MatrixSection } from '@web/components/matrix-accounts'
 import { VoiceSection } from '@web/components/voice-settings'
 import { WebAccessSection } from '@web/components/web-access'
-import { humanError } from '@web/lib/api'
-import { useBrains, useProfile, useSaveProfile } from '@web/lib/queries'
+import { humanError } from '@client/api'
+import { useBrains, useProfile, useSaveProfile } from '@client/queries'
 import { setThemePref, useThemePref } from '@web/lib/theme'
 import { useUnsaved } from '@web/lib/unsaved'
-import { browserTimezone } from '@web/lib/utils'
+import { browserTimezone } from '@client/format'
 
 export function SettingsPage() {
   const brains = useBrains()

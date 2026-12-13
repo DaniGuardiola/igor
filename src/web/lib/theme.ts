@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { readLocal, writeLocal } from './utils'
+import { readLocal, writeLocal } from './storage'
 
 export type ThemePref = 'system' | 'light' | 'dark'
 const KEY = 'igor.theme'
