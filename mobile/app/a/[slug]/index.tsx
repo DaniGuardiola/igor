@@ -6,6 +6,7 @@ import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
+import { useConnection } from '@client/connection'
 import { host } from '@client/host'
 import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
@@ -29,6 +30,7 @@ export default function ChatPage() {
   const agents = useAgents()
   const { agent, moved } = useAgentBySlug(slug)
   const insets = useSafeAreaInsets()
+  const isHere = useConnection() === 'here'
   const isNobody = !!agents.data && !agent && !moved && !agents.isFetching
   useEffect(() => {
     if (moved) router.setParams({ slug: moved })
@@ -38,8 +40,9 @@ export default function ChatPage() {
     useCallback(() => {
       if (!agent) return
       host.store.set(LAST_CHAT, agent.slug)
-      return lookAt(agent.mainThreadId)
-    }, [agent]),
+      // while igor can't be reached, what it says isn't seen here
+      if (isHere) return lookAt(agent.mainThreadId)
+    }, [agent, isHere]),
   )
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>

@@ -164,7 +164,9 @@ internal object Notifications {
   @Synchronized
   fun sent(context: Context, answer: Answer) {
     setAnswers(context, answers(context).filter { it.id != answer.id })
-    drop(context) { it.tag == answer.chat && (it.kind != "mine" || it.id == answer.id) }
+    // what came while it was on its way isn't answered by it
+    val since = shown(context).find { it.id == answer.id }?.shown ?: return
+    drop(context) { it.tag == answer.chat && (it.id == answer.id || it.kind != "mine" && it.shown <= since) }
   }
 
   /** The app sends them from here on: those in the chats it knows. */
