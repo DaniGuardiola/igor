@@ -4,7 +4,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, type NavigateOptions } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Activity, CalendarClock, CheckSquare, FolderOpen, Hand, Layers, Monitor, Moon, Play, Plug, Plus, Search, Settings, Settings2, SquareTerminal, Sun, SunMoon } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { useAssistants, useOpenTakeover } from '@client/attention'
 import { api, humanError } from '@client/api'
@@ -82,7 +82,7 @@ function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>
 
   const asked = useSettled(typed, 150)
   const search = useSearch(asked)
-  const said = typed.length >= 2 ? (search.data ?? []).flatMap((hit) => ({ hit, agent: assistants.find((a) => a.agent.id === hit.agentId)?.agent })) : []
+  const said = typed.length >= 2 ? (search.data?.pages.flat() ?? []).flatMap((hit) => ({ hit, agent: assistants.find((a) => a.agent.id === hit.agentId)?.agent })) : []
   const looking = typed.length >= 2 && (asked !== typed || search.isFetching)
 
   return (
@@ -136,11 +136,24 @@ function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>
                 </Command.Item>
               ) : null,
             )}
+            {search.hasNextPage && !search.isFetching ? <MoreBelow key={said.length} load={() => void search.fetchNextPage()} /> : null}
           </Command.Group>
         ) : null}
       </Command.List>
     </Command>
   )
+}
+
+/** The end of what's there so far: the rest is fetched before it's reached. */
+function MoreBelow({ load }: { load: () => void }) {
+  const end = useRef<HTMLDivElement>(null)
+  const more = useEffectEvent(load)
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && more(), { root: end.current!.closest('[cmdk-list]'), rootMargin: '300px 0px' })
+    io.observe(end.current!)
+    return () => io.disconnect()
+  }, [])
+  return <div ref={end} className="h-px" />
 }
 
 function Group({ heading, entries }: { heading: string; entries: Entry[] }) {

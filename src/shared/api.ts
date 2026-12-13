@@ -25,6 +25,9 @@ import type {
   Watch,
 } from './types'
 
+/** messages found at a time */
+export const SEARCH_PAGE = 30
+
 /** What this API is: an app made for another one says who has to be updated */
 export const API = 1
 
@@ -229,7 +232,7 @@ export interface UploadedFile {
  * POST   /api/approvals/:id         { approved: boolean, always?: boolean } → Approval  (always: that tool never asks again; 400 unless
  *                                   it's a yes and `canAlways`)
  *
- * GET    /api/search?q=                     → SearchHit[]      (2 to 100 characters, in every assistant's main chat; newest first, ≤ 30)
+ * GET    /api/search?q=&after=              → SearchHit[]      (2 to 100 characters, in every assistant's main chat; newest first, SEARCH_PAGE at a time; after: the last one's messageId)
  *
  * GET    /api/connectors                    → ConnectorInfo[] (what the owner has: connected, being connected, or their own)
  * GET    /api/plugins                       → PluginInfo[]    (the rest of what there is: built-ins, official ones by name, other people's by name)

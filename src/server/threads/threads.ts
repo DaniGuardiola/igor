@@ -1,7 +1,7 @@
 // Thread storage: threads, messages (+ full-text index), and the per-thread AG-UI event log.
 import { nanoid } from 'nanoid'
 import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
-import type { TurnOutcome } from '@shared/api'
+import { SEARCH_PAGE, type TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 import type { Services, ThreadsService } from '../services'
@@ -19,7 +19,6 @@ const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000
 const MAX_EVENT_STRING = 20_000
 /** messages on each side of the one a page is asked for */
 const AROUND = 30
-const MAX_HITS = 30
 /** nobody counts further than this ("99+") */
 const MANY = 100
 /** the newest runs of one schedule or watch */
@@ -417,7 +416,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       if (unread(id, upTo) !== before) changed(id)
     },
 
-    search(query) {
+    search(query, after) {
       const words = searchWords(query)
       if (!words.length) return []
       const rows = db()
@@ -430,11 +429,16 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
         )
         .iterate(searchQuery(words)) as unknown as Iterable<Pick<MessageRow, 'id' | 'thread_id' | 'role' | 'parts' | 'created_at'> & { agent_id: string }>
       const hits: SearchHit[] = []
+      let isMore = !after
       for (const r of rows) {
+        if (!isMore) {
+          isMore = r.id === after
+          continue
+        }
         // the index has what only the model reads, too
         const found = excerpt(visibleText(parseParts(r.parts)), words)
         if (found) hits.push({ threadId: r.thread_id, agentId: r.agent_id, messageId: r.id, role: r.role as SearchHit['role'], at: r.created_at, excerpt: found })
-        if (hits.length === MAX_HITS) break
+        if (hits.length === SEARCH_PAGE) break
       }
       return hits
     },

@@ -74,7 +74,7 @@ test('search: only what the owner can see, while an assistant recalls all of it'
   }
 })
 
-test('search: thirty at most, and notes in between don’t use them up', async () => {
+test('search: thirty at a time, down to the oldest, and notes in between don’t use them up', async () => {
   const k = makeServices()
   try {
     const { mainThreadId: t } = await newAgent(k.s)
@@ -84,6 +84,11 @@ test('search: thirty at most, and notes in between don’t use them up', async (
     }
     const hits = found(k, 'walnut')
     assert.equal(hits.length, 30)
+    const last = k.s.threads.search('walnut').at(-1)!
+    assert.deepEqual(
+      k.s.threads.search('walnut', last.messageId).map((h) => h.excerpt.map((p) => p.text).join('')),
+      Array.from({ length: 10 }, (_, i) => `walnut ${9 - i}`),
+    )
     assert.deepEqual([hits[0], hits[29]], ['<walnut> 39', '<walnut> 10'])
   } finally {
     await k.dispose()
