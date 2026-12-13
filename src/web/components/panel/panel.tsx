@@ -29,7 +29,7 @@ export function Panel({ agent, place }: { agent: Agent; place: PanelPlace }) {
       side="right"
       docked={place.look === 'docked'}
       title={`${agent.name}: background, later and todos`}
-      className={place.look === 'page' ? 'w-full border-l-0' : 'w-[360px]'}
+      className={place.look === 'page' ? 'w-full border-l-0' : 'w-90'}
     >
       {last.current}
     </Sheet>

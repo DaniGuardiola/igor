@@ -9,7 +9,7 @@ import { ChevronRight } from '@ui/icons'
 const BOX = 'overflow-hidden rounded-2xl border bg-card shadow-soft'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [
-  { value: 'default', label: 'As each assistant' },
+  { value: 'default', label: 'Per assistant' },
   { value: 'ask', label: 'Ask' },
   { value: 'allow', label: 'Never ask' },
   { value: 'off', label: 'Off' },

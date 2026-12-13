@@ -66,8 +66,8 @@ export function AppShell() {
 
   return (
     <ShellContext.Provider value={{ toggleNav, sidebarHidden, openPalette }}>
-      <div className={cn('flex h-dvh overflow-hidden bg-background', sidebarHidden ? '[--sidebar-width:0px]' : '[--sidebar-width:272px]')}>
-        <aside data-sidebar={!sidebarHidden || undefined} className={cn('hidden w-[272px] shrink-0 flex-col border-r bg-sidebar', !sidebarHidden && 'lg:flex')}>
+      <div className="flex h-dvh overflow-hidden bg-background">
+        <aside data-sidebar={!sidebarHidden || undefined} className={cn('hidden w-68 shrink-0 flex-col border-r bg-sidebar', !sidebarHidden && 'lg:flex')}>
           <NavContent />
         </aside>
         <Sheet open={navOpen} onOpenChange={setNavOpen} side="left" title="Navigation">

@@ -26,7 +26,7 @@ export function NewNote({ agentId, onMade }: { agentId: string; onMade: (path: s
   const make = useMutation({
     mutationFn: () => {
       // without a title its first line is that, or how it begins
-      const [first = '', ...rest] = text.trim().split('\n')
+      const [first = '', ...rest] = text.trim().replace(/^#+ +/, '').split('\n')
       const note = title.trim() ? { title, text } : first.length > 80 ? { title: `${first.slice(0, 80)}…`, text } : { title: first, text: rest.join('\n').trim() }
       return api.newMemoryFile({ ...note, scope: 'agent', agentId })
     },

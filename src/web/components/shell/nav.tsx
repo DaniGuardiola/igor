@@ -186,7 +186,7 @@ function NavLink({ to, icon, children, trailing }: { to: '/plugins' | '/computer
   return (
     <Link
       to={to}
-      className={`flex h-10 items-center gap-3 rounded-xl px-2.5 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:font-medium data-[status=active]:text-foreground [&_svg]:size-[18px] ${RING}`}
+      className={`flex h-10 items-center gap-3 rounded-xl px-2.5 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:font-medium data-[status=active]:text-foreground [&_svg]:size-4.5 [&_svg]:shrink-0 ${RING}`}
     >
       {icon}
       <span className="flex-1">{children}</span>

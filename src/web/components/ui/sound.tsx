@@ -41,7 +41,7 @@ export function Sound({ src, name }: { src: string; name: string }) {
             style={{ backgroundImage: `linear-gradient(to right, var(--color-brand) ${done}%, var(--color-border-strong) ${done}%)` }}
             className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
           />
-          <span className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((at || length) * 1000)}</span>
+          <span className="text-[12px] text-muted-foreground tabular-nums">{at || length ? formatDuration((at || length) * 1000) : null}</span>
         </div>
       </div>
       <audio

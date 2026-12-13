@@ -59,7 +59,7 @@ macOS asks whether it may show them the first time there is one.
   **Never ask before …** stops that one question, for all assistants; you can turn it back on on the
   plugin's page.
 
-You can change how careful each assistant is in its settings, under **Asks first**: when it matters
+You can change how careful each assistant is in their settings, under **Asks first**: when it matters
 (the above), always, or never.
 
 ## Reminders, watches and todos
@@ -91,7 +91,7 @@ They don't keep diaries.
 
 - **What everyone knows about you** is in **Settings → You**: your name, timezone and "About you", which is
   `~/.igor/shared/USER.md`. There are shared notes, too, in `~/.igor/shared/memory/`, and each
-  assistant has its own. igor starts out knowing nothing about you: only what you tell it.
+  assistant has their own. igor starts out knowing nothing about you: only what you tell it.
 - **See and edit the notes** under **Memory** in an assistant's settings. Search looks inside them, too, and + makes a
   new one. Or just say "remember that…", "forget…", or "that's wrong, it's…".
 - **Nothing you or they write gets lost.** If an assistant changes a note, "About you" or their instructions while you're writing there, you see
@@ -183,7 +183,7 @@ Without igor, [age](https://age-encryption.org) opens a backup with the recovery
 ## When something's off
 
 - **Claude or ChatGPT is signed out:** connect it again in **Settings → Providers**, then write to your assistant again.
-- **Its usage limit is reached:** the assistant works again when the limit resets. Until then nothing else answers for it, unless you
+- **Its usage limit is reached:** the assistant works again when the limit resets. Until then nothing else answers for them, unless you
   choose the other provider in their settings.
 - **A plugin doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
   Beeper. What each one needs is in [Plugins](connectors.md).

@@ -95,9 +95,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
 
   // an answered question is gone, and the focus with it
   const waits = state.approvals.filter((a) => a.status === 'pending').length
-  useEffect(() => {
-    if (document.activeElement === document.body) toComposer()
-  }, [waits, toComposer])
+  useEffect(() => () => void (waits && document.activeElement === document.body && toComposer()), [waits, toComposer])
 
   /** from an empty message box the keys for it turn the chat's pages */
   const onKeyDown = (e: KeyboardEvent) => {
