@@ -194,7 +194,11 @@ internal object Notifications {
     }
 
     val talk = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
-    for (news in here) talk.addMessage(words(news), news.at, if (news.kind == "mine") null else person)
+    for (news in here) {
+      // the question comes last: closed, only that is seen, and open it stands above its buttons
+      if (!news.detail.isNullOrEmpty()) talk.addMessage("${news.detail}\n", news.at, person)
+      talk.addMessage(words(news), news.at, if (news.kind == "mine") null else person)
+    }
     val builder = NotificationCompat.Builder(context, if (last.kind == "message" || last.kind == "mine") MESSAGES else NEEDS_YOU)
       .setSmallIcon(R.drawable.igor_mark)
       .setColor(0xffc56a3e.toInt())
@@ -230,13 +234,10 @@ internal object Notifications {
     android.cancel(tag, 0)
   }
 
-  private fun words(news: News): String {
-    val text = listOfNotNull(news.text, news.detail?.ifEmpty { null }).joinToString("\n\n")
-    return when (news.state) {
-      News.State.NOT_SENT -> if (news.kind == "mine") "Not sent: $text" else "Not sent\n$text"
-      News.State.TOO_LATE -> "Too late\n$text"
-      else -> text
-    }
+  private fun words(news: News): String = when (news.state) {
+    News.State.NOT_SENT -> "Not sent: ${news.text}"
+    News.State.TOO_LATE -> "Too late: ${news.text}"
+    else -> news.text
   }
 
   /** `n`: Android opens the last one again when the app comes back from the recent ones (mobile/app/+native-intent.ts) */
