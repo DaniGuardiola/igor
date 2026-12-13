@@ -143,7 +143,7 @@ function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHel
           ? { text: state.activity ? `${state.activity}…`.replace(/……$/, '…') : 'Working…', look: 'text-brand-text' }
           : { text: agent.description, look: 'text-muted-foreground' }
   return (
-    <View className="h-14 flex-row items-center gap-1 px-2">
+    <View className="min-h-14 flex-row items-center gap-1 px-2 py-1">
       <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} />
       <View className="min-w-0 flex-1 flex-row items-center gap-3">
         <Avatar name={agent.name} src={agent.avatar} size={34} status={activity === 'idle' ? null : activity} />

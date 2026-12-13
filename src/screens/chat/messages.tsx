@@ -38,7 +38,7 @@ export function SentAt({ at }: { at: string }) {
   )
 }
 
-const FOOT = 'h-5 flex-row items-center gap-2'
+const FOOT = 'min-h-5 flex-row items-center gap-2'
 
 function Files({ files, className }: { files: Parameters<typeof FilePart>[0][]; className?: string }) {
   const pictures = files.filter((f) => isPicture(f.mime))

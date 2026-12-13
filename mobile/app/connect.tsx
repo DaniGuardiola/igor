@@ -28,6 +28,7 @@ export default function Connect() {
     setConnecting(true)
     // the code is in another app, and Android may not keep this one
     host.store.set(LEFT.address, address.trim())
+    host.store.set(LEFT.problem, null)
     const { name, problem } = await connect(address)
     setAddress(name)
     setProblem(problem)
@@ -48,7 +49,7 @@ export default function Connect() {
       <View className="w-full max-w-[400px] self-center">
         <View className="items-center">
           <Logo size={64} />
-          <Text heading className="mt-6 text-center text-[26px] leading-tight font-semibold tracking-tight">
+          <Text heading className="mt-6 text-center text-[26px] leading-snug font-semibold tracking-tight">
             Connect to your igor
           </Text>
         </View>
