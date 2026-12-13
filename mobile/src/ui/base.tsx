@@ -269,7 +269,7 @@ export function Fold({ height, children }: { height: number; children: ReactNode
     <>
       <RNView className="overflow-hidden" style={isLong && !open ? { height } : undefined}>
         {/* what's inside is as high as it is, however much of it shows */}
-        <RNView className={isLong && !open ? 'absolute inset-x-0 top-0' : undefined} onLayout={(e) => setWhole(e.nativeEvent.layout.height)}>
+        <RNView className="shrink-0" onLayout={(e) => setWhole(e.nativeEvent.layout.height)}>
           {children}
         </RNView>
       </RNView>
