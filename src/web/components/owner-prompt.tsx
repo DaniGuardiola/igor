@@ -2,11 +2,10 @@
 // only runs when there are no assistants). Dismissing it waits until the next visit.
 import { useState } from 'react'
 import { useRouterState } from '@tanstack/react-router'
-import { toast } from 'sonner'
 import { TimezoneField } from '@web/components/timezone-field'
 import { Button } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
-import { Hint, Input, Label } from '@web/components/ui/input'
+import { Input, Label } from '@web/components/ui/input'
 import { useSaveProfile, useSetup } from '@client/queries'
 import { browserTimezone } from '@client/format'
 
@@ -34,14 +33,13 @@ function OwnerDialog({ onClose }: { onClose: () => void }) {
   const [timezone, setTimezone] = useState(browserTimezone)
   const submit = () => {
     if (!name.trim()) return
-    save.mutate({ name: name.trim(), timezone }, { onSuccess: () => toast.success('Saved') })
+    save.mutate({ name: name.trim(), timezone })
   }
   return (
     <Dialog
       open
       onOpenChange={(o) => (o ? undefined : onClose())}
-      title="What's your name?"
-      description="Your assistants will use it when they talk to you. You can change it later in Settings."
+      title="What’s your name?"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -67,7 +65,6 @@ function OwnerDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div>
           <TimezoneField value={timezone} onChange={setTimezone} subtle />
-          <Hint>Reminders and schedules use this timezone.</Hint>
         </div>
       </form>
     </Dialog>

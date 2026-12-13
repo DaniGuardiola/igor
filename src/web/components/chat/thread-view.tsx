@@ -1,4 +1,4 @@
-import { ArrowDown, RefreshCw, Upload } from 'lucide-react'
+import { ArrowDown, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
@@ -8,7 +8,7 @@ import type { ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import { PendingBubble, WorkingIndicator } from '@screens/chat/messages'
 import { Button } from '../ui/button'
-import { Skeleton } from '../ui/misc'
+import { LoadError, Skeleton } from '../ui/misc'
 import { Spinner } from '../ui/spinner'
 import { Composer, type ComposerHandle } from './composer'
 
@@ -137,12 +137,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
         <div ref={contentRef} className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-6 sm:px-6">
           <div ref={topRef} />
           {thread.loadError ? (
-            <div className="flex flex-col items-center gap-3 py-24 text-center">
-              <p className="text-[14px] text-muted-foreground">{thread.loadError}</p>
-              <Button variant="outline" size="sm" onClick={thread.reload}>
-                <RefreshCw /> Try again
-              </Button>
-            </div>
+            <LoadError text={thread.loadError} onRetry={thread.reload} className="py-24" />
           ) : !state.loaded ? (
             <LoadingSkeleton />
           ) : isEmpty ? (
@@ -220,17 +215,20 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   )
 }
 
-/** Bottom dock for the composer; publishes its height for the jump button. */
+/** Bottom dock for the composer; publishes its height for the jump button and the toasts (main.tsx). */
 function ComposerDock({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const ro = new ResizeObserver(() => {
-      el.parentElement?.style.setProperty('--composer-h', `${el.offsetHeight}px`)
+      document.documentElement.style.setProperty('--composer-h', `${el.offsetHeight}px`)
     })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      document.documentElement.style.removeProperty('--composer-h')
+    }
   }, [])
   return (
     <div ref={ref} className="relative shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">

@@ -14,18 +14,47 @@ const storage = () => {
   }
 }
 
-export function PageError({ error, reset }: ErrorComponentProps) {
-  const router = useRouter()
-  const [reloads] = useState(() => isMissingPart(error) && mayReload(storage()))
+const answers = () =>
+  fetch('/api/health', { cache: 'no-store' }).then(
+    (res) => res.ok,
+    () => false,
+  )
+
+export function PageError(props: ErrorComponentProps) {
+  const [broken, setBroken] = useState(() => !isMissingPart(props.error))
+  return broken ? <Broken {...props} /> : <Missing setBroken={setBroken} />
+}
+
+/** A part of the app isn't there: igor was updated, or can't be reached. Either way, loading it again once igor answers brings it. */
+function Missing({ setBroken }: { setBroken: (broken: boolean) => void }) {
+  const [isAway, setIsAway] = useState(false)
   useEffect(() => {
-    if (reloads) location.reload()
-  }, [reloads])
-  if (reloads)
-    return (
-      <div className="flex min-h-dvh flex-1 items-center justify-center text-muted-foreground">
-        <Spinner />
-      </div>
-    )
+    let next: ReturnType<typeof setTimeout>
+    let left = false
+    const look = async () => {
+      const isBack = await answers()
+      if (left) return
+      if (!isBack) {
+        setIsAway(true)
+        next = setTimeout(look, 2_000)
+      } else if (mayReload(storage())) location.reload()
+      else setBroken(true)
+    }
+    void look()
+    return () => {
+      left = true
+      clearTimeout(next)
+    }
+  }, [setBroken])
+  return (
+    <div role="status" className="flex min-h-0 flex-1 items-center justify-center py-16 text-[14px] text-muted-foreground">
+      {isAway ? 'Can’t reach igor' : <Spinner />}
+    </div>
+  )
+}
+
+function Broken({ error, reset }: ErrorComponentProps) {
+  const router = useRouter()
   return (
     <div role="alert" className="below-lights flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto bg-background px-6 py-16 text-center">
       <Logo className="size-12" />

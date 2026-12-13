@@ -4,6 +4,7 @@ import type { UploadedFile } from '@shared/api'
 import { emptyThread, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
 import type { ThreadEvent } from '@shared/types'
 import { api, humanError } from './api'
+import { whenBack } from './connection'
 import { host } from './host'
 import { openStream, type Stream, type StreamStatus } from './stream'
 
@@ -123,7 +124,9 @@ export class Chat {
       this.seq = page.lastSeq
       this.follow()
     } catch (e) {
-      if (visit === this.visit) this.set({ loadError: humanError(e) })
+      if (visit !== this.visit) return
+      this.set({ loadError: humanError(e) })
+      whenBack(() => visit === this.visit && this.view.loadError && this.reload())
     }
   }
   reload = () => void this.load()

@@ -53,7 +53,6 @@ function Chat({ agent }: { agent: Agent }) {
   const tasks = useTasks(agent.id)
   const runningTasks = tasks.data?.filter((t) => t.status === 'running').length ?? 0
   const activity = threadActivity(thread.state)
-  const reconnecting = thread.streamStatus === 'reconnecting'
 
   const status =
     activity === 'approval'
@@ -62,9 +61,7 @@ function Chat({ agent }: { agent: Agent }) {
         ? { text: 'Needs your hands', className: 'text-warning-foreground' }
         : activity === 'working'
           ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' }
-          : reconnecting
-            ? { text: 'Reconnecting…', className: 'text-muted-foreground' }
-            : null
+          : null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
