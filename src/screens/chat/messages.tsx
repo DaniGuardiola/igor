@@ -189,7 +189,7 @@ export function OutcomeMarker({ status, error }: { status: 'error' | 'interrupte
 export function WorkingIndicator({ activity }: { activity: string | null }) {
   return (
     <View role="status" className="flex-row items-center gap-2 py-1">
-      <Spinner className="size-3.5 text-brand" />
+      <Spinner className="size-3.5 text-brand-text" />
       <Working className="text-[13.5px]">{activity ?? 'Working on it'}</Working>
     </View>
   )

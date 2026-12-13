@@ -309,7 +309,7 @@ function TreeRow({
         <span className="w-6 shrink-0" />
       )}
       <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:underline">
-        <Icon className={cn('size-4 shrink-0', depth === 0 ? 'text-brand' : 'text-muted-foreground')} strokeWidth={1.75} />
+        <Icon className={cn('size-4 shrink-0', depth === 0 ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
         <span className="truncate">{label}</span>
       </button>
     </div>
@@ -482,7 +482,7 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
       </div>
 
       {dragging ? (
-        <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-xl border-2 border-dashed border-brand/60 bg-brand-soft/80 text-[14px] font-medium text-brand">
+        <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-xl border-2 border-dashed border-brand/60 bg-brand-soft/80 text-[14px] font-medium text-brand-text">
           Drop to upload here
         </div>
       ) : null}
@@ -528,7 +528,7 @@ function RootList({ roots, onOpen }: { roots: FileRootInfo[]; onOpen: (l: Locati
               onClick={() => onOpen({ path: r.path, kind: 'dir' })}
               className={cn('flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/60', !r.available && 'opacity-60')}
             >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-brand">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-brand-text">
                 <Icon className="size-[18px]" strokeWidth={1.75} />
               </span>
               <span className="min-w-0 flex-1">
@@ -550,7 +550,7 @@ function EntryRow({ entry: e, onOpen }: { entry: FileEntry; onOpen: () => void }
   return (
     <li>
       <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/60">
-        <Icon className={cn('size-[18px] shrink-0', e.kind === 'dir' ? 'text-brand' : 'text-muted-foreground')} strokeWidth={1.75} />
+        <Icon className={cn('size-[18px] shrink-0', e.kind === 'dir' ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
         <span className="min-w-0 flex-1 truncate text-[14px]">
           {label}
           {label !== e.name ? <span className="text-[12.5px] text-subtle-foreground"> · {e.name}</span> : null}

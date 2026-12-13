@@ -77,7 +77,7 @@ function TaskRow({ agent, task }: { agent: Agent; task: Thread }) {
     <li>
       <Link to="/a/$slug/t/$threadId" params={{ slug: agent.slug, threadId: task.id }} className="group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-accent">
         <span className="flex size-5 shrink-0 items-center justify-center">
-          {task.status === 'running' ? <Spinner className="size-3.5 text-brand" /> : <Dot tone={task.status === 'error' ? 'danger' : 'neutral'} className="size-1.5" />}
+          {task.status === 'running' ? <Spinner className="size-3.5 text-brand-text" /> : <Dot tone={task.status === 'error' ? 'danger' : 'neutral'} className="size-1.5" />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px]">{task.title || 'Background task'}</span>
@@ -266,7 +266,7 @@ function TodoRow({ todo, onToggle }: { todo: Todo; onToggle: () => void }) {
         onClick={onToggle}
         className={cn(
           'mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors',
-          todo.done ? 'border-success bg-success text-white' : 'border-border-strong hover:border-foreground/50',
+          todo.done ? 'border-success bg-success text-background' : 'border-border-strong hover:border-foreground/50',
         )}
       >
         {todo.done ? <Check className="size-3" strokeWidth={3} /> : null}

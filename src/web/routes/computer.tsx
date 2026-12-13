@@ -99,7 +99,7 @@ export function ComputerPage() {
 
       {takeover ? (
         <div className="mx-3 mb-2 flex flex-col gap-2 rounded-2xl border border-brand/30 bg-brand-soft/70 px-4 py-3 sm:mx-4 sm:flex-row sm:items-center">
-          <Hand className="size-[18px] shrink-0 text-brand" strokeWidth={1.75} />
+          <Hand className="size-[18px] shrink-0 text-brand-text" strokeWidth={1.75} />
           <p className="min-w-0 flex-1 text-[14px]">
             <span className="font-medium">{who} needs your hands:</span> <span className="text-muted-foreground">{takeover.reason}</span>
           </p>

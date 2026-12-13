@@ -34,7 +34,7 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
       <Press onPress={() => setOpen((o) => !o)} expanded={open} className="group -mx-2 max-w-full flex-row items-center gap-2 self-start rounded-lg px-2 py-1 transition-colors hover:bg-accent/70">
         <View className="size-4 shrink-0 items-center justify-center">
           {busy ? (
-            <Spinner className="size-3.5 text-brand" />
+            <Spinner className="size-3.5 text-brand-text" />
           ) : failed ? (
             <Icon of={AlertCircle} className="size-3.5 text-warning" strokeWidth={2} />
           ) : logo ? (
@@ -90,7 +90,7 @@ function ToolStep({ part }: { part: Extract<MessagePart, { type: 'tool' }> }) {
         {part.status === 'running' ? <Working className="shrink-0 text-[13px]">{l.label}</Working> : <Text className={cn('shrink-0 text-[13px]', quiet)}>{l.label}</Text>}
         {l.detail ? <Text className="min-w-0 shrink truncate text-[13px] text-subtle-foreground">{l.detail}</Text> : null}
         <View className="ml-auto shrink-0 flex-row items-center gap-1">
-          {part.status === 'running' ? <Spinner className="size-3 text-brand" /> : null}
+          {part.status === 'running' ? <Spinner className="size-3 text-brand-text" /> : null}
           {part.status === 'error' ? <Icon of={AlertCircle} className="size-3.5 text-warning" strokeWidth={2} /> : null}
           {part.status === 'denied' ? (
             <>

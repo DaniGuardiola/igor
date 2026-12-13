@@ -342,7 +342,7 @@ function KeyButton({ children, onPress, pressed, ...rest }: { children: ReactNod
       size="sm"
       aria-pressed={pressed}
       aria-label={rest['aria-label']}
-      className={cn('min-w-11 rounded-xl px-2.5 font-mono text-[12.5px]', pressed && 'border-brand bg-brand-soft text-brand')}
+      className={cn('min-w-11 rounded-xl px-2.5 font-mono text-[12.5px]', pressed && 'border-brand bg-brand-soft text-brand-text')}
       // pointerdown + preventDefault: the terminal keeps focus and the phone keyboard stays up. The key
       // is sent on release, and only for a tap: a swipe along the row scrolls it without typing.
       onPointerDown={(e) => {

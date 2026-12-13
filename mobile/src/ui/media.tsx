@@ -77,7 +77,7 @@ export function Avatar({ name, src, size = 32, status }: { name: string; src?: s
         <Shown source={source(src)} style={round} contentFit="cover" className={EDGE} />
       ) : !name.trim() ? (
         <RNView style={round} className="items-center justify-center border-[1.5px] border-dashed border-brand/45 bg-brand-soft">
-          <Glyph of={Sparkles} size={Math.round(size * 0.44)} className="text-brand" strokeWidth={1.75} />
+          <Glyph of={Sparkles} size={Math.round(size * 0.44)} className="text-brand-text" strokeWidth={1.75} />
         </RNView>
       ) : (
         <RNView style={{ ...round, backgroundColor: dark ? color(0.34, 0.06) : color(0.9, 0.05) }} className={cn('items-center justify-center', EDGE)}>

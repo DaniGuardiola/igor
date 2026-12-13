@@ -121,7 +121,7 @@ function BackToFirstRun() {
   if (agents.data?.length !== 0) return null
   return (
     <div className="mb-2.5 flex w-full items-center border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
-      <Link to="/new" className="flex items-center gap-2 rounded text-[13.5px] font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+      <Link to="/new" className="flex items-center gap-2 rounded text-[13.5px] font-medium text-brand-text outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
         <ArrowLeft className="size-4 shrink-0" /> Back to setting up your first assistant
       </Link>
     </div>
@@ -225,7 +225,7 @@ function AgentRow({ agent }: { agent: Agent }) {
         <AgentAvatar name={agent.name} src={agent.avatar} size={32} status={status} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium">{agent.name}</span>
-          <span className={cn('block truncate text-[12.5px] text-muted-foreground', status === 'approval' && 'text-warning-foreground', status === 'working' && 'text-brand')}>
+          <span className={cn('block truncate text-[12.5px] text-muted-foreground', status === 'approval' && 'text-warning-foreground', status === 'working' && 'text-brand-text')}>
             {status === 'approval' ? 'Needs your OK' : status === 'working' ? 'Working…' : agent.description}
           </span>
         </span>
@@ -242,7 +242,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
     onOpenChange(false)
     fn()
   }
-  const item = 'flex h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] text-foreground data-[selected=true]:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground'
+  const item = 'flex h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] text-foreground data-[selected=true]:bg-popover-accent [&_svg]:size-4 [&_svg]:text-muted-foreground'
   return (
     <BaseDialog.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
       <BaseDialog.Portal>

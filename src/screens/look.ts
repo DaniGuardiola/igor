@@ -36,7 +36,7 @@ export const buttonText = cva('font-medium whitespace-nowrap', {
       quiet: 'text-muted-foreground hover:text-foreground',
       destructive: 'text-white',
       'destructive-ghost': 'text-destructive',
-      brand: 'text-white',
+      brand: 'text-brand-foreground',
     },
     size: { xs: 'text-[12.5px]', sm: 'text-[13px]', md: 'text-sm', lg: 'text-[15px]', icon: '', 'icon-sm': '', 'icon-xs': '' },
   },
@@ -52,5 +52,5 @@ export const tones: Record<Tone, { box: string; text: string; dot: string }> = {
   success: { box: 'bg-success-soft', text: 'text-success', dot: 'bg-success' },
   warning: { box: 'bg-warning-soft', text: 'text-warning-foreground', dot: 'bg-warning' },
   danger: { box: 'bg-destructive-soft', text: 'text-destructive', dot: 'bg-destructive' },
-  brand: { box: 'bg-brand-soft', text: 'text-brand', dot: 'bg-brand' },
+  brand: { box: 'bg-brand-soft', text: 'text-brand-text', dot: 'bg-brand' },
 }

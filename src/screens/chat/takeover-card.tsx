@@ -18,7 +18,7 @@ export function TakeoverCard({ takeover, agentName }: { takeover: Takeover; agen
     <Appear className="my-3 gap-3 rounded-2xl border border-brand/30 bg-brand-soft/60 p-4 sm:flex-row sm:items-center">
       <View className="min-w-0 flex-row items-start gap-3 sm:flex-1">
         <View className="size-9 shrink-0 items-center justify-center rounded-full bg-brand">
-          <Icon of={Hand} className="size-[18px] text-white" />
+          <Icon of={Hand} className="size-[18px] text-brand-foreground" />
         </View>
         <View className="min-w-0 flex-1">
           <Text className="text-[15px] font-medium">{agentName} needs your hands</Text>

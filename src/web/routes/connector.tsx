@@ -349,7 +349,7 @@ function AccessSection({ c }: { c: ConnectorDetail }) {
 const EFFECTS: Record<ToolEffect, { label: string; icon: typeof Eye; className: string }> = {
   read: { label: 'Only reads', icon: Eye, className: 'text-muted-foreground' },
   write: { label: 'Makes changes', icon: PencilLine, className: 'text-muted-foreground' },
-  external: { label: 'Acts on your behalf', icon: Send, className: 'text-brand' },
+  external: { label: 'Acts on your behalf', icon: Send, className: 'text-brand-text' },
   money: { label: 'Moves money', icon: Banknote, className: 'text-warning-foreground' },
   destructive: { label: 'Deletes things', icon: Trash2, className: 'text-destructive' },
 }

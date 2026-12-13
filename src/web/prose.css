@@ -1,0 +1,71 @@
+/* What assistants write */
+@layer components {
+  .prose-igor {
+    font-size: 15.5px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 640px) {
+    .prose-igor {
+      font-size: 16px;
+    }
+  }
+  .prose-igor > * + * {
+    margin-top: 0.75em;
+  }
+  .prose-igor p {
+    margin: 0;
+  }
+  .prose-igor :where(p, li) + :where(p) {
+    margin-top: 0.75em;
+  }
+  .prose-igor a {
+    color: var(--brand-text);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklch, var(--brand) 40%, transparent);
+    text-underline-offset: 3px;
+  }
+  .prose-igor a:hover {
+    text-decoration-color: var(--brand-text);
+  }
+  .prose-igor :not(pre) > code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: var(--muted);
+    border-radius: 6px;
+    padding: 0.12em 0.36em;
+  }
+  .prose-igor h1,
+  .prose-igor h2,
+  .prose-igor h3 {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    margin-top: 1.2em;
+  }
+  .prose-igor h1 {
+    font-size: 1.3em;
+  }
+  .prose-igor h2 {
+    font-size: 1.15em;
+  }
+  .prose-igor h3 {
+    font-size: 1.02em;
+  }
+  .prose-igor strong {
+    font-weight: 600;
+  }
+  .prose-igor blockquote {
+    border-left: 2px solid var(--border-strong);
+    padding-left: 0.9em;
+    color: var(--muted-foreground);
+  }
+  .prose-igor hr {
+    border-color: var(--border);
+    margin: 1.4em 0;
+  }
+  .prose-igor pre,
+  .prose-igor code {
+    font-family: var(--font-mono);
+  }
+}

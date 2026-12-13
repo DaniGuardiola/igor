@@ -211,7 +211,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
             exit={{ opacity: 0 }}
             className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-brand/50 bg-background/80 backdrop-blur-sm"
           >
-            <Upload className="size-6 text-brand" />
+            <Upload className="size-6 text-brand-text" />
             <p className="text-[14px] font-medium">Drop to attach</p>
           </motion.div>
         ) : null}

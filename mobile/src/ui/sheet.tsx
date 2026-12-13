@@ -124,7 +124,7 @@ export const Pick = ({ label, icon, onPress, chosen, destructive, disabled }: { 
   >
     {icon ? <Icon of={icon} className={cn('size-[18px] text-muted-foreground', destructive && 'text-destructive')} /> : null}
     <Text className={cn('min-w-0 flex-1', destructive && 'text-destructive')}>{label}</Text>
-    {chosen ? <Icon of={Check} className="size-[18px] text-brand" strokeWidth={2.5} /> : null}
+    {chosen ? <Icon of={Check} className="size-[18px] text-brand-text" strokeWidth={2.5} /> : null}
   </Press>
 )
 

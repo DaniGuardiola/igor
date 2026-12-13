@@ -25,7 +25,7 @@ export function Menu({ trigger, items, align = 'end' }: { trigger: ReactElement;
                 disabled={i.disabled}
                 onClick={i.onSelect}
                 className={cn(
-                  'flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] outline-none select-none data-disabled:opacity-45 data-highlighted:bg-accent [&_svg]:size-4 [&_svg]:shrink-0',
+                  'flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] outline-none select-none data-disabled:opacity-45 data-highlighted:bg-popover-accent [&_svg]:size-4 [&_svg]:shrink-0',
                   i.destructive ? 'text-destructive' : '[&_svg]:text-muted-foreground',
                 )}
               >

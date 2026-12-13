@@ -39,7 +39,7 @@ export function ChatPage() {
           <span />
         </PageHeader>
         <Empty title="No assistant by that name" className="pt-24">
-          <Link to="/" className="text-brand underline underline-offset-2">
+          <Link to="/" className="text-brand-text underline underline-offset-2">
             Go back home
           </Link>
         </Empty>
@@ -63,7 +63,7 @@ function Chat({ agent }: { agent: Agent }) {
       : activity === 'hands'
         ? { text: 'Needs your hands', className: 'text-warning-foreground' }
         : activity === 'working'
-          ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand' }
+          ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' }
           : reconnecting
             ? { text: 'Reconnecting…', className: 'text-muted-foreground' }
             : null
@@ -76,7 +76,9 @@ function Chat({ agent }: { agent: Agent }) {
             <Button variant="quiet" size="icon" aria-label="Background, later and todos" tooltip="Background, later & todos" onClick={() => setPanelOpen(true)} className="relative">
               <Layers strokeWidth={1.75} />
               {runningTasks > 0 ? (
-                <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-white tabular-nums">{runningTasks}</span>
+                <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-brand-foreground tabular-nums">
+                  {runningTasks}
+                </span>
               ) : null}
             </Button>
             <Tooltip label={`${agent.name}'s settings`}>
