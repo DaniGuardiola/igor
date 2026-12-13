@@ -984,14 +984,26 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
   }
 })
 
-test('a takeover note on the main thread still counts as Sam acting', async () => {
+test('a takeover note on the main thread still counts as Sam acting, and they get its cards', async () => {
   const seen: { trigger: string; userInitiated: boolean }[] = []
-  const k = makeServices({ brain: { script: (t) => (seen.push({ trigger: t.ctx.trigger, userInitiated: t.ctx.userInitiated }), [{ text: 'thanks' }]) } })
+  const card = { tool: 'show_action', args: { action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' } }
+  const k: ReturnType<typeof makeServices> = makeServices({
+    brain: {
+      script: (t) => (seen.push({ trigger: t.ctx.trigger, userInitiated: t.ctx.userInitiated }), [card, { text: 'thanks' }]),
+      execute: (tool, args, ctx) => k.s.tools.execute(tool, args, ctx),
+    },
+  })
   try {
+    k.s.tools = createTools(k.s)
+    k.s.tools.addProvider('igor', (agent) => selfTools(k.s, agent))
     const agent = await newAgent(k.s)
     await k.s.conversation.post(agent.mainThreadId, { text: 'Sam finished on the computer: done.', source: 'takeover' })
     await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
     assert.deepEqual(seen, [{ trigger: 'takeover', userInitiated: true }])
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, o.message.parts.map((p) => p.type)]),
+      [['reply', ['text', 'action']]],
+    )
   } finally {
     await k.dispose()
   }

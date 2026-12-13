@@ -5,7 +5,7 @@ import { cleanToolName } from '@shared/fold'
 import type { Agent, BrainId, BrainStatus, Message, MessagePart, MessageSource, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
-import type { ToolContext } from '../tools/types'
+import { USER_SOURCES, type ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
 import { bus } from '../bus'
 import { TimeoutError, withTimeout } from '../timeout'
@@ -23,8 +23,6 @@ const log = logger('conversation')
 
 export const nudgeText = () => `${ownerName()} hasn't seen your reply: text here stays private. If they should see it, call send_to_user now. If not, you're done.`
 
-/** Sources that mean "a fresh message from the owner" */
-const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
 /** Sources whose text the owner wrote themselves (a steered one is presented to the model as their words) */
 const OWNER_WROTE = new Set<MessageSource>(['web', 'matrix'])
 

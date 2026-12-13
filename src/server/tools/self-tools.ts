@@ -11,7 +11,7 @@ import { OwnerProfileError, ownerName, patchOwnerProfile } from '../owner'
 import { mimeForFile } from '../agents/agents'
 import { TOOL_ACTION_KINDS } from '@shared/types'
 import { BRAIN_IDS, normalizeAction } from './action'
-import { errorResult, text, type ToolDef } from './types'
+import { errorResult, text, USER_SOURCES, type ToolDef } from './types'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -145,7 +145,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       describe: (a) => `Show a card: ${String(a?.title ?? '').slice(0, 60)}`,
       async run(args, ctx) {
         // a card is part of a reply to the owner; a turn they didn't start reaches them only as send_to_user text
-        if (ctx.trigger !== 'web' && ctx.trigger !== 'matrix') return errorResult(`Cards only show in a reply to ${ownerName()}. This turn is private: say it in words with send_to_user.`)
+        if (!USER_SOURCES.has(ctx.trigger)) return errorResult(`Cards only show in a reply to ${ownerName()}. This turn is private: say it in words with send_to_user.`)
         const part = normalizeAction(args)
         if (typeof part === 'string') return errorResult(part)
         if (part.action === 'open_connector' && part.target) {
