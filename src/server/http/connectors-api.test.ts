@@ -102,7 +102,7 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
   )
   assert.deepEqual(
     { ...r.json[2], icon: '' },
-    { id: 'calendar', name: 'Proton Calendar', description: 'Your Proton calendars and what’s in them.', icon: '', category: 'calendar', by: null, unofficial: true },
+    { id: 'calendar', name: 'Proton Calendar', description: 'Events and invitations in Proton Calendar.', icon: '', category: 'calendar', by: null, unofficial: true },
   )
   for (const p of r.json.slice(0, 7)) {
     const c = (await api<ConnectorDetail>('GET', `/api/connectors/${p.id}`)).json

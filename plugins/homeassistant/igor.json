@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Home Assistant",
-  "about": "Lights, heating, music and everything else at home.",
+  "about": "Lights, heating, music and the rest of home.",
   "category": "home",
   "noun": "your home",
   "try": "Is anything still on downstairs?",

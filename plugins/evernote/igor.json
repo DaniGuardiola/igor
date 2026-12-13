@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Evernote",
-  "about": "Your notes, notebooks and tasks.",
+  "about": "Notes, notebooks and tasks.",
   "category": "notes",
   "try": "Find my note with the Wi-Fi password.",
   "server": {

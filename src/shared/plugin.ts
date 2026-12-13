@@ -95,8 +95,8 @@ export const Manifest = z
     version: z.string().regex(/^\d+\.\d+\.\d+$/),
     api: z.literal(PLUGIN_API),
     name: line(30),
-    /** the one line in the list */
-    about: line(90),
+    /** the one line in the list: two on a phone, so about 45 characters */
+    about: line(60),
     category: z.enum(CATEGORIES),
     /** it uses the service in a way its maker doesn't offer */
     unofficial: z.literal(true).optional(),

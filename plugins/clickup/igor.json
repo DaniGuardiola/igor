@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "ClickUp",
-  "about": "Tasks, documents, time and chat of your team.",
+  "about": "Tasks, documents, time and chat.",
   "category": "work",
   "try": "What’s overdue?",
   "server": {

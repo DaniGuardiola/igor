@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Proton Calendar",
-  "about": "Your Proton calendars and what’s in them.",
+  "about": "Events and invitations in Proton Calendar.",
   "category": "calendar",
   "unofficial": true,
   "via": "proton-cal",

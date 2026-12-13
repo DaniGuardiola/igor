@@ -31,6 +31,7 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const [made, setMade] = useState<ConnectorDetail | null>(null)
   // closed while it was being tried: then it isn't added
   const gone = useRef(false)
+  const missing = useRef<HTMLDivElement>(null)
   useEffect(() => {
     gone.current = false
     return () => void (gone.current = true)
@@ -112,7 +113,13 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
                 setError(null)
                 setSettled(false)
               }}
-              onPaste={() => setTimeout(() => setSettled(true))}
+              // the cursor goes on to what's missing
+              onPaste={() =>
+                setTimeout(() => {
+                  setSettled(true)
+                  missing.current?.querySelector('input')?.focus()
+                })
+              }
               onBlur={() => setSettled(true)}
               {...PLAIN}
               className="field-sizing-content max-h-60 font-mono text-[14px] break-all placeholder:font-sans sm:text-[13px]"
@@ -122,15 +129,17 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
                 <Field label="Name">
                   <Input value={name} onChange={(e) => setNamed(e.target.value)} maxLength={40} disabled={busy} autoComplete="off" />
                 </Field>
-                {setup?.missing.map((m) => (
-                  <Field key={m.mark + m.label} label={m.label}>
-                    {m.isSecret ? (
-                      <SecretInput value={values[m.mark] ?? ''} onChange={(e) => type(m.mark, e.target.value)} disabled={busy} {...PLAIN} autoComplete="new-password" label={m.label} />
-                    ) : (
-                      <Input value={values[m.mark] ?? ''} onChange={(e) => type(m.mark, e.target.value)} disabled={busy} {...PLAIN} />
-                    )}
-                  </Field>
-                ))}
+                <div ref={missing} className="space-y-4 empty:hidden">
+                  {setup?.missing.map((m) => (
+                    <Field key={m.mark + m.label} label={m.label}>
+                      {m.isSecret ? (
+                        <SecretInput value={values[m.mark] ?? ''} onChange={(e) => type(m.mark, e.target.value)} disabled={busy} {...PLAIN} autoComplete="new-password" label={m.label} />
+                      ) : (
+                        <Input value={values[m.mark] ?? ''} onChange={(e) => type(m.mark, e.target.value)} disabled={busy} {...PLAIN} />
+                      )}
+                    </Field>
+                  ))}
+                </div>
               </div>
             </Expand>
             {problem ? <Problem>{problem}</Problem> : null}

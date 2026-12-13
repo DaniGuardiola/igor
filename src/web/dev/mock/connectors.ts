@@ -27,7 +27,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'email',
     name: 'Email',
-    description: 'Gmail, iCloud, Fastmail, Yahoo or any other mailbox.',
+    description: 'Gmail, iCloud, Yahoo or any other mailbox.',
     icon: '/api/connectors/email/icon',
     state: 'disabled',
     stateDetail: null,
@@ -46,7 +46,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'mail',
     name: 'Proton Mail',
-    description: 'Your Proton Mail through Proton Mail Bridge.',
+    description: 'Proton Mail, through its Bridge app.',
     icon: '/api/connectors/mail/icon',
     state: 'ready',
     stateDetail: null,
@@ -70,7 +70,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'calendar',
     name: 'Proton Calendar',
-    description: 'Your Proton calendars and what’s in them.',
+    description: 'Events and invitations in Proton Calendar.',
     icon: '/api/connectors/calendar/icon',
     state: 'ready',
     stateDetail: null,
@@ -91,7 +91,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'beeper',
     name: 'Beeper',
-    description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through the Beeper app.',
+    description: 'WhatsApp, Signal, Telegram, iMessage and more.',
     icon: '/api/connectors/beeper/icon',
     state: 'ready',
     stateDetail: null,
@@ -113,7 +113,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'drive',
     name: 'Proton Drive',
-    description: 'Your files in Proton Drive.',
+    description: 'Files and folders in Proton Drive.',
     icon: '/api/connectors/drive/icon',
     state: 'ready',
     stateDetail: null,
@@ -133,7 +133,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'pass',
     name: 'Proton Pass',
-    description: 'Your saved logins, passwords and 2FA codes.',
+    description: 'Logins, passwords and 2FA codes.',
     icon: '/api/connectors/pass/icon',
     state: 'needs_setup',
     stateDetail: 'Proton Pass is signed out.',
@@ -147,7 +147,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'bank',
     name: 'Banks',
-    description: 'Your bank accounts, to look at only.',
+    description: 'Balances and transactions, to look at only.',
     icon: '/api/connectors/bank/icon',
     state: 'ready',
     stateDetail: 'Access to Example Bank ends on 18 December',
@@ -165,7 +165,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'findhub',
     name: 'Find Hub',
-    description: 'Your Google Find Hub tracker tags.',
+    description: 'Google’s tracker tags: find them, ring them.',
     icon: '/api/connectors/findhub/icon',
     state: 'disabled',
     stateDetail: null,
@@ -275,7 +275,7 @@ const offer = (id: string, name: string, description: string, more: Partial<Conn
   ...more,
 })
 const STORE: ConnectorDetail[] = [
-  offer('linear', 'Linear', 'Issues, projects and documents of your team.', {
+  offer('linear', 'Linear', 'Issues, projects and documents.', {
     tools: [
       tool('linear_search_issues', 'Search issues', 'read', 'Find issues by words, team or state.'),
       tool('linear_create_issue', 'Create issue', 'write', 'Add an issue to a team.'),
