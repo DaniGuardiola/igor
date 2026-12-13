@@ -28,7 +28,7 @@ function useLongPress(onLong: () => void) {
     onPointerDown: (e: PointerEvent) => {
       end()
       done.current = false
-      if (e.pointerType !== 'touch' || !e.isPrimary || (e.target as Element).closest('a:not([download]), audio')) return
+      if (e.pointerType !== 'touch' || !e.isPrimary || (e.target as Element).closest('a:not([download]), input')) return
       const timer = setTimeout(() => {
         done.current = true
         onLong()

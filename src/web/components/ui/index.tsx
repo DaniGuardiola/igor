@@ -23,6 +23,7 @@ export { Confirm, Row, SaveBar, Section, Sheet } from './page'
 export { pickAvatar } from './pick-avatar'
 export { Dot, Pill } from './pill'
 export { Segmented } from './segmented'
+export { Sound } from './sound'
 export { Spinner } from './spinner'
 export { Switch, SwitchRow } from './switch'
 export { Swipe } from './swipe'
@@ -261,10 +262,6 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
       />
     </button>
   )
-}
-
-export function Sound({ src }: { src: string }) {
-  return <audio controls src={src} className="h-10 w-full max-w-sm" preload="none" />
 }
 
 /** What's longer is cut there, until the rest is asked for. */

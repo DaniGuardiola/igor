@@ -10,7 +10,6 @@ import type {
   FileHistory,
   FileListing,
   FileRootInfo,
-  InstalledExtra,
   MatrixSetup,
   CreateAgentInput,
   MessagesPage,

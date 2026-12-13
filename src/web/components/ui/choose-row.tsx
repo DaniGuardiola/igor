@@ -11,7 +11,7 @@ interface ChooseRowProps<T extends string> {
   options: { value: T; label: string }[]
   /** what's chosen is worth a second look */
   warn?: boolean
-  /** what's chosen goes without saying */
+  /** the same as the bigger one above it */
   isQuiet?: boolean
   /** under a bigger one */
   small?: boolean
@@ -30,7 +30,7 @@ export function ChooseRow<T extends string>({ title, about, value, onChange, opt
         )}
       >
         <span className={cn('min-w-0 flex-1 text-[14px] break-words', !small && 'font-medium')}>{title}</span>
-        {isQuiet ? null : <span className={cn('shrink-0 text-[13px]', warn ? 'font-medium text-warning-foreground' : 'text-muted-foreground')}>{chosen}</span>}
+        <span className={cn('shrink-0 text-[13px]', warn ? 'font-medium text-warning-foreground' : isQuiet ? 'text-subtle-foreground' : 'text-muted-foreground')}>{chosen}</span>
         <ChevronDown className="size-3.5 shrink-0 text-subtle-foreground" />
       </BaseMenu.Trigger>
       <BaseMenu.Portal>
