@@ -177,6 +177,7 @@ export function createCatalogue(o: CatalogueOptions = {}): Catalogue {
   let lastLook = 0
   let looking: Promise<void> | null = null
   async function look() {
+    lastLook = Date.now()
     const res = await fetchWithTimeout(`${base}/index.json`, { timeoutMs: 15_000, what: 'GitHub', headers: kept?.etag ? { 'If-None-Match': kept.etag } : {} })
     if (res.status !== 304) {
       if (!res.ok) throw new Error(`GitHub answered ${res.status}.`)
@@ -186,7 +187,6 @@ export function createCatalogue(o: CatalogueOptions = {}): Catalogue {
       changed()
       writePrivateJson(cache, kept)
     }
-    lastLook = Date.now()
   }
 
   if (from && 'checkout' in from && (o.watch ?? IS_DEV) && fs.existsSync(from.checkout)) {

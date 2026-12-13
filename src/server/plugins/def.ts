@@ -151,12 +151,12 @@ async function once<T>(m: Manifest, launch: McpConnectionOptions['launch'], use:
 }
 
 /** Throws when a version doesn't start, or doesn't say what its tools are. */
-export async function tryVersion(p: Installed): Promise<void> {
+export async function tryVersion(p: Version, signal = new AbortController().signal): Promise<void> {
   if (p.manifest.hosts)
     await once(
       p.manifest,
       () => launchCode(p, readValues(p.manifest.id) ?? {}),
-      (c) => c.listTools(AbortSignal.timeout(START_LIMIT)),
+      (c) => c.listTools(AbortSignal.any([signal, AbortSignal.timeout(START_LIMIT)])),
     )
 }
 
@@ -168,6 +168,8 @@ async function connectVersion(flow: ConnectFlow, p: Version, had: Values): Promi
   const m = p.manifest
   /** the owner answered something in this round, so asking again can help */
   let asked = false
+  // no answer helps one that doesn't start
+  await tryVersion(p, flow.signal)
   const tryWith = m.server ? connectServer : m.hosts ? connectCode : async (): Promise<Connected> => ({ account: null, values: {} })
   for (let wrong: string | undefined; ;) {
     const values = await askFields(flow, m, had, wrong)

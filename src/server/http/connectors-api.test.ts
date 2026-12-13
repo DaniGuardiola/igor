@@ -10,6 +10,7 @@ import type { Server } from 'node:http'
 import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, PluginInfo } from '@shared/types'
 import { bus, type AppEvent } from '../bus'
 import { paths } from '../config'
+import { readLinked } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
 import { getDb } from '../db'
 import type { ConnectorsService } from '../services'
@@ -67,7 +68,7 @@ async function connectBank() {
   const bank = { id: 'b', aspsp: { name: 'Test Bank', country: 'FR' }, sessionId: 's', accounts: [], expiresAt: new Date(Date.now() + 1e9).toISOString() }
   fs.writeFileSync(path.join(BANK, 'banking.json'), JSON.stringify({ app: { id: 'a', privateKey: 'k' }, banks: [bank], cursors: {} }))
   assert.equal((await api('POST', '/api/connectors/bank/connect')).status, 200)
-  await waitFor(() => fs.existsSync(path.join(BANK, 'config.json')), 3_000, 'connected')
+  await waitFor(() => readLinked('bank') !== null, 3_000, 'connected')
 }
 
 test('nothing is connected by itself; what can be is listed apart, in its order', async () => {
