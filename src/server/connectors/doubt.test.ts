@@ -5,10 +5,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { paths } from '../config'
-import { calendar } from './calendar'
 import { broken, ready, writeLinked } from './common'
 import { createConnectors } from './connectors'
-import { mail } from './mail'
+import { calendar } from '../../../plugins/calendar'
+import { mail } from '../../../plugins/mail'
 
 test('a sign-in that doesn’t work isn’t ready, and a quick look later doesn’t change that', async () => {
   const k = makeServices()

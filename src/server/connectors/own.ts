@@ -1,4 +1,4 @@
-// What connectors share that run a program of igor's own (Proton Pass, Proton Calendar): having it, a sign-in of their own in a
+// What connectors share that run a program of igor's own: having it, a sign-in of their own in a
 // folder, and talking with the program while the owner signs in.
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,7 +15,6 @@ const TRY_AGAIN = 60_000
 
 /** for assistants: signing in isn't theirs to do */
 export const askToSignIn = (name: string) => `${name} is signed out. Ask ${ownerName()} to sign in again on its page in igor.`
-export const UNREACHABLE = 'Can’t reach Proton right now.'
 
 /** for igor's log: the end of what a program said, without links (some are keys) and addresses */
 export const forLog = (said: string) =>
@@ -108,7 +107,7 @@ export class SignIns {
   }
 }
 
-/** A program that says things and is told others. */
+/** A program that says things and is told others. `who` is whom it talks to, for when they don't answer. */
 export class Talk {
   said = ''
   over = false
@@ -118,6 +117,7 @@ export class Talk {
   private wake = () => {}
 
   constructor(
+    private who: string,
     command: string,
     args: string[],
     env: NodeJS.ProcessEnv,
@@ -174,7 +174,7 @@ export class Talk {
         return found
       }
       if (this.over) return null
-      if (Date.now() >= late) throw new Error('Proton isn’t answering. Try again in a moment.')
+      if (Date.now() >= late) throw new Error(`${this.who} isn’t answering. Try again in a moment.`)
       await this.news(late - Date.now())
     }
   }

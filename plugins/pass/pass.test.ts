@@ -4,10 +4,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { FlowStep } from '@shared/types'
-import { Flow } from '../flow'
-import { connectorDir } from './common'
+import { Flow } from '@server/flow'
+import { connectorDir } from '@server/connectors/common'
+import { pass } from '.'
 import { PASS_MCP } from './install'
-import { pass } from './pass'
 // @ts-expect-error a script of its own, without types
 import { plainRunner } from './pass-helper/signed-out.mjs'
 

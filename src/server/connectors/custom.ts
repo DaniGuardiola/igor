@@ -25,7 +25,6 @@ export interface CustomRow {
   id: string
   name: string
   description: string
-  icon: string
   created_at: string
 }
 
@@ -239,14 +238,15 @@ export function transportHealth(t: SavedTransport | null): Health {
   }
 }
 
-/** A runtime ConnectorDef for a saved custom connector (effects unknown: annotations, then 'external'). */
+/** A runtime ConnectorDef for a saved custom connector (what its tools do: effectOf). */
 export function customDef(row: CustomRow): ConnectorDef {
   const id = row.id
   return {
     id,
     name: row.name,
     description: row.description,
-    icon: row.icon || 'plug',
+    manifest: null,
+    icon: null,
     async health() {
       return transportHealth(readTransport(id))
     },
@@ -257,7 +257,6 @@ export function customDef(row: CustomRow): ConnectorDef {
         return launchFor(t)
       },
       timeoutMs: 120_000,
-      effects: {},
     },
   }
 }

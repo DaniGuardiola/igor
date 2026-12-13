@@ -1,0 +1,30 @@
+{
+  "id": "drive",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Proton Drive",
+  "about": "Your files in Proton Drive.",
+  "category": "files",
+  "via": "Proton’s Drive CLI",
+  "noun": "Drive",
+  "try": "What’s in my Drive?",
+  "builtin": true,
+  "tools": {
+    "list": "read",
+    "info": "read",
+    "download": "read",
+    "upload": "write",
+    "create_folder": "write",
+    "rename": "write",
+    "move": "write",
+    "copy": {
+      "effect": "write",
+      "said": ["Copying in Drive", "Copied in Drive"]
+    },
+    "trash": "write",
+    "restore": {
+      "effect": "write",
+      "said": ["Restoring in Drive", "Restored in Drive"]
+    }
+  }
+}

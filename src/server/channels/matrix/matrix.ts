@@ -14,7 +14,7 @@ import { bus } from '../../bus'
 import { logger } from '../../log'
 import type { MatrixService, Services } from '../../services'
 import { saveFile } from '../../files'
-import { beeperMatrixId } from '../../connectors/beeper'
+import { readLinked } from '../../connectors/common'
 import { MatrixChannel, type ChannelDeps } from './channel'
 import { retireBot } from './retire'
 import { logout, savedToken, type AccountDeps } from './accounts'
@@ -30,7 +30,7 @@ export function hasBotData(row: ChannelRow) {
   return !!row.config.dataDir && existsSync(path.join(row.config.dataDir, 'token'))
 }
 
-export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; beeperId?: () => string | null } = {}): MatrixService {
+export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps } = {}): MatrixService {
   const running = new Map<string, MatrixChannel>() // channel id → channel
   const offs: (() => void)[] = []
   let started = false
@@ -138,7 +138,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; bee
     accounts: () => listChannels(getDb()).map(account),
     config: (id) => getChannel(getDb(), id)?.config ?? null,
     async guess() {
-      const id = (opts.beeperId ?? beeperMatrixId)() ?? ''
+      const id = readLinked('beeper')?.matrixId ?? ''
       return MATRIX_ID.test(id) ? id : null
     },
     async save({ id, userId, homeserver, dataDir }, instead) {

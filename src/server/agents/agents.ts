@@ -13,6 +13,7 @@ import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
+import { builtinById } from '../plugins/builtin'
 import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
 import { MatrixAccountError } from '../channels/matrix/errors'
@@ -485,9 +486,13 @@ export function createAgents(s: Services): AgentsService {
   /** What there is to connect to, and what of it the assistant can use. */
   async function connectionLines(agent: Agent): Promise<string[]> {
     try {
-      const connectors = await s.connectors.list()
-      if (!connectors.length) return []
-      return ['Connections in igor (id: name, state):', ...connectors.map((c) => `- ${c.id}: ${c.name}, ${c.state.replace(/_/g, ' ')}${agent.connectors.includes(c.id) ? ', you can use it' : ''}`)]
+      const [connected, more] = await Promise.all([s.connectors.list(), s.connectors.plugins()])
+      const lines = [
+        ...connected.map((c) => `- ${c.id}: ${c.name}, ${c.state.replace(/_/g, ' ')}${agent.connectors.includes(c.id) ? ', you can use it' : ''}`),
+        // there may be hundreds of others
+        ...more.filter((p) => builtinById.has(p.id)).map((p) => `- ${p.id}: ${p.name}, not connected`),
+      ]
+      return lines.length ? ['Connections in igor (id: name, state):', ...lines] : []
     } catch (e) {
       log.debug('kickoff: no connector list', e)
       return []

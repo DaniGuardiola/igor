@@ -5,20 +5,24 @@
 // injection and command execution are refused outright.
 import fs from 'node:fs'
 import path from 'node:path'
-import { BUN_FLAGS } from '../../service/install'
-import { paths } from '../config'
-import { FlowStopped, type ConnectFlow } from '../flow'
-import { logger } from '../log'
-import { ownerName } from '../owner'
-import { broken, connectorDir, errMsg, ready, signedOut, type ConnectorDef } from './common'
-import { download, installPass, passPackage, realRunner } from './install'
-import { askToSignIn, forLog, Runtime, SignIns, Talk, UNREACHABLE } from './own'
-import { childEnv, run } from './proc'
-import { getProgram, signedBy, type GetOptions, type Program } from './programs'
+import { paths } from '@server/config'
+import { FlowStopped, type ConnectFlow } from '@server/flow'
+import { logger } from '@server/log'
+import { ownerName } from '@server/owner'
+import { broken, builtin, connectorDir, errMsg, ready, signedOut } from '@server/connectors/common'
+import { download, realRunner } from '@server/connectors/install'
+import { askToSignIn, forLog, Runtime, SignIns, Talk } from '@server/connectors/own'
+import { childEnv, run } from '@server/connectors/proc'
+import { getProgram, signedBy, type GetOptions, type Program } from '@server/connectors/programs'
+import { BUN_FLAGS } from '../../src/service/install'
+import icon from './icon.svg' with { type: 'text' }
+import manifest from './igor.json'
+import { installPass, passPackage } from './install'
 
 const log = logger('connectors')
 const ID = 'pass'
-const NAME = 'Proton Pass'
+const NAME = manifest.name
+const UNREACHABLE = 'Can’t reach Proton right now.'
 const VERSION = '2.8.1'
 const [arch, hash] =
   process.arch === 'arm64' ? ['aarch64', 'dd601161729ab9df322168da17da8e17d348a5cd8d4d681d938fe36a4dff938b'] : ['x86_64', 'c5961c822ea34aecc1d4a2443a3f905d4b7197a7196f4df00b75b24605b4b5ee']
@@ -29,7 +33,7 @@ const PROGRAM: Program = {
   sha: { algorithm: 'sha256', hash },
   signature: signedBy('2SB5Z68H26'),
 }
-const SERVER = path.join(paths.helpers, 'pass-helper/pass.mjs')
+const SERVER = path.join(paths.repo, 'plugins/pass/pass-helper/pass.mjs')
 const layout = { runtime: path.join(connectorDir(ID), 'runtime') }
 const BIN = path.join(layout.runtime, `pass-cli-${VERSION}`)
 /** what pass-cli says when the sign-in is over. Whatever else goes wrong (no internet, Proton is down) is something else. */
@@ -108,12 +112,7 @@ function explain(said: string): string {
   return 'Signing in to Proton didn’t work. Try again.'
 }
 
-export const pass: ConnectorDef = {
-  id: ID,
-  name: NAME,
-  description: 'Your saved logins, passwords and 2FA codes.',
-  icon: 'key-round',
-  via: 'Proton’s Pass CLI',
+export const pass = builtin(manifest, icon, {
   async connect(flow) {
     await runtime.ensure(flow)
     flow.working('Getting a sign-in link')
@@ -122,7 +121,7 @@ export const pass: ConnectorDef = {
     let talk: Talk | undefined
     try {
       await run('/usr/bin/mkfifo', ['-m', '600', pipe], { timeoutMs: 5_000 })
-      talk = new Talk(BIN, ['login'], env(dir, { PROTON_PASS_EXTRA_PASSWORD_FILE: pipe }), flow.signal)
+      talk = new Talk('Proton', BIN, ['login'], env(dir, { PROTON_PASS_EXTRA_PASSWORD_FILE: pipe }), flow.signal)
       const url = await talk.until((s) => /https:\/\/account\.proton\.me\/\S+(?=\s)/.exec(s)?.[0], 120_000)
       if (!url) throw new Error(UNREACHABLE)
       flow.you({ title: 'Sign in to Proton', action: { label: 'Open Proton', url } })
@@ -172,58 +171,6 @@ export const pass: ConnectorDef = {
       }
     },
     timeoutMs: 120_000,
-    effects: {
-      check_status: 'read',
-      view_session_info: 'read',
-      list_vaults: 'read',
-      list_items: 'read',
-      search_items: 'read',
-      view_item: 'read',
-      generate_item_totp: 'read',
-      generate_random_password: 'read',
-      generate_passphrase: 'read',
-      list_item_members: 'read',
-      list_vault_members: 'read',
-      create_vault: 'write',
-      create_login_item: 'write',
-      create_note_item: 'write',
-      create_credit_card_item: 'write',
-      create_wifi_item: 'write',
-      create_item_alias: 'write',
-      move_item: 'write',
-      trash_item: 'write',
-      untrash_item: 'write',
-      // guarded by the write policy: it asks the owner itself (elicitation → igor approval) when needed
-      update_item: 'write',
-      delete_item: 'write',
-      download_item_attachment: 'write',
-    },
-    hide: [
-      'inject',
-      'run',
-      'view_user_info',
-      'list_shares',
-      'list_invites',
-      'accept_invite',
-      'reject_invite',
-      'view_settings',
-      'set_default_vault',
-      'unset_default_vault',
-      'score_password',
-      'generate_totp',
-      'update_vault',
-      'share_vault',
-      'transfer_vault',
-      'delete_vault',
-      'update_vault_member',
-      'remove_vault_member',
-      'create_login_item_from_template',
-      'create_custom_item',
-      'create_identity_item',
-      'update_item_member',
-      'remove_item_member',
-      'share_item',
-    ],
     descriptions: {
       search_items: (d) =>
         `${d} Name the vault (vaultName, from pass_list_vaults): without one it fails. Not sure which? Search each. To sign in somewhere for ${ownerName()}: find the item here, read only the fields you need with pass_view_item, get a 2FA code with pass_generate_item_totp, and check the site's address matches the item before typing a password. Keep secrets out of replies, memory and files unless ${ownerName()} asks to see one.`,
@@ -232,4 +179,4 @@ export const pass: ConnectorDef = {
       delete_item: (d) => `${d} Prefer pass_trash_item (reversible). Permanent deletion asks ${ownerName()} for approval.`,
     },
   },
-}
+})

@@ -7,14 +7,16 @@ import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser'
 import nodemailer from 'nodemailer'
 import MailComposer from 'nodemailer/lib/mail-composer/index.js'
 import type Mail from 'nodemailer/lib/mailer/index.js'
-import { kvDelete, kvGet, kvSet } from '../db'
-import type { ConnectFlow } from '../flow'
-import { logger } from '../log'
-import type { ToolContext } from '../tools/types'
-import { getThrough, openApp } from './app-steps'
+import { kvDelete, kvGet, kvSet } from '@server/db'
+import type { ConnectFlow } from '@server/flow'
+import { logger } from '@server/log'
+import type { ToolContext } from '@server/tools/types'
+import { getThrough, openApp } from '@server/connectors/app-steps'
 import { BRIDGE, findBridge, HOST, type Door, type Missing, type Place } from './bridge'
-import { broken, checkLocalFile, closed, downloadDir, errMsg, fail, json, portOpen, readValues, ready, safeFileName, signedOut, type ConnectorDef, type Health, type NativeTool } from './common'
-import { ownerName } from '../owner'
+import icon from './icon.svg' with { type: 'text' }
+import manifest from './igor.json'
+import { broken, builtin, checkLocalFile, closed, downloadDir, errMsg, fail, json, portOpen, readValues, ready, safeFileName, signedOut, type Health, type NativeTool } from '@server/connectors/common'
+import { ownerName } from '@server/owner'
 
 const log = logger('mail')
 const ID = 'mail'
@@ -555,7 +557,6 @@ const attachSchema = { type: 'array', items: { type: 'string' }, description: "a
 function tool(
   name: string,
   description: string,
-  effect: NativeTool['effect'],
   properties: Record<string, unknown>,
   required: string[],
   fn: (a: any, ctx: ToolContext) => Promise<unknown>,
@@ -564,7 +565,6 @@ function tool(
   return {
     name,
     description,
-    effect,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     describe,
     async run(args, ctx) {
@@ -584,7 +584,6 @@ const mailTools = (): NativeTool[] => [
   tool(
     'search',
     `Search Proton Mail. Returns newest first: id, date, from, to, subject, unread. Searches "All Mail" unless you pass folder (exact path from mail_list_folders, e.g. "INBOX", "Folders/money"). Filters combine: from/to/subject/text match substrings; since/before are YYYY-MM-DD (before is exclusive). Page with cursor=nextCursor. Example: {"from":"landlord","text":"rent","since":"2026-11-01"}. Sign-in codes and links land here: for a login, search recent mail from the site before asking ${ownerName()}.`,
-    'read',
     {
       folder: { type: 'string' },
       from: { type: 'string' },
@@ -604,7 +603,6 @@ const mailTools = (): NativeTool[] => [
   tool(
     'read',
     "Read one email by id (from mail_search): headers, plain-text body, attachment list. Doesn't mark it read.",
-    'read',
     { id: { type: 'string' }, maxChars: { type: 'number', description: 'body limit, default 20000' } },
     ['id'],
     read,
@@ -612,16 +610,14 @@ const mailTools = (): NativeTool[] => [
   tool(
     'get_attachment',
     "Save an email attachment to igor's files folder and return its path (images are shown to you, text files included). Use the path to attach it elsewhere or upload it to Drive.",
-    'read',
     { id: { type: 'string' }, index: { type: 'number', description: 'attachment index from mail_read (default 0)' }, filename: { type: 'string' } },
     ['id'],
     getAttachment,
   ),
-  tool('list_folders', 'List mail folders and labels with message/unread counts. Use the exact paths with search and move.', 'read', {}, [], listFolders),
+  tool('list_folders', 'List mail folders and labels with message/unread counts. Use the exact paths with search and move.', {}, [], listFolders),
   tool(
     'send',
     `Send a new email from ${ownerName()}'s Proton address. Plain-text body. If the result says the outcome is unknown, check Sent before retrying. Before emailing someone for ${ownerName()}, create a \`watch\` (source "mail", match {"from":"<their address>"}) so their reply isn't missed.`,
-    'external',
     {
       to: { type: 'array', items: { type: 'string' } },
       cc: { type: 'array', items: { type: 'string' } },
@@ -638,7 +634,6 @@ const mailTools = (): NativeTool[] => [
   tool(
     'reply',
     'Reply to an email by id (threads correctly). replyAll adds the other recipients. If it asks something, create a `watch` (source "mail", match {"from":"<their address>"}) first.',
-    'external',
     { id: { type: 'string' }, body: { type: 'string' }, replyAll: { type: 'boolean' }, attachments: attachSchema },
     ['id', 'body'],
     reply,
@@ -647,7 +642,6 @@ const mailTools = (): NativeTool[] => [
   tool(
     'forward',
     'Forward an email by id, with its attachments unless includeAttachments is false. body goes above the forwarded message.',
-    'external',
     {
       id: { type: 'string' },
       to: { type: 'array', items: { type: 'string' } },
@@ -663,7 +657,6 @@ const mailTools = (): NativeTool[] => [
   tool(
     'draft',
     `Save a draft in Drafts for ${ownerName()} to review and send (pass replyToId to draft a threaded reply).`,
-    'write',
     {
       to: { type: 'array', items: { type: 'string' } },
       cc: { type: 'array', items: { type: 'string' } },
@@ -675,16 +668,9 @@ const mailTools = (): NativeTool[] => [
     ['body'],
     draft,
   ),
-  tool(
-    'move',
-    'Move emails to a folder (exact path from mail_list_folders, e.g. "Archive", "Folders/money"). Filing rules: statements and paid orders = money; appointments, travel and shipping notices are not receipts.',
-    'write',
-    { ids: idsSchema, folder: { type: 'string' } },
-    ['ids', 'folder'],
-    move,
-  ),
-  tool('trash', 'Move emails to Trash (reversible). Trash obvious phishing without comment.', 'write', { ids: idsSchema }, ['ids'], trash),
-  tool('mark', 'Mark emails read/unread and/or flagged (starred)/unflagged.', 'write', { ids: idsSchema, read: { type: 'boolean' }, flagged: { type: 'boolean' } }, ['ids'], mark),
+  tool('move', 'Move emails to a folder (exact path from mail_list_folders, e.g. "Archive", "Folders/money").', { ids: idsSchema, folder: { type: 'string' } }, ['ids', 'folder'], move),
+  tool('trash', 'Move emails to Trash (reversible). Trash obvious phishing without comment.', { ids: idsSchema }, ['ids'], trash),
+  tool('mark', 'Mark emails read/unread and/or flagged (starred)/unflagged.', { ids: idsSchema, read: { type: 'boolean' }, flagged: { type: 'boolean' } }, ['ids'], mark),
 ]
 
 // ── event source: new mail in All Mail (UID checkpoint in kv; own address ignored) ─────────────
@@ -831,12 +817,7 @@ async function connect(flow: ConnectFlow) {
   }
 }
 
-export const mail: ConnectorDef = {
-  id: ID,
-  name: 'Proton Mail',
-  description: 'Your Proton Mail through Proton Mail Bridge.',
-  icon: 'mail',
-  via: 'Proton Mail Bridge',
+export const mail = builtin(manifest, icon, {
   health,
   deepCheck,
   connect,
@@ -852,4 +833,4 @@ export const mail: ConnectorDef = {
     connecting = null
     return closeSession()
   },
-}
+})

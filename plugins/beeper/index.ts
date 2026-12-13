@@ -3,16 +3,18 @@
 // messages from others.
 import fs from 'node:fs'
 import path from 'node:path'
-import { kvDelete, kvGet, kvSet } from '../db'
-import type { ConnectFlow } from '../flow'
-import { logger } from '../log'
-import { apps } from '../open-browser'
-import type { ConnectorEvent } from '../services'
-import type { ToolResult } from '../tools/types'
-import { getThrough, openApp } from './app-steps'
-import { approve } from './approve'
-import { broken, closed, downloadDir, errMsg, fetchWithTimeout, readValues, safeFileName, signedOut, type ConnectorDef, type Health, type Linked } from './common'
-import { ownerName } from '../owner'
+import { kvDelete, kvGet, kvSet } from '@server/db'
+import type { ConnectFlow } from '@server/flow'
+import { logger } from '@server/log'
+import { apps } from '@server/open-browser'
+import type { ConnectorEvent } from '@server/services'
+import type { ToolResult } from '@server/tools/types'
+import { getThrough, openApp } from '@server/connectors/app-steps'
+import { approve } from '@server/connectors/approve'
+import { broken, builtin, closed, downloadDir, errMsg, fetchWithTimeout, readValues, safeFileName, signedOut, type Health, type Linked } from '@server/connectors/common'
+import { ownerName } from '@server/owner'
+import icon from './icon.svg' with { type: 'text' }
+import manifest from './igor.json'
 
 const log = logger('beeper')
 const ID = 'beeper'
@@ -124,12 +126,8 @@ export function linkedFrom(accounts: BeeperAccount[], access: Access): Linked {
     access.scope !== undefined && !access.scope.split(' ').includes('write') && 'can’t send',
     end && `until ${new Date(end).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
   ]
-  return { account: own?.user?.email || own?.user?.username || own?.user?.id || null, extra: extra.filter(Boolean).join(' · ') || null }
+  return { account: own?.user?.email || own?.user?.username || own?.user?.id || null, extra: extra.filter(Boolean).join(' · ') || null, matrixId: own?.user?.id ?? null }
 }
-
-/** the owner's Matrix ID there, once seen: a guess at the account they chat from */
-let matrixId: string | null = null
-export const beeperMatrixId = () => matrixId
 
 /** What igor may do there, and for whom. Throws Refused. */
 async function letIn(at: URL, token: string): Promise<Health> {
@@ -141,7 +139,6 @@ async function letIn(at: URL, token: string): Promise<Health> {
       return null
     })
   const [access, accounts] = await Promise.all([ask<Access>('/oauth/userinfo'), ask<BeeperAccount[]>('/v1/accounts')])
-  if (Array.isArray(accounts)) matrixId = accounts.find((a) => a.accountID === 'matrix')?.user?.id ?? null
   const end = endOf(access ?? {})
   if (end && end <= Date.now()) throw new Refused()
   return {
@@ -406,12 +403,7 @@ export function copyDownload(r: ToolResult, dest: () => string = () => downloadD
   }
 }
 
-export const beeper: ConnectorDef = {
-  id: ID,
-  name: 'Beeper',
-  description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through the Beeper app.',
-  icon: 'messages-square',
-  via: 'the Beeper app',
+export const beeper = builtin(manifest, icon, {
   health,
   connect,
   open,
@@ -428,30 +420,8 @@ export const beeper: ConnectorDef = {
       return { transport: 'http', url: new URL('/v0/mcp', base).toString(), headers: { Authorization: `Bearer ${token}` } }
     },
     timeoutMs: 120_000,
-    effects: {
-      search: 'read',
-      get_accounts: 'read',
-      get_chat: 'read',
-      search_chats: 'read',
-      list_messages: 'read',
-      search_messages: 'read',
-      search_contacts: 'read',
-      download_attachment: 'read',
-      send_message: 'external',
-      edit_message: 'external',
-      start_chat: 'external',
-      react: 'external',
-      upload_file: 'write',
-      archive_chat: 'write',
-      set_chat_reminder: 'write',
-      clear_chat_reminder: 'write',
-      delete_message: 'destructive',
-    },
-    hide: ['focus_app', 'search_docs'],
     transform: { download_attachment: (r) => copyDownload(r) },
     descriptions: {
-      search_messages:
-        'Search messages across chats. query matches literal words, not meaning: every word must appear, so use one or two words people actually type (dinner, not dinner plans). Without query, only the filters apply (chatIDs, accountIDs, sender "me"/"others", dateAfter/dateBefore ISO, mediaTypes). Pass chatIDs when you know them (search_chats finds chats). Returns messages and their chats; history can be incomplete, say so instead of claiming you searched everything.',
       search_chats: (d) => `${d} Find the chat first, then use the IDs it returns. If several chats match a name, ask which one before sending.`,
       send_message: (d) => `Before asking someone something for ${ownerName()}, create a \`watch\` (source "beeper", match {"chat":"<chat name>"}) so their answer isn't missed. ${d}`,
       list_messages: (d) => `${d} Replies carry linkedMessageID; match each reply to the message it answers.`,
@@ -465,4 +435,4 @@ export const beeper: ConnectorDef = {
     },
   },
   events: { intervalMs: 30_000, poll: pollBeeper },
-}
+})

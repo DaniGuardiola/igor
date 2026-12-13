@@ -4,7 +4,8 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { npmName } from '@shared/npm'
-import type { ConnectorLink, ConnectorState, ToolEffect } from '@shared/types'
+import { Manifest } from '@shared/plugin'
+import type { ConnectorLink, ConnectorState } from '@shared/types'
 import { HOME, paths } from '../config'
 import type { ConnectorEvent } from '../services'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
@@ -25,6 +26,8 @@ export interface Health {
 export interface Linked {
   account: string | null
   extra?: string | null
+  /** their Matrix ID, when it says: whom the assistants' Matrix accounts may write to */
+  matrixId?: string | null
 }
 
 export const ready: Health = { state: 'ready', detail: null }
@@ -40,7 +43,6 @@ export interface NativeTool {
   name: string
   description: string
   inputSchema: JsonSchema
-  effect: ToolEffect
   describe?(args: any): string
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** overall deadline for one call (default 240 s); the registry limit is set just above it */
@@ -56,13 +58,9 @@ export interface EventSource {
 export interface McpSpec {
   launch(): McpLaunch
   timeoutMs?: number
-  /** effect per upstream tool name; unknown tools fall back to annotations, then 'external' */
-  effects: Record<string, ToolEffect>
-  /** upstream tools not exposed to agents */
-  hide?: string[]
-  /** replace (string) or rewrite (function) an upstream tool description */
-  descriptions?: Record<string, string | ((upstream: string) => string)>
-  /** one-line approval summaries per upstream tool */
+  /** rewrite an upstream tool's description (`about` in the manifest replaces it) */
+  descriptions?: Record<string, (upstream: string) => string>
+  /** one-line approval summaries per upstream tool, for what `line` in the manifest can't say */
   describe?: Record<string, (args: any) => string>
   /** rewrite a tool's result (e.g. copy a downloaded file into igor's files folder) */
   transform?: Record<string, (r: ToolResult) => ToolResult | Promise<ToolResult>>
@@ -72,21 +70,22 @@ export interface ConnectorDef {
   id: string
   name: string
   description: string
-  /** lucide icon name */
-  icon: string
+  /** what its tools do, what can be watched for, how it's talked about; null: the owner's own connector */
+  manifest: Manifest | null
+  /** its logo, SVG text */
+  icon: string | null
   /** cheap readiness check of one that's connected (< 3 s, no side effects); used for the connectors list */
   health(): Promise<Health>
   /** thorough check for the Check button (e.g. a real login); defaults to health + starting the server */
   deepCheck?(): Promise<Health>
   mcp?: McpSpec
+  /** tools in igor itself, also beside those of `mcp` */
   native?: { tools(): NativeTool[]; stop?(): Promise<void> }
   /** for one that can't be connected from igor alone: whether what it needs is there. Not listed until then. */
   available?(): boolean
   events?: EventSource
-  /** built-ins: through what igor reaches it (ConnectorLink.via) */
-  via?: string
   /**
-   * Built-ins: from pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say
+   * From pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say
    * yes, makes sure it works, and only then puts the new sign-in in the old one's place. Throws a message for the owner.
    * `values` replace the saved ones (readValues).
    */
@@ -97,6 +96,12 @@ export interface ConnectorDef {
   open?(): Promise<void>
   /** forget cached clients after it was connected or disconnected */
   reset?(): Promise<void> | void
+}
+
+/** A plugin that runs inside igor: what its folder says about it (igor.json, icon.svg), and its code. */
+export function builtin(json: unknown, icon: string, code: Omit<ConnectorDef, 'id' | 'name' | 'description' | 'manifest' | 'icon'>): ConnectorDef {
+  const manifest = Manifest.parse(json)
+  return { id: manifest.id, name: manifest.name, description: manifest.about, manifest, icon, ...code }
 }
 
 /** A request the owner can fix (bad input): the HTTP layer answers 400 with the message. */
@@ -139,13 +144,13 @@ export function readLinked(id: string): Required<Linked> | null {
   const l = readConfigFile(id).linked as Linked | undefined
   if (!l || typeof l !== 'object') return null
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
-  return { account: text(l.account), extra: text(l.extra) }
+  return { account: text(l.account), extra: text(l.extra), matrixId: text(l.matrixId) }
 }
 
 /** null forgets the saved values with it */
 export function writeLinked(id: string, linked: Linked | null) {
   const { linked: _linked, values, ...rest } = readConfigFile(id)
-  writePrivateJson(configFile(id), linked ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null } } : rest)
+  writePrivateJson(configFile(id), linked ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null, matrixId: linked.matrixId ?? undefined } } : rest)
 }
 
 /** Write JSON readable only by the owner (folder 0700, file 0600), atomically (temp file + rename). */

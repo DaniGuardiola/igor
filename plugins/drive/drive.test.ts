@@ -1,5 +1,5 @@
 // Proton Drive with a program that only pretends: signing in, whose it is, and what happens when something's wrong.
-import { makeServices, waitFor } from '../threads/testkit'
+import { makeServices, waitFor } from '@server/threads/testkit'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -7,12 +7,12 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import type { ConnectorsService } from '../services'
-import type { ToolContext } from '../tools/types'
-import { paths } from '../config'
-import { connectorDir, readValues } from './common'
-import { createConnectors } from './connectors'
-import { proton } from './drive'
+import type { ConnectorsService } from '@server/services'
+import type { ToolContext } from '@server/tools/types'
+import { paths } from '@server/config'
+import { connectorDir, readValues } from '@server/connectors/common'
+import { createConnectors } from '@server/connectors/connectors'
+import { proton, summarize } from '.'
 
 const dir = connectorDir('drive')
 /** what the pretend Proton does: `answer` signs in as who's in it, `offline`, `revoked`, `slow` and `refuses-<version>` are there or not */
@@ -219,4 +219,16 @@ test('a newer program takes over when it gets along with the sign-in, and a lost
   } finally {
     Date.now = real
   }
+})
+
+test('drive summarize keeps the useful fields', () => {
+  assert.deepEqual(summarize({ name: { ok: true, value: 'a.pdf' }, type: 'file', totalStorageSize: 10, mediaType: 'application/pdf', modificationTime: 't', isShared: true }), {
+    name: 'a.pdf',
+    type: 'file',
+    size: 10,
+    mime: 'application/pdf',
+    modified: 't',
+    shared: true,
+  })
+  assert.equal(summarize({ name: { ok: false }, type: 'folder' }).name, '(name not readable)')
 })

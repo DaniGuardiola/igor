@@ -20,7 +20,8 @@ export function normalizeAction(args: unknown): ActionPart | string {
   if (note.length > ACTION_NOTE_MAX) return `note is too long (${ACTION_NOTE_MAX} characters max).`
   const target = typeof a.target === 'string' ? a.target.trim() : ''
   const part: ActionPart = { type: 'action', action: action as ActionKind, title }
-  if (target && TARGETED.has(part.action)) part.target = target
+  // a connection's id is short for its name: "Home Assistant" is homeassistant
+  if (target && TARGETED.has(part.action)) part.target = part.action === 'open_connector' ? target.toLowerCase().replace(/[^a-z0-9]/g, '') : target
   if (note) part.note = note
   return part
 }

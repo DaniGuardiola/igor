@@ -2,19 +2,21 @@
 // programs: https://github.com/cheeseandcereal/proton-cal
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ToolEffect } from '@shared/types'
-import { FlowStopped, type Asked, type ConnectFlow } from '../flow'
-import { logger } from '../log'
-import { ownerTimezone } from '../owner'
-import type { ToolResult } from '../tools/types'
-import { broken, connectorDir, errMsg, fail, readLinked, ready, signedOut, type ConnectorDef, type Linked } from './common'
-import { askToSignIn, forLog, Runtime, SignIns, Talk, UNREACHABLE } from './own'
-import { childEnv, run } from './proc'
-import { getProgram, type Program } from './programs'
+import { FlowStopped, type Asked, type ConnectFlow } from '@server/flow'
+import { logger } from '@server/log'
+import { ownerTimezone } from '@server/owner'
+import type { ToolResult } from '@server/tools/types'
+import { broken, builtin, connectorDir, errMsg, fail, readLinked, ready, signedOut, type Linked } from '@server/connectors/common'
+import { askToSignIn, forLog, Runtime, SignIns, Talk } from '@server/connectors/own'
+import { childEnv, run } from '@server/connectors/proc'
+import { getProgram, type Program } from '@server/connectors/programs'
+import icon from './icon.svg' with { type: 'text' }
+import manifest from './igor.json'
 
 const log = logger('connectors')
 const ID = 'calendar'
-const NAME = 'Proton Calendar'
+const NAME = manifest.name
+const UNREACHABLE = 'Can’t reach Proton right now.'
 const VERSION = '0.1.3'
 const [arch, hash] =
   process.arch === 'arm64' ? ['arm64', 'b13f12f9828e6cc35d316242188067956479d4663e6dab2e805913f91b14fe18'] : ['amd64', 'ef507cadff345d23bab3e6f6db1af2d79d104b349a33d5c45d3697b8801ae288']
@@ -96,7 +98,7 @@ async function signIn(flow: ConnectFlow, dir: string, who: { user: string; passw
   }
   flow.working('Signing in')
   // without a PATH it can't open a browser here: the owner may be somewhere else
-  const talk = new Talk(BIN, ['login'], env(dir, { PATH: '/var/empty' }), flow.signal)
+  const talk = new Talk('Proton', BIN, ['login'], env(dir, { PATH: '/var/empty' }), flow.signal)
   try {
     for (;;) {
       const asked = await talk.until((said) => {
@@ -129,18 +131,6 @@ async function signIn(flow: ConnectFlow, dir: string, who: { user: string; passw
   throw new Error(code ? 'Proton isn’t letting igor in right now. Try again later.' : UNREACHABLE)
 }
 
-const effects: Record<string, ToolEffect> = {
-  list_calendars: 'read',
-  get_calendar: 'read',
-  list_events: 'read',
-  get_event: 'read',
-  create_event: 'write',
-  update_event: 'write',
-  create_calendar: 'write',
-  update_calendar: 'write',
-  delete_event: 'destructive',
-}
-
 /** proton-cal tells assistants to run a command; signing in is the owner's to do, in igor */
 function plain(r: ToolResult): ToolResult {
   if (!r.isError) return r
@@ -149,12 +139,7 @@ function plain(r: ToolResult): ToolResult {
   return said.includes('proton-cal login') ? fail(`${UNREACHABLE} Try again in a moment.`) : r
 }
 
-export const calendar: ConnectorDef = {
-  id: ID,
-  name: NAME,
-  description: 'Your Proton calendars and what’s in them.',
-  icon: 'calendar',
-  via: 'proton-cal (unofficial)',
+export const calendar = builtin(manifest, icon, {
   async connect(flow) {
     await runtime.ensure(flow)
     // kept only until this is over: a wrong code means starting again, and nobody should type all of it again for that
@@ -221,9 +206,7 @@ export const calendar: ConnectorDef = {
       return { transport: 'stdio', command: BIN, args: ['mcp'], env: env(signIns.dir) }
     },
     timeoutMs: 120_000,
-    effects,
-    transform: Object.fromEntries(Object.keys(effects).map((t) => [t, plain])),
-    hide: ['delete_calendar'],
+    transform: Object.fromEntries(Object.keys(manifest.tools).map((t) => [t, plain])),
     descriptions: {
       list_events: (d) =>
         `When a reminder or todo names a person, place or day, check here for a related plan and mention it. For what's on, e.g. one day: {"from":"<YYYY-MM-DD>","days":1,"all_calendars":true,"tz":"${ownerTimezone()}"}. Without all_calendars only the default calendar is read. Leave cancelled events out of what you report. ${d}`,
@@ -235,4 +218,4 @@ export const calendar: ConnectorDef = {
       delete_event: (a) => `Delete a calendar event${a?.occurrence ? ` (occurrence ${a.occurrence})` : ' (whole series if recurring)'}`,
     },
   },
-}
+})

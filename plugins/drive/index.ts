@@ -5,12 +5,13 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
-import { FlowStopped, type ConnectFlow } from '../flow'
-import { logger } from '../log'
-import { ownerName } from '../owner'
-import type { ToolContext } from '../tools/types'
+import { FlowStopped, type ConnectFlow } from '@server/flow'
+import { logger } from '@server/log'
+import { ownerName } from '@server/owner'
+import type { ToolContext } from '@server/tools/types'
 import {
   broken,
+  builtin,
   checkLocalFile,
   connectorDir,
   downloadDir,
@@ -22,13 +23,14 @@ import {
   ready,
   signedOut,
   writeValues,
-  type ConnectorDef,
   type Health,
   type Linked,
   type NativeTool,
-} from './common'
-import { childEnv, run, RunError, spawnGroup, stopChild, type RunResult } from './proc'
-import { getProgram, signedBy, type GetOptions, type Program } from './programs'
+} from '@server/connectors/common'
+import { childEnv, run, RunError, spawnGroup, stopChild, type RunResult } from '@server/connectors/proc'
+import { getProgram, signedBy, type GetOptions, type Program } from '@server/connectors/programs'
+import icon from './icon.svg' with { type: 'text' }
+import manifest from './igor.json'
 
 const log = logger('connectors')
 const ID = 'drive'
@@ -447,20 +449,11 @@ const remotes = (v: unknown, what = 'paths') => {
   return list.map((p) => remote(p, what))
 }
 
-function tool(
-  name: string,
-  description: string,
-  effect: NativeTool['effect'],
-  properties: Record<string, unknown>,
-  required: string[],
-  fn: (a: any, ctx: ToolContext) => Promise<unknown>,
-  timeoutMs?: number,
-): NativeTool {
+function tool(name: string, description: string, properties: Record<string, unknown>, required: string[], fn: (a: any, ctx: ToolContext) => Promise<unknown>, timeoutMs?: number): NativeTool {
   return {
     name,
     ...(timeoutMs ? { timeoutMs } : {}),
     description,
-    effect,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     async run(args, ctx) {
       try {
@@ -483,7 +476,6 @@ export const driveTools = (): NativeTool[] => [
   tool(
     'list',
     'List a Drive folder (start with /my-files; go into subfolders instead of listing everything). Escape "/" inside a name with a backslash.',
-    'read',
     { path: { type: 'string', description: 'e.g. /my-files/docs' } },
     [],
     async (a, ctx) => {
@@ -493,13 +485,12 @@ export const driveTools = (): NativeTool[] => [
       return { path: p, count: items.length, items: items.slice(0, 300), ...(items.length > 300 ? { note: `Showing 300 of ${items.length}.` } : {}) }
     },
   ),
-  tool('info', 'Details of one Drive file or folder.', 'read', { path: { type: 'string' } }, ['path'], async (a, ctx) =>
+  tool('info', 'Details of one Drive file or folder.', { path: { type: 'string' } }, ['path'], async (a, ctx) =>
     summarize(JSON.parse(await cli(['filesystem', 'info', '-j', remote(a.path)], { signal: ctx.signal }))),
   ),
   tool(
     'download',
     "Download a Drive file (or folder) to igor's files folder and return the local path(s). Short text files are included and images shown. Proton Docs/Sheets can't be downloaded. Use the path to attach it to an email or message.",
-    'read',
     { path: { type: 'string' } },
     ['path'],
     async (a, ctx) => {
@@ -524,7 +515,6 @@ export const driveTools = (): NativeTool[] => [
   tool(
     'upload',
     "Upload local files (from igor's files folder or a temp folder) into a Drive folder. Look at the target folder first and name files like the ones already there. onConflict: rename (default), new_revision (replace content, keeps history) or skip.",
-    'write',
     {
       files: { type: 'array', items: { type: 'string' }, description: 'absolute local paths' },
       folder: { type: 'string', description: 'Drive folder, e.g. /my-files/docs' },
@@ -539,42 +529,37 @@ export const driveTools = (): NativeTool[] => [
     },
     TRANSFER_TIMEOUT + WAIT + LOOK,
   ),
-  tool('create_folder', 'Create a folder inside a Drive folder.', 'write', { parent: { type: 'string' }, name: { type: 'string' } }, ['parent', 'name'], async (a, ctx) => {
+  tool('create_folder', 'Create a folder inside a Drive folder.', { parent: { type: 'string' }, name: { type: 'string' } }, ['parent', 'name'], async (a, ctx) => {
     await cli(['filesystem', 'create-folder', remote(a.parent, 'parent'), String(a.name)], { signal: ctx.signal })
     return `Created ${a.parent.replace(/\/$/, '')}/${a.name}.`
   }),
-  tool('rename', 'Rename a Drive file or folder (newName is just the name, not a path).', 'write', { path: { type: 'string' }, newName: { type: 'string' } }, ['path', 'newName'], async (a, ctx) => {
+  tool('rename', 'Rename a Drive file or folder (newName is just the name, not a path).', { path: { type: 'string' }, newName: { type: 'string' } }, ['path', 'newName'], async (a, ctx) => {
     await cli(['filesystem', 'rename', remote(a.path), String(a.newName)], { signal: ctx.signal })
     return `Renamed to ${a.newName}.`
   }),
-  tool('move', 'Move Drive files/folders into another folder.', 'write', { paths: { type: 'array', items: { type: 'string' } }, folder: { type: 'string' } }, ['paths', 'folder'], async (a, ctx) => {
+  tool('move', 'Move Drive files/folders into another folder.', { paths: { type: 'array', items: { type: 'string' } }, folder: { type: 'string' } }, ['paths', 'folder'], async (a, ctx) => {
     const ps = remotes(a.paths)
     await cli(['filesystem', 'move', ...ps, remote(a.folder, 'folder')], { signal: ctx.signal })
     return `Moved ${ps.length} item${ps.length === 1 ? '' : 's'} to ${a.folder}.`
   }),
-  tool('copy', 'Copy Drive files/folders into another folder.', 'write', { paths: { type: 'array', items: { type: 'string' } }, folder: { type: 'string' } }, ['paths', 'folder'], async (a, ctx) => {
+  tool('copy', 'Copy Drive files/folders into another folder.', { paths: { type: 'array', items: { type: 'string' } }, folder: { type: 'string' } }, ['paths', 'folder'], async (a, ctx) => {
     const ps = remotes(a.paths)
     await cli(['filesystem', 'copy', ...ps, remote(a.folder, 'folder')], { signal: ctx.signal })
     return `Copied ${ps.length} item${ps.length === 1 ? '' : 's'} to ${a.folder}.`
   }),
-  tool('trash', 'Move Drive files/folders to the trash (reversible with drive_restore).', 'write', { paths: { type: 'array', items: { type: 'string' } } }, ['paths'], async (a, ctx) => {
+  tool('trash', 'Move Drive files/folders to the trash (reversible with drive_restore).', { paths: { type: 'array', items: { type: 'string' } } }, ['paths'], async (a, ctx) => {
     const ps = remotes(a.paths)
     await cli(['filesystem', 'trash', ...ps], { signal: ctx.signal })
     return `Moved ${ps.length} item${ps.length === 1 ? '' : 's'} to the trash.`
   }),
-  tool('restore', 'Restore trashed Drive items.', 'write', { paths: { type: 'array', items: { type: 'string' } } }, ['paths'], async (a, ctx) => {
+  tool('restore', 'Restore trashed Drive items.', { paths: { type: 'array', items: { type: 'string' } } }, ['paths'], async (a, ctx) => {
     const ps = remotes(a.paths)
     await cli(['filesystem', 'restore', ...ps], { signal: ctx.signal })
     return `Restored ${ps.length} item${ps.length === 1 ? '' : 's'}.`
   }),
 ]
 
-export const drive: ConnectorDef = {
-  id: ID,
-  name: 'Proton Drive',
-  description: 'Your files in Proton Drive.',
-  icon: 'hard-drive',
-  via: 'Proton’s Drive CLI',
+export const drive = builtin(manifest, icon, {
   connect,
   async disconnect() {
     const { session, program } = readValues(ID) ?? {}
@@ -603,4 +588,4 @@ export const drive: ConnectorDef = {
     }
   },
   native: { tools: driveTools },
-}
+})
