@@ -253,6 +253,9 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   CREATE INDEX message_waits ON message(created_at) WHERE waits = 1;
   UPDATE message SET waits = 1 WHERE role = 'user' AND thread_id IN (SELECT id FROM thread WHERE kind = 'task' AND id NOT IN (SELECT thread_id FROM run));
   `,
+  /* 10 */ `
+  ALTER TABLE run ADD COLUMN acted INTEGER NOT NULL DEFAULT 0;         -- a plugin changed something, or sent it
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */

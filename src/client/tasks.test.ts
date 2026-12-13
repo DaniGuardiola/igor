@@ -6,7 +6,7 @@ import { groupTasks, lasted, outcomeLine, taskStory, type Asks } from './tasks'
 
 const now = new Date(2026, 11, 13, 15, 30).getTime()
 const ago = (min: number) => new Date(now - min * 60_000).toISOString()
-const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, startedAt: ago(401), endedAt: ago(400) }
+const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, acted: false, startedAt: ago(401), endedAt: ago(400) }
 
 const task = (id: string, run: Partial<TaskRun> = {}, from: Thread['from'] = { kind: 'schedule', id: id.split('.')[0] }, min = 400): Thread => ({
   id,
@@ -30,6 +30,7 @@ test('what came of it, in words', () => {
   const said = (run: Partial<TaskRun>, asks = none, from?: Thread['from']) => outcomeLine(task('x', run, from), asks, now).text
   assert.equal(said({}), `Wrote to you · ${at}`)
   assert.equal(said({ sentToUser: false }), `Nothing to say · ${at}`)
+  assert.equal(said({ sentToUser: false, acted: true }), `Done · ${at}`)
   assert.equal(said({ sentToUser: false }, none, { kind: 'helper', id: null }), `Done · ${at}`)
   assert.equal(said({ status: 'stopped' }), `Stopped · ${at}`)
   assert.equal(said({ status: 'error', error: 'Claude is signed out.' }), `Claude is signed out · ${at}`)
@@ -76,13 +77,13 @@ const message = (role: Message['role'], parts: MessagePart[], runId: string | nu
   context: null,
   createdAt: ago(1),
 })
-const told = (...messages: Message[]) => ({ messages, live: null, hasMore: false, approvals: [] })
+const told = (...messages: Message[]) => ({ messages, live: null, hasMore: false, approvals: [], outcomes: {} })
 const sent = (runId: string, ...parts: MessagePart[]) => ({ ...message('assistant', parts, runId), threadId: 'main' })
 
 test('a task’s page starts with what it wrote to the owner', () => {
   const look = calls('mail_query', { query: 'is:unread' })
   const brief = message('user', [says('Look at the mail.')])
-  // one that wasn't sent: its step stays
+  // no was the answer, and that's what stands there
   const no = calls('send_to_user', { text: 'x' }, 'denied')
   const ticket = { type: 'file', fileId: 'f1', name: 'ticket.pdf', mime: 'application/pdf', size: 1 } as const
   const ok = { id: 'ap1', runId: 'r1', status: 'approved' } as Asks['approvals'][number]
@@ -100,7 +101,7 @@ test('a task’s page starts with what it wrote to the owner', () => {
       { text: '', files: [ticket] },
     ],
     fix: null,
-    steps: [look, no, { ...says('Sent.'), private: true }],
+    steps: [look, { ...says('Sent.'), private: true }],
     answered: [ok],
     asked: 'Look at the mail.',
   })
@@ -112,4 +113,18 @@ test('a helper’s report is its result, and the last try counts', () => {
   assert.equal(taskStory(told(brief, failed), [], true).fix?.action, 'sign_in_brain')
   const s = taskStory(told(brief, failed, message('assistant', [says('Casa do Jardim.')], 'r2')), [], true)
   assert.deepEqual(s, { result: [{ text: 'Casa do Jardim.', files: [] }], fix: null, steps: [], answered: [], asked: 'Find a hotel.' })
+})
+
+test('a try goes on through a reminder and a takeover, and starts over after a failure', () => {
+  const mail = calls('mail_send', { to: 'ana@example.com' })
+  const ok = { id: 'ap1', runId: 'r1', status: 'approved' } as Asks['approvals'][number]
+  const brief = message('user', [says('Answer Ana.')])
+  const hands = { ...message('user', [says('Done.')]), source: 'takeover' as const }
+  const runs = [message('assistant', [mail], 'r1'), hands, message('assistant', [says('Nothing to add.')], 'r2')]
+  const s = taskStory({ ...told(brief, ...runs), approvals: [ok] }, [], false)
+  assert.deepEqual([s.steps, s.answered], [[mail, { ...says('Nothing to add.'), private: true }], [ok]])
+
+  const stopped = { status: 'interrupted' as const, error: null, at: ago(1) }
+  const again = { ...told(brief, message('assistant', [mail], 'r1'), message('assistant', [says('Second.')], 'r2')), outcomes: { r1: stopped, r2: stopped } }
+  assert.deepEqual(taskStory(again, [], true).result, [{ text: 'Second.', files: [] }])
 })

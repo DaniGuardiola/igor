@@ -8,7 +8,7 @@ import { BRIEFING, called, message, text } from './talk'
 import { run } from './threads'
 
 const DAY = 24 * 60
-const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, startedAt: null, endedAt: null }
+const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, acted: false, startedAt: null, endedAt: null }
 
 /** one that began `min` minutes ago and took `took` */
 function task(id: string, title: string, from: Thread['from'], min: number, over: Partial<TaskRun> = {}, took = 1): Thread {

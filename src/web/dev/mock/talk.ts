@@ -1,5 +1,6 @@
 // What was said before the mock started: a long chat, one that answers with every kind of thing, and one with news.
 import type { Message, MessagePart } from '../../../shared/types'
+import { wordsOf } from './connectors'
 import { ago, day, nid } from './state'
 
 export const message = (threadId: string, m: Pick<Message, 'role' | 'parts'> & Partial<Omit<Message, 'threadId'>>): Message => ({
@@ -22,6 +23,7 @@ export const called = (name: string, args: unknown, result: string, status: 'don
   type: 'tool',
   toolCallId: nid('c'),
   name,
+  words: wordsOf(name),
   args: JSON.stringify(args),
   result,
   status,
@@ -91,6 +93,18 @@ const juniper = (): Message[] => [
     ],
     { source: 'matrix' },
   ),
+  you(30, 'remind me to call the dentist tomorrow at 6, and tell the landlord the meter says 48213'),
+  them(29, [
+    { type: 'thinking', text: 'Two things: a reminder, and a mail to the landlord.' },
+    called('schedule', { title: 'Call the dentist', task: 'Remind Sam to call the dentist.', when: `${day(1)}T18:00` }, 'Scheduled s2: runs tomorrow 18:00.'),
+    text('I’ll remind you tomorrow at 18:00.'),
+    called(
+      'mail_send',
+      { to: 'landlord@example.com', subject: 'Meter reading', body: 'Hello,\n\nthe meter says 48213 as of today.\n\nKind regards,\nSam' },
+      `Sent.\nMessage-ID <${crypto.randomUUID()}@example.com>`,
+    ),
+    text('And the landlord has the meter reading.'),
+  ]),
   them(12, "Reminder: the car's inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?", { source: 'schedule' }),
 ]
 

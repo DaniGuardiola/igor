@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Hono } from 'hono'
+import { toolWords } from '../../../shared/tool-labels'
 import { npmPackage } from '../../../shared/npm'
 import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, ConnectorTool, CustomTransport, FlowStep, PluginInfo, ToolPolicy } from '../../../shared/types'
 import { answerSchema, begin, flows, LINKS, running, stop } from '../mock-connect'
@@ -629,4 +630,11 @@ export function connectorRoutes(app: Hono) {
     }
     return c.json(x)
   })
+}
+
+/** how a call of one of the connectors' tools reads, as igor says it when the call starts */
+export function wordsOf(name: string) {
+  const [from, ...rest] = name.split('_')
+  const c = connectors.find((c) => c.id === from)
+  return c && { ...toolWords(rest.join('_'), c.name), from }
 }

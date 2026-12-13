@@ -587,8 +587,8 @@ export function mailbox(way: Way) {
     try {
       const { messageId, rejected = [] } = await t.sendMail(msg)
       const kept = way.keepSent ? await keepCopy({ ...msg, messageId }) : ''
-      if (rejected.length) return `Sent, but these addresses were rejected: ${rejected.map(String).join(', ')}. Message-ID ${messageId}${kept}`
-      return `Sent. Message-ID ${messageId}${kept}`
+      if (rejected.length) return `Sent, but these addresses were rejected: ${rejected.map(String).join(', ')}.${kept}\nMessage-ID ${messageId}`
+      return `Sent.${kept}\nMessage-ID ${messageId}`
     } catch (e) {
       const err = e as { responseCode?: number; code?: string; message: string }
       if (err.responseCode || err.code === 'EAUTH' || err.code === 'EENVELOPE' || err.code === 'EMESSAGE') throw new Error(`Not sent: ${err.message}`)

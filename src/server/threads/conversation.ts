@@ -103,6 +103,8 @@ interface SessionEntry {
   key: string
   brain: BrainId
   session: BrainSession
+  /** its plugins' tools that change something, or send it */
+  acts: Set<string>
   busy: boolean
   idleTimer: NodeJS.Timeout | null
 }
@@ -470,6 +472,10 @@ export function createConversation(
     memAtStart.set(id, sampleMemory())
   }
 
+  function keepActed(id: string, threadId: string) {
+    db().prepare('UPDATE run SET acted = coalesce((SELECT acted FROM run WHERE thread_id = ? AND id != ? ORDER BY started_at DESC, rowid DESC LIMIT 1), 0) WHERE id = ?').run(threadId, id, id)
+  }
+
   function endRun(id: string, status: 'done' | 'error' | 'interrupted', error: string | null) {
     db().prepare('UPDATE run SET status = ?, error = ?, ended_at = ? WHERE id = ?').run(status, error, now(), id)
     const start = memAtStart.get(id)
@@ -635,7 +641,8 @@ export function createConversation(
       'starting the brain',
       (late) => void late.close().catch(() => {}),
     )
-    const entry: SessionEntry = { threadId: thread.id, key, brain: agent.brain, session, busy: false, idleTimer: null }
+    const acts = new Set(tools.filter((t) => t.words && t.effect !== 'read').map((t) => t.name))
+    const entry: SessionEntry = { threadId: thread.id, key, brain: agent.brain, session, acts, busy: false, idleTimer: null }
     sessions.set(thread.id, entry)
     return entry
   }
@@ -782,6 +789,8 @@ export function createConversation(
       steered: [],
     }
     insertRun(runId, thread.id, trigger)
+    // it goes on with what the last one did
+    if (isNudge || batch[0].message.source === 'takeover') keepActed(runId, thread.id)
     a.run = live
     s.threads.setStatus(thread.id, 'running')
     custom(thread.id, runId, IgorEvent.run, { runId, status: 'running', ...(isPrivate(thread, live) ? { private: true } : {}) })
@@ -909,6 +918,7 @@ export function createConversation(
     // igor is stopping: the next start ends it and tells whoever should hear (recoverCutOff)
     const cutOff = stopping && status === 'interrupted'
     try {
+      if (parts.some((p) => p.type === 'tool' && p.status === 'done' && entry?.acts.has(p.name))) db().prepare('UPDATE run SET acted = 1 WHERE id = ?').run(runId)
       if (!cutOff) endRun(runId, status, error)
     } catch (e) {
       log.warn('could not end run row', e)

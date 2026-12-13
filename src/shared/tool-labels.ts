@@ -26,15 +26,14 @@ const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   schedule: { done: 'Scheduled', doing: 'Scheduling', kind: 'schedule' },
   list_schedules: { done: 'Checked schedules', doing: 'Checking schedules', kind: 'schedule' },
   cancel_schedule: { done: 'Cancelled a schedule', doing: 'Cancelling a schedule', kind: 'schedule' },
-  watch: { done: 'Set up a watch', doing: 'Setting up a watch', kind: 'schedule' },
+  watch: { done: 'Keeping an eye on it', doing: 'Setting up a watch', kind: 'schedule' },
   list_watches: { done: 'Checked watches', doing: 'Checking watches', kind: 'schedule' },
   cancel_watch: { done: 'Cancelled a watch', doing: 'Cancelling a watch', kind: 'schedule' },
   todo_add: { done: 'Added a todo', doing: 'Adding a todo', kind: 'todo' },
   todo_list: { done: 'Checked todos', doing: 'Checking todos', kind: 'todo' },
   todo_done: { done: 'Ticked off a todo', doing: 'Ticking off a todo', kind: 'todo' },
-  delegate: { done: 'Started a helper', doing: 'Starting a helper', kind: 'agent' },
+  delegate: { done: 'Working on it in the background', doing: 'Starting in the background', kind: 'agent' },
   ask_agent: { done: 'Asked another assistant', doing: 'Asking another assistant', kind: 'agent' },
-  send_file: { done: 'Sent a file', doing: 'Sending a file', kind: 'files' },
   // Codex's own tools in the computer
   command_execution: { done: 'Ran a command', doing: 'Running a command', kind: 'computer' },
   file_change: { done: 'Edited files', doing: 'Editing files', kind: 'files' },
@@ -80,6 +79,7 @@ const MAIN_ARGS = [
   'name',
   'text',
   'message',
+  'body',
   'task',
   'path',
   'paths',
@@ -115,13 +115,13 @@ export function mainArg(args: Record<string, unknown> | null): string | null {
 }
 
 /**
- * An ID nobody can read: pass://cHsTo9OsS5…, a UUID, a Matrix room. Names, paths and web addresses still show:
+ * An ID nobody can read: pass://cHsTo9OsS5…, a UUID, an email's Message-ID, a Matrix room. Names, paths and web addresses still show:
  * it takes a long unbroken run of letters with digits in it, or letters whose case jumps about.
  */
 export function isOpaque(v: string): boolean {
   const s = v.trim()
   if (s.length < 16 || /\s/.test(s) || /^https?:\/\//i.test(s)) return false
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return true
+  if (/^<?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(@\S+)?$/i.test(s)) return true
   return (s.match(/[A-Za-z0-9+=]{16,}/g) ?? []).some((run) => {
     if (/[0-9]/.test(run) && /[A-Za-z]/.test(run)) return true
     const words = run.match(/[A-Z]?[a-z]*/g)?.filter(Boolean) ?? []
@@ -156,18 +156,20 @@ export function toolWords(tool: string, noun: string): { doing: string; done: st
 }
 
 export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status' | 'words'>): ToolLabel {
+  const { words, kind } = wordsOf(part)
+  const label = part.status === 'running' ? words.doing : part.status === 'error' ? `${words.doing} failed` : words.done
+  return { label, detail: mainArg(parseArgs(part.args)), kind, from: part.words?.from ?? null }
+}
+
+function wordsOf(part: Pick<ToolPart, 'name' | 'words'>): { words: { doing: string; done: string }; kind: ToolKind } {
+  if (part.words) return { words: part.words, kind: 'other' }
   const name = normalizeToolName(part.name)
-  const running = part.status === 'running'
-  const detail = mainArg(parseArgs(part.args))
-  if (part.words) return { label: running ? part.words.doing : part.words.done, detail, kind: 'other', from: part.words.from }
   const known = KNOWN[name]
-  if (known) return { label: running ? known.doing : known.done, detail, kind: known.kind, from: null }
+  if (known) return { words: known, kind: known.kind }
   // a connector's, from before calls came with their words: "mail_search" was about mail
   const [about, ...rest] = name.split('_')
-  const words = byVerb(rest.join('_'), about)
   const plain = name.replace(/_/g, ' ').trim()
-  const label = running ? (words?.doing ?? `Running ${plain}`) : (words?.done ?? capitalize(plain))
-  return { label, detail, kind: 'other', from: null }
+  return { words: byVerb(rest.join('_'), about) ?? { doing: `Running ${plain}`, done: capitalize(plain) }, kind: 'other' }
 }
 
 /** What the assistant is doing right now, for the status line, with one of igor's own tools. Null for any other. */
@@ -182,14 +184,16 @@ export function summarizeSteps(parts: MessagePart[]): string {
   const labels: string[] = []
   let thinking = false
   let note = false
-  for (const p of parts) {
+  parts.forEach((p, i) => {
     if (p.type === 'thinking') thinking = true
     if (p.type === 'text' && p.private) note = true
-    if (p.type !== 'tool') continue
+    if (p.type !== 'tool') return
+    // it worked when it was tried again
+    if (p.status === 'error' && parts.some((x, n) => n > i && x.type === 'tool' && x.name === p.name && x.status === 'done')) return
     const { label } = describeTool({ ...p, status: p.status === 'running' ? 'done' : p.status })
     const short = label.replace(/:.*$/, '')
     if (!labels.includes(short)) labels.push(short)
-  }
+  })
   if (labels.length === 0) return note ? 'Kept a note' : thinking ? 'Thought it through' : 'Worked on it'
   const shown = labels.slice(0, 3).map((l, i) => (i === 0 ? l : l[0].toLowerCase() + l.slice(1)))
   const more = labels.length - shown.length

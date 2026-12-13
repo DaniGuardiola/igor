@@ -5,14 +5,13 @@
 // What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
 import type { MessagesPage, PostMessageInput, TurnOutcome } from '../../../shared/api'
-import { toolWords } from '../../../shared/tool-labels'
 import { excerpt, oneLine, searchWords, visibleText } from '../../../server/threads/visible'
 import type { Agent, Message, MessagePart, News, SearchHit, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
 import { answeredIn, approvals, askFor } from './approvals'
 import { brainById } from './brains'
 import { CAPTCHA, requestTakeover } from './computer'
-import { connectors } from './connectors'
+import { wordsOf } from './connectors'
 import { files } from './files'
 import { profile } from './settings'
 import { appEvent, eventStream, nid, sleep } from './state'
@@ -127,13 +126,6 @@ async function streamText(threadId: string, runId: string, text: string, parts: 
   parts.push({ type: 'text', text: acc })
 }
 
-/** how a call of one of the connectors' tools reads, as igor says it when the call starts */
-function wordsOf(name: string) {
-  const [from, ...rest] = name.split('_')
-  const c = connectors.find((c) => c.id === from)
-  return c && { ...toolWords(rest.join('_'), c.name), from }
-}
-
 async function tool(threadId: string, runId: string, name: string, args: unknown, result: string, parts: MessagePart[], signal: AbortSignal, ms = 700) {
   const toolCallId = nid('tc')
   const words = wordsOf(name)
@@ -184,13 +176,13 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   if (lower.includes('email') || lower.includes('send')) {
     const toolCallId = nid('tc')
     const args = { to: 'riley@example.com', subject: 'Re: Friday', body: 'Sure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.' }
-    const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+    const words = wordsOf('mail_send')
     emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'mail_send', words })
     emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
     emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
     custom(threadId, runId, 'igor.activity', 'Waiting for your OK')
     const ok = await askFor(agent, threadId, { runId, signal })
-    const result = ok ? 'Sent' : 'Declined'
+    const result = ok ? `Sent.\nMessage-ID <${crypto.randomUUID()}@example.com>` : 'Declined'
     emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
     parts.push({ type: 'tool', toolCallId, name: 'mail_send', words, args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
     custom(threadId, runId, 'igor.activity', null)
@@ -251,7 +243,7 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
     Object.assign(task, {
       status: status === 'running' ? 'running' : 'idle',
       updatedAt: now,
-      lastRun: { status, waitingFor: null, error: null, sentToUser, startedAt, endedAt: status === 'running' ? null : now },
+      lastRun: { status, waitingFor: null, error: null, sentToUser, acted: false, startedAt, endedAt: status === 'running' ? null : now },
     })
   }
   const finish = (how: 'done' | 'interrupted') => {

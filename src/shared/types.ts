@@ -57,6 +57,8 @@ export interface TaskRun {
   waitingFor: string | null
   error: string | null
   sentToUser: boolean
+  /** a plugin changed something, or sent it */
+  acted: boolean
   startedAt: string | null
   endedAt: string | null
 }

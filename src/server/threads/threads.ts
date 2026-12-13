@@ -233,16 +233,16 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
 
   function lastRun(threadId: string): TaskRun | null {
     const waiting = s.conversation?.waiting(threadId)
-    if (waiting) return { status: 'waiting', waitingFor: waiting.for, error: null, sentToUser: false, startedAt: null, endedAt: null }
+    if (waiting) return { status: 'waiting', waitingFor: waiting.for, error: null, sentToUser: false, acted: false, startedAt: null, endedAt: null }
     const r = db()
       .prepare(
-        `SELECT status, error, sent_to_user AS sent, started_at AS startedAt, ended_at AS endedAt FROM run
+        `SELECT status, error, sent_to_user AS sent, acted, started_at AS startedAt, ended_at AS endedAt FROM run
           WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
       )
-      .get(threadId) as { status: 'running' | 'done' | 'error' | 'interrupted'; error: string | null; sent: number; startedAt: string; endedAt: string | null } | undefined
+      .get(threadId) as { status: 'running' | 'done' | 'error' | 'interrupted'; error: string | null; sent: number; acted: number; startedAt: string; endedAt: string | null } | undefined
     if (!r) return null
     const { status, startedAt, endedAt } = r
-    return { status: status === 'interrupted' ? 'stopped' : status, waitingFor: null, error: status === 'error' ? r.error : null, sentToUser: !!r.sent, startedAt, endedAt }
+    return { status: status === 'interrupted' ? 'stopped' : status, waitingFor: null, error: status === 'error' ? r.error : null, sentToUser: !!r.sent, acted: !!r.acted, startedAt, endedAt }
   }
 
   const toThread = (r: ThreadRow): Thread => ({

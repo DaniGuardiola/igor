@@ -4,6 +4,7 @@ import type { LiveTurn, ThreadState } from '@shared/thread-reducer'
 import { asNotes } from '@shared/thread-reducer'
 import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
 import type { PendingMessage } from './chat'
+import { isShown } from './steps'
 
 interface Said {
   key: string
@@ -143,7 +144,9 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   const pushAssistant = (item: Assistant) => {
     const isWaiting = (p: MessagePart) => p.type === 'action' && p.action === 'take_over' && open.some((t) => t.url.endsWith(`/${p.target}`))
     const parts = open.length && item.parts.some(isWaiting) ? item.parts.filter((p) => !isWaiting(p)) : item.parts
-    if (parts.some((p) => p.type !== 'interjection') || item.approvals.length || item.outcome) items.push({ ...item, parts, kind: 'assistant', isClose: false })
+    // a thought that came to nothing is only worth showing while it's thought
+    const isSeen = (p: MessagePart) => isShown(p) && (p.type !== 'thinking' || !item.message)
+    if (parts.some(isSeen) || item.approvals.length || item.outcome) items.push({ ...item, parts, kind: 'assistant', isClose: false })
   }
   /** a turn's pieces, and between them what came into it */
   const pushTurn = (list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
@@ -169,7 +172,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
       const ends = isLast(m)
       const list = cut(m.parts, byId)
       // nothing may have come after what was written last
-      const saysWhen = list.findLastIndex((p) => p.parts.some((x) => x.type !== 'interjection'))
+      const saysWhen = list.findLastIndex((p) => p.parts.some(isShown))
       pushTurn(list, (parts, n, isEnd) => ({
         // the same as while it was live
         key: ends ? `run-${m.runId}-${n}` : `${m.id}-${n}`,
