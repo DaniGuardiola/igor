@@ -52,7 +52,6 @@ const config: ExpoConfig = {
     'expo-asset',
     'expo-image',
     'expo-web-browser',
-    ['expo-sharing', { ios: { enabled: false }, android: { enabled: true, singleShareMimeTypes: ['*/*'], multipleShareMimeTypes: ['*/*'] } }],
   ],
   // Metro has its own aliases (metro.config.js); those of tsconfig.json are for types
   experiments: { reactCompiler: true, tsconfigPaths: false },
