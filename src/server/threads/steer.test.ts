@@ -224,6 +224,37 @@ test('stopped mid-turn: what the owner wrote into it stays where it was, and not
   }
 })
 
+test('written right before stop, behind one that is still on its way: the stopped turn doesn’t swallow it', async () => {
+  let n = 0
+  const k = makeServices({ brain: { script: () => (++n === 1 ? [{ text: 'Looking.' }, { wait: 250, stubborn: true }] : [{ text: 'that one' }]), answerSteers: false } })
+  steering(k, async (_, take) => {
+    await take()
+    await sleep(80)
+  })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'go', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await sleep(30)
+    await k.s.conversation.post(t, { text: 'first', source: 'web' })
+    await k.s.conversation.post(t, { text: 'second', source: 'web' })
+    await sleep(20)
+    await k.s.conversation.interrupt(t)
+    await waitFor(() => runs(t).length === 2)
+    await idle(k, t)
+    assert.deepEqual(k.brain.stats.steers, ['first'])
+    assert.equal(lastUserLine(k.brain.stats.inputs[1].text), 'second')
+    assert.deepEqual(
+      list(k, t)
+        .filter((m) => m.role === 'assistant')
+        .map((m) => shape(k, m)),
+      [['Looking.', '→ first'], ['that one']],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('pressing stop while the turn ends doesn’t take its answer back', async () => {
   const k = makeServices({ brain: { script: () => work } })
   let refuse: (e: Error) => void = () => {}

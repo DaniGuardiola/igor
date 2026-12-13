@@ -1014,8 +1014,8 @@ export function createConversation(
     if (fromUser) live.fold.interject(id)
     live.steering = live.steering
       .then(() => {
-        // one from before waits for the next turn: this one must not get ahead of it
-        if (a.queue.length) throw new Error('others are waiting')
+        // one from before waits for the next turn: this one must not get ahead of it. A stopped one would take it and say nothing
+        if (a.queue.length || live.interrupted) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
         return withTimeout(session.steer(input), controlTimeoutMs, 'steering')
       })
       .then(
@@ -1105,7 +1105,8 @@ export function createConversation(
           log.warn('could not note the stopped task', e)
         }
         s.threads.setStatus(threadId, 'idle')
-        reportToParent(thread, 'was stopped')
+        // what the owner wrote to a helper is between the two of them
+        if (!USER_SOURCES.has(triggerOf(dropped[0]))) reportToParent(thread, 'was stopped')
       }
     },
 

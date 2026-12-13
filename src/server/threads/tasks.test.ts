@@ -133,6 +133,10 @@ test('a helper stopped before it started: whoever waits for it hears that', asyn
     assert.equal(k.s.threads.get(helper)!.lastRun!.status, 'stopped')
     const [note] = k.s.threads.messages(agent.mainThreadId).messages
     assert.deepEqual([note.parts, note.context], [[], 'Helper was stopped (“Flights”).'])
+    // but not of what the owner writes to it and takes back
+    await k.s.conversation.post(helper, { text: 'business class', source: 'web' })
+    await k.s.conversation.interrupt(helper)
+    assert.equal(k.s.threads.messages(agent.mainThreadId).messages.length, 1)
     await k.s.conversation.interrupt(long)
   } finally {
     await k.dispose()
