@@ -402,10 +402,14 @@ export class McpConnection {
       if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
-    const msg = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '').trim()
-    // nothing, or a page for a browser
-    if (e instanceof StreamableHTTPError && /^(<|$)/.test(msg)) return `${this.name} answered ${e.code}.`
-    if (/ECONNREFUSED|ENOTFOUND|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
+    const text = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '')
+    const msg = e instanceof StreamableHTTPError ? refusal(text) : text
+    if (!msg) return `${this.name} answered ${(e as StreamableHTTPError).code}.`
+    if (/^Unexpected content type/.test(msg)) return `Something else answered instead of ${this.name}.`
+    const elsewhere = /^Redirect to (\S+) not followed/.exec(msg)?.[1]
+    if (elsewhere && URL.canParse(elsewhere)) return `${this.name} is at ${new URL(elsewhere).origin} now.`
+    if (/ECONNREFUSED/.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
+    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}.`
     if (/ENOENT/.test(msg)) return `${this.name} isn't installed where igor expects it.`
     return msg.startsWith(this.name) || msg.length < 200 ? msg : `${this.name} failed: ${msg.slice(0, 300)}`
   }
@@ -525,6 +529,17 @@ class GroupStdioTransport implements Transport {
     if (!child) return
     child.stdin?.end()
     await stopChild(child, 3000)
+  }
+}
+
+/** what a server says when it refuses, out of the JSON around it; a page for a browser says nothing */
+function refusal(text: string): string {
+  if (/^\s*</.test(text)) return ''
+  try {
+    const { error_description, error, message } = JSON.parse(text) ?? {}
+    return [error_description, error?.message, message, error].find((s) => typeof s === 'string') ?? ''
+  } catch {
+    return text.trim()
   }
 }
 
