@@ -267,11 +267,9 @@ export function Fold({ height, children }: { height: number; children: ReactNode
   const isLong = whole > height + 30
   return (
     <>
-      <RNView className="overflow-hidden" style={isLong && !open ? { height } : undefined}>
-        {/* what's inside is as high as it is, however much of it shows */}
-        <RNView className="shrink-0" onLayout={(e) => setWhole(e.nativeEvent.layout.height)}>
-          {children}
-        </RNView>
+      {/* "scroll" cuts like "hidden", but lets what's inside be as high as it is */}
+      <RNView style={[{ overflow: 'scroll' }, isLong && !open ? { height } : null]}>
+        <RNView onLayout={(e) => setWhole(e.nativeEvent.layout.height)}>{children}</RNView>
       </RNView>
       {isLong ? (
         <Press onPress={() => setOpen((o) => !o)} expanded={open} className="mt-1.5 self-start">
