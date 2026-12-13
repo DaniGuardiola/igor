@@ -109,10 +109,12 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
   })
 
   // the page itself isn't drawn again when something comes while it's read
-  const before = useRef(end)
+  const before = useRef({ end, hasNewer })
   useEffect(() => {
-    if (before.current !== null && end !== before.current && !stuck.current && !hasNewer) setIsNew(true)
-    before.current = end
+    const was = before.current
+    // the rest of an earlier part isn't new
+    if (was.end !== null && end !== was.end && !was.hasNewer && !hasNewer && !stuck.current) setIsNew(true)
+    before.current = { end, hasNewer }
   }, [end, hasNewer])
 
   return { scroller, content, look, toEnd, letGo, isFar, isNew }
