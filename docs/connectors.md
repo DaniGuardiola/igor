@@ -55,6 +55,19 @@ in. It has to stay open.
 
 Press **Connect**, and say yes when Beeper asks, on that Mac. Pick **Never** for **Expires in** there, or igor has to ask again later.
 
+## Banks
+
+Balances and transactions, never payments, through [Enable Banking](https://enablebanking.com), which is free for your own accounts.
+You need an application of your own there:
+
+1. In [its control panel](https://enablebanking.com/cp/applications), register one for **production**, with the redirect URL
+   `https://localhost:8766/callback`. Your browser saves its key file. Leave the file's name as it is.
+2. Press **Activate by linking accounts**, and link the ones your assistants may see.
+3. Press **Connect** in igor, choose the key file and your bank, and sign in on its page. The last page won't load: copy its address
+   into igor.
+
+A bank lets igor in for up to 180 days. **Use another account** renews one, or adds another. Many banks answer only four times a day.
+
 ## Your own
 
 Any [MCP](https://modelcontextprotocol.io) server works. Press **Your own** and paste what its docs give you:
@@ -73,8 +86,7 @@ A package or a command runs code on your Mac, so only you can add one. Assistant
 
 ## Not ready yet
 
-igor has connectors for your banks (read-only, through [Enable Banking](https://enablebanking.com/)) and for Google Find Hub tracker
-tags, but no way to link a bank or sign in to Google yet. They stay out of the list until there is.
+igor has a connector for Google Find Hub tracker tags, but no way to sign in to Google yet. It stays out of the list until there is.
 
 ## Voice notes
 

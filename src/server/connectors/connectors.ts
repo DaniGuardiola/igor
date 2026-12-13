@@ -19,6 +19,7 @@ import { createCatalogue, type Catalogue } from '../plugins/catalogue'
 import { offeredDef, pluginDef, type PluginHooks } from '../plugins/def'
 import { createFollow } from '../plugins/follow'
 import { installed } from '../plugins/installed'
+import { moveBank } from '../plugins/moved'
 import {
   broken,
   connectorDir,
@@ -870,6 +871,14 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     if (who) s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
   }
 
+  async function bankMoves() {
+    // being connected, it gets its plugin there
+    if (stopped || flows.has('bank') || !(await moveBank(catalogue))) return
+    usePlugin('bank')
+    bump('bank')
+    changed()
+  }
+
   return {
     list: infos,
 
@@ -1138,6 +1147,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       stopped = false
       const left = endLeftovers()
       if (left.length) log.info(`ended ${left.length} connector program(s) left over from an igor that crashed`)
+      await bankMoves()
+      catalogue.onChange(() => void bankMoves())
       syncPolls()
       follow.start()
       // first run ever: learn each MCP connector's tool list once so the UI and agents see it
