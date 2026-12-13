@@ -51,7 +51,10 @@ export async function connect(igor: Connecting): Promise<void> {
       if (!gone) continue
       igor.working(`Removing ${gone.aspsp.name}`)
       await end(is.app, gone, igor.signal)
-      return store.update((s) => void (s.banks = s.banks.filter((b) => b.id !== gone.id)))
+      await store.update((s) => void (s.banks = s.banks.filter((b) => b.id !== gone.id)))
+      mine.splice(mine.indexOf(gone), 1)
+      if (mine.some(works)) return
+      continue
     }
     const done = await attempt(async () => {
       const to = await find(igor, is, renew, mine.length ? undefined : error)

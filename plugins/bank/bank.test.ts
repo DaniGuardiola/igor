@@ -286,6 +286,18 @@ test('connecting again: renews, adds, removes', async (t) => {
   assert.deepEqual(is.asked.map(([m, p]) => `${m} ${p}`).sort(), ['DELETE /sessions/old%20Other%20Bank', 'DELETE /sessions/s3'])
 })
 
+test('removing the last bank that works asks to renew what’s left', async (t) => {
+  const is = service(t)
+  const sam = owner(t)
+  await has(sam.store, [bank('Other Bank'), bank('Example Bank', { needsReconnect: true })])
+  const steps = await sam.connect({ choice: 'remove' }, { choice: 'Other Bank' }, { choice: 'Example Bank' }, () => ({ address: `${BACK}?code=c&state=${is.state}` }))
+  assert.deepEqual(
+    steps[2].choices!.map((c) => c.label),
+    ['Renew Example Bank', 'Add a bank'],
+  )
+  assert.equal((await plugin.check!(sam.igor))!.account, 'Example Bank')
+})
+
 test('no internet isn’t the key’s fault; an application that’s gone is, and takes its banks with it', async (t) => {
   const is = service(t)
   const sam = owner(t)

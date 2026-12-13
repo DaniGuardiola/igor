@@ -307,7 +307,8 @@ export function pluginDef(p: Installed, hooks: PluginHooks): ConnectorDef {
         if (h.state !== 'ready') return h
         const is = read(name, Account, (await hooks.ask('igor/check', {}, AbortSignal.timeout(CHECK_LIMIT))).value)
         if (is?.values) writeValues(id, { ...values(), ...is.values })
-        return is?.account || is?.ends ? { ...ready, linked: { account: is.account ?? readLinked(id)?.account ?? null, extra: is.extra, ends: is.ends } } : ready
+        const was = readLinked(id)
+        return is?.account || is?.ends ? { ...ready, linked: { account: is.account ?? was?.account ?? null, extra: is.extra, ends: is.ends ?? was?.ends } } : ready
       },
       ...(m.watch && { events: eventsOf(id, name, m.watch, hooks) }),
     }),

@@ -906,12 +906,11 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       const h = await (def.deepCheck ?? def.health)().catch(() => null)
       if (h) noteLinked(def, h)
       const key = `connector.${def.id}.ends`
-      const said = kvGet<number[]>(key) ?? []
-      for (const e of endings(readLinked(def.id))) {
-        if (e.at < Date.now() || e.at > Date.now() + WEEK || said.includes(e.at)) continue
-        if (tellOwner(def.id, `${endingSays(def.name, e, 'long')}. Renew it here: ${settings().publicUrl}/plugins/${def.id}`)) said.push(e.at)
-      }
-      kvSet(key, said.slice(-20))
+      const said = kvGet<string[]>(key) ?? []
+      const keyOf = (e: { at: number; what?: string }) => `${new Date(e.at).toISOString().slice(0, 10)} ${e.what ?? ''}`
+      const soon = endings(readLinked(def.id)).filter((e) => e.at > Date.now() && e.at < Date.now() + WEEK && !said.includes(keyOf(e)))
+      const says = soon.map((e) => `${endingSays(def.name, e, 'long')}. `).join('')
+      if (says && tellOwner(def.id, `${says}Renew it here: ${settings().publicUrl}/plugins/${def.id}`)) kvSet(key, [...said, ...soon.map(keyOf)].slice(-50))
     }
   }
 
