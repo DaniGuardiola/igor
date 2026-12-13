@@ -16,7 +16,7 @@ const Shown = withUniwind(ExpoImage)
 
 /** Without a label it is only for the eye. */
 export const Image = ({ src, label, className }: { src: string; label?: string; className?: string }) => (
-  <Shown source={source(src)} accessibilityLabel={label} accessible={!!label} contentFit="cover" transition={120} className={className} />
+  <Shown source={source(src)} accessibilityLabel={label} accessible={!!label} contentFit="cover" cachePolicy="memory-disk" transition={120} className={className} />
 )
 
 /** A picture in a chat: small, and the whole of it when pressed. One that's gone is its name. `inRow`: next to others, all as high. */
@@ -42,7 +42,7 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
         style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
         className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
       >
-        <Shown source={from} onLoad={(e) => setRatio(e.source.width / e.source.height)} onError={() => setGone(true)} contentFit="cover" transition={120} className="size-full" />
+        <Shown source={from} onLoad={(e) => setRatio(e.source.width / e.source.height)} onError={() => setGone(true)} contentFit="cover" cachePolicy="memory-disk" transition={120} className="size-full" />
       </Pressable>
       <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable className="flex-1 bg-black" onPress={() => setOpen(false)} accessibilityLabel={`${name}. Close`}>

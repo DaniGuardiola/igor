@@ -8,6 +8,7 @@ import { useUnsent } from '@client/use-thread'
 import { useAgents } from '@client/queries'
 import { useAgentSlug } from '@web/lib/attention'
 import { isMac, useDesktopCommand } from '@web/lib/desktop'
+import { isPhoneApp } from '@web/lib/phone'
 import { readLocal, writeLocal } from '@web/lib/storage'
 import { OwnerPrompt } from '../owner-prompt'
 import { Sheet } from '../ui/dialog'
@@ -121,12 +122,14 @@ export function PageHeader({ children, actions, onBack, className }: { children:
     opened = null
     focusTitle()
   }, [])
+  const toHome = isPhoneApp && /^\/[^/]+\/?$/.test(location.pathname) ? () => location.assign('/') : undefined
+  const back = onBack ?? toHome
   return (
     <header className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
       <div className="top-bar flex h-14 w-full items-center gap-2 px-2 sm:px-4">
-        <MenuButton className={cn(!sidebarHidden && 'lg:hidden', onBack && 'max-lg:hidden')} />
-        {onBack ? (
-          <Button variant="quiet" size="icon" aria-label="Back" onClick={onBack}>
+        {isPhoneApp ? null : <MenuButton className={cn(!sidebarHidden && 'lg:hidden', onBack && 'max-lg:hidden')} />}
+        {back ? (
+          <Button variant="quiet" size="icon" aria-label="Back" onClick={back}>
             <ArrowLeft strokeWidth={1.75} />
           </Button>
         ) : null}
