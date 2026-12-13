@@ -4,10 +4,11 @@
 (deny default)
 (import "system.sb")
 
-; system.sb lets everybody see what else runs, with its arguments and environment, where other programs keep their keys
+; system.sb lets everybody see what else runs, with its arguments and environment, where other programs keep their keys,
+; and whom it's connected to
 (deny process-info*)
 (allow process-info* (target self))
-(deny sysctl-read (sysctl-name-prefix "kern.proc"))
+(deny sysctl-read (sysctl-name-prefix "kern.proc") (sysctl-name-prefix "net."))
 ; and talk to some of macOS's own services
 (deny mach-lookup (global-name-prefix "com.apple."))
 
@@ -17,5 +18,7 @@
 (allow file-read-metadata (path-ancestors (param "BUN")) (path-ancestors (param "HOST")) (path-ancestors (param "PLUGIN")) (path-ancestors (param "DATA")))
 (allow file-read* (literal (param "BUN")) (subpath (param "HOST")) (subpath (param "PLUGIN")) (subpath (param "DATA")))
 (allow file-write* (subpath (param "DATA")))
+; not the folder itself: a link in its place would be the folder that its next start may write to
+(deny file-write* (literal (param "DATA")))
 
 (allow network-outbound (remote ip (string-append "localhost:" (param "PROXY"))))

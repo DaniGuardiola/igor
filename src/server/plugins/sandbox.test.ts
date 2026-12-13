@@ -171,8 +171,10 @@ test('the sandbox: files', async () => {
     'write in /tmp': 'EPERM',
     'list /Applications': 'EPERM',
     'read a file outside': 'EPERM',
-    'see that it exists': 'EPERM',
+    'see its size and dates': 'EPERM',
     'read it through a link': 'EPERM',
+    'link to it': 'EPERM',
+    'put a link in the place of its data': 'EPERM',
   })
 })
 
@@ -186,6 +188,7 @@ test('the sandbox: programs and macOS', async () => {
     'system()': false,
     'fork()': false,
     'see what runs': false,
+    'see what they are connected to': false,
     'the environment of another program': false,
     'end another program': 'EPERM',
     keychain: false,

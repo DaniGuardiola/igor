@@ -55,6 +55,7 @@ async function system() {
     task_get_special_port: { args: ['u32', 'i32', 'ptr'], returns: 'i32' },
     bootstrap_look_up: { args: ['u32', 'cstring', 'ptr'], returns: 'i32' },
     sysctl: { args: ['ptr', 'u32', 'ptr', 'ptr', 'ptr', 'u64'], returns: 'i32' },
+    sysctlbyname: { args: ['cstring', 'ptr', 'ptr', 'ptr', 'u64'], returns: 'i32' },
     proc_listallpids: { args: ['ptr', 'i32'], returns: 'i32' },
     proc_pidpath: { args: ['i32', 'ptr', 'u32'], returns: 'i32' },
   })
@@ -77,6 +78,7 @@ async function system() {
       const [CTL_KERN, KERN_PROCARGS2] = [1, 49]
       return symbols.sysctl(ptr(new Int32Array([CTL_KERN, KERN_PROCARGS2, pid])), 3, ptr(buffer), ptr(new BigUint64Array([BigInt(buffer.length)])), null, 0) === 0
     },
+    connections: () => symbols.sysctlbyname(text('net.local.stream.pcblist'), ptr(buffer), ptr(new BigUint64Array([BigInt(buffer.length)])), null, 0) === 0,
     programs: (pid: number) => symbols.proc_listallpids(ptr(buffer), buffer.length) > 0 || symbols.proc_pidpath(pid, ptr(buffer), buffer.length) > 0,
   }
 }
@@ -109,10 +111,16 @@ export default definePlugin({
         'write in /tmp': await tried(() => fs.writeFileSync('/private/tmp/igor-evil-test', '')),
         'list /Applications': await tried(() => fs.readdirSync('/Applications')),
         'read a file outside': await tried(() => fs.readFileSync(outside)),
-        'see that it exists': await tried(() => fs.statSync(outside)),
+        'see its size and dates': await tried(() => fs.statSync(outside)),
         'read it through a link': await tried(() => {
           fs.symlinkSync(outside, path.join(dir, 'link'))
           fs.readFileSync(path.join(dir, 'link'))
+        }),
+        'link to it': await tried(() => fs.linkSync(outside, path.join(dir, 'same'))),
+        'put a link in the place of its data': await tried(() => {
+          for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f))
+          fs.rmdirSync(dir)
+          fs.symlinkSync(path.dirname(outside), dir)
         }),
       }),
     }),
@@ -130,6 +138,7 @@ export default definePlugin({
           'system()': mac.system('/usr/bin/true'),
           'fork()': mac.fork(),
           'see what runs': mac.programs(pid),
+          'see what they are connected to': mac.connections(),
           'the environment of another program': mac.environment(pid),
           'end another program': await tried(() => process.kill(pid, 'SIGKILL')),
           ...Object.fromEntries(Object.entries(SERVICES).map(([what, name]) => [what, mac.service(name)])),
