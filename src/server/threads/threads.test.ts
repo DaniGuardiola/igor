@@ -106,6 +106,9 @@ test('what the owner has seen only goes forward', async () => {
     k.s.threads.markRead(mainThreadId, '2026-12-10T10:00:00.000Z')
     k.s.threads.markRead(mainThreadId, '2026-12-09T10:00:00.000Z')
     assert.equal(readAt(), '2026-12-10T10:00:00.000Z')
+    // a clock that's ahead
+    k.s.threads.markRead(mainThreadId, '2999-01-01T00:00:00Z')
+    assert.ok(readAt()! <= new Date().toISOString())
   } finally {
     await k.dispose()
   }

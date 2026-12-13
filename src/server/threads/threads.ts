@@ -318,7 +318,9 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     lastSeq,
 
     markRead(id, at) {
-      db().prepare("UPDATE thread SET read_at = ? WHERE id = ? AND kind = 'main' AND (read_at IS NULL OR read_at < ?)").run(at, id, at)
+      // a clock that's ahead must not mark what is still to come
+      const upTo = [new Date(at).toISOString(), now()].sort()[0]
+      db().prepare("UPDATE thread SET read_at = ? WHERE id = ? AND kind = 'main' AND (read_at IS NULL OR read_at < ?)").run(upTo, id, upTo)
     },
 
     search: () => [],
