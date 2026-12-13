@@ -8,7 +8,8 @@ const KEY = 'theme'
 
 const read = () => (host.store.get(KEY) ?? 'system') as ThemePref
 let pref = read()
-if (pref !== 'system') Uniwind.setTheme(pref)
+// also 'system': after Disconnect the app starts anew in the same process, with the theme it had
+Uniwind.setTheme(pref)
 
 const watchers = new Set<() => void>()
 export function setTheme(next: ThemePref) {

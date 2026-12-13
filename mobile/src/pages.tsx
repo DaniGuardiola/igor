@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Reanimated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
@@ -32,6 +33,7 @@ export function usePages(count: number, first: number) {
 type PagesNow = ReturnType<typeof usePages>
 
 export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: PagesNow; label: string; tabs: { label: string; icon: IconType }[] }) {
+  const { fontScale } = useWindowDimensions()
   const [width, setWidth] = useState(0)
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: (place.get() * width) / count }] }))
   return (
@@ -48,7 +50,8 @@ export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: Page
             accessibilityState={{ selected: i === at }}
             className="h-9 flex-1 flex-row items-center justify-center gap-1.5 px-1"
           >
-            <Icon of={t.icon} className={cn('size-4', i === at ? 'text-foreground' : 'text-muted-foreground')} />
+            {/* large words take its place */}
+            {fontScale < 1.3 ? <Icon of={t.icon} className={cn('size-4', i === at ? 'text-foreground' : 'text-muted-foreground')} /> : null}
             <Words className={cn('shrink text-[13px] font-medium', i === at ? 'text-foreground' : 'text-muted-foreground')}>{t.label}</Words>
           </Pressable>
         ))}
@@ -59,7 +62,9 @@ export function Tabs({ of: { at, place, count, show }, label, tabs }: { of: Page
 
 /** Each scrolls by itself. The others are made once the first is there. A row in it that a finger pushes away goes first. */
 export function Pages({ of: { count, at, place, settle }, children }: { of: PagesNow; children: (i: number) => ReactNode }) {
-  const { width } = useWindowDimensions()
+  const window = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const width = window.width - insets.left - insets.right
   const [first] = useState(at)
   const [isThere, setThere] = useState(false)
   useEffect(() => {
