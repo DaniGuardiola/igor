@@ -1,19 +1,17 @@
 // A background task: what came of it first, then how it got there, and last what it was asked.
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import type { Agent, Approval, Thread } from '@shared/types'
 import { humanError } from '@client/api'
 import type { ThreadController } from '@client/use-thread'
-import { cn } from '@client/format'
 import { useSent } from '@client/queries'
 import { outcomeOf, taskStory } from '@client/tasks'
-import { Expand, Icon, LoadError, Markdown, Press, Skeleton, Text, View } from '@ui'
-import { ChevronRight } from '@ui/icons'
+import { LoadError, Markdown, Skeleton, Text, View } from '@ui'
 import { ProblemCard } from './chat/action-card'
 import { ApprovalCard } from './chat/approval-card'
 import { AssistantMessage, Files, WorkingIndicator } from './chat/messages'
 import { TakeoverCard } from './chat/takeover-card'
 import { ChatAgent } from './chat/task-link'
-import { useAsks } from './panel/parts'
+import { Asked, useAsks } from './panel/parts'
 
 export function TaskStory({ agent, task, thread }: { agent: Agent; task: Thread; thread: ThreadController }) {
   const { state } = thread
@@ -71,22 +69,5 @@ export function TaskStory({ agent, task, thread }: { agent: Agent; task: Thread;
         {asked ? <Asked text={asked} /> : null}
       </View>
     </ChatAgent>
-  )
-}
-
-function Asked({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <View className="border-t border-border pt-3">
-      <Press onPress={() => setOpen((o) => !o)} expanded={open} className="group min-h-9 flex-row items-center gap-1.5 self-start rounded-lg">
-        <View className={cn('transition-transform', open && 'rotate-90')}>
-          <Icon of={ChevronRight} className="size-3.5 text-muted-foreground group-hover:text-foreground" strokeWidth={2} />
-        </View>
-        <Text className="text-[13.5px] text-muted-foreground group-hover:text-foreground">What they were asked</Text>
-      </Press>
-      <Expand open={open}>
-        <Text className="pt-1 pb-2 text-[14px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</Text>
-      </Expand>
-    </View>
   )
 }

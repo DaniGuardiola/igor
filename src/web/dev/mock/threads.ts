@@ -84,6 +84,7 @@ function main(agent: Agent): Thread {
     parentThreadId: null,
     status: t.running ? 'running' : 'idle',
     unread: unreadOf(id).length,
+    working: tasks.filter((t) => t.agentId === agent.id && t.status === 'running').length,
     last: last ? { text: oneLine(last.parts), at: last.createdAt, role: last.role === 'user' ? 'user' : 'assistant' } : null,
     from: null,
     lastRun: null,

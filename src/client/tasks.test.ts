@@ -16,6 +16,7 @@ const task = (id: string, run: Partial<TaskRun> = {}, from: Thread['from'] = { k
   parentThreadId: null,
   status: 'idle',
   unread: 0,
+  working: 0,
   last: null,
   from,
   lastRun: { ...DONE, ...run },

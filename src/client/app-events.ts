@@ -1,6 +1,7 @@
 // Subscribes to GET /api/events and refreshes the queries each change touches.
 import { useEffect } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
+import type { Agent } from '@shared/types'
 import type { AppEvent } from './api'
 import { backAgain, setConnection } from './connection'
 import { keys } from './queries'
@@ -19,6 +20,8 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       break
     case 'thread.changed':
       inv(keys.thread(ev.threadId))
+      // their chat says how many of the others are going
+      for (const a of qc.getQueryData<Agent[]>(keys.agents) ?? []) if (a.id === ev.agentId && a.mainThreadId !== ev.threadId) inv(keys.thread(a.mainThreadId))
       inv(keys.tasks(ev.agentId))
       inv(keys.schedules(ev.agentId))
       inv(keys.watches(ev.agentId))

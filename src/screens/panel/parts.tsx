@@ -1,11 +1,11 @@
-// What the three parts of the panel have in common.
+// What the three parts of the panel have in common, and a task's page with them.
 import type { UseQueryResult } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Agent, Thread } from '@shared/types'
 import { cn } from '@client/format'
 import { useApprovals, useBrains, useComputer } from '@client/queries'
 import { outcomeLine, type Asks, type Outcome } from '@client/tasks'
-import { Icon, Link, LoadError, Skeleton, Text, View, type IconType } from '@ui'
+import { Expand, Icon, Link, LoadError, Press, Skeleton, Text, View, type IconType } from '@ui'
 import { Bot, CalendarClock, ChevronRight, Eye } from '@ui/icons'
 
 /** `children` once all of it is there; what's shown already stays when igor can't be reached. */
@@ -69,6 +69,24 @@ export function TaskRow({ agent, task, asks, now, title }: { agent: Agent; task:
         </View>
         <Icon of={ChevronRight} className="size-4 shrink-0 text-subtle-foreground" />
       </Link>
+    </View>
+  )
+}
+
+/** The words it runs with. */
+export function Asked({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <View className="border-t border-border pt-3">
+      <Press onPress={() => setOpen((o) => !o)} expanded={open} className="group min-h-9 flex-row items-center gap-1.5 self-start rounded-lg">
+        <View className={cn('transition-transform', open && 'rotate-90')}>
+          <Icon of={ChevronRight} className="size-3.5 text-muted-foreground group-hover:text-foreground" strokeWidth={2} />
+        </View>
+        <Text className="text-[13.5px] text-muted-foreground group-hover:text-foreground">What they were asked</Text>
+      </Press>
+      <Expand open={open}>
+        <Text className="pt-1 pb-2 text-[14px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</Text>
+      </Expand>
     </View>
   )
 }

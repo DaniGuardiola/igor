@@ -42,8 +42,8 @@ const midnight = (d: Date) => new Date(d).setHours(0, 0, 0, 0)
 /** rounded: a day can have 23 or 25 hours */
 const daysAgo = (d: Date, now: number) => Math.round((midnight(new Date(now)) - midnight(d)) / 86_400_000)
 
-/** "just now", "5 min ago", "yesterday 14:02", "Friday 9:00", "3 Dec" */
-export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
+/** "just now", "5 min ago", "yesterday 14:02", "Friday 9:00", "3 Dec"; `isDayOnly`: "yesterday", "Friday" */
+export function formatRelative(iso: string | null | undefined, now = Date.now(), isDayOnly = false): string {
   if (!iso) return ''
   const d = new Date(iso)
   const diff = d.getTime() - now
@@ -54,10 +54,10 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
   if (Math.abs(diff) < 3_600_000) return future ? `in ${min} min` : `${min} min ago`
   const days = -daysAgo(d, now)
   const time = clock(d)
-  if (days === 0) return future ? `today ${time}` : time
-  if (days === -1) return `yesterday ${time}`
-  if (days === 1) return `tomorrow ${time}`
-  return Math.abs(days) <= 6 ? `${weekday(d)} ${time}` : date(d, new Date(now))
+  if (days === 0 && !future) return time
+  if (Math.abs(days) > 6) return date(d, new Date(now))
+  const day = { '-1': 'yesterday', 0: 'today', 1: 'tomorrow' }[days] ?? weekday(d)
+  return isDayOnly ? day : `${day} ${time}`
 }
 
 /** Where there's room for one word: "14:02", "Yesterday", "Fri", "3 Dec" */

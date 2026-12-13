@@ -43,11 +43,13 @@ export function Phones({ qr }: { qr?: (text: string) => ReactNode }) {
         </View>
       ) : null}
       {phones.data.length ? (
-        <View className={LIST}>
+        <View role="list" className={LIST}>
           {phones.data.map((p) => (
-            <Row key={p.id} title={p.name} detail={p.here ? 'This phone' : formatRelative(p.seenAt)} icon={<RowIcon of={Smartphone} />}>
-              <Button variant="quiet" size="icon-sm" icon={Trash2} label={`Remove ${p.name}`} onPress={() => setRemoving(p)} />
-            </Row>
+            <View key={p.id} role="listitem">
+              <Row title={p.name} detail={p.here ? 'This phone' : formatRelative(p.seenAt)} icon={<RowIcon of={Smartphone} />}>
+                <Button variant="quiet" size="icon-sm" icon={Trash2} label={`Remove ${p.name}`} onPress={() => setRemoving(p)} />
+              </Row>
+            </View>
           ))}
         </View>
       ) : null}

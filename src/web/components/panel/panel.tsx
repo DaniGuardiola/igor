@@ -1,5 +1,4 @@
 import { ArrowLeft, CalendarClock, Layers, ListTodo, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
 import { Background } from '@screens/panel/background'
@@ -20,26 +19,19 @@ const ID = 'panel'
 
 /** What an assistant does by itself, beside its chat where there's room; on a phone, a page over it. */
 export function Panel({ agent, place }: { agent: Agent; place: PanelPlace }) {
-  const inside = place.tab ? <Inside agent={agent} place={place} /> : null
-  if (place.look === 'page')
-    return (
-      <AnimatePresence initial={false}>
-        {inside ? (
-          <motion.div
-            initial={{ x: 32, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 32, opacity: 0 }}
-            transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
-            className="absolute inset-0 z-20 flex flex-col bg-background"
-          >
-            {inside}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    )
+  // what it was while it goes
+  const last = useRef<ReactNode>(null)
+  if (place.tab) last.current = <Inside agent={agent} place={place} />
   return (
-    <Sheet open={!!inside} onOpenChange={(o) => !o && place.close()} side="right" docked={place.look === 'docked'} title={`${agent.name}: background, later and todos`} className="w-[360px]">
-      {inside}
+    <Sheet
+      open={!!place.tab}
+      onOpenChange={(o) => !o && place.close()}
+      side="right"
+      docked={place.look === 'docked'}
+      title={`${agent.name}: background, later and todos`}
+      className={place.look === 'page' ? 'w-full border-l-0' : 'w-[360px]'}
+    >
+      {last.current}
     </Sheet>
   )
 }

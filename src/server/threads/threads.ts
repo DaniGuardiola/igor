@@ -218,6 +218,8 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
         .get(threadId, readAt ?? '') as { n: number }
     ).n
 
+  const working = (agentId: string): number => (db().prepare("SELECT COUNT(*) AS n FROM thread WHERE agent_id = ? AND kind = 'task' AND status = 'running'").get(agentId) as { n: number }).n
+
   /** the last thing the owner or the assistant said */
   function last(threadId: string): Thread['last'] {
     const row = db()
@@ -251,7 +253,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     title: r.title,
     parentThreadId: r.parent_thread_id,
     status: r.status as Thread['status'],
-    ...(r.kind === 'main' ? { unread: unread(r.id, r.read_at), last: last(r.id), lastRun: null } : { unread: 0, last: null, lastRun: lastRun(r.id) }),
+    ...(r.kind === 'main' ? { unread: unread(r.id, r.read_at), working: working(r.agent_id), last: last(r.id), lastRun: null } : { unread: 0, working: 0, last: null, lastRun: lastRun(r.id) }),
     from: r.source ? { kind: r.source as TaskOrigin, id: r.source_id } : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,

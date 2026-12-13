@@ -39,6 +39,8 @@ export interface Thread {
   status: ThreadStatus
   /** main: messages the owner hasn't seen (100: or more) */
   unread: number
+  /** main: how many of its background tasks are going */
+  working: number
   /** main: the last thing said, one line */
   last: { text: string; at: string; role: 'user' | 'assistant' } | null
   /** task: what started it; `id`: the schedule's or watch's */
@@ -569,7 +571,7 @@ export interface Phone {
 /** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */
 export interface News {
   id: string
-  /** an approval is gone once it is answered, a message once it is read */
+  /** an approval is gone once it is answered, a message once it is read (a todo whose time has come, once it's done) */
   kind: 'approval' | 'message'
   /** the assistant's name */
   from: string

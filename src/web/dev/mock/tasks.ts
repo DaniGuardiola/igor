@@ -22,6 +22,7 @@ function task(id: string, title: string, from: Thread['from'], min: number, over
     parentThreadId: from?.kind === 'helper' ? 't-juniper' : null,
     status: lastRun.status === 'running' ? 'running' : lastRun.status === 'error' ? 'error' : 'idle',
     unread: 0,
+    working: 0,
     last: null,
     from,
     lastRun,

@@ -159,7 +159,7 @@ export interface UploadedFile {
  *
  * GET    /api/setup                         → SetupState
  * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
- * GET    /api/news                          → News[]           (what waits for the person's OK, and what assistants wrote to them by themselves; oldest first)
+ * GET    /api/news                          → News[]           (what waits for the person's OK, what assistants wrote to them by themselves, and the todos whose time has come; oldest first)
  * PATCH  /api/service          { startsAtLogin: boolean } → ServiceStatus
  * POST   /api/service/stop     { computer: boolean } → { ok: true }  (igor answers, then stops; `computer`: its VM too)
  * POST   /api/service/sign-in-link          → { url }          (opens igor signed in, in a browser on its own machine;
