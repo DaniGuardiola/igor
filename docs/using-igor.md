@@ -20,7 +20,7 @@ voice note; voice notes become text before the assistant reads them (with a [Gro
   and on a phone it's there when you hold one.
 - **Files open in igor**: pictures, PDFs, tables, video and sound. Drop yours anywhere on the page.
 - **Say it instead.** The round button sends what you said; the pencil puts the words in the box first.
-- **⌘K finds what was said.**
+- **⌘K finds what was said**, and everything with a name: todos, schedules, watches, errands, notes and files.
 
 With a keyboard, start typing and it goes to the message box. ↑ in an empty one brings back what you said
 last, and Esc stops what they're doing.
@@ -74,7 +74,7 @@ Ask in plain words:
 >
 > whenever the school writes, add the dates to my calendar
 
-- A reminder at a time becomes a schedule; one without a time becomes a todo.
+- A reminder at a time becomes a schedule; one without a time becomes a todo. A todo with a time tells you when it's due.
 - A reminder nudges you once, and once more if you haven't said it's done. Ask if you want them to
   keep at it.
 - "Tell me what he says" sets a watch on the reply. You hear about replies that change something,
@@ -122,6 +122,8 @@ Their settings have their picture, name and what they're for on top, and a page 
 you can edit whenever you like), which provider and model they think with, when they ask first, the plugins they can use, their
 [Matrix](phone.md#matrix) account, their memory, and what they see: word for word what they were given the last time they answered. A
 choice counts at once. What you type waits for **Save**, or ⌘S.
+
+Drag them into the order you like, or press Alt with ↑ or ↓ on one.
 
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.

@@ -196,7 +196,7 @@ Besides brain events, igor emits `CUSTOM` events:
 
 `GET /api/search` looks through every main thread with the index `recall` uses (`message_fts`: text and context), then keeps
 only messages where the owner can see the words (`threads/visible.ts`). `messages?around=<id>` is the page with a hit, `after` the ones
-that follow.
+that follow. `things.ts` finds what has a name: todos, schedules, watches, errands, notes and files.
 
 ## Connecting things (`src/server/flow.ts`)
 
@@ -560,7 +560,7 @@ what makes it the window's own (below); `Look.swift` the cover shown while igor 
 moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says this Mac's igor is busy;
 `Notices.swift` tells the person what happened while they weren't looking: an assistant waits for their OK, or wrote by
 itself. It asks `GET /api/news` (`http/news.ts`) every few seconds, so the service needn't know who listens: what waits for
-an OK and what is unread, without the answers to the owner's own turns. What is gone from it was read or answered somewhere. macOS
+an OK, what is unread, without the answers to the owner's own turns, and todos whose time has come. What is gone from it was read or answered somewhere. macOS
 asks for permission only once there is something to tell.
 
 Nobody may have the app open for weeks, so the server opens it once a day with `--look-for-update` (`lookForUpdates` in
