@@ -30,7 +30,7 @@ export const ChatItem = memo(
 /** a line belongs to what's above it */
 function gap(item: TimelineItem): string {
   if ((item.kind === 'user' || item.kind === 'assistant') && item.isClose) return 'pt-2.5'
-  if (item.kind === 'helper' || item.kind === 'working' || item.kind === 'outcome' || (item.kind === 'approval' && item.approval.status !== 'pending')) return 'pt-3'
+  if (item.kind === 'helper' || item.kind === 'outcome' || (item.kind === 'approval' && item.approval.status !== 'pending')) return 'pt-3'
   return 'pt-6'
 }
 

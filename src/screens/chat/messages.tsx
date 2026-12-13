@@ -272,11 +272,14 @@ export function OutcomeMarker({ status, error }: { status: 'error' | 'interrupte
   )
 }
 
+/** As high as its first step, which comes in its place. */
 export function WorkingIndicator({ activity }: { activity: string | null }) {
   return (
-    <View role="status" className="flex-row items-center gap-2">
-      <Spinner className="size-3.5 text-brand-text" />
-      <Working className="text-[13.5px]">{activity ?? 'Working on it'}</Working>
+    <View role="status" className="flex-row items-center gap-2 py-1">
+      <View className="size-4 items-center justify-center">
+        <Spinner className="size-3.5 text-brand-text" />
+      </View>
+      <Working className="text-[13.5px] font-medium">{activity ?? 'Working on it'}</Working>
     </View>
   )
 }
