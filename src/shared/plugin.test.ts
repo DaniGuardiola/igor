@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bareTool, effectIn, Manifest, more, toolLabel, toolName } from './plugin'
+import { bareTool, effectIn, labelOf, Manifest, more, toolLabel, toolName } from './plugin'
 
 type Input = Record<string, unknown>
 const server: Input = {
@@ -132,6 +132,15 @@ test('tool labels read like words', () => {
   assert.equal(toolLabel('list_calendars'), 'List calendars')
   assert.equal(toolLabel('search-chats'), 'Search chats')
   assert.equal(toolLabel('getDocument'), 'Get document')
+})
+
+test('what a tool is called on its page: what its plugin says, else its name', () => {
+  const m = Manifest.parse({ ...server, tools: { tasks_find: 'read', tasks__HassDo: { effect: 'write', label: 'Tick off a task' }, add: { effect: 'write' } } })
+  assert.deepEqual(
+    Object.keys(m.tools).map((t) => labelOf(m, t)),
+    ['Find', 'Tick off a task', 'Add'],
+  )
+  assert.equal(labelOf(m, 'not_listed'), 'Not listed')
 })
 
 test('a name that starts with its own plugin reads without it', () => {

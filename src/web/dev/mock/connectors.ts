@@ -91,7 +91,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'beeper',
     name: 'Beeper',
-    description: 'WhatsApp, Signal, Telegram, iMessage and more.',
+    description: 'WhatsApp, Signal, Telegram and more.',
     icon: '/api/connectors/beeper/icon',
     state: 'ready',
     stateDetail: null,

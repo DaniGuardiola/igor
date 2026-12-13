@@ -269,7 +269,7 @@ It has to be the service's own server, or one at an address the owner types.
 | `oauth` | sign in on the service's page. `scope`: what to ask for. `params`: more for the address of the sign-in page. `own: true`: the owner brings a client ID and secret. `clientId`: one you registered |
 | `fields` | up to one step of questions: `label`, `kind` (`text`, `secret` or `file`), `placeholder`, `help` |
 | `link` | a button beside them: `label`, `url` |
-| `tools` | by name: an effect, `"off"`, or `effect` with more: `said` (how the chat calls it, while and after), `line` (what the owner is asked, with `{argument}`s), `about` (instead of the server's own description) |
+| `tools` | by name: an effect, `"off"`, or `effect` with more: `label` (what its page calls it), `said` (how the chat calls it, while and after), `line` (what the owner is asked, with `{argument}`s), `about` (instead of the server's own description) |
 | `watch` | for code: `what` it notices ("new holiday"), `every` how many seconds, and what one can `match` on |
 
 The exact rules are in [`src/shared/plugin.ts`](../src/shared/plugin.ts).

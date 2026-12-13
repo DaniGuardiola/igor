@@ -10,7 +10,7 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
-import { bareTool, effectIn, toolLabel, toolName } from '@shared/plugin'
+import { bareTool, effectIn, labelOf, toolLabel, toolName } from '@shared/plugin'
 import { settings } from '../config'
 import { ownerTimezone } from '../owner'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
@@ -696,7 +696,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const promised = promisedTools(def)
     const tools: ConnectorTool[] = (list ?? promised).map((t) => ({
       name: t.name,
-      label: toolLabel(shortName(def, t.name)),
+      label: def.manifest ? labelOf(def.manifest, t.name) : toolLabel(t.name),
       description: trimDescription(t.description, UI_DESCRIPTION),
       effect: t.effect,
       policy: pol[t.name] ?? 'default',

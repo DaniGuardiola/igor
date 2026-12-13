@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Beeper",
-  "about": "WhatsApp, Signal, Telegram, iMessage and more.",
+  "about": "WhatsApp, Signal, Telegram and more.",
   "category": "chat",
   "via": "the Beeper app",
   "noun": "chats",
