@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/igor-<version>.apk, for phones (arm64). Needs JDK 17 and the Android SDK (JAVA_HOME, ANDROID_HOME).
+# Builds build/igor-<version>.apk, for phones (arm64). Needs Node, JDK 17 and the Android SDK (JAVA_HOME, ANDROID_HOME).
 #
 #   IGOR_ANDROID_KEYSTORE       the key that signs it for release, alias "igor" ┐ without them Android's own test key
 #   IGOR_ANDROID_KEY_PASSWORD   its password                                    ┘ signs it: only for trying
@@ -8,6 +8,7 @@ cd "$(dirname "$0")/../.."
 version=$(bun -p 'require("./package.json").version')
 apk=$PWD/build/igor-$version.apk
 export IGOR_RELEASE=1 EXPO_NO_TELEMETRY=1
+PATH=${PATH#*/bun-node-*:} # `bun run` puts itself in Node's place (bunfig.toml); Expo needs the real one
 
 bun install --cwd mobile --frozen-lockfile
 (cd mobile && bunx expo prebuild --platform android --clean --no-install)

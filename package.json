@@ -25,7 +25,7 @@
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "test": "bun test --parallel --timeout=120000",
-    "mobile": "cd mobile && expo start --dev-client",
+    "mobile": "cd mobile && PATH=${PATH#*/bun-node-*:} bunx expo start --dev-client",
     "mobile:check": "tsc -p mobile",
     "mobile:apk": "mobile/scripts/apk.sh"
   },
