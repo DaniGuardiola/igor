@@ -115,7 +115,10 @@ function forget(qc: QueryClient, path: string) {
 }
 
 /** `path`: the folder or file it shows. It's the page's address, so Back goes to the one before. `history`: what it was, not what it is. */
-export function FilesPanel({ path, history = false }: { path: string; history?: boolean }) {
+export function FilesPanel({ path: asked, history = false }: { path: string; history?: boolean }) {
+  const hasTree = useMedia('(width >= 48rem)')
+  // the tree has the roots already
+  const path = asked || (hasTree ? 'files' : '')
   const navigate = useNavigate({ from: '/computer' })
   const router = useRouter()
   const from = useLocation({ select: (l) => (l.state as HistoryState).from })
@@ -312,7 +315,7 @@ function TreeRow({ depth, path, kind, icon: Icon, label, title, dim, ...tree }: 
         >
           {dir ? <ChevronRight className={cn('size-3.5 transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} /> : null}
         </span>
-        <Icon className={cn('mr-2 size-4 shrink-0', depth === 0 ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
+        <Icon className="mr-2 size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <span className="truncate">{label}</span>
       </div>
       {expanded && !dim ? <TreeChildren {...tree} path={path} depth={depth + 1} /> : null}
@@ -343,8 +346,8 @@ function Crumbs({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; 
       {items.map((it, i) => {
         const last = i === items.length - 1
         return (
-          <li key={it.path} className="flex shrink-0 items-center gap-0.5">
-            {i > 0 ? <ChevronRight className="size-3.5 text-subtle-foreground" /> : null}
+          <li key={it.path} className={cn('flex shrink-0 items-center gap-0.5', i === 0 && 'md:hidden')}>
+            {i > 0 ? <ChevronRight className={cn('size-3.5 text-subtle-foreground', i === 1 && 'md:hidden')} /> : null}
             {last ? (
               <span className="px-1 font-medium text-foreground">{it.label}</span>
             ) : (
@@ -520,7 +523,7 @@ function RootList({ roots, onOpen }: { roots: FileRootInfo[]; onOpen: (l: Locati
         return (
           <li key={r.id}>
             <button type="button" onClick={() => onOpen({ path: r.path, kind: 'dir' })} className={cn(ROW, 'gap-3 px-4 py-3', !r.available && 'opacity-60')}>
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-brand-text">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                 <Icon className="size-[18px]" strokeWidth={1.75} />
               </span>
               <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{r.label}</span>
@@ -543,7 +546,7 @@ function EntryRow({ entry: e, trashed, onOpen }: { entry: FileEntry; trashed: bo
   return (
     <li className="flex items-center">
       <button type="button" onClick={onOpen} className={cn(ROW, 'min-w-0 flex-1 gap-3 px-4 py-2.5 pointer-coarse:min-h-12')}>
-        <Icon className={cn('size-[18px] shrink-0', e.kind === 'dir' ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
+        <Icon className="size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <span className="min-w-0 flex-1 truncate text-[14px]">
           {label}
           {!trashed && label !== e.name ? <span className="text-[12.5px] text-subtle-foreground"> · {e.name}</span> : null}

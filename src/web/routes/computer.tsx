@@ -93,7 +93,7 @@ export function ComputerPage() {
     // an open file has a phone's whole page: its own bar takes the place of what is above it
     <div className="group/page flex min-h-0 flex-1 flex-col">
       <PageHeader
-        className="max-md:group-has-data-file/page:hidden"
+        className="after:hidden max-md:group-has-data-file/page:hidden"
         actions={
           tab === 'screen' && viewUrl ? (
             <>

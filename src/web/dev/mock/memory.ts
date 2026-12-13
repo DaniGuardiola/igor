@@ -94,11 +94,11 @@ export function memoryRoutes(app: Hono) {
     return m ? c.json({ path: m.file.path, content: m.content }) : c.json({ error: 'No such note.' }, 404)
   })
   app.post('/api/memory/file', async (c) => {
-    const { title, scope, agentId } = (await c.req.json()) as NewMemoryFile
+    const { title, text = '', scope, agentId } = (await c.req.json()) as NewMemoryFile
     const folder = scope === 'shared' ? 'shared/memory/' : folderOf(agentId ?? '')
     let path = `${folder}${slug(title)}.md`
     for (let i = 2; memory.has(path); i++) path = `${folder}${slug(title)}-${i}.md`
-    const m = note(path, `# ${title.trim()}\n\n`)
+    const m = note(path, `# ${title.trim()}\n\n${text}`)
     memory.set(path, m)
     return c.json(m.file, 201)
   })

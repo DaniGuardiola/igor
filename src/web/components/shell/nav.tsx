@@ -96,7 +96,7 @@ export function NavContent() {
         <NavLink to="/plugins" icon={<Plug strokeWidth={1.75} />} trailing={pluginsNeedYou ? <Dot tone="warning" label="Needs you" /> : null}>
           Plugins
         </NavLink>
-        <NavLink to="/computer" icon={<Monitor strokeWidth={1.75} />} trailing={<Dot tone={computerTone} pulse={computerTone === 'warning'} />}>
+        <NavLink to="/computer" icon={<Monitor strokeWidth={1.75} />} trailing={<Dot tone={computerTone} pulse={computerTone === 'warning'} label={takeover ? 'Needs your hands' : undefined} />}>
           Computer
         </NavLink>
         <NavLink to="/settings" icon={<Settings strokeWidth={1.75} />}>

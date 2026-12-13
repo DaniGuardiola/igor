@@ -101,6 +101,8 @@ export interface TodoPatch extends Partial<Omit<NewTodo, 'id'>> {
 /** A new note: igor finds it a file name from its title */
 export interface NewMemoryFile {
   title: string
+  /** what's under it */
+  text?: string
   scope: MemoryFile['scope']
   /** agent scope: whose */
   agentId?: string
@@ -327,7 +329,7 @@ export interface UploadedFile {
  * GET    /api/memory/file?path=<path>       → { path: string; content: string }
  * PUT    /api/memory/file           { path: string; content: string; was?: string } → MemoryFile  (`was`: the text it was opened with; 409
  *                                   ChangedMeanwhile when that isn't what's there any more)
- * POST   /api/memory/file           NewMemoryFile → MemoryFile (201; empty but for its title)
+ * POST   /api/memory/file           NewMemoryFile → MemoryFile (201)
  * DELETE /api/memory/file?path=<path>       → { ok: true }
  *
  * GET    /api/events                        → text/event-stream of AppEvent (global "something changed")

@@ -13,7 +13,7 @@ import { AgentOverview } from '@screens/agent-settings/overview'
 import { Provider } from '@screens/agent-settings/provider'
 import { Sees } from '@screens/agent-settings/sees'
 import { Memory, type Looking } from '@screens/memory/list'
-import { Note } from '@screens/memory/note'
+import { NewNote, Note } from '@screens/memory/note'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import { useMatrixDialog, useProviderDialog } from '@web/components/settings/connect'
 import { Column } from '@web/components/settings/frame'
@@ -92,11 +92,15 @@ function MatrixPage({ detail }: { detail: AgentDetail }) {
   )
 }
 
+/** ?note=new: the page of one that isn't there yet */
+const NEW = 'new'
+
 function MemoryPage({ detail: { agent } }: { detail: AgentDetail }) {
   const { note } = useSearch({ strict: false })
   const navigate = useNavigate()
   const [looking, setLooking] = useState<Looking>({ query: '', whose: 'all' })
   const open = (path?: string, replace = false) =>
     navigate({ to: '/a/$slug/settings/$section', params: { slug: agent.slug, section: 'memory' }, search: path ? { note: path } : {}, replace, ignoreBlocker: true })
-  return note ? <Note key={note} path={note} onGone={() => void open(undefined, true)} /> : <Memory agent={agent} looking={looking} onLook={setLooking} onNew={(path) => void open(path)} />
+  if (note === NEW) return <NewNote agentId={agent.id} onMade={(path) => void open(path, true)} />
+  return note ? <Note key={note} path={note} onGone={() => void open(undefined, true)} /> : <Memory agent={agent} looking={looking} onLook={setLooking} onNew={() => void open(NEW)} />
 }
