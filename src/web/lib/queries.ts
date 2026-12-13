@@ -48,6 +48,7 @@ export const keys = {
   matrixSetup: ['matrixSetup'] as const,
   service: ['service'] as const,
   command: ['command'] as const,
+  backups: ['backups'] as const,
   webAccess: ['webAccess'] as const,
   voiceNotes: ['voiceNotes'] as const,
 }
@@ -103,6 +104,7 @@ export function useMachine(): string {
 }
 export const useCommand = () => useQuery({ queryKey: keys.command, queryFn: api.command })
 export const useVoiceNotes = () => useQuery({ queryKey: keys.voiceNotes, queryFn: api.voiceNotes })
+export const useBackups = () => useQuery({ queryKey: keys.backups, queryFn: api.backups })
 export const useWebAccess = () => useQuery({ queryKey: keys.webAccess, queryFn: api.webAccess })
 
 export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: keys.agent(id ?? ''), queryFn: () => api.agent(id!), enabled: !!id })

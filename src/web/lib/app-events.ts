@@ -44,6 +44,9 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       inv(keys.setup)
       inv(['brainLogin'])
       break
+    case 'backups.changed':
+      inv(keys.backups)
+      break
     case 'profile.changed':
       inv(keys.profile)
       inv(keys.setup)

@@ -23,6 +23,8 @@ import type {
 import type {
   Agent,
   Approval,
+  BackupPlace,
+  BackupStatus,
   BrainId,
   BrainStatus,
   CommandStatus,
@@ -31,6 +33,7 @@ import type {
   ConnectorInfo,
   ConnectorTestResult,
   CustomTransport,
+  FoundBackup,
   MatrixAccount,
   MemoryFile,
   Message,
@@ -211,6 +214,14 @@ export const api = {
   openBrowser: () => request<{ ok: true }>('/api/service/open-browser', { method: 'POST' }),
   command: () => request<CommandStatus | null>('/api/service/command'),
   linkCommand: () => request<CommandStatus>('/api/service/command', { method: 'POST' }),
+  backups: () => request<BackupStatus>('/api/backups'),
+  backupPlaces: () => request<BackupPlace[]>('/api/backups/places'),
+  setUpBackups: (folder: string) => request<{ status: BackupStatus; key: string | null }>('/api/backups', { method: 'PUT', body: { folder }, timeout: 60_000 }),
+  turnOffBackups: () => request<BackupStatus>('/api/backups', { method: 'DELETE' }),
+  backUpNow: () => request<BackupStatus>('/api/backups/run', { method: 'POST' }),
+  foundBackups: (where: string) => request<FoundBackup[]>(`/api/backups/found${where ? `?where=${encodeURIComponent(where)}` : ''}`, { timeout: 60_000 }),
+  /** it is fetched (from a synced folder, maybe) and opened first */
+  restoreBackup: (file: string, key?: string) => request<{ restarts: boolean }>('/api/backups/restore', { method: 'POST', body: { file, key }, timeout: 30 * 60_000 }),
   webAccess: () => request<WebAccess>('/api/web-access'),
   saveWebAccess: (remote: RemoteAccess) => request<WebAccess>('/api/web-access', { method: 'PUT', body: remote }),
   checkWebAccess: () => request<WebAccessCheck[]>('/api/web-access/check', { method: 'POST', timeout: 30_000 }),
@@ -291,6 +302,7 @@ export type AppEvent =
   | { type: 'computer.changed' }
   | { type: 'approvals.changed'; agentId: string }
   | { type: 'brains.changed' }
+  | { type: 'backups.changed' }
   /** the owner's profile or shared/USER.md changed */
   | { type: 'profile.changed' }
 

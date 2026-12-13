@@ -12,6 +12,7 @@
 import { serve } from '@hono/node-server'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { mockPid, registerBackupsMock, resetBackupsMock } from './mock-backups'
 import { ACCOUNTS, Flow, FlowStopped, LINKS, makeFlows, newLogin } from './mock-connect'
 import type { AgentAvatarOption, BrainLogin, CreateAgentInput, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
 import { npmPackage } from '../../shared/npm'
@@ -127,6 +128,7 @@ function reset(scenario: string) {
   matrixAdded = null
   resetComputerMock()
   const fresh = scenario === 'onboarding'
+  resetBackupsMock(fresh)
   setupAt = fresh ? Date.now() : null
   if (fresh) connectors = connectors.filter((x) => !x.custom && x.id !== 'bank' && x.id !== 'findhub')
   if (fresh) for (const x of connectors) Object.assign(x, { state: 'disabled', stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null } })
@@ -405,7 +407,7 @@ const serviceStatus = (): ServiceStatus => {
     version: '0.1.0',
     build: 12,
     install: 'app',
-    pid: process.pid,
+    pid: mockPid,
     background: true,
     startsAtLogin,
     machine: { name: 'Sam’s MacBook Air', os: 'mac', here: !process.env.MOCK_AWAY },
@@ -431,6 +433,7 @@ app.patch('/api/service', async (c) => {
   return c.json(serviceStatus())
 })
 app.post('/api/service/open-browser', (c) => c.json({ ok: true }))
+registerBackupsMock(app, { speed: SPEED, changed: () => appEvent({ type: 'backups.changed' }), restored: () => reset('normal') })
 app.get('/api/service/command', (c) => c.json(command))
 app.post('/api/service/command', (c) => c.json((command = { ...command, path: command.target })))
 app.get('/api/web-access', (c) => c.json({ remote, lastVisitAt: null }))

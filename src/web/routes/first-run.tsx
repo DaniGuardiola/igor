@@ -1,7 +1,7 @@
 // /new without any assistant yet: the providers, the apps, where to chat, and then a first one that's ready to go. Several of
 // each, and only a provider has to be. Where you are is in the address, so Back and a reload work. The rest of igor waits until
 // there is somebody to use it with.
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import type { BrainStatus } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
@@ -11,7 +11,7 @@ import { ConnectApp, ConnectMatrix, stopConnecting } from '@web/components/setup
 import { BLANK, NewAssistantForm } from '@web/components/setup/new-assistant-form'
 import { PickProvider } from '@web/components/setup/pick-provider'
 import { BigInput, Next, StepFrame, StepTitle } from '@web/components/setup/step-frame'
-import { Button } from '@web/components/ui/button'
+import { Button, buttonVariants } from '@web/components/ui/button'
 import { Skeleton } from '@web/components/ui/misc'
 import { humanError } from '@web/lib/api'
 import { STEPS, type Step } from '@web/lib/first-run'
@@ -58,7 +58,12 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
         <>
           <PickProvider title="Connect a provider" brains={brains} onPick={(b) => go('providers', b.id)} />
           {computer && (computer.state === 'stopped' || computer.state === 'unavailable') && !computer.setup ? <ComputerSetupCard status={computer} className="mt-4" /> : null}
-          <Next>{connected.length ? <Continue onClick={() => go('connections')} /> : null}</Next>
+          <Next>{connected.length ? <Continue onClick={() => go('connections')} /> : <Restore />}</Next>
+          {connected.length ? (
+            <div className="mt-3 flex justify-center">
+              <Restore />
+            </div>
+          ) : null}
         </>
       ) : step === 'connections' ? (
         <Connections onOpen={(id) => go('connections', id)} onNext={() => go('channels')} />
@@ -72,6 +77,12 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
     </StepFrame>
   )
 }
+
+const Restore = () => (
+  <Link to="/restore" viewTransition className={buttonVariants({ variant: 'quiet' })}>
+    Restore from a backup
+  </Link>
+)
 
 const Continue = ({ any = true, onClick }: { any?: boolean; onClick: () => void }) => (
   <Button size="lg" variant={any ? 'primary' : 'outline'} className="min-w-40" onClick={onClick}>

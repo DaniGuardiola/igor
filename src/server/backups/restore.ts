@@ -44,7 +44,11 @@ function moveIn(from: string) {
   const theirs = savedSettings(file)
   const { port, computer } = settings()
   const { viewPort, streamPort, image } = computer
-  fs.writeFileSync(file, JSON.stringify({ ...theirs, port, computer: { ...theirs.computer, viewPort, streamPort, image } }, null, 2))
+  // the same synced folder, in the home of who is here now
+  const [was, is] = [`${path.dirname(from)}/`, `${path.dirname(paths.home)}/`]
+  const { folder } = theirs.backups
+  const backups = { folder: folder.startsWith(was) ? is + folder.slice(was.length) : folder }
+  fs.writeFileSync(file, JSON.stringify({ ...theirs, backups, port, computer: { ...theirs.computer, viewPort, streamPort, image } }, null, 2))
 }
 
 /** With igor's home to itself (service/lock.ts) and nothing open: put a backup that is ready in place. Was there one? */

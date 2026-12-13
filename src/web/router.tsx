@@ -33,6 +33,13 @@ const newAgentRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/new-assistant'), 'NewAssistantPage'),
 })
 
+/** Also before there is any assistant: a new Mac that gets the old one's igor */
+const restoreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/restore',
+  component: lazyRouteComponent(() => import('./routes/restore'), 'RestorePage'),
+})
+
 const takeoverRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/takeover/$token',
@@ -92,12 +99,19 @@ const settingsRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsPage'),
 })
 
+const backupsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/settings/backups',
+  component: lazyRouteComponent(() => import('./routes/backups'), 'BackupsPage'),
+})
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   welcomeRoute,
   newAgentRoute,
+  restoreRoute,
   takeoverRoute,
-  shellRoute.addChildren([chatRoute, agentSettingsRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute]),
+  shellRoute.addChildren([chatRoute, agentSettingsRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute, backupsRoute]),
 ])
 
 export const router = createRouter({

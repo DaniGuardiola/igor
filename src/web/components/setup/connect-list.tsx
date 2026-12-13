@@ -10,7 +10,7 @@ export const ConnectList = ({ children }: { children: ReactNode }) => <ul classN
 interface RowProps {
   icon: string
   name: string
-  line: ReactNode
+  line?: ReactNode
   /** connected, and working */
   ready: boolean
   /** what's there to press when it isn't */
