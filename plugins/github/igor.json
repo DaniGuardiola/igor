@@ -14,7 +14,7 @@
   },
   "oauth": {
     "device": true,
-    "clientId": "IGOR_GITHUB_CLIENT_ID",
+    "clientId": "Ov23liirRMxNSTUTovog",
     "scope": "repo read:org notifications"
   },
   "tools": {
