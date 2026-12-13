@@ -23,6 +23,9 @@ export const oneLine = (text: string) =>
     .trim()
     .slice(0, 200)
 
+/** Words after others; after a quote they are a paragraph of their own. */
+export const joinWords = (a: string, b: string) => [a.trimEnd(), b].filter(Boolean).join(/(^|\n)>.*$/.test(a.trimEnd()) ? '\n\n' : ' ')
+
 const LINES = 4
 const CHARS = 300
 

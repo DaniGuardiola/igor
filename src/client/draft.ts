@@ -1,11 +1,11 @@
-// What is being written in a chat. This device remembers it, files that are uploaded included.
-import type { UploadedFile } from '@shared/api'
+// What is being written in a chat. This device remembers it, files included.
 import { host } from './host'
+import type { KeptFile } from './kept'
 import type { Reply } from './quote'
 
 export interface Draft {
   text: string
-  files: UploadedFile[]
+  files: KeptFile[]
   reply: Reply | null
 }
 

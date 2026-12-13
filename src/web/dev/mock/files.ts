@@ -106,8 +106,9 @@ export function fileRoutes(app: Hono) {
     const file = body.file
     if (!(file instanceof File)) return c.json({ error: 'No file.' }, 400)
     const id = nid('f')
-    files.set(id, { name: file.name, mime: file.type || 'application/octet-stream', bytes: new Uint8Array(await file.arrayBuffer()) })
-    return c.json({ id, name: file.name, mime: file.type, size: file.size })
+    const name = typeof body.name === 'string' ? body.name : file.name
+    files.set(id, { name, mime: file.type || 'application/octet-stream', bytes: new Uint8Array(await file.arrayBuffer()) })
+    return c.json({ id, name, mime: file.type, size: file.size })
   })
   app.get('/api/files/:id', (c) => {
     const f = files.get(c.req.param('id'))

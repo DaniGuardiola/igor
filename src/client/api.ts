@@ -185,15 +185,18 @@ export const api = {
   uploadFile: (file: File | Blob, name?: string, signal?: AbortSignal) => {
     const form = new FormData()
     form.append('file', file, name ?? (file instanceof File ? file.name : 'file'))
-    return request<UploadedFile>('/api/files', { form, timeout: 120_000, signal })
+    // a phone can't put every letter in the name of a part
+    if (name) form.append('name', name)
+    // a phone's line may be slow: this many bytes in a millisecond is the least
+    return request<UploadedFile>('/api/files', { form, timeout: 60_000 + file.size / 40, signal })
   },
   fileUrl: (id: string) => apiUrl(`/api/files/${enc(id)}`),
   voiceNotes: () => request<VoiceNotes>('/api/voice-notes'),
   setVoiceKey: (key: string) => request<VoiceNotes>('/api/voice-notes', { method: 'PUT', body: { key }, timeout: 30_000 }),
-  transcribe: (audio: Blob, name = 'voice-note.webm') => {
+  transcribe: (audio: Blob, name = 'voice-note.webm', signal?: AbortSignal) => {
     const form = new FormData()
     form.append('file', audio, name)
-    return request<{ text: string }>('/api/transcribe', { form, timeout: 90_000 })
+    return request<{ text: string }>('/api/transcribe', { form, timeout: 90_000 + audio.size / 40, signal })
   },
 
   approvals: (agentId: string) => request<Approval[]>(`/api/approvals${q({ agentId })}`),

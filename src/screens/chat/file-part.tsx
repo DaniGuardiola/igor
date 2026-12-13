@@ -7,9 +7,9 @@ import { FileText } from '@ui/icons'
 /** HEIC, which phones take them in, only some browsers can draw */
 export const isPicture = (mime: string) => /^image\/(?!hei[cf])/.test(mime)
 
-/** `inRow`: a picture next to others */
-export function FilePart({ fileId, name, mime, size, inRow }: Omit<Extract<MessagePart, { type: 'file' }>, 'type'> & { inRow?: boolean }) {
-  const url = api.fileUrl(fileId)
+/** `inRow`: a picture next to others. `uri`: where this device has it, while igor doesn't. */
+export function FilePart({ fileId, name, mime, size, inRow, uri }: Omit<Extract<MessagePart, { type: 'file' }>, 'type'> & { inRow?: boolean; uri?: string }) {
+  const url = uri ?? api.fileUrl(fileId)
   if (isPicture(mime)) return <Picture src={url} name={name} inRow={inRow} />
   if (mime.startsWith('audio/')) return <Sound src={url} />
   return (
