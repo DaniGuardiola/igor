@@ -826,7 +826,10 @@ export function createConversation(
       mainThreadId: agent.mainThreadId,
       runId,
       trigger,
-      userInitiated,
+      // they didn't ask for a hello, nor for what is done in it
+      get userInitiated() {
+        return userInitiated && (!live.kickoff || live.ownerInput)
+      },
       signal: live.abort.signal,
       pause: slot.pause,
       markSent: () => {

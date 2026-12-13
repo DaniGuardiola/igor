@@ -286,7 +286,7 @@ outside igor, also what a card was told never to ask about. `smart`, the default
 
 - `read`, `write`: never ask.
 - `external`: ask only when the run was not started by a fresh message from the owner (scheduled/watch/
-  helper runs), unless the tool call is a `send_to_user`.
+  helper runs, an assistant's hello), unless the tool call is a `send_to_user`.
 - `money`, `destructive`: always ask (one card covering everything in the call).
 
 Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat, also a background task's (and as a

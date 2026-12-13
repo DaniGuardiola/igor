@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { getDb } from '../db'
 import { saveFile } from '../files'
 import { bus } from '../bus'
+import { createTools } from '../tools/registry'
+import { selfTools } from '../tools/self-tools'
 import type { Message, ThreadEvent } from '@shared/types'
 import { buildBrainInput, inputHeader, nudgeText } from './conversation'
 import { runStartSeq } from './threads'
@@ -1096,6 +1098,57 @@ test("a reminder about a private turn never rides along with the owner's next me
       k.outbound.map((o) => [o.kind, textOf(o.message)]),
       [['reply', 'it found 3 flights']],
     )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a hello asks before it sends something, until the owner writes into it; its reply and its cards reach them', async () => {
+  const k: ReturnType<typeof makeServices> = makeServices({
+    brain: {
+      script: () => [
+        { tool: 'tell', args: { to: 'Wren' } },
+        { wait: 80 },
+        { tool: 'tell', args: { to: 'Otto' } },
+        { tool: 'show_action', args: { action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' } },
+        { text: 'Hi Sam.' },
+      ],
+      execute: (tool, args, ctx) => k.s.tools.execute(tool, args, ctx),
+    },
+  })
+  try {
+    k.s.tools = createTools(k.s)
+    k.s.tools.addProvider('chat', (agent) => [
+      ...selfTools(k.s, agent),
+      {
+        name: 'tell',
+        origin: 'chat',
+        effect: 'external',
+        description: '',
+        inputSchema: { type: 'object' },
+        describe: (a) => `Tell ${a.to}`,
+        run: async () => ({ content: [{ type: 'text', text: 'Told.' }] }),
+      },
+    ])
+    const asked: string[] = []
+    const { request } = k.s.approvals
+    k.s.approvals.request = (ctx, a) => (asked.push(a.title), request.call(k.s.approvals, ctx, a))
+    const agent = await newAgent(k.s)
+    const over = () => waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId))
+    k.s.conversation.kickoff(agent.mainThreadId, '[Say hello.]')
+    await over()
+    assert.deepEqual(asked, ['Tell Wren', 'Tell Otto'])
+    assert.deepEqual(
+      k.outbound.map((o) => [o.kind, o.message.parts.map((p) => p.type)]),
+      [['reply', ['text', 'action']]],
+    )
+
+    asked.length = 0
+    k.s.conversation.kickoff(agent.mainThreadId, '[Say hello.]')
+    await waitFor(() => asked.length === 1)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'Tell Otto, too', source: 'web' })
+    await over()
+    assert.deepEqual(asked, ['Tell Wren'])
   } finally {
     await k.dispose()
   }
