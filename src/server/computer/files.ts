@@ -130,8 +130,11 @@ export function hostPath(t: TreePath): string {
   return abs
 }
 
-/** where a host root's trash keeps where things were */
-const originsOf = (root: FileRoot) => hostPath({ root, parts: [TRASH, ORIGINS], path: `${root}/${TRASH}/${ORIGINS}`, inTrash: true })
+/** where a host root's trash keeps where things were: the folder, or the file for one thing */
+const originsOf = (root: FileRoot, ...name: string[]) => {
+  const parts = [TRASH, ORIGINS, ...name]
+  return hostPath({ root, parts, path: [root, ...parts].join('/'), inTrash: true })
+}
 
 /** Path inside the computer of a workspace/ or home/ tree path (igor-files checks symlinks there). */
 export const computerPath = (t: TreePath) => [COMPUTER_DIRS[t.root as ComputerRoot], ...t.parts].join('/')
@@ -658,7 +661,8 @@ export function createFiles(deps: FilesDeps) {
         throw new FileOpError(400, `Couldn’t move it to the trash: ${(e as NodeJS.ErrnoException).code ?? 'error'}.`)
       }
       try {
-        fs.writeFileSync(path.join(originsOf(t.root), name), t.parts.join('/'))
+        // never over what is there: it could be a link by now
+        fs.writeFileSync(path.join(originsOf(t.root), name), t.parts.join('/'), { flag: 'wx' })
       } catch {}
       moved(t, [TRASH, name])
       changed(t.path)
@@ -711,7 +715,7 @@ export function createFiles(deps: FilesDeps) {
       const originFile = path.join(originsOf(t.root), trashName)
       let origin = ''
       try {
-        origin = fs.readFileSync(originFile, 'utf8').trim()
+        origin = fs.readFileSync(originsOf(t.root, trashName), 'utf8').trim()
       } catch {}
       let dest = originTarget(rootT, origin, fallback)
       try {

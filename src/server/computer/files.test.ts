@@ -226,6 +226,17 @@ test('host roots: symlinks out of a root are refused, and hidden in listings', a
   assert.equal(await status(files.upload('files/escape', [{ name: 'x.txt', data: Buffer.from('x') }])), 403)
   assert.equal((await files.readText('files/alias.txt')).content, 'ok')
   assert.equal(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8'), 'nope')
+  // nor does where a trashed file was go through one, whoever guessed the second
+  const origins = path.join(paths.files, '.trash', '.origin')
+  fs.mkdirSync(origins, { recursive: true })
+  fs.writeFileSync(path.join(paths.files, 'b.txt'), 'b')
+  for (let s = 0; s < 5; s++) {
+    const stamp = new Date(Date.now() + s * 1000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(origins, `${stamp}-b.txt`))
+  }
+  const trashed = await files.trash('files/b.txt')
+  assert.equal(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8'), 'nope')
+  assert.equal((await files.restore(trashed)).path, 'files/b.txt', 'and not to files/nope')
   // nor is a trash that is a link one to put things in
   fs.rmSync(path.join(paths.files, '.trash'), { recursive: true, force: true })
   fs.symlinkSync(outside, path.join(paths.files, '.trash'))
