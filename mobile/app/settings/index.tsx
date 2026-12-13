@@ -1,4 +1,3 @@
-import Constants from 'expo-constants'
 import { Redirect, useLocalSearchParams } from 'expo-router'
 import { RowIcon } from '@screens/row-icon'
 import { SettingsList } from '@screens/settings/list'
@@ -13,9 +12,7 @@ export default function Settings() {
   return (
     <Page title="Settings">
       <SettingsList>
-        <Row href="/settings/phone" icon={<RowIcon of={SunMoon} />} title="This phone">
-          {Constants.deviceName}
-        </Row>
+        <Row href="/settings/phone" icon={<RowIcon of={SunMoon} />} title="This phone" />
       </SettingsList>
     </Page>
   )

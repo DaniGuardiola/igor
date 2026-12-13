@@ -10,6 +10,10 @@ const own = () => go(`/web?path=${encodeURIComponent('/plugins?add=1')}`)
 export default function Plugins() {
   // what an assistant's card is about
   const { q = '' } = useLocalSearchParams<{ q?: string }>()
+  return <List key={q} q={q} />
+}
+
+function List({ q }: { q: string }) {
   const [place] = useState<Place>({ query: q, yours: [], rest: [] })
   return (
     <Page title="Plugins" actions={<Button variant="quiet" size="icon" icon={Plus} label="Your own" onPress={own} />}>

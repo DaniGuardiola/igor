@@ -15,7 +15,7 @@ export default function Provider() {
   const agent = useAgents().data?.find((a) => a.id === agentId)
   const save = useSaveAgent(agentId)
   return (
-    <ConnectingPage stop={() => stopSignIn(id)}>
+    <ConnectingPage key={id} stop={() => stopSignIn(id)}>
       {(done) =>
         brain ? (
           <ConnectProvider

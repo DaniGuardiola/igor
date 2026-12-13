@@ -12,7 +12,7 @@ export default function ConnectPlugin() {
   const plugins = usePlugins().data
   const app = connectors?.find((c) => c.id === id) ?? plugins?.find((p) => p.id === id)
   return (
-    <ConnectingPage stop={() => stopConnecting(id)}>
+    <ConnectingPage key={id} stop={() => stopConnecting(id)}>
       {(done) => (app ? <ConnectApp app={app} again={!!again} onDone={done} /> : connectors && plugins ? <Empty title="This plugin isn’t here any more" /> : <Moment />)}
     </ConnectingPage>
   )

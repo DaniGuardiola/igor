@@ -18,6 +18,10 @@ const TABS = [
 /** What an assistant does by itself */
 export default function PanelPage() {
   const { tab } = useLocalSearchParams<{ tab?: string }>()
+  return <Panel key={tab} tab={tab} />
+}
+
+function Panel({ tab }: { tab?: string }) {
   const { agent, trouble } = useRouteAgent()
   const pages = usePages(
     TABS.length,
