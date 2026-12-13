@@ -268,7 +268,7 @@ const Screen = ({ title, detail, children }: { title: string; detail?: string | 
 function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone: (s: BrainStatus) => void }) {
   const [text, setText] = useState('')
   const field = useRef<HTMLInputElement>(null)
-  const submit = useMutation({ mutationFn: (code: string) => api.submitBrainCode(id, code), onSuccess: onDone, onError: shownHere })
+  const submit = useMutation({ mutationFn: (code: string) => api.submitBrainCode(id, code), onSuccess: onDone, onError: () => field.current?.focus() })
   const send = (code: string) => {
     if (code.trim() && !submit.isPending) submit.mutate(code.trim())
   }
