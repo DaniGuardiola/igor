@@ -7,7 +7,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { ConnectorDetail, FlowStep } from '@shared/types'
+import type { ActionPart, ConnectorDetail, FlowStep } from '@shared/types'
 import { paths } from '../config'
 import { connectorDir, readLinked, readValues, writeLinked } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
@@ -408,8 +408,8 @@ test('pulled while a chat has its tools: it stops, and the owner hears it once',
   await publish([], { tides: why, other: 'x' })
   await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(
-    k.outbound.map((o) => [o.agentId, (o.message.parts[0] as { text: string }).text]),
-    [[agent.id, `Tides was stopped. ${why} http://localhost:7420/plugins/tides`]],
+    k.outbound.map((o) => [o.agentId, ...o.message.parts]),
+    [[agent.id, { type: 'action', action: 'open_connector', target: 'tides', title: 'Tides was stopped', note: why }]],
   )
   assert.equal(
     (await c.plugins()).some((p) => p.id === 'tides'),
@@ -446,8 +446,10 @@ test('a yes that runs out: seen a week before, and said once', async (t) => {
 
   t.mock.timers.tick(6 * 3600_000)
   await waitFor(() => k.outbound.length > 0, 3_000, 'the notice')
-  const text = (k.outbound[0].message.parts[0] as { text: string }).text
-  assert.match(text, /^Access to Brest ends on \w+day,? \d+ \w+( \d+)?\. Access to Lorient ends on \w+day,? \d+ \w+( \d+)?\. Renew it here: http:\/\/localhost:7420\/plugins\/tides$/)
+  const card = k.outbound[0].message.parts[0] as ActionPart
+  assert.deepEqual([card.action, card.target], ['open_connector', 'tides'])
+  assert.match(card.title, /^Access to Brest ends on \w+day,? \d+ \w+( \d+)?$/)
+  assert.match(card.note!, /^Access to Lorient ends on \w+day,? \d+ \w+( \d+)?$/)
 
   // it says the same day anew each time, a moment later
   t.mock.timers.tick(6 * 3600_000)

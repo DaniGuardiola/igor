@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { BackupStatus } from '@shared/types'
+import type { ActionPart, BackupStatus } from '@shared/types'
 import { bus } from '../bus'
 import { IS_SERVICE, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
@@ -123,8 +123,8 @@ export function createBackups(s: Services): BackupsService {
     const agent = agents.find((a) => s.matrix.status(a.id)?.roomId) ?? agents[0]
     if (!agent) return
     const date = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: ownerTimezone() }).format(since)
-    const text = `No backup has worked since ${date}. ${error} ${settings().publicUrl}/settings/backups`
-    s.conversation.deliver(agent.mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
+    const card: ActionPart = { type: 'action', action: 'open_settings', target: 'backups', title: `No backup since ${date}`, note: error }
+    s.conversation.deliver(agent.mainThreadId, { role: 'system', parts: [card], source: 'system', push: true })
     save({ told: true })
   }
 

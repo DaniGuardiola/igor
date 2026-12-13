@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
 import { api, humanError } from '@client/api'
+import { endsSoon } from '@client/brains'
 import { host } from '@client/host'
 import { canRetry } from '@client/tasks'
 import { usePlugins } from '@client/plugins'
@@ -36,14 +37,20 @@ const ICON: Record<ActionKind, IconType> = {
   take_over: Hand,
 }
 
-/** where the card leads, and whether that's done already */
+/** where the card leads, what its button says, and whether that's done already: what ends soon isn't */
 function useAction(part: ActionPart) {
   const href = actionPath(part, useChatAgent().slug)
   const is = (p: { id: string }) => part.action === 'open_connector' && p.id === part.target
   const connector = useConnectors().data?.find(is)
   const plugin = usePlugins().data?.find(is)
   const brain = useBrains().data?.find((b) => part.action === 'sign_in_brain' && b.id === part.target)
-  return { href, logo: (connector ?? plugin)?.icon, isDone: connector?.state === 'ready' || brain?.state === 'ready' }
+  const fix = connector?.link?.fix
+  return {
+    href,
+    logo: (connector ?? plugin)?.icon,
+    label: part.target === 'backups' ? 'Open Backups' : fix ? (fix.kind === 'connect' ? fix.label : 'Open') : BUTTON[part.action],
+    isDone: (connector?.state === 'ready' && !fix) || (brain?.state === 'ready' && !endsSoon(brain)),
+  }
 }
 
 const DoneLine = ({ href, children }: { href: string; children: string }) => (
@@ -52,8 +59,8 @@ const DoneLine = ({ href, children }: { href: string; children: string }) => (
   </Link>
 )
 
-function Go({ part, href }: { part: ActionPart; href: string }) {
-  const label = BUTTON[part.action]
+function Go({ part }: { part: ActionPart }) {
+  const { href, label } = useAction(part)
   return (
     <Link
       href={href}
@@ -85,7 +92,7 @@ export function ActionCard({ part }: { part: ActionPart }) {
           {part.note ? <Text className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{part.note}</Text> : null}
         </View>
       </View>
-      <Go part={part} href={href} />
+      <Go part={part} />
     </Appear>
   )
 }
@@ -99,7 +106,7 @@ export function ProblemCard({ text, action, again, isNow = false }: { text: stri
 
 function Fixable({ text, action, then }: { text: string; action: ActionPart; then: ReactNode }) {
   const { href, isDone } = useAction(action)
-  if (!isDone) return <Problem text={text} button={<Go part={action} href={href} />} />
+  if (!isDone) return <Problem text={text} button={<Go part={action} />} />
   return then ? <Problem text={text} button={then} /> : <DoneLine href={href}>{text}</DoneLine>
 }
 

@@ -9,7 +9,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Writable } from 'node:stream'
 import { after, before, mock, test } from 'node:test'
-import type { FoundBackup } from '@shared/types'
+import { actionPath, type ActionPart, type FoundBackup } from '@shared/types'
 import { HOME, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { saveFile } from '../files'
@@ -303,7 +303,7 @@ test('which there are to go back to', async () => {
 
 test('one notice when they keep failing, in a chat', async () => {
   const now = Date.now()
-  const notices = () => k.outbound.filter((o) => o.message.source === 'system').map((o) => o.message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(''))
+  const notices = () => k.outbound.filter((o) => o.message.source === 'system').flatMap((o) => o.message.parts)
   const tick = async () => {
     kvSet('backups', { ...kvGet<object>('backups'), triedAt: 0, last: { at: new Date(now - 2 * DAY).toISOString(), sizeBytes: 1 } })
     await k.s.backups.check()
@@ -315,7 +315,10 @@ test('one notice when they keep failing, in a chat', async () => {
   await tick()
   await tick()
   assert.equal(notices().length, 1)
-  assert.match(notices()[0]!, /^No backup has worked since .*\. Can’t reach .*\/settings\/backups$/)
+  const card = notices()[0] as ActionPart
+  assert.equal(actionPath(card, 'x'), '/settings/backups')
+  assert.match(card.title, /^No backup since \w+day,? \d+ \w+$/)
+  assert.match(card.note!, /^Can’t reach/)
   fs.renameSync(`${folder}-away`, folder)
   await tick()
   assert.equal(k.s.backups.status().error, null)

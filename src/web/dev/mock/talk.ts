@@ -127,6 +127,12 @@ You use about 18 GB a month and never call abroad, so **Northwind M** is the one
 ![Coverage in Lisbon](https://maps.example.com/coverage/lisbon.png)`
 
 const wren = (): Message[] => [
+  message('', {
+    role: 'system',
+    source: 'system',
+    createdAt: ago(26 * 60),
+    parts: [{ type: 'action', action: 'open_settings', target: 'backups', title: 'No backup since Monday 7 December', note: 'Can’t reach “Backup disk”.' }],
+  }),
   you(5 * 60, 'which phone plan should i get? mine ends this month'),
   them(5 * 60 - 4, COMPARISON),
   you(4 * 60, 'send me the details'),

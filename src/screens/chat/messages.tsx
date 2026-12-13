@@ -239,9 +239,9 @@ export function Note({ message, isNow }: { message: Message; isNow: boolean }) {
             </View>
           </Expand>
         </View>
-      ) : (
+      ) : text ? (
         <Text className="text-[13px] text-muted-foreground">{text}</Text>
-      )}
+      ) : null}
       {action ? <ActionCard part={action} /> : null}
     </View>
   )

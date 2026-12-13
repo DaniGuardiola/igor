@@ -110,7 +110,7 @@ export const TOOL_ACTION_KINDS = ACTION_KINDS.filter((k) => k !== 'take_over')
 export interface ActionPart {
   type: 'action'
   action: ActionKind
-  /** open_connector: a connector id; sign_in_brain: a BrainId; take_over: the takeover's token; otherwise absent. Validated by the server. */
+  /** open_connector: a connector id; sign_in_brain: a BrainId; open_settings: one of its pages (igor's own cards); take_over: the takeover's token; otherwise absent. Validated by the server. */
   target?: string
   /** the card's title, ≤ 60 chars ("Connect your calendar") */
   title: string
@@ -120,7 +120,7 @@ export interface ActionPart {
 
 /**
  * In-app path an action card opens (relative; Matrix prefixes settings.publicUrl). `agentSlug` is the
- * agent that posted the card. /plugins?add=1 asks for one of the owner's own.
+ * agent that posted the card.
  */
 export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlug: string): string {
   switch (part.action) {
@@ -133,7 +133,7 @@ export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlu
     case 'sign_in_brain':
       return '/settings/brains'
     case 'open_settings':
-      return '/settings'
+      return part.target ? `/settings/${part.target}` : '/settings'
     case 'open_assistant_settings':
       return `/a/${encodeURIComponent(agentSlug)}/settings`
     case 'open_computer':
