@@ -168,7 +168,7 @@ async function signIn(flow: ConnectFlow) {
     login.catch(() => {})
     await flow.until({ title: 'Sign in to Google', detail: 'In the Chrome window on your Mac.' }, () => over || !!keys(state).aas_token)
     // the trackers' places are encrypted, and it only gives the key to who knows the phone's screen lock
-    await flow.until({ title: 'Now once more', detail: 'Google asks again, and for your phone’s screen lock.' }, () => over)
+    await flow.until({ title: 'Sign in once more', detail: 'Google also asks for your phone’s screen lock.' }, () => over)
     const r = await login.catch((e) => {
       log.warn(`findhub: signing in: ${errMsg(e)}`)
       throw new Error('The sign-in didn’t finish. Try again.')

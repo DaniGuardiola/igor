@@ -5,6 +5,7 @@
   "name": "Email",
   "about": "Gmail, iCloud, Fastmail, Yahoo or any other mailbox.",
   "category": "mail",
+  "via": "IMAP",
   "noun": "mail",
   "try": "Anything in my inbox I should deal with?",
   "builtin": true,

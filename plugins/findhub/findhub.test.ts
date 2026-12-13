@@ -97,7 +97,7 @@ test('connecting: Chrome first, then Google asks twice', async () => {
   hasChrome = true
   assert.match((await until('Sign in to Google')).link!.step!.detail!, /on your Mac/)
   tell('first')
-  await until('Now once more')
+  await until('Sign in once more')
   assert.ok(!fs.existsSync(keys), 'it only counts once it works')
   tell('second')
   const d = await until(null)
