@@ -5,7 +5,7 @@ import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { View } from 'react-native'
 import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
-import Reanimated, { FadeIn, FadeOut, useAnimatedStyle, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated'
+import Reanimated, { FadeIn, FadeOut, useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
@@ -47,8 +47,15 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
   const items = useTimeline(thread, agent.id)
   const list = useRef<LegendListRef>(null)
   const calm = useReducedMotion()
-  const inset = useSharedValue(dock)
-  useLayoutEffect(() => inset.set(dock), [inset, dock])
+  // a keyboard that was there before the list is one it doesn't know of, until something about it changes
+  const [unknown, setUnknown] = useState(() => Math.max(0, KeyboardController.state().height - keyboardOffset))
+  useEffect(() => {
+    if (!unknown) return
+    const changes = (['keyboardWillShow', 'keyboardWillHide'] as const).map((what) => KeyboardEvents.addListener(what, () => setUnknown(0)))
+    return () => changes.forEach((change) => change.remove())
+  }, [unknown])
+  const inset = useSharedValue(dock + unknown)
+  useLayoutEffect(() => inset.set(dock + unknown), [inset, dock, unknown])
   const turns = useMemo(() => inTurns(items), [items])
   const indexOf = (id: string) => turns.findIndex((t) => t.items.some((i) => is(i, id)))
 
@@ -104,14 +111,14 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     if (sent && sent !== top?.id) setRising(sent)
   }, [sent, top])
   useEffect(() => {
-    if (!rising) return
+    if (!rising || !isLoaded) return
     // by then the composer is as high as one line again
     const soon = setTimeout(() => {
-      const covered = inset.get() + Math.max(0, KeyboardController.state().height - keyboardOffset)
+      const covered = dock + Math.max(0, KeyboardController.state().height - keyboardOffset)
       setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END })
     }, 50)
     return () => clearTimeout(soon)
-  }, [rising, inset, keyboardOffset])
+  }, [rising, isLoaded, dock, keyboardOffset])
   const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
 
   // ---- what was looked for ----
@@ -171,7 +178,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
         keyboardShouldPersistTaps="handled"
         scrollsChildToFocus={false}
       />
-      {isFollowing || isRising ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} inset={inset} keyboardOffset={keyboardOffset} />}
+      {isFollowing || isRising ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
     </Selectable>
   )
 }
@@ -263,11 +270,10 @@ const More = ({ loading }: { loading: boolean }) => <View className="h-10 items-
 const Moving = withUniwind(Reanimated.View)
 
 /** the way to the end, over the composer */
-function Jump({ isNew, onPress, inset, keyboardOffset }: { isNew: boolean; onPress: () => void; inset: SharedValue<number>; keyboardOffset: number }) {
-  const above = useAnimatedStyle(() => ({ paddingBottom: inset.get() + 8 }))
+function Jump({ isNew, onPress, dock, keyboardOffset }: { isNew: boolean; onPress: () => void; dock: number; keyboardOffset: number }) {
   return (
     <KeyboardStickyView offset={{ opened: keyboardOffset }} pointerEvents="box-none" style={{ position: 'absolute', bottom: 0, alignSelf: 'center' }}>
-      <Moving entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={above} pointerEvents="box-none">
+      <Moving entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={{ paddingBottom: dock + 8 }} pointerEvents="box-none">
         <View className="rounded-full bg-card shadow-float">
           <Button variant="outline" size="icon" icon={ArrowDown} label={isNew ? 'Jump to latest, there’s something new' : 'Jump to latest'} onPress={onPress} />
           {isNew ? <View pointerEvents="none" className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-background bg-brand" /> : null}

@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View } from 'react-native'
-import { KeyboardStickyView } from 'react-native-keyboard-controller'
+import { ScrollView, View } from 'react-native'
+import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { humanError } from '@client/api'
@@ -85,9 +85,11 @@ function Chat({ agent }: { agent: Agent }) {
       <Header agent={agent} state={state} />
       <View className="flex-1">
         {isEmpty ? (
-          <View className="flex-1" style={{ paddingBottom: DOCK + insets.bottom }}>
-            <EmptyChat {...ask} />
-          </View>
+          <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={{ flex: 1 }}>
+            <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: DOCK + insets.bottom }} keyboardShouldPersistTaps="handled">
+              <EmptyChat {...ask} />
+            </ScrollView>
+          </KeyboardAvoidingView>
         ) : state.loaded ? (
           <ThreadList
             thread={thread}

@@ -16,7 +16,7 @@ export function EmptyChat(props: AskProps) {
   const { agent } = props
   const brain = useBrains().data?.find((b) => b.id === agent.brain)
   return (
-    <Appear className="flex-1 items-center justify-center px-6">
+    <Appear className="grow items-center justify-center px-6 py-4">
       <Avatar name={agent.name} src={agent.avatar} size={72} />
       <Text heading className="mt-4 truncate text-[22px] font-semibold tracking-tight">
         {agent.name}
