@@ -1,91 +1,96 @@
-// A resilient EventSource: reconnects with backoff, recomputes its URL on every (re)connect so a thread
-// stream resumes after the last seq it saw, and reconnects at once when the tab comes back or the
-// network returns. One owner, one close().
+// What igor says as it happens, for as long as somebody listens. It connects again by itself: with growing pauses, and at
+// once when the person is back or the network is.
+import { readEvents } from '@shared/sse'
+import { host } from './host'
 
-export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
+export type StreamStatus = 'connecting' | 'open' | 'reconnecting'
 
 export interface StreamOptions {
-  /** Called on every connect, so `after=` can be the latest seq */
-  url: () => string
-  onMessage: (data: string, lastEventId: string) => void
+  /** Asked on every connect, so a chat goes on after the last event it has. `away`: how long nothing was heard, in ms. */
+  path: (away: number) => string | Promise<string>
+  /** `name`: 'message', or 'ready', 'reset', 'ping' */
+  onEvent: (data: unknown, name: string) => void
   onStatus?: (status: StreamStatus) => void
-  /** Called after a successful reconnect (not the first open) */
+  /** connected again; what happened meanwhile wasn't heard */
   onReconnect?: () => void
+  /** nobody is looking: let go, and come back when they do */
+  restWhenHidden?: boolean
 }
 
-const BACKOFF = [500, 1000, 2000, 4000, 8000, 15000]
+export interface Stream {
+  close(): void
+  /** connect anew, now */
+  again(): void
+}
 
-export function openStream(opts: StreamOptions): () => void {
-  let es: EventSource | null = null
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let attempt = 0
-  let closed = false
-  let everOpened = false
+const BACKOFF = [500, 1000, 2000, 4000, 8000, 15_000]
+const REST_AFTER = 30_000
 
-  const setStatus = (s: StreamStatus) => opts.onStatus?.(s)
+export function openStream(o: StreamOptions): Stream {
+  /** the connection, from when it is being made */
+  let current: AbortController | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let rest: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
+  let opened = false
+  let heard = Date.now()
 
-  const connect = () => {
-    if (closed) return
-    if (timer) {
-      clearTimeout(timer)
-      timer = null
-    }
-    es?.close()
-    setStatus(everOpened ? 'reconnecting' : 'connecting')
-    const source = new EventSource(opts.url())
-    es = source
-    source.onopen = () => {
-      if (es !== source) return
-      attempt = 0
-      setStatus('open')
-      if (everOpened) opts.onReconnect?.()
-      everOpened = true
-    }
-    source.onmessage = (ev) => {
-      if (es !== source) return
-      opts.onMessage(ev.data, ev.lastEventId)
-    }
-    source.onerror = () => {
-      if (es !== source) return
-      // Close and reconnect ourselves so the URL (after=<seq>) is recomputed.
-      source.close()
-      es = null
-      scheduleReconnect()
-    }
+  const letGo = () => {
+    clearTimeout(retry)
+    clearTimeout(rest)
+    const c = current
+    current = null
+    c?.abort()
   }
 
-  const scheduleReconnect = () => {
-    if (closed || timer) return
-    setStatus('reconnecting')
-    const delay = BACKOFF[Math.min(attempt, BACKOFF.length - 1)]
-    attempt++
-    timer = setTimeout(() => {
-      timer = null
-      connect()
-    }, delay)
-  }
-
-  const wake = () => {
-    if (closed) return
-    if (document.visibilityState !== 'visible') return
-    if (!es || es.readyState === EventSource.CLOSED) {
-      attempt = 0
-      connect()
+  const connect = async () => {
+    letGo()
+    const mine = (current = new AbortController())
+    const isOver = () => current !== mine
+    try {
+      const path = await o.path(Date.now() - heard)
+      if (isOver()) return
+      const res = await fetch(host.address + path, { headers: { accept: 'text/event-stream', ...host.headers() }, signal: mine.signal, credentials: 'same-origin' })
+      // a sign-in page is a page, not a stream
+      if (!res.ok || !res.body || !res.headers.get('content-type')?.includes('text/event-stream')) throw new Error(`no stream (${res.status})`)
+      if (isOver()) return
+      failures = 0
+      heard = Date.now()
+      o.onStatus?.('open')
+      if (opened) o.onReconnect?.()
+      opened = true
+      for await (const { event, data } of readEvents(res.body)) {
+        if (isOver()) return
+        heard = Date.now()
+        o.onEvent(data, event)
+      }
+    } catch {
+      // whatever it was, it's tried again
     }
+    if (isOver()) return
+    current = null
+    o.onStatus?.('reconnecting')
+    retry = setTimeout(connect, BACKOFF[Math.min(failures++, BACKOFF.length - 1)])
+  }
+  const again = () => {
+    failures = 0
+    void connect()
   }
 
-  document.addEventListener('visibilitychange', wake)
-  window.addEventListener('online', wake)
-  connect()
+  const offAwake = host.onAwake((awake) => {
+    clearTimeout(rest)
+    if (!awake) {
+      if (o.restWhenHidden) rest = setTimeout(letGo, REST_AFTER)
+    } else if (!current) again()
+  })
+  o.onStatus?.('connecting')
+  void connect()
 
-  return () => {
-    closed = true
-    if (timer) clearTimeout(timer)
-    timer = null
-    es?.close()
-    es = null
-    document.removeEventListener('visibilitychange', wake)
-    window.removeEventListener('online', wake)
-    setStatus('closed')
+  return {
+    again,
+    close() {
+      offAwake()
+      letGo()
+    },
   }
 }

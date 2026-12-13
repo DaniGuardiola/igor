@@ -1,5 +1,6 @@
 // Talking to an igor from outside a browser: its HTTP API (api.ts), at an address, with a credential. Where
 // that igor runs doesn't matter here. The `igor` command uses it, and what manages the service.
+import { readEvents, type ServerEvent } from './sse'
 
 export interface Connection {
   /** what people call it: "This Mac" */
@@ -21,11 +22,6 @@ export class RequestError extends Error {
   ) {
     super(message)
   }
-}
-
-export interface ServerEvent {
-  event: string
-  data: unknown
 }
 
 const headers = (c: Connection) => ({ 'x-igor-key': c.key })
@@ -67,31 +63,7 @@ export async function request<T>(c: Connection, path: string, o: { method?: stri
 /** Server-sent events, until `signal` or the connection ends it. */
 export async function* stream(c: Connection, path: string, signal: AbortSignal): AsyncGenerator<ServerEvent> {
   const res = await send(c, path, { signal })
-  const text = new TextDecoder()
-  let buffer = ''
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    buffer += text.decode(chunk, { stream: true })
-    for (let end = buffer.indexOf('\n\n'); end >= 0; end = buffer.indexOf('\n\n')) {
-      const event = parseEvent(buffer.slice(0, end))
-      buffer = buffer.slice(end + 2)
-      if (event) yield event
-    }
-  }
-}
-
-function parseEvent(frame: string): ServerEvent | null {
-  let event = 'message'
-  const data: string[] = []
-  for (const line of frame.split('\n')) {
-    if (line.startsWith('event:')) event = line.slice(6).trim()
-    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
-  }
-  if (!data.length) return null
-  try {
-    return { event, data: JSON.parse(data.join('\n')) }
-  } catch {
-    return null
-  }
+  yield* readEvents(res.body!)
 }
 
 /** The address and headers of a WebSocket */

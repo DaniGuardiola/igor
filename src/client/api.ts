@@ -164,7 +164,7 @@ export const api = {
   messages: (threadId: string, opts: { before?: string; limit?: number } = {}) => request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q({ before: opts.before, limit: opts.limit })}`),
   postMessage: (threadId: string, input: PostMessageInput) => request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
   interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),
-  streamUrl: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
+  streamPath: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
 
   uploadFile: (file: File | Blob, name?: string, signal?: AbortSignal) => {
     const form = new FormData()

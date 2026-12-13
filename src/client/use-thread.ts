@@ -5,7 +5,7 @@ import type { UploadedFile } from '@shared/api'
 import type { Message, ThreadEvent } from '@shared/types'
 import { api, humanError } from './api'
 import { host } from './host'
-import { openStream, type StreamStatus } from './stream'
+import { openStream, type Stream, type StreamStatus } from './stream'
 import { emptyThread, threadReducer } from '@shared/thread-reducer'
 
 const PAGE = 40
@@ -37,7 +37,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
   // Load the latest page, then follow the stream from its lastSeq.
   useEffect(() => {
     const ctrl = new AbortController()
-    let closeStream: (() => void) | null = null
+    let stream: Stream | null = null
     let queue: ThreadEvent[] = []
     let frame: number | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -64,17 +64,12 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
         if (ctrl.signal.aborted) return
         maxSeq.current = page.lastSeq
         dispatch({ type: 'reset', page })
-        closeStream = openStream({
-          url: () => api.streamUrl(threadId, maxSeq.current),
+        stream = openStream({
+          path: () => api.streamPath(threadId, maxSeq.current),
           onStatus: setStreamStatus,
-          onMessage: (data) => {
-            let ev: ThreadEvent
-            try {
-              ev = JSON.parse(data) as ThreadEvent
-            } catch {
-              return
-            }
-            if (typeof ev?.seq !== 'number') return
+          onEvent: (data, name) => {
+            if (name !== 'message') return
+            const ev = data as ThreadEvent
             if (ev.seq > maxSeq.current) maxSeq.current = ev.seq
             queue.push(ev)
             schedule()
@@ -108,7 +103,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
 
     return () => {
       ctrl.abort()
-      closeStream?.()
+      stream?.close()
       if (frame !== null) cancelAnimationFrame(frame)
       if (timer !== null) clearTimeout(timer)
       queue = []

@@ -621,7 +621,7 @@ app.get('/api/threads/:id/stream', (c) => {
       })
       wake = null
       if (Date.now() - lastPing > 20_000) {
-        await stream.write(': ping\n\n')
+        await stream.writeSSE({ event: 'ping', data: '{}' })
         lastPing = Date.now()
       }
     }
@@ -1205,7 +1205,7 @@ app.get('/api/events', (c) =>
         setTimeout(r, 20_000)
       })
       wake = null
-      if (!queue.length && !stream.aborted) await stream.write(': ping\n\n')
+      if (!queue.length && !stream.aborted) await stream.writeSSE({ event: 'ping', data: '{}' })
     }
     appListeners.delete(l)
   }),
