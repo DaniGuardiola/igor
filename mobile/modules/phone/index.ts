@@ -23,8 +23,8 @@ declare class PhoneModule extends NativeModule<{
   looking(chat: string | null): void
   /** the assistants, for the menu of the app's icon and as who writes; `path`: their chat */
   shortcuts(all: { chat: string; name: string; avatar: string | null; path: string }[]): Promise<void>
-  /** replies from a notification that igor didn't get; they are the app's from then on */
-  unsent(): { id: string; chat: string; text: string }[]
+  /** replies from a notification in these chats that igor didn't get; they are the app's from then on */
+  unsent(chats: string[]): { id: string; chat: string; text: string }[]
 }
 
 /** The app's own part of Android. `address` is always igor's origin, such as https://igor.example.com. */

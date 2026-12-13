@@ -65,7 +65,7 @@ class PhoneModule : Module() {
       Notifications.seen(context)
     }
     AsyncFunction("shortcuts") { all: List<Contact> -> Faces.setShortcuts(context, all) }
-    Function("unsent") { Notifications.takeUnsent(context).map { mapOf("id" to it.id, "chat" to it.chat, "text" to it.text) } }
+    Function("unsent") { chats: List<String> -> Notifications.takeUnsent(context, chats).map { mapOf("id" to it.id, "chat" to it.chat, "text" to it.text) } }
 
     AsyncFunction("scan") { promise: Promise ->
       val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()

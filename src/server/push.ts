@@ -107,7 +107,8 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
     const here = new Set(all.map((w) => w.id))
 
     const gone = [...known].filter((id) => !here.has(id))
-    const fresh = all.filter((w) => !known.has(w.id)).map((w) => ({ w, at: Date.parse(w.at) + (w.kind === 'approval' && open.has(w.agent.mainThreadId) ? waitOpen : wait) }))
+    // what's older came to light because something else was read
+    const fresh = all.filter((w) => !known.has(w.id) && Date.parse(w.at) > now - DAY).map((w) => ({ w, at: Date.parse(w.at) + (w.kind === 'approval' && open.has(w.agent.mainThreadId) ? waitOpen : wait) }))
     const ripe = fresh.filter((f) => f.at <= now).map((f) => f.w)
     kvSet(TOLD, [...[...known].filter((id) => here.has(id)), ...ripe.map((w) => w.id)])
 

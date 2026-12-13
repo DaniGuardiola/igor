@@ -124,7 +124,7 @@ test('a message reaches every phone, encrypted and signed, and is gone once it i
 
 test('what is read right away never rings, a problem and the answer to one’s own turn do', async () => {
   const a = await newAgent(k.s)
-  const { sent, fresh, stop } = start([phone('one')], { wait: 100 })
+  const { sent, fresh, gone, stop } = start([phone('one')], { wait: 100 })
   try {
     say(a.mainThreadId, 'Hi!')
     await sleep(20)
@@ -133,9 +133,13 @@ test('what is read right away never rings, a problem and the answer to one’s o
     assert.equal(sent.length, 0)
     await k.s.conversation.post(a.mainThreadId, { text: 'are you there?', source: 'web' })
     await waitFor(() => fresh().length === 1)
+    read(a.mainThreadId)
+    await waitFor(() => gone().length === 1)
     say(a.mainThreadId, [{ type: 'text', text: 'Claude is signed out.', problem: true }], 'system')
     await waitFor(() => fresh().length === 2)
     assert.deepEqual([fresh()[1].text, fresh()[1].from], ['Claude is signed out.', a.name])
+    read(a.mainThreadId)
+    await waitFor(() => gone().length === 2)
   } finally {
     stop()
   }

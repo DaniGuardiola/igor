@@ -62,13 +62,13 @@ their own: the web app has only the ones listed in `src/web/lib/shiki.ts`, none 
 The server includes [web-push](https://github.com/web-push-libs/web-push) 4.0.0, unchanged, under the Mozilla Public License 2.0; that is
 where its source is.
 
-## The Android app
-
-Besides npm packages it includes [UnifiedPush's](https://codeberg.org/UnifiedPush) connector and embedded FCM distributor (Apache-2.0) and
-[AndroidSVG](https://github.com/BigBadaboom/androidsvg) (Apache-2.0).
-
 The web app also bundles the Inter and Geist Mono variable fonts through Fontsource, under the SIL
 Open Font License 1.1.
 
 `patches/fake-indexeddb@6.2.5.patch` changes fake-indexeddb (Apache-2.0); the patch is applied to
 the installed package by `bun install`.
+
+## The Android app
+
+Besides npm packages it includes [UnifiedPush's](https://codeberg.org/UnifiedPush) connector and embedded FCM distributor (Apache-2.0) and
+[AndroidSVG](https://github.com/BigBadaboom/androidsvg) (Apache-2.0).

@@ -2,6 +2,7 @@ package boo.igor.phone
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import org.json.JSONObject
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.MessagingReceiver
@@ -30,6 +31,9 @@ class PushReceiver : MessagingReceiver() {
     executor.execute {
       try {
         super.onReceive(context, intent)
+      } catch (e: Exception) {
+        // such as news from an igor that's newer: not worth the app's end
+        Log.w("igor", "couldn’t take a push", e)
       } finally {
         pending.finish()
       }

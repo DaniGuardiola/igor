@@ -104,7 +104,8 @@ internal object Notifications {
     // read before it got here
     if (news.id in gone(context)) return
     if (isInFront && looking == news.chat) return
-    val all = stillShown(context).filter { it.id != news.id } + news
+    // two that come at once may come the wrong way round
+    val all = (stillShown(context).filter { it.id != news.id } + news).sortedBy { it.at }
     setShown(context, all)
     draw(context, news.tag, all, rings = true)
   }
@@ -166,12 +167,14 @@ internal object Notifications {
     drop(context) { it.tag == answer.chat && (it.kind != "mine" || it.id == answer.id) }
   }
 
-  /** The app sends them from here on. */
+  /** The app sends them from here on: those in the chats it knows. */
   @Synchronized
-  fun takeUnsent(context: Context): List<Answer> = answers(context).also {
-    if (it.isEmpty()) return it
-    setAnswers(context, emptyList())
-    drop(context) { news -> news.kind == "mine" }
+  fun takeUnsent(context: Context, chats: List<String>): List<Answer> {
+    val (taken, left) = answers(context).partition { it.chat in chats }
+    if (taken.isEmpty()) return taken
+    setAnswers(context, left)
+    drop(context) { it.kind == "mine" && it.chat in chats }
+    return taken
   }
 
   @Synchronized

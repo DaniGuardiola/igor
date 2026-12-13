@@ -28,10 +28,8 @@ export function useNotifications() {
     const send = () => {
       // until then the notification says that it isn't sent
       if (!host.awake()) return
-      for (const { id, chat, text } of Phone.unsent()) {
-        const agent = agents.find((a) => a.mainThreadId === chat)
-        if (agent) chatFor(chat, { agentId: agent.id, isMain: true }).send(text, [], id)
-      }
+      const ids = new Map(agents.map((a) => [a.mainThreadId, a.id]))
+      for (const { id, chat, text } of Phone.unsent([...ids.keys()])) chatFor(chat, { agentId: ids.get(chat), isMain: true }).send(text, [], id)
     }
     send()
     const off = host.onAwake(send)

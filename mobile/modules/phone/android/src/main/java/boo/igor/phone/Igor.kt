@@ -66,6 +66,8 @@ object Igor {
 
   private fun fetch(context: Context, path: String, type: String, start: HttpURLConnection.() -> Unit = {}): ByteArray? {
     val address = address(context) ?: return null
+    // anything else could lead to another site: igor.example.com@evil.com
+    if (!path.startsWith("/")) return null
     val answer = FutureTask {
       val http = URL(address + path).openConnection() as HttpURLConnection
       try {
