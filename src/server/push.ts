@@ -117,7 +117,7 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
       const base = { id: w.id, chat: mainThreadId, from: name, avatar, path: pathOf(w), at: w.at }
       if (w.kind === 'approval') {
         const until = Date.parse(w.at) + APPROVAL_TIMEOUT_MS
-        tell({ ...base, kind: 'approval', text: cut(w.title, DETAIL / 2), detail: cut(w.detail, DETAIL), until: new Date(until).toISOString() }, { urgency: 'high', until })
+        tell({ ...base, kind: 'approval', text: cut(w.title.replace(/[\p{L}\p{N})”]$/u, '$&?'), DETAIL / 2), detail: cut(w.detail, DETAIL), until: new Date(until).toISOString() }, { urgency: 'high', until })
       } else {
         const hand = w.parts.some((p) => p.type === 'action' && p.action === 'take_over')
         tell({ ...base, kind: hand ? 'takeover' : 'message', text: summary(w.parts, TEXT) }, { urgency: 'high', until: now + DAY })

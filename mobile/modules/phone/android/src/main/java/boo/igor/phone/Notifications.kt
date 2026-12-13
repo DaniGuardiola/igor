@@ -231,7 +231,7 @@ internal object Notifications {
   }
 
   private fun words(news: News): String {
-    val text = listOfNotNull(news.text, news.detail?.ifEmpty { null }).joinToString("\n")
+    val text = listOfNotNull(news.text, news.detail?.ifEmpty { null }).joinToString("\n\n")
     return when (news.state) {
       News.State.NOT_SENT -> if (news.kind == "mine") "Not sent: $text" else "Not sent\n$text"
       News.State.TOO_LATE -> "Too late\n$text"
