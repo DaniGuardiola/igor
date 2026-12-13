@@ -98,7 +98,7 @@ test('“always” lets the tool through now, in what still runs, and the next t
   const other = await start('post_fail {}')
   await api('POST', `/approvals/${(await asked(other)).id}`, { approved: false })
   assert.equal((await result(other))[0], 'denied')
-  await api('PUT', '/connectors/post/tools/slow', { policy: 'default' })
+  await api('PUT', '/connectors/post/tools', { tools: ['slow'], policy: 'default' })
   const again = await start('post_slow {"ms":3}')
   await api('POST', `/approvals/${(await asked(again)).id}`, { approved: false })
   assert.equal((await result(again))[0], 'denied')
