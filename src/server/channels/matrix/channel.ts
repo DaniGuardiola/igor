@@ -1,6 +1,6 @@
 // One Matrix bot ↔ one agent. Owns its connection (with reconnect/backoff), its direct room with the
 // owner (a fresh one per agent), the bot's profile (name + avatar follow the agent), inbound catch-up,
-// the outbox, typing/👀 signs of life, approval messages and takeover links. Everything it starts
+// the outbox, typing/👀 signs of life, approval messages. Everything it starts
 // (timers, listeners, bus subscriptions, the SDK client, the crypto lock) is released in stop().
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -23,7 +23,7 @@ import {
   type IEvent,
   type Room,
 } from 'matrix-js-sdk'
-import type { Approval, MatrixAccount, Takeover, ThreadEvent } from '@shared/types'
+import type { Approval, MatrixAccount, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { Outbound, Services } from '../../services'
 import type { DB } from '../../db'
@@ -32,7 +32,7 @@ import { bus, type AppEvent } from '../../bus'
 import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
-import { actionLines, approvalText, formattedMessage, joinUrl, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, takeoverText, type Inbound } from './content'
+import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, type Inbound } from './content'
 import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, svgToPng, TooLargeError } from './media'
 import { createOutbox, sleep } from './outbox'
 import { fileCheckpoint, messageRecovery } from './recovery'
@@ -124,7 +124,6 @@ export class MatrixChannel {
   private eyes: ReturnType<typeof setTimeout> | null = null
   private readonly taps = new Map<string, { off: () => void; lastAt: number }>()
   private readonly sweep: ReturnType<typeof setInterval>
-  private readonly sentTakeovers = new Set<string>()
   private readonly poison = new Map<string, number>() // event id → first failure time
   private readonly mediaCache = new Map<string, { id: string; path: string }>() // event id → saved file
   private approvals: ApprovalLink[]
@@ -261,16 +260,21 @@ export class MatrixChannel {
     const onState = (ev: MatrixEvent) => {
       if (ev.getRoomId() === this.room && ev.getType() === EventType.RoomMember && ev.getStateKey() === this.owner) this.setMembership(ev.getContent().membership)
     }
+    const onReceipt = (ev: MatrixEvent, room: Room) => {
+      if (room.roomId === this.room) this.onReceipt(ev.getContent(), room)
+    }
     const onLoggedOut = () => {
       log.error(`${this.id}: Matrix signed the bot out`)
       this.disconnect?.('signed out')
     }
     client.on(RoomEvent.Timeline, onTimeline)
+    client.on(RoomEvent.Receipt, onReceipt)
     client.on(ClientEvent.Sync, onSync)
     client.on(HttpApiEvent.SessionLoggedOut, onLoggedOut)
     client.on(RoomStateEvent.Events, onState)
     this.connOff.push(
       () => client.off(RoomEvent.Timeline, onTimeline),
+      () => client.off(RoomEvent.Receipt, onReceipt),
       () => client.off(ClientEvent.Sync, onSync),
       () => client.off(HttpApiEvent.SessionLoggedOut, onLoggedOut),
       () => client.off(RoomStateEvent.Events, onState),
@@ -449,6 +453,19 @@ export class MatrixChannel {
       if (this.state === 'connected') log.warn(line)
       else log.debug(line) // offline: the sync loop reports that already
     })
+  }
+
+  /** The owner read up to one of the room's events: in igor, up to the last message of ours before it. */
+  private onReceipt(content: Record<string, Record<string, Record<string, unknown>>>, room: Room) {
+    const read = new Set(Object.keys(content).filter((id) => content[id]['m.read']?.[this.owner]))
+    const events = room.getLiveTimeline().getEvents()
+    for (let i = events.findLastIndex((e) => read.has(e.getId()!)); i >= 0; i--) {
+      // a message's parts go out as igor-<its id>, igor-<its id>-f0…
+      const id = /^igor-(.+)/.exec(events[i].getUnsigned().transaction_id ?? events[i].getTxnId() ?? '')?.[1]
+      const { threads } = this.deps.s
+      const message = id && (threads.findMessage(id) ?? threads.findMessage(id.replace(/-f\d+$/, '')))
+      if (message) return threads.markRead(message.threadId, message.createdAt)
+    }
   }
 
   /** Admit one history event. Throws to retry later (cursor stays before it). */
@@ -771,14 +788,6 @@ export class MatrixChannel {
         this.onApprovalsChanged() // in case it was answered meanwhile
       },
     })
-  }
-
-  sendTakeover(t: Takeover) {
-    if (this.sentTakeovers.has(t.id)) return
-    this.sentTakeovers.add(t.id)
-    if (this.sentTakeovers.size > 100) this.sentTakeovers.delete(this.sentTakeovers.values().next().value!)
-    const link = joinUrl(this.deps.publicUrl(), t.url)
-    this.outbox.push({ label: `takeover ${t.id}`, send: () => this.sendText(takeoverText(t.reason, link), `takeover-${t.id}`).then(() => {}) })
   }
 
   /** Bus app events relevant to this channel. */
