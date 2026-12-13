@@ -1,0 +1,65 @@
+{
+  "id": "email",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Email",
+  "about": "Gmail, iCloud, Fastmail, Yahoo or any other mailbox.",
+  "category": "mail",
+  "noun": "mail",
+  "try": "Anything in my inbox I should deal with?",
+  "builtin": true,
+  "tools": {
+    "search": "read",
+    "read": "read",
+    "get_attachment": "read",
+    "list_folders": "read",
+    "send": {
+      "effect": "external",
+      "said": ["Sending an email", "Sent an email"]
+    },
+    "reply": {
+      "effect": "external",
+      "said": ["Replying to an email", "Replied to an email"]
+    },
+    "forward": {
+      "effect": "external",
+      "said": ["Forwarding an email", "Forwarded an email"]
+    },
+    "draft": {
+      "effect": "write",
+      "said": ["Drafting an email", "Drafted an email"]
+    },
+    "move": "write",
+    "trash": "write",
+    "mark": "write"
+  },
+  "watch": {
+    "what": "new email",
+    "match": {
+      "from": {
+        "in": ["fromAddress", "fromName", "from"],
+        "help": "sender name or address part, e.g. \"zoe@\" or \"Zoë Müller\""
+      },
+      "to": {
+        "in": ["to", "cc"],
+        "help": "recipient address part"
+      },
+      "subject": {
+        "in": ["subject"],
+        "help": "words in the subject"
+      },
+      "subjectContains": {
+        "in": ["subject"],
+        "help": "same as subject"
+      },
+      "thread": {
+        "in": ["references", "inReplyTo"],
+        "exact": true,
+        "help": "Message-ID of a sent email (\"<…@…>\") to catch replies to it"
+      }
+    },
+    "example": {
+      "from": "ana@"
+    }
+  }
+}
