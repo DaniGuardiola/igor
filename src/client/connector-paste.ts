@@ -99,33 +99,65 @@ export function parseSetupJson(text: string): PastedSetup | { error: string } | 
   return { error: 'That setup block has no "command" or "url" in it.' }
 }
 
-/** What a paste comes down to: its name, how it runs, and which of its values are still to be filled in. */
+/** What a paste comes down to: its name, how it runs, and what's still to be filled in. */
 export interface Setup {
   name: string
+  /** with a mark wherever something is missing: `fillIn` puts it there */
   transport: CustomTransport
-  /** variables or headers; `before`: what the value starts with ("Bearer ") */
-  missing: { key: string; before: string }[]
+  missing: Missing[]
+}
+interface Missing {
+  mark: string
+  label: string
+  /** not to be read over a shoulder: all but folders */
+  isSecret: boolean
 }
 
-/** "<YOUR_KEY>", "your-api-key", "${TOKEN}", "xxx": what docs write where a value goes */
+/** a whole variable or header that's only there to be replaced */
 const PLACEHOLDER = /^(<.*>|\$\{.+\}|\$\w+|\{\{?.+\}?\}|\[.+\]|x{3,}|\*{3,}|\.{3}|…|(your|my)[-_ ].+|.*[-_]here)$/i
+/** "<YOUR_KEY>", "${TOKEN}", "{api_key}", "[TOKEN]", "your-api-key", "token_here", "sk-xxxx", "/path/to/files": the same in the middle of something longer */
+const INSIDE = /<[a-z][^<>]*>|\$\{[^}]+\}|\{\{[^}]+\}\}|\{[a-z_][\w -]*\}|\[[a-z][a-z0-9]*[_ -][\w -]*\]|\byour[-_][\w-]+|\b[a-z][\w-]*[-_]here\b|[\w-]*x{4,}[\w-]*|\*{4,}|\/path\/to\/[^\s"':]*/gi
+const WORDS = /^\W+|\W+$|^(<|\$\{|\{)?(your|my)[-_ ]|[-_ ]here$/gi
 
-function keyed(pairs: [string, string][]): { values: Record<string, string>; missing: Setup['missing'] } {
-  const values: Record<string, string> = {}
-  const missing: Setup['missing'] = []
-  for (const [key, value] of pairs) {
-    const [, before, rest] = /^((?:Bearer|Token|Basic) )?([\s\S]*)$/i.exec(value.trim())!
-    const there = !!rest && !PLACEHOLDER.test(rest)
-    values[key] = there ? value.trim() : ''
-    if (!there) missing.push({ key, before: before ?? '' })
+/** Takes what's only an example out of what was pasted, and says what to ask for. */
+function marker() {
+  const missing: Missing[] = []
+  const known = new Map<string, string>()
+  const mark = (label: string, isSecret = true) => {
+    const it = `\0${missing.length}\0`
+    missing.push({ mark: it, label, isSecret })
+    return it
   }
-  return { values, missing }
+  /** `before`: the flag or the name it comes after */
+  const inside = (text: string, before = '') =>
+    text.replace(INSIDE, (found) => {
+      const isPath = found.startsWith('/path/to/')
+      const label = spoken(isPath ? before || 'folder' : found.replace(WORDS, '').replace(WORDS, '')) || spoken(before) || 'Key'
+      // the same one twice is asked for once, but two folders are two
+      const it = (!isPath && known.get(found)) || mark(/x{4}/i.test(label) ? spoken(before) || 'Key' : label, !isPath)
+      known.set(found, it)
+      return it
+    })
+  return {
+    missing,
+    inside,
+    pairs(pairs: [string, string][]) {
+      const out: Record<string, string> = {}
+      for (const [key, value] of pairs) {
+        const [, how = '', rest] = /^((?:Bearer|Token|Basic) )?([\s\S]*)$/i.exec(value.trim())!
+        out[key] = !rest || PLACEHOLDER.test(rest) ? how + mark(key) : inside(value.trim(), key)
+      }
+      return out
+    },
+  }
 }
 
 const title = (s: string) => {
   const words = s.replace(/[-_.\s]+/g, ' ').trim()
   return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 40)
 }
+/** "YOUR_API_KEY" and "--api-key" → "API key" */
+const spoken = (s: string) => title(s.toLowerCase()).replace(/\b(api|id|url)\b/gi, (w) => w.toUpperCase())
 
 /** "@modelcontextprotocol/server-github@1" → "Github", "/opt/tools/mcp_notes.py" → "Notes" */
 function nameOf(path: string): string {
@@ -155,21 +187,22 @@ function nameOfSite(url: URL): string {
 }
 
 function setup(p: PastedSetup): Setup | { error: string } {
+  const { inside, pairs, missing } = marker()
   if (p.kind === 'url') {
-    let url: URL
+    const url = inside(p.url)
     try {
-      url = new URL(p.url)
-      if (!/^https?:$/.test(url.protocol)) throw new Error()
+      const is = new URL(unmark(url, () => 'x'))
+      if (!/^https?:$/.test(is.protocol)) throw new Error()
+      return { name: p.name ? title(p.name) : nameOfSite(is), transport: { kind: 'url', url, headers: pairs(p.headers) }, missing }
     } catch {
       return { error: 'That web address should start with https://' }
     }
-    const { values, missing } = keyed(p.headers)
-    return { name: p.name ? title(p.name) : nameOfSite(url), transport: { kind: 'url', url: p.url, headers: values }, missing }
   }
-  const { values, missing } = keyed(p.env)
-  const npm = fromNpx(p.command, p.args)
+  const env = pairs(p.env)
+  const args = p.args.map((a, i) => inside(a, /^--?([a-z][\w-]*)/i.exec(a)?.[1] ?? /^--?([a-z][\w-]*)$/i.exec(p.args[i - 1] ?? '')?.[1]))
+  const npm = fromNpx(p.command, args)
   const name = p.name ? title(p.name) : nameOfCommand(p.command, p.args)
-  return { name, transport: npm ? { kind: 'npm', ...npm, env: values } : { kind: 'command', command: p.command, args: p.args, env: values }, missing }
+  return { name, transport: npm ? { kind: 'npm', ...npm, env } : { kind: 'command', command: p.command, args, env }, missing }
 }
 
 const ADDRESS = /^https?:\/\//i
@@ -236,13 +269,14 @@ export function readSetup(text: string): Setup | { error: string } | null {
   return setup({ kind: 'command', name: null, command: line?.program ?? args[0]!, args: line?.args ?? [], env: line?.env ?? [] })
 }
 
-/** with what was typed for the missing ones */
-export function fillIn({ transport: t, missing }: Setup, typed: Record<string, string>): CustomTransport {
-  const given = Object.fromEntries(
-    missing.map(({ key, before }) => {
-      const v = (typed[key] ?? '').trim()
-      return [key, v.toLowerCase().startsWith(before.toLowerCase()) ? v : before + v]
-    }),
-  )
-  return t.kind === 'url' ? { ...t, headers: { ...t.headers, ...given } } : { ...t, env: { ...t.env, ...given } }
+const unmark = (text: string, by: (mark: string) => string) => text.replace(/\0\d+\0/g, by)
+
+/** with what was typed for the missing ones, by their marks */
+export function fillIn({ transport: t }: Setup, typed: Record<string, string>): CustomTransport {
+  const value = (mark: string) => (typed[mark] ?? '').trim()
+  // "Bearer" may have been copied, too
+  const put = (text: string) => unmark(text, value).replace(/^(Bearer|Token|Basic) \1 /i, '$1 ')
+  const all = (pairs: Record<string, string | null>) => Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, put(v ?? '')]))
+  if (t.kind === 'url') return { ...t, url: unmark(t.url, (m) => encodeURIComponent(value(m))), headers: all(t.headers) }
+  return { ...t, args: t.args.map(put), env: all(t.env) }
 }

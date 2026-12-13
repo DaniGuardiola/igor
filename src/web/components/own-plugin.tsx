@@ -39,8 +39,10 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const read = readSetup(text)
   const setup = read && 'transport' in read ? read : null
   const name = named ?? setup?.name ?? ''
-  const isComplete = !!setup && !!name.trim() && setup.missing.every((m) => values[m.key]?.trim())
+  const isComplete = !!setup && !!name.trim() && setup.missing.every((m) => values[m.mark]?.trim())
   const problem = error ?? (isSettled && read && 'error' in read ? read.error : null)
+
+  const type = (mark: string, value: string) => setValues({ ...values, [mark]: value })
 
   const add = async (e: SubmitEvent) => {
     e.preventDefault()
@@ -121,8 +123,12 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
                   <Input value={name} onChange={(e) => setNamed(e.target.value)} maxLength={40} disabled={busy} autoComplete="off" />
                 </Field>
                 {setup?.missing.map((m) => (
-                  <Field key={m.key} label={m.key}>
-                    <SecretInput value={values[m.key] ?? ''} onChange={(e) => setValues({ ...values, [m.key]: e.target.value })} disabled={busy} {...PLAIN} autoComplete="new-password" label={m.key} />
+                  <Field key={m.mark + m.label} label={m.label}>
+                    {m.isSecret ? (
+                      <SecretInput value={values[m.mark] ?? ''} onChange={(e) => type(m.mark, e.target.value)} disabled={busy} {...PLAIN} autoComplete="new-password" label={m.label} />
+                    ) : (
+                      <Input value={values[m.mark] ?? ''} onChange={(e) => type(m.mark, e.target.value)} disabled={busy} {...PLAIN} />
+                    )}
                   </Field>
                 ))}
               </div>

@@ -65,8 +65,8 @@ test('setup blocks we cannot use say why; plain commands are not JSON', () => {
 
 const read = (text: string) => readSetup(text) as Setup
 const short = (text: string) => {
-  const { name, transport, missing } = read(text)
-  return [name, transport, missing.map((m) => m.key)]
+  const s = read(text)
+  return [s.name, fillIn(s, {}), s.missing.map((m) => m.label)]
 }
 
 test('anything from a server’s docs, in one field', () => {
@@ -94,7 +94,7 @@ test('anything from a server’s docs, in one field', () => {
   ])
   assert.deepEqual(short('claude mcp add --transport http acme https://mcp.acme.example/mcp --header "Authorization: Bearer YOUR_TOKEN"'), [
     'Acme',
-    { kind: 'url', url: 'https://mcp.acme.example/mcp', headers: { Authorization: '' } },
+    { kind: 'url', url: 'https://mcp.acme.example/mcp', headers: { Authorization: 'Bearer ' } },
     ['Authorization'],
   ])
   assert.deepEqual(short('claude mcp add -s user maps -e KEY=1 -- npx -y mcp-maps --fast'), ['Maps', npm('mcp-maps', ['--fast'], { KEY: '1' }), []])
@@ -110,7 +110,34 @@ test('what can’t be used is said', () => {
 
 test('the missing values are filled in; “Bearer” isn’t said twice', () => {
   const s = read('https://example.com/mcp\nAuthorization: Bearer <token>')
-  const at = (v: string) => fillIn(s, { Authorization: v })
+  const at = (v: string) => fillIn(s, { [s.missing[0]!.mark]: v })
   assert.deepEqual(at(' abc '), { kind: 'url', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer abc' } })
   assert.deepEqual(at('Bearer abc'), at('abc'))
+})
+
+test('what’s only an example inside a command or an address is asked for, too', () => {
+  const asked = (text: string) => read(text).missing.map((m) => m.label)
+  const filled = (text: string, ...typed: string[]) => {
+    const s = read(text)
+    const t = fillIn(s, Object.fromEntries(s.missing.map((m, i) => [m.mark, typed[i]!])))
+    return t.kind === 'url' ? [t.url, t.headers] : t.args
+  }
+  const ask = (text: string, labels: string[], typed: string[], is: unknown) => {
+    assert.deepEqual(asked(text), labels, text)
+    assert.deepEqual(filled(text, ...typed), is, text)
+  }
+  ask('npx -y mcp-maps --api-key YOUR_API_KEY --units metric', ['API key'], ['k1'], ['--api-key', 'k1', '--units', 'metric'])
+  ask('npx -y mcp-maps --key=<token>', ['Token'], ['k1'], ['--key=k1'])
+  ask('npx -y mcp-maps --key sk-xxxxxxxx', ['Key'], ['k1'], ['--key', 'k1'])
+  ask(`npx mcp-remote https://maps.example.com/mcp --header "Authorization: Bearer \${AUTH_TOKEN}"`, ['Auth token'], ['k1'], ['https://maps.example.com/mcp', '--header', 'Authorization: Bearer k1'])
+  ask('npx -y @acme/mcp-files /path/to/notes /path/to/other/files', ['Folder', 'Folder'], ['/a b', '/c'], ['/a b', '/c'])
+  ask('uvx mcp-git --repository /path/to/git/repo', ['Repository'], ['/r'], ['mcp-git', '--repository', '/r'])
+  ask('https://maps.example.com/mcp?apiKey=YOUR_KEY&v=2', ['Key'], ['a&b'], ['https://maps.example.com/mcp?apiKey=a%26b&v=2', {}])
+  ask('https://<your-workspace>.example.com/mcp\nX-Key: your-key', ['Workspace', 'X-Key'], ['acme', 'k'], ['https://acme.example.com/mcp', { 'X-Key': 'k' }])
+  ask('claude mcp add maps -e URL=https://{region}.example.com -- npx -y mcp-maps', ['Region'], ['eu'], [])
+  // the same one twice is one question
+  ask('npx -y mcp-maps --in {team} --out {team}', ['Team'], ['a'], ['--in', 'a', '--out', 'a'])
+  // these are meant as they are
+  for (const text of ['npx -y mcp-maps --glob "*.{js,ts}" --json \'{"a":1}\' --name my-maps', 'docker run -i --rm -e KEY acme/mcp', 'npx -y mcp-maps --dir /Users/sam/Notes [a]', 'uvx here-mcp'])
+    assert.deepEqual(asked(text), [], text)
 })
