@@ -48,7 +48,7 @@ export function Viewer({ files, children }: { files: FileToSee[]; children: Reac
       {children}
       <BaseDialog.Root open={open} onOpenChange={setOpen}>
         <BaseDialog.Portal>
-          <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-black/88 backdrop-blur-md transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+          <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-black/94 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
           <BaseDialog.Popup
             onKeyDown={(e) => {
               const to = e.key === 'ArrowLeft' ? before : e.key === 'ArrowRight' ? after : null

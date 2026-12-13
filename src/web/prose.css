@@ -141,6 +141,12 @@
     background: none;
     font-size: 13px;
   }
+  [data-streamdown='code-block-actions'] {
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+  }
 
   .table-box {
     position: relative;
