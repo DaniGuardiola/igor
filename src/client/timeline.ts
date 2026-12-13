@@ -21,7 +21,8 @@ export type TimelineItem =
   | (Said & { kind: 'user'; message: Message; reactions: string[]; seen: boolean })
   /** `message`: the stored one, of which this can be a part; null: it's being written */
   | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; isFirst: boolean; live: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
-  | { kind: 'note'; key: string; message: Message }
+  /** isNow: nothing came after it */
+  | { kind: 'note'; key: string; message: Message; isNow: boolean }
   | { kind: 'approval'; key: string; approval: Approval }
   | { kind: 'takeover'; key: string; takeover: Takeover }
   | { kind: 'helper'; key: string; task: Thread }
@@ -176,6 +177,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     })
   }
 
+  const newest = s.messages.findLast((m) => m.parts.length)
   for (const m of s.messages) {
     // only for the assistant to read (its `context`)
     if ((m.role === 'system' && !m.parts.length) || inside.has(m.id)) continue
@@ -184,7 +186,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     flushOutcomes(m.createdAt)
     pushDay(m.createdAt)
     if (m.role === 'user') pushUser(m)
-    else if (m.role === 'system') items.push({ kind: 'note', key: m.id, message: m })
+    else if (m.role === 'system') items.push({ kind: 'note', key: m.id, message: m, isNow: m === newest && !s.running && !s.hasNewer && !pending.length })
     else {
       const ends = isLast(m)
       const list = pieces.get(m) ?? [{ parts: m.parts, next: null }]

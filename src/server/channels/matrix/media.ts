@@ -1,26 +1,5 @@
-// Encrypted attachments (Matrix spec "v2", AES-256-CTR + sha256), and SVG → PNG for bot avatars.
-import { execFile } from 'node:child_process'
+// Encrypted attachments (Matrix spec "v2", AES-256-CTR + sha256).
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-
-/** A 512 px PNG of an SVG file, drawn by macOS Quick Look; null where that isn't available. */
-export async function svgToPng(file: string): Promise<Buffer | null> {
-  if (process.platform !== 'darwin') return null
-  const dir = await mkdtemp(path.join(tmpdir(), 'igor-svg-'))
-  try {
-    const src = path.join(dir, 'avatar.svg')
-    await copyFile(file, src)
-    await new Promise<void>((resolve, reject) => execFile('/usr/bin/qlmanage', ['-t', '-s', '512', '-o', dir, src], { timeout: 20_000 }, (err) => (err ? reject(err) : resolve())))
-    const png = await readFile(path.join(dir, 'avatar.svg.png'))
-    return png.subarray(1, 4).toString('latin1') === 'PNG' ? png : null
-  } catch {
-    return null
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
-  }
-}
 
 export const MAX_INBOUND_BYTES = 10 * 1024 * 1024
 export const MAX_OUTBOUND_BYTES = 50 * 1024 * 1024

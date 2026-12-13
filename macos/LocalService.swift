@@ -20,7 +20,7 @@ struct LocalService {
 
     private func read(_ arguments: [String], _ done: @escaping (LocalState) -> Void) {
         run(arguments) { _, out, error in
-            done((try? JSONDecoder().decode(LocalState.self, from: out)) ?? LocalState(state: .failing, detail: "igor's own files can't be run. Download igor again.", log: String(decoding: error, as: UTF8.self)))
+            done((try? JSONDecoder().decode(LocalState.self, from: out)) ?? LocalState(state: .failing, detail: "igor’s own files can’t be run. Download igor again.", log: String(decoding: error, as: UTF8.self)))
         }
     }
 

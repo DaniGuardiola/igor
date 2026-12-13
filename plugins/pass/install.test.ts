@@ -28,7 +28,7 @@ test('a failed step stops there, says why, and leaves it not installed', async (
   const root = tmp()
   const l = { runtime: path.join(root, 'runtime') }
   const { run, download, calls } = fakeRunner({ files: [], fail: (c) => c.args[0] === 'install' })
-  await assert.rejects(installPass(l, { run, download, bun: 'bun', progress: () => {} }), /Installing its packages didn't work: .*could not reach the registry/)
+  await assert.rejects(installPass(l, { run, download, bun: 'bun', progress: () => {} }), /Installing its packages didn’t work: .*could not reach the registry/)
   assert.ok(!calls.some((c) => c.args.some((a) => a.endsWith('tsc'))))
   assert.equal(passPackage(l), null)
 })

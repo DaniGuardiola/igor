@@ -66,7 +66,7 @@ function rowsToRecord(rows: KvRow[], what: 'variable' | 'header'): { record: Rec
     if (!(what === 'variable' ? ENV_KEY : HEADER_KEY).test(key)) {
       return {
         record,
-        error: what === 'variable' ? `“${key}” can only use letters, numbers and _.` : `“${key}” isn't a valid header name.`,
+        error: what === 'variable' ? `“${key}” can only use letters, numbers and _.` : `“${key}” isn’t a valid header name.`,
       }
     }
     if (key in record) return { record, error: `“${key}” is listed twice.` }
@@ -134,7 +134,7 @@ export function transportFromDraft(input: TransportDraft): { transport: CustomTr
     if (word.error) return { transport: null, error: `Command: ${word.error}` }
     const command = (word.args[0] ?? '').trim()
     const pkg = npmPackage(d.package)
-    if (d.kind === 'npm' && !pkg) return { transport: null, error: d.package.trim() ? "That isn't the name of an npm package." : 'Type the name of the package.' }
+    if (d.kind === 'npm' && !pkg) return { transport: null, error: d.package.trim() ? 'That isn’t the name of an npm package.' : 'Type the name of the package.' }
     if (d.kind === 'command' && !command) return { transport: null, error: 'Type the command to run.' }
     const split = splitArgs(d.args)
     if (split.error) return { transport: null, error: split.error }
@@ -349,7 +349,7 @@ export function TestResultView({ result, className }: { result: ConnectorTestRes
       <div ref={ref} role="status" className={cn('flex items-start gap-2.5 rounded-xl bg-destructive-soft px-3.5 py-3 text-[13.5px] leading-snug text-destructive', className)}>
         <XCircle className="mt-0.5 size-4 shrink-0" />
         <div className="min-w-0">
-          <p className="font-medium">Couldn't connect</p>
+          <p className="font-medium">Couldn’t connect</p>
           <p className="mt-0.5 break-words text-destructive/90">{result.error ?? 'It stopped before answering.'}</p>
         </div>
       </div>

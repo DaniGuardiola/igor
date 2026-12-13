@@ -39,7 +39,7 @@ export function pickAssistant(agents: Agent[], words: string[], piped: boolean):
   const name = (words[0] ?? '').toLowerCase()
   const quoted = words.length === 2 && !/\s/.test(name) && /\s/.test(words[1].trim())
   if (!named && words.length > 1 && (quoted || agents.some((a) => mistakes(name, a.name.toLowerCase()) <= (a.name.length > 5 ? 2 : 1))))
-    throw new CliError(`There's no assistant called ${words[0]}. You have: ${agents.map((a) => a.name).join(', ')}.\nNothing was sent. If that is part of the question, put all of it in quotes.`, 2)
+    throw new CliError(`There’s no assistant called ${words[0]}. You have: ${agents.map((a) => a.name).join(', ')}.\nNothing was sent. If that is part of the question, put all of it in quotes.`, 2)
   return {
     agent: named ?? agents[0],
     text: words
@@ -105,7 +105,7 @@ export class Answer {
     if (custom?.name === IgorEvent.message) this.message(custom.value)
     if (custom?.name === IgorEvent.approval) this.approval(custom.value)
     if (custom?.name === IgorEvent.takeover && custom.value?.status === 'requested')
-      this.emit({ type: 'link', title: `Needs your hands in its computer: ${custom.value.reason}`, url: this.web + custom.value.url })
+      this.emit({ type: 'link', title: `Needs your hands in the computer: ${custom.value.reason}`, url: this.web + custom.value.url })
     if (custom?.name === IgorEvent.run && custom.value?.status !== 'running') this.ended = { run: custom.value.runId, status: custom.value.status, joined: custom.value.runId === this.joined }
   }
 
@@ -204,7 +204,7 @@ export async function ask(c: Connection, agent: Agent, text: string, emit: Emit,
       if (!(e instanceof NotRunningError) && !(e instanceof TypeError)) throw e
     }
     // the connection was cut: igor restarts, or the network went away for a moment
-    if (++lost > 30) throw new NotRunningError("igor stopped answering. The assistant's answer will be in igor when it is back.")
+    if (++lost > 30) throw new NotRunningError('igor stopped answering. The assistant’s answer will be in igor when it is back.')
     await new Promise((r) => setTimeout(r, 1_000))
   }
 }
@@ -266,18 +266,18 @@ export class Printer {
       const open = this.waiting.get(e.id)
       this.waiting.delete(e.id)
       open?.abort()
-      if (open) this.aside(e.status === 'approved' ? 'Allowed.' : e.status === 'denied' ? 'Not allowed.' : 'Nobody answered in time, so it counts as a no.')
+      if (open) this.aside(e.status === 'approved' ? 'You said yes.' : e.status === 'denied' ? 'You said no.' : 'No answer, so it didn’t.')
       return
     }
     const closed = new AbortController()
     this.waiting.set(e.id, closed)
     const detail = plain(e.detail).trim()
-    this.aside(`\nIt wants your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
+    this.aside(`\nNeeds your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
     if (!canAsk()) return this.aside('Answer it in igor, in the app or in a browser.')
     // one question at a time
     this.queue = this.queue.then(async () => {
       if (closed.signal.aborted) return
-      const yes = await askYesNo('Allow this?', closed.signal)
+      const yes = await askYesNo('OK?', closed.signal)
       if (yes === null || closed.signal.aborted) return
       await request(this.c, `/api/approvals/${encodeURIComponent(e.id)}`, { body: { approved: yes } }).catch((err) => this.aside(String(err.message)))
     })

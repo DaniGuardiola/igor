@@ -4,6 +4,7 @@
 //   anything else → thinking, two tool steps, streamed answer
 // What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
+import { SEARCH_PAGE } from '../../../shared/api'
 import type { MessagesPage, PostMessageInput, TurnOutcome } from '../../../shared/api'
 import { toolWords } from '../../../shared/tool-labels'
 import { excerpt, oneLine, searchWords, visibleText } from '../../../server/threads/visible'
@@ -274,9 +275,9 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
 }
 
 /** messages of the main chats with all these words in them; the last one may be the start of a word */
-function search(query: string): SearchHit[] {
+function search(query: string, after?: string): SearchHit[] {
   const words = searchWords(query)
-  return agents
+  const all = agents
     .flatMap((a) =>
       log(a.mainThreadId).messages.flatMap((m): SearchHit[] => {
         const found = m.role === 'system' ? null : excerpt(visibleText(m.parts), words)
@@ -284,7 +285,8 @@ function search(query: string): SearchHit[] {
       }),
     )
     .sort((a, b) => (a.at < b.at ? 1 : -1))
-    .slice(0, 30)
+  const from = all.findIndex((h) => h.messageId === after) + 1
+  return all.slice(from, from + SEARCH_PAGE)
 }
 
 function pageOf(list: Message[], o: { before?: string; after?: string; around?: string; limit: number }): Pick<MessagesPage, 'messages' | 'hasMore' | 'hasNewer'> {
@@ -333,7 +335,7 @@ export function threadRoutes(app: Hono) {
     })
     return c.json(news.sort((a, b) => (a.at < b.at ? -1 : 1)))
   })
-  app.get('/api/search', (c) => c.json((c.req.query('q') ?? '').trim().length < 2 ? [] : search(c.req.query('q')!.slice(0, 100))))
+  app.get('/api/search', (c) => c.json((c.req.query('q') ?? '').trim().length < 2 ? [] : search(c.req.query('q')!.slice(0, 100), c.req.query('after'))))
   app.get('/api/threads/:id', (c) => {
     const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
     const thread = agent ? main(agent) : taskById(c.req.param('id'))
@@ -413,7 +415,7 @@ export function threadRoutes(app: Hono) {
         role: 'system',
         source: 'system',
         parts: [
-          { type: 'text', text: `${brain.name} is signed out.`, problem: true },
+          { type: 'text', text: `${brain.name} is signed out.`, problem: true, retry: id },
           { type: 'action', action: 'sign_in_brain', target: brain.id, title: `Sign in to ${brain.name}` },
         ],
       })

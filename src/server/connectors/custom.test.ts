@@ -63,16 +63,16 @@ test('a connector from npm: the package is checked, its values stay when the way
 
 test("npm's errors in plain words", () => {
   const say = (line: string, pkg?: string) => explainNpm(['npm warn something', `npm error ${line}`], pkg)
-  assert.equal(say('code E404', '@scope/server@1.2'), "There's no package called @scope/server on npm. Check its name.")
+  assert.equal(say('code E404', '@scope/server@1.2'), 'There’s no package called @scope/server on npm. Check its name.')
   assert.match(say('code ETARGET', 'server@9')!, /no version like that on npm: server@9/)
-  assert.match(say('could not determine executable to run', 'left-pad')!, /left-pad isn't something that can be run/)
+  assert.match(say('could not determine executable to run', 'left-pad')!, /left-pad isn’t something that can be run/)
   assert.match(say('code ENOTFOUND')!, /internet connection/)
   assert.equal(say('something new'), null)
   // Bun's, where there is no npm
   const bun = (line: string, pkg = 'server') => explainNpm(['Resolving dependencies', line], pkg)
-  assert.equal(bun('error: GET https://registry.npmjs.org/@scope%2fserver - 404', '@scope/server'), "There's no package called @scope/server on npm. Check its name.")
+  assert.equal(bun('error: GET https://registry.npmjs.org/@scope%2fserver - 404', '@scope/server'), 'There’s no package called @scope/server on npm. Check its name.')
   assert.match(bun('error: No version matching "9" found for specifier "server" (but package exists)', 'server@9')!, /no version like that on npm: server@9/)
-  assert.match(bun('error: could not determine executable to run for package left-pad', 'left-pad')!, /left-pad isn't something that can be run/)
+  assert.match(bun('error: could not determine executable to run for package left-pad', 'left-pad')!, /left-pad isn’t something that can be run/)
   assert.match(bun('error: ConnectionRefused downloading package manifest server')!, /internet connection/)
   // the server's own words aren't npm's
   assert.equal(explainNpm(['Error: 404 E404 from the API', 'error: API_KEY is missing']), null)

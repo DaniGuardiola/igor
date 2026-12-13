@@ -50,36 +50,47 @@ export function safeFileName(name: string): string {
   return (cleaned || 'file').slice(-120)
 }
 
-const MIME_BY_EXT: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.heic': 'image/heic',
-  '.svg': 'image/svg+xml',
-  '.pdf': 'application/pdf',
-  '.txt': 'text/plain',
-  '.md': 'text/markdown',
-  '.csv': 'text/csv',
-  '.json': 'application/json',
-  '.zip': 'application/zip',
-  '.mp3': 'audio/mpeg',
-  '.m4a': 'audio/mp4',
-  '.ogg': 'audio/ogg',
-  '.oga': 'audio/ogg',
-  '.opus': 'audio/ogg',
-  '.wav': 'audio/wav',
-  '.webm': 'audio/webm',
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
+const TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  svg: 'image/svg+xml',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  html: 'text/html',
+  ics: 'text/calendar',
+  json: 'application/json',
+  zip: 'application/zip',
+  gz: 'application/gzip',
+  tgz: 'application/gzip',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  wav: 'audio/wav',
+  webm: 'video/webm',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 }
 
-export function guessMime(name: string): string {
-  return MIME_BY_EXT[path.extname(name).toLowerCase()] ?? 'application/octet-stream'
-}
+/** What a file is, by its name; null: nobody knows. */
+export const typeOf = (name: string): string | null => TYPES[path.extname(name).slice(1).toLowerCase()] ?? null
 
 export const isImage = (mime: string) => /^image\/(png|jpe?g|gif|webp)$/i.test(mime)
+
+const UNKNOWN = 'application/octet-stream'
 
 /** Store bytes as a new file. */
 export function saveFile(input: { name: string; mime?: string | null; data: Uint8Array; threadId?: string | null }): StoredFile {
@@ -87,25 +98,60 @@ export function saveFile(input: { name: string; mime?: string | null; data: Uint
   fs.mkdirSync(paths.files, { recursive: true })
   const id = nanoid(16)
   const name = path.basename(input.name || 'file')
-  const mime = input.mime && input.mime !== 'application/octet-stream' ? input.mime : guessMime(name)
   const file = path.join(paths.files, `${id}-${safeFileName(name)}`)
   fs.writeFileSync(file, input.data, { mode: 0o600 })
-  const createdAt = now()
-  getDb()
-    .prepare('INSERT INTO file (id, thread_id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, input.threadId ?? null, name, mime, input.data.byteLength, file, createdAt)
-  return { id, threadId: input.threadId ?? null, name, mime, size: input.data.byteLength, path: file, createdAt }
+  return indexFile({ id, threadId: input.threadId ?? null, name, mime: input.mime && input.mime !== UNKNOWN ? input.mime : (typeOf(name) ?? UNKNOWN), size: input.data.byteLength, path: file })
 }
 
-/** Register an existing file on disk (copied into igor's files folder so it outlives the original). */
-export function importFile(src: string, opts: { name?: string; mime?: string; threadId?: string | null } = {}): StoredFile {
-  const data = fs.readFileSync(src)
-  return saveFile({ name: opts.name ?? path.basename(src), mime: opts.mime, data, threadId: opts.threadId })
+function indexFile(f: Omit<StoredFile, 'createdAt'>): StoredFile {
+  const createdAt = now()
+  getDb().prepare('INSERT INTO file (id, thread_id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(f.id, f.threadId, f.name, f.mime, f.size, f.path, createdAt)
+  return { ...f, createdAt }
+}
+
+/** A file that is in igor's files folder already (`file`: its real path). */
+export function fileAt(file: string, threadId: string, name = path.basename(file)): StoredFile {
+  const row = getDb().prepare('SELECT * FROM file WHERE path = ?').get(file) as FileRow | undefined
+  if (row) return toFile(row)
+  return indexFile({ id: nanoid(16), threadId, name, mime: typeOf(name) ?? UNKNOWN, size: fs.statSync(file).size, path: file })
 }
 
 export function getFile(id: string): StoredFile | null {
   const row = getDb().prepare('SELECT * FROM file WHERE id = ?').get(id) as FileRow | undefined
   return row ? toFile(row) : null
+}
+
+export interface ChatFile {
+  name: string
+  agentId: string | null
+  /** the message of the assistant's own chat it's in */
+  messageId: string | null
+}
+
+/** What igor knows of the files in its files folder, by their path in it. */
+export function chatFiles(): Map<string, ChatFile> {
+  const rows = getDb()
+    .prepare(
+      `WITH sent AS (
+         SELECT p.value ->> '$.fileId' AS file_id, t.agent_id, m.id AS message_id
+         FROM message m JOIN thread t ON t.id = m.thread_id AND t.kind = 'main', json_each(m.parts) p
+         WHERE instr(m.parts, '"type":"file"') AND p.value ->> '$.type' = 'file' GROUP BY file_id)
+       SELECT f.path, f.name, coalesce(sent.agent_id, t.agent_id) AS agentId, sent.message_id AS messageId
+       FROM file f LEFT JOIN sent ON sent.file_id = f.id LEFT JOIN thread t ON t.id = f.thread_id`,
+    )
+    .all() as unknown as (ChatFile & { path: string })[]
+  const root = fs.realpathSync(paths.files)
+  return new Map(rows.map(({ path: p, ...f }) => [path.relative(p.startsWith(root + path.sep) ? root : paths.files, p), f]))
+}
+
+/** The owner renamed one, put it in the trash or took it out again (or a folder of them): a chat still finds it. Paths in the files folder. */
+export function filesMoved(from: string, to: string) {
+  const isRenamed = path.basename(from) !== path.basename(to) && !to.startsWith('.') && !from.startsWith('.')
+  for (const root of new Set([paths.files, fs.realpathSync(paths.files)])) {
+    const at = { from: path.join(root, from), to: path.join(root, to) }
+    getDb().prepare(`UPDATE file SET path = :to || substr(path, length(:from) + 1) WHERE path = :from OR substr(path, 1, length(:from) + 1) = :from || '/'`).run(at)
+    if (isRenamed) getDb().prepare('UPDATE file SET name = ? WHERE path = ?').run(path.basename(to), at.to)
+  }
 }
 
 /** Files that still exist on disk, in the given order; unknown ids are skipped. */
@@ -125,20 +171,4 @@ export function assignFileThread(id: string, threadId: string) {
 
 export function toUploaded(f: StoredFile): UploadedFile {
   return { id: f.id, name: f.name, mime: f.mime, size: f.size }
-}
-
-/** Absolute path + mime for a file the brain should see as an image, or null. */
-export function imageForBrain(id: string): { path: string; mime: string } | null {
-  const f = getFile(id)
-  if (!f || !isImage(f.mime) || !fs.existsSync(f.path)) return null
-  return { path: f.path, mime: f.mime }
-}
-
-export function deleteFile(id: string) {
-  const f = getFile(id)
-  if (!f) return
-  try {
-    fs.rmSync(f.path, { force: true })
-  } catch {}
-  getDb().prepare('DELETE FROM file WHERE id = ?').run(id)
 }

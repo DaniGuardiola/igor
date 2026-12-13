@@ -11,7 +11,7 @@ export type FakeStep =
   /** what the last tool said, word for word */
   | { result: true }
   | { wait: number; /** ignore interrupts while waiting (simulates a stuck brain) */ stubborn?: boolean }
-  | { error: string }
+  | { error: string; /** what kind it is (brains/errors.ts) */ code?: string }
   | { throw: string }
 
 export interface FakeTurn {
@@ -208,7 +208,7 @@ class FakeSession implements BrainSession {
         } else if ('wait' in step) {
           await this.pause(step.wait, !!step.stubborn)
         } else if ('error' in step) {
-          yield { type: 'RUN_ERROR', message: step.error }
+          yield { type: 'RUN_ERROR', message: step.error, code: step.code }
           return
         } else if ('throw' in step) {
           throw new Error(step.throw)

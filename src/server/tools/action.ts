@@ -8,7 +8,7 @@ import { BUILTINS } from '../plugins/builtin'
 export const ACTION_TITLE_MAX = 60
 export const ACTION_NOTE_MAX = 160
 /** actions whose card points at something specific */
-const TARGETED = new Set<ActionKind>(['open_connector', 'sign_in_brain'])
+const TARGETED = new Set<ActionKind>(['open_connector', 'add_connector', 'sign_in_brain'])
 export const BRAIN_IDS = ['claude', 'chatgpt'] as const
 
 /** An id, or a name: "Proton Mail" is mail, and the id of others is what their name comes to ("Home Assistant" is homeassistant). */

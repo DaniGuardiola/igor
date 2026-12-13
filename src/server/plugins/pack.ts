@@ -40,7 +40,7 @@ export function packFolder(dir: string): Pack {
       else {
         const file = path.join(dir, name)
         if (!e.isFile()) throw new Error(`${name} is a link.`)
-        if (!belongs(name)) throw new Error(`${name} can't be part of a plugin.`)
+        if (!belongs(name)) throw new Error(`${name} can’t be part of a plugin.`)
         if (fs.statSync(file).size > MAX_PACK_BYTES) throw new Error(`${name} is too big.`)
         found[name] = text(name, fs.readFileSync(file))
       }
@@ -108,7 +108,7 @@ function text(name: string, bytes: Buffer) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    throw new Error(`${name} isn't text.`)
+    throw new Error(`${name} isn’t text.`)
   }
 }
 
@@ -116,14 +116,14 @@ function text(name: string, bytes: Buffer) {
 function check(files: Record<string, string>, bytes: string): Manifest {
   const names = Object.keys(files)
   for (const name of names) {
-    if (!belongs(name)) throw new Error(`${name} can't be part of a plugin.`)
+    if (!belongs(name)) throw new Error(`${name} can’t be part of a plugin.`)
     if (files[name].includes('\r')) throw new Error(`${name} has Windows line endings.`)
-    if (NOT_PLAIN.test(files[name])) throw new Error(`${name} has characters that can't be seen.`)
+    if (NOT_PLAIN.test(files[name])) throw new Error(`${name} has characters that can’t be seen.`)
   }
   // a Mac's disk takes them for the same file
   if (new Set(names.map((n) => n.toLowerCase())).size < names.length) throw new Error('Two of its files have the same name.')
   if (names.length > MAX_FILES) throw new Error(`It has more than ${MAX_FILES} files.`)
-  if (Buffer.byteLength(bytes) > MAX_PACK_BYTES) throw new Error(`It's bigger than ${MAX_PACK_BYTES / 1000} KB.`)
+  if (Buffer.byteLength(bytes) > MAX_PACK_BYTES) throw new Error(`It’s bigger than ${MAX_PACK_BYTES / 1000} KB.`)
   for (const name of ['igor.json', 'icon.svg']) if (!Object.hasOwn(files, name)) throw new Error(`It has no ${name}.`)
 
   const m = parseManifest(files['igor.json'])

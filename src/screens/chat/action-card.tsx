@@ -1,18 +1,23 @@
 // A card the assistant put in its reply (show_action): a title, a short note and one button that
 // takes you somewhere in the app. Cards only navigate (or open a dialog); they never change anything.
 import type { ReactNode } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
+import { api, humanError } from '@client/api'
+import { endsSoon } from '@client/brains'
+import { host } from '@client/host'
+import { canRetry } from '@client/tasks'
 import { usePlugins } from '@client/plugins'
-import { useBrains, useConnectors } from '@client/queries'
-import { Appear, Icon, Link, Text, View, type IconType } from '@ui'
-import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, Plus, Settings, SlidersHorizontal } from '@ui/icons'
+import { useBrains, useConnectors, useTasks } from '@client/queries'
+import { Appear, Button, Icon, Link, Text, View, type IconType } from '@ui'
+import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, RotateCcw, Settings, SlidersHorizontal } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 import { Done, Line, Quiet } from './line'
 import { useChatAgent } from './task-link'
 
 const BUTTON: Record<ActionKind, string> = {
   open_connector: 'Set up',
-  add_connector: 'Add a plugin',
+  add_connector: 'Open Plugins',
   connect_matrix: 'Set up Matrix',
   sign_in_brain: 'Sign in',
   open_settings: 'Open Settings',
@@ -23,7 +28,7 @@ const BUTTON: Record<ActionKind, string> = {
 
 const ICON: Record<ActionKind, IconType> = {
   open_connector: Plug,
-  add_connector: Plus,
+  add_connector: Plug,
   connect_matrix: MessageSquare,
   sign_in_brain: Brain,
   open_settings: Settings,
@@ -32,14 +37,20 @@ const ICON: Record<ActionKind, IconType> = {
   take_over: Hand,
 }
 
-/** where the card leads, and whether that's done already */
+/** where the card leads, what its button says, and whether that's done already: what ends soon isn't */
 function useAction(part: ActionPart) {
   const href = actionPath(part, useChatAgent().slug)
   const is = (p: { id: string }) => part.action === 'open_connector' && p.id === part.target
   const connector = useConnectors().data?.find(is)
   const plugin = usePlugins().data?.find(is)
   const brain = useBrains().data?.find((b) => part.action === 'sign_in_brain' && b.id === part.target)
-  return { href, logo: (connector ?? plugin)?.icon, isDone: connector?.state === 'ready' || brain?.state === 'ready' }
+  const fix = connector?.link?.fix
+  return {
+    href,
+    logo: (connector ?? plugin)?.icon,
+    label: part.target === 'backups' ? 'Open Backups' : fix ? (fix.kind === 'connect' ? fix.label : 'Open') : BUTTON[part.action],
+    isDone: (connector?.state === 'ready' && !fix) || (brain?.state === 'ready' && !endsSoon(brain)),
+  }
 }
 
 const DoneLine = ({ href, children }: { href: string; children: string }) => (
@@ -48,8 +59,8 @@ const DoneLine = ({ href, children }: { href: string; children: string }) => (
   </Link>
 )
 
-function Go({ part, href }: { part: ActionPart; href: string }) {
-  const label = BUTTON[part.action]
+function Go({ part }: { part: ActionPart }) {
+  const { href, label } = useAction(part)
   return (
     <Link
       href={href}
@@ -81,19 +92,33 @@ export function ActionCard({ part }: { part: ActionPart }) {
           {part.note ? <Text className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{part.note}</Text> : null}
         </View>
       </View>
-      <Go part={part} href={href} />
+      <Go part={part} />
     </Appear>
   )
 }
 
-/** Something went wrong, and what puts it right. */
-export function ProblemCard({ text, action }: { text: string; action?: ActionPart }) {
-  return action ? <Fixable text={text} action={action} /> : <Problem text={text} />
+/** Something went wrong, and what puts it right. `again`: the thread to try again, which is this chat while that's the last of it (`isNow`), or a task. */
+export function ProblemCard({ text, action, again, isNow = false }: { text: string; action?: ActionPart; again?: string; isNow?: boolean }) {
+  const task = useTasks(useChatAgent().id).data?.find((t) => t.id === again)
+  const button = again && (task ? canRetry(task) : isNow) ? <TryAgain id={again} /> : null
+  return action ? <Fixable text={text} action={action} then={button} /> : <Problem text={text} button={button} />
 }
 
-function Fixable({ text, action }: { text: string; action: ActionPart }) {
+function Fixable({ text, action, then }: { text: string; action: ActionPart; then: ReactNode }) {
   const { href, isDone } = useAction(action)
-  return isDone ? <DoneLine href={href}>{text}</DoneLine> : <Problem text={text} button={<Go part={action} href={href} />} />
+  if (!isDone) return <Problem text={text} button={<Go part={action} />} />
+  return then ? <Problem text={text} button={then} /> : <DoneLine href={href}>{text}</DoneLine>
+}
+
+function TryAgain({ id }: { id: string }) {
+  const retry = useMutation({ mutationFn: () => api.retry(id), onError: (e) => host.error(humanError(e)) })
+  return (
+    <View className="ml-12 self-start sm:ml-0 sm:self-center">
+      <Button variant="outline" size="sm" icon={RotateCcw} loading={retry.isPending} onPress={() => retry.mutate()}>
+        Try again
+      </Button>
+    </View>
+  )
 }
 
 const Problem = ({ text, button }: { text: string; button?: ReactNode }) => (

@@ -404,7 +404,7 @@ test('nothing a plugin says gets out of the summary’s text', { timeout: 60_000
   const pr = await pullRequest(root, () =>
     fs.writeFileSync(path.join(root, 'registry/tides.json'), JSON.stringify({ repo: 'acme/igor-tides', path: '', commit: bad, version: '1.0.0', sha256: 'a'.repeat(64) })),
   )
-  assert.match(pr.text, /package\.json can't be part of a plugin/)
+  assert.match(pr.text, /package\.json can’t be part of a plugin/)
   fs.rmSync(path.join(acme, 'package.json'))
   const good = commit(acme)
   pr.close()

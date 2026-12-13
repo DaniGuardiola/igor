@@ -1,8 +1,7 @@
 // A provider's sign-in that ends by itself (Claude's, about a month after it was made) is said in an assistant's chat a
 // week before and the day before, so it reaches the owner's phone too, not only igor's settings. Once each.
-import type { Agent, BrainStatus } from '@shared/types'
+import type { ActionPart, Agent, BrainStatus } from '@shared/types'
 import { bus } from '../bus'
-import { settings } from '../config'
 import { kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import { ownerTimezone } from '../owner'
@@ -18,16 +17,16 @@ const STAGES = [
 ] as const
 
 /** What to say about this sign-in now, and how to remember it was said; null: nothing (now, or anymore). */
-export function reminderFor(b: BrainStatus, now: number, said: readonly string[], o: { url: string; timeZone: string }): { key: string; text: string } | null {
+export function reminderFor(b: BrainStatus, now: number, said: readonly string[], timeZone: string): { key: string; card: ActionPart } | null {
   const ends = b.account?.kind === 'subscription' && b.account.endsAt ? Date.parse(b.account.endsAt) : NaN
   if (Number.isNaN(ends) || now >= ends) return null
   const stage = STAGES.find((s) => now >= ends - s.before)
   if (!stage) return null
   const key = `${b.id} ${b.account!.endsAt} ${stage.id}`
   if (said.includes(key)) return null
-  const date = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: o.timeZone }).format(ends)
+  const date = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone }).format(ends)
   const when = stage.id === 'day' ? 'within a day' : `on ${date}`
-  return { key, text: `${b.name}’s sign-in ends ${when}. Sign in again here: ${o.url}/settings/brains` }
+  return { key, card: { type: 'action', action: 'sign_in_brain', target: b.id, title: `${b.name}’s sign-in ends ${when}` } }
 }
 
 /** whose chat says it: one that thinks with it, the one on Matrix if there is one */
@@ -44,11 +43,11 @@ export function startSignInReminders(s: Services, now = Date.now): () => void {
     try {
       const said = kvGet<string[]>(KEY) ?? []
       for (const b of await s.brains.status()) {
-        const r = reminderFor(b, now(), said, { url: settings().publicUrl, timeZone: ownerTimezone() })
+        const r = reminderFor(b, now(), said, ownerTimezone())
         if (!r) continue
         const agent = whoSays(s.agents.list(), b.id, (a) => !!s.matrix.status(a.id)?.roomId)
         if (!agent) continue
-        s.conversation.deliver(agent.mainThreadId, { role: 'system', parts: [{ type: 'text', text: r.text }], source: 'system', push: true })
+        s.conversation.deliver(agent.mainThreadId, { role: 'system', parts: [r.card], source: 'system', push: true })
         said.push(r.key)
         kvSet(KEY, said.slice(-20))
         log.info(`told ${agent.slug} that ${b.name}'s sign-in ends soon`)

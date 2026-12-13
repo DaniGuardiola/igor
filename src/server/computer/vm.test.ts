@@ -61,7 +61,7 @@ test('vmMounts: only agents, shared, files and their history (rw) and computer/r
     { location: paths.history, writable: true },
     { location: RUNTIME_DIR, writable: false },
   ])
-  const forbidden = [paths.secrets, paths.providers, paths.connectors, paths.channels, paths.logs, paths.db, paths.settings]
+  const forbidden = [paths.secrets, paths.connectors, paths.channels, paths.logs, paths.db, paths.settings]
   for (const { location } of m) {
     assert.notEqual(location, HOME)
     assert.notEqual(location, paths.home)

@@ -94,7 +94,7 @@ test('signed out until somebody signs in, for which no computer is needed; then 
   const s0 = await brain.status()
   assert.deepEqual([s0.state, s0.detail, s0.account], ['signed_out', null, null])
   const evs = await run('hi', 'r0')
-  assert.match(String(evs.at(-1)!.message), /ChatGPT is signed out\. Sign in from Settings/)
+  assert.match(String(evs.at(-1)!.message), /ChatGPT is signed out\./)
 
   const running = s.computer.status
   s.computer.status = async () => ({ state: 'stopped' }) as never
@@ -228,6 +228,22 @@ test('a thread Codex can’t go on with is replaced by one that knows the recent
   history = []
 })
 
+test('a thread that got too long is replaced the same way', async () => {
+  answer(200, says('ok'))
+  await run('model', 'short')
+  const before = sessionIds.length
+  history = [
+    { role: 'user', text: 'earlier question' },
+    { role: 'assistant', text: 'earlier answer' },
+  ]
+  let calls = 0
+  ai.respond = (_c, res) => void (calls++ ? res.writeHead(200).end(says('ok')) : res.writeHead(400).end(JSON.stringify({ error: { code: 'context_length_exceeded', message: 'Too long.' } })))
+  const evs = await run('model env', 'long')
+  history = []
+  assert.deepEqual([evs.at(-1)!.type, terminals(evs).length, calls], ['RUN_FINISHED', 1, 2])
+  assert.equal(sessionIds.length, before + 1)
+})
+
 test('model calls go through the relay; a connection lost and found again isn’t the end of the turn', async () => {
   answer(200, says('from the model'))
   const evs = await run('blink, then the model', 'r6')
@@ -273,7 +289,7 @@ test('what OpenAI says no with becomes one clear sentence, and the status knows'
 
   // disconnected in ChatGPT's settings
   ai.disconnect()
-  assert.deepEqual(await fails(200, ''), ['auth', 'ChatGPT is signed out. Sign in from Settings, then try again.', 'signed_out'])
+  assert.deepEqual(await fails(200, ''), ['auth', 'ChatGPT is signed out.', 'signed_out'])
   assert.equal((await brain.status()).detail, 'ChatGPT signed igor out.')
   await signIn()
   assert.equal((await brain.status()).state, 'ready')

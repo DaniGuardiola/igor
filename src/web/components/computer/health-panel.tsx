@@ -421,8 +421,8 @@ function Extras({ h }: { h: ComputerHealth }) {
   const bake = async (x: InstalledExtra) => {
     setBaking(true)
     try {
-      const r = await api.bakeExtra(x.kind, x.name)
-      toast.success(r.note, { duration: 9000 })
+      await api.bakeExtra(x.kind, x.name)
+      toast.success('Added. It comes with the next version.')
       setAsking(null)
       void qc.invalidateQueries({ queryKey: keys.computerHealth })
     } catch (e) {
@@ -454,10 +454,10 @@ function Extras({ h }: { h: ComputerHealth }) {
                     </p>
                   </div>
                   {x.baked ? (
-                    <Pill tone="success">In the image</Pill>
+                    <Pill tone="success">In every version</Pill>
                   ) : h.extras.bakeable && x.bakeInto ? (
                     <Button variant="outline" size="xs" onClick={() => setAsking(x)}>
-                      Bake into image
+                      Keep in every version
                     </Button>
                   ) : null}
                 </li>
@@ -467,9 +467,9 @@ function Extras({ h }: { h: ComputerHealth }) {
           <Confirm
             open={!!asking}
             onOpenChange={(o) => !o && setAsking(null)}
-            title={`Bake ${asking?.name ?? 'it'} into the image?`}
-            description={`It’s added to the package list in igor’s folder on ${machine}. From then on igor builds its own computer image there instead of using the prebuilt one.`}
-            confirmLabel="Bake"
+            title={`Keep ${asking?.name ?? 'it'} in every version?`}
+            description={`From then on the computer is built on ${machine}.`}
+            confirmLabel="Keep"
             loading={baking}
             onConfirm={() => asking && void bake(asking)}
           />
@@ -481,30 +481,9 @@ function Extras({ h }: { h: ComputerHealth }) {
 
 function Chores({ h }: { h: ComputerHealth }) {
   const c = h.chores
-  const newest = c.backups[0]
   return (
     <Block icon={<Wrench />} title="Upkeep">
-      <dl className="grid gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-2">
-        <div>
-          <dt className="text-[12.5px] text-muted-foreground">Tidied</dt>
-          <dd>{c.lastTidyAt ? formatRelative(c.lastTidyAt) : 'Not yet'}</dd>
-        </div>
-        <div>
-          <dt className="text-[12.5px] text-muted-foreground">Backed up</dt>
-          <dd>
-            {newest ? (
-              <>
-                {formatRelative(newest.createdAt)}{' '}
-                <span className="text-muted-foreground">
-                  · {gb(newest.sizeBytes)} · {c.backups.length} kept
-                </span>
-              </>
-            ) : (
-              'Not yet'
-            )}
-          </dd>
-        </div>
-      </dl>
+      <p className="text-[13.5px]">{c.lastTidyAt ? `Tidied ${formatRelative(c.lastTidyAt)}` : 'Not tidied yet'}</p>
       {c.lastError ? <p className="mt-2 text-[12.5px] text-destructive">{c.lastError}</p> : null}
     </Block>
   )

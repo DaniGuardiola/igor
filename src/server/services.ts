@@ -42,8 +42,6 @@ export interface UpdateOptions {
    * self-edit tools), 'system' (default: igor itself, e.g. a removed connector)
    */
   by?: 'owner' | 'agent' | 'system'
-  /** what a new picture is: drawn by the assistant or uploaded (default) */
-  avatarKind?: 'drawn' | 'uploaded'
 }
 
 export interface AgentsService {
@@ -107,8 +105,8 @@ export interface ThreadsService {
   markRead(id: string, at: string): void
   /** what an agent's own past messages say about something, what only it read included */
   recall(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]
-  /** what the owner can see of every agent's main thread */
-  search(query: string): SearchHit[]
+  /** what the owner can see of every agent's main thread, newest first, a page at a time. `after`: the last message of the page before */
+  search(query: string, after?: string): SearchHit[]
 }
 
 export interface NewMessage extends Pick<Message, 'threadId' | 'role' | 'parts' | 'source' | 'runId'>, Partial<Pick<Message, 'id' | 'context' | 'fromAgent'>> {
@@ -154,7 +152,7 @@ export interface ConversationService {
   post(threadId: string, msg: IncomingMessage): Promise<Message>
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
   startTask(agentId: string, opts: { title: string; task: string; context?: string; from: NonNullable<Thread['from']>; parentThreadId?: string | null }): Promise<string>
-  /** A task that isn't running, once more from its first message. Throws when it is, or there's nothing to do again. */
+  /** What failed, once more: a task from its first message, a chat from what the owner wrote last. Throws when it runs, or there's nothing to do again. */
   retry(threadId: string): void
   /** It has work that hasn't started: `for` the provider ("Claude"), or null: only its turn. */
   waiting(threadId: string): { for: string | null } | null
@@ -192,9 +190,12 @@ export interface ToolsService {
   execute(tool: ToolDef, args: unknown, ctx: ToolContext): Promise<ToolResult>
 }
 
+/** expired: nobody answered in time, or the run was stopped */
+export type ApprovalAnswer = 'approved' | 'denied' | 'expired'
+
 export interface ApprovalsService {
-  /** blocks until answered (or timeout → false). Emits igor.approval events + outbound to Matrix. */
-  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<boolean>
+  /** blocks until answered. Emits igor.approval events + outbound to Matrix. */
+  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<ApprovalAnswer>
   get(id: string): Approval | null
   /** `always`: the yes is for good (who asks sees to that) */
   resolve(id: string, approved: boolean, via: 'web' | 'matrix', always?: boolean): Approval | null
@@ -273,6 +274,8 @@ export interface ConnectorsService {
   watchable(ids: string[]): { id: string; watch: NonNullable<Manifest['watch']> }[]
   /** the first watch on it was set: from now on it looks for news, and what was there before isn't news */
   watching(id: string): void
+  /** when its news was last looked at, and it could be (the start of that; 0: not since igor started) */
+  lookedAt(id: string): number
   /** a deleted watch is back: its connector goes on from where it was */
   watchingAgain(): void
   /** ids of connectors that are ready (default set for a new agent) */
@@ -316,8 +319,6 @@ export interface ComputerService {
   applyVmConfig(): Promise<ComputerStatus>
   /** the Computer page's Terminal, Files and Health (the advanced layer) */
   panels: ComputerPanels
-  /** the container's cgroup memory (peak since it started, current); null when it isn't known to run */
-  memorySample?(): Promise<{ peak: number; current: number } | null>
   /** Hono handler for /computer/* (HTTP); WebSocket upgrades are handled by `handleUpgrade` */
   proxyRoutes(): Hono
   handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean
@@ -333,7 +334,7 @@ export interface ComputerPanels {
   stopSession(session: string): Promise<void>
   stopProcess(pid: number): Promise<void>
   clearCaches(): Promise<{ freedBytes: number }>
-  bake(kind: import('@shared/types').InstalledExtra['kind'], name: string): Promise<import('@shared/api').BakeResult>
+  bake(kind: import('@shared/types').InstalledExtra['kind'], name: string): Promise<void>
   files: import('./computer/files').FilesService
   history: import('./computer/history').History
   /** a terminal WebSocket (the HTTP server already checked the owner's auth and the origin) */

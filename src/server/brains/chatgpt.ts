@@ -11,7 +11,7 @@ import path from 'node:path'
 import { chat, toolDefinition, type JSONSchema, type ModelMessage } from '@tanstack/ai'
 import { codexText } from '@tanstack/ai-codex'
 import { defineSandbox, withSandbox } from '@tanstack/ai-sandbox'
-import type { Agent, BrainStatus, Effort, Message } from '@shared/types'
+import type { Agent, BrainStatus, Effort } from '@shared/types'
 import { bus } from '../bus'
 import { paths, settings } from '../config'
 import { computerAbsent, workspaceDir } from '../computer/docker'
@@ -23,6 +23,7 @@ import { ChatgptAuth, SignedOut } from './chatgpt-auth'
 import { ChatgptRelay, listModels, type ModelFailure } from './chatgpt-relay'
 import { BRIDGE_HOST, CODEX_BIN, CODEX_HOME, dockerSandbox, redact, RELAY_KEY_ENV, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
 import { chatgptErrorMessage, classifyOpenai, classifyText, computerDownMessage, WAITING_DETAIL, type BrainErrorClass } from './errors'
+import { recentMessages } from './history'
 import type { AguiEvent, Brain, BrainInput, BrainSession, OpenSessionOptions } from './types'
 import { ownerTimezone } from '../owner'
 
@@ -31,7 +32,6 @@ const log = logger('chatgpt')
 const TURN_TIMEOUT_MS = 60 * 60_000
 /** Codex waits this long for one igor tool call (approvals can take 30 min). */
 const TOOL_TIMEOUT_SEC = 45 * 60
-const HISTORY_LIMIT = 30
 /** the account's models are looked at again after this, when somebody looks at the status */
 const MODELS_FRESH_MS = 60 * 60_000
 const KEEP_ALIVE_MS = 12 * 60 * 60_000
@@ -39,7 +39,7 @@ const KEEP_ALIVE_MS = 12 * 60 * 60_000
 const STATUS_WAIT_MS = 1_000
 /** Codex writes this into a thread and never resumes it with another one: don't rename it. (Nor "OpenAI" as its name: that turns other routes on.) */
 const PROVIDER = 'igor_chatgpt'
-/** a thread Codex can't go on with: it's gone, or it was made with another way to sign in */
+/** a thread Codex can't go on with: it's gone, or it was made with another way to sign in (or it's too long: `lost`) */
 const LOST = /no rollout found|no saved session|model provider|invalid_encrypted_content/i
 
 const FALLBACK_MODELS = [
@@ -364,7 +364,7 @@ export class ChatgptSession implements BrainSession {
   }
 
   private lost(message: string): boolean {
-    return LOST.test(`${message} ${this.failure?.code}`)
+    return LOST.test(`${message} ${this.failure?.code}`) || (this.failure ? classifyOpenai(this.failure) : classifyText(message)) === 'context'
   }
 
   private async *oneTurn(input: BrainInput, runId: string): AsyncIterable<AguiEvent> {
@@ -395,7 +395,7 @@ export class ChatgptSession implements BrainSession {
     } catch (e) {
       if (ac.signal.aborted) return
       // the computer service's own sentence (fit for the owner)
-      yield runError(this.model, computerDownMessage('ChatGPT', String((e as Error)?.message ?? e)), 'computer')
+      yield runError(this.model, computerDownMessage(String((e as Error)?.message ?? e)), 'computer')
       return
     }
     const timer = setTimeout(() => ac.abort(new Error('turn timeout')), TURN_TIMEOUT_MS)
@@ -443,23 +443,8 @@ export class ChatgptSession implements BrainSession {
 
   /** With a Codex thread to resume, only the new message; otherwise recent thread history too. */
   private messagesFor(input: BrainInput, resuming: boolean): ModelMessage[] {
-    const textBody = withImagePaths(input)
-    if (resuming) return [{ role: 'user', content: textBody }]
-    let history: Message[] = []
-    try {
-      history = this.s.threads.messages(this.opts.threadId, { limit: HISTORY_LIMIT }).messages
-    } catch {}
-    // what igor said to the owner isn't part of it; what only the assistant reads (a helper's report) is
-    history = history.filter((m) => m.role !== 'system' || m.context)
-    // The current turn's message(s) are already stored: drop the trailing ones.
-    while (history.length && history[history.length - 1].role !== 'assistant') history.pop()
-    const prior: ModelMessage[] = history
-      .map((m) => ({
-        role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
-        content: [m.context, ...m.parts.map((p) => (p.type === 'text' ? p.text : ''))].filter(Boolean).join('\n'),
-      }))
-      .filter((m) => (m.content as string).trim() !== '')
-    return [...prior, { role: 'user', content: textBody }]
+    const now: ModelMessage = { role: 'user', content: withImagePaths(input) }
+    return resuming ? [now] : [...recentMessages(this.s.threads, this.opts.threadId).map((m) => ({ role: m.role, content: m.text })), now]
   }
 
   private errorEvent(raw: string): AguiEvent {
@@ -468,7 +453,7 @@ export class ChatgptSession implements BrainSession {
       // Docker's text goes to the log only; the next turn checks the computer again (and starts it)
       log.warn(`chatgpt turn failed: the computer is not answering: ${detail.slice(0, 300)}`)
       this.s.computer?.markSuspect()
-      return runError(this.model, computerDownMessage('ChatGPT'), 'computer')
+      return runError(this.model, computerDownMessage(), 'computer')
     }
     const { auth, health } = this.link
     const f = this.failure

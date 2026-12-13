@@ -39,7 +39,7 @@ const txt = (r: ToolResult) => r.content.map((c) => (c.type === 'text' ? c.text 
 test('tool names, effects and schemas are well-formed', () => {
   assert.deepEqual(
     tools.map((t) => t.name),
-    ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'ask_agent', 'update_profile', 'update_instructions', 'set_owner_profile', 'show_action'],
+    ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'ask_agent', 'update_profile', 'set_owner_profile', 'show_action'],
   )
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object')

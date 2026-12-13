@@ -200,9 +200,9 @@ enum Answer: Equatable {
         switch self {
         case .igor, .signIn: return nil
         case .closed where !takesLinks(address.url): return Complaint(text: "igor is at \(name), but lets nobody in yet. Finish Web access in its Settings.")
-        case .closed: return address.code != nil ? nil : Complaint(text: "igor is at \(name), but doesn’t know this window yet. Run “igor open” over SSH on the computer igor runs on, then enter the link it prints.")
+        case .closed: return address.code != nil ? nil : Complaint(text: "igor is at \(name), but doesn’t know this window yet. Run “igor open” over SSH on the Mac igor runs on, then enter the link it prints.")
         case .other, .moved: return Complaint(text: "Something answers at \(name), but it isn’t igor.")
-        case .nobody: return Complaint(text: "Nobody answers at \(name). \(sshHelp(address.url) ?? "Is the address right, and is the computer igor runs on awake?")")
+        case .nobody: return Complaint(text: "Nobody answers at \(name). \(sshHelp(address.url) ?? "Is the address right, and is the Mac igor runs on awake?")")
         case .offline: return Complaint(text: "You’re offline.")
         case .unsafe: return Complaint(text: "There’s no safe connection to \(name): its certificate isn’t right.")
         }

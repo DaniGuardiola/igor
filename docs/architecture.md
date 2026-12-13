@@ -81,7 +81,8 @@ scripts/app/         builds and releases igor.app (see "The app's folder")
 ```
 igor.db                     SQLite: agents, threads, messages, events, runs, schedules, watches,
                             todos, approvals, connector settings, matrix seen ids, kv
-settings.json               global settings (port, public URL, default models, owner name + timezone, …)
+settings.json               global settings (port, public URL, default models, owner name + timezone, …). One that can't be
+                            read is never replaced by the defaults: igor says so and waits until it can
 secrets/                    0600 files: local-key, chatgpt.json (its sign-in), claude-api-key, groq-key, …
 shared/USER.md              about the owner: the profile's "about" (shared by all agents, user-editable)
 shared/memory/*.md          shared memory notes
@@ -90,12 +91,12 @@ agents/<slug>/memory/*.md   the agent's own notes
 connectors/<id>/            who is connected, its sign-in, and igor's copy of the program it uses (0600/0700)
 plugins/<id>/               a plugin from the index, as it was published; what it keeps is in connectors/
 channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
-files/<threadId>/           attachments in and out
+files/<id>-<name>           what was sent in chats, in and out; the `file` table has each one's own name and chat, and follows
+                            it when the owner renames or trashes it
 history.git/                every version of the files in agents/ and shared/
 vm/                         Colima's and Lima's home with the computer's VM and its disk
 docker/                     the docker CLI's config (the context of that VM)
-backups/                    weekly backups of the computer's /config, without Claude's sign-in (4 kept). igor's own go to a
-                            folder the owner picks; `now/` is where one is put together and looked at
+backups/now/                where a backup is put together and looked at, on its way to the folder the owner picked
 restore/                    a backup that takes its place at the next start
 before-restore/<when>/      what was here before one did
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
@@ -156,10 +157,12 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   - What the owner or another assistant writes while a turn streams leaves an `interjection` part where it came, and goes
     into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
     next turn, in the order it was written.
-  - `waits`: no turn has taken it yet. After a restart those go on, for three days. A turn a restart cut off doesn't: its chat
+  - `waits`: no turn has taken it yet. After a restart those go on, however old. A turn a restart cut off doesn't: what it had written is kept, its chat
     says so, and whoever started it hears it (the owner for a schedule or a watch, the parent for a helper).
   - What went wrong is a system message with `problem` (`threads/problem.ts`): one sentence, and a card for signing in when
-    that's the way out.
+    that's the way out. `retry` is the thread whose last turn can go again (`POST /api/threads/:id/retry`). What fails for
+    something that passes (no network, a busy provider) goes again by itself for 15 minutes first.
+  - What igor says by itself (a sign-in that ends, a plugin that was stopped, no backup) is a system message with a card.
 - **event**: threadId, seq, runId, type, data (JSON). Append-only AG-UI event log of runs, used to
   stream live to the web and to resume a reconnecting client (`after=seq`). Pruned: events of runs
   older than 2 days are deleted (messages remain).
@@ -168,6 +171,10 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 
 A page of messages (`MessagesPage`) also has the approvals of that time that don't wait any more, and how its turns ended when
 they failed or were stopped, so a chat reads the same on every device and after a reload.
+
+A turn takes two hours at most. How many run at once is limited for background work only, so the owner never waits for it, and one
+that waits for an OK doesn't count. A conversation that got too long for its brain goes on in a new session that starts with the
+recent messages (`brains/history.ts`).
 
 ## Streaming (AG-UI)
 
@@ -195,7 +202,7 @@ Besides brain events, igor emits `CUSTOM` events:
 ### Finding what was said
 
 `GET /api/search` looks through every main thread with the index `recall` uses (`message_fts`: text and context), then keeps
-only messages where the owner can see the words (`threads/visible.ts`). `messages?around=<id>` is the page with a hit, `after` the ones
+only messages where the owner can see the words (`threads/visible.ts`). It finds 30 at a time, newest first. `messages?around=<id>` is the page with a hit, `after` the ones
 that follow.
 
 ## Connecting things (`src/server/flow.ts`)
@@ -274,7 +281,8 @@ Whoever is signed in stays until the new sign-in worked.
 One registry of `ToolDef`s (see `tools/types.ts`): igor's own tools + every enabled connector's MCP
 tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **effect**:
 `read` | `write` (reversible, internal) | `external` (speaks for the owner / leaves the house) | `money` |
-`destructive`. Approval policy (per agent, `smart` default):
+`destructive`. Approval policy (per agent). `never` asks nothing. `always` asks for everything that changes something
+outside igor, also what got an "Always" on a card. `smart`, the default:
 
 - `read`, `write`: never ask.
 - `external`: ask only when the run was not started by a fresh message from the owner (scheduled/watch/
@@ -283,7 +291,8 @@ tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **e
 
 Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat, also a background task's (and as a
 Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
-(timeout 30 min → denied). "Always" (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
+(after 30 min without one it isn't done, which is no "no": a background task is then
+unfinished, says so in the chat and can be tried again). "Always" on a card (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
 isn't there for `money`, `destructive` or igor's own tools.
 A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
 `src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).
@@ -348,7 +357,8 @@ They run on the Mac, not in the computer: some need its apps (Bridge, Beeper Des
 assistants can read them.
 
 Event sources (new mail, new chat message) feed **watches** without calling the model unless a watch
-matches.
+matches. A watch whose time is over ends only after its connector was looked at once more, for up to a day. A recurring schedule
+skips a time while its last run still goes.
 
 ## Computer (`src/server/computer`, `computer/`)
 
@@ -358,7 +368,7 @@ persistent profile and remote debugging on 9222, + `agent-browser`, + xdotool/sc
 `igor-computer-config` mounted at `/config` keeps everything (home, browser profile, installed tools).
 Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, proxied by igor (HTTP +
 WebSocket) on an origin of its own (`http/view.ts`): `http://localhost:7430/computer/` on the Mac
-(`computer.viewPort`, with the local key) and `https://<computer.viewHost>/computer/` behind Access.
+(`computer.viewPort`, with the local key) and `<computer.viewOrigin>/computer/` behind Access.
 Whoever watches, the screen stays 1440x900 at 96 DPI. Selkies' own drawer is off; igor adds a keyboard and a
 paste button to its page on touch screens (`computer/view-extras.ts`), and zoom: two fingers are igor's, one finger is
 Selkies' (`computer/view-zoom.ts`). That scales Selkies' container with a CSS transform, which works because its client
@@ -408,8 +418,8 @@ read), **Files** (one tree over igor's `agents/`, `shared/`, `files/` and the co
 `/config/workspace` and home folder, `/config`, with a git-backed history of every edit in `<igor home>/history.git`, made with the Mac's git or, where
 there is none, the computer's, in a throwaway container that sees only those folders) and
 **Health** (what `igor-status` reports every 60 s, updates, rollback, and what is running). Chores
-run from the health tick while nothing is busy: recycling a bloated Chrome, a weekly tidy, and a
-weekly backup of `/config` to `<igor home>/backups/` (4 kept).
+run from the health tick while nothing is busy: recycling a bloated Chrome and a weekly
+tidy.
 
 ## Backups (`src/server/backups`)
 
@@ -459,7 +469,7 @@ until the owner picks one.
   (`POST /api/service/sign-in-link`, with the key), which works once, within a minute, on this machine.
   Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.
 - The live view is served only on origins of its own (`127.0.0.1:7430` with the local key,
-  `computer.viewHost` behind Access), never on igor's, because the agents control what the container
+  `computer.viewOrigin` behind Access), never on igor's, because the agents control what the container
   serves. Cookies don't separate ports, so igor also refuses requests that another origin's page makes
   (`Sec-Fetch-Site`, `Origin`) and can't be framed (`frame-ancestors 'none'`), and its cookies are
   stripped before anything reaches the container. The frame it is in is sandboxed (`components/computer/view.ts`):
@@ -487,7 +497,7 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
 3. In Settings → Web access (`src/server/web-access.ts`), enter the address, and the one for the live view under
    **More**. Access's answer to a stranger names the team and the application, so the audience tag is only asked for when it
    doesn't (`POST /api/web-access/look`). They are `publicUrl`, `access.teamDomain` (with the scheme: it is the JWT
-   issuer), `access.aud`, `computer.viewHost` and `computer.viewOrigin` in `settings.json`, and count at once.
+   issuer), `access.aud` and `computer.viewOrigin` in `settings.json`, and count at once.
    All or none: without Access igor answers nobody from outside, so half of them is refused. The page asks the
    addresses like a stranger would: Access has to answer with its sign-in for that very application. Whether the
    tunnel reaches igor is known when somebody came through it ("Last opened").

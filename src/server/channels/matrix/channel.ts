@@ -33,7 +33,8 @@ import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
 import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, type Inbound } from './content'
-import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, svgToPng, TooLargeError } from './media'
+import { withTimeout } from '../../timeout'
+import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, TooLargeError } from './media'
 import { createOutbox, sleep } from './outbox'
 import { fileCheckpoint, messageRecovery } from './recovery'
 import { seenKey, seenStore, type SeenStore } from './seen'
@@ -76,11 +77,7 @@ interface PendingMessage {
   roomId: string
   text: string
   fileIds: string[]
-  at: number
 }
-
-/** an owner-facing message gives up on Matrix after this long (the web app has it anyway) */
-const PENDING_MAX_AGE_MS = 6 * 60 * 60_000
 
 interface ApprovalLink {
   approvalId: string
@@ -492,7 +489,7 @@ export class MatrixChannel {
       // A message that keeps failing must not block everything after it.
       log.error(`${this.id}: giving up on ${eventId}`, e)
       const when = raw.origin_server_ts ? new Date(raw.origin_server_ts).toTimeString().slice(0, 5) : 'earlier'
-      this.sendNotice(`I couldn't take one of your messages (sent ${when}): ${oneLine((e as Error).message, 160)}. Could you send it again?`, `poison-${seenKey(eventId).slice(0, 32)}`)
+      this.sendNotice(`I couldn’t take one of your messages (sent ${when}): ${oneLine((e as Error).message, 160)}. Could you send it again?`, `poison-${seenKey(eventId).slice(0, 32)}`)
     }
     this.poison.delete(eventId)
     this.mediaCache.delete(eventId)
@@ -513,7 +510,7 @@ export class MatrixChannel {
         return
       }
       case 'video':
-        this.sendNotice("I can't watch videos yet. Send an image, a voice note or text instead.", `video-${seenKey(eventId).slice(0, 32)}`)
+        this.sendNotice('I can’t watch videos yet. Send an image, a voice note or text instead.', `video-${seenKey(eventId).slice(0, 32)}`)
         return
       case 'text': {
         const answer = parseApprovalAnswer(inbound.answer ?? inbound.text)
@@ -542,7 +539,7 @@ export class MatrixChannel {
         let text = inbound.caption
         if (inbound.media === 'audio') {
           if (!s.transcription.available()) {
-            this.sendNotice("I can't listen to voice notes right now (transcription isn't set up). Could you type it?", `voice-${seenKey(eventId).slice(0, 32)}`)
+            this.sendNotice('I can’t listen to voice notes right now (transcription isn’t set up). Could you type it?', `voice-${seenKey(eventId).slice(0, 32)}`)
             return
           }
           const transcript = (await withTimeout(s.transcription.transcribe(saved.path, inbound.mime), TRANSCRIBE_TIMEOUT_MS, 'transcription')).trim()
@@ -590,10 +587,10 @@ export class MatrixChannel {
     const status = approvalId ? this.approvalStatus(approvalId) : null
     const text =
       status === 'approved'
-        ? 'That request was already approved.'
+        ? 'You said yes to that already.'
         : status === 'denied'
-          ? 'That request was already denied.'
-          : "That request already expired, so it wasn't approved. Ask me again if you still want it."
+          ? 'You said no to that already.'
+          : 'There was no answer in time, so it didn’t happen. Ask me again if you still want it.'
     this.sendNotice(text, `closed-${seenKey(answerEventId).slice(0, 32)}`)
     this.onApprovalsChanged()
   }
@@ -725,7 +722,7 @@ export class MatrixChannel {
     const text = [outboundText(o.message.parts), actionLines(o.message.parts, this.deps.publicUrl(), slug)].filter(Boolean).join('\n\n')
     const fileIds = outboundFiles(o.message.parts).map((f) => f.fileId)
     if (!text && !fileIds.length) return
-    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds, at: Date.now() }
+    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds }
     kvSet(this.pendingKey, [...this.pending().filter((x) => x.messageId !== p.messageId), p].slice(-200))
     this.deliver(p)
   }
@@ -735,7 +732,7 @@ export class MatrixChannel {
     const parts: { label: string; send(): Promise<void> }[] = []
     if (p.text) parts.push({ label: `message ${p.messageId}`, send: () => this.sendText(p.text, `igor-${p.messageId}`).then(() => {}) })
     p.fileIds.forEach((fileId, i) => parts.push({ label: `file ${fileId}`, send: () => this.sendFile(fileId, `igor-${p.messageId}-f${i}`) }))
-    parts.forEach((part, i) => this.outbox.push({ ...part, at: p.at, maxAgeMs: PENDING_MAX_AGE_MS, done: i === parts.length - 1 ? () => this.forgetPending(p.messageId) : undefined }))
+    parts.forEach((part, i) => this.outbox.push({ ...part, keep: true, done: i === parts.length - 1 ? () => this.forgetPending(p.messageId) : undefined }))
   }
 
   /** Messages a previous run didn't get out; never into another room than the one they were for. */
@@ -769,6 +766,7 @@ export class MatrixChannel {
     if (this.approvals.some((l) => l.approvalId === a.id)) return
     this.outbox.push({
       label: `approval ${a.id}`,
+      keep: true,
       send: async () => {
         const fresh = this.approvalStatus(a.id)
         if (fresh && fresh !== 'pending') return // answered on the web before we got to it
@@ -810,6 +808,7 @@ export class MatrixChannel {
       const text = approvalText({ title: row.title, detail: row.detail, status: status as Approval['status'] })
       this.outbox.push({
         label: `approval ${link.approvalId} closed`,
+        keep: true,
         send: async () => {
           await this.editText(link.eventId, text, `approval-${link.approvalId}-${status}`)
           for (const r of link.reactions) await this.session?.client.redactEvent(this.room, r, `redact-${seenKey(r).slice(0, 32)}`).catch(() => {})
@@ -889,7 +888,7 @@ export class MatrixChannel {
     )
     if (size < 0) throw new PermanentError(`file ${row.name} is missing on disk`)
     if (size > MAX_OUTBOUND_BYTES) {
-      await this.sendText(`(I couldn't attach ${row.name}: it's larger than 50 MB.)`, `${txnId}-too-large`)
+      await this.sendText(`(I couldn’t attach ${row.name}: it’s larger than 50 MB.)`, `${txnId}-too-large`)
       return
     }
     await this.checkDM()
@@ -946,21 +945,9 @@ export class MatrixChannel {
       log.warn(`${this.id}: the agent's avatar file is missing (${avatar})`)
       return ''
     }
-    let data: Buffer = await readFile(file.path)
-    let type = file.mime
-    let name = path.basename(file.path)
-    if (type === 'image/svg+xml') {
-      // Matrix apps don't show SVG avatars: send a PNG of it (none if this Mac can't draw one)
-      const png = await svgToPng(file.path)
-      if (!png) {
-        log.info(`${this.id}: couldn't turn the SVG avatar into a PNG; the bot shows no picture`)
-        return ''
-      }
-      data = png
-      type = 'image/png'
-      name = name.replace(/\.svg$/, '.png')
-    }
-    const upload = await this.requireSession().client.uploadContent(data as Buffer<ArrayBuffer>, { type, name })
+    // one it drew, from when they could be SVGs: Matrix apps don't show those
+    if (file.mime === 'image/svg+xml') return ''
+    const upload = await this.requireSession().client.uploadContent((await readFile(file.path)) as Buffer<ArrayBuffer>, { type: file.mime, name: path.basename(file.path) })
     kvSet(this.avatarKey, { source: avatar, uri: upload.content_uri })
     return upload.content_uri
   }
@@ -975,15 +962,4 @@ export class MatrixChannel {
     if (this.state === 'connected' && this.membership === 'leave') return { state: 'left', detail: 'You left the chat.' }
     return { state: this.state, detail: this.detail }
   }
-}
-
-export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let t: ReturnType<typeof setTimeout>
-  return Promise.race([
-    p,
-    new Promise<never>((_, reject) => {
-      t = setTimeout(() => reject(new Error(`${what} timed out`)), ms)
-      t.unref()
-    }),
-  ]).finally(() => clearTimeout(t))
 }

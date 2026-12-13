@@ -24,14 +24,14 @@ const HELP = `Usage: ${COMMAND} <command>
   status                    is it running, and where
   logs [-f]                 what igor wrote down (-f: go on as it writes, -n: how many lines)
   backup [--to <folder>]    back up now (--to: every day from now on, to that folder)
-  restore [backup]          go back to a backup: the newest, or this folder's or file
+  restore [backup]          go back to a backup: the newest, or this folder’s or file
   uninstall [--data]        take igor off this Mac; what your assistants know stays unless you add --data
   version, help
 
 ask, assistants, computer and status take --json.
-Exit codes: 0 fine, 1 failed, 2 not understood, 3 igor isn't running.`
+Exit codes: 0 fine, 1 failed, 2 not understood, 3 igor isn’t running.`
 
-const NOT_RUNNING = `igor isn't running. Start it with "${COMMAND} start".`
+const NOT_RUNNING = `igor isn’t running. Start it with "${COMMAND} start".`
 
 /** The igor the client commands talk to. Today there is one: this machine's. */
 function connect(): Connection {
@@ -72,7 +72,7 @@ async function assistants(o: { json?: boolean }) {
 async function computer(what: string | undefined, o: { json?: boolean }) {
   const c = connect()
   if (what === 'shell') return (await import('./shell')).shell(c)
-  if (what !== undefined && what !== 'status') throw new CliError(`"${COMMAND} computer ${what}" isn't a command. There is "status" and "shell".`, 2)
+  if (what !== undefined && what !== 'status') throw new CliError(`"${COMMAND} computer ${what}" isn’t a command. There is "status" and "shell".`, 2)
   const { status, health } = await computerState(c)
   if (o.json) return json({ state: status.state, detail: status.detail, setup: status.setup ?? null, health })
   print(plain(computerLine(status, health)))
@@ -88,7 +88,7 @@ async function ask(words: string[], o: { json?: boolean }) {
   const { agent, text } = pickAssistant(agents, words, piped)
   const input = piped ? await readStdin(text !== '') : ''
   const question = [text, input].filter(Boolean).join('\n\n')
-  if (!question) throw new CliError(`Ask what? For example: ${COMMAND} ask "what's on today?"`, 2)
+  if (!question) throw new CliError(`Ask what? For example: ${COMMAND} ask "what’s on today?"`, 2)
   const stop = new AbortController()
   process.on('SIGINT', () => {
     // a second one doesn't wait for the assistant to stop
@@ -130,7 +130,7 @@ async function open(o: { browser?: boolean }) {
     )
   // the app starts igor itself
   if (bundle && !o.browser) {
-    if (!(await run(openApp(bundle)))) throw new CliError("The igor app couldn't be opened.")
+    if (!(await run(openApp(bundle)))) throw new CliError('The igor app couldn’t be opened.')
     return
   }
   if (IS_APP && !thisMachine()) await start({})
@@ -149,7 +149,7 @@ async function status(o: { json?: boolean; brief?: boolean }) {
   if (o.json) return json(withLog(s))
   if (!s.service) {
     if (s.state === 'starting') return print('igor is starting.')
-    if (s.state === 'failing') return print(`igor can't start. ${s.detail ?? ''}\n"${COMMAND} logs" has more.`)
+    if (s.state === 'failing') return print(`igor can’t start. ${s.detail ?? ''}\n"${COMMAND} logs" has more.`)
     return print(NOT_RUNNING)
   }
   const { service: v } = s
@@ -160,7 +160,7 @@ async function status(o: { json?: boolean; brief?: boolean }) {
   const [list, pc] = await Promise.all([request<Agent[]>(c, '/api/agents').then((a) => withStatus(c, a)), computerState(c)])
   row('Assistants', list.map((a) => `${plain(a.name)}${a.working ? ' (working)' : ''}`).join(', ') || 'none yet')
   row('Computer', plain(computerLine(pc.status, pc.health)))
-  if (v.startsAtLogin !== null) row('At login', v.startsAtLogin ? 'starts by itself' : "doesn't start by itself")
+  if (v.startsAtLogin !== null) row('At login', v.startsAtLogin ? 'starts by itself' : 'doesn’t start by itself')
   row('Version', `${v.version}${v.build ? ` (${v.build})` : ' from source'}`)
 }
 
@@ -176,11 +176,11 @@ async function start(o: { 'if-needed'?: boolean; json?: boolean }) {
 
 async function stop() {
   const before = await service.state()
-  await during('Stopping igor and turning its computer off…', service.stop)
+  await during('Stopping igor and turning the assistants’ computer off…', service.stop)
   print(
     before.state === 'stopped'
-      ? "igor isn't running."
-      : `igor is stopped, and its computer is off.${before.service?.startsAtLogin ? ' It starts again when you log in, or with' : ' Start it with'} "${COMMAND} start".`,
+      ? 'igor isn’t running.'
+      : `igor is stopped, and the assistants’ computer is off.${before.service?.startsAtLogin ? ' It starts again when you log in, or with' : ' Start it with'} "${COMMAND} start".`,
   )
 }
 
@@ -192,7 +192,7 @@ async function restart() {
 async function logs(o: { follow?: boolean; lines?: string }) {
   const lines = Number(o.lines ?? 100)
   if (!Number.isInteger(lines) || lines < 0) throw new CliError('-n takes a number of lines.', 2)
-  if (!fs.existsSync(paths.log)) throw new CliError("igor hasn't written anything yet.")
+  if (!fs.existsSync(paths.log)) throw new CliError('igor hasn’t written anything yet.')
   const tail = service.logTail(lines)
   if (tail) print(tail)
   if (!o.follow) return
@@ -243,7 +243,7 @@ async function main(args: string[]) {
     return print(`\n${HELP}`)
   }
   const name = (ALIASES[args[0]] ?? args[0]) as Command
-  if (!Object.hasOwn(OPTIONS, name)) throw new CliError(`"${COMMAND} ${plain(args[0])}" isn't a command. "${COMMAND} help" lists them.`, 2)
+  if (!Object.hasOwn(OPTIONS, name)) throw new CliError(`"${COMMAND} ${plain(args[0])}" isn’t a command. "${COMMAND} help" lists them.`, 2)
   let parsed
   try {
     parsed = parseArgs({ args: args.slice(1), options: { ...OPTIONS[name], help: { type: 'boolean', short: 'h' } }, allowPositionals: true })
@@ -254,7 +254,7 @@ async function main(args: string[]) {
   const words = parsed.positionals
   if (values.help) return print(HELP)
   const max = name === 'ask' ? Infinity : name === 'computer' || name === 'restore' ? 1 : 0
-  if (words.length > max) throw new CliError(`"${COMMAND} ${name}" doesn't take "${plain(words[max])}".`, 2)
+  if (words.length > max) throw new CliError(`"${COMMAND} ${name}" doesn’t take "${plain(words[max])}".`, 2)
   switch (name) {
     case 'open':
       return open(values)
@@ -304,7 +304,7 @@ main(process.argv.slice(2)).then(
       process.exit(1)
     }
     if (e instanceof NotRunningError) {
-      note(e.message === "igor isn't running." ? NOT_RUNNING : e.message)
+      note(e.message === 'igor isn’t running.' ? NOT_RUNNING : e.message)
       process.exit(3)
     }
     if (e instanceof CliError || e instanceof RequestError) {

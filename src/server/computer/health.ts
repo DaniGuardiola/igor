@@ -4,6 +4,7 @@
 // computer service does the reading and the actions.
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from '../config'
 import type { ComputerHealth, ComputerImageStatus, ComputerStatus, HealthDisk, HealthProcess, HealthSession, InstalledExtra } from '@shared/types'
 
 export const STATUS_FILE = '/run/igor/status.json'
@@ -88,9 +89,9 @@ export function parseSessionList(out: string): Map<string, number> {
 }
 
 const DISK_LABELS: Record<string, { id: HealthDisk['id']; label: string }> = {
-  '/config': { id: 'config', label: 'Home (logins, workspaces, Chrome)' },
-  '/cache': { id: 'cache', label: 'Caches (safe to clear)' },
-  '/': { id: 'vm', label: 'Linux VM disk' },
+  '/config': { id: 'config', label: 'Files and sign-ins' },
+  '/cache': { id: 'cache', label: 'Caches' },
+  '/': { id: 'vm', label: 'Everything' },
 }
 
 export function disksOf(raw: RawStatus): HealthDisk[] {
@@ -208,7 +209,7 @@ export function parseInventory(text: string, lists: Partial<Record<BakeList, str
   return { generatedAt: str(j.generatedAt), items }
 }
 
-/** computer/packages of the igor checkout can be written (else "Bake into image" is hidden) */
+/** computer/packages of the igor checkout can be written (else nothing can be kept in it) */
 export function packagesWritable(dir: string): boolean {
   try {
     fs.accessSync(dir, fs.constants.W_OK)
@@ -226,15 +227,13 @@ export function packagesWritable(dir: string): boolean {
 export function bakeInto(dir: string, e: Pick<InstalledExtra, 'kind' | 'name' | 'version'>): { file: string; line: string; added: boolean } {
   const list = bakeListOf(e.kind)
   const line = bakeLine(e)
-  if (!list || !line) throw new Error("This one can't be baked into the image (only apt, uv, pipx and npm installs can).")
+  if (!list || !line) throw new Error('This one can’t be baked into the image (only apt, uv, pipx and npm installs can).')
   const file = path.join(dir, `${list}.txt`)
   const text = fs.readFileSync(file, 'utf8')
   const rel = `computer/packages/${list}.txt`
   if (listedNames(text, list).has(e.name.toLowerCase())) return { file: rel, line, added: false }
   const next = `${text.replace(/\n*$/, '\n')}${line}\n`
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, next)
-  fs.renameSync(tmp, file)
+  writeAtomic(file, next)
   return { file: rel, line, added: true }
 }
 

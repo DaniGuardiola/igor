@@ -235,7 +235,7 @@ test('testing a connector: a real stdio round trip, and a clear message when it 
   const missing = await api<ConnectorTestResult>('POST', '/api/connectors/test', { transport: { kind: 'command', command: 'no-such-program-igor-test', args: [], env: {} } })
   assert.equal(missing.status, 200)
   assert.equal(missing.json.ok, false)
-  assert.match(missing.json.error ?? '', /Can't find/)
+  assert.match(missing.json.error ?? '', /Can’t find/)
 
   const spaced = await api<ConnectorTestResult>('POST', '/api/connectors/test', { transport: { kind: 'command', command: 'no-such-program -y thing', args: [], env: {} } })
   assert.match(spaced.json.error ?? '', /Arguments/)

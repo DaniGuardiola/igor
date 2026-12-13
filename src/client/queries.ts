@@ -1,5 +1,6 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
-import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryCache, QueryClient, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { SEARCH_PAGE } from '@shared/api'
 import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
 import { api, humanError, isUnreachable } from './api'
 import { host } from './host'
@@ -143,7 +144,14 @@ export const useApprovals = (agentId: string | undefined) => useQuery({ ...appro
 
 /** Messages with these words; nothing under two characters. What was found stays while the next words are looked for. */
 export const useSearch = (query: string) =>
-  useQuery({ queryKey: keys.search(query), queryFn: ({ signal }) => api.search(query, signal), enabled: query.length >= 2, placeholderData: keepPreviousData })
+  useInfiniteQuery({
+    queryKey: keys.search(query),
+    queryFn: ({ signal, pageParam }) => api.search(query, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.length < SEARCH_PAGE ? undefined : last.at(-1)!.messageId),
+    enabled: query.length >= 2,
+    placeholderData: keepPreviousData,
+  })
 
 /** what a task wrote to the owner */
 export const useSent = (taskId: string) => useQuery({ queryKey: keys.sent(taskId), queryFn: () => api.sent(taskId) })

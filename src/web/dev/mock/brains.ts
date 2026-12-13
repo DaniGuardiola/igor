@@ -43,7 +43,7 @@ let elsewhere = false
 /** Claude is signed in inside the computer, ChatGPT without it; neither answers before it's there */
 export const brainsNow = () => {
   const waiting = settingUp()
-  return brains.map((b) => (waiting && (b.id === 'claude' || b.account) ? { ...b, state: 'waiting' as const, detail: 'igor’s computer isn’t up yet.' } : b))
+  return brains.map((b) => (waiting && (b.id === 'claude' || b.account) ? { ...b, state: 'waiting' as const, detail: 'The computer isn’t up yet.' } : b))
 }
 
 export function resetBrains(fresh: boolean) {

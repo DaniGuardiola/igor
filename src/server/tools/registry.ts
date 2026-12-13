@@ -2,6 +2,7 @@
 // runs them with approval gating, a live activity line, a timeout and error capture.
 import type { Agent } from '@shared/types'
 import { logger } from '../log'
+import { withTimeout } from '../timeout'
 import type { Services, ToolsService } from '../services'
 import { activityLine } from '@shared/tool-labels'
 import { describeCall, detailOf, needsApproval, truncate } from './policy'
@@ -13,29 +14,6 @@ const log = logger('tools')
 export const DEFAULT_TOOL_TIMEOUT_MS = 120_000
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/
 
-/**
- * Optional extra fields a ToolDef may carry (kept out of the shared contract on purpose):
- *  - timeoutMs: per-tool limit (computer/connector tools that legitimately take longer)
- *  - quiet: don't show an activity line for this tool (igor's own bookkeeping tools)
- */
-export type ToolDefExtras = { timeoutMs?: number; quiet?: boolean }
-
-/**
- * Extra field the registry puts on the ToolContext it hands to `tool.run`: pauses the per-call
- * deadline (e.g. while an MCP server waits on the owner's approval) and returns the resume function.
- * Time spent paused doesn't count. Read it through `pauseDeadline(ctx)`.
- * TODO(integrator): fold into ToolContext in tools/types.ts.
- */
-export type DeadlineControl = { pauseDeadline?: () => () => void }
-
-/** Pause the registry deadline of the call `ctx` belongs to; returns resume (a no-op without a deadline). */
-export function pauseDeadline(ctx: ToolContext): () => void {
-  try {
-    return (ctx as ToolContext & DeadlineControl).pauseDeadline?.() ?? (() => {})
-  } catch {
-    return () => {}
-  }
-}
 type Provider = (agent: Agent) => ToolDef[] | Promise<ToolDef[]>
 
 export function createTools(s: Services): ToolsService {
@@ -50,7 +28,7 @@ export function createTools(s: Services): ToolsService {
         tools = await withTimeout(
           Promise.resolve().then(() => p.fn(agent)),
           30_000,
-          `tool provider "${p.origin}" took too long`,
+          `tool provider "${p.origin}"`,
         )
       } catch (e) {
         log.warn(`skipping tools from "${p.origin}" for ${agent.slug}: ${(e as Error)?.message ?? e}`)
@@ -74,40 +52,39 @@ export function createTools(s: Services): ToolsService {
 
   async function execute(tool: ToolDef, args: unknown, ctx: ToolContext): Promise<ToolResult> {
     const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
-    const extras = tool as ToolDef & ToolDefExtras
     try {
       if (ctx.signal.aborted) return errorResult('The run was stopped; the tool was not run.')
 
       const agent = s.agents.get(ctx.agentId)
       const mode = agent?.approvals ?? 'smart'
       if (needsApproval(tool, mode, ctx.userInitiated)) {
-        const ok = await s.approvals.request(ctx, {
+        const answer = await s.approvals.request(ctx, {
           toolName: tool.name,
-          title: describeCall(tool, input),
+          title: await describeCall(tool, input),
           detail: detailOf(input),
           effect: tool.effect,
         })
-        if (!ok) {
+        if (answer !== 'approved') {
           return errorResult(
             ctx.signal.aborted
               ? `The run was stopped before ${ownerName()} answered; nothing was done.`
               : // stable "Not approved:" prefix: src/shared/tool-result.ts DENIED_RE matches it
-                `Not approved: ${ownerName('The user')} declined this (or didn't answer in time), so it was not done. Don't retry unless they ask.`,
+                `Not approved: ${answer === 'denied' ? `${ownerName('The user')} said no` : `${ownerName('The user')} didn't answer in time, which isn't a no`}, so it was not done. Don't retry unless they ask.`,
           )
         }
       }
 
-      if (!extras.quiet && tool.origin !== 'igor') {
+      if (tool.origin !== 'igor') {
         try {
-          ctx.activity(tool.words?.doing ?? activityLine(tool.name) ?? describeCall(tool, input))
+          ctx.activity(tool.words?.doing ?? activityLine(tool.name) ?? (await describeCall(tool, input)))
         } catch {}
       }
 
-      const timeoutMs = extras.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS
+      const timeoutMs = tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS
       const ac = new AbortController()
       const signal = AbortSignal.any([ctx.signal, ac.signal])
       const deadline = pausableDeadline(timeoutMs, `${tool.name} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped.`, () => ac.abort(new Error('tool timeout')))
-      const callCtx: ToolContext & DeadlineControl = {
+      const callCtx: ToolContext = {
         ...ctx,
         signal,
         markSent: () => ctx.markSent(),
@@ -203,19 +180,4 @@ export function pausableDeadline(ms: number, message: string, onTimeout?: () => 
       clearTimeout(timer)
     },
   }
-}
-
-/** Resolves/rejects with `p`, or rejects with `message` after `ms` (calling `onTimeout` first). */
-export function withTimeout<T>(p: Promise<T>, ms: number, message: string, onTimeout?: () => void): Promise<T> {
-  let timer: NodeJS.Timeout | undefined
-  const t = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      // Reject first so the race is lost even if aborting makes the task settle at once.
-      reject(new Error(message))
-      try {
-        onTimeout?.()
-      } catch {}
-    }, ms)
-  })
-  return Promise.race([p, t]).finally(() => clearTimeout(timer))
 }

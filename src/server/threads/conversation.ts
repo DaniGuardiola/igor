@@ -1,5 +1,5 @@
 // The conversation actor: one queue per thread, at most one brain run per thread, a global cap on
-// concurrent runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
+// concurrent background runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
 import { nanoid } from 'nanoid'
 import type { Agent, BrainId, BrainStatus, Message, MessagePart, MessageSource, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
@@ -7,11 +7,12 @@ import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import type { ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
 import { bus } from '../bus'
-import { getDb, kvGet, kvSet, now } from '../db'
+import { TimeoutError, withTimeout } from '../timeout'
+import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { cleanToolName, RunFold } from './fold'
-import { problem, shortError, soThat } from './problem'
+import { because, problem } from './problem'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
 import { localParts, shortDay } from '../scheduler/time'
@@ -25,8 +26,13 @@ const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
 /** Sources whose text the owner wrote themselves (a steered one is presented to the model as their words) */
 const OWNER_WROTE = new Set<MessageSource>(['web', 'matrix'])
 
-/** why a helper didn't finish */
+/** why a run didn't finish */
 const RESTARTED = 'igor restarted'
+const LIMIT_HOURS = 2
+/** what goes over by itself: background work that failed for it goes on a bit later */
+const PASSES = new Set(['network', 'overloaded', 'rate_limit', 'computer'])
+/** … and after this long the owner hears of it */
+const STUCK_MS = 15 * 60_000
 
 const SOURCE_LABEL: Record<MessageSource, string> = {
   web: 'web',
@@ -41,6 +47,7 @@ const SOURCE_LABEL: Record<MessageSource, string> = {
 export interface ConversationOptions {
   idleCloseMs?: number
   maxSessions?: number
+  /** how many background runs work at once; the owner's own turns always start */
   maxConcurrentRuns?: number
   runTimeLimitMs?: number
   /** how long to wait for a brain to wind down after an interrupt before abandoning the turn */
@@ -49,6 +56,7 @@ export interface ConversationOptions {
   controlTimeoutMs?: number
   /** how often background work waiting for its brain looks again (brains.changed also wakes it) */
   heldRetryMs?: number
+  stuckMs?: number
 }
 
 interface QueuedInput {
@@ -76,6 +84,8 @@ interface LiveRun {
   session: BrainSession | null
   sent: boolean
   interrupted: boolean
+  /** stopped because it took too long */
+  overdue: boolean
   abort: AbortController
   /** what it has done so far */
   fold: RunFold
@@ -94,6 +104,8 @@ interface Actor {
   queue: QueuedInput[]
   run: LiveRun | null
   looping: boolean
+  /** its runs fail for something that goes over by itself: since when, and when it last tried */
+  stuck: { since: number; tried: number } | null
 }
 
 interface SessionEntry {
@@ -106,70 +118,66 @@ interface SessionEntry {
   idleTimer: NodeJS.Timeout | null
 }
 
-class TimeoutError extends Error {}
-
-/** Resolve or reject within `ms`. If `p` settles late with a value, `onLate` cleans it up. */
-function withTimeout<T>(p: Promise<T>, ms: number, what: string, onLate?: (v: T) => void): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    let done = false
-    const t = setTimeout(() => {
-      done = true
-      reject(new TimeoutError(`${what} took too long`))
-    }, ms)
-    p.then(
-      (v) => {
-        if (done) return onLate?.(v)
-        done = true
-        clearTimeout(t)
-        resolve(v)
-      },
-      (e) => {
-        if (done) return
-        done = true
-        clearTimeout(t)
-        reject(e)
-      },
-    )
-  })
+/** A run's place among those that work. */
+interface Slot {
+  release(): void
+  /** it waits for the owner: another one may work. Returns what to call when it goes on, which is at once, even if that's one too many. */
+  pause(): () => void
 }
+const FREE: Slot = { release() {}, pause: () => () => {} }
 
-/** A counting semaphore; user-initiated work goes first, then FIFO. */
+/** How many background runs work at once: first come, first served. */
 class Slots {
-  private active = 0
-  private seq = 0
-  private waiters: { priority: number; seq: number; resolve: (release: () => void) => void }[] = []
+  private working = 0
+  private waiters: { who: Actor; go: (slot: Slot) => void }[] = []
   constructor(private max: number) {}
 
   get busy() {
-    return this.active >= this.max
+    return this.working >= this.max
   }
 
-  acquire(priority: number): Promise<() => void> {
-    return new Promise((resolve) => {
-      this.waiters.push({ priority, seq: this.seq++, resolve })
-      this.waiters.sort((a, b) => a.priority - b.priority || a.seq - b.seq)
+  take(who: Actor): Promise<Slot> {
+    return new Promise((go) => {
+      this.waiters.push({ who, go })
       this.pump()
     })
   }
 
-  private pump() {
-    while (this.active < this.max && this.waiters.length) {
-      const w = this.waiters.shift()!
-      this.active++
-      let released = false
-      w.resolve(() => {
-        if (released) return
-        released = true
-        this.active--
-        this.pump()
-      })
-    }
+  /** these needn't wait any more */
+  letThrough(is: (who: Actor) => boolean) {
+    const through = this.waiters.filter((w) => is(w.who))
+    this.waiters = this.waiters.filter((w) => !is(w.who))
+    for (const w of through) w.go(FREE)
   }
 
-  /** shutdown: let every waiter through (they see `stopping` and leave) */
-  drain() {
-    this.max = Number.MAX_SAFE_INTEGER
-    this.pump()
+  private pump() {
+    while (!this.busy && this.waiters.length) this.waiters.shift()!.go(this.slot())
+  }
+
+  private slot(): Slot {
+    this.working++
+    let pauses = 0
+    let over = false
+    const leave = () => {
+      this.working--
+      this.pump()
+    }
+    return {
+      release: () => {
+        if (over) return
+        over = true
+        if (!pauses) leave()
+      },
+      pause: () => {
+        if (!pauses++ && !over) leave()
+        let resumed = false
+        return () => {
+          if (resumed) return
+          resumed = true
+          if (!--pauses && !over) this.working++
+        }
+      },
+    }
   }
 }
 
@@ -191,6 +199,8 @@ function sizeLabel(bytes: number): string {
 export function inputHeader(m: Pick<Message, 'source' | 'createdAt'>, nowDate = new Date(), timezone = 'UTC'): string {
   const label = SOURCE_LABEL[m.source] ?? m.source
   const sent = new Date(m.createdAt)
+  // a clock that was wrong once
+  if (sent.getTime() - nowDate.getTime() > 2 * 60_000) return `[${label} · ${formatShort(nowDate, timezone)}]`
   const sentLabel = formatShort(sent, timezone)
   if (nowDate.getTime() - sent.getTime() > 2 * 60_000) {
     return `[${label} · sent ${sentLabel} · now ${formatShort(nowDate, timezone)}]`
@@ -230,9 +240,10 @@ const brainName = (brain: BrainId) => (brain === 'chatgpt' ? 'ChatGPT' : 'Claude
 function describeError(e: unknown, brain: BrainId): string {
   const name = brainName(brain)
   const msg = e instanceof Error ? e.message : String(e)
-  if (e instanceof TimeoutError) return `${name} didn’t respond in time (${msg}). Try again in a moment.`
+  if (diskFull(e)) return DISK_FULL
+  if (e instanceof TimeoutError) return `${name} didn’t respond in time.`
   // brains already phrase their errors for people ("Claude is signed out — …"): keep those as they are
-  if (/^(claude|chatgpt|codex)\b/i.test(msg)) return shortError(msg.slice(0, 500))
+  if (/^(claude|chatgpt|codex)\b/i.test(msg)) return msg.slice(0, 500)
   return `${name} hit a problem: ${msg.slice(0, 500)}`
 }
 
@@ -245,11 +256,12 @@ export function createConversation(
 } {
   const idleCloseMs = opts.idleCloseMs ?? 10 * 60_000
   const maxSessions = opts.maxSessions ?? 4
-  const runTimeLimitMs = opts.runTimeLimitMs ?? 2 * 60 * 60_000
+  const runTimeLimitMs = opts.runTimeLimitMs ?? LIMIT_HOURS * 60 * 60_000
   const interruptGraceMs = opts.interruptGraceMs ?? 15_000
   const openTimeoutMs = opts.openTimeoutMs ?? 90_000
   const controlTimeoutMs = opts.controlTimeoutMs ?? 10_000
   const heldRetryMs = opts.heldRetryMs ?? 60_000
+  const stuckMs = opts.stuckMs ?? STUCK_MS
 
   const actors = new Map<string, Actor>()
   const sessions = new Map<string, SessionEntry>() // insertion order = LRU order
@@ -293,7 +305,7 @@ export function createConversation(
   function actorFor(threadId: string): Actor {
     let a = actors.get(threadId)
     if (!a) {
-      a = { threadId, queue: [], run: null, looping: false }
+      a = { threadId, queue: [], run: null, looping: false, stuck: null }
       actors.set(threadId, a)
     }
     return a
@@ -311,8 +323,10 @@ export function createConversation(
   /** what waits goes in the order it came in, whatever happened to it on the way */
   function enqueue(a: Actor, ...items: QueuedInput[]) {
     a.queue = [...a.queue, ...items].sort((x, y) => x.message.createdAt.localeCompare(y.message.createdAt))
+    if (ownerTurn(a)) slots.letThrough((who) => who === a)
   }
 
+  const ownerTurn = (a: Actor) => a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))
   const working = (a: Actor) => !!a.run || (a.queue.length > 0 && !held.has(a.threadId))
   const isBackground = (src: MessageSource) => src === 'schedule' || src === 'watch'
 
@@ -344,10 +358,13 @@ export function createConversation(
         db().prepare(`UPDATE thread SET status = 'idle' WHERE status = 'running'`).run()
         for (const threadId of new Set(stale.map((r) => r.thread_id))) {
           if (!s.threads.get(threadId)) continue
-          const runId = stale.findLast((r) => r.thread_id === threadId)!.id
-          deliver(threadId, { role: 'system', parts: problem('igor restarted, so this didn’t finish.'), source: 'system', runId })
+          const of = stale.filter((r) => r.thread_id === threadId)
+          for (const r of of) keepCutOff(threadId, r)
+          const { id: runId, trigger } = of.at(-1)!
+          const isChat = s.threads.get(threadId)!.kind === 'main' && USER_SOURCES.has(trigger)
+          deliver(threadId, { role: 'system', parts: problem('igor restarted, so this didn’t finish.', isChat ? threadId : undefined), source: 'system', runId })
           // whoever saw it start sees it end
-          for (const r of stale) if (r.thread_id === threadId) custom(threadId, r.id, IgorEvent.run, { runId: r.id, status: 'interrupted', at: ts })
+          for (const r of of) custom(threadId, r.id, IgorEvent.run, { runId: r.id, status: 'interrupted', at: ts })
         }
         // one that goes on with what waits for it says itself what came of it; what the owner wrote to it is between the two
         tellCutOff(stale.filter((r) => !waiting.some((m) => m.threadId === r.thread_id && !USER_SOURCES.has(m.source))))
@@ -365,30 +382,48 @@ export function createConversation(
     if (waiting.length) log.info(`${waiting.length} messages from before the restart go on`)
   }
 
-  /** What no turn had taken when igor stopped, unless that's days ago. */
+  /** What a run had said and done when igor was killed is only in its log: it's a message now, as if it had been stopped. */
+  function keepCutOff(threadId: string, run: { id: string; trigger: MessageSource }) {
+    const events = db().prepare('SELECT run_id AS runId, data FROM event WHERE thread_id = :t AND seq >= (SELECT MIN(seq) FROM event WHERE thread_id = :t AND run_id = :r) ORDER BY seq')
+    const fold = new RunFold()
+    let isNote = false
+    for (const { runId, data } of events.iterate({ t: threadId, r: run.id }) as Iterable<{ runId: string | null; data: string }>) {
+      const e = JSON.parse(data) as AguiEvent & { name?: string; value?: { id: string; role?: string; status?: string; private?: boolean } }
+      if (runId === run.id) {
+        // it was stopped in good order, and that's stored
+        if (e.name === IgorEvent.run && e.value?.status !== 'running') return
+        if (e.name === IgorEvent.run) isNote = !!e.value?.private
+        fold.add(e)
+      } else if (e.name === IgorEvent.userMessage && e.value?.role === 'user') fold.interject(e.value.id)
+    }
+    const parts = asSaid(fold.result({ interrupted: true }), isNote)
+    if (!parts.length) return
+    custom(threadId, run.id, IgorEvent.message, s.threads.addMessage({ threadId, role: 'assistant', parts, source: run.trigger, runId: run.id }))
+  }
+
+  /** What no turn had taken when igor stopped, however long ago: its header tells the model. */
   function stillWaiting(): Message[] {
-    const since = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString()
-    const rows = db().prepare('SELECT id FROM message WHERE waits = 1 AND created_at > ? ORDER BY created_at, rowid').all(since) as { id: string }[]
+    const rows = db().prepare('SELECT id FROM message WHERE waits = 1 ORDER BY created_at, rowid').all() as { id: string }[]
     return rows.map((r) => s.threads.findMessage(r.id)!)
   }
 
-  const nameOf = (t: Thread) => (t.kind === 'task' && t.title ? `“${t.title}”` : 'a background task')
+  const nameOf = (t: Thread) => (t.kind === 'task' && t.title ? `“${t.title}”` : 'Background work')
 
   /** Tasks a restart cut off: not run again (they may have half-acted), but the owner hears which, once, and of a helper whoever started it. */
   function tellCutOff(stale: { id: string; thread_id: string; trigger: MessageSource }[]) {
-    const byAgent = new Map<string, { runId: string; name: string }[]>()
+    const byAgent = new Map<string, { runId: string; threadId: string; name: string }[]>()
     for (const r of stale) {
       const t = s.threads.get(r.thread_id)
       if (t?.parentThreadId && !USER_SOURCES.has(r.trigger)) reportToParent(t, 'was stopped', RESTARTED)
       if (!t || t.kind !== 'task' || t.parentThreadId || !isBackground(r.trigger)) continue
-      byAgent.set(t.agentId, [...(byAgent.get(t.agentId) ?? []), { runId: r.id, name: nameOf(t) }])
+      byAgent.set(t.agentId, [...(byAgent.get(t.agentId) ?? []), { runId: r.id, threadId: t.id, name: nameOf(t) }])
     }
     for (const [agentId, cut] of byAgent) {
       const mainThreadId = s.agents.get(agentId)?.mainThreadId
       if (!mainThreadId) continue
       const one = cut.length === 1 ? cut[0] : null
-      const text = soThat(RESTARTED, one ? `${one.name} didn’t finish` : `these didn’t finish: ${cut.map((c) => c.name).join(', ')}`)
-      deliver(mainThreadId, { role: 'system', parts: problem(text), source: 'system', runId: one?.runId, push: true })
+      const text = because(`${new Intl.ListFormat('en-GB').format(cut.map((c) => c.name))} didn’t finish`, RESTARTED)
+      deliver(mainThreadId, { role: 'system', parts: problem(text, one?.threadId), source: 'system', runId: one?.runId, push: true })
     }
   }
 
@@ -418,13 +453,14 @@ export function createConversation(
     const st = await brainStatus(agent.brain)
     if (st?.state === 'ready') heldNoticed.delete(agent.id)
     if (!cantWork(st) || !a.queue.length) return false
+    a.stuck = null
     held.set(a.threadId, agent.brain)
     changed(a.threadId)
     if (heldNoticed.get(agent.id) !== agent.brain && agent.mainThreadId) {
       heldNoticed.set(agent.id, agent.brain)
       const name = brainName(agent.brain)
       const why = st.state === 'signed_out' ? `${name} is signed out` : (st.detail ?? `${name} can’t work right now`)
-      deliver(agent.mainThreadId, { role: 'system', parts: problem(soThat(why, `${nameOf(thread)} is waiting`)), source: 'system', push: true })
+      deliver(agent.mainThreadId, { role: 'system', parts: problem(because(`${nameOf(thread)} is waiting`, why)), source: 'system', push: true })
     }
     syncHeldTimer()
     return true
@@ -441,9 +477,11 @@ export function createConversation(
     for (const [id, brain] of held) {
       // it may have another one by now
       if (out.has(brain) && s.agents.get(s.threads.get(id)?.agentId ?? '')?.brain === brain) continue
+      const a = actors.get(id)
+      // another one that fails for the same says so, too: that isn't a reason to try again at once
+      if (a?.stuck && Date.now() - a.stuck.tried < heldRetryMs / 2) continue
       held.delete(id)
       changed(id)
-      const a = actors.get(id)
       if (a) pump(a)
     }
     syncHeldTimer()
@@ -460,31 +498,19 @@ export function createConversation(
     }
   }
 
-  /** the computer's memory peak when each run started (a run that raised it shows as a positive delta) */
-  const memAtStart = new Map<string, Promise<{ peak: number; current: number } | null>>()
-  const sampleMemory = () => (s.computer.memorySample ? s.computer.memorySample().catch(() => null) : Promise.resolve(null))
-
   function insertRun(id: string, threadId: string, trigger: MessageSource) {
     db().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)`).run(id, threadId, trigger, now())
-    memAtStart.set(id, sampleMemory())
   }
 
-  function endRun(id: string, status: 'done' | 'error' | 'interrupted', error: string | null) {
-    db().prepare('UPDATE run SET status = ?, error = ?, ended_at = ? WHERE id = ?').run(status, error, now(), id)
-    const start = memAtStart.get(id)
-    memAtStart.delete(id)
-    // per-turn container memory (leaks show up as a trend); best effort, never holds the run up
-    if (start)
-      void Promise.all([start, sampleMemory()]).then(([a, b]) => {
-        if (!b) return
-        try {
-          db()
-            .prepare('UPDATE run SET mem_peak_bytes = ?, mem_peak_delta_bytes = ? WHERE id = ?')
-            .run(b.peak, a ? Math.max(0, b.peak - a.peak) : null, id)
-        } catch (e) {
-          log.debug('could not store the run memory', e)
-        }
-      })
+  /** The run is over, and its thread free. On a full disk that can't be written: again until it can, or it would go on for ever. */
+  function endRun(id: string, threadId: string, status: 'done' | 'error' | 'interrupted', error: string | null) {
+    try {
+      db().prepare('UPDATE run SET status = ?, error = ?, ended_at = ? WHERE id = ?').run(status, error, now(), id)
+      if (!actors.get(threadId)?.run) s.threads.setStatus(threadId, status === 'error' ? 'error' : 'idle')
+    } catch (e) {
+      log.warn('could not end the run', e)
+      if (!stopping) setTimeout(() => endRun(id, threadId, status, error), 10_000).unref()
+    }
   }
 
   /** "What it sees": the prompt and tools of the session that just opened (the prompt holds no secrets) */
@@ -650,27 +676,22 @@ export function createConversation(
     a.looping = true
     try {
       while (a.queue.length && !stopping) {
-        const ownerTurn = () => a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))
-        const priority = ownerTurn() ? 0 : 1
-        if (slots.busy) {
-          custom(a.threadId, null, IgorEvent.activity, { runId: null, text: 'Waiting for another task to finish' })
-          changed(a.threadId)
-        }
-        const release = await slots.acquire(priority)
+        if (slots.busy) changed(a.threadId)
+        const slot = ownerTurn(a) ? FREE : await slots.take(a)
         try {
           if (stopping) break
-          if (!ownerTurn() && (await waitsForBrain(a)) && !ownerTurn()) break
+          if (!ownerTurn(a) && (await waitsForBrain(a)) && !ownerTurn(a)) break
           held.delete(a.threadId)
           let batch = a.queue.splice(0)
           // the owner wrote: that turn is theirs, and a reminder about a private turn must not ride along with it
           if (hasOwner(batch)) batch = batch.filter((b) => b.kind !== 'nudge')
-          setWaits(batch, false)
-          if (batch.length) await executeRun(a, batch)
+          if (batch.length) await executeRun(a, batch, slot)
+          if (held.has(a.threadId) && !ownerTurn(a)) break
         } catch (e) {
           log.error(`run loop failed for ${a.threadId}`, e)
         } finally {
           a.run = null
-          release()
+          slot.release()
         }
       }
     } finally {
@@ -735,6 +756,8 @@ export function createConversation(
     return triggerOf(batch.find((b) => USER_SOURCES.has(triggerOf(b))) ?? batch[0])
   }
 
+  /** what it wrote in a turn of its own is a note: the owner sees what it sent, not this */
+  const asSaid = (parts: MessagePart[], isNote: boolean) => parts.map((p) => (isNote && p.type === 'text' ? { ...p, private: true as const } : p))
   const hasOwner = (items: QueuedInput[]) => items.some((b) => USER_SOURCES.has(b.message.source))
   /** a main-thread turn nobody started from the owner's side: what it says stays private, only send_to_user reaches them */
   const isPrivate = (thread: Thread, live: LiveRun) => thread.kind === 'main' && !USER_SOURCES.has(live.trigger) && !live.ownerInput
@@ -756,7 +779,7 @@ export function createConversation(
     return thread.parentThreadId ? 'agent' : 'system'
   }
 
-  async function executeRun(a: Actor, batch: QueuedInput[]) {
+  async function executeRun(a: Actor, batch: QueuedInput[], slot: Slot) {
     const thread = s.threads.get(a.threadId)
     if (!thread) return
     const agent = s.agents.get(thread.agentId)
@@ -773,6 +796,7 @@ export function createConversation(
       session: null,
       sent: false,
       interrupted: false,
+      overdue: false,
       abort: new AbortController(),
       fold: new RunFold(),
       steering: Promise.resolve(),
@@ -781,6 +805,7 @@ export function createConversation(
       steered: [],
     }
     insertRun(runId, thread.id, trigger)
+    setWaits(batch, false)
     a.run = live
     s.threads.setStatus(thread.id, 'running')
     custom(thread.id, runId, IgorEvent.run, { runId, status: 'running', ...(isPrivate(thread, live) ? { private: true } : {}) })
@@ -793,6 +818,7 @@ export function createConversation(
       trigger,
       userInitiated,
       signal: live.abort.signal,
+      pause: slot.pause,
       markSent: () => {
         changed(thread.id)
         if (live.sent) return
@@ -815,7 +841,10 @@ export function createConversation(
     let brokenSession = false
     /** the owner's change notes this turn carries: put back if it fails, so the next turn still hears them */
     let notes: Record<string, string> | null = null
-    const limit = setTimeout(() => void interruptRun(live, 'time limit'), runTimeLimitMs)
+    const limit = setTimeout(() => {
+      live.overdue = true
+      void interruptRun(live, 'time limit')
+    }, runTimeLimitMs)
     limit.unref()
 
     try {
@@ -826,7 +855,8 @@ export function createConversation(
       const early = live.early.splice(0)
       setWaits(early, false)
       if (hasOwner(early)) ownerJoined(thread, live)
-      const input = buildBrainInput([...batch, ...early], tz())
+      batch.push(...early)
+      const input = buildBrainInput(batch, tz())
       // what the owner changed about the agent by hand since its last turn here
       notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
       const noteLines = notes ? Object.values(notes) : []
@@ -838,7 +868,6 @@ export function createConversation(
           const words = s.connectors.words(cleanToolName(String(ev.toolCallName ?? '')))
           if (words) ev = { ...ev, words }
         }
-        if (ev.type === 'RUN_ERROR' && typeof ev.message === 'string') ev = { ...ev, message: shortError(ev.message) }
         s.threads.appendEvent(thread.id, runId, ev)
         fold.add(ev)
       })
@@ -868,9 +897,9 @@ export function createConversation(
     // what was still waiting to join and what was steered in (the failed turn or the closed session
     // dropped it); on a stop, only what never reached the brain (steered input was part of the
     // stopped turn, like the rest of it).
-    const unanswered = status === 'error' ? [...live.early.splice(0), ...live.steered] : status === 'interrupted' ? live.early.splice(0) : []
-    setWaits(unanswered, true)
-    enqueue(a, ...unanswered)
+    const left = status === 'error' ? [...live.early.splice(0), ...live.steered] : status === 'interrupted' ? live.early.splice(0) : []
+    setWaits(left, true)
+    enqueue(a, ...left)
     if (status === 'error' && notes && Object.keys(notes).length) {
       try {
         s.agents.restoreNotes(agent.id, notes)
@@ -885,10 +914,28 @@ export function createConversation(
       else scheduleIdleClose(entry)
     }
 
-    // the folded assistant message. A private turn's text is kept as a note: the owner sees what it sent, not this
+    // the owner hears nothing of it yet: it goes again when that's over, unless it has done something already
+    const passes = status === 'error' && !userInitiated && !live.ownerInput && PASSES.has(fold.errorCode ?? '') && !fold.result().some((p) => p.type === 'tool')
+    a.stuck = passes ? { since: a.stuck?.since ?? Date.now(), tried: Date.now() } : null
+    if (a.stuck && a.stuck.tried - a.stuck.since < stuckMs && !stopping) {
+      setWaits(batch, true)
+      enqueue(a, ...batch)
+      a.run = null
+      custom(thread.id, runId, IgorEvent.run, { runId, status: 'error', at: now(), error })
+      db().prepare('DELETE FROM run WHERE id = ?').run(runId)
+      s.threads.setStatus(thread.id, 'idle')
+      if (!(await waitsForBrain(a))) {
+        held.set(a.threadId, agent.brain)
+        changed(a.threadId)
+        syncHeldTimer()
+      }
+      return
+    }
+
+    // the folded assistant message
     const quiet = isPrivate(thread, live)
-    const parts = fold.result({ interrupted: status === 'interrupted' }).map((p) => (quiet && p.type === 'text' ? { ...p, private: true as const } : p))
-    const finalText = status === 'done' ? fold.finalText() : ''
+    const parts = asSaid(fold.result({ interrupted: status === 'interrupted' }), quiet)
+    const finalText = fold.finalText()
     let message: Message | null = null
     if (parts.length) {
       try {
@@ -896,26 +943,38 @@ export function createConversation(
         custom(thread.id, runId, IgorEvent.message, message)
       } catch (e) {
         log.error('could not store the assistant message', e)
+        if (diskFull(e)) {
+          status = 'error'
+          error = describeError(e, agent.brain)
+        }
       }
+    }
+    if (live.overdue && status === 'interrupted') {
+      status = 'error'
+      error = `It took more than ${LIMIT_HOURS} hours, so igor stopped it.`
+    }
+    const unanswered = status === 'done' && !userInitiated && !live.ownerInput ? unansweredOk(runId) : null
+    if (unanswered) {
+      status = 'error'
+      error = unanswered
     }
     // the owner's turn in the main chat: its reply goes everywhere they talk to it (web and Matrix)
     const everywhere = thread.kind === 'main' && !quiet
     if (status === 'error' && error) {
-      const notice = deliver(thread.id, { role: 'system', parts: problem(error), source: 'system', runId })
-      if (everywhere && !live.kickoff) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
-      else if (!userInitiated) reportBackgroundError(agent, thread, runId, error)
+      try {
+        const notice = deliver(thread.id, { role: 'system', parts: problem(error, everywhere && !live.kickoff ? thread.id : undefined), source: 'system', runId })
+        if (everywhere && !live.kickoff) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
+        else if (!userInitiated) reportBackgroundError(agent, thread, runId, error)
+      } catch (e) {
+        log.error('could not say what went wrong', e)
+      }
     }
     // igor is stopping: the next start ends it and tells whoever should hear (recoverCutOff)
     const cutOff = stopping && status === 'interrupted'
-    try {
-      if (!cutOff) endRun(runId, status, error)
-    } catch (e) {
-      log.warn('could not end run row', e)
-    }
     custom(thread.id, runId, IgorEvent.run, { runId, status, at: now(), ...(error ? { error } : {}) })
     a.run = null
-    s.threads.setStatus(thread.id, status === 'error' ? 'error' : 'idle')
     if (cutOff) return
+    endRun(runId, thread.id, status, error)
 
     try {
       afterRun({ a, thread, agent, trigger, userInitiated, everywhere, isNudge, live, status, error, finalText, message, runId })
@@ -931,7 +990,13 @@ export function createConversation(
     const prev = lastErrorPush.get(agent.id)
     const repeat = !!prev && prev.text === error && Date.now() - prev.at < 6 * 60 * 60_000
     if (!repeat) lastErrorPush.set(agent.id, { text: error, at: Date.now() })
-    deliver(agent.mainThreadId, { role: 'system', parts: problem(soThat(error, `${nameOf(thread)} didn’t finish`)), source: 'system', runId, push: !repeat })
+    deliver(agent.mainThreadId, { role: 'system', parts: problem(because(`${nameOf(thread)} didn’t finish`, error), thread.id), source: 'system', runId, push: !repeat })
+  }
+
+  /** An OK it asked for in the background that nobody gave or refused: what it was for isn't done. */
+  function unansweredOk(runId: string): string | null {
+    const asked = db().prepare("SELECT title FROM approval WHERE run_id = ? AND status = 'expired' ORDER BY created_at LIMIT 1").get(runId) as { title: string } | undefined
+    return asked ? `It needed your OK for “${asked.title}”.` : null
   }
 
   /** Delivery rules: what of this run reaches the owner, and follow-ups. */
@@ -968,7 +1033,7 @@ export function createConversation(
       // a helper: its result goes back to whoever started it, once its queue is done. A turn of the owner's doesn't tell them
       if (a.queue.length && !a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))) return
       if (r.status === 'done') reportToParent(thread, 'finished', finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.'))
-      else if (r.status === 'error') reportToParent(thread, 'failed', r.error ?? 'unknown error')
+      else if (r.status === 'error') reportToParent(thread, 'failed', [r.error ?? 'unknown error', finalText].filter(Boolean).join('\n'))
       else reportToParent(thread, 'was stopped')
       return
     }
@@ -1064,7 +1129,7 @@ export function createConversation(
     if (!s.threads.get(threadId)) throw new Error('Thread not found.')
     if (stopping) return
     const a = actorFor(threadId)
-    a.queue.push({ message: unstored(threadId, `${text}\n[Your reply is the message they get.]`), files: [], kind: 'kickoff', trigger: 'web' })
+    enqueue(a, { message: unstored(threadId, `${text}\n[Your reply is the message they get.]`), files: [], kind: 'kickoff', trigger: 'web' })
     pump(a)
   }
 
@@ -1082,17 +1147,27 @@ export function createConversation(
     },
 
     retry(threadId) {
-      if (s.threads.get(threadId)?.kind !== 'task') throw new Error('Only a task can be tried again.')
+      const thread = s.threads.get(threadId)
       const going = actors.get(threadId)
       if (going?.run || going?.queue.length) throw new Error('It’s still going.')
       const last = db().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(threadId) as { status: string } | undefined
-      const first = db().prepare('SELECT id FROM message WHERE thread_id = ? ORDER BY created_at, rowid LIMIT 1').get(threadId) as { id: string } | undefined
-      const message = first && s.threads.findMessage(first.id)
-      if (!message || last?.status === 'done') throw new Error('There’s nothing to try again.')
+      const first = 'SELECT id FROM message WHERE thread_id = :id ORDER BY created_at, rowid LIMIT 1'
+      // the owner's last message, and those before it that no turn answered; one they stopped isn't wanted any more
+      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND role = 'user' AND source IN ('web', 'matrix'))
+        SELECT id FROM said WHERE n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
+          SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL)))
+        ORDER BY created_at, n`
+      const rows =
+        last?.status === 'done'
+          ? []
+          : (db()
+              .prepare(thread?.kind === 'task' ? first : unanswered)
+              .all({ id: threadId }) as { id: string }[])
+      const again = rows.map((r) => inputOf(s.threads.findMessage(r.id)!))
+      if (!again.length) throw new Error('There’s nothing to try again.')
       const a = actorFor(threadId)
-      const again = inputOf(message)
-      setWaits([again], true)
-      enqueue(a, again)
+      setWaits(again, true)
+      enqueue(a, ...again)
       pump(a)
     },
 
@@ -1149,7 +1224,7 @@ export function createConversation(
       syncHeldTimer()
       const runs = [...actors.values()].flatMap((a) => (a.run ? [a.run] : []))
       await Promise.allSettled(runs.map((r) => interruptRun(r, 'shutdown')))
-      slots.drain()
+      slots.letThrough(() => true)
       // give runs a moment to store what they have
       const deadline = Date.now() + Math.min(interruptGraceMs, 5_000)
       while ([...actors.values()].some((a) => a.run) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))

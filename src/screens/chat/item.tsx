@@ -56,7 +56,7 @@ function Item({ item, thread, agent, Frame }: ItemProps) {
         />
       )
     case 'note':
-      return <Note message={item.message} />
+      return <Note message={item.message} isNow={item.isNow} />
     case 'approval':
       return card(item.approval)
     case 'takeover':

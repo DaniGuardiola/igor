@@ -51,7 +51,7 @@ export function outboundFiles(parts: MessagePart[]) {
 const DETAIL_MAX = 1500
 
 export function approvalText(a: Pick<Approval, 'title' | 'detail' | 'status'>): string {
-  const lines = [`✋ **Approve?** ${a.title.trim()}`]
+  const lines = [`✋ **Needs your OK:** ${a.title.trim()}`]
   let detail = (a.detail || '').trim()
   if (detail && detail !== a.title.trim()) {
     if (detail.length > DETAIL_MAX) detail = detail.slice(0, DETAIL_MAX).trimEnd() + ' …'
@@ -62,9 +62,7 @@ export function approvalText(a: Pick<Approval, 'title' | 'detail' | 'status'>): 
         .join('\n'),
     )
   }
-  lines.push(
-    a.status === 'pending' ? 'React ✅ to approve or ❌ to deny (or reply yes / no).' : a.status === 'approved' ? '✅ Approved' : a.status === 'denied' ? '❌ Denied' : '⌛ Expired, not approved',
-  )
+  lines.push(a.status === 'pending' ? '✅ yes · ❌ no' : a.status === 'approved' ? '✅ You said yes' : a.status === 'denied' ? '❌ You said no' : '⌛ No answer, so it didn’t')
   return lines.join('\n\n')
 }
 
@@ -76,7 +74,7 @@ export function joinUrl(base: string, rel: string): string {
 // ── approval answers ────────────────────────────────────────────────────────
 
 const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'ok', 'okay', 'k', 'sure', 'go', 'go ahead', 'do it', 'approve', 'approved', 'allow', 'si', 'sí', 'vale', 'dale', '👍', '✅', '✔', '☑', '👌'])
-const NO = new Set(['no', 'n', 'nope', 'nah', 'deny', 'denied', "don't", 'dont', 'stop', 'cancel', 'reject', '❌', '👎', '🚫', '✖', '❎'])
+const NO = new Set(['no', 'n', 'nope', 'nah', 'deny', 'denied', "don't", 'don’t', 'dont', 'stop', 'cancel', 'reject', '❌', '👎', '🚫', '✖', '❎'])
 
 function normalizeAnswer(text: string) {
   return text

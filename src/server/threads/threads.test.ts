@@ -103,12 +103,13 @@ test('what the owner has seen only goes forward', async () => {
     const { mainThreadId } = await newAgent(k.s)
     const readAt = () => (getDb().prepare('SELECT read_at FROM thread WHERE id = ?').get(mainThreadId) as { read_at: string | null }).read_at
     assert.equal(readAt(), null)
+    const { createdAt } = k.s.threads.addMessage({ threadId: mainThreadId, role: 'assistant', parts: [{ type: 'text', text: 'hi' }], source: 'web', runId: null })
     k.s.threads.markRead(mainThreadId, '2026-12-10T10:00:00.000Z')
     k.s.threads.markRead(mainThreadId, '2026-12-09T10:00:00.000Z')
     assert.equal(readAt(), '2026-12-10T10:00:00.000Z')
     // a clock that's ahead
     k.s.threads.markRead(mainThreadId, '2999-01-01T00:00:00Z')
-    assert.ok(readAt()! <= new Date().toISOString())
+    assert.equal(readAt(), createdAt, 'the newest there is')
   } finally {
     await k.dispose()
   }

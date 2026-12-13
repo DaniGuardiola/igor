@@ -77,7 +77,7 @@ export function serviceRoutes(api: Hono, s: Services) {
   })
   api.post('/service/open-browser', async (c) => {
     onlyHere(c)
-    if (!(await browser.open(signInLink()))) throw new HttpError(503, "The browser couldn't be opened.")
+    if (!(await browser.open(signInLink()))) throw new HttpError(503, 'The browser couldn’t be opened.')
     return c.json({ ok: true })
   })
   api.get('/service/command', (c) => c.json(commandStatus()))
@@ -86,7 +86,7 @@ export function serviceRoutes(api: Hono, s: Services) {
       return c.json(linkCommand())
     } catch (e) {
       if (e instanceof CommandError) throw new HttpError(409, e.message)
-      throw new HttpError(409, `The command couldn't be put there: ${(e as Error).message}`)
+      throw new HttpError(409, `The command couldn’t be put there: ${(e as Error).message}`)
     }
   })
 

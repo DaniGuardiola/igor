@@ -5,7 +5,8 @@ import { bus } from '../../bus'
 import { logger } from '../../log'
 import type { Services } from '../../services'
 import { withView } from '../computer-api'
-import { HttpError, json, notFound, withTimeout } from './common'
+import { withTimeout } from '../../timeout'
+import { HttpError, json, notFound } from './common'
 
 const log = logger('http')
 

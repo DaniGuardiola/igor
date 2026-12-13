@@ -32,7 +32,7 @@ async function send(c: Connection, path: string, init: RequestInit): Promise<Res
     res = await fetch(c.address + path, { ...init, headers: { ...headers(c), ...init.headers }, redirect: 'error' })
   } catch (e) {
     if (init.signal?.aborted) throw init.signal.reason ?? e
-    throw new NotRunningError("igor isn't running.")
+    throw new NotRunningError('igor isn’t running.')
   }
   if (res.ok) return res
   const body = await res.text().catch(() => '')
@@ -55,7 +55,7 @@ export async function request<T>(c: Connection, path: string, o: { method?: stri
     })
     return (await res.json()) as T
   } catch (e) {
-    if (timeout.aborted) throw new NotRunningError("igor isn't answering.")
+    if (timeout.aborted) throw new NotRunningError('igor isn’t answering.')
     throw e
   }
 }

@@ -4,7 +4,7 @@
     "hasPassword": "Leave the name and password out.",
     "notHttps": "igor’s address has to start with https://.",
     "closed": "igor is at {name}, but lets nobody in yet. Finish Web access in its Settings.",
-    "nobody": "Nobody answers at {name}. Is the address right, and is the computer igor runs on awake?",
+    "nobody": "Nobody answers at {name}. Is the address right, and is the Mac igor runs on awake?",
     "other": "Something answers at {name}, but it isn’t igor.",
     "offline": "You’re offline.",
     "unsafe": "There’s no safe connection to {name}: its certificate isn’t right."

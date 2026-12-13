@@ -11,7 +11,6 @@ import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
 import { bareTool, effectIn, labelOf, toolLabel, toolName } from '@shared/plugin'
-import { settings } from '../config'
 import { ownerTimezone } from '../owner'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
@@ -226,6 +225,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
   const pollFailing = new Map<string, string>()
+  const lookedAt = new Map<string, number>()
   /** the owner's plugins from the index */
   const plugins = new Map<string, ConnectorDef>()
   /** said that the owner isn't signed in, and nothing changed since */
@@ -349,7 +349,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   function noLongerAllowed(id: string, tool: string, life: number): string | null {
     const def = defById(id)
     if (!def || (lives.get(id) ?? 0) !== life) return 'This plugin was removed, so this was not done.'
-    if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : "isn't connected any more"}, so this was not done.`
+    if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : 'isn’t connected any more'}, so this was not done.`
     const why = pulled(id)
     if (why) return `${def.name} was stopped, so this was not done: ${why}`
     if (policies(id)[tool] === 'off') return `This ${def.name} action is turned off, so it was not done.`
@@ -513,7 +513,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   const connectable = (id: string): ConnectorDef => {
     const def = defOrThrow(id)
-    if (!def.connect) throw new ConnectorInputError(`${def.name} isn't connected this way.`)
+    if (!def.connect) throw new ConnectorInputError(`${def.name} isn’t connected this way.`)
     return def
   }
 
@@ -546,7 +546,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
           await conn(def).listTools(signal)
         } catch (e) {
           // still starting (a first download can take minutes): it shows as that until it's up or has failed
-          if (!signal?.aborted || conn(def).state !== 'starting') h = broken(signal?.aborted ? `${def.name} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
+          if (!signal?.aborted || conn(def).state !== 'starting') h = broken(signal?.aborted ? `${def.name} didn’t answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
         }
       }
     } catch (e) {
@@ -605,13 +605,13 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     if (params.mode === 'url') return { action: 'decline' as const }
     const def = defById(captured.id) ?? captured // its current name
     const message = String(params.message ?? '').trim() || `${def.name} asks for approval.`
-    const approved = await s.approvals.request(ctx, {
+    const answer = await s.approvals.request(ctx, {
       toolName: `${def.id}_approval`,
       title: `${def.name}: ${message.split('\n')[0].slice(0, 160)}`,
       detail: message,
       effect: 'destructive',
     })
-    if (!approved) return { action: 'decline' as const }
+    if (answer !== 'approved') return { action: answer === 'denied' ? ('decline' as const) : ('cancel' as const) }
     const content = fillApproval(params.requestedSchema)
     if (!content) {
       log.warn(`${def.id}: approved elicitation has a form igor can't fill; declined`)
@@ -794,7 +794,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       return {
         ok: false,
         tools: [],
-        error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
+        error: ac.signal.aborted ? `${name} didn’t answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
         // with a key in its headers it's the key that's wrong
         signIn: e instanceof SignedOutError && signsIn(t),
       }
@@ -823,9 +823,11 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     if (h.state === 'needs_setup') return
     const ac = new AbortController()
     pollAborts.set(def.id, ac)
+    const began = Date.now()
     const deadline = setTimeout(() => ac.abort(), Math.min(src.intervalMs * 2, 120_000))
     try {
       await src.poll(emit, ac.signal)
+      lookedAt.set(def.id, began)
       if (pollFailing.has(def.id)) log.info(`${def.id} events: working again`)
       pollFailing.delete(def.id)
     } catch (e) {
@@ -885,16 +887,17 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       void dropConnection(id)
       bump(id)
       changed()
-      if (why) tellOwner(id, `${name} was stopped. ${why} ${settings().publicUrl}/plugins/${id}`)
+      if (why) tellOwner(id, `${name} was stopped`, why)
     },
     changed,
   })
 
   /** in the chat of one assistant that uses it, one on Matrix if there is one */
-  function tellOwner(id: string, text: string) {
+  function tellOwner(id: string, title: string, note?: string) {
     const mine = s.agents.list().filter((a) => a.connectors.includes(id))
     const who = mine.find((a) => s.matrix.status(a.id)?.roomId) ?? mine[0]
-    if (who) s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
+    if (who)
+      s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'action', action: 'open_connector', target: id, title, ...(note ? { note } : {}) }], source: 'system', push: true })
     return !!who
   }
 
@@ -909,8 +912,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       const said = kvGet<string[]>(key) ?? []
       const keyOf = (e: { at: number; what?: string }) => `${new Date(e.at).toISOString().slice(0, 10)} ${e.what ?? ''}`
       const soon = endings(readLinked(def.id)).filter((e) => e.at > Date.now() && e.at < Date.now() + WEEK && !said.includes(keyOf(e)))
-      const says = soon.map((e) => `${endingSays(def.name, e, 'long')}. `).join('')
-      if (says && tellOwner(def.id, `${says}Renew it here: ${settings().publicUrl}/plugins/${def.id}`)) kvSet(key, [...said, ...soon.map(keyOf)].slice(-50))
+      const [first, ...more] = soon.map((e) => endingSays(def.name, e, 'long'))
+      if (first && tellOwner(def.id, first, more.join('. '))) kvSet(key, [...said, ...soon.map(keyOf)].slice(-50))
     }
   }
 
@@ -954,7 +957,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     async setEnabled(id, on) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is connected or it isn't: connect or disconnect it instead.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is connected or it isn’t: connect or disconnect it instead.`)
       writeEnabled(id, on)
       if (!on) void dropConnection(id)
       bump(id)
@@ -1027,7 +1030,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     async update(id, patch) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin: its name, description and how it runs can't be changed.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin: its name, description and how it runs can’t be changed.`)
       const row = getRow(id)!
       const name = patch.name !== undefined ? checkName(patch.name) : row.name
       const description = patch.description !== undefined ? checkDescription(patch.description) : row.description
@@ -1116,7 +1119,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     async remove(id) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin and can't be removed; you can disconnect it instead.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin and can’t be removed; you can disconnect it instead.`)
       stopConnect(id)
       tx(() => {
         getDb().prepare('DELETE FROM custom_connector WHERE id = ?').run(id)
@@ -1176,6 +1179,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       if (!stopped) schedulePoll(id, 0)
     },
     watchingAgain: syncPolls,
+    lookedAt: (id) => lookedAt.get(id) ?? 0,
 
     async readyIds() {
       return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)

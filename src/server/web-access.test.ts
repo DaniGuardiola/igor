@@ -35,11 +35,11 @@ test('what is wrong is said in plain words, and igor is never open to anybody', 
 test('saving counts at once, and starts the visits over', () => {
   assert.deepEqual(webAccess(), { remote: none, lastVisitAt: null })
   saveRemoteAccess(good)
-  assert.deepEqual([settings().publicUrl, settings().access, settings().computer.viewHost], [good.publicUrl, { teamDomain: good.teamDomain, aud: AUD }, 'igor-computer.example.com'])
+  assert.deepEqual([settings().publicUrl, settings().access, settings().computer.viewOrigin], [good.publicUrl, { teamDomain: good.teamDomain, aud: AUD }, good.viewUrl])
   noteVisit(Date.UTC(2030, 0, 1))
   assert.deepEqual(webAccess(), { remote: good, lastVisitAt: '2030-01-01T00:00:00.000Z' })
   assert.deepEqual(saveRemoteAccess(none), { remote: none, lastVisitAt: null })
-  assert.equal(settings().computer.viewHost, '')
+  assert.equal(settings().computer.viewOrigin, '')
 })
 
 test('the check asks like a stranger: Access has to stand in front, for this very application', async () => {

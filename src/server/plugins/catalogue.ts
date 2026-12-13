@@ -80,7 +80,7 @@ const Index = z.object({ n: z.number(), plugins: z.array(z.unknown()), pulled: z
 /** Throws when it's no index. A plugin in it that this igor can't read is only left out. */
 function parseIndex(raw: unknown): PluginIndex {
   const list = Index.safeParse(raw)
-  if (!list.success) throw new Error("That's no list of plugins.")
+  if (!list.success) throw new Error('That’s no list of plugins.')
   const { n, plugins, pulled } = list.data
   const good = plugins.flatMap((p) => {
     const r = Entry.safeParse(p)

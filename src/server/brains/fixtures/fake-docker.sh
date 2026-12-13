@@ -3,7 +3,7 @@
 # reached it through its environment) to $FAKE_DOCKER_LOG, and answers the few commands Claude's
 # brain sends. A Claude process is `cat`: it reads until the SDK closes its stdin. $FAKE_CLAUDE is its
 # sign-in: `account` (what status says while signed in), `down` (the computer isn't there) and
-# `refuses` (Claude processes answer, with that nobody is signed in).
+# `refuses` (Claude processes answer, with that nobody is signed in, or "full").
 # One write per call (cat's, not two printfs): two calls at once would otherwise mix their lines.
 cat >> "${FAKE_DOCKER_LOG:-/dev/null}" <<CALL
 ARGV $*
@@ -23,6 +23,6 @@ case "$args" in
   *" curl "*) cat > "$FAKE_CLAUDE/callback.new"; mv "$FAKE_CLAUDE/callback.new" "$FAKE_CLAUDE/callback"; printf '302 https://platform.claude.com/oauth/code/success?app=claude-code' ;;
   *" --kill "*|*" --kill-all "*|*" mkdir "*) exit 0 ;;
   *"/igor-claude-login "*) exec "$FAKE_JS" "$(dirname "$0")/fake-claude-login.mjs" ;;
-  *"/igor-run claude-"*) if [ -e "$FAKE_CLAUDE/refuses" ]; then exec "$FAKE_JS" "$(dirname "$0")/fake-claude-refused.mjs"; else exec cat > /dev/null; fi ;;
+  *"/igor-run claude-"*) if [ -e "$FAKE_CLAUDE/refuses" ]; then exec "$FAKE_JS" "$(dirname "$0")/fake-claude-refused.mjs" "$(cat "$FAKE_CLAUDE/refuses")" "$@"; else exec cat > /dev/null; fi ;;
   *) exit 0 ;;
 esac

@@ -13,7 +13,6 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { ElicitRequestSchema, ErrorCode, McpError, ResultSchema, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { SIGNED_OUT } from '../../plugin/protocol'
 import type { Logger } from '../log'
-import type { DeadlineControl } from '../tools/registry'
 import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/types'
 import { spawnGroup, stopChild } from './proc'
 
@@ -197,7 +196,7 @@ export class McpConnection {
           clearTimeout(timer)
           timer = null
         }
-        const resumeOuter = (ctx as ToolContext & DeadlineControl).pauseDeadline?.() ?? (() => {})
+        const resumeOuter = ctx.pauseDeadline?.() ?? (() => {})
         let resumed = false
         return () => {
           if (resumed) return
@@ -349,7 +348,7 @@ export class McpConnection {
   private async elicit(params: ElicitParams): Promise<ElicitResult> {
     const entry = callForElicitation(this.active, params)
     if (!entry || !this.o.onElicit) {
-      this.o.log.warn(`${this.o.id}: ${this.active.length > 1 ? `elicitation can't be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`)
+      this.o.log.warn(`${this.o.id}: ${this.active.length > 1 ? `elicitation can’t be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`)
       return { action: 'decline' }
     }
     const resume = entry.pause()
@@ -400,21 +399,21 @@ export class McpConnection {
 
   private humanize(e: unknown, timeoutMs: number): string {
     if (e instanceof McpError) {
-      if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
+      if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn’t answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
     const text = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '')
     const msg = e instanceof StreamableHTTPError ? refusal(text, e.code) : text
     if (!msg) {
       const { code } = e as StreamableHTTPError
-      return code === 404 ? `${this.name} isn't at that address.` : `${this.name} answered ${code}.`
+      return code === 404 ? `${this.name} isn’t at that address.` : `${this.name} answered ${code}.`
     }
     if (msg.startsWith('Unexpected content type')) return `Something else answered instead of ${this.name}.`
     const elsewhere = /^Redirect to (\S+) not followed/.exec(msg)?.[1]
     if (elsewhere && URL.canParse(elsewhere)) return `${this.name} is at ${new URL(elsewhere).origin} now.`
-    if (/ECONNREFUSED/.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
-    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}.`
-    if (/ENOENT/.test(msg)) return `${this.name} isn't installed where igor expects it.`
+    if (/ECONNREFUSED/.test(msg)) return `Couldn’t reach ${this.name}. Is the app running?`
+    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(msg)) return `Couldn’t reach ${this.name}.`
+    if (/ENOENT/.test(msg)) return `${this.name} isn’t installed where igor expects it.`
     return msg.startsWith(this.name) || msg.length < 200 ? msg : `${this.name} failed: ${msg.slice(0, 300)}`
   }
 

@@ -204,7 +204,7 @@ test('approval request is sent with reaction hints; a ✅ reaction resolves it; 
   t.ch.sendApproval({ id: 'ap2', agentId: 'ag1', threadId: 'main1', title: 'Send an email to Ana', detail: 'To: ana@x.com', status: 'pending' })
   await settle()
   assert.equal(t.sent[0].txnId, 'approval-ap2')
-  assert.match(t.sent[0].content.body, /^✋ \*\*Approve\?\*\* Send an email to Ana/)
+  assert.match(t.sent[0].content.body, /^✋ \*\*Needs your OK:\*\* Send an email to Ana/)
   assert.deepEqual(
     t.sent.slice(1).map((x) => [x.type, x.content['m.relates_to'].key]),
     [
@@ -220,7 +220,7 @@ test('approval request is sent with reaction hints; a ✅ reaction resolves it; 
   const edit = t.sent.at(-1)!
   assert.equal(edit.content['m.relates_to'].rel_type, 'm.replace')
   assert.equal(edit.content['m.relates_to'].event_id, '$sent1')
-  assert.match(edit.content['m.new_content'].body, /✅ Approved$/)
+  assert.match(edit.content['m.new_content'].body, /✅ You said yes$/)
   await t.ch.stop()
 })
 
@@ -250,8 +250,8 @@ test('video gets a polite refusal; transcription unavailable gets a notice, no p
     await t.ch.handle(ev('$8', { msgtype: 'm.audio', body: 'voice', url: 'mxc://matrix.org/a' }))
     await settle()
     assert.equal(t.posts.length, 0)
-    assert.match(t.sent[0].content.body, /can't watch videos/)
-    assert.match(t.sent[1].content.body, /can't listen to voice notes/)
+    assert.match(t.sent[0].content.body, /can’t watch videos/)
+    assert.match(t.sent[1].content.body, /can’t listen to voice notes/)
     await t.ch.stop()
   } finally {
     globalThis.fetch = original
@@ -267,7 +267,7 @@ test('a message that keeps failing is retried, then given up with a notice so la
   t.ch.poison.set('$9', Date.now() - 11 * 60_000)
   await t.ch.handle(ev('$9', { msgtype: 'm.text', body: 'hi' }))
   await settle()
-  assert.match(t.sent[0].content.body, /couldn't take one of your messages/)
+  assert.match(t.sent[0].content.body, /couldn’t take one of your messages/)
   assert.equal(t.ch.seen.has('$9'), true)
   await t.ch.stop()
 })
@@ -405,7 +405,7 @@ const addApproval = (id: string, status = 'pending') =>
     .run(id, `Request ${id}`, status)
 const fallbackReply = (to: string, text: string) => ({
   msgtype: 'm.text',
-  body: `> <${BOT}> ✋ **Approve?** something\n>\n> React ✅ to approve or ❌ to deny (or reply yes / no).\n\n${text}`,
+  body: `> <${BOT}> ✋ **Needs your OK:** something\n>\n> ✅ yes · ❌ no\n\n${text}`,
   'm.relates_to': { 'm.in_reply_to': { event_id: to } },
 })
 
@@ -433,7 +433,7 @@ test('a reply "yes" to a closed approval never approves another pending one', as
   await settle()
   assert.deepEqual(t.resolved, [])
   assert.equal(t.posts.length, 0)
-  assert.match(t.sent.at(-1)!.content.body, /already expired/)
+  assert.match(t.sent.at(-1)!.content.body, /There was no answer in time/)
   // a "yes" replying to something that isn't an approval is just a message
   await t.ch.handle(ev('$12', { msgtype: 'm.text', body: 'yes', 'm.relates_to': { 'm.in_reply_to': { event_id: '$someMessage' } } }))
   assert.deepEqual(t.resolved, [])
@@ -456,17 +456,17 @@ test('after a restart, answers to a stale approval message get a notice and the 
   assert.deepEqual(t.resolved, [])
   assert.equal(t.posts.length, 0)
   const bodies = t.sent.map((x) => x.content.body ?? '')
-  assert.ok(bodies.some((b) => /already expired/.test(b)))
+  assert.ok(bodies.some((b) => /There was no answer in time/.test(b)))
   const edit = t.sent.find((x) => x.content['m.relates_to']?.rel_type === 'm.replace')!
   assert.equal(edit.content['m.relates_to'].event_id, '$sent1')
-  assert.match(edit.content['m.new_content'].body, /Expired, not approved$/)
+  assert.match(edit.content['m.new_content'].body, /No answer, so it didn’t$/)
   assert.equal(t.ch.approvals.length, 0)
   // a ✅ on it now also says it is closed instead of doing nothing
   const before = t.sent.length
   await t.ch.handle(ev('$14', { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$sent1', key: '✅' } }, 'm.reaction'))
   await settle()
   assert.deepEqual(t.resolved, [])
-  assert.match(t.sent.slice(before).at(-1)!.content.body, /already expired/)
+  assert.match(t.sent.slice(before).at(-1)!.content.body, /There was no answer in time/)
   await t.ch.stop()
 })
 
@@ -686,13 +686,13 @@ test("a background task's question, which the chat shows as well, is one Matrix 
   )
   await settle()
   const messages = () =>
-    t.sent.filter((x) => x.type === 'm.room.message').map((x) => [x.content['m.relates_to']?.rel_type ?? 'new', x.content.body.replace(/^\* /, '').split('\n')[0], /Approved/.test(x.content.body)])
-  assert.deepEqual(messages(), [['new', '✋ **Approve?** Email Wren', false]])
+    t.sent.filter((x) => x.type === 'm.room.message').map((x) => [x.content['m.relates_to']?.rel_type ?? 'new', x.content.body.replace(/^\* /, '').split('\n')[0], /You said yes/.test(x.content.body)])
+  assert.deepEqual(messages(), [['new', '✋ **Needs your OK:** Email Wren', false]])
   // answered in the app
   approvals.resolve(approvals.latestPending('ag1')!.id, true, 'web')
-  assert.equal(await answer, true)
+  assert.equal(await answer, 'approved')
   await settle()
-  assert.deepEqual(messages().slice(1), [['m.replace', '✋ **Approve?** Email Wren', true]])
+  assert.deepEqual(messages().slice(1), [['m.replace', '✋ **Needs your OK:** Email Wren', true]])
   off()
   await t.ch.stop()
 })

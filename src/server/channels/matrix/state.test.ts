@@ -81,7 +81,18 @@ test('outbox: bounded size and max age', async () => {
   assert.ok(dropped.includes('1:gave up after waiting too long'))
 })
 
-test('outbox: an item can wait longer, counted from when it was first queued; done runs once sent or dropped, not on stop', async () => {
+test('outbox: one that fails for ever while connected lets the others go', async () => {
+  const sent: string[] = []
+  const dropped: string[] = []
+  const ob = createOutbox({ ready: () => true, onDrop: (i, why) => dropped.push(`${i.label}:${why}`), backoff: () => 0 })
+  ob.push({ label: 'a', keep: true, send: () => Promise.reject(new Error('500')) })
+  ob.push({ label: 'b', keep: true, send: async () => void sent.push('b') })
+  await ob.drain(5_000)
+  await ob.stop()
+  assert.deepEqual([sent, dropped], [['b'], ['a:500']])
+})
+
+test('outbox: one that is kept waits as long as it takes; done runs once sent or dropped, not on stop', async () => {
   let t = 0
   let ready = false
   const done: string[] = []
@@ -89,7 +100,7 @@ test('outbox: an item can wait longer, counted from when it was first queued; do
   const ob = createOutbox({ ready: () => ready, onDrop: (i) => void dropped.push(i.label), maxAgeMs: 1000, now: () => t, isPermanent: () => true })
   const item = (label: string, o: { keep?: boolean; fail?: boolean } = {}) => ({
     label,
-    maxAgeMs: o.keep ? 10_000 : undefined,
+    keep: o.keep,
     send: async () => {
       if (o.fail) throw new Error('no')
     },
@@ -98,17 +109,16 @@ test('outbox: an item can wait longer, counted from when it was first queued; do
   ob.push(item('kept', { keep: true }))
   ob.push(item('old'))
   ob.push(item('bad', { keep: true, fail: true }))
-  ob.push({ ...item('stale', { keep: true }), at: -6000 }) // queued by an earlier run, long enough ago
-  t = 5000
+  t = 7 * 86400_000
   await new Promise((r) => setTimeout(r, 50))
   ready = true
   await ob.drain(3000)
-  assert.deepEqual(done, ['kept', 'old', 'bad', 'stale'])
-  assert.deepEqual(dropped, ['old', 'bad', 'stale'])
+  assert.deepEqual(done, ['kept', 'old', 'bad'])
+  assert.deepEqual(dropped, ['old', 'bad'])
   ready = false
   ob.push(item('left'))
   await ob.stop()
-  assert.deepEqual(done, ['kept', 'old', 'bad', 'stale'])
+  assert.deepEqual(done, ['kept', 'old', 'bad'])
 })
 
 test('typing sender keeps the newest state, refreshes after 15 s and backs off on failure', async () => {

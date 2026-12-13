@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { MatrixAccountError } from '../../channels/matrix/errors'
 import type { Services } from '../../services'
 import { backPage } from '../back-page'
-import { homeOf, HttpError, json, stepNumber, withTimeout } from './common'
+import { withTimeout } from '../../timeout'
+import { homeOf, HttpError, json, stepNumber } from './common'
 
 export function matrixRoutes(api: Hono, s: Services) {
   const matrixCall = async <T>(what: () => Promise<T>): Promise<T> => {

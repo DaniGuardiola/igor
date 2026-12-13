@@ -145,7 +145,7 @@ test('stopping a call reaches the plugin', async () => {
 test('one that never ends is stopped, one that ends is started again', async () => {
   const c = connection(await launch('tides'), 1_500)
   await c.listTools()
-  assert.match(textOf(await c.callTool('hang', {}, ctx())), /didn't answer/)
+  assert.match(textOf(await c.callTool('hang', {}, ctx())), /didn’t answer/)
   await c.stop()
   assert.match(textOf(await c.callTool('exit', {}, ctx())), /stopped unexpectedly/)
   assert.deepEqual(JSON.parse(textOf(await c.callTool('high_tide', {}, ctx()))).days, 1)

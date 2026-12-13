@@ -2,7 +2,7 @@
 // the agents' control, so its pages must never run as igor's origin (the one with the API).
 //   on this Mac          http://localhost:7430/computer/  a second server on 127.0.0.1 (settings computer.viewPort),
 //                        with the local key (the browser sends igor's cookie to every port of the host)
-//   through the tunnel   https://<viewHost>/computer/     igor's own server by Host (server.ts), behind Access
+//   through the tunnel   <computer.viewOrigin>/computer/   igor's own server by Host (server.ts), behind Access
 import { createServer, type Server } from 'node:http'
 import { getRequestListener, type HttpBindings } from '@hono/node-server'
 import { Hono } from 'hono'

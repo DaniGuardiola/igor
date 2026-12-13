@@ -100,6 +100,13 @@ test("a failed turn's error shows once: the stored note, not the outcome too", (
   )
 })
 
+test('what went wrong can be tried again until something comes after it', () => {
+  const isNow = (over: Partial<ThreadState>) => buildTimeline(state({ messages: [msg('u1', 'user', 0), msg('n1', 'system', 1, 'r1')], ...over }), { now }).find((i) => i.kind === 'note')!.isNow
+  assert.equal(isNow({}), true)
+  assert.equal(isNow({ running: true }), false)
+  assert.equal(isNow({ messages: [msg('n1', 'system', 1), msg('u1', 'user', 2)] }), false)
+})
+
 test('a turn that was stopped before it said anything keeps its place, and so does each other one', () => {
   const stopped = (min: number) => ({ status: 'interrupted' as const, error: null, at: at(min) })
   const s = state({

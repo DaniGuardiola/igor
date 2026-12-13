@@ -75,7 +75,7 @@ export function saveRemoteAccess(input: RemoteAccess): WebAccess {
   updateSettings({
     publicUrl: r.publicUrl,
     access: { teamDomain: r.teamDomain, aud: r.aud },
-    computer: { viewOrigin: r.viewUrl, viewHost: r.viewUrl && new URL(r.viewUrl).hostname },
+    computer: { viewOrigin: r.viewUrl },
   })
   kvSet(VISIT, null)
   noted = 0

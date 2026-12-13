@@ -1,12 +1,12 @@
 // Thread storage: threads, messages (+ full-text index), and the per-thread AG-UI event log.
 import { nanoid } from 'nanoid'
 import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
-import type { TurnOutcome } from '@shared/api'
+import { SEARCH_PAGE, type TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 import type { Services, ThreadsService } from '../services'
 import { bus } from '../bus'
-import { getDb, now } from '../db'
+import { getDb, now, tx } from '../db'
 import { logger } from '../log'
 import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchWords, visibleText } from './visible'
 
@@ -19,7 +19,6 @@ const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000
 const MAX_EVENT_STRING = 20_000
 /** messages on each side of the one a page is asked for */
 const AROUND = 30
-const MAX_HITS = 30
 /** nobody counts further than this ("99+") */
 const MANY = 100
 /** the newest runs of one schedule or watch */
@@ -211,24 +210,28 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     if (t) bus.publish({ type: 'thread.changed', threadId, agentId: t.agent_id })
   }
 
-  /** how much an assistant said since the owner last looked */
+  /** igor says something went wrong; NEWS: not in a turn the owner started, so it's the first they hear of it */
+  const PROBLEM = `(m.role = 'system' AND m.parts LIKE '%"problem":true%')`
+  const NEWS = `(${PROBLEM} AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = m.run_id AND r.thread_id = m.thread_id AND r.trigger IN ('web', 'matrix', 'takeover')))`
+
+  /** how much there is in the chat that the owner hasn't seen */
   const unread = (threadId: string, readAt: string | null): number =>
     (
       db()
-        .prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ? AND m.created_at > ? AND m.role = 'assistant' AND ${IS_VISIBLE} LIMIT ${MANY})`)
+        .prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ? AND m.created_at > ? AND (m.role = 'assistant' OR ${NEWS}) AND ${IS_VISIBLE} LIMIT ${MANY})`)
         .get(threadId, readAt ?? '') as { n: number }
     ).n
 
-  /** the last thing the owner or the assistant said */
+  /** the last thing the owner or the assistant said, or what went wrong since */
   function last(threadId: string): Thread['last'] {
     const row = db()
       .prepare(
         `SELECT m.role, m.parts, m.created_at FROM message m
-          WHERE m.thread_id = ? AND (m.role = 'assistant' OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE}
+          WHERE m.thread_id = ? AND (m.role = 'assistant' OR ${PROBLEM} OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE}
           ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`,
       )
       .get(threadId) as Pick<MessageRow, 'role' | 'parts' | 'created_at'> | undefined
-    return row ? { text: oneLine(parseParts(row.parts)), at: row.created_at, role: row.role as 'user' | 'assistant' } : null
+    return row ? { text: oneLine(parseParts(row.parts)), at: row.created_at, role: row.role === 'user' ? 'user' : 'assistant' } : null
   }
 
   function lastRun(threadId: string): TaskRun | null {
@@ -355,20 +358,15 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       const createdAt = before && before >= time ? new Date(Date.parse(before) + 1).toISOString() : time
       const parts = JSON.stringify(m.parts)
       const text = [m.context, messageText(m.parts)].filter(Boolean).join('\n')
-      const d = db()
-      d.exec('BEGIN')
-      try {
+      tx(() => {
+        const d = db()
         d.prepare(
           `INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, context, from_agent, waits, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(id, m.threadId, m.role, parts, m.source, m.runId, m.externalId ?? null, m.context ?? null, m.fromAgent ?? null, Number(!!m.waits), createdAt)
         if (text) d.prepare('INSERT INTO message_fts (text, message_id, thread_id) VALUES (?, ?, ?)').run(text, id, m.threadId)
         d.prepare('UPDATE thread SET updated_at = ? WHERE id = ?').run(createdAt, m.threadId)
-        d.exec('COMMIT')
-      } catch (e) {
-        d.exec('ROLLBACK')
-        throw e
-      }
+      })
       return this.findMessage(id)!
     },
 
@@ -408,9 +406,9 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
 
     markRead(id, at) {
       const thread = db().prepare("SELECT read_at FROM thread WHERE id = ? AND kind = 'main'").get(id) as { read_at: string | null } | undefined
-      if (!thread) return
+      const newest = newestMessage(id)
+      if (!thread || !newest) return
       // a clock that's ahead must not mark what is still to come
-      const newest = [now(), newestMessage(id) ?? ''].sort()[1]
       const upTo = [new Date(at).toISOString(), newest].sort()[0]
       if (thread.read_at && thread.read_at >= upTo) return
       const before = unread(id, thread.read_at)
@@ -418,7 +416,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       if (unread(id, upTo) !== before) changed(id)
     },
 
-    search(query) {
+    search(query, after) {
       const words = searchWords(query)
       if (!words.length) return []
       const rows = db()
@@ -431,11 +429,16 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
         )
         .iterate(searchQuery(words)) as unknown as Iterable<Pick<MessageRow, 'id' | 'thread_id' | 'role' | 'parts' | 'created_at'> & { agent_id: string }>
       const hits: SearchHit[] = []
+      let isMore = !after
       for (const r of rows) {
+        if (!isMore) {
+          isMore = r.id === after
+          continue
+        }
         // the index has what only the model reads, too
         const found = excerpt(visibleText(parseParts(r.parts)), words)
         if (found) hits.push({ threadId: r.thread_id, agentId: r.agent_id, messageId: r.id, role: r.role as SearchHit['role'], at: r.created_at, excerpt: found })
-        if (hits.length === MAX_HITS) break
+        if (hits.length === SEARCH_PAGE) break
       }
       return hits
     },

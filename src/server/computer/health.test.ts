@@ -78,12 +78,12 @@ test('the summary line: calm when fine, says what needs a look first', () => {
   assert.equal(low[0].warn, true)
   assert.deepEqual(summarize({ state: 'running', raw, disks: low, image: image() }), { summary: 'Low on disk · 6.2 of 14 GB memory · 10 GB free · up to date', level: 'warn' })
   assert.equal(summarize({ state: 'running', raw, disks, image: image({ error: 'test failed' }) }).level, 'warn')
-  assert.deepEqual(summarize({ state: 'stopped', detail: "Docker isn't running.", raw: null, disks: [], image: null }), { summary: "Not running · Docker isn't running.", level: 'down' })
+  assert.deepEqual(summarize({ state: 'stopped', detail: 'Docker isn’t running.', raw: null, disks: [], image: null }), { summary: 'Not running · Docker isn’t running.', level: 'down' })
 })
 
 test('a computer that runs with a problem says so first', () => {
-  const s = summarize({ state: 'running', detail: "Its screen can't be shown", raw: parseStatus(STATUS), disks: [], image: null })
-  assert.match(s.summary, /^Its screen can't be shown · /)
+  const s = summarize({ state: 'running', detail: 'Its screen can’t be shown', raw: parseStatus(STATUS), disks: [], image: null })
+  assert.match(s.summary, /^Its screen can’t be shown · /)
   assert.equal(s.level, 'warn')
 })
 
@@ -140,7 +140,7 @@ test('baking adds one line to the right package list, once', () => {
   assert.equal(bakeInto(dir, { kind: 'apt', name: 'cowsay', version: '3' }).added, false)
   bakeInto(dir, { kind: 'uv', name: 'ruff', version: '0.9.0' })
   assert.match(fs.readFileSync(path.join(dir, 'uv.txt'), 'utf8'), /\nruff==0\.9\.0\n$/)
-  assert.throws(() => bakeInto(dir, { kind: 'bin', name: 'x', version: null }), /can't be baked/)
+  assert.throws(() => bakeInto(dir, { kind: 'bin', name: 'x', version: null }), /can’t be baked/)
   fs.chmodSync(path.join(dir, 'npm.txt'), 0o444)
   assert.equal(packagesWritable(dir), false)
 })

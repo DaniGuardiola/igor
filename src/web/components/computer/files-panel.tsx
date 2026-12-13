@@ -18,6 +18,7 @@ import {
   FolderPlus,
   History,
   House,
+  MessageCircle,
   Image as ImageIcon,
   Monitor,
   MoreHorizontal,
@@ -31,6 +32,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEven
 import { toast } from 'sonner'
 import type { FileContent, FileEntry, FileListing, FileRoot, FileRootInfo } from '@shared/types'
 import { Markdown } from '@web/components/chat/markdown'
+import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { UNSAVED } from '@web/components/shell/unsaved-guard'
 import { Confirm, Dialog } from '@web/components/ui/dialog'
@@ -431,7 +433,7 @@ function FolderView({ path, roots, onOpen, onUp, onMoved }: PlaceProps) {
             </Button>
           ) : null
         ) : trashItem ? (
-          <TrashItemActions path={path} onPutBack={onMoved} onDeleted={onUp} />
+          <TrashItemActions path={path} name={untrashed(nameOf(path))} onPutBack={onMoved} onDeleted={onUp} />
         ) : path && root?.available ? (
           <Tooltip label="Download as .tar.gz">
             <a href={api.fileRawUrl(path, true)} aria-label="Download as .tar.gz" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
@@ -538,6 +540,7 @@ const ROW = 'flex w-full items-center text-left transition-colors outline-none h
 /** `trashed`: it can be put back, or deleted for good, right from its row */
 function EntryRow({ entry: e, trashed, onOpen }: { entry: FileEntry; trashed: boolean; onOpen: () => void }) {
   const Icon = fileIcon(e)
+  const agent = useAgents().data?.find((a) => a.id === e.chat?.agentId)
   const name = useFolderLabel()(e.path, e.name)
   const label = trashed ? untrashed(e.name) : name
   return (
@@ -548,6 +551,7 @@ function EntryRow({ entry: e, trashed, onOpen }: { entry: FileEntry; trashed: bo
           {label}
           {!trashed && label !== e.name ? <span className="text-[12.5px] text-subtle-foreground"> · {e.name}</span> : null}
         </span>
+        {agent ? <AgentAvatar name={agent.name} src={agent.avatar} size={20} /> : null}
         {trashed ? null : (
           <>
             <span className="hidden shrink-0 text-[12.5px] text-subtle-foreground tabular-nums sm:block">{e.kind === 'file' ? formatBytes(e.size) : ''}</span>
@@ -557,7 +561,7 @@ function EntryRow({ entry: e, trashed, onOpen }: { entry: FileEntry; trashed: bo
       </button>
       {trashed ? (
         <span className="flex shrink-0 items-center gap-1 pr-3">
-          <TrashItemActions path={e.path} />
+          <TrashItemActions path={e.path} name={label} />
         </span>
       ) : null}
     </li>
@@ -586,7 +590,11 @@ function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & {
   // the address doesn't change here: UnsavedGuard asks for everything else
   const stopEditing = () => (hasUnsaved() ? setLeaving(true) : setMode('view'))
 
-  const name = trashItem ? untrashed(nameOf(path)) : nameOf(path)
+  const at = entry?.name ?? nameOf(path)
+  const name = trashItem ? untrashed(at) : at
+  const navigate = useNavigate()
+  const agent = useAgents().data?.find((a) => a.id === entry?.chat?.agentId)
+  const message = entry?.chat?.messageId
   return (
     <div className="flex h-full flex-col" data-file>
       <header className="shrink-0 border-b max-md:pt-safe">
@@ -603,7 +611,7 @@ function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & {
           {entry && mode === 'view' ? (
             <div className="flex shrink-0 items-center gap-1">
               {trashItem ? (
-                <TrashItemActions path={path} onPutBack={onMoved} onDeleted={onUp} />
+                <TrashItemActions path={path} name={name} onPutBack={onMoved} onDeleted={onUp} />
               ) : writable && entry.editable && content.data ? (
                 <Button variant="outline" size="sm" onClick={() => setMode('edit')}>
                   Edit
@@ -626,6 +634,12 @@ function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & {
                   },
                   // a trashed file's history is under the path it had: it's there again once it's put back
                   !!root?.history && !trashItem && { label: 'History', icon: <History />, onSelect: () => setMode('history') },
+                  !!agent &&
+                    !!message && {
+                      label: 'Show in chat',
+                      icon: <MessageCircle />,
+                      onSelect: () => void navigate({ to: '/a/$slug', params: { slug: agent.slug }, search: { m: message } }),
+                    },
                   { label: 'Download', icon: <Download />, onSelect: () => (location.href = api.fileRawUrl(path, true)) },
                   writable && { label: 'Rename', icon: <Pencil />, onSelect: () => setRenaming(true) },
                   writable && { label: 'Move to trash', icon: <Trash2 />, destructive: true, onSelect: () => setTrashing(true) },
@@ -677,8 +691,8 @@ function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & {
         )}
       </div>
 
-      {renaming ? <RenameDialog path={path} onClose={() => setRenaming(false)} onDone={(e) => onMoved(e.path)} /> : null}
-      <TrashConfirm path={path} open={trashing} onOpenChange={setTrashing} onDone={onUp} />
+      {renaming ? <RenameDialog path={path} name={name} onClose={() => setRenaming(false)} onDone={(e) => onMoved(e.path)} /> : null}
+      <TrashConfirm path={path} name={name} open={trashing} onOpenChange={setTrashing} onDone={onUp} />
       <Confirm
         {...UNSAVED}
         open={leaving}
@@ -824,12 +838,12 @@ function NameDialog({
   )
 }
 
-function RenameDialog({ path, onClose, onDone }: { path: string; onClose: () => void; onDone: (e: FileEntry) => void }) {
+function RenameDialog({ path, name = nameOf(path), onClose, onDone }: { path: string; name?: string; onClose: () => void; onDone: (e: FileEntry) => void }) {
   const qc = useQueryClient()
   return (
     <NameDialog
       title="Rename"
-      initial={nameOf(path)}
+      initial={name}
       confirmLabel="Rename"
       onClose={onClose}
       onSubmit={async (name) => {
@@ -844,14 +858,14 @@ function RenameDialog({ path, onClose, onDone }: { path: string; onClose: () => 
   )
 }
 
-function TrashConfirm({ path, open, onOpenChange, onDone }: { path: string; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void }) {
+function TrashConfirm({ path, name = nameOf(path), open, onOpenChange, onDone }: { path: string; name?: string; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   return (
     <Confirm
       open={open}
       onOpenChange={onOpenChange}
-      title={`Move “${nameOf(path)}” to the trash?`}
+      title={`Move “${name}” to the trash?`}
       description="You can put it back from the Trash."
       confirmLabel="Move to trash"
       destructive
@@ -876,7 +890,7 @@ function TrashConfirm({ path, open, onOpenChange, onDone }: { path: string; open
 }
 
 /** Put back · Delete for good, for something right in a trash. */
-function TrashItemActions({ path, onPutBack, onDeleted }: { path: string; onPutBack?: (to: string) => void; onDeleted?: () => void }) {
+function TrashItemActions({ path, name, onPutBack, onDeleted }: { path: string; name: string; onPutBack?: (to: string) => void; onDeleted?: () => void }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -906,7 +920,7 @@ function TrashItemActions({ path, onPutBack, onDeleted }: { path: string; onPutB
       <Confirm
         open={deleting}
         onOpenChange={setDeleting}
-        title={`Delete “${untrashed(nameOf(path))}” for good?`}
+        title={`Delete “${name}” for good?`}
         description="It can’t be brought back after this."
         confirmLabel="Delete for good"
         destructive

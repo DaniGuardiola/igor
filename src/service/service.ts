@@ -31,7 +31,7 @@ export interface LocalState {
 
 function system(): typeof launchd {
   if (process.platform === 'darwin') return launchd
-  throw new ServiceError(`igor can't run itself in the background on this system yet. Run its server with a service manager of yours.`)
+  throw new ServiceError(`igor can’t run itself in the background on this system yet. Run its server with a service manager of yours.`)
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -75,7 +75,7 @@ function keeps(dir: string | null): boolean {
  */
 export async function start(o: { insist: boolean; say?: (line: string) => void }): Promise<LocalState> {
   const sys = system()
-  if (!IS_APP && !fs.existsSync(path.join(paths.repo, 'node_modules/hono'))) throw new ServiceError(`Dependencies aren't installed in ${paths.repo}: run bun install first.`)
+  if (!IS_APP && !fs.existsSync(path.join(paths.repo, 'node_modules/hono'))) throw new ServiceError(`Dependencies aren’t installed in ${paths.repo}: run bun install first.`)
   const now = await ask()
   if (now && !now.background) {
     if (!o.insist) return state()
@@ -94,7 +94,7 @@ export async function start(o: { insist: boolean; say?: (line: string) => void }
   }
   if (!sys.find()) {
     const problem = sys.load()
-    if (problem) throw new ServiceError(`macOS didn't let igor run in the background (${problem.split('\n')[0]}).\nCheck that igor is allowed in System Settings, General, Login Items & Extensions.`)
+    if (problem) throw new ServiceError(`macOS didn’t let igor run in the background (${problem.split('\n')[0]}).\nCheck that igor is allowed in System Settings, General, Login Items & Extensions.`)
   } else if (!job?.pid) {
     sys.run()
   } else if (now && !leaveIt && isOther(now) && (o.insist || !now.busy)) {
@@ -117,19 +117,19 @@ async function waitForAnswer(): Promise<LocalState> {
     return last.state === 'running' || problem() !== null || failed > 10
   }, 45_000)
   if (last.state === 'running') return last
-  throw new ServiceError(last.detail ?? "igor was started but doesn't answer yet.", problem() === null)
+  throw new ServiceError(last.detail ?? 'igor was started but doesn’t answer yet.', problem() === null)
 }
 
 async function unload() {
   const sys = system()
   sys.unload()
-  if (!(await until(() => !sys.find(), 40_000))) throw new ServiceError("igor isn't stopping. Try again in a moment.", true)
+  if (!(await until(() => !sys.find(), 40_000))) throw new ServiceError('igor isn’t stopping. Try again in a moment.', true)
 }
 
 /** `bun start` or `bun dev` in some terminal. */
 async function stopInTerminal(pid: number) {
   process.kill(pid, 'SIGTERM')
-  if (!(await until(() => !isAlive(pid), 30_000))) throw new ServiceError("The igor running in a terminal isn't stopping. Stop it there (Ctrl+C), then try again.")
+  if (!(await until(() => !isAlive(pid), 30_000))) throw new ServiceError('The igor running in a terminal isn’t stopping. Stop it there (Ctrl+C), then try again.')
 }
 
 /** Stop igor and turn its computer off. Until `start`, or the next login when it starts then. */
@@ -146,7 +146,7 @@ export async function stop(): Promise<void> {
   if (process.platform === 'darwin') await unload()
   // it was ended without a chance to do it, or igor wasn't running and left it on
   const { turnOffComputer } = await import('../server/computer/off')
-  if (!(await turnOffComputer())) throw new ServiceError("igor is stopped, but its computer isn't turning off.", true)
+  if (!(await turnOffComputer())) throw new ServiceError('igor is stopped, but the assistants’ computer isn’t turning off.', true)
 }
 
 /** Start it again: the assistants stop for a moment, the computer stays on. */

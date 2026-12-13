@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Services } from '../services'
-import { createTools, pausableDeadline, pauseDeadline } from './registry'
+import { createTools, pausableDeadline } from './registry'
 import type { ToolContext, ToolDef } from './types'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -24,7 +24,7 @@ const textOf = (r: { content: { type: string; text?: string }[] }) => r.content.
 test('the registry deadline pauses while the tool waits on an approval', async () => {
   const r = await tools.execute(
     tool(async (_a, cx) => {
-      const resume = pauseDeadline(cx)
+      const resume = cx.pauseDeadline!()
       await sleep(200) // the owner taking their time: longer than the tool's limit
       resume()
       await sleep(20)
@@ -72,10 +72,4 @@ test('pausableDeadline: paused time does not count, nested pauses, resume is ide
   assert.equal(fired, 1)
   assert.equal(await outcome, 'late')
   d.clear()
-})
-
-test('pauseDeadline is a no-op on a context without a deadline', () => {
-  const resume = pauseDeadline(ctx())
-  assert.equal(typeof resume, 'function')
-  resume()
 })

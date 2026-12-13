@@ -72,7 +72,7 @@ export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
     } catch (e) {
       release()
-      throw e instanceof DOMException && e.name === 'NotAllowedError' ? new MicrophoneBlocked() : new Error("Couldn't start the microphone.")
+      throw e instanceof DOMException && e.name === 'NotAllowedError' ? new MicrophoneBlocked() : new Error('Couldn’t start the microphone.')
     }
     // cancelled, or the page is gone, while the browser asked
     if (res.current !== r) return stream.getTracks().forEach((t) => t.stop())

@@ -27,5 +27,5 @@ test('the transport to save', () => {
   const base = draftFromTransport(null)
   assert.deepEqual(transportFromDraft({ ...base, kind: 'npm', package: 'mcp-notes@2', args: '--ro' }).transport, { kind: 'npm', package: 'mcp-notes@2', args: ['--ro'], env: {} })
   assert.equal(transportFromDraft({ ...base, kind: 'npm' }).error, 'Type the name of the package.')
-  assert.equal(transportFromDraft({ ...base, kind: 'npm', package: './folder' }).error, "That isn't the name of an npm package.")
+  assert.equal(transportFromDraft({ ...base, kind: 'npm', package: './folder' }).error, 'That isn’t the name of an npm package.')
 })

@@ -3,7 +3,6 @@ import type {
   AgentAvatarOption,
   AgentDetail,
   AgentSees,
-  BakeResult,
   BrainLogin,
   ComputerHealth,
   FileContent,
@@ -103,7 +102,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
   if (res.status >= 502 && body === undefined) return unreachable()
   if (!detail) {
     if (res.status === 401 || res.status === 403) detail = 'You are signed out. Reload the page to sign in again.'
-    else if (res.status === 404) detail = "That doesn't exist anymore."
+    else if (res.status === 404) detail = 'That doesn’t exist anymore.'
     else if (res.status === 413) detail = 'That file is too big.'
     else detail = `Something went wrong (${res.status}).`
   }
@@ -196,8 +195,8 @@ export const api = {
   sent: (threadId: string) => request<Message[]>(`/api/threads/${enc(threadId)}/sent`),
   /** the owner has seen it up to then */
   markRead: (threadId: string, at: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/read`, { body: { at } }),
-  retryTask: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
-  search: (query: string, signal?: AbortSignal) => request<SearchHit[]>(`/api/search${q({ q: query })}`, { signal }),
+  retry: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
+  search: (query: string, after?: string, signal?: AbortSignal) => request<SearchHit[]>(`/api/search${q({ q: query, after })}`, { signal }),
   postMessage: (threadId: string, input: PostMessageInput) => request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
   interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),
   streamPath: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
@@ -292,7 +291,7 @@ export const api = {
   stopSession: (session: string) => request<{ ok: true }>(`/api/computer/sessions/${enc(session)}/stop`, { method: 'POST', timeout: 30_000 }),
   stopProcess: (pid: number) => request<{ ok: true }>(`/api/computer/processes/${pid}/stop`, { method: 'POST', timeout: 30_000 }),
   clearCaches: () => request<{ freedBytes: number }>('/api/computer/caches/clear', { method: 'POST', timeout: 120_000 }),
-  bakeExtra: (kind: InstalledExtra['kind'], name: string) => request<BakeResult>('/api/computer/extras/bake', { body: { kind, name } }),
+  bakeExtra: (kind: InstalledExtra['kind'], name: string) => request<{ ok: true }>('/api/computer/extras/bake', { body: { kind, name } }),
 
   fileRoots: () => request<FileRootInfo[]>('/api/computer/files/roots'),
   files: (path: string) => request<FileListing>(`/api/computer/files${q({ path })}`, { timeout: 30_000 }),

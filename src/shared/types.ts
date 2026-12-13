@@ -67,9 +67,9 @@ export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 
 export type MessagePart =
   /**
    * private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user).
-   * problem: something went wrong, said by igor
+   * problem: something went wrong, said by igor. retry: the thread (this one, or a task's) that can be tried again (POST …/retry)
    */
-  | { type: 'text'; text: string; private?: true; problem?: true }
+  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   /** an emoji the agent put on this (user) message */
@@ -110,7 +110,7 @@ export const TOOL_ACTION_KINDS = ACTION_KINDS.filter((k) => k !== 'take_over')
 export interface ActionPart {
   type: 'action'
   action: ActionKind
-  /** open_connector: a connector id; sign_in_brain: a BrainId; take_over: the takeover's token; otherwise absent. Validated by the server. */
+  /** open_connector: a connector id; sign_in_brain: a BrainId; open_settings: one of its pages (igor's own cards); take_over: the takeover's token; otherwise absent. Validated by the server. */
   target?: string
   /** the card's title, ≤ 60 chars ("Connect your calendar") */
   title: string
@@ -120,20 +120,20 @@ export interface ActionPart {
 
 /**
  * In-app path an action card opens (relative; Matrix prefixes settings.publicUrl). `agentSlug` is the
- * agent that posted the card. /plugins?add=1 asks for one of the owner's own.
+ * agent that posted the card.
  */
 export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlug: string): string {
   switch (part.action) {
     case 'open_connector':
       return part.target ? `/plugins/${encodeURIComponent(part.target)}` : '/plugins'
     case 'add_connector':
-      return '/plugins?add=1'
+      return part.target ? `/plugins?q=${encodeURIComponent(part.target)}` : '/plugins'
     case 'connect_matrix':
       return '/settings/matrix'
     case 'sign_in_brain':
       return '/settings/brains'
     case 'open_settings':
-      return '/settings'
+      return part.target ? `/settings/${part.target}` : '/settings'
     case 'open_assistant_settings':
       return `/a/${encodeURIComponent(agentSlug)}/settings`
     case 'open_computer':
@@ -752,7 +752,10 @@ export type FilePreview = 'markdown' | 'text' | 'image' | 'pdf' | 'none'
 export interface FileEntry {
   /** tree path ("shared/USER.md") */
   path: string
+  /** a file of a chat has the name it was sent by, not the one it's stored by */
   name: string
+  /** a file of a chat: whose, and the message it's in */
+  chat?: { agentId: string | null; messageId: string | null }
   kind: 'file' | 'dir'
   /** bytes (0 for folders) */
   size: number
@@ -880,9 +883,6 @@ export interface ComputerHealth {
   }
   chores: {
     lastTidyAt: string | null
-    lastBackupAt: string | null
-    /** <igor home>/backups/computer-<date>.tar.zst, newest first (4 kept) */
-    backups: { name: string; sizeBytes: number; createdAt: string }[]
     /** the last chore that failed, in plain words */
     lastError: string | null
   }

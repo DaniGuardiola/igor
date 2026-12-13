@@ -216,11 +216,12 @@ const PROACTIVE = new Set(['schedule', 'watch', 'takeover'])
 const textOf = (m: Message, between: string) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(between)
 
 /** Something igor says in the chat: a problem with what puts it right, or a note of one line that opens. */
-export function Note({ message }: { message: Message }) {
+export function Note({ message, isNow }: { message: Message; isNow: boolean }) {
   const [open, setOpen] = useState(false)
   const text = textOf(message, '\n\n')
   const action = message.parts.find((p) => p.type === 'action')
-  if (message.parts.some((p) => p.type === 'text' && p.problem)) return <ProblemCard text={text} action={action} />
+  const problem = message.parts.find((p) => p.type === 'text' && p.problem)
+  if (problem?.type === 'text') return <ProblemCard text={text} action={action} again={problem.retry} isNow={isNow} />
   const isLong = text.length > 90 || text.includes('\n')
   return (
     <View className="gap-2">
@@ -238,9 +239,9 @@ export function Note({ message }: { message: Message }) {
             </View>
           </Expand>
         </View>
-      ) : (
+      ) : text ? (
         <Text className="text-[13px] text-muted-foreground">{text}</Text>
-      )}
+      ) : null}
       {action ? <ActionCard part={action} /> : null}
     </View>
   )

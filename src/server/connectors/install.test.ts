@@ -27,6 +27,6 @@ test('a project is downloaded without git, and only the pinned tree is accepted'
   await download({ repo: 'someone/project', commit: 'abc', tree }, dir)
   assert.deepEqual(asked, ['https://codeload.github.com/someone/project/tar.gz/abc'])
   assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'hello\n')
-  await assert.rejects(download({ repo: 'someone/project', commit: 'abc', tree: 'f'.repeat(40) }, dir), /isn't the expected version/)
+  await assert.rejects(download({ repo: 'someone/project', commit: 'abc', tree: 'f'.repeat(40) }, dir), /isn’t the expected version/)
   assert.deepEqual(fs.readdirSync(path.dirname(dir)), [], 'nothing of a refused download stays')
 })

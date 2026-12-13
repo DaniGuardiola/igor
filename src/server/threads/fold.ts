@@ -52,6 +52,7 @@ export class RunFold {
   private tools = new Map<string, ToolPart>()
   private userMessageIds = new Set<string>()
   error: string | null = null
+  errorCode: string | null = null
   /** called when a show_action call succeeded and its card joined the message */
   onAction: ((toolCallId: string, part: ActionPart) => void) | null = null
 
@@ -123,6 +124,7 @@ export class RunFold {
       }
       case 'RUN_ERROR': {
         const err = ev.error as { message?: string } | undefined
+        this.errorCode = typeof ev.code === 'string' ? ev.code : null
         this.error = String(ev.message ?? err?.message ?? 'The assistant stopped with an error.')
         return
       }
@@ -142,11 +144,6 @@ export class RunFold {
     this.parts.push(part)
     this.lastId = null
     this.onAction?.(t.toolCallId, part)
-  }
-
-  /** the action cards in this run's message so far */
-  actions(): ActionPart[] {
-    return this.parts.filter((p): p is ActionPart => p.type === 'action')
   }
 
   /** this message came now, while it was at work */
@@ -196,10 +193,5 @@ export class RunFold {
       if (p.type === 'text') texts.unshift(p.text)
     }
     return texts.join('\n\n').trim()
-  }
-
-  /** true when the run called this tool (by clean name) */
-  usedTool(name: string): boolean {
-    return this.parts.some((p) => p.type === 'tool' && p.name === name)
   }
 }

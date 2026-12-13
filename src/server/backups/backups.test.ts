@@ -9,7 +9,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Writable } from 'node:stream'
 import { after, before, mock, test } from 'node:test'
-import type { FoundBackup } from '@shared/types'
+import { actionPath, type ActionPart, type FoundBackup } from '@shared/types'
 import { HOME, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { saveFile } from '../files'
@@ -42,7 +42,7 @@ before(async () => {
   getDb()
     .prepare(`INSERT INTO channel (id, kind, config) VALUES ('matrix-1', 'matrix', ?)`)
     .run(JSON.stringify({ dataDir: path.join(paths.channels, 'matrix-1') }))
-  updateSettings({ owner: { name: 'Sam', timezone: 'Europe/London' }, port: 7777, computer: { image: 'igor-computer:mine', vm: { cpus: 12 }, viewHost: 'screen.example' } })
+  updateSettings({ owner: { name: 'Sam', timezone: 'Europe/London' }, port: 7777, computer: { image: 'igor-computer:mine', vm: { cpus: 12 }, viewOrigin: 'https://screen.example' } })
   // this machine's own, and what can be fetched again
   writeSecret('local-key', 'mine')
   write(path.join(paths.channels, 'matrix-1/token'), 'a session')
@@ -124,13 +124,13 @@ test('over an igor that is in use: what it had is moved aside, and what is this 
   write(path.join(home, 'shared/memory/new.md'), 'newer')
   write(path.join(home, 'secrets/local-key'), 'theirs')
   write(path.join(home, 'vm/disk'), 'their computer')
-  write(path.join(home, 'settings.json'), JSON.stringify({ port: 7555, computer: { image: 'igor-computer:theirs', vm: { cpus: 2 }, viewHost: 'old.example' } }))
+  write(path.join(home, 'settings.json'), JSON.stringify({ port: 7555, computer: { image: 'igor-computer:theirs', vm: { cpus: 2 }, viewOrigin: 'https://old.example' } }))
   const shared = fs.statSync(path.join(home, 'shared')).ino
   assert.equal(restoreInto(home, path.join(folder, backups()[0]!)), null)
   assert.equal(read(home, 'secrets/local-key'), 'theirs')
   assert.equal(read(home, 'vm/disk'), 'their computer')
   const now = JSON.parse(read(home, 'settings.json'))
-  assert.deepEqual([now.port, now.computer.image, now.computer.vm.cpus, now.computer.viewHost], [7555, 'igor-computer:theirs', 2, 'screen.example'])
+  assert.deepEqual([now.port, now.computer.image, now.computer.vm.cpus, now.computer.viewOrigin], [7555, 'igor-computer:theirs', 2, 'https://screen.example'])
   assert.equal(fs.statSync(path.join(home, 'shared')).ino, shared, 'the VM shares this very folder')
   assert.ok(!fs.existsSync(path.join(home, 'shared/memory/new.md')))
   assert.ok(!fs.existsSync(path.join(home, 'igor.db-wal')))
@@ -303,7 +303,7 @@ test('which there are to go back to', async () => {
 
 test('one notice when they keep failing, in a chat', async () => {
   const now = Date.now()
-  const notices = () => k.outbound.filter((o) => o.message.source === 'system').map((o) => o.message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(''))
+  const notices = () => k.outbound.filter((o) => o.message.source === 'system').flatMap((o) => o.message.parts)
   const tick = async () => {
     kvSet('backups', { ...kvGet<object>('backups'), triedAt: 0, last: { at: new Date(now - 2 * DAY).toISOString(), sizeBytes: 1 } })
     await k.s.backups.check()
@@ -315,7 +315,10 @@ test('one notice when they keep failing, in a chat', async () => {
   await tick()
   await tick()
   assert.equal(notices().length, 1)
-  assert.match(notices()[0]!, /^No backup has worked since .*\. Can’t reach .*\/settings\/backups$/)
+  const card = notices()[0] as ActionPart
+  assert.equal(actionPath(card, 'x'), '/settings/backups')
+  assert.match(card.title, /^No backup since \w+day,? \d+ \w+$/)
+  assert.match(card.note!, /^Can’t reach/)
   fs.renameSync(`${folder}-away`, folder)
   await tick()
   assert.equal(k.s.backups.status().error, null)
