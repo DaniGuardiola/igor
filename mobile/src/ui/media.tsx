@@ -1,13 +1,16 @@
 import { formatHex } from 'culori'
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { Image as ExpoImage } from 'expo-image'
-import { useState } from 'react'
-import { Modal, Pressable, Text as RNText, View as RNView } from 'react-native'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Pressable, Text as RNText, View as RNView, type ViewInstance } from 'react-native'
 import { Path, Svg } from 'react-native-svg'
 import { useUniwind, withUniwind } from 'uniwind'
+import { whenBack } from '@client/connection'
 import { cn, formatDuration, hash, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
+import { Gallery, openPictures, ratios } from '../chat/viewer'
+import { Hold } from '../files'
 import { Button, Dot, Glyph, Text } from './base'
 import { ImageOff, Pause, Play, Sparkles } from './icons'
 import { source } from './source'
@@ -21,10 +24,14 @@ export const Image = ({ src, label, className }: { src: string; label?: string; 
 
 /** A picture in a chat: small, and the whole of it when pressed. One that's gone is its name. `inRow`: next to others, all as high. */
 export function Picture({ src, name, inRow }: { src: string; name: string; inRow?: boolean }) {
-  const [open, setOpen] = useState(false)
-  const [ratio, setRatio] = useState(4 / 3)
-  const [gone, setGone] = useState(false)
   const from = source(src)
+  const [ratio, setRatio] = useState(ratios.get(from.uri) ?? 4 / 3)
+  const [gone, setGone] = useState(false)
+  // or igor can't be reached
+  useEffect(() => (gone ? whenBack(() => setGone(false)) : undefined), [gone])
+  const box = useRef<ViewInstance>(null)
+  const gallery = useContext(Gallery)
+  const hold = useContext(Hold)
   const height = inRow ? 160 : 240
   if (gone)
     return (
@@ -33,31 +40,33 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
         <Text className="max-w-48 truncate text-[13px] text-muted-foreground">{name}</Text>
       </RNView>
     )
+  const open = () => {
+    const all = gallery()
+    void openPictures(all.some((f) => f.src === src) ? all : [{ src, name }], src, box.current)
+  }
   return (
-    <>
-      <Pressable
-        onPress={() => setOpen(true)}
-        accessibilityRole="imagebutton"
-        accessibilityLabel={`Open ${name}`}
-        style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
-        className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
-      >
-        <Shown
-          source={from}
-          onLoad={(e) => setRatio(e.source.width / e.source.height)}
-          onError={() => setGone(true)}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          transition={120}
-          className="size-full"
-        />
-      </Pressable>
-      <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable className="flex-1 bg-black" onPress={() => setOpen(false)} accessibilityLabel={`${name}. Close`}>
-          <Shown source={from} contentFit="contain" className="flex-1" />
-        </Pressable>
-      </Modal>
-    </>
+    <Pressable
+      ref={box}
+      onPress={open}
+      onLongPress={hold ? () => hold({ src, name }) : undefined}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={`Open ${name}`}
+      style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
+      className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
+    >
+      <Shown
+        source={from}
+        onLoad={(e) => {
+          ratios.set(from.uri, e.source.width / e.source.height)
+          setRatio(e.source.width / e.source.height)
+        }}
+        onError={() => setGone(true)}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={120}
+        className="size-full"
+      />
+    </Pressable>
   )
 }
 

@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo'
+import { NativeModule, requireNativeModule } from 'expo'
 
 /** The app's own part of Android. `address` is always igor's origin, such as https://igor.example.com. */
 export const Phone = requireNativeModule<{
@@ -14,3 +14,36 @@ export const Phone = requireNativeModule<{
   /** the text in a QR code; null when they go back */
   scan(): Promise<string | null>
 }>('Phone')
+
+interface Copied {
+  /** null: it's over 25 MB */
+  uri: string | null
+  name: string
+  mime: string
+  size: number
+}
+
+/** Files on their way into the app, and out of it. */
+export const Files = requireNativeModule<
+  InstanceType<typeof NativeModule<{ pasted: (e: { field: number; files: Copied[] }) => void }>> & {
+    /** a photo from the system's camera app; null when they go back */
+    photo(): Promise<string | null>
+    /** a copy of the app's own, which stays until it's deleted; a big picture is made smaller */
+    keep(uri: string, name?: string): Promise<Copied>
+    /** what another app shared with this one, once */
+    shared(): { text: string | null; uris: string[] } | null
+    /** files that are pasted into a text field come as `pasted` */
+    takePastes(field: unknown): Promise<void>
+    /** into the phone's pictures, videos or downloads; false where Android is too old for it */
+    save(uri: string, name: string, mime: string): Promise<boolean>
+  }
+>('Files')
+
+/** The microphone. Nothing else on the phone plays while it records. */
+export const Voice = requireNativeModule<{
+  start(): Promise<void>
+  /** 0 to 1, since the last time it was asked */
+  loudness(): number
+  /** where the recording is; null when there's nothing in it */
+  stop(): Promise<string | null>
+}>('Voice')

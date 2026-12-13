@@ -18,6 +18,12 @@ const set = (next: Said | null) => {
   said = next
   for (const fn of watchers) fn()
 }
+/** the height of what's at the bottom, which it stands on */
+let floor = 0
+export const setFloor = (height: number) => {
+  floor = height
+  for (const fn of watchers) fn()
+}
 export const say = (message: string, action?: Said['action']) => set({ message, action })
 const watch = (fn: () => void) => {
   watchers.add(fn)
@@ -28,6 +34,7 @@ const Moving = withUniwind(Reanimated.View)
 
 export function Toasts() {
   const now = useSyncExternalStore(watch, () => said)
+  const over = useSyncExternalStore(watch, () => floor)
   const insets = useSafeAreaInsets()
   useEffect(() => {
     if (!now) return
@@ -36,7 +43,7 @@ export function Toasts() {
     return () => clearTimeout(timer)
   }, [now])
   return (
-    <KeyboardStickyView offset={{ opened: insets.bottom }} pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 76 }}>
+    <KeyboardStickyView offset={{ opened: insets.bottom }} pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom + 68, over) + 8 }}>
       {now ? (
         <Moving key={now.message} entering={FadeInDown.duration(200)} exiting={FadeOutDown.duration(150)} className="w-full max-w-[480px] self-center">
           <Press onPress={() => set(null)} className="min-h-12 flex-row items-center gap-3 rounded-2xl border border-border bg-popover py-2 pr-2 pl-4 shadow-pop">
