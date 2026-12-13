@@ -341,8 +341,8 @@ export interface MatrixService {
   /** adding one, step by step; throws MatrixAccountError */
   setup: {
     current(): MatrixSetup
-    /** `origin`: where igor is open, for its way back. `again`: sign in again to the account with this id */
-    start(origin: string, again?: string): MatrixSetup
+    /** `origin`: where igor is open, for its way back. `again`: sign in again to the account with this id. `name`: the assistant's */
+    start(origin: string, o?: { again?: string; name?: string }): MatrixSetup
     answer(n: number, values: Record<string, string>): MatrixSetup
     act(n: number): Promise<MatrixSetup>
     cancel(): MatrixSetup

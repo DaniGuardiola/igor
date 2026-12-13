@@ -378,8 +378,8 @@ igor's `agents/`, `shared/`, `files/` and `history.git` folders and `computer/ru
 Colima, Lima and docker is in igor's home (`COLIMA_HOME`, `DOCKER_CONFIG`; `toolEnv()` in `docker.ts`), so
 it can't clash with the person's own and goes when that folder goes. macOS limits the length of a
 socket's path, so a very long `IGOR_HOME` is refused with a message. Override in `settings.json`
-under `computer.vm`. An existing VM that differs is never restarted on its own; the owner applies the
-change with `POST /api/computer/apply-vm-config`.
+under `computer.vm`. An existing VM that differs is never restarted on its own: Computer, Health says
+so, with a button that restarts it (`POST /api/computer/apply-vm-config`).
 
 **The image** (`computer/image.ts`, `image-hash.ts`). The computer runs `igor-computer:<sha12>`, a
 content hash of `computer/`. igor pulls it prebuilt from `ghcr.io/daniguardiola/igor-computer`

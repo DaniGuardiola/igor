@@ -103,9 +103,15 @@ function addToFolder(qc: QueryClient, entry: FileEntry) {
   qc.setQueryData<FileListing>(keys.files(parentOf(entry.path)), (d) => d && { ...d, entries: [...d.entries.filter((e) => e.path !== entry.path), entry] })
 }
 
-/** A path that moved away: drop what was cached for it (refetching would only 404). */
+/** A path that moved away: drop what was cached for it once nothing shows it any more. Before, it would be asked for again. */
 function forget(qc: QueryClient, path: string) {
-  for (const key of [keys.files(path), keys.fileContent(path), keys.fileHistory(path)]) qc.removeQueries({ queryKey: key })
+  const all = [keys.files(path), keys.fileContent(path), keys.fileHistory(path)]
+  const drop = () => {
+    for (const queryKey of all) qc.removeQueries({ queryKey, type: 'inactive' })
+    return !all.some((queryKey) => qc.getQueryState(queryKey))
+  }
+  if (drop()) return
+  const stop = qc.getQueryCache().subscribe((e) => e.type === 'observerRemoved' && drop() && stop())
 }
 
 /** `path`: the folder or file it shows. It's the page's address, so Back goes to the one before. `history`: what it was, not what it is. */

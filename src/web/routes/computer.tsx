@@ -15,7 +15,7 @@ import { Spinner } from '@web/components/ui/spinner'
 import { humanError } from '@client/api'
 import { useAgents, useComputer } from '@client/queries'
 import { cn } from '@client/format'
-import { readLocal, writeLocal } from '@web/lib/storage'
+import { COMPUTER_TAB, writeLocal } from '@web/lib/storage'
 import { useMedia } from '@web/lib/media'
 
 // xterm is the big one: load each panel when its tab is first opened
@@ -33,13 +33,7 @@ const TABS: { value: ComputerTab; label: string; icon: typeof Monitor }[] = [
   { value: 'files', label: 'Files', icon: FolderOpen },
   { value: 'health', label: 'Health', icon: Activity },
 ]
-const TAB_KEY = 'igor.computer.tab'
 const PANEL_ID = 'computer-tabpanel'
-
-function lastTab(): ComputerTab {
-  const v = readLocal(TAB_KEY)
-  return TABS.some((t) => t.value === v) ? (v as ComputerTab) : 'screen'
-}
 
 /** Health, with something to do there */
 const HealthNews = ({ className, ...props }: ComponentProps<typeof Activity>) => (
@@ -52,7 +46,7 @@ const HealthNews = ({ className, ...props }: ComponentProps<typeof Activity>) =>
 export function ComputerPage() {
   const search = useSearch({ from: '/shell/computer' })
   const navigate = useNavigate({ from: '/computer' })
-  const tab = search.tab ?? lastTab()
+  const tab = search.tab ?? 'screen'
   const computer = useComputer(5_000)
   const agents = useAgents()
   // a phone on its side: one row for the title, the tabs and the buttons
@@ -65,7 +59,7 @@ export function ComputerPage() {
   useEffect(() => {
     if (tab === 'terminal') setTerminalOpened(true)
   }, [tab])
-  useEffect(() => writeLocal(TAB_KEY, tab), [tab])
+  useEffect(() => writeLocal(COMPUTER_TAB, tab), [tab])
 
   const c = computer.data
   const running = c?.state === 'running'

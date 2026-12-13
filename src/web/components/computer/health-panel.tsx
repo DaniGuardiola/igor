@@ -4,7 +4,7 @@ import { ChevronDown, Cpu, HardDrive, Layers, PackagePlus, Sparkles, Users, Wren
 import { AnimatePresence, motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import type { ComputerHealth, HealthDisk, InstalledExtra } from '@shared/types'
+import type { ComputerHealth, ComputerStatus, HealthDisk, InstalledExtra } from '@shared/types'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button } from '@web/components/ui/button'
 import { Confirm } from '@web/components/ui/dialog'
@@ -43,6 +43,7 @@ export function HealthPanel() {
         {c && c.state !== 'running' ? <ComputerSetupCard status={c} /> : null}
         {c?.state === 'running' && c.detail ? <Line tone="warning">{c.detail}</Line> : null}
         {h.state === 'running' ? <Update h={h} /> : null}
+        {c?.state === 'running' && c.vm?.restartNeeded ? <NewSettings changes={c.vm.changes} /> : null}
         {h.memory ? (
           <Block icon={<Cpu />} title="Memory">
             <Meter
@@ -103,29 +104,59 @@ function Line({ tone, children, action }: { tone: 'warning' | 'brand'; children:
   )
 }
 
-/** What there is about the computer's software, when there is something. */
-function Update({ h }: { h: ComputerHealth }) {
+/** Something that restarts the computer. */
+function useRestarting(restart: () => Promise<ComputerStatus>) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
-  const img = h.image
-  const update = async () => {
+  const start = async () => {
     setBusy(true)
     try {
-      qc.setQueryData(keys.computer, await api.updateComputer())
+      qc.setQueryData(keys.computer, await restart())
       void qc.invalidateQueries({ queryKey: keys.computerHealth })
+      return true
     } catch (e) {
       toast.error(humanError(e))
+      return false
     } finally {
       setBusy(false)
     }
   }
+  return { busy, start }
+}
+
+/** Its settings were changed (settings.json), and it only takes them with a restart. */
+function NewSettings({ changes }: { changes: string[] }) {
+  const { busy, start } = useRestarting(api.applyComputerVmConfig)
+  return (
+    <Line
+      tone="brand"
+      action={
+        <Button variant="outline" size="sm" onClick={() => void start()} loading={busy}>
+          Restart
+        </Button>
+      }
+    >
+      New settings are ready
+      {changes.map((c) => (
+        <span key={c} className="block text-[13px] text-muted-foreground first-letter:uppercase">
+          {c}
+        </span>
+      ))}
+    </Line>
+  )
+}
+
+/** What there is about the computer's software, when there is something. */
+function Update({ h }: { h: ComputerHealth }) {
+  const { busy, start } = useRestarting(api.updateComputer)
+  const img = h.image
   if (img?.updateReady)
     return (
       <Line
         tone="brand"
         action={
           h.canUpdateNow ? (
-            <Button size="sm" onClick={() => void update()} loading={busy}>
+            <Button size="sm" onClick={() => void start()} loading={busy}>
               Update now
             </Button>
           ) : null
@@ -345,23 +376,10 @@ function LongLived({ h }: { h: ComputerHealth }) {
 }
 
 function Software({ h }: { h: ComputerHealth }) {
-  const qc = useQueryClient()
-  const [busy, setBusy] = useState(false)
+  const { busy, start } = useRestarting(api.rollbackComputer)
   const [asking, setAsking] = useState(false)
   const img = h.image
   if (!img) return null
-  const back = async () => {
-    setBusy(true)
-    try {
-      qc.setQueryData(keys.computer, await api.rollbackComputer())
-      void qc.invalidateQueries({ queryKey: keys.computerHealth })
-      setAsking(false)
-    } catch (e) {
-      toast.error(humanError(e))
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
     <Block icon={<Sparkles />} title="Software">
       <div className="flex items-center gap-3">
@@ -386,7 +404,7 @@ function Software({ h }: { h: ComputerHealth }) {
         description="The computer restarts with the software it had before. Files, sign-ins and installs stay."
         confirmLabel="Go back"
         loading={busy}
-        onConfirm={() => void back()}
+        onConfirm={() => void start().then((ok) => ok && setAsking(false))}
       />
     </Block>
   )

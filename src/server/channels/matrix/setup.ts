@@ -60,6 +60,8 @@ export function createMatrixSetup(d: SetupDeps) {
   let home = ''
   /** the account to sign in to again, when it isn't about a new one */
   let which: string | undefined
+  /** the assistant it's for, when that's known */
+  let name: string | undefined
   let coming: { key: string; take: (loginToken: string) => void } | null = null
 
   const changed = () => bus.publish({ type: 'agents.changed' })
@@ -73,7 +75,7 @@ export function createMatrixSetup(d: SetupDeps) {
     while (!ownerMatrixId()) {
       const a = await f.ask({
         title: 'Your Matrix ID',
-        detail: 'Your assistant writes to you there.',
+        detail: `${name ?? 'Your assistant'} writes to you there.`,
         fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@you:matrix.org', ...(typed && { value: typed }), ...(!error && help && { help }) }],
         choices: [{ id: 'none', label: 'I don’t have one' }],
         error,
@@ -103,7 +105,7 @@ export function createMatrixSetup(d: SetupDeps) {
     let error: string | undefined
     for (;;) {
       const a = await f.ask({
-        title: 'An account for your assistant',
+        title: `An account for ${name ?? 'your assistant'}`,
         detail: 'They write to you from their own account.',
         choices: [
           { id: 'make', label: 'Make one on matrix.org' },
@@ -137,7 +139,7 @@ export function createMatrixSetup(d: SetupDeps) {
     for (;;) {
       const a = await f.ask({
         title: 'Its Matrix ID',
-        detail: 'Only your assistant uses it: its name, picture and chats are replaced.',
+        detail: `Only ${name ?? 'your assistant'} uses it: its name, picture and chats are replaced.`,
         fields: [{ key: 'id', label: 'Matrix ID', kind: 'text', placeholder: '@helper:matrix.org', ...(typed && { value: typed }) }],
         choices: [{ id: 'none', label: 'I don’t have one' }],
         error,
@@ -275,10 +277,10 @@ export function createMatrixSetup(d: SetupDeps) {
   }
 
   // ── one at a time ──
-  function start(origin: string, again: string | undefined): MatrixSetup {
+  function start(origin: string, { again, name: whose }: { again?: string; name?: string } = {}): MatrixSetup {
     // the page that's waited for would come back to an address that isn't there for them
     const moved = !!coming && home !== origin
-    if (flow?.step && flow.step.kind !== 'failed' && which === again && !moved) {
+    if (flow?.step && flow.step.kind !== 'failed' && which === again && name === whose && !moved) {
       home = origin
       return now()
     }
@@ -286,6 +288,7 @@ export function createMatrixSetup(d: SetupDeps) {
     if (again && !signIn) throw new MatrixAccountError('Matrix account not found.')
     flow?.stop()
     home = origin
+    name = whose
     which = again
     added = null
     const f: Flow = new Flow(steps, () => {

@@ -5,26 +5,30 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 const SOFT = [0.32, 0.72, 0, 1] as const
 
 const takeFocus = (el: HTMLElement | null) => {
-  if (el && (!document.activeElement || document.activeElement === document.body)) el.focus({ preventScroll: true })
+  if (!el) return
+  const at = document.activeElement ?? document.body
+  if (at === document.body || (el.parentElement!.contains(at) && !el.contains(at))) el.focus({ preventScroll: true })
 }
 
-/** A step comes in as the last one goes, and takes the focus that one leaves behind. */
+/** A step comes in as the last one goes, in its place, and takes the focus that one leaves behind. */
 export function Fading({ id, children }: { id: string | number; children: ReactNode }) {
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.div
-        key={id}
-        ref={takeFocus}
-        tabIndex={-1}
-        className="outline-none"
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -6 }}
-        transition={{ duration: 0.2, ease: SOFT }}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
+    <div className="grid grid-cols-1 items-start *:[grid-area:1/1]">
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={id}
+          ref={takeFocus}
+          tabIndex={-1}
+          className="min-w-0 outline-none"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, transition: { duration: 0.1 } }}
+          transition={{ duration: 0.2, ease: SOFT }}
+        >
+          {children}
+        </motion.div>
+      </AnimatePresence>
+    </div>
   )
 }
 
