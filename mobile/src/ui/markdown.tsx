@@ -47,6 +47,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
       flavor="github"
       markdown={streaming ? remend(text) : text}
       streamingAnimation={streaming}
+      enableTaskListItemToggle={false}
       onLinkPress={({ url }) => follow(url)}
       markdownStyle={{
         paragraph: body,

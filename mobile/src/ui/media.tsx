@@ -81,7 +81,12 @@ export function Avatar({ name, src, size = 32, status }: { name: string; src?: s
         </RNView>
       ) : (
         <RNView style={{ ...round, backgroundColor: dark ? color(0.34, 0.06) : color(0.9, 0.05) }} className={cn('items-center justify-center', EDGE)}>
-          <RNText allowFontScaling={false} className="font-sans font-semibold tracking-tight" style={{ fontSize: Math.round(size * 0.42), color: dark ? color(0.9, 0.06) : color(0.42, 0.09) }}>
+          <RNText
+            allowFontScaling={false}
+            importantForAccessibility="no"
+            className="font-sans font-semibold tracking-tight"
+            style={{ fontSize: Math.round(size * 0.42), color: dark ? color(0.9, 0.06) : color(0.42, 0.09) }}
+          >
             {initials(name)}
           </RNText>
         </RNView>

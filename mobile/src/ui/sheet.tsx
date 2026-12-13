@@ -116,7 +116,12 @@ export const Confirm = ({ open, onClose, title, text, action, onConfirm, destruc
 
 /** One thing to press in a sheet. */
 export const Pick = ({ label, icon, onPress, chosen, destructive, disabled }: { label: string; icon?: IconType; onPress: () => void; chosen?: boolean; destructive?: boolean; disabled?: boolean }) => (
-  <Press onPress={onPress} disabled={disabled} className={cn('-mx-2 min-h-12 flex-row items-center gap-3 rounded-xl px-2 active:bg-accent active:opacity-100', disabled && 'opacity-45')}>
+  <Press
+    onPress={onPress}
+    disabled={disabled}
+    checked={chosen}
+    className={cn('-mx-2 min-h-12 flex-row items-center gap-3 rounded-xl px-2 active:bg-accent active:opacity-100', disabled && 'opacity-45')}
+  >
     {icon ? <Icon of={icon} className={cn('size-[18px] text-muted-foreground', destructive && 'text-destructive')} /> : null}
     <Text className={cn('min-w-0 flex-1', destructive && 'text-destructive')}>{label}</Text>
     {chosen ? <Icon of={Check} className="size-[18px] text-brand" strokeWidth={2.5} /> : null}

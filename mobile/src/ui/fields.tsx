@@ -140,7 +140,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
 }
 
 const Field = ({ label, text, icon, onPress, faint }: { label: string; text: string; icon: IconType; onPress: () => void; faint?: boolean }) => (
-  <Press onPress={onPress} label={`${label}, ${text}`} className={cn(FIELD, 'min-h-12 flex-row items-center gap-2 py-2')}>
+  <Press onPress={onPress} label={faint ? label : `${label}, ${text}`} className={cn(FIELD, 'min-h-12 flex-row items-center gap-2 py-2')}>
     <Text className={cn('min-w-0 flex-1 truncate text-[16px]', faint && 'text-subtle-foreground')}>{text}</Text>
     <Icon of={icon} className="text-subtle-foreground" />
   </Press>

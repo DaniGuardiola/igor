@@ -1,6 +1,6 @@
 import { useCanGoBack } from 'expo-router'
 import type { ReactNode } from 'react'
-import { View as RNView } from 'react-native'
+import { Pressable, View as RNView } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
@@ -74,7 +74,7 @@ const RowText = ({ title, detail }: RowProps) => (
 
 /** One thing in a list. With `onPress` the whole row is the button. */
 export function Row(props: RowProps) {
-  const { title, detail, icon, onPress, children } = props
+  const { icon, onPress, children } = props
   const inside = (
     <>
       {icon}
@@ -84,7 +84,7 @@ export function Row(props: RowProps) {
     </>
   )
   return onPress ? (
-    <Press onPress={onPress} label={[title, detail, typeof children === 'string' ? children : null].filter(Boolean).join(', ')} className={cn(ROW, 'active:bg-accent/60 active:opacity-100')}>
+    <Press onPress={onPress} className={cn(ROW, 'active:bg-accent/60 active:opacity-100')}>
       {inside}
     </Press>
   ) : (
@@ -101,15 +101,17 @@ export function SwitchRow({
   onChange,
   disabled,
 }: Omit<RowProps, 'onPress' | 'children'> & { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
-  const change = (on: boolean) => {
+  const change = () => {
     haptic()
-    onChange(on)
+    onChange(!checked)
   }
   return (
-    <Press onPress={() => change(!checked)} disabled={disabled} className={cn(ROW, 'active:bg-accent/60 active:opacity-100')}>
+    <Pressable onPress={change} disabled={disabled} accessibilityRole="switch" accessibilityState={{ checked, disabled }} className={cn(ROW, 'active:bg-accent/60')}>
       {icon}
       <RowText title={title} detail={detail} />
-      <Switch checked={checked} onChange={change} disabled={disabled} label={title} />
-    </Press>
+      <RNView pointerEvents="none" importantForAccessibility="no-hide-descendants">
+        <Switch checked={checked} onChange={onChange} disabled={disabled} label={title} />
+      </RNView>
+    </Pressable>
   )
 }

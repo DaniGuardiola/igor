@@ -21,8 +21,8 @@ export const View = ({ className, children, label, role }: Box & { role?: Extrac
   </RNView>
 )
 
-export const Scroll = ({ className, children, label, horizontal }: Box & { horizontal?: boolean }) => (
-  <ScrollView className={box(className)} accessibilityLabel={label} horizontal={horizontal} showsHorizontalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+export const Scroll = ({ className, children, label }: Box) => (
+  <ScrollView className={box(className)} accessibilityLabel={label} nestedScrollEnabled keyboardShouldPersistTaps="handled">
     {children}
   </ScrollView>
 )
@@ -32,13 +32,13 @@ const InText = createContext(false)
 /** A browser's lines are 1.5 high unless the class says otherwise. */
 const OWN_LEADING = /(^| )(leading-|text-(xs|sm|base|lg|\d?xl)( |$))/
 
-export function Text({ className, children, label, heading, lines }: Box & { heading?: boolean; lines?: number }) {
+export function Text({ className, children, label, heading }: Box & { heading?: boolean }) {
   const inside = useContext(InText)
   const look = inside ? className : cn('font-sans text-[15px] text-foreground', className)
   return (
     <InText value>
       <RNText
-        numberOfLines={lines ?? (className?.split(' ').includes('truncate') ? 1 : undefined)}
+        numberOfLines={className?.split(' ').includes('truncate') ? 1 : undefined}
         accessibilityLabel={label}
         accessibilityRole={heading ? 'header' : undefined}
         className={inside || OWN_LEADING.test(look ?? '') ? look : `${look} leading-normal`}
