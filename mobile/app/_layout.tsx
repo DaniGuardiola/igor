@@ -36,8 +36,7 @@ export default function Layout() {
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }}>
               <Stack.Protected guard={isConnected}>
                 <Stack.Screen name="index" />
-                {/* one chat at a time: a notification of another assistant takes its place, and back leads home */}
-                <Stack.Screen name="a/[slug]/index" dangerouslySingular={(name) => name} />
+                <Stack.Screen name="a/[slug]/index" />
                 <Stack.Screen name="web" />
                 <Stack.Screen name="+not-found" />
               </Stack.Protected>
