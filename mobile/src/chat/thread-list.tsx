@@ -72,15 +72,6 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     const stops = (['isFollowingEnd', 'isAtEnd'] as const).map((what) => list.current?.getState().listen(what, look))
     return () => stops.forEach((stop) => stop?.())
   }, [isLoaded])
-  // on its way to what was looked for it's at the beginning for a few frames: nobody needs to see that
-  const isLookingFor = !!found
-  const [isInPlace, setInPlace] = useState(false)
-  useEffect(() => {
-    if (!isLoaded) return
-    if (!isLookingFor) return setInPlace(true)
-    const soon = setTimeout(() => setInPlace(true), 160)
-    return () => clearTimeout(soon)
-  }, [isLoaded, isLookingFor])
   const isFollowing = isAtEnd && !state.hasNewer
   const last = `${items.at(-1)?.key} ${state.live?.parts.length}`
   const [seen, setSeen] = useState(last)
@@ -92,7 +83,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
   }, [isFollowing, inFront, markRead, state.messages])
 
   // coming back to the app with the keyboard open, the list hears of it too late
-  const keepEnd = useEffectEvent(() => void (isFollowing && !isRising && list.current?.scrollToEnd({ animated: false })))
+  const keepEnd = useEffectEvent(() => void (isFollowing && !isRising && !isSeeking && list.current?.scrollToEnd({ animated: false })))
   useEffect(() => {
     const opened = KeyboardEvents.addListener('keyboardDidShow', () => keepEnd())
     return () => opened.remove()
@@ -131,21 +122,38 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
   const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
 
   // ---- what was looked for ----
-  const opensAt = useRef(found && indexOf(found.id)).current
-  const shown = useRef(found)
-  const show = (index: number, y: number, animated = false) => void list.current?.scrollToIndex({ index, animated, viewOffset: LOOKED_AT - y })
-  useEffect(() => {
-    if (!found || found === shown.current) return
-    shown.current = found
-    const index = indexOf(found.id)
-    if (index >= 0) show(index, 0)
+  // Where it is comes out on the way there, as what's around it is measured: it goes there until that stays the same.
+  // Nobody needs to see it when the chat opens there.
+  const [reached, setReached] = useState<typeof found>(null)
+  const isSeeking = !!found && found !== reached
+  const [isOpen, setOpen] = useState(false)
+  if (isLoaded && !isSeeking && !isOpen) setOpen(true)
+  const inTurn = useRef<{ in: typeof found; y: number }>(null)
+  const seek = useEffectEvent((stops: number[]) => {
+    const index = indexOf(found!.id)
+    const y = inTurn.current?.in === found ? inTurn.current.y : null
+    if (y !== null) stops.push(list.current!.getState().scroll)
+    const last = stops.slice(-3)
+    if (index < 0 || (last.length === 3 && Math.max(...last) - Math.min(...last) < 1)) setReached(found)
+    // the last one would go to its end otherwise
+    else void list.current?.scrollToIndex({ index, animated: false, viewPosition: 0, viewOffset: LOOKED_AT - (y ?? 0) })
   })
+  useEffect(() => {
+    if (!isLoaded || !isSeeking) return
+    const stops: number[] = []
+    const again = setInterval(() => seek(stops), 30)
+    const enough = setTimeout(() => setReached(found), 1_000)
+    return () => {
+      clearInterval(again)
+      clearTimeout(enough)
+    }
+  }, [isLoaded, isSeeking, found])
 
   return (
     <Selectable value={false}>
       <KeyboardAwareLegendList
         ref={list}
-        style={{ flex: 1, opacity: Number(isInPlace) }}
+        style={{ flex: 1, opacity: Number(isOpen) }}
         data={turns}
         keyExtractor={(t) => t.key}
         renderItem={({ item }: { item: Turn }) => (
@@ -156,7 +164,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
             height={item.key === top?.id ? top.height : 0}
             onReady={rise}
             found={found && item.items.some((i) => is(i, found.id)) ? found : null}
-            onFound={(y) => show(turns.indexOf(item), y)}
+            onFound={(y) => (inTurn.current = { in: found, y })}
           />
         )}
         extraData={[thread, agent, top, found]}
@@ -165,8 +173,8 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
         alwaysRender={LAST}
         alignItemsAtEnd
         recycleItems={false}
-        {...(opensAt !== null && opensAt >= 0 ? { initialScrollIndex: { index: opensAt, viewOffset: LOOKED_AT } } : { initialScrollAtEnd: true })}
-        maintainScrollAtEnd={!state.hasNewer && !isRising}
+        initialScrollAtEnd
+        maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
         maintainScrollAtEndThreshold={NEAR}
         maintainVisibleContentPosition
         contentInsetEndAdjustment={inset}
@@ -187,7 +195,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
         keyboardShouldPersistTaps="handled"
         scrollsChildToFocus={false}
       />
-      {isFollowing || isRising ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
+      {isFollowing || isRising || isSeeking ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
     </Selectable>
   )
 }
@@ -237,7 +245,7 @@ const TurnRow = memo(
       const y = ys.current.get(turn.items.find((i) => is(i, found.id))!.key)
       if (y === undefined) return
       shown.current = found
-      if (y) onFound(y)
+      onFound(y)
     }
     useEffect(look)
     return (
