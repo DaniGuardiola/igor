@@ -59,6 +59,13 @@ test('replies without a fallback (new clients) keep their text and target', () =
   assert.deepEqual(r, { kind: 'text', text: 'ok', replyTo: '$q' })
 })
 
+test('a message in a thread answers nothing, unless it says so', () => {
+  const inThread = { rel_type: 'm.thread', event_id: '$root', 'm.in_reply_to': { event_id: '$q' } }
+  const said = (is_falling_back: boolean) => mapInbound(msg({ msgtype: 'm.text', body: 'ok', 'm.relates_to': { ...inThread, is_falling_back } }), OWNER)
+  assert.deepEqual(said(true), { kind: 'text', text: 'ok' })
+  assert.deepEqual(said(false), { kind: 'text', text: 'ok', replyTo: '$q' })
+})
+
 test('pictures, files and voice notes answer a message, too', () => {
   const relates = { 'm.relates_to': { 'm.in_reply_to': { event_id: '$q' } } }
   for (const msgtype of ['m.image', 'm.file', 'm.audio']) {

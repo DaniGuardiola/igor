@@ -162,7 +162,8 @@ export function mapInbound(ev: RawEvent, owner: string): Inbound {
   }
   if (ev.type !== 'm.room.message') return { kind: 'ignore' }
   if (rel.rel_type === 'm.replace') return { kind: 'ignore' } // edits: the original already went in
-  const replyTo = typeof rel['m.in_reply_to']?.event_id === 'string' ? (rel['m.in_reply_to'].event_id as string) : undefined
+  // in a thread every message names the one before it, for apps that don't know threads
+  const replyTo = !rel.is_falling_back && typeof rel['m.in_reply_to']?.event_id === 'string' ? (rel['m.in_reply_to'].event_id as string) : undefined
   const msgtype = content.msgtype
   const body = typeof content.body === 'string' ? content.body : ''
   if (msgtype === 'm.text' || msgtype === 'm.emote' || msgtype === 'm.notice') {
