@@ -4,9 +4,10 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, type NavigateOptions } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Activity, CalendarClock, CheckSquare, FolderOpen, Hand, Layers, Monitor, Moon, Play, Plug, Plus, Search, Settings, Settings2, SquareTerminal, Sun, SunMoon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { toast } from 'sonner'
 import { useAssistants, useOpenTakeover } from '@client/attention'
-import { api } from '@client/api'
+import { api, humanError } from '@client/api'
 import { cn, formatWhen } from '@client/format'
 import { keys, tasksQuery, useComputer, useConnectors, useSearch } from '@client/queries'
 import { ConnectorIcon } from '@screens/icons'
@@ -19,6 +20,7 @@ import { LAST_AGENT_KEY } from '@web/routes/index-redirect'
 import { AgentAvatar } from '../ui/avatar'
 import { useBack } from '../ui/dialog'
 import { Kbd } from '../ui/misc'
+import { focusTitle } from './context'
 
 interface Entry extends Findable {
   key: string
@@ -40,21 +42,28 @@ const THEMES = [
 ] as const
 
 export function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  // a chat puts the cursor in its composer; anything else gives the focus back
-  const [toChat, setToChat] = useState(false)
+  // a page that was chosen takes the focus; else it goes back to where it was
+  const [isLeaving, setIsLeaving] = useState(false)
+  useEffect(() => {
+    if (open) setIsLeaving(false)
+  }, [open])
+  // not autoFocus: that is before anybody has looked where the focus was
+  const input = useRef<HTMLInputElement>(null)
   useBack(open, () => onOpenChange(false))
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-40 bg-black/20 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:bg-black/50" />
         <BaseDialog.Popup
-          finalFocus={() => !toChat}
+          initialFocus={input}
+          finalFocus={() => !isLeaving}
           className="fixed top-[12dvh] left-1/2 z-50 w-[min(560px,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-2xl border bg-popover shadow-pop outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0"
         >
           <BaseDialog.Title className="sr-only">Go to</BaseDialog.Title>
           <Everything
-            onGo={(chat) => {
-              setToChat(chat)
+            input={input}
+            onGo={(leaves) => {
+              setIsLeaving(leaves)
               onOpenChange(false)
             }}
           />
@@ -64,7 +73,7 @@ export function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (
   )
 }
 
-function Everything({ onGo }: { onGo: (toChat: boolean) => void }) {
+function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>; onGo: (leaves: boolean) => void }) {
   const [query, setQuery] = useState('')
   const typed = query.trim()
   const { needs, assistants, pages, rest, openChat } = useEntries(onGo)
@@ -82,7 +91,7 @@ function Everything({ onGo }: { onGo: (toChat: boolean) => void }) {
           <Search className="size-4 text-muted-foreground" />
         </span>
         <Command.Input
-          autoFocus
+          ref={input}
           value={query}
           onValueChange={setQuery}
           placeholder="Go to or find…"
@@ -93,7 +102,9 @@ function Everything({ onGo }: { onGo: (toChat: boolean) => void }) {
         </span>
       </div>
       <Command.List className="max-h-[min(50dvh,26rem)] scroll-py-2 overflow-y-auto p-2 scrollbar-thin">
-        {typed && !found.length && !said.length && !looking ? <p className="px-3 py-6 text-center text-[14px] text-muted-foreground">Nothing found</p> : null}
+        {typed && !found.length && !said.length && !looking ? (
+          <p className="px-3 py-6 text-center text-[14px] text-muted-foreground">{search.error ? humanError(search.error) : 'Nothing found'}</p>
+        ) : null}
         {typed ? (
           found.map((e) => <Item key={e.key} entry={e} />)
         ) : (
@@ -153,7 +164,7 @@ function Item({ entry: e }: { entry: Entry }) {
 }
 
 /** All there is to go to. */
-function useEntries(onGo: (toChat: boolean) => void) {
+function useEntries(onGo: (leaves: boolean) => void) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const people = useAssistants()
@@ -166,21 +177,27 @@ function useEntries(onGo: (toChat: boolean) => void) {
   const sections = useSettingsSections()
   const here = useAgentSlug() ?? readLocal(LAST_AGENT_KEY)
 
-  const to = (options: NavigateOptions) => () => {
-    onGo(false)
-    void navigate(options)
-  }
-  const openChat = async (slug: string, message?: string) => {
+  const go = async (options: NavigateOptions, focus = focusTitle) => {
     onGo(true)
-    await navigate({ to: '/a/$slug', params: { slug }, search: message ? { m: message } : {} })
-    if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => document.querySelector<HTMLElement>('main textarea[aria-label="Message"]')?.focus())
+    await navigate(options)
+    requestAnimationFrame(() => {
+      // not from something the new page opened
+      if (document.activeElement?.matches('body, [cmdk-root] *, main h1')) focus()
+    })
   }
+  const to = (options: NavigateOptions) => () => void go(options)
+  /** the cursor goes in its composer; a phone's keyboard would cover what there is to read */
+  const openChat = (slug: string, message?: string) =>
+    void go(
+      { to: '/a/$slug', params: { slug }, search: message ? { m: message } : {} },
+      matchMedia('(pointer: coarse)').matches ? focusTitle : () => document.querySelector<HTMLElement>('main textarea[aria-label="Message"]')?.focus(),
+    )
   const face = ({ agent }: (typeof people)[number]) => <AgentAvatar name={agent.name} src={agent.avatar} size={22} />
   // theirs, the one you're with first
   const mine = people.toSorted((a, b) => Number(b.agent.slug === here) - Number(a.agent.slug === here))
 
   const needs: Entry[] = [
-    ...people.filter((a) => a.status === 'approval').map((a) => ({ key: `ok ${a.agent.id}`, name: `${a.agent.name} needs your OK`, icon: face(a), go: () => void openChat(a.agent.slug) })),
+    ...people.filter((a) => a.status === 'approval').map((a) => ({ key: `ok ${a.agent.id}`, name: `${a.agent.name} needs your OK`, icon: face(a), go: () => openChat(a.agent.slug) })),
     ...people
       .filter((a) => a.status === 'hands')
       .map((a) => ({ key: `hands ${a.agent.id}`, name: `${a.agent.name} needs your hands`, icon: <Hand />, go: to({ to: '/takeover/$token', params: { token: takeover!.url.split('/').pop()! } }) })),
@@ -188,7 +205,7 @@ function useEntries(onGo: (toChat: boolean) => void) {
       .filter((c) => c.state !== 'disabled' && c.link?.fix)
       .map((c) => ({ key: `fix ${c.id}`, name: `${c.name} needs you`, icon: <ConnectorIcon name={c.icon} className="size-5.5" />, go: to({ to: '/connectors/$id', params: { id: c.id } }) })),
   ]
-  const assistants = people.map((a) => ({ key: `a ${a.agent.id}`, agent: a.agent, name: a.agent.name, about: a.agent.description, icon: face(a), go: () => void openChat(a.agent.slug) }))
+  const assistants = people.map((a) => ({ key: `a ${a.agent.id}`, agent: a.agent, name: a.agent.name, about: a.agent.description, icon: face(a), go: () => openChat(a.agent.slug) }))
   const pages: Entry[] = [
     { key: 'new', name: 'New assistant', words: 'add create', icon: <Plus />, go: to({ to: '/new' }) },
     { key: 'connectors', name: 'Connectors', words: 'plugins apps accounts connect', icon: <Plug />, go: to({ to: '/connectors' }) },
@@ -204,7 +221,10 @@ function useEntries(onGo: (toChat: boolean) => void) {
             icon: <Play />,
             go: () => {
               to({ to: '/computer' })()
-              void api.startComputer().then((c) => qc.setQueryData(keys.computer, c))
+              void api.startComputer().then(
+                (c) => qc.setQueryData(keys.computer, c),
+                (e: unknown) => toast.error(humanError(e)),
+              )
             },
           },
         ]

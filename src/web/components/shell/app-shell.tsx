@@ -11,7 +11,7 @@ import { readLocal, writeLocal } from '@web/lib/storage'
 import { OwnerPrompt } from '../owner-prompt'
 import { Sheet } from '../ui/dialog'
 import { LoadError } from '../ui/misc'
-import { ShellContext, useShell } from './context'
+import { focusTitle, ShellContext, useShell } from './context'
 import { MenuButton, NavContent } from './nav'
 import { Palette } from './palette'
 import { Reconnecting } from './reconnecting'
@@ -113,19 +113,13 @@ function useKnownAssistant(slug: string | null) {
 /** Page header: menu button on phones, title, actions. */
 export function PageHeader({ children, actions, className }: { children: ReactNode; actions?: ReactNode; className?: string }) {
   const { sidebarHidden } = useShell()
-  const header = useRef<HTMLElement>(null)
-  // Whoever reads with a screen reader or goes on with the keyboard starts at the new page's title.
   useEffect(() => {
     if (location.pathname === opened || document.activeElement?.matches('input, textarea, [contenteditable]')) return
     opened = null
-    const title = header.current?.querySelector('h1')
-    if (!title) return
-    title.tabIndex = -1
-    title.style.outline = 'none'
-    title.focus({ preventScroll: true })
+    focusTitle()
   }, [])
   return (
-    <header ref={header} className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
+    <header className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
       <div className="top-bar flex h-14 w-full items-center gap-2 px-2 sm:px-4">
         <MenuButton className={sidebarHidden ? undefined : 'lg:hidden'} />
         <div className="flex min-w-0 flex-1 items-center gap-2.5">{children}</div>
