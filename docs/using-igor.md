@@ -56,7 +56,7 @@ macOS asks whether it may show them the first time there is one.
 - **They ask first** before paying for anything, deleting things for good, and sending anything
   on your behalf from background work. The question comes as a card in the conversation: answer
   with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
-  **Always** stops it from asking for that one thing, for all assistants; its connector's page has it back.
+  **Always** stops it from asking for that one thing, for all assistants; its plugin's page has it back.
 
 You can change how careful each assistant is in its settings, under **Asks first**: when it matters
 (the above), always, or never.
@@ -80,7 +80,7 @@ Ask in plain words:
   not a bare "ok".
 - "Whenever…" sets a watch that goes on until you delete it.
 - Everything an assistant is keeping track of is in the same panel, or just ask it ("what are you watching?").
-  Open one under Later to pause it, run it now, or see what it did before.
+  Open one under Later to pause it, run it now, delete it, or see what it did before. **Undo** brings a deleted one back.
 - Under Todos you can also add, change and tick them off yourself.
 
 ## Memory
@@ -99,7 +99,7 @@ They don't keep diaries.
 ## The computer
 
 The assistants have their own Linux desktop with Chrome, signed in to whatever you sign in to there.
-They use it for whatever no connector covers: booking forms, shops, portals.
+They use it for whatever no plugin covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
   link. Open it, do the bit, press **Done**, and they carry on. **Can't** tells them to find another way. To open it
@@ -118,7 +118,7 @@ Press **New assistant** and give it a name. A picture and what it's for are opti
 take it from there: tell it how you'd like it to be, or ask it to draw its own picture.
 
 Its settings have its picture, name and what it's for on top, and a page each for the rest: its instructions (plain text
-you can edit whenever you like), which provider and model it thinks with, when it asks first, the connectors it can use, its
+you can edit whenever you like), which provider and model it thinks with, when it asks first, the plugins it can use, its
 [Matrix](phone.md#matrix) account, its memory, and what it sees: word for word what it was given the last time it answered. A
 choice counts at once. What you type waits for **Save**, or ⌘S.
 
@@ -166,7 +166,7 @@ whichever igor its window shows. And on a Mac that is only the window, the app u
 you somewhere else, for example in your password manager. From then on igor backs itself up every day, and keeps the last seven days
 and four weeks. In a terminal it is `igor backup --to <folder>`, and `igor backup` makes one now.
 
-A backup has your assistants, conversations, memory, files, settings and connectors with their sign-ins, and what the assistants made
+A backup has your assistants, conversations, memory, files, settings and plugins with their sign-ins, and what the assistants made
 in their computer. It doesn't have the apps and sign-ins in that computer: on another Mac you sign in to websites there again, and to
 Claude and Matrix.
 
@@ -182,8 +182,8 @@ Without igor, [age](https://age-encryption.org) opens a backup with the recovery
 - **Claude or ChatGPT is signed out:** connect it again in **Settings → Providers**, then write to your assistant again.
 - **Its usage limit is reached:** the assistant works again when the limit resets. Until then nothing else answers for it, unless you
   choose the other provider in its settings.
-- **A connector doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
-  Beeper. What each one needs is in [Connectors](connectors.md).
+- **A plugin doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
+  Beeper. What each one needs is in [Plugins](connectors.md).
 - **“Reconnecting…”:** igor can't be reached right now. What you see is from before, and it goes on by itself as soon as igor is back.
 - **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
   More in the README, under [Troubleshooting](../README.md#troubleshooting).

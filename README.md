@@ -26,8 +26,7 @@ Talk to them like you'd text a capable friend: "remind me at 9 to call the denti
 - **They're yours.** Conversations, memory and settings stay on your Mac. The thinking is done by Claude or ChatGPT,
   with the plan you already have, so what an assistant works on is sent there.
 
-> igor is young: it changes quickly and has rough edges. Built-in mail and calendar are Proton only; for others,
-> [add a connector](#connect-your-stuff).
+> igor is young: it changes quickly and has rough edges.
 
 ## Install
 
@@ -66,14 +65,16 @@ From then on, just write to it. What else it can do is in the [guide](docs/using
 
 ## Connect your stuff
 
-Your assistants reach nothing of yours until you connect it. In **Connectors**, press **Connect**, and igor goes through it with you.
+Your assistants reach nothing of yours until you connect it. In **Plugins**, press **Connect**, and igor goes through it with you.
 
 | | What you need |
 |---|---|
+| **Email** (Gmail, iCloud, Fastmail, Yahoo, …) | Your address, and for most an app password |
 | **Proton Mail** | [Proton Mail Bridge](https://proton.me/mail/bridge), which comes with Proton's paid plans |
 | **Proton Calendar, Proton Drive** | Your Proton account |
 | **Proton Pass** | Pass Plus or a Proton bundle |
 | **Beeper** (WhatsApp, Signal, Telegram, …) | [Beeper Desktop](https://www.beeper.com/download) |
+| **Banks, Notion, GitHub, Todoist, weather** and others | What their page in igor says |
 | **Anything else** | An [MCP](https://modelcontextprotocol.io) server: a package from npm, a command or a web address |
 
 More about each, and about voice notes, is in [docs/connectors.md](docs/connectors.md).
@@ -175,7 +176,7 @@ Something else? [Open an issue](https://github.com/DaniGuardiola/igor/issues).
 ## More
 
 - [Using igor](docs/using-igor.md): talking, reminders, memory, what they do on their own and what they ask, Claude and ChatGPT
-- [Connectors](docs/connectors.md) and [igor on your phone](docs/phone.md)
+- [Plugins](docs/connectors.md) and [igor on your phone](docs/phone.md)
 - [Development](docs/development.md): run it from source and change it · [Architecture](docs/architecture.md) ·
   [Releasing](docs/releasing.md)
 

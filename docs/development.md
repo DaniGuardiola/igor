@@ -115,7 +115,7 @@ and a `bin/igor` that prints `{"state":"running"}`.
 | | |
 |---|---|
 | `src/server` | the service, one folder per module, wired in `main.ts` |
-| `src/web` | the web app (React), which is the only interface |
+| `src/web` | the web app (React) |
 | `src/cli` | the `igor` command |
 | `src/service` | igor in the background: start, stop, login |
 | `src/client` | what igor's apps do, without a browser or a phone in it |

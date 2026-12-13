@@ -18,6 +18,12 @@ Some plugins are made by other people. Their code is reviewed before it's listed
 only the sites its page names. They open on their page first, so you see whose they are before you connect them. Plugins update by
 themselves; a version that can do more waits until you press **Update**.
 
+## Email
+
+Gmail, iCloud, Fastmail, Yahoo, or any other mailbox with IMAP. Press **Connect** and type your address: igor finds out where its mail
+is, and asks for what it needs to sign in. With most that's an app password, one made just for igor, and **Get one** opens the page
+where you make it. Outlook, Hotmail and Microsoft 365 don't work: Microsoft lets no other app in with a password.
+
 ## Proton Mail
 
 You need [Proton Mail Bridge](https://proton.me/mail/bridge) on igor's Mac, open and signed in to your account. It comes with
@@ -55,6 +61,15 @@ in. It has to stay open.
 
 Press **Connect**, and say yes when Beeper asks, on that Mac. Pick **Never** for **Expires in** there, or igor has to ask again later.
 
+## Find Hub
+
+Where your Google Find Hub tracker tags are, and ringing them. You need Google Chrome and [Python](https://www.python.org/downloads/)
+3.10 or newer on igor's Mac. Press **Connect**, and sign in to Google in the Chrome window that opens there. Google asks twice, and for
+your phone's screen lock.
+
+Google has no way in for other programs, so igor uses [GoogleFindMyTools](https://github.com/leonboe1/GoogleFindMyTools), which is
+unofficial. Its sign-in is like an Android phone's and could reach more than your tags; igor uses it for nothing else.
+
 ## Banks
 
 Balances and transactions, never payments, through [Enable Banking](https://enablebanking.com), which is free for your own accounts.
@@ -84,11 +99,7 @@ which only you can read, and never shown again. **Edit** on its page changes how
 
 A package or a command runs code on your Mac, so only you can add one. Assistants can't.
 
-## Not ready yet
-
-igor has a connector for Google Find Hub tracker tags, but no way to sign in to Google yet. It stays out of the list until there is.
-
 ## Voice notes
 
-Not a connector: [Groq](https://console.groq.com/keys) turns voice notes into text. Make a key there, which is free, and paste it in
+Not a plugin: [Groq](https://console.groq.com/keys) turns voice notes into text. Make a key there, which is free, and paste it in
 **Settings → Voice notes**. The recordings go to Groq; the key stays on your Mac.

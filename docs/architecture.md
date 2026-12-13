@@ -1,7 +1,7 @@
 # igor — architecture
 
 igor is a personal assistant app. One Bun process on the owner's Mac, kept running in the background,
-runs everything: the assistants' brains, the connectors (mail, calendar, chats, passwords, bank, …), the scheduler,
+runs everything: the assistants' brains, the plugins (mail, calendar, chats, passwords, bank, …), the scheduler,
 the web app (local by default; optionally reachable from other devices, see
 [Remote access](#remote-access-optional)), and the agents' computer (a persistent Linux desktop in
 Docker).
@@ -9,7 +9,7 @@ Docker).
 ## Principles
 
 - **Boring runtime.** One process, SQLite (`node:sqlite`), plain files for things people read
-  (memory, instructions). No Temporal, no queues-as-a-service, no plugin framework. The code runs on
+  (memory, instructions). No Temporal, no queues-as-a-service. The code runs on
   [Bun](https://bun.sh) and uses Node's APIs (`node:`), so it isn't tied to it.
 - **Rules live in code and tools, not the prompt.** Approvals, delivery, signs of life (👀), caps.
 - **Nothing about the owner in the code.** igor knows nothing about its owner until onboarding asks:
@@ -195,9 +195,9 @@ that follow.
 
 ## Connecting things (`src/server/flow.ts`)
 
-Built-in connectors and Matrix accounts are connected by plain code that says what it is doing (`working`), waits for the owner
+Plugins and Matrix accounts are connected by plain code that says what it is doing (`working`), waits for the owner
 to do something elsewhere (`you`, `until`) or asks for something (`ask`). Each of these is a `FlowStep` (`shared/types.ts`), and
-the web app shows any of them the same way (`src/screens/connect/flow.tsx`), so a connector has no interface of its own.
+the web app shows any of them the same way (`src/screens/connect/flow.tsx`), so a plugin has no interface of its own.
 
 - The server goes from step to step by itself and publishes `connectors.changed` or `agents.changed`. Clients start, answer, act and
   cancel (`shared/api.ts`). An answer names the number of the step it is for, and numbers never repeat, so one that comes late is
@@ -293,7 +293,13 @@ igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on t
 `delegate` (background helper task thread; result comes back to the main thread), `ask_agent` (hand a
 message to another agent), `computer_request_human` (below).
 
-## Connectors (`src/server/connectors`)
+## Plugins (`src/server/connectors`, `src/server/plugins`)
+
+The owner reads "plugin" everywhere; the code says connector for anything assistants get tools from. There are three kinds: the
+built-in ones (`plugins/builtin.ts`), which need the whole Mac and run inside igor; the ones from the index, whose code runs in a macOS
+sandbox (`plugins/sandbox.ts`) that reaches only the hosts they name (`plugins/way-out.ts`); and the owner's own. What each can do is
+in the `igor.json` of its folder in `plugins/`. The index and the packs come from the branch `plugins` of igor's repository, and an
+older copy with the app (`plugins/catalogue.ts`). `plugins/follow.ts` keeps what is installed at the version the index names.
 
 Catalog of connector definitions (id, name, icon, description, how to connect it, how to launch its MCP server or its own tools,
 health check, per-tool effects). A built-in is on when somebody is connected (`linked` in its `config.json`), and the owner's
@@ -302,13 +308,14 @@ backoff, stopped after 15 min idle.
 
 | | Through | Its sign-in |
 |---|---|---|
+| `email` | IMAP and SMTP in-process, for any mailbox | the address and, for most, an app password |
 | `mail` | Proton Mail Bridge on the Mac, IMAP and SMTP in-process | Bridge's username and password for mail apps |
 | `calendar` | [proton-cal](https://github.com/cheeseandcereal/proton-cal) (unofficial), its MCP server | `proton-cal login`, answered by the flow; the password isn't kept |
 | `drive` | Proton's [Drive CLI](https://proton.me/download/drive/cli/index.html), one process per call, one at a time | its own link to Proton's page |
 | `pass` | Proton's [Pass CLI](https://protonpass.github.io/pass-cli/) behind [a community MCP server](https://github.com/hesreallyhim/proton-pass-community-mcp) with igor's write policy | its own link to Proton's page |
 | `beeper` | Beeper Desktop's MCP server, over HTTP | an OAuth token, after a yes in Beeper (`approve.ts`) |
 | `bank` | Enable Banking, read-only. Not built in: its code (`plugins/bank`) runs in the sandbox | the key file of the owner's own application there, then the bank's page, whose last address is pasted |
-| `findhub` | GoogleFindMyTools (unofficial) | not from igor yet |
+| `findhub` | GoogleFindMyTools (unofficial), a Python helper | Google's page in a Chrome window on the Mac |
 
 - **Programs** (`programs.ts`, `own.ts`): igor downloads its own copy into `connectors/<id>/runtime` when it is needed, and uses
   no other. It counts only with the right checksum, and Proton's also with Proton's signature. Versions are pinned in igor,
@@ -319,7 +326,6 @@ backoff, stopped after 15 min idle.
   ports it listens on, and takes the certificate from there. Bridge shows the owner every wrong login, so igor tries a refused
   one only once more.
 - **Health** says what is wrong and, if something helps, what (`Health.fix`): connect again, or open the app on the Mac.
-- `findhub` is listed only once its credentials exist.
 - `bank` ran inside igor once: at a start, `plugins/moved.ts` gives a sign-in from then to the plugin.
 
 The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are
@@ -373,7 +379,7 @@ Colima, Lima and docker is in igor's home (`COLIMA_HOME`, `DOCKER_CONFIG`; `tool
 it can't clash with the person's own and goes when that folder goes. macOS limits the length of a
 socket's path, so a very long `IGOR_HOME` is refused with a message. Override in `settings.json`
 under `computer.vm`. An existing VM that differs is never restarted on its own; the owner applies the
-change from the Computer page.
+change with `POST /api/computer/apply-vm-config`.
 
 **The image** (`computer/image.ts`, `image-hash.ts`). The computer runs `igor-computer:<sha12>`, a
 content hash of `computer/`. igor pulls it prebuilt from `ghcr.io/daniguardiola/igor-computer`

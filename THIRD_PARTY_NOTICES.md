@@ -11,16 +11,17 @@ from its maker when you press **Connect**, and stays under its own license.
 
 | Project | Used by | License | Source |
 |---|---|---|---|
-| proton-pass-community-mcp 2.0.0 (commit `de1bb7ba4a20dc9495bfd6dc7f5bf987cd49cab1`) | Proton Pass connector | GPL-3.0-or-later | https://github.com/hesreallyhim/proton-pass-community-mcp |
-| Proton Pass CLI 2.8.1 | Proton Pass connector | GPL-3.0-or-later | https://github.com/protonpass/pass-cli |
-| proton-cal 0.1.3 | Proton Calendar connector | Unlicense | https://github.com/cheeseandcereal/proton-cal |
-| Proton Drive CLI (the newest) | Proton Drive connector | MIT | https://github.com/ProtonDriveApps/sdk |
-| GoogleFindMyTools (commit `660be5395702ff7f1a6174f4ec4c865a57c7b527`) | Find Hub connector | GPL-3.0 | https://github.com/leonboe1/GoogleFindMyTools |
+| proton-pass-community-mcp 2.0.0 (commit `de1bb7ba4a20dc9495bfd6dc7f5bf987cd49cab1`) | Proton Pass plugin | GPL-3.0-or-later | https://github.com/hesreallyhim/proton-pass-community-mcp |
+| Proton Pass CLI 2.8.1 | Proton Pass plugin | GPL-3.0-or-later | https://github.com/protonpass/pass-cli |
+| proton-cal 0.1.3 | Proton Calendar plugin | Unlicense | https://github.com/cheeseandcereal/proton-cal |
+| Proton Drive CLI (the newest) | Proton Drive plugin | MIT | https://github.com/ProtonDriveApps/sdk |
+| GoogleFindMyTools (commit `660be5395702ff7f1a6174f4ec4c865a57c7b527`) | Find Hub plugin | GPL-3.0 | https://github.com/leonboe1/GoogleFindMyTools |
 
 Connecting Proton Pass also installs that project's own npm dependencies from its lockfile. Connecting
 Find Hub installs the Python packages pinned in
 `plugins/findhub/findhub-helper/requirements.txt` from PyPI into a private virtual
-environment. Each of those packages keeps its own license.
+environment, and signing in gets the ChromeDriver that fits the owner's Chrome from Google. Each of those
+keeps its own license.
 
 ## Logos
 

@@ -37,5 +37,5 @@ Plain short sentences, outcome first, no capitals for emphasis, no "you must". A
 failure you've seen; if a rule keeps failing, move it into a tool instead. Use they/them for the owner and
 never tell the model it is igor: igor is the app, the assistant's identity is its own name. Anything about one tool, an optional
 connector or a channel goes in that tool's description (connectors: `descriptions` in
-`src/server/connectors/<name>.ts`), not here: it should only go out when that thing is in use. Prompts name only
+`plugins/<name>/index.ts`), not here: it should only go out when that thing is in use. Prompts name only
 igor's own tools and the computer's `browser`; connector tools describe themselves.

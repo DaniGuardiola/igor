@@ -438,14 +438,14 @@ export function connectorRoutes(app: Hono) {
   })
   app.get('/api/connectors/:id', (c) => {
     const x = connectorById(c.req.param('id'))
-    return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
+    return x ? c.json(x) : c.json({ error: 'No such plugin.' }, 404)
   })
   app.patch('/api/connectors/:id', async (c) => {
     const x = connectorById(c.req.param('id'))
-    if (!x) return c.json({ error: 'No such connector.' }, 404)
+    if (!x) return c.json({ error: 'No such plugin.' }, 404)
     const body = (await c.req.json()) as { enabled?: boolean; name?: string; description?: string; transport?: unknown }
     if (!x.custom && (body.name !== undefined || body.description !== undefined || body.transport !== undefined)) {
-      return c.json({ error: "Built-in connectors can't be renamed or rewired." }, 400)
+      return c.json({ error: "Built-in plugins can't be renamed or rewired." }, 400)
     }
     if (body.name !== undefined) {
       if (!body.name.trim()) return c.json({ error: 'Give it a name.' }, 400)
@@ -481,7 +481,7 @@ export function connectorRoutes(app: Hono) {
     const body = (await c.req.json()) as { id?: string; name?: string; transport?: unknown }
     const t = parseTransport(body.transport, !!body.id)
     if (typeof t === 'string') return c.json({ error: t }, 400)
-    if (body.id && !connectorById(body.id)?.custom) return c.json({ error: 'No such connector.' }, 404)
+    if (body.id && !connectorById(body.id)?.custom) return c.json({ error: 'No such plugin.' }, 404)
     return c.json(await fakeConnect(mergeSecrets(body.id ?? null, t).run))
   })
   app.post('/api/connectors', async (c) => {
@@ -523,8 +523,8 @@ export function connectorRoutes(app: Hono) {
   })
   app.delete('/api/connectors/:id', (c) => {
     const x = connectorById(c.req.param('id'))
-    if (!x) return c.json({ error: 'No such connector.' }, 404)
-    if (!x.custom) return c.json({ error: "Built-in connectors can't be removed. Disconnect it instead." }, 400)
+    if (!x) return c.json({ error: 'No such plugin.' }, 404)
+    if (!x.custom) return c.json({ error: "Built-in plugins can't be removed. Disconnect it instead." }, 400)
     connectors = connectors.filter((k) => k.id !== x.id)
     delete customSecrets[x.id]
     for (const a of agents) a.connectors = a.connectors.filter((k) => k !== x.id)
@@ -535,7 +535,7 @@ export function connectorRoutes(app: Hono) {
   app.post('/api/connectors/:id/connect', (c) => {
     const x = connectorById(c.req.param('id'))
     const work = x && (flows.apps[x.id] ?? flows.signIn)
-    if (!x?.link || !work) return c.json({ error: 'No such connector.' }, 404)
+    if (!x?.link || !work) return c.json({ error: 'No such plugin.' }, 404)
     const show = (step: FlowStep | null) => {
       x.link = { ...x.link!, step }
       changed()
@@ -565,7 +565,7 @@ export function connectorRoutes(app: Hono) {
   })
   app.delete('/api/connectors/:id/connect', (c) => {
     const x = connectorById(c.req.param('id'))
-    if (!x?.link) return c.json({ error: 'No such connector.' }, 404)
+    if (!x?.link) return c.json({ error: 'No such plugin.' }, 404)
     stop(x.id)
     x.link = { ...x.link, step: null }
     changed()
@@ -573,7 +573,7 @@ export function connectorRoutes(app: Hono) {
   })
   app.post('/api/connectors/:id/update', async (c) => {
     const x = connectorById(c.req.param('id'))
-    if (!x) return c.json({ error: 'No such connector.' }, 404)
+    if (!x) return c.json({ error: 'No such plugin.' }, 404)
     const { update } = (await c.req.json()) as { update: string[] }
     if (!x.update) return c.json({ error: `There’s nothing new for ${x.name}.` }, 400)
     if (JSON.stringify(update) !== JSON.stringify(x.update)) return c.json({ error: 'There’s a newer one now. Look at what it can do.' }, 400)
@@ -608,7 +608,7 @@ export function connectorRoutes(app: Hono) {
   app.post('/api/connectors/:id/open', (c) => c.json({ ok: true }))
   app.post('/api/connectors/:id/disconnect', async (c) => {
     const x = connectorById(c.req.param('id'))
-    if (!x?.link) return c.json({ error: 'No such connector.' }, 404)
+    if (!x?.link) return c.json({ error: 'No such plugin.' }, 404)
     await sleep(600)
     // stopped for good: it can't be had again
     if (x.link.fix?.kind === 'disconnect') connectors = connectors.filter((k) => k !== x)
@@ -621,7 +621,7 @@ export function connectorRoutes(app: Hono) {
   app.post('/api/connectors/:id/check', async (c) => {
     await sleep(1200)
     const x = connectorById(c.req.param('id'))
-    if (!x) return c.json({ error: 'No such connector.' }, 404)
+    if (!x) return c.json({ error: 'No such plugin.' }, 404)
     if (x.state === 'error' && !x.link?.fix) {
       Object.assign(x, { state: 'ready', stateDetail: null })
       changed()

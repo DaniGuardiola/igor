@@ -278,7 +278,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   function defOrThrow(id: string): ConnectorDef {
     const def = defById(id)
-    if (!def) throw new ConnectorNotFoundError('Connector not found.')
+    if (!def) throw new ConnectorNotFoundError('Plugin not found.')
     return def
   }
 
@@ -332,7 +332,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   /** why a tool handed out earlier can't run any more (connector removed, off or pulled, tool turned off), or null */
   function noLongerAllowed(id: string, tool: string, life: number): string | null {
     const def = defById(id)
-    if (!def || (lives.get(id) ?? 0) !== life) return 'This connector was removed, so this was not done.'
+    if (!def || (lives.get(id) ?? 0) !== life) return 'This plugin was removed, so this was not done.'
     if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : "isn't connected any more"}, so this was not done.`
     const why = pulled(id)
     if (why) return `${def.name} was stopped, so this was not done: ${why}`
@@ -1067,7 +1067,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
         if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin; use Check again instead.`)
         return testTransport(def.name, resolveTransport(input.transport, readTransport(def.id)))
       }
-      const name = input.name?.trim().slice(0, LIMITS.name) || 'The connector'
+      const name = input.name?.trim().slice(0, LIMITS.name) || 'The plugin'
       return testTransport(name, resolveTransport(input.transport, null))
     },
 
