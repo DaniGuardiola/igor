@@ -7,6 +7,7 @@ import { View } from 'react-native'
 import { KeyboardController, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Reanimated, { FadeIn, FadeOut, useAnimatedStyle, useReducedMotion, type SharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
+import { useConnection } from '@client/connection'
 import { host } from '@client/host'
 import type { TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
@@ -23,6 +24,8 @@ const UNDER_TOP = 8
 const END = 16
 /** of a message that's longer, this much stays in view over its answer */
 const SHOWN = 160
+/** how far down "Reconnecting…" comes (../reconnecting.tsx): a message alone up there stands under it */
+const PILL = 28
 /** what was looked for stands this far from the top */
 const LOOKED_AT = 120
 /** these are always drawn: the way back to the end is short */
@@ -184,6 +187,7 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent'> {
 const TurnRow = memo(
   function TurnRow({ turn, thread, agent, height, onReady, found, onFound }: TurnRowProps) {
     const [over, setOver] = useState(0)
+    const isUnderPill = useConnection() !== 'here' && !!height && turn.items.length === 1
     const isReady = useRef(false)
     const ys = useRef(new Map<string, number>())
     const shown = useRef<typeof found>(null)
@@ -198,7 +202,7 @@ const TurnRow = memo(
     return (
       <View
         className="w-full max-w-[640px] self-center px-4"
-        style={{ minHeight: height && height + over }}
+        style={{ minHeight: height && height + over, paddingTop: isUnderPill ? PILL : 0 }}
         onLayout={({ nativeEvent: { layout } }) => {
           if (!height || isReady.current || layout.height < height - 1) return
           isReady.current = true
