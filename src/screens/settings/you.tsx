@@ -50,7 +50,7 @@ function Fields({ profile }: { profile: OwnerProfile | null }) {
       </Section>
       <Section title="About you">
         {theirs === null ? null : <Theirs text={theirs} />}
-        <TextArea value={about.text} onChange={(v) => about.set(v.slice(0, 16_000))} label="About you" placeholder="Where you live, what you do, how you like to be spoken to" className="min-h-48" />
+        <TextArea value={about.text} onChange={about.set} label="About you" placeholder="Where you live, what you do, how you like to be spoken to" className="min-h-48" />
       </Section>
       <SaveBar
         show={name.dirty || about.dirty}

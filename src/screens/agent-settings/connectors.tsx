@@ -22,16 +22,18 @@ export function Connectors({ detail: { agent } }: { detail: AgentDetail }) {
     <View className={`mt-4 ${LIST}`}>
       {connectors.data
         .filter((c) => c.state !== 'disabled' || agent.connectors.includes(c.id))
-        .map((c) => (
-          <SwitchRow
-            key={c.id}
-            title={c.name}
-            detail={c.state === 'ready' || c.state === 'starting' ? undefined : (c.stateDetail ?? 'Not connected')}
-            icon={<ConnectorIcon name={c.icon} className="size-[18px] shrink-0 text-muted-foreground" />}
-            checked={agent.connectors.includes(c.id)}
-            onChange={(on) => set(c.id, on)}
-          />
-        ))}
+        .map((c) => {
+          const icon = <ConnectorIcon name={c.icon} className="size-[18px] shrink-0 text-muted-foreground" />
+          const isTheirs = agent.connectors.includes(c.id)
+          // one that doesn't work is put right first, on its own page, which says who can use it, too
+          return c.state === 'ready' || c.state === 'starting' ? (
+            <SwitchRow key={c.id} title={c.name} icon={icon} checked={isTheirs} onChange={(on) => set(c.id, on)} />
+          ) : (
+            <Row key={c.id} href={`/connectors/${encodeURIComponent(c.id)}`} title={c.name} detail={c.stateDetail ?? 'Not connected'} icon={icon}>
+              {isTheirs ? 'On' : 'Off'}
+            </Row>
+          )
+        })}
       <Row href="/connectors" icon={<RowIcon of={Plus} />} title="Connect something else" />
     </View>
   )

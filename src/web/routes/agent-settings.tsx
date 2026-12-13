@@ -50,7 +50,7 @@ export function AgentSettingsPage() {
         {agent && at ? <AgentAvatar name={agent.name} src={agent.avatar} size={24} /> : null}
         <h1 className="truncate text-[15px] font-semibold tracking-tight">{title ?? (agent ? `${agent.name}’s settings` : 'Settings')}</h1>
       </PageHeader>
-      <Column>
+      <Column of={note ?? section}>
         {detail.data ? (
           at ? (
             at.body(detail.data)

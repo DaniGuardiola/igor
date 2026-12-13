@@ -32,7 +32,7 @@ export function AgentMatrix({ detail: { agent }, onConnect }: { detail: AgentDet
       <Options
         label="Matrix account"
         value={chosen ?? NONE}
-        onChange={(id) => save.mutate({ matrixBotId: id || null })}
+        onChange={(id) => id !== (own?.id ?? NONE) && save.mutate({ matrixBotId: id || null })}
         options={[...free.map((a) => ({ value: a.id, label: a.userId })), { value: NONE, label: 'Not on Matrix' }]}
       />
       {own && trouble ? (

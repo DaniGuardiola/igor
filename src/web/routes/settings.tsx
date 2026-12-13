@@ -60,7 +60,7 @@ export function SettingsPage() {
             <List />
           </nav>
         ) : null}
-        <Column>
+        <Column of={section}>
           {at && hasRoom ? <h2 className="pt-1 pb-1 text-[20px] font-semibold tracking-tight">{title}</h2> : null}
           {at ? (
             at.body()

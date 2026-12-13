@@ -88,7 +88,8 @@ export function Options<T extends string>({ value, onChange, options, label }: O
     <div role="radiogroup" aria-label={label} className={LIST}>
       {options.map((o) => (
         <label key={o.value} className={cn(ROW, 'cursor-pointer transition-colors hover:bg-accent/50 has-focus-visible:ring-[3px] has-focus-visible:ring-ring has-focus-visible:ring-inset')}>
-          <input type="radio" name={name} checked={o.value === value} onChange={() => onChange(o.value)} className="sr-only" />
+          {/* a click, not a change: the one that's chosen can be pressed, too */}
+          <input type="radio" name={name} checked={o.value === value} onClick={() => onChange(o.value)} readOnly className="sr-only" />
           {o.icon}
           <RowText title={o.label} detail={o.detail} />
           <Check className={cn('size-[18px] shrink-0 text-brand-text transition-opacity duration-150', o.value !== value && 'opacity-0')} strokeWidth={2.5} />

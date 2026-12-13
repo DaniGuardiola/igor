@@ -37,9 +37,10 @@ interface RowProps {
 export const ROW = '-mt-px flex min-h-13 w-full flex-row items-center gap-3 border-t px-4 py-2.5 text-left'
 const PRESSED = 'transition-colors outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:bg-accent'
 
-export const RowText = ({ title, detail }: Pick<RowProps, 'title' | 'detail'>) => (
-  <span className={detail ? 'min-w-0 flex-1' : 'shrink-0 grow'}>
-    <span className="block text-[14px] font-medium">{title}</span>
+/** `hasValue`: there's something at the end of the row, and that gets shorter before the title does */
+export const RowText = ({ title, detail, hasValue }: Pick<RowProps, 'title' | 'detail'> & { hasValue?: boolean }) => (
+  <span className={hasValue && !detail ? 'shrink-0 grow' : 'min-w-0 flex-1'}>
+    <span className="block text-[14px] font-medium break-words">{title}</span>
     {detail ? <span className="block text-[12.5px] break-words text-muted-foreground">{detail}</span> : null}
   </span>
 )
@@ -50,7 +51,7 @@ export function Row({ title, detail, icon, href, onPress, children }: RowProps) 
   const inside = (
     <>
       {icon}
-      <RowText title={title} detail={detail} />
+      <RowText title={title} detail={detail} hasValue={!!children} />
       {typeof children === 'string' ? <span className="min-w-0 truncate text-[13.5px] text-muted-foreground">{children}</span> : children}
       {href || onPress ? <ChevronRight className="size-4 shrink-0 text-subtle-foreground in-[[data-side]]:hidden" /> : null}
     </>

@@ -40,3 +40,10 @@ export function both(was: string, theirs: string, mine: string): string {
     .trim()
   return added ? `${theirs.trimEnd()}\n\n${added}` : theirs.trimEnd()
 }
+
+/** A note's title is its first line, when that's a heading. What's typed comes back out of `joinNote` as it was, also empty lines. */
+export function splitNote(text: string): [title: string | null, body: string] {
+  const m = text.match(/^\s*#(?: (.*)|)(?:\n{1,2}|$)/)
+  return m ? [m[1] ?? '', text.slice(m[0].length)] : [null, text]
+}
+export const joinNote = (title: string | null, body: string) => (title === null ? body : `# ${title}\n\n${body}`)
