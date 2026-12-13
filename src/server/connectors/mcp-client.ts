@@ -402,8 +402,10 @@ export class McpConnection {
       if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
-    const msg = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: /, '')
-    if (/ECONNREFUSED|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
+    const msg = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '').trim()
+    // nothing, or a page for a browser
+    if (e instanceof StreamableHTTPError && /^(<|$)/.test(msg)) return `${this.name} answered ${e.code}.`
+    if (/ECONNREFUSED|ENOTFOUND|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
     if (/ENOENT/.test(msg)) return `${this.name} isn't installed where igor expects it.`
     return msg.startsWith(this.name) || msg.length < 200 ? msg : `${this.name} failed: ${msg.slice(0, 300)}`
   }

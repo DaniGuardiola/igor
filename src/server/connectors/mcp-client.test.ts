@@ -340,3 +340,18 @@ test('a server that wants a sign-in igor doesn’t have', async () => {
   assert.equal(out, 1, 'one that was replaced says nothing')
   server.close()
 })
+
+test('a server’s own words when it refuses, and plain ones for a page or nobody', async () => {
+  const server = http.createServer((q, r) => (q.url === '/off' ? r.writeHead(404).end('It is not configured') : r.writeHead(404).end('<html>Not here</html>')))
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+  const says = async (url: string) => {
+    const c = conn({ launch: () => ({ transport: 'http', url }) })
+    await assert.rejects(c.listTools())
+    return c.lastError
+  }
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  assert.equal(await says(`${at}/off`), 'It is not configured')
+  assert.equal(await says(at), 'Fixture answered 404.')
+  server.close()
+  assert.equal(await says('http://nobody.invalid/mcp'), "Couldn't reach Fixture. Is the app running?")
+})
