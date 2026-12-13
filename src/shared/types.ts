@@ -880,9 +880,6 @@ export interface ComputerHealth {
   }
   chores: {
     lastTidyAt: string | null
-    lastBackupAt: string | null
-    /** <igor home>/backups/computer-<date>.tar.zst, newest first (4 kept) */
-    backups: { name: string; sizeBytes: number; createdAt: string }[]
     /** the last chore that failed, in plain words */
     lastError: string | null
   }

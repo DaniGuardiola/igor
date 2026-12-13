@@ -292,7 +292,7 @@ export interface UploadedFile {
  * POST   /api/computer/sessions/:session/stop → { ok: true }    (stops a live assistant process; igor-run --kill)
  * POST   /api/computer/processes/:pid/stop  → { ok: true }      (TERM, then KILL after 5 s; 404 when gone)
  * POST   /api/computer/caches/clear         → { freedBytes: number }  (empties /cache; 409 while an assistant works)
- * POST   /api/computer/extras/bake  { kind: InstalledExtra['kind']; name: string } → BakeResult
+ * POST   /api/computer/extras/bake  { kind: InstalledExtra['kind']; name: string } → { ok: true }
  *                                             (403 when the checkout isn't writable; 400 for a loose binary)
  *
  * Files (tree paths "<root>/<rel>", see FileRoot; every path is confined to its root, symlinks included):
@@ -363,16 +363,6 @@ export interface BrainLogin {
   error: string | null
   /** ISO time when it stops waiting */
   expiresAt: string
-}
-
-/** POST /api/computer/extras/bake */
-export interface BakeResult {
-  /** e.g. "computer/packages/apt.txt" */
-  file: string
-  /** the line added (or already there) */
-  line: string
-  /** plain words: what happens next ("The computer image will rebuild on this Mac with it…") */
-  note: string
 }
 
 export interface AgentDetail {

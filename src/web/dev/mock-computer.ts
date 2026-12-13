@@ -5,7 +5,6 @@ import type { IncomingMessage, Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { BakeResult } from '../../shared/api'
 import type {
   AgentSees,
   ComputerHealth,
@@ -315,8 +314,8 @@ function resetHealth() {
     uptimeSeconds: 3 * 86400 + 4 * 3600,
     disks: [
       // like the real server: /config on the VM's own disk isn't listed twice
-      { id: 'vm', label: 'Linux VM disk', sizeBytes: 100 * GiB, usedBytes: 59 * GiB, freeBytes: 41 * GiB, warn: false },
-      { id: 'cache', label: 'Caches (safe to clear)', sizeBytes: 100 * GiB, usedBytes: 3.1 * GiB, freeBytes: 41 * GiB, warn: false },
+      { id: 'vm', label: 'Everything', sizeBytes: 100 * GiB, usedBytes: 59 * GiB, freeBytes: 41 * GiB, warn: false },
+      { id: 'cache', label: 'Caches', sizeBytes: 100 * GiB, usedBytes: 3.1 * GiB, freeBytes: 41 * GiB, warn: false },
     ],
     sessions: [
       {
@@ -350,12 +349,6 @@ function resetHealth() {
     extras: { generatedAt: ago(12), items: extras, bakeable: true },
     chores: {
       lastTidyAt: ago(60 * 24 * 3),
-      lastBackupAt: ago(60 * 24 * 3),
-      backups: [
-        { name: 'computer-2026-12-03.tar.zst', sizeBytes: 2.3 * GiB, createdAt: ago(60 * 24 * 3) },
-        { name: 'computer-2026-11-26.tar.zst', sizeBytes: 2.2 * GiB, createdAt: ago(60 * 24 * 10) },
-        { name: 'computer-2026-11-19.tar.zst', sizeBytes: 2.0 * GiB, createdAt: ago(60 * 24 * 17) },
-      ],
       lastError: null,
     },
   }
@@ -438,7 +431,7 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
   app.get('/api/computer/health', (c) => c.json(currentHealth()))
   app.post('/api/computer/update', (c) => {
     if (!image.updateReady) return c.json({ error: 'There is no update to apply.' }, 409)
-    if (health.sessions.length) return c.json({ error: 'Wait until the assistants are done: an assistant is working.' }, 409)
+    if (health.sessions.length) return c.json({ error: 'Not now: an assistant is working.' }, 409)
     Object.assign(image, { current: image.desired, updateReady: false, previous: true, waitingFor: null })
     onChange()
     return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image })
@@ -466,12 +459,7 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
     const x = health.extras.items.find((i) => i.kind === kind && i.name === name)
     if (!x || !x.bakeInto) return c.json({ error: "A loose program can't be baked into the image." }, 400)
     x.baked = true
-    const out: BakeResult = {
-      file: `computer/packages/${x.bakeInto}.txt`,
-      line: name,
-      note: `Added ${name} to computer/packages/${x.bakeInto}.txt. The image rebuilds on this Mac in the background and switches over when nothing is running.`,
-    }
-    return c.json(out)
+    return c.json({ ok: true })
   })
 
   app.get('/api/computer/files/roots', (c) => c.json(rootInfo()))

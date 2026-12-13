@@ -94,8 +94,7 @@ files/<threadId>/           attachments in and out
 history.git/                every version of the files in agents/ and shared/
 vm/                         Colima's and Lima's home with the computer's VM and its disk
 docker/                     the docker CLI's config (the context of that VM)
-backups/                    weekly backups of the computer's /config, without Claude's sign-in (4 kept). igor's own go to a
-                            folder the owner picks; `now/` is where one is put together and looked at
+backups/now/                where a backup is put together and looked at, on its way to the folder the owner picked
 restore/                    a backup that takes its place at the next start
 before-restore/<when>/      what was here before one did
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
@@ -408,8 +407,8 @@ read), **Files** (one tree over igor's `agents/`, `shared/`, `files/` and the co
 `/config/workspace` and home folder, `/config`, with a git-backed history of every edit in `<igor home>/history.git`, made with the Mac's git or, where
 there is none, the computer's, in a throwaway container that sees only those folders) and
 **Health** (what `igor-status` reports every 60 s, updates, rollback, and what is running). Chores
-run from the health tick while nothing is busy: recycling a bloated Chrome, a weekly tidy, and a
-weekly backup of `/config` to `<igor home>/backups/` (4 kept).
+run from the health tick while nothing is busy: recycling a bloated Chrome and a weekly
+tidy.
 
 ## Backups (`src/server/backups`)
 

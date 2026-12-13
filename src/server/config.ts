@@ -48,7 +48,7 @@ export const paths = {
   history: path.join(IGOR_HOME, 'history.git'),
   /** the app's copies of computer/runtime, one per version of it (computer/vm.ts) */
   runtime: path.join(IGOR_HOME, 'runtime'),
-  /** the computer's weekly copies of its home (computer/chores.ts), and where a backup of igor is put together */
+  /** where a backup of igor is put together */
   backups: path.join(IGOR_HOME, 'backups'),
   /** a backup being restored (backups/restore.ts), and what was here before the last ones were */
   restore: path.join(IGOR_HOME, 'restore'),

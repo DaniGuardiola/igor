@@ -4,7 +4,7 @@ import os from 'node:os'
 import type { Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES, type BakeResult } from '@shared/api'
+import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES } from '@shared/api'
 import type { AgentSees, ComputerStatus } from '@shared/types'
 import { settings } from '../config'
 import { kvGet } from '../db'
@@ -107,7 +107,8 @@ export function computerPanelRoutes(api: Hono, s: Services) {
   api.post('/computer/caches/clear', async (c) => c.json(await guard(() => panels().clearCaches())))
   api.post('/computer/extras/bake', async (c) => {
     const body = await json(c, bakeSchema)
-    return c.json((await guard(() => panels().bake(body.kind, body.name))) satisfies BakeResult)
+    await guard(() => panels().bake(body.kind, body.name))
+    return c.json({ ok: true })
   })
 
   // ── files ──

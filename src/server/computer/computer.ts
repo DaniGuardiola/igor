@@ -5,7 +5,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Agent, ComputerHealth, ComputerSetup, ComputerSetupStep, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
-import type { BakeResult } from '@shared/api'
 import { bus } from '../bus'
 import { IS_APP, paths, settings, updateSettings } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
@@ -22,7 +21,6 @@ import {
   docker,
   dockerContext,
   exec,
-  findBinary,
   IGOR_RUN,
   IMAGE_DIR,
   killSession,
@@ -32,11 +30,9 @@ import {
   spawnExec,
   STREAM_ORIGIN,
   streamAuthorization,
-  toolEnv,
   toolsMissing,
-  volumes,
 } from './docker'
-import { backupSpaceProblem, CLEAR_CACHES_SCRIPT, emptyChores, freeBytesAt, imagesToPrune, listBackups, nextChore, parseFreed, runBackup, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
+import { CLEAR_CACHES_SCRIPT, emptyChores, imagesToPrune, nextChore, parseFreed, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
 import { WORKSPACE as WORKSPACE_BACKUP } from '../backups/archive'
 import { createFiles } from './files'
 import {
@@ -304,8 +300,7 @@ export function createComputer(s: Services): ComputerService {
 
   /** the owner is using the computer themselves (a takeover, the terminal), or null */
   function ownerBusy(): string | null {
-    if (openTakeover()) return 'a takeover is open'
-    return terminals.inUse() ? 'the terminal is in use' : null
+    return openTakeover() || terminals.inUse() ? 'you’re using the computer' : null
   }
 
   /** why the container shouldn't be recreated right now (a turn, a takeover, recent use), or null */
@@ -658,7 +653,7 @@ export function createComputer(s: Services): ComputerService {
     if (!image) return false
     const info = await inspectContainer()
     if (!info || info === 'docker-down' || info.status !== 'running' || !isOutdated(info, image)) return false
-    const busy = now ? (openTakeover() ? 'a takeover is open' : workReason()) : busyReason()
+    const busy = now ? (openTakeover() ? 'you’re using the computer' : workReason()) : busyReason()
     if (busy) return false
     let ok = true
     await exclusive(async () => {
@@ -1022,7 +1017,6 @@ export function createComputer(s: Services): ComputerService {
   const chores = (): ChoreState => ({ ...emptyChores(), ...kvGet<ChoreState>(CHORES_KEY) })
   const setChores = (patch: Partial<ChoreState>) => kvSet(CHORES_KEY, { ...chores(), ...patch })
   let choreRunning: Chore | null = null
-  const BACKUP_DIR = paths.backups
 
   /** prunes old computer images (all but the one in use and :previous); never while one is being made */
   async function pruneImages() {
@@ -1042,30 +1036,18 @@ export function createComputer(s: Services): ComputerService {
       await restartChrome(`it used ${Math.round((snapshot?.raw?.chromeRssBytes ?? 0) / 1024 ** 3)} GB while idle`)
       return
     }
-    if (chore === 'tidy') {
-      setChores({ tidyTriedAt: at })
-      const r = await exec(['bash', '-c', TIDY_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 15 * 60_000 })
-      if (r.code !== 0) throw new ComputerError(`the weekly tidy failed: ${lastLine(r.stderr || r.stdout)}`)
-      await pruneImages()
-      log.info(`weekly tidy done (${Math.round(parseFreed(r.stdout) / 1e6)} MB freed in the computer)`)
-      setChores({ lastTidyAt: new Date().toISOString(), lastError: null })
-      return
-    }
-    setChores({ backupTriedAt: at })
-    const image = settings().computer.image
-    if (!image) throw new ComputerError('the backup needs the computer image')
-    fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 })
-    const space = backupSpaceProblem(freeBytesAt(BACKUP_DIR), listBackups(BACKUP_DIR)[0]?.sizeBytes ?? null)
-    if (space) throw new ComputerError(space)
-    const b = await runBackup({ docker: process.env.IGOR_DOCKER_BIN || findBinary('docker'), env: toolEnv(), context: dockerContext(), volume: volumes(container()).config, image, dir: BACKUP_DIR })
-    log.info(`weekly backup of the computer: ${b.file} (${Math.round(b.sizeBytes / 1e6)} MB)`)
-    setChores({ lastBackupAt: new Date().toISOString(), lastError: null })
+    setChores({ tidyTriedAt: at })
+    const r = await exec(['bash', '-c', TIDY_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 15 * 60_000 })
+    if (r.code !== 0) throw new ComputerError(`Tidying it didn’t work: ${lastLine(r.stderr || r.stdout)}`)
+    await pruneImages()
+    log.info(`weekly tidy done (${Math.round(parseFreed(r.stdout) / 1e6)} MB freed in the computer)`)
+    setChores({ lastTidyAt: new Date().toISOString(), lastError: null })
   }
 
-  /** one chore when it's due and the computer is idle (the backup runs on its own, not in the tick) */
+  /** one chore when it's due and the computer is idle */
   async function choreTick() {
     if (choreRunning || ensuring || disposed) return
-    const busy = workReason() ?? ownerBusy() ?? (images.busy() ? 'a new image is being made' : null)
+    const busy = workReason() ?? ownerBusy() ?? (images.busy() ? 'it’s getting an update' : null)
     const chore = nextChore({
       now: Date.now(),
       state: chores(),
@@ -1076,7 +1058,7 @@ export function createComputer(s: Services): ComputerService {
     })
     if (!chore) return
     choreRunning = chore
-    const done = runChore(chore)
+    await runChore(chore)
       .catch((e) => {
         const msg = e instanceof Error ? e.message : String(e)
         log.warn(`computer chore ${chore} failed: ${msg}`)
@@ -1085,7 +1067,6 @@ export function createComputer(s: Services): ComputerService {
       .finally(() => {
         choreRunning = null
       })
-    if (chore !== 'backup') await done
   }
 
   const panels: ComputerPanels = {
@@ -1125,15 +1106,15 @@ export function createComputer(s: Services): ComputerService {
         image: st.image ?? null,
         canUpdateNow: !!st.image?.updateReady && !ensuring && !images.busy() && !openTakeover() && !workReason(),
         extras: { generatedAt: inventory.generatedAt, items: inventory.items, bakeable: canBake() },
-        chores: { lastTidyAt: c.lastTidyAt, lastBackupAt: c.lastBackupAt, backups: listBackups(BACKUP_DIR), lastError: c.lastError },
+        chores: { lastTidyAt: c.lastTidyAt, lastError: c.lastError },
       }
     },
 
     async updateNow() {
       const st = await service.status()
       if (!st.image?.updateReady) throw new ComputerError('There is no update waiting.')
-      const busy = ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : openTakeover() ? 'a takeover is open' : workReason()
-      if (busy) throw new ComputerError(`Not now: ${busy}. It updates by itself once the computer is idle.`)
+      const busy = ensuring ? 'it’s starting or updating' : images.busy() ? 'it’s getting an update' : openTakeover() ? 'you’re using the computer' : workReason()
+      if (busy) throw new ComputerError(`Not now: ${busy}.`)
       // why it failed is in the status
       if (!(await applyPendingUpdate(true)) && !lastError) throw new ComputerError('The update couldn’t be applied right now.')
       return service.status()
@@ -1156,14 +1137,14 @@ export function createComputer(s: Services): ComputerService {
 
     async clearCaches() {
       if (!(await isUp())) throw new ComputerError('The computer isn’t running.')
-      const busy = choreRunning ? 'a maintenance chore is running' : images.busy() ? 'a new image is being made' : workReason()
-      if (busy) throw new ComputerError(`Not now: ${busy}. Try again once it is done.`)
+      const busy = choreRunning ? 'it’s being tidied' : images.busy() ? 'it’s getting an update' : workReason()
+      if (busy) throw new ComputerError(`Not now: ${busy}.`)
       const r = await exec(['bash', '-c', CLEAR_CACHES_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 10 * 60_000 })
       if (r.code !== 0) throw new ComputerError(`Couldn’t clear the caches: ${lastLine(r.stderr || r.stdout)}`)
       return { freedBytes: parseFreed(r.stdout) }
     },
 
-    async bake(kind, name): Promise<BakeResult> {
+    async bake(kind, name) {
       if (!canBake()) throw Object.assign(new ComputerError('igor’s checkout can’t be changed from here.'), { status: 403 })
       let items = parseInventory(await readInventory(true), packageLists()).items
       if (!items.some((i) => i.kind === kind && i.name === name)) {
@@ -1183,13 +1164,6 @@ export function createComputer(s: Services): ComputerService {
         log.info(`baked ${kind} ${name} into ${res.file}`)
         refreshImage(true)
         changed()
-      }
-      return {
-        file: res.file,
-        line: res.line,
-        note: res.added
-          ? `Added to ${res.file} in igor’s checkout. A new computer image with it is being built on this Mac now, tested, and used once the computer is idle; until then nothing changes. From now on this Mac builds its own computer images instead of using the prebuilt ones, also after igor updates (undo the line to go back).`
-          : `It’s already in ${res.file}: the next computer image has it.`,
       }
     },
 
@@ -1263,10 +1237,10 @@ export function createComputer(s: Services): ComputerService {
       const want = desiredVmConfig()
       if (have && !vmDifferences(have, want).length) return service.status()
       const busy = busyReason()
-      if (busy) throw new ComputerError(`Not now: ${busy}. Try again when the computer is idle.`)
-      if (ensuring) throw new ComputerError('The computer is starting or updating; try again when that is done.')
+      if (busy) throw new ComputerError(`Not now: ${busy}.`)
+      if (ensuring) throw new ComputerError('Not now: it’s starting or updating.')
       // restarting the VM would kill a pull, build or test running in it (and mark that image failed)
-      if (images.busy()) throw new ComputerError('A new computer image is being downloaded, built or tested; try again when that is done.')
+      if (images.busy()) throw new ComputerError('Not now: it’s getting an update.')
       const applying = exclusive(async () => {
         if (have) await restartVm(profile, have, want)
         await doEnsure()
@@ -1279,7 +1253,7 @@ export function createComputer(s: Services): ComputerService {
     ensureRunning,
     ensureUp,
     settingUp: () => !!ensuring && !upReached,
-    busy: () => workReason(true) ?? ownerBusy() ?? (ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : null),
+    busy: () => workReason(true) ?? ownerBusy() ?? (ensuring ? 'it’s starting or updating' : images.busy() ? 'it’s getting an update' : null),
 
     markSuspect() {
       // a harness found the computer gone: the next ensureUp checks (and starts it) instead of trusting it

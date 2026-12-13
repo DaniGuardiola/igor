@@ -89,9 +89,9 @@ export function parseSessionList(out: string): Map<string, number> {
 }
 
 const DISK_LABELS: Record<string, { id: HealthDisk['id']; label: string }> = {
-  '/config': { id: 'config', label: 'Home (logins, workspaces, Chrome)' },
-  '/cache': { id: 'cache', label: 'Caches (safe to clear)' },
-  '/': { id: 'vm', label: 'Linux VM disk' },
+  '/config': { id: 'config', label: 'Files and sign-ins' },
+  '/cache': { id: 'cache', label: 'Caches' },
+  '/': { id: 'vm', label: 'Everything' },
 }
 
 export function disksOf(raw: RawStatus): HealthDisk[] {
@@ -209,7 +209,7 @@ export function parseInventory(text: string, lists: Partial<Record<BakeList, str
   return { generatedAt: str(j.generatedAt), items }
 }
 
-/** computer/packages of the igor checkout can be written (else "Bake into image" is hidden) */
+/** computer/packages of the igor checkout can be written (else nothing can be kept in it) */
 export function packagesWritable(dir: string): boolean {
   try {
     fs.accessSync(dir, fs.constants.W_OK)
