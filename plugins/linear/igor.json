@@ -1,0 +1,179 @@
+{
+  "id": "linear",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Linear",
+  "about": "Issues, projects and documents of your team.",
+  "category": "work",
+  "try": "Which issues are assigned to me?",
+  "server": {
+    "url": "https://mcp.linear.app/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "get_issue": "read",
+    "list_issues": "read",
+    "get_issue_status": "read",
+    "list_issue_statuses": "read",
+    "list_issue_labels": "read",
+    "list_comments": "read",
+    "get_project": "read",
+    "list_projects": "read",
+    "list_project_labels": "read",
+    "get_milestone": "read",
+    "list_milestones": "read",
+    "get_initiative": "read",
+    "list_initiatives": "read",
+    "list_initiative_labels": "read",
+    "get_document": "read",
+    "list_documents": "read",
+    "get_status_updates": "read",
+    "list_cycles": "read",
+    "list_custom_views": "read",
+    "get_attachment": "read",
+    "extract_images": {
+      "effect": "read",
+      "said": ["Looking at images", "Looked at images"]
+    },
+    "get_diff": "read",
+    "get_diff_threads": "read",
+    "list_diffs": "read",
+    "get_notifications": "read",
+    "list_customers": "read",
+    "list_customer_needs": "read",
+    "get_release": "read",
+    "list_releases": "read",
+    "get_release_note": "read",
+    "list_release_notes": "read",
+    "list_release_pipelines": "read",
+    "get_team": "read",
+    "list_teams": "read",
+    "get_user": "read",
+    "list_users": "read",
+    "get_workspace": "read",
+    "whoami": {
+      "effect": "read",
+      "said": ["Checking Linear", "Checked Linear"]
+    },
+    "get_triage_responsibility": "read",
+    "get_template": "read",
+    "list_templates": "read",
+    "get_agent_skill": "read",
+    "list_agent_skills": "read",
+    "list_home_resources": "read",
+    "search_documentation": "read",
+    "save_issue": {
+      "effect": "write",
+      "said": ["Saving an issue", "Saved an issue"]
+    },
+    "save_document": {
+      "effect": "write",
+      "said": ["Writing a document", "Wrote a document"]
+    },
+    "save_project": {
+      "effect": "write",
+      "said": ["Saving a project", "Saved a project"]
+    },
+    "save_milestone": "write",
+    "save_initiative": "write",
+    "save_issue_label": "write",
+    "save_project_label": "write",
+    "save_initiative_label": "write",
+    "create_issue_label": "write",
+    "create_initiative_label": "write",
+    "retire_issue_label": {
+      "effect": "write",
+      "said": ["Retiring a label", "Retired a label"]
+    },
+    "retire_project_label": {
+      "effect": "write",
+      "said": ["Retiring a label", "Retired a label"]
+    },
+    "retire_initiative_label": {
+      "effect": "write",
+      "said": ["Retiring a label", "Retired a label"]
+    },
+    "restore_issue_label": {
+      "effect": "write",
+      "said": ["Restoring a label", "Restored a label"]
+    },
+    "restore_project_label": {
+      "effect": "write",
+      "said": ["Restoring a label", "Restored a label"]
+    },
+    "restore_initiative_label": {
+      "effect": "write",
+      "said": ["Restoring a label", "Restored a label"]
+    },
+    "create_attachment": "write",
+    "create_attachment_from_upload": "write",
+    "prepare_attachment_upload": {
+      "effect": "write",
+      "said": ["Adding to Linear", "Added to Linear"]
+    },
+    "prepare_file_upload": {
+      "effect": "write",
+      "said": ["Adding to Linear", "Added to Linear"]
+    },
+    "mark_notification": "write",
+    "resolve_diff_thread": {
+      "effect": "write",
+      "said": ["Closing a thread", "Closed a thread"]
+    },
+    "save_customer": "write",
+    "save_customer_need": "write",
+    "save_release": "write",
+    "save_release_note": "write",
+    "save_home_pin": "write",
+    "save_home_section": "write",
+    "save_comment": {
+      "effect": "external",
+      "line": "Comment: {body}",
+      "said": ["Commenting", "Commented"]
+    },
+    "save_diff_comment": {
+      "effect": "external",
+      "line": "Comment: {body}",
+      "said": ["Commenting", "Commented"]
+    },
+    "save_status_update": {
+      "effect": "external",
+      "line": "Status update: {body}",
+      "said": ["Writing a status update", "Wrote a status update"]
+    },
+    "submit_diff_review": {
+      "effect": "external",
+      "said": ["Reviewing code", "Reviewed code"]
+    },
+    "update_diff": "external",
+    "merge_diff": {
+      "effect": "external",
+      "said": ["Merging code", "Merged code"]
+    },
+    "share_issue": {
+      "effect": "external",
+      "line": "Share {issue} with {user}",
+      "said": ["Sharing an issue", "Shared an issue"]
+    },
+    "unshare_issue": {
+      "effect": "external",
+      "line": "Stop sharing {issue} with {user}",
+      "said": ["Unsharing an issue", "Unshared an issue"]
+    },
+    "share_document": {
+      "effect": "external",
+      "said": ["Sharing a document", "Shared a document"]
+    },
+    "unshare_document": {
+      "effect": "external",
+      "said": ["Unsharing a document", "Unshared a document"]
+    },
+    "delete_attachment": "destructive",
+    "delete_comment": "destructive",
+    "delete_diff_comment": "destructive",
+    "delete_status_update": "destructive",
+    "delete_customer": "destructive",
+    "delete_customer_need": "destructive",
+    "delete_home_resource": "destructive"
+  }
+}

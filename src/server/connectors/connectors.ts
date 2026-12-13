@@ -10,7 +10,7 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
-import { effectIn, toolLabel, toolName } from '@shared/plugin'
+import { bareTool, effectIn, toolLabel, toolName } from '@shared/plugin'
 import { settings } from '../config'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
@@ -89,7 +89,7 @@ function callLine(connector: string, tool: string, args: unknown): string {
   const what = mainArg(args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null)
   return `${connector}: ${tool
     .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/_/g, ' ')
+    .replace(/[-_]+/g, ' ')
     .toLowerCase()}${what ? ` (${what})` : ''}`
 }
 
@@ -111,9 +111,12 @@ function saidOf(def: ConnectorDef, tool: string): { about?: string; line?: strin
   return t && typeof t === 'object' ? t : {}
 }
 
+/** one the owner added themselves may have several tools of the same name behind different starts */
+const shortName = (def: ConnectorDef, tool: string) => (def.manifest ? bareTool(def.id, tool) : tool)
+
 function wordsOf(def: ConnectorDef, tool: string): ToolWords {
   const { said } = saidOf(def, tool)
-  return { ...(said ? { doing: said[0], done: said[1] } : toolWords(tool, def.manifest?.noun ?? def.name)), from: def.id }
+  return { ...(said ? { doing: said[0], done: said[1] } : toolWords(shortName(def, tool), def.manifest?.noun ?? def.name)), from: def.id }
 }
 
 /** "Comment: {body}" with the call's arguments in it */
@@ -666,7 +669,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const promised = promisedTools(def)
     const tools: ConnectorTool[] = (list ?? promised).map((t) => ({
       name: t.name,
-      label: toolLabel(t.name),
+      label: toolLabel(shortName(def, t.name)),
       description: trimDescription(t.description, UI_DESCRIPTION),
       effect: t.effect,
       policy: pol[t.name] ?? 'default',
@@ -733,7 +736,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
         description: trimDescription(about ?? code.description),
         effect,
         words: wordsOf(def, t.name),
-        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, t.name, args))),
+        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, shortName(def, t.name), args))),
       }
       const d = withPolicy(def, t.name, tool, pol[t.name])
       return d ? [d] : []

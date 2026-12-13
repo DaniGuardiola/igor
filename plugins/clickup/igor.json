@@ -1,0 +1,128 @@
+{
+  "id": "clickup",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "ClickUp",
+  "about": "Tasks, documents, time and chat of your team.",
+  "category": "work",
+  "try": "What’s overdue?",
+  "server": {
+    "url": "https://mcp.clickup.com/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "clickup_search": "read",
+    "clickup_filter_tasks": {
+      "effect": "read",
+      "said": ["Searching ClickUp", "Searched ClickUp"]
+    },
+    "clickup_get_task": "read",
+    "clickup_get_custom_fields": "read",
+    "clickup_get_task_comments": "read",
+    "clickup_get_threaded_comments": "read",
+    "clickup_get_task_time_in_status": "read",
+    "clickup_get_bulk_tasks_time_in_status": "read",
+    "clickup_get_list": "read",
+    "clickup_get_folder": "read",
+    "clickup_get_workspace_hierarchy": "read",
+    "clickup_get_workspace_members": "read",
+    "clickup_find_member_by_name": "read",
+    "clickup_resolve_assignees": {
+      "effect": "read",
+      "said": ["Checking ClickUp", "Checked ClickUp"]
+    },
+    "clickup_get_user": "read",
+    "clickup_get_time_entries": "read",
+    "clickup_get_current_time_entry": "read",
+    "clickup_search_reminders": "read",
+    "clickup_list_document_pages": "read",
+    "clickup_get_document_pages": "read",
+    "clickup_list_document_page_attachments": "read",
+    "clickup_download_document_page_attachment": "read",
+    "clickup_download_task_attachment": "read",
+    "clickup_get_chat_channels": "read",
+    "clickup_get_chat_channel_messages": "read",
+    "clickup_get_chat_message_replies": "read",
+    "clickup_get_operators": "read",
+    "clickup_get_schema": "read",
+    "clickup_create_task": {
+      "effect": "write",
+      "said": ["Adding a task", "Added a task"]
+    },
+    "clickup_update_task": {
+      "effect": "write",
+      "said": ["Changing a task", "Changed a task"]
+    },
+    "clickup_move_task": "write",
+    "clickup_attach_task_file": {
+      "effect": "write",
+      "said": ["Attaching a file", "Attached a file"]
+    },
+    "clickup_request_attachment_upload": {
+      "effect": "write",
+      "said": ["Attaching a file", "Attached a file"]
+    },
+    "clickup_add_tag_to_task": "write",
+    "clickup_remove_tag_from_task": "write",
+    "clickup_create_space_tag": "write",
+    "clickup_add_task_to_list": "write",
+    "clickup_remove_task_from_list": "write",
+    "clickup_add_task_link": "write",
+    "clickup_remove_task_link": "write",
+    "clickup_add_task_dependency": "write",
+    "clickup_remove_task_dependency": "write",
+    "clickup_create_list": "write",
+    "clickup_create_list_in_folder": "write",
+    "clickup_update_list": "write",
+    "clickup_create_folder": "write",
+    "clickup_update_folder": "write",
+    "clickup_create_document": "write",
+    "clickup_create_document_page": "write",
+    "clickup_update_document_page": "write",
+    "clickup_create_reminder": "write",
+    "clickup_update_reminder": "write",
+    "clickup_add_time_entry": "write",
+    "clickup_start_time_tracking": {
+      "effect": "write",
+      "said": ["Starting the clock", "Started the clock"]
+    },
+    "clickup_stop_time_tracking": {
+      "effect": "write",
+      "said": ["Stopping the clock", "Stopped the clock"]
+    },
+    "clickup_create_comment": {
+      "effect": "external",
+      "line": "Comment: {comment_text}",
+      "said": ["Commenting", "Commented"]
+    },
+    "clickup_create_task_comment": {
+      "effect": "external",
+      "line": "Comment: {comment_text}",
+      "said": ["Commenting", "Commented"]
+    },
+    "clickup_update_comment": "external",
+    "clickup_send_chat_message": {
+      "effect": "external",
+      "line": "Message: {content}",
+      "said": ["Sending a message", "Sent a message"]
+    },
+    "clickup_update_chat_message": "external",
+    "clickup_react_to_chat_message": {
+      "effect": "external",
+      "said": ["Reacting to a message", "Reacted to a message"]
+    },
+    "clickup_delete_task": {
+      "effect": "destructive",
+      "said": ["Deleting a task", "Deleted a task"]
+    },
+    "clickup_delete_comment": "destructive",
+    "clickup_merge_tasks": {
+      "effect": "destructive",
+      "said": ["Merging tasks", "Merged tasks"]
+    },
+    "clickup_execute_operator": {
+      "effect": "destructive",
+      "said": ["Changing something in ClickUp", "Changed something in ClickUp"]
+    }
+  }
+}
