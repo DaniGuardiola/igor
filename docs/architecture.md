@@ -484,6 +484,8 @@ until the owner picks one.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
 - The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
   folders (`shared-folders.ts`): the rest of its home can't get into a prompt, a note or a message that way.
+- The Mac's git keeps the history of those folders, and never goes into a repository inside one, whose settings could name programs to
+  run. Such a folder has no history.
 - Connectors' sign-ins and ChatGPT's never enter the computer. Claude's is kept there, because its CLI is, and an API key for
   Claude is in the environment of its processes: assistants can read both.
 

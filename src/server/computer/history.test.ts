@@ -110,6 +110,56 @@ test('history: commits by author after a quiet moment, per-file versions, diff, 
   assert.equal((await h.versions('shared/big.bin')).length, 0)
 })
 
+test('history: a repository inside a folder is left alone, also one an older igor recorded', async (t) => {
+  const bin = await findGit()
+  if (!bin) return t.skip('git is not installed')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-hist-'))
+  const trace = path.join(home, 'trace')
+  process.env.GIT_TRACE = trace
+  t.after(() => void delete process.env.GIT_TRACE)
+  const gitDir = path.join(home, 'history.git')
+  const git = async (...args: string[]) => {
+    const r = await run(bin, ['-c', 'user.name=x', '-c', 'user.email=x@localhost', ...args], { timeoutMs: 10_000 })
+    assert.equal(r.code, 0, r.stderr)
+    return r.stdout
+  }
+  const ofHistory = (...args: string[]) => git('--git-dir', gitDir, '--work-tree', home, ...args)
+  const note = path.join(home, 'agents', 'juni', 'note.md')
+  const repo = path.join(home, 'agents', 'juni', 'project')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.writeFileSync(note, 'one\n')
+  await git('init', '-q', repo)
+  // without a commit yet: adding one like that would fail, and the note with it
+  const h = createHistory({ home, git: bin, debounceMs: 60_000 })
+  t.after(() => h.stop())
+  await h.start()
+  assert.equal((await h.versions('agents/juni/note.md')).length, 1)
+
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n')
+  await git('-C', repo, 'add', 'a.txt')
+  await git('-C', repo, 'commit', '-q', '-m', 'x')
+  await ofHistory('add', 'agents/juni/project')
+  assert.match(await ofHistory('ls-files', '--stage'), /^160000 .*project$/m, 'as older versions did')
+  await ofHistory('commit', '-q', '-m', 'old')
+  h.stop()
+
+  const again = createHistory({ home, git: bin, debounceMs: 60_000 })
+  t.after(() => again.stop())
+  fs.rmSync(trace)
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'b\n')
+  await again.start()
+  for (const text of ['two\n', 'three\n']) {
+    fs.writeFileSync(note, text)
+    fs.writeFileSync(path.join(repo, 'a.txt'), text)
+    await again.flush()
+  }
+  assert.equal((await again.versions('agents/juni/note.md')).length, 3)
+  assert.match(fs.readFileSync(trace, 'utf8'), /git .*status/)
+  assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /cd \S*project/, 'git never went into it')
+  assert.doesNotMatch(await ofHistory('ls-files', '--stage'), /160000/)
+  assert.deepEqual((await ofHistory('ls-tree', '-r', '--name-only', 'HEAD')).trim().split('\n'), ['agents/juni/note.md'])
+})
+
 test('history: big trees, glob-like names, a stale lock, a broken repository, folder notes', async (t) => {
   const git = await findGit()
   if (!git) return t.skip('git is not installed')
