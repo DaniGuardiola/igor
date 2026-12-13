@@ -309,5 +309,13 @@ export const Typing = () => (
 /** A phone answers a press with a small knock. */
 export const haptic = () => {}
 export const copy = (text: string) => navigator.clipboard.writeText(text)
+/** What was copied last, '' when the person says no. null: this browser doesn't give it. */
+export const paste = navigator.clipboard?.readText
+  ? () =>
+      navigator.clipboard
+        .readText()
+        .then((t) => t.trim())
+        .catch(() => '')
+  : null
 
 export const openWeb = (url: string) => void window.open(url, '_blank', 'noopener')

@@ -20,6 +20,8 @@ const profileSchema = z.object({
 })
 
 export function profileRoutes(api: Hono) {
+  // not every device has a list of them
+  api.get('/timezones', (c) => c.json(Intl.supportedValuesOf('timeZone')))
   api.get('/profile', (c) => c.json(ownerProfile()))
   api.put('/profile', async (c) => {
     const { aboutWas, ...input } = await json(c.req, profileSchema)

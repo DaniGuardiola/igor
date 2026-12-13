@@ -45,7 +45,8 @@ import { forgetUnsaved, hasUnsaved, useUnsaved } from '@web/lib/unsaved'
 import { cn, formatBytes, formatRelative } from '@client/format'
 import { readLocal, writeLocal } from '@web/lib/storage'
 import { useMedia } from '@web/lib/media'
-import { computerTitle, StartComputerButton } from './computer-setup'
+import { computerTitle } from '@client/computer'
+import { StartComputerButton } from './computer-setup'
 import { FileHistoryView } from './file-history'
 
 const MAX_UPLOAD = 25 * 1024 * 1024

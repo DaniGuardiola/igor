@@ -1,6 +1,7 @@
 // The computer's first start, small, while something else is being done. Nothing when it's there.
 import { RotateCcw } from 'lucide-react'
-import { computerTitle, SetupRing, setupWords, useComputerSetup, useStartComputer } from '@web/components/computer/computer-setup'
+import { SetupRing } from '@web/components/computer/computer-setup'
+import { computerTitle, setupWords, useComputerSetup, useStartComputer } from '@client/computer'
 import { Button } from '@web/components/ui/button'
 import { Tooltip } from '@web/components/ui/tooltip'
 

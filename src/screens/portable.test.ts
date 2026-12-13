@@ -21,6 +21,16 @@ test('the classes of shared screens work on a phone', () => {
   assert.deepEqual(found, [])
 })
 
+test('what the client and the shared screens call is there on a phone', () => {
+  const missing = /\.toSorted\(|Intl\.(Segmenter|RelativeTimeFormat|ListFormat|supportedValuesOf)/
+  const found = ['screens', 'client', 'shared'].flatMap((part) => {
+    const dir = path.join(import.meta.dirname, '..', part)
+    const files = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts'))
+    return files.filter((f) => missing.test(fs.readFileSync(path.join(dir, f), 'utf8'))).map((f) => `${part}/${f}`)
+  })
+  assert.deepEqual(found, [])
+})
+
 test('which classes those are', () => {
   const no = [
     'flex',

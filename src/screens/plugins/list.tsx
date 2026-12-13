@@ -43,7 +43,7 @@ export function PluginList({ place, onConnect, onOwn }: ListProps) {
 
   // those that need the owner first, as it is now; what's shown already stays where it is, also what's just been connected
   const order = useMemo(() => {
-    const had = (connectors.data ?? []).toSorted((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || byName(a, b))
+    const had = [...(connectors.data ?? [])].sort((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || byName(a, b))
     const now = had.filter((c) => isYours(c) && !rest.includes(c.id)).map((c) => c.id)
     const others = [...all.keys()].filter((id) => !now.includes(id))
     return { yours: steady(yours, now), rest: steady(rest, others) }

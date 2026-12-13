@@ -5,7 +5,7 @@ import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import Reanimated, { FadeInDown, FadeOutDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
-import { Button, Press, Text } from '@ui'
+import { Button, Press, Text } from './ui/base'
 
 interface Said {
   message: string

@@ -1,37 +1,10 @@
 // The computer while it isn't running: set up or started (a first time takes minutes), off, or why it couldn't start.
-import { useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'motion/react'
-import { useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import type { ReactNode } from 'react'
 import type { ComputerSetup, ComputerStatus } from '@shared/types'
-import { StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
-import { api, humanError } from '@client/api'
-import { keys, useComputer } from '@client/queries'
+import { computerTitle, setupWords, useStartComputer } from '@client/computer'
 import { cn } from '@client/format'
-
-/** polls while the computer isn't running; the events cover the rest */
-export function useComputerSetup() {
-  const first = useComputer()
-  const pending = !!first.data && first.data.state !== 'running'
-  const c = useComputer(pending ? 2_500 : undefined)
-  return c.data
-}
-
-/** its state as a title, the same words everywhere */
-export const computerTitle = (c: ComputerStatus | undefined) => (c?.state === 'starting' ? 'Setting up the computer' : c?.failed ? 'The computer couldn’t start' : 'The computer is off')
-
-const timeLeft = (seconds: number) => {
-  const min = Math.ceil(seconds / 60)
-  return seconds < 60 ? 'less than a minute left' : min < 90 ? `${min} min left` : `${Math.round(min / 60)} h left`
-}
-
-/** "1.1 of 2.4 GB · 4 min left" */
-export function setupWords(s: ComputerSetup | null | undefined): string {
-  if (s?.step === 'download') return [s.progress ?? 'Downloading it', s.secondsLeft == null ? null : timeLeft(s.secondsLeft)].filter(Boolean).join(' · ')
-  if (s?.step === 'build') return ['Building it', s.progress].filter(Boolean).join(' · ')
-  return s?.step === 'test' ? 'Checking it' : 'Starting'
-}
 
 const progressProps = (fraction: number | null | undefined, words: string) => ({
   role: 'progressbar' as const,
@@ -41,7 +14,7 @@ const progressProps = (fraction: number | null | undefined, words: string) => ({
 })
 
 /** How far along it is; it keeps moving where nobody knows. */
-export function SetupBar({ setup, className }: { setup: ComputerSetup | null | undefined; className?: string }) {
+function SetupBar({ setup, className }: { setup: ComputerSetup | null | undefined; className?: string }) {
   const still = useReducedMotion()
   const fraction = setup?.fraction
   return (
@@ -80,24 +53,6 @@ export function SetupRing({ setup, size = 80, width = 3, className, children }: 
   )
 }
 
-/** Starts the computer. It answers once that has been going for a while. */
-export function useStartComputer() {
-  const qc = useQueryClient()
-  const [starting, setStarting] = useState(false)
-  const start = async () => {
-    setStarting(true)
-    try {
-      qc.setQueryData(keys.computer, await api.startComputer())
-      for (const queryKey of [keys.brains, keys.computerHealth, keys.fileRoots]) void qc.invalidateQueries({ queryKey })
-    } catch (e) {
-      toast.error(humanError(e))
-    } finally {
-      setStarting(false)
-    }
-  }
-  return { start: () => void start(), starting }
-}
-
 /** while it's off or couldn't start; there's nothing to press otherwise */
 export function StartComputerButton({ status: c, size = 'sm' }: { status: ComputerStatus | undefined; size?: 'xs' | 'sm' | 'md' }) {
   const { start, starting } = useStartComputer()
@@ -109,25 +64,21 @@ export function StartComputerButton({ status: c, size = 'sm' }: { status: Comput
   )
 }
 
-/** `page`: it has the screen to itself, with the title and without the card */
-export function ComputerSetupCard({ status: c, page = false, className }: { status: ComputerStatus; page?: boolean; className?: string }) {
+export function ComputerSetupCard({ status: c, className }: { status: ComputerStatus; className?: string }) {
   const { start, starting } = useStartComputer()
   const going = c.state === 'starting' || starting
-  const title = computerTitle(going ? { ...c, state: 'starting' } : c)
   return (
-    <div className={cn(page ? 'text-center' : 'rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
-      {page ? <StepTitle>{title}</StepTitle> : <p className="text-[15px] font-semibold">{title}</p>}
+    <div className={cn('rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
+      <p className="text-[15px] font-semibold">{computerTitle(going ? { ...c, state: 'starting' } : c)}</p>
       {going ? (
-        <div className={page ? 'mx-auto mt-9 max-w-xs' : 'mt-3.5'}>
+        <div className="mt-3.5">
           <SetupBar setup={c.setup} />
-          <p className={cn('mt-2.5 text-muted-foreground tabular-nums', page ? 'text-[15px]' : 'text-[13.5px]')}>{setupWords(c.setup)}</p>
+          <p className="mt-2.5 text-[13.5px] text-muted-foreground tabular-nums">{setupWords(c.setup)}</p>
         </div>
       ) : (
         <>
-          {c.detail ? (
-            <p className={cn('break-words text-muted-foreground', page ? 'mx-auto mt-4 max-w-sm text-[15px] leading-relaxed text-pretty' : 'mt-1 text-[13.5px] leading-snug')}>{c.detail}</p>
-          ) : null}
-          <Button variant={page ? 'primary' : 'outline'} size={page ? 'lg' : 'sm'} className={page ? 'mt-7' : 'mt-3'} onClick={start}>
+          {c.detail ? <p className="mt-1 text-[13.5px] leading-snug break-words text-muted-foreground">{c.detail}</p> : null}
+          <Button variant="outline" size="sm" className="mt-3" onClick={start}>
             {c.failed ? 'Try again' : 'Start'}
           </Button>
         </>

@@ -1,20 +1,14 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router'
-import { ChevronRight, RotateCcw, Square } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { Agent, Thread } from '@shared/types'
-import { api, humanError } from '@client/api'
-import { browserTimezone, formatDue } from '@client/format'
-import { host } from '@client/host'
-import { keys, useAgentBySlug, useAgents, useThreadMeta } from '@client/queries'
-import { canRetry, isGoing, lasted } from '@client/tasks'
-import { useNow } from '@client/use-now'
+import { humanError } from '@client/api'
+import { useAgentBySlug, useAgents, useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
 import { TaskStory } from '@screens/task'
+import { TaskAction, TaskWhen } from '@screens/task-bar'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import { PageHeader } from '@web/components/shell/app-shell'
-import { Button } from '@web/components/ui/button'
 import { Empty, LoadError } from '@web/components/ui/misc'
 import { useTitle } from '@web/lib/title'
 
@@ -49,11 +43,11 @@ function TaskView({ agent, task }: { agent: Agent; task: Thread }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         onBack={() => (history.canGoBack() ? history.back() : void navigate({ to: '/a/$slug', params: { slug: agent.slug }, search: { panel: 'background' }, replace: true }))}
-        actions={<TaskActions agent={agent} task={task} />}
+        actions={<TaskAction agent={agent} task={task} />}
       >
         <div className="min-w-0 leading-tight">
           <TaskTitle agent={agent} task={task} title={title} />
-          <When task={task} />
+          <TaskWhen task={task} />
         </div>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
@@ -82,45 +76,4 @@ function TaskTitle({ agent, task, title }: { agent: Agent; task: Thread; title: 
       </Link>
     </h1>
   )
-}
-
-/** "Today 8:02 · 40 s" */
-function When({ task }: { task: Thread }) {
-  const run = task.lastRun
-  const now = useNow(run?.status === 'running' ? 1_000 : 30_000)
-  const took = run?.startedAt && lasted((run.endedAt ? Date.parse(run.endedAt) : now) - Date.parse(run.startedAt))
-  return (
-    <p className="truncate text-[12.5px] text-muted-foreground">
-      {formatDue(run?.startedAt ?? task.createdAt, browserTimezone(), now)}
-      {took ? ` · ${took}` : null}
-    </p>
-  )
-}
-
-function TaskActions({ agent, task }: { agent: Agent; task: Thread }) {
-  const qc = useQueryClient()
-  const [busy, setBusy] = useState(false)
-  const act = (what: (id: string) => Promise<unknown>) => async () => {
-    setBusy(true)
-    try {
-      await what(task.id)
-    } catch (e) {
-      host.error(humanError(e))
-    }
-    await Promise.all([qc.invalidateQueries({ queryKey: keys.thread(task.id) }), qc.invalidateQueries({ queryKey: keys.tasks(agent.id) })])
-    setBusy(false)
-  }
-  if (isGoing(task))
-    return (
-      <Button variant="outline" size="sm" onClick={act(api.interrupt)} loading={busy}>
-        <Square className="fill-current" /> Stop
-      </Button>
-    )
-  if (canRetry(task))
-    return (
-      <Button variant="outline" size="sm" onClick={act(api.retryTask)} loading={busy}>
-        <RotateCcw /> Try again
-      </Button>
-    )
-  return null
 }

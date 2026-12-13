@@ -1,42 +1,114 @@
-import { useCanGoBack } from 'expo-router'
-import type { ReactNode } from 'react'
+import { usePreventRemove } from 'expo-router'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Pressable, View as RNView } from 'react-native'
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
 import { cn } from '@client/format'
 import { LIST } from '@screens/look'
+import { Reconnecting } from '../reconnecting'
 import { back, go, haptic } from './actions'
-import { Appear, Button, Icon, Press, Text, View } from './base'
+import { Appear, Button, Icon, Press, Text, View, type IconType } from './base'
 import { Switch } from './fields'
 import { ArrowLeft, Check, ChevronRight } from './icons'
+import { Confirm } from './sheet'
 
-const Body = withUniwind(KeyboardAwareScrollView)
+const Scrolling = withUniwind(KeyboardAwareScrollView)
 
-/** A screen: its bar, and one column that scrolls. */
-export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+interface PageProps {
+  title?: ReactNode
+  /** a quieter line under the title */
+  detail?: ReactNode
+  /** beside the title */
+  icon?: ReactNode
+  actions?: ReactNode
+  /** Back is something else here */
+  leave?: { icon: IconType; label: string }
+  children: ReactNode
+}
+
+/** A screen: its bar, and what's in it. */
+export function Screen({ title, detail, icon, actions, leave, children }: PageProps) {
   const insets = useSafeAreaInsets()
-  const canGoBack = useCanGoBack()
   return (
     <RNView className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
-      <RNView className={cn('h-14 flex-row items-center gap-1 pr-2', canGoBack ? 'pl-2' : 'pl-4')}>
-        {canGoBack ? <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} /> : null}
-        <Text heading className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
-          {title}
-        </Text>
+      <RNView className="min-h-14 flex-row items-center gap-1 px-2 py-1">
+        <Button variant="quiet" size="icon" icon={leave?.icon ?? ArrowLeft} label={leave?.label ?? 'Back'} onPress={back} />
+        {icon ? <RNView className="mr-2">{icon}</RNView> : null}
+        <RNView className="mr-2 min-w-0 flex-1">
+          {typeof title === 'string' ? (
+            <Text heading className="truncate text-[18px] leading-tight font-semibold tracking-tight">
+              {title}
+            </Text>
+          ) : (
+            title
+          )}
+          {detail}
+        </RNView>
         {actions}
       </RNView>
-      <Body
+      <RNView className="flex-1">
+        {children}
+        {/* what scrolls goes under the bar without an edge */}
+        <RNView pointerEvents="none" className="absolute inset-x-0 top-0 h-4 bg-linear-to-b from-background to-background/0" />
+        <Reconnecting />
+      </RNView>
+    </RNView>
+  )
+}
+
+/** What a page has under it, in sight wherever it's scrolled to. */
+const Under = createContext<(bar: ReactNode) => void>(() => {})
+
+/** What scrolls: one column, and the keyboard never over what's typed in. */
+export function Body({ children, className }: { children: ReactNode; className?: string }) {
+  const insets = useSafeAreaInsets()
+  const [bar, setBar] = useState<ReactNode>(null)
+  return (
+    <Under value={setBar}>
+      <Scrolling
         className="flex-1"
-        contentContainerClassName="mx-auto w-full max-w-[640px] px-4"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-        bottomOffset={24}
+        contentContainerClassName={cn('mx-auto w-full max-w-[640px] px-4 pt-2', className)}
+        contentContainerStyle={{ paddingBottom: bar ? 24 : insets.bottom + 24 }}
+        bottomOffset={bar ? 88 : 24}
         keyboardShouldPersistTaps="handled"
       >
         {children}
-      </Body>
-    </RNView>
+      </Scrolling>
+      {bar ? (
+        <KeyboardStickyView offset={{ opened: insets.bottom }}>
+          <RNView className="border-t border-border bg-background px-4 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
+            <RNView className="w-full max-w-[640px] self-center">{bar}</RNView>
+          </RNView>
+        </KeyboardStickyView>
+      ) : null}
+    </Under>
+  )
+}
+
+export const Page = ({ children, ...bar }: PageProps) => (
+  <Screen {...bar}>
+    <Body>{children}</Body>
+  </Screen>
+)
+
+/** `typed`: something is there that would be lost. Going back asks first, whichever way. */
+export function Unsaved({ typed }: { typed: boolean }) {
+  const [leave, setLeave] = useState<{ again: () => void } | null>(null)
+  usePreventRemove(typed, ({ repeat }) => setLeave({ again: repeat }))
+  return (
+    <Confirm
+      open={!!leave}
+      onClose={() => setLeave(null)}
+      title="Discard?"
+      action="Discard"
+      destructive
+      onConfirm={() => {
+        setLeave(null)
+        leave?.again()
+      }}
+    />
   )
 }
 
@@ -69,8 +141,9 @@ interface RowProps {
 // -mt-px: in a box with a border, the first row's line is under the box's own
 const ROW = '-mt-px min-h-14 flex-row items-center gap-3.5 border-t border-border py-3 pr-3 pl-4'
 
-const RowText = ({ title, detail }: Pick<RowProps, 'title' | 'detail'>) => (
-  <View className="min-w-0 flex-1">
+/** With a value beside it, it's the value that gives way. */
+const RowText = ({ title, detail, hasValue }: Pick<RowProps, 'title' | 'detail'> & { hasValue?: boolean }) => (
+  <View className={hasValue && !detail ? 'max-w-[75%] shrink-0' : 'min-w-0 flex-1'}>
     <Text className="text-[15px] font-medium">{title}</Text>
     {detail ? <Text className="text-[13px] text-muted-foreground">{detail}</Text> : null}
   </View>
@@ -83,8 +156,12 @@ export function Row(props: RowProps) {
   const inside = (
     <>
       {icon}
-      <RowText {...props} />
-      {typeof children === 'string' ? <Text className="max-w-[50%] truncate text-[14px] text-muted-foreground">{children}</Text> : children}
+      <RowText {...props} hasValue={!!children} />
+      {children ? (
+        <View className="ml-auto min-w-0 shrink flex-row items-center gap-3.5">
+          {typeof children === 'string' ? <Text className="min-w-0 shrink truncate text-[14px] text-muted-foreground">{children}</Text> : children}
+        </View>
+      ) : null}
       {onPress ? <Icon of={ChevronRight} className="text-subtle-foreground" /> : null}
     </>
   )
@@ -135,7 +212,7 @@ export const Options = <T extends string>({ value, onChange, options, label }: O
       <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityState={{ checked: o.value === value }} className={cn(ROW, 'active:bg-accent/60')}>
         {o.icon}
         <RowText title={o.label} detail={o.detail} />
-        <Icon of={Check} className={cn('size-[18px] text-brand-text', o.value !== value && 'opacity-0')} strokeWidth={2.5} />
+        <RNView className="size-[18px]">{o.value === value ? <Icon of={Check} className="size-[18px] text-brand-text" strokeWidth={2.5} /> : null}</RNView>
       </Pressable>
     ))}
   </RNView>
@@ -153,23 +230,29 @@ interface SaveBarProps {
   onBoth?: () => void
 }
 
-/** The one way to save what was typed on a page. It's last on it. */
-export const SaveBar = ({ show, saving, disabled, onSave, onDiscard, onBoth }: SaveBarProps) =>
-  show ? (
-    <Appear className="flex-row justify-end gap-2 pt-4">
-      <Button variant="ghost" onPress={onDiscard} disabled={saving}>
-        Discard
+/** The one way to save what was typed on a page. It's under it, over the keyboard. */
+export function SaveBar({ show, ...bar }: SaveBarProps) {
+  const put = useContext(Under)
+  useEffect(() => put(show ? <Saving {...bar} /> : null))
+  useEffect(() => () => put(null), [put])
+  return <Unsaved typed={show} />
+}
+
+const Saving = ({ saving, disabled, onSave, onDiscard, onBoth }: Omit<SaveBarProps, 'show'>) => (
+  <Appear className="flex-row justify-end gap-2">
+    <Button variant="ghost" onPress={onDiscard} disabled={saving}>
+      Discard
+    </Button>
+    {onBoth ? (
+      <Button variant="outline" onPress={onSave} disabled={saving || disabled}>
+        Use mine
       </Button>
-      {onBoth ? (
-        <Button variant="outline" onPress={onSave} disabled={saving || disabled}>
-          Use mine
-        </Button>
-      ) : null}
-      <Button onPress={onBoth ?? onSave} loading={saving} disabled={disabled}>
-        {onBoth ? 'Keep both' : 'Save'}
-      </Button>
-    </Appear>
-  ) : null
+    ) : null}
+    <Button onPress={onBoth ?? onSave} loading={saving} disabled={disabled}>
+      {onBoth ? 'Keep both' : 'Save'}
+    </Button>
+  </Appear>
+)
 
 export const Empty = ({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) => (
   <View className="items-center gap-1 px-6 py-10">

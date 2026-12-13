@@ -10,8 +10,9 @@ import { cn, formatDuration, hash, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
 import { Gallery, openPictures, ratios } from '../chat/viewer'
-import { Hold } from '../files'
-import { Button, Dot, Glyph, Text } from './base'
+import { Hold, openFile } from '../files'
+import { follow } from './actions'
+import { Button, Dot, Glyph, Press, Spinner, Text, type Box, type IconType } from './base'
 import { ImageOff, Pause, Play, Sparkles } from './icons'
 import { source } from './source'
 
@@ -67,6 +68,27 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
         className="size-full"
       />
     </Pressable>
+  )
+}
+
+/** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. */
+export function Link({ href, download, children, ...rest }: Box & { href: string; download?: string }) {
+  const hold = useContext(Hold)
+  const [isComing, setComing] = useState(false)
+  const file = download ? { src: href, name: download } : null
+  const open = async () => {
+    if (!file) return follow(href)
+    // one that's here already needs no sign of it
+    const soon = setTimeout(setComing, 250, true)
+    await openFile(file)
+    clearTimeout(soon)
+    setComing(false)
+  }
+  return (
+    <Press onPress={() => void open()} onLongPress={file && hold ? () => hold(file) : undefined} disabled={isComing} {...rest}>
+      {children}
+      {isComing ? <Spinner /> : null}
+    </Press>
   )
 }
 
@@ -159,3 +181,10 @@ const Mark = withUniwind(
 )
 
 export const BrainLogo = ({ id, className }: { id: BrainId; className?: string }) => <Mark path={LOGOS[id].path} className={cn('size-4', LOGOS[id].className, className)} />
+
+const asIcon = (id: BrainId): IconType =>
+  function Brain({ size }) {
+    return <Mark path={LOGOS[id].path} size={size} className={LOGOS[id].className} />
+  }
+/** The same for a part that wants an icon */
+export const brainIcons: Record<BrainId, IconType> = { claude: asIcon('claude'), chatgpt: asIcon('chatgpt') }

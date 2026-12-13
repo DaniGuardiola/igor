@@ -10,6 +10,14 @@ import { Emblem, Moment, Problem, StepTitle, Waiting } from './parts'
 /** whether something is typed that would be lost: what's around it may ask before it closes */
 export const Typing = createContext<(typed: boolean) => void>(() => {})
 
+export function useTyping(typed: boolean) {
+  const typing = useContext(Typing)
+  useEffect(() => {
+    typing(typed)
+    return () => typing(false)
+  }, [typing, typed])
+}
+
 /**
  * Passwords as they were typed, by the question they answered: asked the same again because something was wrong, the
  * password is still there. Only on this page; igor never sends one back.
@@ -116,12 +124,7 @@ function Ask({ step, checking, kept, onAnswer, onAct }: { step: FlowStep; checki
   const [sent, setSent] = useState<string | null>(null)
   const busy = sent ?? (checking ? 'form' : null)
 
-  const typing = useContext(Typing)
-  const typed = !busy && step.fields.some((f) => values[f.key] && values[f.key] !== first[f.key])
-  useEffect(() => {
-    typing(typed)
-    return () => typing(false)
-  }, [typing, typed])
+  useTyping(!busy && step.fields.some((f) => values[f.key] && values[f.key] !== first[f.key]))
 
   const answer = async (what: string, v: Record<string, string>) => {
     if (busy) return

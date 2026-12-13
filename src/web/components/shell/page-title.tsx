@@ -1,7 +1,7 @@
 import { useRouterState } from '@tanstack/react-router'
 import { useAgents } from '@client/queries'
 import { useAgentSlug, useAttention } from '@web/lib/attention'
-import { COMPUTER, useSettingsSections } from '@web/lib/places'
+import { COMPUTER, useSettingsSections } from '@client/places'
 import { useAddressTitle } from '@web/lib/title'
 
 /** Says in the browser's tab where you are and how many want something. */

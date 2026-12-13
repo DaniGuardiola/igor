@@ -4,25 +4,29 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import type { BrainStatus, MatrixAccount } from '@shared/types'
-import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
+import { ComputerSetupCard } from '@web/components/computer/computer-setup'
 import { ComputerRing } from '@web/components/setup/computer-ring'
 import { AppsToConnect, ConnectList, ConnectRow } from '@web/components/setup/connect-list'
-import { ConnectProvider, stopSignIn } from '@web/components/setup/connect-provider'
 import { ConnectApp, Connected, ConnectMatrix, Emblem, IconTile, stopConnecting } from '@web/components/setup/connect-screen'
 import { PickProvider } from '@web/components/setup/pick-provider'
 import { BigInput, Next, StepFrame, StepTitle } from '@web/components/setup/step-frame'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { Fading } from '@web/components/ui/motion'
+import { QrCode } from '@web/components/ui/qr'
+import { ConnectProvider, stopSignIn } from '@screens/connect/provider'
 import { NewAssistantFields } from '@screens/new-assistant'
+import { Steps as WebAddress } from '@screens/settings/web-access'
 import { api, humanError } from '@client/api'
 import { isConnected } from '@client/brains'
+import { useComputerSetup } from '@client/computer'
 import { forget, useRemembered } from '@client/remembered'
 import { stepFor, STEPS, type Step } from '@client/first-run'
 import { browserTimezone } from '@client/format'
 import { useMakeAssistant, useNewAssistant } from '@client/new-assistant'
 import { host } from '@client/host'
 import { isYours, usePlugins } from '@client/plugins'
-import { useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@client/queries'
+import { useConnectors, useMatrixAccounts, usePhones, useProfile, useSaveProfile, useService } from '@client/queries'
 
 export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const navigate = useNavigate()
@@ -32,6 +36,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   useConnectors()
   usePlugins()
   useMatrixAccounts()
+  usePhones()
   const [assistant, setAssistant] = useNewAssistant()
   const [apps, setApps] = useState<string[]>([])
   const make = useMakeAssistant()
@@ -54,7 +59,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
     if (isMaking) return
     if (!open) return go(STEPS[at - 1]!, undefined, true)
     if (step === 'providers') stopSignIn(open as BrainStatus['id'])
-    else stopConnecting(open)
+    else if (open !== 'phone') stopConnecting(open)
     list()
   }
 
@@ -88,9 +93,13 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
         )
       ) : step === 'channels' ? (
         open ? (
-          <Matrix name={assistant.name.trim()} onDone={list} />
+          open === 'phone' ? (
+            <OnPhone onDone={list} />
+          ) : (
+            <Matrix name={assistant.name.trim()} onDone={list} />
+          )
         ) : (
-          <Channels onOpen={() => go(step, 'matrix')} onNext={next} />
+          <Channels onOpen={(what) => go(step, what)} onNext={next} />
         )
       ) : provider ? (
         <ConnectProvider
@@ -191,19 +200,64 @@ function App({ id, onDone }: { id: string; onDone: () => void }) {
 /** the one the assistant gets */
 const free = (accounts?: MatrixAccount[]) => accounts?.find((a) => a.state === 'ready')
 
-function Channels({ onOpen, onNext }: { onOpen: () => void; onNext: () => void }) {
+function Channels({ onOpen, onNext }: { onOpen: (what: 'phone' | 'matrix') => void; onNext: () => void }) {
   const mine = free(useMatrixAccounts().data)
+  const phones = usePhones().data ?? []
   return (
     <>
       <StepTitle>Where else do you chat?</StepTitle>
       <div className="mt-8">
         <ConnectList>
-          <ConnectRow icon="/matrix.svg" name="Matrix" line={mine?.userId ?? 'Element, Beeper and others'} ready={!!mine} action={mine ? undefined : 'Connect'} onOpen={onOpen} />
+          <ConnectRow
+            icon="smartphone"
+            name="Phone"
+            line={phones.map((p) => p.name).join(', ') || 'The app for Android'}
+            ready={!!phones.length}
+            action={phones.length ? undefined : 'Connect'}
+            onOpen={() => onOpen('phone')}
+          />
+          <ConnectRow icon="/matrix.svg" name="Matrix" line={mine?.userId ?? 'Element, Beeper and others'} ready={!!mine} action={mine ? undefined : 'Connect'} onOpen={() => onOpen('matrix')} />
         </ConnectList>
       </div>
       <Next>
-        <Continue onClick={onNext}>{mine ? 'Continue' : 'Not now'}</Continue>
+        <Continue onClick={onNext}>{mine || phones.length ? 'Continue' : 'Not now'}</Continue>
       </Next>
+    </>
+  )
+}
+
+/** An address it can reach igor at, and a picture of that for its camera */
+function OnPhone({ onDone }: { onDone: () => void }) {
+  const url = useService().data?.publicUrl
+  const phones = usePhones().data
+  const [before, setBefore] = useState<string[]>()
+  if (!before && phones) setBefore(phones.map((p) => p.id))
+  const added = before && phones?.find((p) => !before.includes(p.id))
+  return (
+    <>
+      <Emblem connected={!!added}>
+        <IconTile name="smartphone" />
+      </Emblem>
+      <Fading id={added ? 'added' : url ? 'scan' : 'address'}>
+        {added ? (
+          <Connected name={added.name} account={null} onSeen={onDone} />
+        ) : url ? (
+          <>
+            <StepTitle>Scan it with your phone</StepTitle>
+            <div className="mt-8 flex flex-col items-center gap-4">
+              <QrCode text={url} />
+              <p className="text-center text-[15px] font-medium break-words">{url.replace('https://', '')}</p>
+            </div>
+          </>
+        ) : url === null ? (
+          <>
+            <StepTitle>An address for your phone</StepTitle>
+            <div className="mx-auto mt-8 max-w-xs">
+              <WebAddress />
+            </div>
+          </>
+        ) : null}
+      </Fading>
     </>
   )
 }

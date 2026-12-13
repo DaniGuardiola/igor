@@ -1,10 +1,11 @@
 import '../global.css'
 import '../src/host'
 import '../src/cache'
+import '../src/theme'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack, type ErrorBoundaryProps } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect } from 'react'
+import { Component, useEffect, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
@@ -14,11 +15,13 @@ import { queryClient, usePhones, useService } from '@client/queries'
 import { useUnsent } from '@client/use-thread'
 import { API } from '@shared/api'
 import { Button, Text } from '@ui'
+import { Screen } from '@ui/page'
 import { useIsViewing, Viewer } from '../src/chat/viewer'
 import { putOnList } from '../src/connect'
 import { useIgor } from '../src/host'
-import { SignIn, useIsSigningIn } from '../src/igor-page'
+import { SignIn } from '../src/igor-page'
 import { useNotifications } from '../src/notifications'
+import { useAsked } from '../src/sign-in'
 import { Toasts } from '../src/toast'
 
 // back leads home from wherever the app was opened
@@ -27,7 +30,7 @@ export const unstable_settings = { anchor: 'index' }
 export default function Layout() {
   const background = useCSSVariable('--color-background') as string
   const isConnected = !!useIgor()
-  const isSigningIn = useIsSigningIn()
+  const isSigningIn = !!useAsked()
   const isViewing = useIsViewing()
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: background }}>
@@ -36,10 +39,26 @@ export default function Layout() {
           <StatusBar style="auto" />
           <View style={{ flex: 1 }} importantForAccessibility={isSigningIn ? 'no-hide-descendants' : 'auto'}>
             <View style={{ flex: 1 }} importantForAccessibility={isViewing ? 'no-hide-descendants' : 'auto'}>
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }}>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} screenLayout={({ children }) => <Contained>{children}</Contained>}>
                 <Stack.Protected guard={isConnected}>
                   <Stack.Screen name="index" />
                   <Stack.Screen name="a/[slug]/index" />
+                  <Stack.Screen name="a/[slug]/panel" />
+                  <Stack.Screen name="a/[slug]/plan/[id]" />
+                  <Stack.Screen name="a/[slug]/t/[id]" />
+                  <Stack.Screen name="a/[slug]/settings/index" />
+                  <Stack.Screen name="a/[slug]/settings/[section]" />
+                  <Stack.Screen name="new" />
+                  <Stack.Screen name="search" />
+                  <Stack.Screen name="plugins/index" />
+                  <Stack.Screen name="plugins/[id]/index" />
+                  <Stack.Screen name="plugins/[id]/connect" />
+                  <Stack.Screen name="connectors/index" />
+                  <Stack.Screen name="connectors/[id]" />
+                  <Stack.Screen name="settings/index" />
+                  <Stack.Screen name="settings/[section]" />
+                  <Stack.Screen name="settings/connect/[brain]" />
+                  <Stack.Screen name="settings/connect/matrix" />
                   <Stack.Screen name="web" />
                   <Stack.Screen name="share" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
                   <Stack.Screen name="+not-found" />
@@ -89,11 +108,26 @@ function Igor() {
   )
 }
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
-  return (
-    <View className="flex-1 items-center justify-center gap-5 bg-background px-6">
-      <Text className="text-center text-[20px] font-semibold tracking-tight">This page didn’t work</Text>
-      <Button onPress={() => void retry()}>Try again</Button>
-    </View>
-  )
+/** A page that fails takes only itself along: Back and every link still work. */
+class Contained extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  override render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <Screen>
+        <Failed onRetry={() => this.setState({ failed: false })} />
+      </Screen>
+    )
+  }
 }
+
+// what's around the pages
+export const ErrorBoundary = ({ retry }: ErrorBoundaryProps) => <Failed onRetry={() => void retry()} />
+
+const Failed = ({ onRetry }: { onRetry: () => void }) => (
+  <View className="flex-1 items-center justify-center gap-5 bg-background px-6">
+    <Text className="text-center text-[20px] font-semibold tracking-tight">This page didn’t work</Text>
+    <Button onPress={onRetry}>Try again</Button>
+  </View>
+)

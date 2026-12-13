@@ -1,0 +1,47 @@
+import { useLocalSearchParams } from 'expo-router'
+import { humanError } from '@client/api'
+import { useThreadMeta } from '@client/queries'
+import { useThread } from '@client/use-thread'
+import { usePlan } from '@screens/panel/later'
+import { TaskStory } from '@screens/task'
+import { TaskAction, TaskWhen } from '@screens/task-bar'
+import type { Agent, Thread } from '@shared/types'
+import { go, Icon, LoadError, Page, Press, Text } from '@ui'
+import { ChevronRight } from '@ui/icons'
+import { useRouteAgent } from '../../../../src/route-agent'
+
+/** One background task: a run of a schedule or a watch, or a helper. */
+export default function TaskPage() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const { agent, trouble } = useRouteAgent()
+  const task = useThreadMeta(id)
+  if (agent && task.data) return <Task agent={agent} task={task.data} />
+  return <Page>{trouble ?? (task.error ? <LoadError text={humanError(task.error)} onRetry={() => void task.refetch()} loading={task.isFetching} /> : null)}</Page>
+}
+
+function Task({ agent, task }: { agent: Agent; task: Thread }) {
+  const thread = useThread(task.id, { agentId: agent.id })
+  return (
+    <Page title={<Title agent={agent} task={task} />} detail={<TaskWhen task={task} />} actions={<TaskAction agent={agent} task={task} />}>
+      <TaskStory agent={agent} task={task} thread={thread} />
+    </Page>
+  )
+}
+
+/** The schedule or the watch it's from is one press away, while there is one. */
+function Title({ agent, task }: { agent: Agent; task: Thread }) {
+  const plan = usePlan(agent.id, task.from?.id ?? undefined)
+  const title = (
+    <Text heading className="shrink truncate text-[16px] leading-tight font-semibold tracking-tight">
+      {task.title || 'Background task'}
+    </Text>
+  )
+  return plan ? (
+    <Press onPress={() => go(`/a/${encodeURIComponent(agent.slug)}/plan/${encodeURIComponent(task.from!.id!)}`)} className="flex-row items-center gap-0.5 self-start">
+      {title}
+      <Icon of={ChevronRight} className="text-subtle-foreground" />
+    </Press>
+  ) : (
+    title
+  )
+}
