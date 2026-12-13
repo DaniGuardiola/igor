@@ -28,6 +28,8 @@ export const Files = requireNativeModule<
   InstanceType<typeof NativeModule<{ pasted: (e: { field: number; files: Copied[] }) => void }>> & {
     /** a photo from the system's camera app; null when they go back */
     photo(): Promise<string | null>
+    /** the photos and videos they pick; none when they go back */
+    photos(): Promise<{ uri: string; name: string }[]>
     /** a copy of the app's own, which stays until it's deleted; a big picture is made smaller */
     keep(uri: string, name?: string): Promise<Copied>
     /** what another app shared with this one, once */

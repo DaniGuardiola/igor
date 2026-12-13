@@ -1,7 +1,7 @@
 // What goes along with a message: picked here, pasted or shared from another app, and on its way to igor while the person still writes.
 import { Image as ExpoImage } from 'expo-image'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Pressable, ScrollView, View, type ViewInstance } from 'react-native'
+import { Pressable, ScrollView, View, type ScrollViewInstance, type ViewInstance } from 'react-native'
 import Reanimated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { api, humanError, isUnreachable } from '@client/api'
@@ -21,12 +21,11 @@ const SOURCES = [
   { from: 'files', label: 'Files', icon: FileText },
 ] as const
 
-export function AttachButton({ onPick }: { onPick: (files: KeptFile[]) => void }) {
+export function AttachButton({ onPick }: { onPick: (file: KeptFile) => void }) {
   const [open, setOpen] = useState(false)
-  const choose = async (from: (typeof SOURCES)[number]['from']) => {
+  const choose = (from: (typeof SOURCES)[number]['from']) => {
     setOpen(false)
-    const files = await pick(from)
-    if (files.length) onPick(files)
+    void pick(from, onPick)
   }
   return (
     <>
@@ -34,7 +33,7 @@ export function AttachButton({ onPick }: { onPick: (files: KeptFile[]) => void }
       <Sheet open={open} onClose={() => setOpen(false)}>
         <View className="flex-row justify-around py-1">
           {SOURCES.map(({ from, label, icon }) => (
-            <Source key={from} label={label} icon={icon} onPress={() => void choose(from)} />
+            <Source key={from} label={label} icon={icon} onPress={() => choose(from)} />
           ))}
         </View>
       </Sheet>
@@ -73,6 +72,8 @@ export function useBringing(files: KeptFile[], onGot: (f: KeptFile, got: Awaited
   })
   useEffect(() => {
     for (const f of files) if (f.uri && !going.current.has(f.id)) start(f)
+    // it was taken out, or sent: the chat brings it then
+    for (const [id, stop] of going.current) if (!files.some((f) => f.id === id)) (stop(), going.current.delete(id))
   }, [files])
   useEffect(() => {
     const all = going.current
@@ -105,8 +106,25 @@ interface StripProps {
 export function Strip({ files, problems, isAway, onRetry, onRemove }: StripProps) {
   const asFile = (f: KeptFile) => ({ src: srcOf(f), name: f.name })
   const open = (f: KeptFile, from: ViewInstance | null) => (isPicture(f.mime) ? openPictures(files.filter((x) => isPicture(x.mime)).map(asFile), srcOf(f), from) : void openFile(asFile(f)))
+  const row = useRef<ScrollViewInstance>(null)
+  const wide = useRef(0)
+  /** as far as the right edge */
+  const seen = useRef(0)
+  // what was added last is in sight, and no gap is left when one goes
+  const onWidth = (width: number) => {
+    if (width > wide.current || width < seen.current) row.current?.scrollToEnd({ animated: wide.current > 0 })
+    wide.current = width
+  }
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerClassName="gap-2 px-3 pt-3">
+    <ScrollView
+      ref={row}
+      onContentSizeChange={onWidth}
+      onScroll={({ nativeEvent: e }) => void (seen.current = e.contentOffset.x + e.layoutMeasurement.width)}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="always"
+      contentContainerClassName="gap-2 px-3 pt-3"
+    >
       {files.map((f) => (
         // where this phone has it stays the same when igor has it too
         <Moving key={source(srcOf(f)).uri} entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} layout={LinearTransition.duration(180)}>

@@ -13,6 +13,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.View
 import android.webkit.MimeTypeMap
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.core.net.toFile
 import androidx.core.net.toUri
@@ -43,15 +45,26 @@ class Kept(@Field val uri: String?, @Field val name: String, @Field val mime: St
 class FilesModule : Module() {
   private val context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
   private lateinit var camera: AppContextActivityResultLauncher<String, Boolean>
+  private lateinit var gallery: AppContextActivityResultLauncher<String, List<String>>
 
   override fun definition() = ModuleDefinition {
     Name("Files")
     Events("pasted")
 
-    RegisterActivityContracts { camera = registerForActivityResult(TakePhoto()) { _, _ -> } }
+    RegisterActivityContracts {
+      camera = registerForActivityResult(TakePhoto()) { _, _ -> }
+      gallery = registerForActivityResult(PickPhotos()) { _, _ -> }
+    }
     AsyncFunction("photo") Coroutine { ->
-      val to = File(context.cacheDir, "photo-${System.currentTimeMillis()}.jpg")
-      if (camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.FileSystemFileProvider", to).toString())) to.toUri().toString() else null
+      val to = File(context.cacheDir, "photo.jpg").apply { delete() }
+      val isTaken = camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.FileSystemFileProvider", to).toString())
+      if (!isTaken) to.delete()
+      to.toUri().toString().takeIf { isTaken }
+    }
+
+    AsyncFunction("photos") Coroutine { ->
+      // the picker has numbers for names
+      gallery.launch("").map { mapOf("uri" to it, "name" to if (context.contentResolver.getType(it.toUri())?.startsWith("video/") == true) "Video" else "Photo") }
     }
 
     AsyncFunction("keep") { uri: String, name: String? -> keep(context, uri.toUri(), name) }
@@ -106,6 +119,16 @@ private class TakePhoto : AppContextActivityResultContract<String, Boolean> {
   override fun parseResult(input: String, resultCode: Int, intent: Intent?) = resultCode == android.app.Activity.RESULT_OK
 }
 
+/** Android's own picker of photos and videos, in the order they are chosen. */
+private class PickPhotos : AppContextActivityResultContract<String, List<String>> {
+  private val many = ActivityResultContracts.PickMultipleVisualMedia()
+
+  override fun createIntent(context: Context, input: String) =
+    many.createIntent(context, PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo).setOrderedSelection(true).build())
+
+  override fun parseResult(input: String, resultCode: Int, intent: Intent?) = many.parseResult(resultCode, intent).map { it.toString() }
+}
+
 /** Makes a copy that stays until igor has it. A picture from a camera is made smaller, and one that only phones can show a JPEG. */
 private fun keep(context: Context, from: Uri, called: String? = null): Kept {
   val resolver = context.contentResolver
@@ -129,6 +152,7 @@ private fun keep(context: Context, from: Uri, called: String? = null): Kept {
     val (format, ending, type) = if (picture.hasAlpha()) Triple(Bitmap.CompressFormat.PNG, "png", "image/png") else Triple(Bitmap.CompressFormat.JPEG, "jpg", "image/jpeg")
     val file = File(folder, "${name.substringBeforeLast('.')}.$ending")
     file.outputStream().use { picture.compress(format, 88, it) }
+    if (from.scheme == "file") from.toFile().delete()
     return Kept(file.toUri().toString(), file.name, type, file.length())
   }
   if (size > MAX_BYTES) return Kept(null, name, mime, size)

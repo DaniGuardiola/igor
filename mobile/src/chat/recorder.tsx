@@ -42,8 +42,9 @@ export function Recording({ onEnd }: { onEnd: (note: KeptFile | null, isToSend: 
     isOver.current = true
     const isNote = how !== 'drop' && Date.now() - startedAt.current > MIN_MS
     const uri = await Voice.stop()
-    const [note] = isNote && uri ? asKept(await copy([{ uri, name: 'Voice note.m4a' }])) : []
-    onEnd(note ? { ...note, isVoice: true } : null, how === 'send')
+    let note: KeptFile | null = null
+    if (isNote && uri) await asKept(copy([{ uri, name: 'Voice note.m4a' }]), (f) => (note = { ...f, isVoice: true }))
+    onEnd(note, how === 'send')
   })
 
   useEffect(() => {

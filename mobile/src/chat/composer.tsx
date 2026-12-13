@@ -10,7 +10,7 @@ import { joinWords, oneLine, withQuote, type Reply } from '@client/quote'
 import { Button, Confirm, go, haptic, Text } from '@ui'
 import { ArrowUp, Mic, Square, X } from '@ui/icons'
 import { Files } from '../../modules/phone'
-import { asKept } from '../files'
+import { asKept, leftPhoto } from '../files'
 import { AttachButton, Strip, useBringing } from './attach'
 import { mayRecord, Recording } from './recorder'
 
@@ -75,9 +75,10 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
   const add = (text: string, files: KeptFile[]) => setDraft((d) => withMore(d, text, files))
   useEffect(() => {
     boxes.set(threadId, add)
+    void leftPhoto((f) => add('', [f]))
     const id = findNodeHandle(field.current)
     void Files.takePastes(id)
-    const pastes = Files.addListener('pasted', (e) => void (e.field === id && add('', asKept(e.files))))
+    const pastes = Files.addListener('pasted', (e) => void (e.field === id && asKept(e.files, (f) => add('', [f]))))
     return () => {
       boxes.delete(threadId)
       pastes.remove()
@@ -150,7 +151,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
       ) : null}
       <View className="flex-row items-end">
         <View className="py-[7px] pl-[7px]">
-          <AttachButton onPick={(files) => add('', files)} />
+          <AttachButton onPick={(f) => add('', [f])} />
         </View>
         <TextInput
           ref={field}

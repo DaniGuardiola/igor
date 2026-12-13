@@ -29,7 +29,7 @@ function Shared() {
     if (!given) return
     setOpen(false)
     put(agent.mainThreadId, given.text, [])
-    void given.copies.then((copies) => put(agent.mainThreadId, '', asKept(copies)))
+    void asKept(given.copies, (f) => put(agent.mainThreadId, '', [f]))
     router.dismissTo(`/a/${encodeURIComponent(agent.slug)}`)
   }
   const isOver = !given || agents?.length === 0

@@ -1,9 +1,8 @@
 // Files between igor and this phone: the ones the person gives (@client/kept), and the ones in a chat.
 import { Directory, File, Paths } from 'expo-file-system'
-import { launchImageLibraryAsync } from 'expo-image-picker'
 import { shareAsync } from 'expo-sharing'
 import { createContext } from 'react'
-import { api, humanError, newId } from '@client/api'
+import { api, newId } from '@client/api'
 import { host } from '@client/host'
 import { here, type KeptFile } from '@client/kept'
 import { send } from '@client/send'
@@ -13,20 +12,28 @@ import { say } from './toast'
 /** null: it couldn’t be read */
 type Copied = Awaited<ReturnType<typeof Files.keep>> | null
 
-/** Copies of what's there, the app's own until igor has them. */
-export async function copy(given: { uri: string; name?: string }[]): Promise<Copied[]> {
-  const copies: Copied[] = []
-  for (const { uri, name } of given) copies.push(await Files.keep(uri, name).catch(() => null))
-  return copies
+/** Copies of what's there, the app's own until igor has them. They are made one after the other: a big photo takes a moment. */
+export function copy(given: { uri: string; name?: string }[]): Promise<Copied>[] {
+  let before: Promise<unknown> = Promise.resolve()
+  return given.map(({ uri, name }) => {
+    const copied = before.then(() => Files.keep(uri, name)).catch(() => null)
+    before = copied
+    return copied
+  })
 }
 
-/** The ones that can go to igor. What's wrong with the others is said. */
-export function asKept(copies: Copied[]): KeptFile[] {
-  const got = copies.filter((c) => c !== null)
-  const tooBig = got.filter((c) => !c.uri)
-  if (got.length < copies.length) say('Couldn’t get that file.')
-  if (tooBig.length) say(tooBig.length === 1 ? `${tooBig[0].name} is over 25 MB.` : `${tooBig.length} files are over 25 MB.`)
-  return got.flatMap(({ uri, name, mime, size }) => (uri ? [{ id: newId(), uri, name, mime, size }] : []))
+/** Hands over the ones that can go to igor, each as soon as it's there. What's wrong with the others is said. */
+export async function asKept(copies: (Copied | Promise<Copied>)[], onKept: (file: KeptFile) => void) {
+  const tooBig: string[] = []
+  let isLost = false
+  for (const copy of copies) {
+    const got = await copy
+    if (!got) isLost = true
+    else if (!got.uri) tooBig.push(got.name)
+    else onKept({ ...got, uri: got.uri, id: newId() })
+  }
+  if (isLost) say('Couldn’t get that file.')
+  if (tooBig.length) say(tooBig.length === 1 ? `${tooBig[0]} is over 25 MB.` : `${tooBig.length} files are over 25 MB.`)
 }
 
 const FROM = {
@@ -34,14 +41,19 @@ const FROM = {
     const uri = await Files.photo()
     return uri ? [{ uri, name: 'Photo.jpg' }] : []
   },
-  photos: async () =>
-    (await launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, orderedSelection: true })).assets?.map((a) => ({ uri: a.uri, name: a.fileName ?? undefined })),
+  photos: () => Files.photos(),
   files: async () => (await File.pickFileAsync({ multipleFiles: true })).result?.map((f) => ({ uri: f.uri })),
 }
 
 /** What the person picks or takes a photo of. */
-export async function pick(from: keyof typeof FROM): Promise<KeptFile[]> {
-  return asKept(await copy((await FROM[from]().catch((e: unknown) => say(humanError(e)))) ?? []))
+export async function pick(from: keyof typeof FROM, onKept: (file: KeptFile) => void) {
+  await asKept(copy((await FROM[from]().catch(() => say('Couldn’t open that.'))) ?? []), onKept)
+}
+
+/** The photo the person took while Android ended the app to have room for the camera. */
+export async function leftPhoto(onKept: (file: KeptFile) => void) {
+  const { uri, size } = new File(Paths.cache, 'photo.jpg')
+  if (size) await asKept(copy([{ uri, name: 'Photo.jpg' }]), onKept)
 }
 
 // ---- a file in a chat -----------------------------------------------------------------------------
