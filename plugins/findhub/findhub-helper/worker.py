@@ -76,6 +76,10 @@ def run_locked():
         response.raise_for_status()
         return response
     requests.sessions.Session.request = request
+    if MODE == 'login':
+        # first, because everything after it wants to know whose account it is
+        from Auth.aas_token_retrieval import get_aas_token
+        get_aas_token()
     from NovaApi.ListDevices.nbe_list_devices import request_device_list
     from ProtoDecoders.decoder import parse_device_list_protobuf, get_canonic_ids
     devices = get_canonic_ids(parse_device_list_protobuf(request_device_list()))
@@ -99,7 +103,7 @@ def run_locked():
             return {'status': 'requested', 'action': MODE, 'confirmedAudible': False,
                     'note': 'For Bluetooth tags, an Android device signed into this account must be nearby. Request acceptance does not confirm ringing.'}
         if MODE != 'locate': raise ValueError('Unknown operation')
-        from NovaApi.ExecuteAction.LocateTracker.location_request import create_location_request
+        from NovaApi.ExecuteAction.nbe_execute_action import create_action_request, serialize_action_request
         from NovaApi.ExecuteAction.LocateTracker import decrypt_locations
         from ProtoDecoders.decoder import parse_device_update_protobuf
         from ProtoDecoders import DeviceUpdate_pb2, Common_pb2
@@ -113,7 +117,12 @@ def run_locked():
                 results.append(update)
                 event.set()
         token = receiver.register_for_location_updates(receive)
-        nova_request(NOVA_ACTION_API_SCOPE, create_location_request(device_id, token, request_id))
+        # Not upstream's create_location_request: what that asks for only gets the tag's own old report since December
+        # 2026, and none of what phones saw (upstream #127). This is how Google's own page asks: as a phone, with nothing else.
+        request = create_action_request(device_id, token, request_uuid=request_id)
+        request.requestMetadata.type = DeviceUpdate_pb2.DeviceType.ANDROID_DEVICE
+        request.action.locateTracker.SetInParent()
+        nova_request(NOVA_ACTION_API_SCOPE, serialize_action_request(request))
         if not event.wait(45): return {'error': 'No location response within 45 seconds. Try again later.'}
         captured = []
         original_wrap = decrypt_locations.WrappedLocation
@@ -142,10 +151,16 @@ def run_locked():
 sink = open(os.devnull, 'w')
 sys.stdout = sink
 sys.stderr = sink
+def signed_out(e):
+    # what Google's sign-in service says to a token it doesn't take (any more)
+    response = getattr(e, 'response', None)
+    refused = response is not None and response.status_code in (401, 403) and response.url.endswith('/auth')
+    return refused or isinstance(e, KeyError) and e.args == ('Auth',)
+
 try:
     result = run()
-except BaseException:
-    result = {'error': 'Find Hub request failed or timed out. Try again later.'}
+except BaseException as e:
+    result = {'signedOut': True} if signed_out(e) else {'error': 'Find Hub request failed or timed out. Try again later.'}
 finally:
     signal.alarm(0)
     for driver in DRIVERS:

@@ -77,11 +77,11 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.map((p) => p.id),
-    ['mail', 'calendar', 'beeper', 'drive', 'pass'],
-    "banks and Find Hub can't be connected from nothing yet: not listed",
+    ['email', 'mail', 'calendar', 'beeper', 'drive', 'pass', 'findhub'],
+    "banks can't be connected from nothing yet: not listed",
   )
   assert.deepEqual(
-    { ...r.json[1], icon: '' },
+    { ...r.json[2], icon: '' },
     { id: 'calendar', name: 'Proton Calendar', description: 'Your Proton calendars and what’s in them.', icon: '', category: 'calendar', by: null, unofficial: true },
   )
   for (const p of r.json) {

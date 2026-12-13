@@ -10,7 +10,6 @@ import { Manifest } from '@shared/plugin'
 import { Flow } from '../flow'
 import { connectorDir, type McpSpec } from './common'
 import { driveTools } from '../../../plugins/drive'
-import { findhub } from '../../../plugins/findhub'
 
 test('what a tool does: the manifest, else what its server says, and what nobody looked at asks', () => {
   const plugin = {
@@ -101,9 +100,7 @@ test('bank: jwt signs with RS256; client maps errors without leaking bodies', as
 test('what igor can’t sign in to itself shows up, and connects, only with what was linked elsewhere', async () => {
   const flow = new Flow(0, () => {})
   assert.equal(bank.available!(), false)
-  assert.equal(findhub.available!(), false)
   await assert.rejects(bank.connect!(flow), /No bank is linked/)
-  await assert.rejects(findhub.connect!(flow), /isn’t signed in to Google/)
 
   const linked = (name: string) => ({ id: name, aspsp: { name, country: 'FI' }, sessionId: 's', accounts: [], expiresAt: '2099-01-01T00:00:00Z' })
   await new Store(connectorDir('bank')).update((d) => {
