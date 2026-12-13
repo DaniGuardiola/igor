@@ -207,10 +207,10 @@ test('show_action: a checked card in the reply, an igor.action event, and a line
     assert.equal(actions.length, 1)
     assert.deepEqual((actions[0].data.value as any).part, card)
     assert.match((actions[0].data.value as any).toolCallId, /^call-/)
-    // the Matrix reply: the text around the cards (cards don't split a reply), then the card
+    // for Matrix: what it said, and the card
     const reply = k.outbound.at(-1)!
     assert.equal(reply.kind, 'reply')
-    assert.deepEqual(reply.message.parts, [{ type: 'text', text: 'You could connect your calendar.\n\nTap it when you like.' }, card])
+    assert.deepEqual(reply.message.parts, [{ type: 'text', text: 'You could connect your calendar.' }, card, { type: 'text', text: 'Tap it when you like.' }])
   } finally {
     await k.dispose()
   }
