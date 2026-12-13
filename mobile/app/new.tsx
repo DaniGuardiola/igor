@@ -16,7 +16,7 @@ export default function NewAssistant() {
   const name = assistant.name.trim()
   const isMaking = make.isPending || make.isSuccess
   const meet = () => {
-    if (name && brain && !isMaking) make.mutate({ ...assistant, brain: brain.id }, { onSuccess: ({ slug }) => router.replace({ pathname: '/a/[slug]', params: { slug } }) })
+    if (name && brain && !isMaking) make.mutate({ ...assistant, brain }, { onSuccess: ({ slug }) => router.replace({ pathname: '/a/[slug]', params: { slug } }) })
   }
   return (
     <Page title="New assistant">

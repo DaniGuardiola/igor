@@ -90,7 +90,7 @@ function Another({ brains }: { brains: BrainStatus[] }) {
   const isMaking = make.isPending || make.isSuccess
   const meet = () => {
     if (!name || !brain || isMaking) return
-    make.mutate({ ...assistant, brain: brain.id }, { onSuccess: ({ slug }) => void navigate({ to: '/a/$slug', params: { slug }, replace: true, viewTransition: true }) })
+    make.mutate({ ...assistant, brain }, { onSuccess: ({ slug }) => void navigate({ to: '/a/$slug', params: { slug }, replace: true, viewTransition: true }) })
   }
   return (
     <StepFrame closable onBack={provider && back}>

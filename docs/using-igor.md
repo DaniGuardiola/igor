@@ -119,8 +119,9 @@ They use it for whatever no plugin covers: booking forms, shops, portals.
 
 ## Assistants
 
-Press **New assistant** and give them a name. A picture and what they're for are optional. They say hello, and you
-take it from there: tell them how you'd like them to be, or ask them to draw their own picture.
+Press **New assistant** and give them a name. A picture and what they're for are optional, and you can pick the provider
+and model they think with. They say hello, and you take it from there: tell them how you'd like them to be, or ask them to draw their
+own picture.
 
 Their settings have their picture, name and what they're for on top, and a page each for the rest: their instructions (plain text
 you can edit whenever you like), which provider and model they think with, when they ask first, the plugins they can use, their

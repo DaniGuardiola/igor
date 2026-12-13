@@ -69,7 +69,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const provider = step === 'providers' ? brains.find((b) => b.id === open) : undefined
   const meet = () => {
     if (!used || isMaking) return
-    make.mutate({ ...assistant, brain: used.id }, { onSuccess: ({ slug }) => void navigate({ to: '/a/$slug', params: { slug }, replace: true, viewTransition: true }) })
+    make.mutate({ ...assistant, brain: used }, { onSuccess: ({ slug }) => void navigate({ to: '/a/$slug', params: { slug }, replace: true, viewTransition: true }) })
   }
 
   return (

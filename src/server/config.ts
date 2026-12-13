@@ -122,7 +122,7 @@ const defaults: Settings = {
     defaultModel: 'claude-opus-5-5',
   },
   codex: {
-    defaultModel: 'gpt-6.1-sol',
+    defaultModel: 'gpt-6.3-astra',
   },
   computer: {
     colimaProfile: 'igor',
