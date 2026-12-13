@@ -22,8 +22,8 @@ export type McpLaunch =
       command: string
       args: string[]
       env: NodeJS.ProcessEnv
-      /** what it got that isn't to be read in the log or in an error */
-      secrets?: string[]
+      /** what it got that isn't to be read in the log or in an error; there may be more while it runs */
+      secrets?: Set<string>
       cwd?: string
       /** the program is fetched before it runs (npx, uvx): the first start may take minutes */
       downloads?: boolean
@@ -34,6 +34,7 @@ export type McpLaunch =
       transport: 'http'
       url: string
       headers?: Record<string, string>
+      secrets?: Set<string>
       /** signed in on the service's page (plugins/oauth.ts), and what it's asked with then */
       authProvider?: OAuthClientProvider
       fetch?: typeof fetch
@@ -106,7 +107,7 @@ export class McpConnection {
   private lastFailureAt = 0
   private active: ActiveCall[] = []
   private requests = 0
-  private secrets: string[] = []
+  private secrets = new Set<string>()
   lastError: string | null = null
   tools: McpTool[] | null = null
 
@@ -291,7 +292,7 @@ export class McpConnection {
       this.noteFailure((e as Error).message)
       throw e
     }
-    this.secrets = secretsOf(launch)
+    this.secrets = launch.secrets ?? new Set()
     const client = new Client({ name: 'igor', version: '0.1.0' }, { capabilities: { elicitation: {} } })
     client.setRequestHandler(ElicitRequestSchema, async (req) => this.elicit(req.params as ElicitParams))
     this.o.setup?.(client)
@@ -377,7 +378,7 @@ export class McpConnection {
     return line ? `${this.name} stopped right away. It said: ${line.trim().slice(0, 200)}` : null
   }
 
-  private hide = (text: string) => redact(text, this.secrets)
+  private hide = (text: string) => redact(text, longestFirst(this.secrets))
 
   /** somebody stopped waiting for it, or waited long enough */
   private ended(signal: AbortSignal): Error {
@@ -545,11 +546,8 @@ class GroupStdioTransport implements Transport {
   }
 }
 
-/** the longest first: one may be a part of another. A key in a header often comes after a word, one in a file has lines. */
-const secretsOf = (launch: McpLaunch): string[] =>
-  (launch.transport === 'http' ? Object.values(launch.headers ?? {}).flatMap((v) => [v, ...v.split(' ')]) : (launch.secrets ?? []).flatMap((v) => [v, ...v.split('\n').map((l) => l.trim())])).sort(
-    (a, b) => b.length - a.length,
-  )
+/** one may be a part of another, and one in a file has lines */
+const longestFirst = (secrets: Set<string>) => [...secrets].flatMap((v) => [v, ...v.split('\n').map((l) => l.trim())]).sort((a, b) => b.length - a.length)
 
 /** what a server says when it refuses, out of the JSON around it; a page for a browser and "404: Not Found" say nothing */
 function refusal(text: string, code = 0): string {

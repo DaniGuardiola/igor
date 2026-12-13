@@ -62,8 +62,13 @@ test('a connector from npm: the package is checked, its values stay when the way
 })
 
 test('its keys are known when it runs, so that nobody reads them in an error', () => {
-  const launch = launchFor({ kind: 'command', command: process.execPath, args: [], env: { TOKEN: 'made-up' } })
-  assert.deepEqual(launch.transport === 'stdio' && launch.secrets, ['made-up'])
+  const secrets = (t: Parameters<typeof launchFor>[0]) => [...launchFor(t).secrets!].filter(Boolean)
+  const env = (...values: string[]) => secrets({ kind: 'command', command: process.execPath, args: [], env: Object.fromEntries(values.map((v, i) => [`V${i}`, v])) })
+  assert.deepEqual(env('made-up', '/made+up/key=='), ['made-up', '/made+up/key=='])
+  assert.deepEqual(secrets({ kind: 'url', url: 'https://example.com/mcp', headers: { Authorization: 'Token made-up' } }), ['Token made-up', 'Token', 'made-up'])
+  // but where things are can be read
+  assert.deepEqual(env(path.join(paths.home, 'Notes'), '~/Notes', 'http://boat.local:8123', 'https://example.com'), [])
+  assert.deepEqual(env('https://hooks.example.com/made/up', 'https://example.com?key=made-up', 'https://sam:made-up@example.com/x'), ['/made/up', '?key=made-up', 'https://sam:made-up@example.com/x'])
 })
 
 test("npm's errors in plain words", () => {

@@ -25,7 +25,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const owner = { name: 'Sam', timezone: 'Europe/Lisbon' }
 let n = 0
 function launch(id: string, { values = {}, hosts = ['api.example.com'], data = path.join(tmp, `data-${++n}`), dir = path.join(FIXTURES, id) } = {}, ...more: [WayOut?, string?]) {
-  return launchPlugin({ id, dir, data, hosts, given: { id, values, owner } }, ...more)
+  return launchPlugin({ id, dir, data, hosts, given: { id, values, owner }, secrets: new Set(Object.values(values)) }, ...more)
 }
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} }

@@ -482,8 +482,9 @@ until the owner picks one.
   (`secrets/screen-password`) and an origin no page has; the proxy adds both. igor shows nothing as the screen before
   it has proved to be this computer's (`whoAnswers`), and takes another port when somebody else is there.
 - A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
-- What the owner gave a plugin (a key in its settings or its headers) is taken out of everything its program prints and of every error, before
-  the log or an assistant gets it (`redact`).
+- A plugin's keys are taken out of what its program prints and of every error, before the log, the owner or an assistant gets it
+  (`redact`): what its manifest or a question of it doesn't ask for as plain text, and what it has igor keep. In the owner's own plugins
+  it's every variable and header, but not where something is (a path, the computer an address leads to). One under 8 characters stays.
 - What others wrote (the news a watch waited for, a helper's report) is given to an assistant between a start and an end with a random id in
   them (`threads/quoted.ts`), as information, and the task stands after it. `prompts/base.md` says only the owner gives a go-ahead.
 - Approvals hold for tools. In the computer's browser and shell nothing stops an assistant: not to pay or send there without a yes is an

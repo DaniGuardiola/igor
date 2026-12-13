@@ -227,7 +227,7 @@ test('what igor gave a program is neither in the log nor in what an assistant re
       command: process.execPath,
       args: ['-e', 'console.error(`Error: ${process.env.API_KEY} is invalid\\n${process.env.PEM}`); process.exit(1)'],
       env: childEnv(given),
-      secrets: Object.values(given),
+      secrets: new Set(Object.values(given)),
     }),
     log: { debug: keep, info: keep, warn: keep, error: keep },
   })
@@ -240,7 +240,7 @@ test('a server that repeats the key it was asked with', async () => {
   const answers = http.createServer((req, res) => res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: `No such key: ${req.headers['x-key']}` })))
   await new Promise<void>((r) => answers.listen(0, '127.0.0.1', r))
   try {
-    const c = conn({ launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(answers.address() as AddressInfo).port}/mcp`, headers: { 'X-Key': 'made-up-key-0123' } }) })
+    const c = conn({ launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(answers.address() as AddressInfo).port}/mcp`, headers: { 'X-Key': 'made-up-key-0123' }, secrets: new Set(['made-up-key-0123']) }) })
     assert.equal(textOf(await c.callTool('echo', {}, ctx())), 'No such key: [redacted]')
   } finally {
     answers.close()
@@ -310,6 +310,7 @@ const plugin = (answer: (asked: unknown) => unknown = () => {}, over: Partial<Co
         data: path.join(tmp, 'tides'),
         hosts: ['api.example.com'],
         given: { id: 'tides', values: {}, owner: { name: 'Sam', timezone: 'Europe/Lisbon' } },
+        secrets: new Set(),
       }),
     setup: (client) =>
       client.setRequestHandler(z.object({ method: z.literal('igor/ask'), params: z.any() }) as never, (async (r: { params: unknown }) => ({ value: await answer(r.params) })) as never),

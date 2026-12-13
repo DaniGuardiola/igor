@@ -178,6 +178,43 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
   assert.ok((await c.plugins()).some((p) => p.id === 'tides'))
 })
 
+test('its keys are in no log and no error, whenever it got them; what isn’t one can be read', async (t) => {
+  const igor = await setup(
+    t,
+    pack(
+      { fields: { place: { label: 'Place' }, key: { label: 'Key', kind: 'secret' } } },
+      {
+        'index.ts': code(`
+  async connect({ values, ask }) {
+    const { user, password } = await ask({ title: 'Sign in', fields: [{ key: 'user', label: 'User', kind: 'text' }, { key: 'password', label: 'Password', kind: 'secret' }] })
+    console.error('trying ' + [user, password, values.key].join(' '))
+    if (!password.startsWith('right')) throw new Error(\`\${values.place} refused \${password} of \${user}\`)
+    return { account: user, values: { session: 'made-up-session-1' } }
+  },
+  async check({ values }) {
+    console.error('checking ' + values.session)
+    return { values: { session: values.session + '2' } }
+  },
+  tools: { look: tool({ about: 'Looks.', input: {}, run: async (_, { values }) => { throw new Error(\`\${values.place} refused \${values.session} and \${values.key}\`) } }) },`),
+      },
+    ),
+  )
+  process.env.IGOR_DEBUG = '1'
+  t.after(() => void delete process.env.IGOR_DEBUG)
+  const said = t.mock.method(console, 'log', () => {})
+  const given = { place: 'http://boat.local:8123', key: 'made-up-key-0123' }
+  const steps = await connect(igor, 'tides', [given, { user: 'sam.somebody', password: 'wrong-password-12' }, given, { user: 'sam.somebody', password: 'right-password-99' }])
+  assert.equal(steps.findLast((s) => s.kind === 'ask' && s.title === 'Connect Tides')!.error, 'http://boat.local:8123 refused [redacted] of sam.somebody')
+  const look = async () => run(await tool(igor, 'tides_look'))
+  assert.equal(await look(), 'http://boat.local:8123 refused [redacted] and [redacted]')
+  await igor.c.check('tides')
+  assert.match(readValues('tides')!.session!, /-122/)
+  assert.equal(await look(), 'http://boat.local:8123 refused [redacted] and [redacted]')
+  const log = said.mock.calls.map((c) => String(c.arguments[0])).join('\n')
+  assert.match(log, /tides stderr: trying sam\.somebody \[redacted\] \[redacted\]/)
+  assert.doesNotMatch(log, /-password-|made-up/)
+})
+
 test('when it doesn’t work out, or is cancelled, nothing of it stays', async (t) => {
   const broken = pack({}, { 'index.ts': `throw new Error('no such thing')\n` })
   const igor = await setup(t, broken, pack({ id: 'asks', name: 'Asks', fields: { place: { label: 'Place' } } }))
