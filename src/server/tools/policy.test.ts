@@ -33,14 +33,14 @@ test('never: nothing asks', () => {
   for (const e of ['read', 'write', 'external', 'money', 'destructive'] as const) assert.equal(needsApproval(t(e), 'never', false), false)
 })
 
-test("the owner's per-tool choice wins over effect and mode", () => {
+test("the owner's per-tool choice wins over effect and mode, but “always” on a card isn't more than “always” in settings", () => {
   const ask = { ...t('read'), approval: 'ask' as const }
-  const allow = { ...t('destructive'), approval: 'allow' as const }
-  for (const mode of ['smart', 'always', 'never'] as const) {
-    for (const userInitiated of [true, false]) {
-      assert.equal(needsApproval(ask, mode, userInitiated), true, `ask in ${mode}`)
-      assert.equal(needsApproval(allow, mode, userInitiated), false, `allow in ${mode}`)
-    }
+  const allow = { ...t('external'), approval: 'allow' as const }
+  for (const userInitiated of [true, false]) {
+    for (const mode of ['smart', 'always', 'never'] as const) assert.equal(needsApproval(ask, mode, userInitiated), true, `ask in ${mode}`)
+    assert.equal(needsApproval(allow, 'smart', userInitiated), false)
+    assert.equal(needsApproval(allow, 'never', userInitiated), false)
+    assert.equal(needsApproval(allow, 'always', userInitiated), true, 'they want to be asked before every message')
   }
   // tools that talk to the owner stay free even if marked 'ask'
   assert.equal(needsApproval({ ...t('external', 'send_to_user', 'igor'), approval: 'ask' }, 'always', false), false)
@@ -48,11 +48,11 @@ test("the owner's per-tool choice wins over effect and mode", () => {
   assert.equal(needsApproval({ ...t('money'), approval: undefined }, 'smart', true), true)
 })
 
-test('describeCall uses describe() or a readable default', () => {
-  assert.equal(describeCall({ name: 'mail_send', describe: (a: any) => `Email ${a.to}` }, { to: 'ana@x.com' }), 'Email ana@x.com')
-  assert.equal(describeCall({ name: 'mail_send' }, { to: 'ana@x.com', body: 'hi' }), 'Mail send (to: ana@x.com, body: hi)')
+test('describeCall uses describe() or a readable default', async () => {
+  assert.equal(await describeCall({ name: 'mail_send', describe: (a: any) => `Email ${a.to}` }, { to: 'ana@x.com' }), 'Email ana@x.com')
+  assert.equal(await describeCall({ name: 'mail_send' }, { to: 'ana@x.com', body: 'hi' }), 'Mail send (to: ana@x.com, body: hi)')
   assert.equal(
-    describeCall(
+    await describeCall(
       {
         name: 'x',
         describe: () => {
@@ -63,5 +63,14 @@ test('describeCall uses describe() or a readable default', () => {
     ),
     'X',
   )
-  assert.equal(detailOf({ to: 'a', n: 2 }), 'to: a\nn: 2')
+})
+
+test('the details of a call read like what it sends, without ids', () => {
+  assert.equal(detailOf({ to: 'a', n: 2 }), 'To: a\nN: 2')
+  assert.equal(
+    detailOf({ id: 'INBOX:1', to: ['otto@x.example', 'wren@x.example'], subject: 'Boiler', body: 'Hi Otto,\n\nFriday is fine.' }),
+    'To: otto@x.example, wren@x.example\nSubject: Boiler\n\nHi Otto,\n\nFriday is fine.',
+  )
+  assert.equal(detailOf({ chatID: '331', text: 'On my way' }), 'Text: On my way')
+  assert.equal(detailOf({ eventId: '331' }), 'Event id: 331', 'nothing else to go by')
 })

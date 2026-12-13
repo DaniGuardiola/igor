@@ -41,7 +41,7 @@ export interface ToolDef {
    * one line describing a call for approval cards / UI ("Send an email to ana@x.com: Friday plans").
    * Optional; default is "<name>(<args>)".
    */
-  describe?(args: any): string
+  describe?(args: any): string | Promise<string>
   /** how a call reads in the status line while it runs (the chat's come from ConnectorsService.words); none: `describe` */
   words?: ToolWords
   run(args: any, ctx: ToolContext): Promise<ToolResult>
@@ -50,8 +50,8 @@ export interface ToolDef {
   /** don't show live activity lines for this tool */
   quiet?: boolean
   /**
-   * the owner's per-tool choice on the connector page: 'ask' always asks first (whatever the
-   * agent's approval mode), 'allow' never asks; unset = decided by effect and mode
+   * the owner's per-tool choice: 'ask' always asks first (whatever the agent's approval mode),
+   * 'allow' never asks, unless the agent asks before everything; unset = decided by effect and mode
    */
   approval?: 'ask' | 'allow'
 }

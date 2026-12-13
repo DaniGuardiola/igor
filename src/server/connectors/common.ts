@@ -48,7 +48,7 @@ export interface NativeTool {
   inputSchema: JsonSchema
   /** what it does, when the manifest can't say it */
   annotations?: McpTool['annotations']
-  describe?(args: any): string
+  describe?(args: any): string | Promise<string>
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** overall deadline for one call (default 240 s); the registry limit is set just above it */
   timeoutMs?: number
@@ -72,7 +72,7 @@ export interface McpSpec {
   /** rewrite an upstream tool's description (`about` in the manifest replaces it) */
   descriptions?: Record<string, (upstream: string) => string>
   /** one-line approval summaries per upstream tool, for what `line` in the manifest can't say */
-  describe?: Record<string, (args: any) => string>
+  describe?: Record<string, (args: any) => string | Promise<string>>
   /** rewrite a tool's result (e.g. copy a downloaded file into igor's files folder) */
   transform?: Record<string, (r: ToolResult) => ToolResult | Promise<ToolResult>>
 }

@@ -83,7 +83,7 @@ export function createTools(s: Services): ToolsService {
       if (needsApproval(tool, mode, ctx.userInitiated)) {
         const ok = await s.approvals.request(ctx, {
           toolName: tool.name,
-          title: describeCall(tool, input),
+          title: await describeCall(tool, input),
           detail: detailOf(input),
           effect: tool.effect,
         })
@@ -99,7 +99,7 @@ export function createTools(s: Services): ToolsService {
 
       if (!extras.quiet && tool.origin !== 'igor') {
         try {
-          ctx.activity(tool.words?.doing ?? activityLine(tool.name) ?? describeCall(tool, input))
+          ctx.activity(tool.words?.doing ?? activityLine(tool.name) ?? (await describeCall(tool, input)))
         } catch {}
       }
 

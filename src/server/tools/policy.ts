@@ -1,6 +1,6 @@
 // When does a tool call need the owner's OK? Pure functions, so they are easy to test.
 import { isOpaque } from '@shared/tool-labels'
-import type { ApprovalMode, ToolEffect } from '@shared/types'
+import type { ApprovalMode } from '@shared/types'
 import type { ToolDef } from './types'
 
 /** Tools that talk to the owner directly: never need approval in any mode. */
@@ -10,32 +10,27 @@ const ALWAYS_FREE = new Set(['send_to_user', 'react'])
 const INTERNAL_ORIGINS = new Set(['igor', 'scheduler'])
 
 /**
- * The owner's per-tool choice wins first ('allow' never asks; 'ask' always does, even in 'never'
- * mode, because the owner asked for it on that tool). Otherwise, by mode:
- * smart (default): read/write never ask; external asks only in background runs (not started by a
- *   fresh message from the owner); money/destructive always ask.
- * always: everything that changes something outside igor asks, even right after the owner's message.
+ * The owner's "ask" on a tool wins over everything. Then, by mode:
+ * always: everything that changes something outside igor asks, also what they once said "Always" to on a card.
  * never: nothing asks.
+ * smart (default): what they said "Always" to never asks; read/write neither; external asks only in background
+ *   runs (not started by a fresh message from the owner); money/destructive always ask.
  */
 export function needsApproval(tool: Pick<ToolDef, 'name' | 'origin' | 'effect' | 'approval'>, mode: ApprovalMode, userInitiated: boolean): boolean {
+  const { effect } = tool
   if (ALWAYS_FREE.has(tool.name)) return false
-  if (tool.approval === 'allow') return false
   if (tool.approval === 'ask') return true
   if (mode === 'never') return false
-  const effect: ToolEffect = tool.effect
-  if (effect === 'read') return false
-  if (mode === 'always') return !(effect === 'write' && INTERNAL_ORIGINS.has(tool.origin))
-  // smart
-  if (effect === 'write') return false
-  if (effect === 'external') return !userInitiated
-  return true // money, destructive
+  if (mode === 'always') return effect !== 'read' && !(effect === 'write' && INTERNAL_ORIGINS.has(tool.origin))
+  if (tool.approval === 'allow' || effect === 'read' || effect === 'write') return false
+  return effect !== 'external' || !userInitiated
 }
 
 /** One readable line for a call, used on approval cards and as the default activity line. */
-export function describeCall(tool: Pick<ToolDef, 'name' | 'describe'>, args: unknown): string {
+export async function describeCall(tool: Pick<ToolDef, 'name' | 'describe'>, args: unknown): Promise<string> {
   if (tool.describe) {
     try {
-      const d = tool.describe(args)
+      const d = await tool.describe(args)
       if (d && typeof d === 'string') return truncate(d.trim(), 200)
     } catch {}
   }
@@ -59,17 +54,24 @@ function shortArgs(args: unknown): string {
   return bits.length ? ` (${bits.join(', ')})` : ''
 }
 
-/** Args rendered readably for the expandable approval detail. */
+const isId = (key: string, v: unknown) => /^ids?$|_ids?$|[a-z]I[dD]s?$/.test(key) || (typeof v === 'string' && isOpaque(v))
+const isList = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x !== 'object')
+
+/** What a call says, for the one who has to OK it: "To: a, b", and a letter as a letter. Ids only when there's nothing else. */
 export function detailOf(args: unknown): string {
   if (args === undefined || args === null) return ''
   if (typeof args !== 'object') return String(args)
-  const lines: string[] = []
-  for (const [k, v] of Object.entries(args as Record<string, unknown>)) {
-    if (v === undefined) continue
-    const val = typeof v === 'string' ? v : JSON.stringify(v, null, 2)
-    lines.push(val.includes('\n') ? `${k}:\n${val}` : `${k}: ${val}`)
-  }
-  return truncate(lines.join('\n'), 8000)
+  const all = Object.entries(args as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+  const said = all.filter(([k, v]) => !isId(k, v))
+  const rows = (said.length ? said : all).map(([k, v]) => ({
+    key: humanName(k.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()),
+    text: typeof v === 'string' ? v.trim() : isList(v) ? (v as unknown[]).join(', ') : JSON.stringify(v, null, 2),
+    prose: typeof v === 'string' && (v.includes('\n') || v.length > 80),
+  }))
+  const letters = rows.filter((r) => r.prose)
+  const letter = letters.length === 1 ? letters[0] : null
+  const lines = rows.filter((r) => r !== letter).map(({ key, text }) => (text.includes('\n') ? `${key}:\n${text}` : `${key}: ${text}`))
+  return truncate([lines.join('\n'), letter?.text].filter(Boolean).join('\n\n'), 8000)
 }
 
 export function truncate(s: string, n: number): string {
