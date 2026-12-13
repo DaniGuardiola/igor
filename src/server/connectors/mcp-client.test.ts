@@ -240,7 +240,9 @@ test('a server that repeats the key it was asked with', async () => {
   const answers = http.createServer((req, res) => res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: `No such key: ${req.headers['x-key']}` })))
   await new Promise<void>((r) => answers.listen(0, '127.0.0.1', r))
   try {
-    const c = conn({ launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(answers.address() as AddressInfo).port}/mcp`, headers: { 'X-Key': 'made-up-key-0123' }, secrets: new Set(['made-up-key-0123']) }) })
+    const c = conn({
+      launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(answers.address() as AddressInfo).port}/mcp`, headers: { 'X-Key': 'made-up-key-0123' }, secrets: new Set(['made-up-key-0123']) }),
+    })
     assert.equal(textOf(await c.callTool('echo', {}, ctx())), 'No such key: [redacted]')
   } finally {
     answers.close()

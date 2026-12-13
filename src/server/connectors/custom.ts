@@ -236,7 +236,16 @@ export function launchFor(t: SavedTransport): McpLaunch {
   const [command, args, pkg] = t.kind === 'npm' ? ['npx', ['-y', t.package, ...t.args], t.package] : [t.command, t.args]
   const r = resolveCommand(command)
   if ('error' in r) throw new Error(r.error)
-  return { transport: 'stdio', command: r.bin, args: [...args], env: childEnv(t.env), secrets: new Set(Object.values(t.env).map(secretIn)), cwd: HOME, downloads: downloads(t), explain: (lines) => explainNpm(lines, pkg) }
+  return {
+    transport: 'stdio',
+    command: r.bin,
+    args: [...args],
+    env: childEnv(t.env),
+    secrets: new Set(Object.values(t.env).map(secretIn)),
+    cwd: HOME,
+    downloads: downloads(t),
+    explain: (lines) => explainNpm(lines, pkg),
+  }
 }
 
 /** Cheap readiness: the program exists / the address is usable. The connection itself is checked by starting it. */

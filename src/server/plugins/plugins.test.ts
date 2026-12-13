@@ -282,7 +282,13 @@ async function service(t: TestContext) {
     if (m.method === 'initialize') return void answer({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } })
     if (m.id === undefined) return void res.writeHead(202).end()
     if (m.method === 'tools/list')
-      return void answer({ tools: ['turn_on', 'lights', 'wipe'].map((name) => ({ name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: name === 'lights', destructiveHint: name === 'wipe' ? is.wipes : undefined } })) })
+      return void answer({
+        tools: ['turn_on', 'lights', 'wipe'].map((name) => ({
+          name,
+          inputSchema: { type: 'object' },
+          annotations: { readOnlyHint: name === 'lights', destructiveHint: name === 'wipe' ? is.wipes : undefined },
+        })),
+      })
     answer({ content: [{ type: 'text', text: `${m.params.name} at ${req.url}` }] })
   })
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
