@@ -271,7 +271,7 @@ test('what a plugin says has to have the right shape', async (t) => {
 
 /** an MCP server that takes one key */
 async function service(t: TestContext) {
-  const is = { key: 'k1', url: '' }
+  const is = { key: 'k1', url: '', wipes: undefined as true | undefined }
   const server = http.createServer(async (req, res) => {
     let text = ''
     for await (const part of req) text += part
@@ -282,7 +282,7 @@ async function service(t: TestContext) {
     if (m.method === 'initialize') return void answer({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } })
     if (m.id === undefined) return void res.writeHead(202).end()
     if (m.method === 'tools/list')
-      return void answer({ tools: ['turn_on', 'lights', 'wipe'].map((name) => ({ name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: name === 'lights' } })) })
+      return void answer({ tools: ['turn_on', 'lights', 'wipe'].map((name) => ({ name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: name === 'lights', destructiveHint: name === 'wipe' ? is.wipes : undefined } })) })
     answer({ content: [{ type: 'text', text: `${m.params.name} at ${req.url}` }] })
   })
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
@@ -433,6 +433,25 @@ test('“Never ask” is about what a tool did then', async (t) => {
   await c.disconnect('tides')
   await connect(igor, 'tides')
   assert.deepEqual(await chosen(), { open_gate: 'default', close_gate: 'default', drain: 'default', tell: 'ask' }, 'what they were careful about stays')
+})
+
+test('“Never ask” for the owner’s own server, until it says that a tool deletes for good', async (t) => {
+  const igor = await setup(t)
+  const { c } = igor
+  const server = await service(t)
+  const { id } = await c.create({ name: 'Cellar', transport: { kind: 'url', url: server.url, headers: { Authorization: 'Bearer k1' } } })
+  t.after(() => c.remove(id))
+  const policies = async () => Object.fromEntries((await c.detail(id))!.tools.map((x) => [x.name, x.policy]))
+  await policies()
+  await c.setToolPolicy(id, ['wipe', 'turn_on'], 'allow')
+  assert.deepEqual(await policies(), { turn_on: 'allow', lights: 'default', wipe: 'allow' })
+  server.wipes = true
+  // run in another way, so it's asked again
+  await c.update(id, { transport: { kind: 'url', url: `${server.url}/new`, headers: { Authorization: null } } })
+  assert.deepEqual(await policies(), { turn_on: 'allow', lights: 'default', wipe: 'default' })
+  assert.equal(needsApproval((await tool(igor, `${id}_wipe`))!, 'smart', true), true)
+  await c.setToolPolicy(id, ['wipe'], 'allow')
+  assert.deepEqual((await policies()).wipe, 'allow')
 })
 
 test('when not even the one in use starts, a new version gets another try', async (t) => {

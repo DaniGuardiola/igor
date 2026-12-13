@@ -214,7 +214,8 @@ const CONNECT_TIMEOUT = 60 * 60_000
 const DOWNLOAD_TEST_LIMIT = 90_000
 const UI_DESCRIPTION = 300
 
-type StoredPolicy = Exclude<ToolPolicy, 'default'>
+/** allow-risky: said about a tool that paid or deleted for good already */
+type StoredPolicy = Exclude<ToolPolicy, 'default'> | 'allow-risky'
 interface ToolSpec {
   name: string
   description: string
@@ -337,7 +338,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   /** what the owner has: their own, and what is connected or being connected */
   const had = (def: ConnectorDef) => isCustom(def) || enabled(def.id) || flows.has(def.id)
 
-  // ── per-tool policies: connector_setting.config = {"tools": {"<upstream name>": "ask"|"allow"|"off"}} ──
+  // ── per-tool policies: connector_setting.config = {"tools": {"<upstream name>": StoredPolicy}} ──
   function readConfig(id: string): Record<string, unknown> {
     const row = getDb().prepare('SELECT config FROM connector_setting WHERE id = ?').get(id) as { config: string } | undefined
     try {
@@ -351,7 +352,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   function policies(id: string): Record<string, StoredPolicy> {
     const t = readConfig(id).tools
     const out: Record<string, StoredPolicy> = {}
-    if (t && typeof t === 'object') for (const [k, v] of Object.entries(t)) if (v === 'ask' || v === 'allow' || v === 'off') out[k] = v
+    if (t && typeof t === 'object') for (const [k, v] of Object.entries(t)) if (v === 'ask' || v === 'allow' || v === 'allow-risky' || v === 'off') out[k] = v
     return out
   }
 
@@ -363,12 +364,12 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       .run(id, enabled(id) ? 1 : 0, JSON.stringify(config))
   }
 
-  const isRisky = (effect: ToolEffect | 'off') => effect === 'money' || effect === 'destructive'
+  const isRisky = (effect?: ToolEffect) => effect === 'money' || effect === 'destructive'
 
-  /** "Never ask" was said about what a tool did then */
-  function dropAllowed(id: string, over: (tool: string) => boolean) {
-    const kept = Object.entries(policies(id)).filter(([tool, policy]) => policy !== 'allow' || !over(tool))
-    writePolicies(id, Object.fromEntries(kept))
+  /** "Never ask" was said about what a tool did then: one that pays or deletes for good only since goes by the default again */
+  function policyNow(stored: StoredPolicy | undefined, effect: ToolEffect): ToolPolicy {
+    if (stored === 'allow-risky') return 'allow'
+    return !stored || (stored === 'allow' && isRisky(effect)) ? 'default' : stored
   }
 
   /** why a plugin of the owner's may not run any more, or null */
@@ -404,7 +405,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     Object.defineProperty(out, 'approval', {
       enumerable: true,
       get: () => {
-        const p = policies(def.id)[tool]
+        const p = policyNow(policies(def.id)[tool], t.effect)
         return p === 'ask' || p === 'allow' ? p : undefined
       },
     })
@@ -731,7 +732,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       label: labelIn(def, t.name),
       description: trimDescription(t.description, UI_DESCRIPTION),
       effect: t.effect,
-      policy: pol[t.name] ?? 'default',
+      policy: policyNow(pol[t.name], t.effect),
     }))
     const transport = isCustom(def) ? readTransport(def.id) : null
     return { ...base, tools, toolsKnown: list !== null || promised.length > 0, hosts: def.manifest?.hosts ?? [], transport: transport ? maskTransport(transport) : null }
@@ -947,16 +948,9 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     catalogue,
     busy: (id) => (conns.get(id)?.busy ?? 0) > 0,
     replaced(id) {
-      const before = plugins.get(id)!
-      const tools = cachedTools(before) ?? []
       usePlugin(id)
-      const is = plugins.get(id)!
-      dropAllowed(id, (name) => {
-        const t = tools.find((x) => x.name === name) ?? { name }
-        return isRisky(effectOf(is, t)) && !isRisky(effectOf(before, t))
-      })
       kvDelete(`connector.tools.${id}`)
-      void startOver(is)
+      void startOver(plugins.get(id)!)
       changed()
     },
     pulled({ manifest: { id, name } }, why) {
@@ -1083,7 +1077,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       try {
         await def.disconnect?.()
       } finally {
-        dropAllowed(id, () => true)
+        // the next account there is another one
+        writePolicies(id, Object.fromEntries(Object.entries(policies(id)).filter(([, p]) => !p.startsWith('allow'))))
         if (builtinById.has(id)) writeLinked(id, null)
         else {
           plugins.delete(id)
@@ -1150,6 +1145,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       const map = policies(id)
       for (const tool of tools) {
         if (policy === 'default') delete map[tool]
+        else if (policy === 'allow' && isRisky((list ?? promisedTools(def)).find((t) => t.name === tool)?.effect)) map[tool] = 'allow-risky'
         else map[tool] = policy
       }
       writePolicies(id, map)
