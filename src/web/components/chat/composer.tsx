@@ -16,6 +16,7 @@ import { Confirm } from '../ui/dialog'
 import { Spinner } from '../ui/spinner'
 import { useAttachments, type Attachment } from './attachments'
 import { useViewer, Viewer } from './viewer'
+import { joinWords, useVoiceNote } from './voice-note'
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void
@@ -39,8 +40,6 @@ interface ComposerProps {
 /** a finger, and no keys to type on: a keyboard comes up over the chat when the box has the focus */
 const isTouch = () => matchMedia('(pointer: coarse)').matches
 
-const join = (a: string, b: string) => [a.trimEnd(), b].filter(Boolean).join(' ')
-
 /** What's typed while nothing that takes words has the focus goes to the composer. */
 const isForUs = (e: KeyboardEvent) =>
   (e.key.length === 1 || e.key === 'Dead') &&
@@ -49,20 +48,27 @@ const isForUs = (e: KeyboardEvent) =>
   !document.activeElement?.closest('input, textarea, select, iframe, [contenteditable]') &&
   !document.querySelector('[role=dialog], [role=alertdialog], [role=menu], [role=listbox]')
 
+/** The browser asks before a reload: it would stop what's on its way. */
+function useStay(on: boolean) {
+  useEffect(() => {
+    if (!on) return
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [on])
+}
+
 export function Composer({ threadId, running, placeholder, last, onSend, onStop, ref }: ComposerProps) {
   const [draft] = useState(() => readDraft(threadId))
   const [text, setText] = useState(draft.text)
   const [reply, setReply] = useState(draft.reply)
   const { files, add: addFiles, upload, remove, clear } = useAttachments(threadId)
-  const [transcribing, setTranscribing] = useState(false)
   const [stopping, setStopping] = useState(false)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const voiceNotes = useVoiceNotes()
   const [askSetUp, setAskSetUp] = useState(false)
-  /** a recording that couldn't become text: it can be tried again */
-  const [kept, setKept] = useState<{ recording: Blob; send: boolean } | null>(null)
 
   const ready = useMemo(() => files.flatMap((f) => f.uploaded ?? []), [files])
   const settled = ready.length === files.length
@@ -75,23 +81,14 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
     const t = setTimeout(save, 300)
     return () => clearTimeout(t)
   }, [text, ready, reply, save])
-  const alive = useRef(false)
   useEffect(() => {
-    alive.current = true
     window.addEventListener('pagehide', save)
     return () => {
-      alive.current = false
       window.removeEventListener('pagehide', save)
       save()
     }
   }, [save])
-  // a reload would stop what's uploading
-  useEffect(() => {
-    if (settled) return
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', ask)
-    return () => window.removeEventListener('beforeunload', ask)
-  }, [settled])
+  useStay(!settled)
 
   if (stopping && !running) setStopping(false)
 
@@ -182,31 +179,11 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   /** what the recording is for, when it ends by itself: to be read first */
   const sends = useRef(false)
 
-  const transcribe = async (recording: Blob, isToSend: boolean) => {
-    if (recording.size < 1200) return
-    setKept(null)
-    setTranscribing(true)
-    try {
-      const ext = recording.type.includes('mp4') ? 'm4a' : recording.type.includes('ogg') ? 'ogg' : 'webm'
-      const said = (await api.transcribe(recording, `voice-note.${ext}`)).text.trim()
-      if (!said) toast('Didn’t catch anything in that recording.')
-      else if (alive.current) heard.current(said, isToSend)
-      // the page is gone meanwhile
-      else if (isToSend) onSend(said, [])
-      else writeDraft(threadId, { ...now.current, text: join(now.current.text, said) })
-    } catch (e) {
-      setKept({ recording, send: isToSend })
-      toast.error(humanError(e))
-    } finally {
-      setTranscribing(false)
-    }
-  }
-  /** with the box as it is by then */
-  const heard = useRef((_said: string, _isToSend: boolean) => {})
-  useEffect(() => {
-    heard.current = (said, isToSend) => (isToSend && settled ? send(join(text, said)) : put(join(text, said)))
-  })
-  const voice = useVoiceRecorder((blob) => void transcribe(blob, sends.current))
+  // with the box as it is by then
+  const note = useVoiceNote(threadId, (said, isToSend) => (isToSend && settled ? send(joinWords(text, said)) : put(joinWords(text, said))))
+  const isWriting = note.state === 'writing'
+  useStay(isWriting)
+  const voice = useVoiceRecorder((blob) => note.write(blob, sends.current, (words) => onSend(words, [])))
 
   const startVoice = async () => {
     if (voiceNotes.data && !voiceNotes.data.isSetUp) return setAskSetUp(true)
@@ -259,20 +236,20 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             rows={1}
-            placeholder={transcribing ? 'Writing down what you said…' : placeholder}
+            placeholder={isWriting ? 'Writing down what you said…' : placeholder}
             aria-label="Message"
             enterKeyHint={isTouch() ? 'enter' : 'send'}
             className="block max-h-60 min-h-[52px] w-full resize-none bg-transparent px-4 pt-[15px] pb-1 text-[16px] leading-[1.45] outline-none placeholder:text-subtle-foreground sm:text-[15.5px]"
           />
         )}
 
-        {kept && !isRecording ? (
+        {note.state === 'failed' && !isRecording ? (
           <div role="status" className="mx-2 mb-2 flex items-center gap-2 rounded-2xl bg-muted py-1.5 pr-1.5 pl-3.5 text-[13.5px]">
             <span className="min-w-0 flex-1">Your recording is still here.</span>
-            <Button variant="outline" size="sm" onClick={() => void transcribe(kept.recording, kept.send)}>
+            <Button variant="outline" size="sm" onClick={() => void note.retry()}>
               Try again
             </Button>
-            <Button variant="quiet" size="icon-sm" aria-label="Delete the recording" onClick={() => setKept(null)}>
+            <Button variant="quiet" size="icon-sm" aria-label="Delete the recording" onClick={note.drop}>
               <X />
             </Button>
           </div>
@@ -308,8 +285,8 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
                 <Paperclip strokeWidth={1.75} />
               </Button>
               {voice.supported ? (
-                <Button variant="quiet" size="icon" aria-label="Record a voice note" tooltip="Voice note" onClick={startVoice} disabled={transcribing}>
-                  {transcribing ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
+                <Button variant="quiet" size="icon" aria-label="Record a voice note" tooltip="Voice note" onClick={startVoice} disabled={isWriting}>
+                  {isWriting ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
                 </Button>
               ) : null}
               <div className="flex-1" />
