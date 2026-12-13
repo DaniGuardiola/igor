@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
-import { Animated, Pressable, ScrollView, Text as RNText, View as RNView, type Role } from 'react-native'
+import { Animated, Pressable, ScrollView, Text as RNText, useWindowDimensions, View as RNView, type Role } from 'react-native'
 import Reanimated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
@@ -33,6 +33,8 @@ export const Scroll = ({ className, children, label }: Box) => (
 )
 
 const InText = createContext(false)
+/** how high a line of a message is (./markdown.tsx) */
+export const LINE = 26
 
 /** A browser's lines are 1.5 high unless the class says otherwise. Inter's own height is what "tight" means, and that never cuts a letter when the phone's text is large. */
 const OWN_LEADING = /(^| )(leading-|text-(xs|sm|base|lg|\d?xl)( |$))/
@@ -302,8 +304,9 @@ export function Fold({ height, children }: { height: number; children: ReactNode
 /** Somebody is about to say something: as high as a line of what they write. */
 export function Typing() {
   const at = useLoop(1200)
+  const { fontScale } = useWindowDimensions()
   return (
-    <RNView className="h-[26px] flex-row items-center gap-1" importantForAccessibility="no-hide-descendants">
+    <RNView style={{ height: LINE * fontScale }} className="flex-row items-center gap-1" importantForAccessibility="no-hide-descendants">
       {[0.1, 0.25, 0.4].map((from) => (
         <Animated.View
           key={from}

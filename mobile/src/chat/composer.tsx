@@ -64,18 +64,23 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
   useEffect(() => void (now.current = draft))
   useEffect(() => () => writeDraft(threadId, now.current), [threadId])
 
+  const focus = () => {
+    // it may be in there with the keyboard put away: then only coming again brings that
+    field.current?.blur()
+    field.current?.focus()
+  }
   useImperativeHandle(ref, () => ({
     setText: (text) => {
       setDraft((d) => ({ ...d, text }))
-      field.current?.focus()
+      focus()
     },
     reply: (reply) => {
       setDraft((d) => ({ ...d, reply }))
-      field.current?.focus()
+      focus()
     },
     takeBack: (m) => {
       setDraft((d) => ({ text: [m.text, d.text].filter(Boolean).join('\n\n'), files: [...m.files, ...d.files], reply: m.reply }))
-      field.current?.focus()
+      focus()
     },
   }))
 

@@ -4,7 +4,7 @@ import remend from 'remend'
 import { useCSSVariable, useUniwind } from 'uniwind'
 import { withoutHalfTable, withoutPictures } from '@client/markdown'
 import { follow } from './actions'
-import { InBubble } from './base'
+import { InBubble, LINE } from './base'
 import { source } from './source'
 
 const picture = ({ url }: { url: string }) => source(url)
@@ -50,7 +50,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
   const words = withoutPictures(text)
   const code = { operator: fg, punctuation: fg, variable: fg, embedded: fg, ...(useUniwind().theme === 'dark' ? CODE.dark : CODE.light) }
   // the numbers of .prose-igor
-  const body = { color: fg, fontFamily: 'Inter', fontSize: 16, lineHeight: 26, marginTop: 0, marginBottom: 12 }
+  const body = { color: fg, fontFamily: 'Inter', fontSize: 16, lineHeight: LINE, marginTop: 0, marginBottom: 12 }
   const heading = (fontSize: number) => ({ ...body, fontSize, lineHeight: fontSize * 1.3, fontWeight: '600', marginTop: 8 })
   const mono = { fontFamily: 'Geist Mono', color: fg, backgroundColor: apart }
   return (

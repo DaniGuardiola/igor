@@ -94,9 +94,13 @@ const replyIn = (parts: MessagePart[]) => parts.find((p) => p.type === 'reply')
 function Reactions({ of, onReact, className }: { of: string[]; onReact?: (emoji: string) => void; className?: string }) {
   const [old] = useState(of)
   if (!of.length) return null
-  const look = cn('h-7 min-w-8 items-center justify-center rounded-full border-2 border-background px-1.5', onReact ? 'bg-bubble' : 'bg-bubble-theirs')
+  const look = cn('min-h-7 min-w-8 items-center justify-center rounded-full border-2 border-background px-1.5 py-0.5', onReact ? 'bg-bubble' : 'bg-bubble-theirs')
   const pill = (emoji: string) => {
-    const face = <Text className="text-[14px] leading-none">{emoji}</Text>
+    const face = (
+      <Text className="text-[14px] leading-tight" label={onReact ? undefined : `Reacted with ${emoji}`}>
+        {emoji}
+      </Text>
+    )
     return onReact ? (
       <Press label={`Take back ${emoji}`} onPress={() => onReact(emoji)} className={look}>
         {face}
