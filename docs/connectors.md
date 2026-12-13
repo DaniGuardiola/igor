@@ -12,7 +12,7 @@ Reading never asks you, sending something for you from background work does, and
 plugin's page lists all it can do: there you can have a whole kind, or single things, always ask, never ask, or turn them off.
 
 When one needs you, there's a dot beside **Plugins**, and its page says why, with a button for what helps. If a sign-in runs out on a
-day that's known, like a bank's, igor tells you a week before. **Use another account** and **Disconnect** are behind its **⋯**.
+day that's known, like a bank's, igor tells you a week before. **Use another account** (or **Change…**) and **Disconnect** are behind its **⋯**.
 
 Some plugins are made by other people. Their code is reviewed before it's listed, runs shut off from the rest of your Mac, and reaches
 only the sites its page names. They open on their page first, so you see whose they are before you connect them. Plugins update by

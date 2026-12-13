@@ -265,7 +265,7 @@ It has to be the service's own server, or one at an address the owner types.
 | `via` | "Through …" on its page, when that isn't its name |
 | `noun` | "Searched …" in the chat, when that isn't its name |
 | `try` | a first thing to ask |
-| `again` | what connecting it once more is for, like "Add or renew a bank". Without it, "Use another account" |
+| `again` | what connecting it once more is for, like "Add or renew a bank". Without it, "Use another account", or "Change…" when it has `fields` |
 | `hosts` | it has code, and up to 10 names it can reach, over https |
 | `server` | `url` and `headers` of an MCP server, with `{field}` for what the owner typed |
 | `oauth` | sign in on the service's page. `scope`: what to ask for. `params`: more for the address of the sign-in page. `own: true`: the owner brings a client ID and secret. `clientId`: one you registered |

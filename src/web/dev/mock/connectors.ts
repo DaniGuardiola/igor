@@ -227,7 +227,7 @@ export function resetConnectors(fresh: boolean) {
           link: {
             ...(c.state === 'disabled' ? { via: LINKS[c.id]!.via, account: null, extra: null } : LINKS[c.id]!),
             fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : c.id === 'bank' ? { kind: 'connect', label: 'Renew' } : null,
-            again: c.id === 'bank' ? 'Add, renew or remove a bank' : 'Use another account',
+            again: c.id === 'bank' ? 'Add, renew or remove a bank' : c.id === 'weather' ? 'Change…' : 'Use another account',
             step: null,
           },
         },

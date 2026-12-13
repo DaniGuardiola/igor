@@ -160,7 +160,7 @@ function More({ c, onConnect }: PageProps) {
       <Menu
         label="More"
         items={[
-          !!c.link && { label: c.link.again, onPress: () => onConnect(true) },
+          !!c.link?.again && { label: c.link.again, onPress: () => onConnect(true) },
           c.custom ? { label: 'Turn off', onPress: () => toggle.mutate({ id: c.id, enabled: false }) } : { label: 'Disconnect', onPress: () => setLeaving(true), destructive: true },
         ]}
       />

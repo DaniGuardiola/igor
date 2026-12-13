@@ -10,7 +10,7 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
-import { bareTool, effectIn, labelOf, toolLabel, toolName } from '@shared/plugin'
+import { bareTool, effectIn, labelOf, toolLabel, toolName, type Manifest } from '@shared/plugin'
 import { settings } from '../config'
 import { ownerTimezone } from '../owner'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
@@ -180,6 +180,12 @@ export function withDeadline(name: string, p: Promise<ToolResult>, signal: Abort
     clearTimeout(timer)
     if (onAbort) signal.removeEventListener('abort', onAbort)
   })
+}
+
+/** what connecting it once more is for; null: it asks for nothing */
+function againOf(m: Manifest | null): string | null {
+  if (m?.again || m?.fields) return m.again ?? 'Change…'
+  return !m || m.builtin || m.hosts || m.oauth ? 'Use another account' : null
 }
 
 /** soonest first */
@@ -527,7 +533,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       account: linked?.account ?? null,
       extra: [linked?.extra, until && `until ${dayOf(until.at)}`].filter(Boolean).join(' · ') || null,
       fix,
-      again: def.manifest?.again ?? 'Use another account',
+      again: againOf(def.manifest),
       step: flows.get(def.id)?.step ?? null,
     }
   }
