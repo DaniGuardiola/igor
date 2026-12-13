@@ -482,6 +482,8 @@ until the owner picks one.
   (`secrets/screen-password`) and an origin no page has; the proxy adds both. igor shows nothing as the screen before
   it has proved to be this computer's (`whoAnswers`), and takes another port when somebody else is there.
 - A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
+- What the owner gave a plugin (a key in its settings or its headers) is taken out of everything its program prints and of every error, before
+  the log or an assistant gets it (`redact`).
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
 - The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
   folders (`shared-folders.ts`): the rest of its home can't get into a prompt, a note or a message that way.

@@ -142,6 +142,19 @@ test('stopping a call reaches the plugin', async () => {
   await c.stop()
 })
 
+test('what it was given is hidden when something goes wrong', async () => {
+  const dir = path.join(tmp, 'tells')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(
+    path.join(dir, 'index.ts'),
+    `import { definePlugin, tool } from 'igor/plugin'
+     export default definePlugin({ tools: { look: tool({ about: 'Looks.', input: {}, run: async (_, { values }) => { throw new Error('No sea for ' + values.key) } }) } })`,
+  )
+  const c = connection(await launch('tells', { dir, values: { key: 'made-up-key-0123' } }))
+  assert.equal(textOf(await c.callTool('look', {}, ctx())), 'No sea for [redacted]')
+  await c.dispose()
+})
+
 test('one that never ends is stopped, one that ends is started again', async () => {
   const c = connection(await launch('tides'), 1_500)
   await c.listTools()

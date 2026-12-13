@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { explainNpm, readValues, writeValues } from './common'
 import { paths } from '../config'
 import { PLUGIN_ID } from '@shared/plugin'
-import { downloads, maskTransport, resolveTransport, slugId } from './custom'
+import { downloads, launchFor, maskTransport, resolveTransport, slugId } from './custom'
 import { nvmDirs, programDirs } from './proc'
 
 const nodeBin = path.join(paths.helpers, 'node-bin')
@@ -59,6 +59,11 @@ test('a connector from npm: the package is checked, its values stay when the way
   const asCommand = resolveTransport({ kind: 'command', command: 'npx', args: ['-y', '@scope/server'], env: { TOKEN: null } }, npm)
   assert.deepEqual(asCommand.kind === 'command' && asCommand.env, { TOKEN: 'secret' })
   assert.deepEqual([downloads(npm), downloads(asCommand), downloads({ kind: 'command', command: '/opt/x/server', args: [], env: {} })], [true, true, false])
+})
+
+test('its keys are known when it runs, so that nobody reads them in an error', () => {
+  const launch = launchFor({ kind: 'command', command: process.execPath, args: [], env: { TOKEN: 'made-up' } })
+  assert.deepEqual(launch.transport === 'stdio' && launch.secrets, ['made-up'])
 })
 
 test("npm's errors in plain words", () => {

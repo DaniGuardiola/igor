@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { trimLog } from './log'
+import { redact, trimLog } from './log'
 
 test('a log that has grown too big starts over, for whoever has it open too', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'igor-log-')), 'igor.log')
@@ -17,4 +17,9 @@ test('a log that has grown too big starts over, for whoever has it open too', ()
   fs.closeSync(fd)
   assert.equal(fs.readFileSync(file, 'utf8'), 'new\n')
   assert.equal(fs.readFileSync(`${file}.1`, 'utf8'), 'old\n')
+})
+
+test('redact hides secrets and bearers in error text', () => {
+  assert.equal(redact('failed: token=abcdefgh12345678 here', ['abcdefgh12345678']), 'failed: token=[redacted] here')
+  assert.equal(redact('Authorization: Bearer 0123456789abcdef'), 'Authorization: Bearer [redacted]')
 })
