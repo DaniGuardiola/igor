@@ -172,7 +172,10 @@ export function useDisconnect(id: string) {
   return useMutation({
     mutationFn: () => api.disconnectConnector(id),
     onSuccess: (c) => storeConnector(qc, c),
-    onSettled: () => void qc.invalidateQueries({ queryKey: keys.connectors }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.connectors })
+      void qc.invalidateQueries({ queryKey: keys.connector(id) }) // gone for good, when it isn't listed any more
+    },
   })
 }
 

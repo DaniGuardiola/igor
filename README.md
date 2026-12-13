@@ -179,5 +179,6 @@ Something else? [Open an issue](https://github.com/DaniGuardiola/igor/issues).
 - [Plugins](docs/connectors.md) and [igor on your phone](docs/phone.md)
 - [Development](docs/development.md): run it from source and change it · [Architecture](docs/architecture.md) ·
   [Releasing](docs/releasing.md)
+- [Write a plugin](docs/plugins.md), in half an hour
 
 [MIT](LICENSE) © 2026 Dani Guardiola. [Third-party notices](THIRD_PARTY_NOTICES.md).

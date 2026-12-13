@@ -11,12 +11,13 @@ and igor goes through it with you, one step at a time. The first run offers igor
 Reading never asks you, sending something for you from background work does, and so does anything that pays or deletes for good. A
 plugin's page lists all it can do: there you can have a whole kind, or single things, always ask, never ask, or turn them off.
 
-When one needs you, there's a dot beside **Plugins**, and its page says why, with a button for what helps. **Use another account** and
-**Disconnect** are behind its **⋯**.
+When one needs you, there's a dot beside **Plugins**, and its page says why, with a button for what helps. If a sign-in runs out on a
+day that's known, like a bank's, igor tells you a week before. **Use another account** and **Disconnect** are behind its **⋯**.
 
 Some plugins are made by other people. Their code is reviewed before it's listed, runs shut off from the rest of your Mac, and reaches
 only the sites its page names. They open on their page first, so you see whose they are before you connect them. Plugins update by
-themselves; a version that can do more waits until you press **Update**.
+themselves; a version that can do more waits until you press **Update**. One that turns out to do harm stops everywhere, and its page
+says why. Is yours missing? [Write one](plugins.md), in half an hour.
 
 ## Email
 
@@ -81,7 +82,18 @@ You need an application of your own there:
 3. Press **Connect** in igor, choose the key file and your bank, and sign in on its page. The last page won't load: copy its address
    into igor.
 
-A bank lets igor in for up to 180 days. **Use another account** renews one, or adds another. Many banks answer only four times a day.
+A bank lets igor in for up to 180 days, and igor tells you a week before that ends. **Add, renew or remove a bank**, behind **⋯**, is for
+that. Many banks answer only four times a day.
+
+## Everything else in the list
+
+- **Weather** and **Flights** need nothing.
+- **Notion, Linear, Todoist, TickTick, Atlassian, ClickUp, Airtable, Canva, Evernote, Fastmail, Granola and Raindrop.io**: press
+  **Connect** and sign in on their page.
+- **GitHub** needs a token: the button opens the page where you make one.
+- **[Google Calendar](../plugins/googlecalendar/README.md)** and **[Google Drive](../plugins/googledrive/README.md)** need a project of
+  your own at Google, once.
+- **[Home Assistant](../plugins/homeassistant/README.md)** needs its address and a token.
 
 ## Your own
 
@@ -94,7 +106,7 @@ Any [MCP](https://modelcontextprotocol.io) server works. Press **Your own** and 
   igor opens its page;
 - **the setup**: the JSON block, or the line that starts with `claude mcp add`.
 
-igor asks for the keys that are missing, and tries it before it's added. They're saved in `~/.igor/connectors/<id>/connector.json`,
+igor asks for what is only an example in there, like `YOUR_API_KEY`, `<project>` or `/path/to/folder`, and tries it before it's added. They're saved in `~/.igor/connectors/<id>/connector.json`,
 which only you can read, and never shown again. **Edit** on its page changes how it runs, and removes it.
 
 A package or a command runs code on your Mac, so only you can add one. Assistants can't.

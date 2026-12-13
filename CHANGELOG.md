@@ -13,7 +13,10 @@ The first igor you can download: drag it to Applications and open it. There's no
 - Your assistants keep working in the background, also with the app closed, and start again when you log in.
   The menu bar icon says what they're doing, and stops them when you want that.
 - A notification tells you when an assistant needs your OK or writes to you by itself.
-- Claude, ChatGPT, Proton, Beeper and Matrix connect step by step, without a terminal.
+- Claude, ChatGPT and Matrix connect step by step, without a terminal.
+- Plugins: your mail, Proton, Beeper, banks, Google, Notion, GitHub, Home Assistant and more, each connected step by step. You choose
+  who can use it, and what asks you first. They update by themselves, and
+  [you can write your own](https://github.com/DaniGuardiola/igor/blob/main/docs/plugins.md).
 - Voice notes: paste a Groq key, which is free, in Settings.
 - Your igor runs on another Mac? Use the app as its window: enter its address instead of setting one up.
 - Use igor in your browser, too, and from your phone: Settings has a section for it.

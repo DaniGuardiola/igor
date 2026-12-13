@@ -80,7 +80,9 @@ You rarely need the whole thing:
   `MOCK_SCENARIO=onboarding` starts it as a fresh install. The Mac app's first page is at
   http://localhost:5173/welcome.html, with a stand-in for the app (`src/web/dev/fake-shell.ts` says what it can pretend).
 - **The server**, without a computer or accounts, with a brain that only pretends: `bun src/server/dev-core.ts` (port 7421,
-  its data in `~/.igor-dev-core`).
+  its data in `~/.igor-dev-core`). Plugins are real there, and so are approvals and reminders: tell the assistant
+  `use weather_forecast {"place": "Lisbon"}`.
+- **A plugin**: `bun plugins try` is that server with the web app, in your browser. [Write a plugin](plugins.md) has the rest.
 
 ## Build the app
 
@@ -121,7 +123,8 @@ and a `bin/igor` that prints `{"state":"running"}`.
 | `src/client` | what igor's apps do, without a browser or a phone in it |
 | `src/screens` | what igor's apps show, made of `@ui`: classes must work on a phone too (`portable.test.ts`) |
 | `mobile` | the phone's app around those screens, with its own install: `bun install --cwd mobile`, then `bun run mobile:check` |
-| `plugins`, `src/plugin` | the plugins, and what they are written against |
+| `plugins`, `src/plugin` | the plugins, and what they are written against ([write one](plugins.md)) |
+| `registry` | the approved versions of other people's plugins |
 | `src/shared` | types, and the command's client for the API |
 | `macos` | the Mac app around the web app |
 | `prompts` | what the assistants are told |
