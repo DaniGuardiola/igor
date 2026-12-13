@@ -324,8 +324,8 @@ export class Chat {
     try {
       const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
       this.change(p.id, { status: 'sent' })
-      // While a turn is live, wait for the stream so the message lands where the agent took it.
-      if (this.view.state.live?.status !== 'running') this.apply([{ type: 'upsertMessage', message }])
+      // While a turn is live, wait for the stream so the message lands where the agent took it. An earlier part isn't where it goes.
+      if (this.view.state.live?.status !== 'running' && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
     } catch (e) {
       this.change(p.id, { status: 'failed', error: humanError(e) })
     }

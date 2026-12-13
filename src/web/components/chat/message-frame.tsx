@@ -85,22 +85,25 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
     ...(files.length === 1 ? [{ label: 'Save', icon: Download, href: api.fileUrl(files[0].fileId), name: files[0].name }] : []),
   ]
 
+  // the sheet stands beside it: a finger held there is no long press on the message
   return (
-    <div data-message="" className="group/message relative min-w-0 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] [&_a]:[-webkit-touch-callout:default]" {...press}>
-      {children}
-      <div className={cn('flex items-center gap-1.5', mine && 'flex-row-reverse')}>
-        {foot}
-        <div
-          role="group"
-          aria-label="This message"
-          className={cn(
-            'flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:hidden',
-            foot ? 'mt-1 h-5 items-center' : cn('absolute -bottom-6 z-10 rounded-lg bg-background', mine ? 'right-1' : '-left-1.5'),
-          )}
-        >
-          {actions.map((a) => (
-            <Act key={a.label} {...a} small />
-          ))}
+    <>
+      <div data-message="" className="group/message relative min-w-0 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] [&_a]:[-webkit-touch-callout:default]" {...press}>
+        {children}
+        <div className={cn('flex items-center gap-1.5', mine && 'flex-row-reverse')}>
+          {foot}
+          <div
+            role="group"
+            aria-label="This message"
+            className={cn(
+              'flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:hidden',
+              foot ? 'mt-1 h-5 items-center' : cn('absolute -bottom-6 z-10 rounded-lg bg-background', mine ? 'right-1' : '-left-1.5'),
+            )}
+          >
+            {actions.map((a) => (
+              <Act key={a.label} {...a} small />
+            ))}
+          </div>
         </div>
       </div>
       {open === null ? null : (
@@ -119,7 +122,7 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   )
 }
 

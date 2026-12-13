@@ -89,9 +89,8 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
   switch (action.type) {
     case 'reset': {
       // read again: what is shown stays when the page goes on from it, so nothing jumps
-      const page = new Set(action.page.messages.map((m) => m.id))
-      const first = action.page.messages[0]?.createdAt ?? ''
-      const older = state.messages.some((m) => page.has(m.id)) ? state.messages.filter((m) => !page.has(m.id) && m.createdAt <= first && !m.id.startsWith(LIVE_PREFIX)) : []
+      const first = action.page.messages[0]
+      const older = state.messages.some((m) => m.id === first?.id) ? state.messages.filter((m) => m.id !== first.id && m.createdAt <= first.createdAt && !m.id.startsWith(LIVE_PREFIX)) : []
       const messages = sortMessages(dedupe([...older, ...action.page.messages]))
       return {
         ...emptyThread,

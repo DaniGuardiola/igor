@@ -354,6 +354,24 @@ test('writing under an old message goes back to now', async () => {
   assert.deepEqual([chat.look().state.hasNewer, shown().at(-1), chat.look().pending.length], [false, posts[0].id, 0])
 })
 
+test('it goes back to now without a gap, also when the message arrives before the page does', async () => {
+  for (let i = 0; i < 100; i++) write(`m${i}`)
+  chat.goTo('m20')
+  await open()
+  const ask = globalThis.fetch
+  let letGo = () => {}
+  const wait = new Promise<void>((r) => (letGo = r))
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.includes('limit=')) await wait
+    return ask(url, init)
+  }) as typeof fetch
+  chat.send('hello')
+  await pass(100)
+  letGo()
+  await pass(100)
+  assert.deepEqual(shown(), [...names(61, 100), posts[0].id])
+})
+
 test('what couldn’t be sent is still there after a reload, until it’s sent or thrown away', async () => {
   await open()
   isUp = false
