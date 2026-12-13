@@ -2,7 +2,10 @@
 // The server, scripts/plugins.ts and CI all go by this; the web app takes only the types.
 import { z } from 'zod'
 
-const line = (max: number) => z.string().trim().min(1).max(max)
+/** for the model, in as many lines as it takes */
+const text = (max: number) => z.string().trim().min(1).max(max)
+/** for people, approval cards among them: nothing that breaks it or turns it around, so it can't read as something else */
+const line = (max: number) => text(max).regex(/^[^\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]*$/u, 'one line of plain text')
 const https = z.url({ protocol: /^https$/ }).max(300)
 const key = z.string().regex(/^[a-z][A-Za-z0-9]{0,30}$/)
 
@@ -10,7 +13,7 @@ const key = z.string().regex(/^[a-z][A-Za-z0-9]{0,30}$/)
 export const PLUGIN_API = 1
 /** No "_", so `<id>_<tool>` can't be confused with a tool of another one. The owner's own connectors have ids like this, too. */
 export const PLUGIN_ID = /^[a-z][a-z0-9]{0,23}$/
-/** not for a plugin or a connector: where tools come from, first words of igor's own tools, words of the API after /connectors/ */
+/** not for a plugin or a connector: where tools come from, first words of igor's own tools and of the brains', words of the API after /connectors/ */
 export const RESERVED_IDS: ReadonlySet<string> = new Set([
   'igor',
   'scheduler',
@@ -27,16 +30,23 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   'tools',
   'ask',
   'cancel',
+  'command',
   'delegate',
+  'file',
   'forget',
+  'get',
   'list',
   'react',
   'recall',
   'remember',
   'schedule',
   'send',
+  'set',
+  'show',
   'todo',
+  'update',
   'watch',
+  'web',
   'system',
   'user',
   'agent',
@@ -53,7 +63,7 @@ const Tool = z.union([
   z.object({
     effect: Effect,
     /** replaces the server's description, for the model */
-    about: line(1500).optional(),
+    about: text(1500).optional(),
     /** the approval card: "Comment: {body}". {name} is an argument, and nothing is evaluated */
     line: line(160).optional(),
     /** in the chat: ["Sending an email", "Sent an email"] */
@@ -147,8 +157,8 @@ export const Manifest = z
       for (const text of [url, ...Object.values(headers ?? {})])
         for (const [whole, name] of text.matchAll(/\{([^}]*)\}/g)) if (!Object.hasOwn(m.fields ?? {}, name)) bad(`${whole} isn't one of its fields`, 'server')
       // an address the owner types may be http: something at home
-      if (!/^(https:\/\/|\{\w+\}(\/|$))/.test(url) || (url.startsWith('https:') && !URL.canParse(url.replace(/\{\w+\}/g, 'x'))))
-        bad('has to start with https://, or be a field and a path', 'server', 'url')
+      if (!/^(https:\/\/[^/?#@\\]+|\{\w+\})(\/|$)/.test(url) || (url.startsWith('https:') && !URL.canParse(url.replace(/\{\w+\}/g, 'x'))))
+        bad('has to be https://, a name and a path, or a field and a path', 'server', 'url')
     }
     if (m.oauth && !m.server) bad('only for a "server"', 'oauth')
     for (const name of Object.keys(m.oauth?.params ?? {})) if (OAUTH_OWN.includes(name)) bad('igor sets that itself', 'oauth', 'params', name)
