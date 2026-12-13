@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
-import { useSharedValue } from 'react-native-reanimated'
+import Animated, { FadeIn, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
@@ -14,7 +14,7 @@ import { useThread } from '@client/use-thread'
 import { useAsks } from '@screens/panel/parts'
 import { threadActivity } from '@shared/thread-reducer'
 import type { Agent } from '@shared/types'
-import { Avatar, back, Button, go, LoadError, Text } from '@ui'
+import { Avatar, back, Button, go, LoadError, Spinner, Text } from '@ui'
 import { ArrowLeft, Layers, Settings2 } from '@ui/icons'
 import { Composer, type ComposerHandle } from '../../../src/chat/composer'
 import { EmptyChat, Suggestions } from '../../../src/chat/empty-chat'
@@ -104,7 +104,12 @@ function Chat({ agent }: { agent: Agent }) {
           />
         ) : thread.loadError ? (
           <LoadError text={thread.loadError} onRetry={thread.reload} />
-        ) : null}
+        ) : (
+          // only a chat this phone never had, on a slow connection
+          <Animated.View entering={FadeIn.delay(500)} className="flex-1 items-center justify-center" style={{ paddingBottom: DOCK + insets.bottom }}>
+            <Spinner />
+          </Animated.View>
+        )}
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
           <View onLayout={(e) => dock.set(e.nativeEvent.layout.height)} style={{ paddingBottom: insets.bottom + 8 }} className="bg-background px-3 pt-1">
             <View className="w-full max-w-[640px] self-center">
