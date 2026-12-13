@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
-import { paths, settings } from '../config'
+import { paths, settings, writeAtomic } from '../config'
 import { logger } from '../log'
 
 const log = logger('auth')
@@ -71,9 +71,7 @@ export function localKey(): string {
   } catch {}
   if (key.length < 32) {
     key = crypto.randomBytes(32).toString('base64url')
-    const tmp = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, key, { mode: 0o600 })
-    fs.renameSync(tmp, file)
+    writeAtomic(file, key, 0o600)
   }
   try {
     fs.chmodSync(file, 0o600)

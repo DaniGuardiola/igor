@@ -151,6 +151,25 @@ function deepMerge<T>(base: T, over: any): T {
   return out
 }
 
+/** All of it or nothing: when the disk is full or the Mac goes off meanwhile, what was there stays. */
+export function writeAtomic(file: string, content: string, mode = 0o644) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  try {
+    const fd = fs.openSync(tmp, 'wx', mode)
+    try {
+      fs.writeFileSync(fd, content)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    fs.rmSync(tmp, { force: true })
+    throw e
+  }
+}
+
 export function ensureHome() {
   for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.plugins, paths.channels, paths.files, paths.logs, paths.providers]) {
     fs.mkdirSync(dir, { recursive: true })
@@ -173,6 +192,17 @@ export function savedSettings(file = paths.settings): DeepPartial<Settings> {
   }
 }
 
+/** Why settings.json can't be used, for who wrote in it; null: it can. igor doesn't run on the defaults instead. */
+export function settingsProblem(): string | null {
+  try {
+    const is = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
+    return is && typeof is === 'object' && !Array.isArray(is) ? null : `igor can’t read its settings. Correct ${paths.settings}, or delete it to start with new ones.`
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException
+    return code === 'ENOENT' ? null : `igor can’t read its settings (${message}). Correct ${paths.settings}, or delete it to start with new ones.`
+  }
+}
+
 let cached: Settings | null = null
 export function settings(): Settings {
   if (cached) return cached
@@ -187,11 +217,10 @@ type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unk
 
 /** Merge `patch` into settings.json (nested objects merge; only the given keys are written). */
 export function updateSettings(patch: DeepPartial<Settings>) {
-  const before = savedSettings()
-  // a file with a mistake in it is somebody's work: keep it beside the new one
-  if (!Object.keys(before).length && fs.existsSync(paths.settings) && fs.statSync(paths.settings).size > 2) fs.copyFileSync(paths.settings, `${paths.settings}.unreadable`)
-  const next = deepMerge(before, patch)
-  fs.writeFileSync(paths.settings, JSON.stringify(next, null, 2))
+  // a file with a mistake in it is somebody's work
+  const problem = settingsProblem()
+  if (problem) throw new Error(problem)
+  writeAtomic(paths.settings, JSON.stringify(deepMerge(savedSettings(), patch), null, 2))
   cached = null
 }
 
@@ -205,5 +234,5 @@ export function readSecret(name: string): string | null {
 
 export function writeSecret(name: string, value: string) {
   fs.mkdirSync(paths.secrets, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(path.join(paths.secrets, name), value, { mode: 0o600 })
+  writeAtomic(path.join(paths.secrets, name), value, 0o600)
 }

@@ -7,7 +7,7 @@ import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import type { ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
 import { bus } from '../bus'
-import { diskFull, getDb, kvGet, kvSet, now } from '../db'
+import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { cleanToolName, RunFold } from './fold'
@@ -266,7 +266,7 @@ const brainName = (brain: BrainId) => (brain === 'chatgpt' ? 'ChatGPT' : 'Claude
 function describeError(e: unknown, brain: BrainId): string {
   const name = brainName(brain)
   const msg = e instanceof Error ? e.message : String(e)
-  if (diskFull(e)) return 'This Mac’s disk is full.'
+  if (diskFull(e)) return DISK_FULL
   if (e instanceof TimeoutError) return `${name} didn’t respond in time (${msg}). Try again in a moment.`
   // brains already phrase their errors for people ("Claude is signed out — …"): keep those as they are
   if (/^(claude|chatgpt|codex)\b/i.test(msg)) return msg.slice(0, 500)

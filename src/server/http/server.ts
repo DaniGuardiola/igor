@@ -10,6 +10,7 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { getRequestListener, type HttpBindings } from '@hono/node-server'
 import { createServer } from 'node:http'
+import { DISK_FULL, diskFull } from '../db'
 import type { Services } from '../services'
 import { avatarFile } from '../agents/agents'
 import { MatrixAccountError } from '../channels/matrix/errors'
@@ -39,6 +40,10 @@ export function createApp(s: Services, opts: AppOptions = {}) {
 
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse()
+    if (diskFull(err)) {
+      log.error(`${c.req.method} ${c.req.path} failed`, err)
+      return c.json({ error: DISK_FULL }, 507)
+    }
     let status = 500
     if (err instanceof HttpError) status = err.status
     else if (err instanceof MatrixAccountError) status = err.status

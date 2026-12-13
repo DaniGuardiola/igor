@@ -8,7 +8,7 @@ import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort } f
 import type { AgentAvatarOption, CreateAgentInput, UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
-import { paths, settings } from '../config'
+import { paths, settings, writeAtomic } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
@@ -104,13 +104,6 @@ function readText(file: string, cap?: number): string | null {
   } catch {
     return null
   }
-}
-
-function writeAtomic(file: string, content: string) {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, content)
-  fs.renameSync(tmp, file)
 }
 
 function fill(template: string, vars: Record<string, string>): string {

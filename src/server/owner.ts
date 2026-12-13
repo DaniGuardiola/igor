@@ -6,7 +6,7 @@ import path from 'node:path'
 import type { OwnerProfile } from '@shared/types'
 import type { OwnerProfileInput } from '@shared/api'
 import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
-import { paths, settings, updateSettings, type Settings } from './config'
+import { paths, settings, updateSettings, writeAtomic, type Settings } from './config'
 import { getDb } from './db'
 
 export const OWNER_NAME_MAX = 60
@@ -137,9 +137,6 @@ export function patchOwnerProfile(input: Partial<OwnerProfileInput>): void {
   updateSettings({ owner })
   if (about !== undefined) {
     fs.mkdirSync(paths.shared, { recursive: true })
-    const file = userFile()
-    const tmp = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, about ? about + '\n' : '')
-    fs.renameSync(tmp, file)
+    writeAtomic(userFile(), about ? about + '\n' : '')
   }
 }

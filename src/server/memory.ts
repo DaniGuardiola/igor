@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Agent, MemoryFile } from '@shared/types'
-import { paths } from './config'
+import { paths, writeAtomic } from './config'
 import { agentFolder } from './agents/folder'
 
 const MAX_FILE_BYTES = 256 * 1024
@@ -147,9 +147,7 @@ export function writeMemory(rel: string, content: string): MemoryFile {
   if (typeof content !== 'string') throw new MemoryPathError('Memory content must be text.')
   if (Buffer.byteLength(content) > MAX_FILE_BYTES) throw new MemoryPathError('Memory file is too large (max 256 KB). Split it into topics.')
   fs.mkdirSync(path.dirname(r.abs), { recursive: true })
-  const tmp = `${r.abs}.${process.pid}.${Date.now()}.tmp`
-  fs.writeFileSync(tmp, content.endsWith('\n') || content === '' ? content : content + '\n')
-  fs.renameSync(tmp, r.abs)
+  writeAtomic(r.abs, content.endsWith('\n') || content === '' ? content : content + '\n')
   return info(r.rel, r.abs, r.scope)!
 }
 

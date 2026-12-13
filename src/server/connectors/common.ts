@@ -6,7 +6,7 @@ import path from 'node:path'
 import { npmName } from '@shared/npm'
 import { Manifest } from '@shared/plugin'
 import type { ConnectorLink, ConnectorState } from '@shared/types'
-import { HOME, paths } from '../config'
+import { HOME, paths, writeAtomic } from '../config'
 import type { ConnectorEvent } from '../services'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
 import type { ConnectFlow } from '../flow'
@@ -178,15 +178,7 @@ export function writePrivateJson(file: string, value: unknown) {
   const dir = path.dirname(file)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.chmodSync(dir, 0o700)
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
-    fs.chmodSync(tmp, 0o600)
-    fs.renameSync(tmp, file)
-  } catch (e) {
-    fs.rmSync(tmp, { force: true })
-    throw e
-  }
+  writeAtomic(file, JSON.stringify(value, null, 2) + '\n', 0o600)
 }
 
 /** "~/x" → "<home>/x" (paths typed in settings) */

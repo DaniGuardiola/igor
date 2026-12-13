@@ -352,6 +352,8 @@ export function tx<T>(fn: () => T): T {
 /** something couldn't be written because the Mac has no room left */
 export const diskFull = (e: unknown): boolean => e instanceof Error && ((e as NodeJS.ErrnoException).code === 'ENOSPC' || /database or disk is full|no space left/i.test(e.message))
 
+export const DISK_FULL = 'This Mac’s disk is full.'
+
 export const now = () => new Date().toISOString()
 
 export function kvGet<T>(key: string): T | null {

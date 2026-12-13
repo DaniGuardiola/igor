@@ -4,6 +4,7 @@
 // computer service does the reading and the actions.
 import fs from 'node:fs'
 import path from 'node:path'
+import { writeAtomic } from '../config'
 import type { ComputerHealth, ComputerImageStatus, ComputerStatus, HealthDisk, HealthProcess, HealthSession, InstalledExtra } from '@shared/types'
 
 export const STATUS_FILE = '/run/igor/status.json'
@@ -232,9 +233,7 @@ export function bakeInto(dir: string, e: Pick<InstalledExtra, 'kind' | 'name' | 
   const rel = `computer/packages/${list}.txt`
   if (listedNames(text, list).has(e.name.toLowerCase())) return { file: rel, line, added: false }
   const next = `${text.replace(/\n*$/, '\n')}${line}\n`
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, next)
-  fs.renameSync(tmp, file)
+  writeAtomic(file, next)
   return { file: rel, line, added: true }
 }
 
