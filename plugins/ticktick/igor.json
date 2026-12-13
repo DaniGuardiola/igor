@@ -1,0 +1,110 @@
+{
+  "id": "ticktick",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "TickTick",
+  "about": "Your tasks, habits and focus time.",
+  "category": "work",
+  "try": "What’s left for today?",
+  "server": {
+    "url": "https://mcp.ticktick.com"
+  },
+  "oauth": {},
+  "tools": {
+    "search": "read",
+    "search_task": "read",
+    "fetch": "read",
+    "get_task_by_id": "read",
+    "get_task_in_project": "read",
+    "list_undone_tasks_by_date": "read",
+    "list_undone_tasks_by_time_query": "read",
+    "list_completed_tasks_by_date": "read",
+    "filter_tasks": {
+      "effect": "read",
+      "said": ["Searching TickTick", "Searched TickTick"]
+    },
+    "list_projects": "read",
+    "get_project_by_id": "read",
+    "get_project_with_undone_tasks": "read",
+    "list_project_groups": "read",
+    "list_project_members": "read",
+    "list_columns": "read",
+    "list_tags": "read",
+    "get_comment": "read",
+    "list_habits": "read",
+    "list_habit_sections": "read",
+    "get_habit": "read",
+    "get_habit_checkins": "read",
+    "get_focus": "read",
+    "get_focuses_by_time": "read",
+    "list_countdowns": "read",
+    "list_calendar_accounts": "read",
+    "query_calendar_events": "read",
+    "create_task": {
+      "effect": "write",
+      "said": ["Adding a task", "Added a task"]
+    },
+    "batch_add_tasks": {
+      "effect": "write",
+      "said": ["Adding tasks", "Added tasks"]
+    },
+    "update_task": {
+      "effect": "write",
+      "said": ["Changing a task", "Changed a task"]
+    },
+    "batch_update_tasks": {
+      "effect": "write",
+      "said": ["Changing tasks", "Changed tasks"]
+    },
+    "move_task": "write",
+    "complete_task": {
+      "effect": "write",
+      "said": ["Ticking off a task", "Ticked off a task"]
+    },
+    "complete_tasks_in_project": {
+      "effect": "write",
+      "said": ["Ticking off tasks", "Ticked off tasks"]
+    },
+    "complete_checklist_item": {
+      "effect": "write",
+      "said": ["Ticking off an item", "Ticked off an item"]
+    },
+    "create_project": "write",
+    "update_project": "write",
+    "create_project_group": "write",
+    "update_project_group": "write",
+    "create_column": "write",
+    "update_column": "write",
+    "create_tag": "write",
+    "rename_tag": "write",
+    "update_tag": "write",
+    "create_habit": "write",
+    "update_habit": "write",
+    "upsert_habit_checkins": {
+      "effect": "write",
+      "said": ["Checking in a habit", "Checked in a habit"]
+    },
+    "create_focus": "write",
+    "update_focus": "write",
+    "add_comment": {
+      "effect": "external",
+      "said": ["Commenting", "Commented"]
+    },
+    "assign_task": {
+      "effect": "external",
+      "said": ["Assigning a task", "Assigned a task"]
+    },
+    "unassign_task": {
+      "effect": "external",
+      "said": ["Unassigning a task", "Unassigned a task"]
+    },
+    "delete_task": {
+      "effect": "destructive",
+      "said": ["Deleting a task", "Deleted a task"]
+    },
+    "delete_project_group": "destructive",
+    "delete_tag": "destructive",
+    "delete_comment": "destructive",
+    "delete_focus": "destructive"
+  }
+}

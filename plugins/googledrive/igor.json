@@ -1,0 +1,70 @@
+{
+  "id": "googledrive",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Google Drive",
+  "about": "Your files, documents and shared drives at Google.",
+  "category": "files",
+  "try": "Find the spreadsheet with the budget.",
+  "server": {
+    "url": "https://drivemcp.googleapis.com/mcp/v1"
+  },
+  "oauth": {
+    "own": true,
+    "scope": "https://www.googleapis.com/auth/drive",
+    "params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    }
+  },
+  "link": {
+    "label": "Open Google’s setup",
+    "url": "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
+  },
+  "tools": {
+    "search_files": "read",
+    "list_recent_files": "read",
+    "get_file_metadata": "read",
+    "read_file_content": "read",
+    "download_file_content": "read",
+    "get_file_permissions": "read",
+    "list_file_revisions": "read",
+    "list_shared_drives": "read",
+    "get_shared_drive_metadata": "read",
+    "create_file": {
+      "effect": "write",
+      "said": ["Making a file", "Made a file"]
+    },
+    "copy_file": {
+      "effect": "write",
+      "said": ["Copying a file", "Copied a file"]
+    },
+    "resolve_comment_thread": {
+      "effect": "write",
+      "said": ["Closing a comment", "Closed a comment"]
+    },
+    "update_file": "external",
+    "share_file": {
+      "effect": "external",
+      "line": "Share a file with {emailAddress} as {role}",
+      "said": ["Sharing a file", "Shared a file"]
+    },
+    "request_access": {
+      "effect": "external",
+      "said": ["Asking for access", "Asked for access"]
+    },
+    "add_comment_reply": {
+      "effect": "external",
+      "line": "Reply to a comment: {replyContent}",
+      "said": ["Replying to a comment", "Replied to a comment"]
+    },
+    "upload_file_revision": {
+      "effect": "destructive",
+      "said": ["Replacing a file", "Replaced a file"]
+    },
+    "trash_file": {
+      "effect": "destructive",
+      "said": ["Moving a file to the trash", "Moved a file to the trash"]
+    }
+  }
+}
