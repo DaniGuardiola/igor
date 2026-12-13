@@ -518,6 +518,16 @@ test('a bank that was connected still is, and the plugin has its sign-in', async
   assert.equal(fs.readFileSync(is(), 'utf8'), text)
 })
 
+test('a bank’s plugin that isn’t in the list yet is waited for', async (t) => {
+  const text = signedIn(t, true)
+  const igor = await setup(t)
+  await igor.c.start()
+  assert.equal(fs.readFileSync(was(), 'utf8'), text)
+  await igor.publish([BANK])
+  await waitFor(() => fs.existsSync(is()), 3_000, 'it to move')
+  assert.equal((await igor.c.get('bank'))!.state, 'ready')
+})
+
 test('when its plugin can’t be had, nothing moves, and the next start tries again', async (t) => {
   const text = signedIn(t, true)
   const igor = await setup(t, BANK)

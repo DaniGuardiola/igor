@@ -10,7 +10,7 @@ const log = logger('plugins')
 
 /**
  * Whoever was connected still is: they have the plugin now. The file moves last, and only where none is, so whatever goes
- * wrong, or stops igor halfway, leaves it where it is for the next start. True: there's a plugin to use.
+ * wrong, or stops igor halfway, leaves it where it is for the next time. True: there's a plugin to use.
  */
 export async function moveBank(catalogue: Catalogue): Promise<boolean> {
   const dir = connectorDir('bank')
