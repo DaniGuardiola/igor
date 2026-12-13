@@ -7,7 +7,7 @@ import { z } from 'zod'
 const server = new Server({ name: 'plugin', version: '1' }, { capabilities: { tools: {} } })
 const on = (method, run) => server.setRequestHandler(z.object({ method: z.literal(method), params: z.any() }), run)
 const signedOut = () => {
-  throw new McpError(-32001, 'Signed out.')
+  throw new McpError(-32010, 'Signed out.')
 }
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: 'now', inputSchema: { type: 'object' } }] }))

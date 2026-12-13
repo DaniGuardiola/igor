@@ -77,8 +77,8 @@ export const CALL_META_KEY = 'igor/call'
 /** The service wants the owner to sign in (again). */
 export class SignedOutError extends Error {}
 
-/** what the host of a plugin with code answers when the plugin threw SignedOut. The same number as the SDK's own timeouts, which say after how long. */
-const HOST_SIGNED_OUT = -32001
+/** what the host of a plugin with code answers when the plugin threw SignedOut */
+const HOST_SIGNED_OUT = -32010
 
 type ActiveCall = { token: string; ctx: ToolContext; pause(): () => void }
 
@@ -162,7 +162,9 @@ export class McpConnection {
     this.touch()
     try {
       const client = await this.ensure(signal)
-      return await client.request({ method, params } as never, ResultSchema, { signal, timeout: 24 * 3600_000 })
+      const answer = await client.request({ method, params } as never, ResultSchema, { signal, timeout: 24 * 3600_000 })
+      this.failures = 0
+      return answer
     } catch (e) {
       if (signal.aborted) throw new Error(signal.reason?.name === 'TimeoutError' ? `${this.name} took too long.` : 'Stopped.')
       throw this.why(e)
@@ -223,7 +225,7 @@ export class McpConnection {
       if (timedOut) {
         // a wedged server answers nothing; restart it on the next call unless others are mid-call
         if (this.busy <= 1) void this.stop()
-        throw new McpError(ErrorCode.RequestTimeout, 'timeout', { timeout: timeoutMs })
+        throw new McpError(ErrorCode.RequestTimeout, 'timeout')
       }
       if (ctx.signal.aborted) throw new Error('Stopped.')
       throw e
@@ -380,9 +382,10 @@ export class McpConnection {
 
   private why(e: unknown, timeoutMs = 0): Error {
     if (e instanceof SignedOutError) return e // said by the start it waited for
-    const signedOut = e instanceof UnauthorizedError || (e instanceof StreamableHTTPError && e.code === 401) || (e instanceof McpError && e.code === HOST_SIGNED_OUT && !isTimeout(e))
+    const signedOut = e instanceof UnauthorizedError || (e instanceof StreamableHTTPError && e.code === 401) || (e instanceof McpError && e.code === HOST_SIGNED_OUT)
     if (!signedOut) return new Error(this.humanize(e, timeoutMs))
-    this.o.onSignedOut?.()
+    // one that was replaced has nothing to say about the sign-in there is now
+    if (!this.disposed) this.o.onSignedOut?.()
     return new SignedOutError(`${this.name} needs a sign-in.`)
   }
 
@@ -394,7 +397,7 @@ export class McpConnection {
 
   private humanize(e: unknown, timeoutMs: number): string {
     if (e instanceof McpError) {
-      if (isTimeout(e)) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
+      if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
     const msg = e instanceof Error ? e.message : String(e)
@@ -520,8 +523,6 @@ class GroupStdioTransport implements Transport {
     await stopChild(child, 3000)
   }
 }
-
-const isTimeout = (e: McpError) => e.code === ErrorCode.RequestTimeout && typeof (e.data as { timeout?: unknown })?.timeout === 'number'
 
 function sessionGone(e: unknown) {
   const code = (e as { code?: unknown })?.code

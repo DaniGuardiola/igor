@@ -309,7 +309,9 @@ test('a plugin that’s signed out says so, which isn’t a timeout', async () =
   await assert.rejects(c.request('igor/check', {}, new AbortController().signal), SignedOutError)
   assert.equal(textOf(await c.callTool('now', {}, ctx())), 'Weather needs a sign-in. Ask the owner to sign in again.')
   assert.equal(out, 2)
-  await c.stop()
+  const late = c.callTool('now', {}, ctx())
+  await Promise.all([c.dispose(), late])
+  assert.equal(out, 2, 'one that was replaced says nothing')
 })
 
 test('a server that wants a sign-in igor doesn’t have', async () => {
