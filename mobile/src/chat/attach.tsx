@@ -73,7 +73,11 @@ export function useBringing(files: KeptFile[], onGot: (f: KeptFile, got: Awaited
   useEffect(() => {
     for (const f of files) if (f.uri && !going.current.has(f.id)) start(f)
     // it was taken out, or sent: the chat brings it then
-    for (const [id, stop] of going.current) if (!files.some((f) => f.id === id)) (stop(), going.current.delete(id))
+    for (const [id, stop] of going.current) {
+      if (files.some((f) => f.id === id)) continue
+      stop()
+      going.current.delete(id)
+    }
   }, [files])
   useEffect(() => {
     const all = going.current
