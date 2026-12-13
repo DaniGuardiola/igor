@@ -138,12 +138,25 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   files.
 - **thread**: id, agentId, kind (`main` | `task`), title, parentThreadId, brainSessionId (Claude session
   id / codex session id), status, createdAt, updatedAt. Every agent has exactly one `main` thread: the
-  conversation shared by the web app and Matrix. `task` threads are
-  background runs (reminders, watches, helpers); they show in the UI as collapsible "background
-  work" items.
+  conversation shared by the web app and Matrix. `task` threads are background runs (reminders, watches, helpers).
+  - A task knows what started it (`source`, and the schedule's or watch's `source_id`). What its last run came to
+    (`lastRun`) is its newest `run` row, or that it waits: for its turn, or for a provider that's signed out. An agent's
+    list has every helper and the newest run of each schedule and watch.
+  - A main thread knows until when the owner has read it (`read_at`, one answer for every app). It only goes forward: an app
+    says what was on screen, what the owner writes anywhere reads all before it, and so does their read receipt on Matrix.
+    `unread` counts what the assistant said since then that can be seen.
 - **message**: id, threadId, role (`user`|`assistant`|`system`), parts (JSON, see `shared/types.ts`),
-  source (`web`|`matrix`|`schedule`|`watch`|`agent`|`system`), createdAt, runId. Stored when a message is
-  complete (user message on arrival; assistant message at run end, folded from events).
+  source (`web`|`matrix`|`schedule`|`watch`|`agent`|`system`|`takeover`), createdAt, runId. Stored when a message is
+  complete (user message on arrival; assistant message at run end, folded from events). `createdAt` is later for each
+  message of a thread than for the one before it, so pages, reading and order go by it alone.
+  - `context` is what only the model reads, before the text: what started a task, which agent wrote, a helper's report, how a
+    takeover ended. One without parts is nothing but that, and no app shows it.
+  - `taskId` is the task whose run sent it into the chat (not stored: the run knows its thread).
+  - What the owner writes while a turn streams goes into that turn (`steer`), one message at a time, and leaves an
+    `interjection` part where it came. One that is refused, or taken by a turn that then fails, waits for the next turn, in
+    the order it was written, and leaves none.
+  - What went wrong is a system message with `problem` (`threads/problem.ts`): one sentence, and a card for signing in when
+    that's the way out.
 - **event**: threadId, seq, runId, type, data (JSON). Append-only AG-UI event log of runs, used to
   stream live to the web and to resume a reconnecting client (`after=seq`). Pruned: events of runs
   older than 2 days are deleted (messages remain).
@@ -166,12 +179,18 @@ Besides brain events, igor emits `CUSTOM` events:
 
 | name | value |
 |---|---|
-| `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web) |
+| `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web); not one with nothing to show |
 | `igor.message` | a stored assistant/system message (final, folded) |
-| `igor.approval` | `Approval` (requested / resolved) |
+| `igor.approval` | `Approval` (requested / resolved); a task's is in the agent's main thread, too |
 | `igor.run` | `{ runId, status }` run lifecycle (running, done, error, interrupted) |
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
+
+### Finding what was said
+
+`GET /api/search` looks through every main thread with the index `recall` uses (`message_fts`: text and context), then keeps
+only messages where the owner can see the words (`threads/visible.ts`). `messages?around=<id>` is the page with a hit, `after` the ones
+that follow.
 
 ## Connecting things (`src/server/flow.ts`)
 
@@ -256,9 +275,10 @@ tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **e
   helper runs), unless the tool call is a `send_to_user`.
 - `money`, `destructive`: always ask (one card covering everything in the call).
 
-Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat (and as a
+Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat, also a background task's (and as a
 Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
-(timeout 30 min → denied).
+(timeout 30 min → denied). "Always" (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
+isn't there for `money`, `destructive` or igor's own tools.
 A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
 `src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).
 
@@ -326,8 +346,8 @@ paste button to its page on touch screens (`computer/view-extras.ts`).
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
 around agent-browser, screenshots with `import -window root` + reading the image). igor adds one tool:
-`computer_request_human` (non-blocking: creates a takeover, sends a link in the conversation, returns at
-once; when the owner presses Done, a message is added to the thread and the agent gets a new turn).
+`computer_request_human` (non-blocking: creates a takeover, sends a `take_over` card in the conversation, returns at
+once; when the owner presses Done, a message for the agent alone is added to the thread and it gets a new turn).
 While a takeover is open igor keeps `/run/igor/takeover` in the container and `browser` refuses.
 `send_to_user`'s `files` take paths on the computer: igor's files/agents/shared folders (same path on both sides)
 directly, other paths under `/config` or `/tmp` copied out with `docker cp`.
@@ -510,7 +530,8 @@ browser would give the page (links to other sites, downloads, file pickers, dial
 what makes it the window's own (below); `Look.swift` the cover shown while igor doesn't answer, with the splash; `Install.swift`
 moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says this Mac's igor is busy;
 `Notices.swift` tells the person what happened while they weren't looking: an assistant waits for their OK, or wrote by
-itself. It asks `GET /api/news` (`http/news.ts`) every few seconds, so the service needn't know who listens, and macOS
+itself. It asks `GET /api/news` (`http/news.ts`) every few seconds, so the service needn't know who listens: what waits for
+an OK and what is unread, without the answers to the owner's own turns. What is gone from it was read or answered somewhere. macOS
 asks for permission only once there is something to tell.
 
 Nobody may have the app open for weeks, so the server opens it once a day with `--look-for-update` (`lookForUpdates` in
