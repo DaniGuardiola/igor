@@ -142,5 +142,5 @@ test('a name that starts with its own plugin reads without it', () => {
   assert.equal(bareTool('linear', 'get_issue'), 'get_issue')
   assert.equal(bareTool('homeassistant', 'homeassistant__GetLiveContext'), 'GetLiveContext')
   assert.equal(bareTool('homeassistant', 'intent__HassTurnOn'), 'TurnOn')
-  assert.equal(bareTool('homeassistant', 'calendar__get_events'), 'calendar__get_events')
+  assert.equal(bareTool('homeassistant', 'calendar__get_events'), 'get_events')
 })

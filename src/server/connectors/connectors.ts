@@ -110,9 +110,12 @@ function saidOf(def: ConnectorDef, tool: string): { about?: string; line?: strin
   return t && typeof t === 'object' ? t : {}
 }
 
+/** one the owner added themselves may have several tools of the same name behind different starts */
+const shortName = (def: ConnectorDef, tool: string) => (def.manifest ? bareTool(def.id, tool) : tool)
+
 function wordsOf(def: ConnectorDef, tool: string): ToolWords {
   const { said } = saidOf(def, tool)
-  return { ...(said ? { doing: said[0], done: said[1] } : toolWords(bareTool(def.id, tool), def.manifest?.noun ?? def.name)), from: def.id }
+  return { ...(said ? { doing: said[0], done: said[1] } : toolWords(shortName(def, tool), def.manifest?.noun ?? def.name)), from: def.id }
 }
 
 /** "Comment: {body}" with the call's arguments in it */
@@ -665,7 +668,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const promised = promisedTools(def)
     const tools: ConnectorTool[] = (list ?? promised).map((t) => ({
       name: t.name,
-      label: toolLabel(bareTool(def.id, t.name)),
+      label: toolLabel(shortName(def, t.name)),
       description: trimDescription(t.description, UI_DESCRIPTION),
       effect: t.effect,
       policy: pol[t.name] ?? 'default',
@@ -732,7 +735,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
         description: trimDescription(about ?? code.description),
         effect,
         words: wordsOf(def, t.name),
-        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, bareTool(def.id, t.name), args))),
+        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, shortName(def, t.name), args))),
       }
       const d = withPolicy(def, t.name, tool, pol[t.name])
       return d ? [d] : []

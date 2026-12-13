@@ -19,9 +19,8 @@
       "placeholder": "http://homeassistant.local:8123"
     },
     "token": {
-      "label": "Access token",
-      "kind": "secret",
-      "help": "On your profile there, under Security: a long-lived access token."
+      "label": "Long-lived access token",
+      "kind": "secret"
     }
   },
   "link": {
