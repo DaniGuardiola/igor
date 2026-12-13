@@ -54,8 +54,6 @@ async function during<T>(text: string, work: Promise<T>): Promise<T> {
 
 // ── the client's commands ───────────────────────────────────────────────────
 
-const ready = (agents: Agent[]) => agents.filter((a) => !a.setup)
-
 async function withStatus(c: Connection, agents: Agent[]) {
   return Promise.all(agents.map(async (a) => ({ ...a, working: (await request<Thread>(c, `/api/threads/${a.mainThreadId}`)).status === 'running' })))
 }
@@ -74,7 +72,7 @@ async function computerState(c: Connection) {
 
 async function assistants(o: { json?: boolean }) {
   const c = connect()
-  const list = await withStatus(c, ready(await request<Agent[]>(c, '/api/agents')))
+  const list = await withStatus(c, await request<Agent[]>(c, '/api/agents'))
   if (o.json) return json(list.map(({ id, name, slug, description, brain, model, working }) => ({ id, name, slug, description, brain, model, working })))
   if (!list.length) return print(`No assistants yet. Set up the first one with "${COMMAND} open".`)
   for (const a of list) print(`${bold(plain(a.name))}${a.working ? ' (working)' : ''}${a.description ? `  ${dim(plain(a.description))}` : ''}`)
@@ -168,7 +166,7 @@ async function status(o: { json?: boolean; brief?: boolean }) {
   if (o.brief) return
   const c = connect()
   const row = (name: string, value: string) => print(`  ${name.padEnd(11)}${value}`)
-  const [list, pc] = await Promise.all([request<Agent[]>(c, '/api/agents').then((a) => withStatus(c, ready(a))), computerState(c)])
+  const [list, pc] = await Promise.all([request<Agent[]>(c, '/api/agents').then((a) => withStatus(c, a)), computerState(c)])
   row('Assistants', list.map((a) => `${plain(a.name)}${a.working ? ' (working)' : ''}`).join(', ') || 'none yet')
   row('Computer', plain(computerLine(pc.status, pc.health)))
   if (v.startsAtLogin !== null) row('At login', v.startsAtLogin ? 'starts by itself' : "doesn't start by itself")

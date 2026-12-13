@@ -14,7 +14,6 @@ import type {
   InstalledExtra,
   MatrixSetup,
   CreateAgentInput,
-  CreateDraftInput,
   MessagesPage,
   OwnerProfileInput,
   PostMessageInput,
@@ -143,18 +142,13 @@ export const api = {
   getProfile: () => request<OwnerProfile | null>('/api/profile'),
   putProfile: (input: OwnerProfileInput) => request<OwnerProfile>('/api/profile', { method: 'PUT', body: input }),
   /** just the zone: works before the owner has a name (first run) */
-  putTimezone: (timezone: string) => request<{ timezone: string }>('/api/profile/timezone', { method: 'PUT', body: { timezone } }),
 
   agents: () => request<Agent[]>('/api/agents'),
   agent: (id: string) => request<AgentDetail>(`/api/agents/${enc(id)}`),
   createAgent: (input: CreateAgentInput) => request<Agent>('/api/agents', { body: input, timeout: 60_000 }),
-  /** a draft for the chat-first setup at /new/<id>; the server starts its greeting right away */
-  createDraft: (input: Omit<CreateDraftInput, 'setup'>) => request<Agent>('/api/agents', { body: { ...input, setup: true } satisfies CreateDraftInput, timeout: 60_000 }),
   agentAvatars: (id: string) => request<AgentAvatarOption[]>(`/api/agents/${enc(id)}/avatars`),
   updateAgent: (id: string, input: UpdateAgentInput) => request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
   deleteAgent: (id: string) => request<{ ok: true }>(`/api/agents/${enc(id)}`, { method: 'DELETE' }),
-  /** a draft whose greeting didn't run says hello now (if its brain is ready) */
-  greetAgent: (id: string) => request<{ started: boolean }>(`/api/agents/${enc(id)}/greet`, { method: 'POST' }),
   tasks: (agentId: string) => request<Thread[]>(`/api/agents/${enc(agentId)}/tasks`),
   schedules: (agentId: string) => request<Schedule[]>(`/api/agents/${enc(agentId)}/schedules`),
   watches: (agentId: string) => request<Watch[]>(`/api/agents/${enc(agentId)}/watches`),

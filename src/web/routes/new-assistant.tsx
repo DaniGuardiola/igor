@@ -1,22 +1,20 @@
-// /new: a first assistant comes with everything it needs, one step at a time (first-run.tsx). Any other one starts with whose
-// models it thinks with. That makes a draft on the server; the rest happens at /new/<id> (setup.tsx).
-import { useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowRight, RotateCcw } from 'lucide-react'
+// /new: an assistant, made in one form (components/setup/new-assistant-form.tsx). The first one comes with everything it needs
+// before that, one step at a time (first-run.tsx).
+import { Navigate, useNavigate, useSearch } from '@tanstack/react-router'
+import { RotateCcw } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { toast } from 'sonner'
-import type { Agent, BrainId, BrainStatus } from '@shared/types'
+import type { BrainId, BrainStatus } from '@shared/types'
 import { ConnectProvider, isConnected, stopSignIn } from '@web/components/setup/connect-provider'
+import { BLANK, NewAssistantForm } from '@web/components/setup/new-assistant-form'
 import { PickProvider } from '@web/components/setup/pick-provider'
 import { StepFrame } from '@web/components/setup/step-frame'
 import { Logo } from '@web/components/shell/logo'
-import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button } from '@web/components/ui/button'
-import { api, humanError } from '@web/lib/api'
+import { humanError } from '@web/lib/api'
 import { isDesktopApp } from '@web/lib/desktop'
-import { keys, useAgents, useBrains } from '@web/lib/queries'
-import { agentName, browserTimezone } from '@web/lib/utils'
+import { useAgents, useBrains } from '@web/lib/queries'
 import { FirstRun } from './first-run'
 import { Splash } from './index-redirect'
 
@@ -44,7 +42,7 @@ export function NewAssistantPage() {
   }, [ready, shown])
   // once there is an assistant this page is on its way out: it doesn't turn into the other one
   const [first, setFirst] = useState<boolean | null>(null)
-  if (first === null && agents.data) setFirst(!agents.data.some((a) => !a.setup))
+  if (first === null && agents.data) setFirst(!agents.data.length)
 
   if (error && !ready)
     return (
@@ -59,64 +57,32 @@ export function NewAssistantPage() {
   if (!shown || !brains.data || !agents.data) return <Splash />
   // Back from the chat, into a first run that's over
   if (!first && step) return <Navigate to="/" replace />
-  return first ? <FirstRun brains={brains.data} /> : <Another brains={brains.data} drafts={agents.data.filter((a) => a.setup)} />
+  return first ? <FirstRun brains={brains.data} /> : <Another brains={brains.data} />
 }
 
-function Another({ brains, drafts }: { brains: BrainStatus[]; drafts: Agent[] }) {
-  const qc = useQueryClient()
+/** Connecting a provider comes first only when there is none. */
+function Another({ brains }: { brains: BrainStatus[] }) {
   const navigate = useNavigate()
-  const [making, setMaking] = useState<BrainId | null>(null)
-  /** picked, but not signed in yet */
-  const [connecting, setConnecting] = useState<BrainId | null>(null)
-
-  const make = async (brain: BrainId) => {
-    if (making) return
-    setMaking(brain)
-    try {
-      const agent = await api.createDraft({ brain, timezone: browserTimezone() })
-      qc.setQueryData(keys.agents, (list: Agent[] | undefined) => (list ? [...list.filter((a) => a.id !== agent.id), agent] : list))
-      void qc.invalidateQueries({ queryKey: keys.agents })
-      void navigate({ to: '/new/$agentId', params: { agentId: agent.id } })
-    } catch (e) {
-      toast.error(humanError(e))
-      setMaking(null)
-      setConnecting(null)
-    }
+  const { open } = useSearch({ from: '/new' })
+  const [assistant, setAssistant] = useState(BLANK)
+  const connected = brains.filter(isConnected)
+  const provider = brains.find((b) => b.id === open)
+  const go = (to?: BrainId) => void navigate({ to: '/new', search: to ? { open: to } : {}, replace: !to, viewTransition: true })
+  const back = () => {
+    stopSignIn(provider!.id)
+    go()
   }
-
-  const brain = brains.find((b) => b.id === connecting)
-  if (brain)
-    return (
-      <StepFrame
-        closable
-        onBack={() => {
-          stopSignIn(brain.id)
-          setConnecting(null)
-        }}
-      >
-        <ConnectProvider brain={brain} onDone={() => void make(brain.id)} />
-      </StepFrame>
-    )
   return (
-    <StepFrame closable>
-      <PickProvider title="Pick a provider" brains={brains} busy={making} onPick={(b) => (isConnected(b) ? void make(b.id) : setConnecting(b.id))} />
-      {drafts.length > 0 ? (
-        <ul className="mt-8 space-y-1">
-          {drafts.map((d) => (
-            <li key={d.id}>
-              <Link
-                to="/new/$agentId"
-                params={{ agentId: d.id }}
-                className="flex items-center gap-3 rounded-2xl px-3 py-2 text-[14px] outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                <AgentAvatar name={d.name} src={d.avatar} size={28} />
-                <span className="min-w-0 flex-1 truncate">Continue with {d.name.trim() ? agentName(d) : 'the one you started'}</span>
-                <ArrowRight className="size-4 text-muted-foreground" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+    <StepFrame closable onBack={provider && back}>
+      {provider ? (
+        <ConnectProvider key={provider.id} brain={provider} onDone={() => go()} />
+      ) : connected.length ? (
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+          <NewAssistantForm brains={connected} value={assistant} onChange={setAssistant} />
+        </motion.div>
+      ) : (
+        <PickProvider title="Connect a provider" brains={brains} onPick={(b) => go(b.id)} />
+      )}
     </StepFrame>
   )
 }

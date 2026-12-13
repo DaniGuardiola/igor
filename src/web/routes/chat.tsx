@@ -30,7 +30,7 @@ export function ChatPage() {
   }, [agent])
 
   if (isLoading) return <ChatSkeleton />
-  if (moved) return <MovedRedirect moved={moved} />
+  if (moved) return <MovedRedirect slug={moved} />
   if (!agent)
     return (
       <>

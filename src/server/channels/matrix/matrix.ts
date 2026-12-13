@@ -30,9 +30,6 @@ export function hasBotData(row: ChannelRow) {
   return !!row.config.dataDir && existsSync(path.join(row.config.dataDir, 'token'))
 }
 
-/** what a nameless draft is called where the owner sees it */
-const nameOf = (agent: { name: string } | null | undefined) => (agent ? agent.name.trim() || 'New assistant' : null)
-
 export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; beeperId?: () => string | null } = {}): MatrixService {
   const running = new Map<string, MatrixChannel>() // channel id → channel
   const offs: (() => void)[] = []
@@ -52,7 +49,6 @@ export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; bee
         for (const row of listChannels(getDb())) {
           if (!row.enabled || configProblem(row.config) || !hasBotData(row)) continue
           const agent = row.agentId ? s.agents.get(row.agentId) : null
-          if (agent?.setup) continue // attached to a draft: it goes live once setup is done
           if (agent) want.set(row.id, row)
           else idle.push(row)
         }
@@ -117,14 +113,14 @@ export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; bee
       if (!hasBotData(row)) return { state: 'signed_out', detail: 'igor isn’t signed in to it.' }
       if (configProblem(row.config)) return { state: 'error', detail: configProblem(row.config) }
       if (!agent) return { state: 'ready', detail: null }
-      return { state: 'off', detail: agent.setup ? 'Starts once setup is done.' : null }
+      return { state: 'off', detail: null }
     }
     return {
       id: row.id,
       userId: row.config.botUserId,
       homeserver: row.config.homeserver,
       agentId: agent ? agent.id : null,
-      inUseBy: nameOf(agent),
+      inUseBy: agent?.name ?? null,
       ...how(),
     }
   }
@@ -248,7 +244,7 @@ export function createMatrix(s: Services, opts: { accountDeps?: AccountDeps; bee
       // one assistant per account: taking it from another one is never silent
       if (row.agentId && row.agentId !== agentId) {
         const other = s.agents.get(row.agentId)
-        throw new MatrixAccountError(`${other?.name.trim() || (other?.setup ? 'New assistant' : 'Another assistant')} already uses that Matrix account.`, 409)
+        throw new MatrixAccountError(`${other?.name ?? 'Another assistant'} already uses that Matrix account.`, 409)
       }
       setChannelAgent(getDb(), channelId, agentId)
       bus.publish({ type: 'agents.changed' })

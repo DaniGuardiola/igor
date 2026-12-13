@@ -358,34 +358,31 @@ test('an account: attached to a draft (not started), follows the owner ID, detac
     const added = await add('@helper:example.org')
     assert.deepEqual(matrix.accounts(), [added])
 
-    const draft = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
-    await waitFor(() => !k.s.conversation.isRunning(draft.mainThreadId))
-    await k.s.agents.update(draft.id, { matrixBotId: added.id }, { by: 'owner' })
-    let acc = matrix.accounts()[0]
-    assert.equal(acc.agentId, draft.id)
-    assert.equal(acc.inUseBy, 'New assistant')
-    assert.match(Object.values(k.s.agents.takeNotes(draft.id)).join('\n'), /connected you to Matrix as @helper:example\.org/)
+    const ada = await k.s.agents.create({ name: 'Ada', description: '', instructions: '', brain: 'claude' })
+    await k.s.agents.update(ada.id, { matrixBotId: added.id }, { by: 'owner' })
+    const acc = matrix.accounts()[0]
+    assert.equal(acc.agentId, ada.id)
+    assert.equal(acc.inUseBy, 'Ada')
+    assert.match(Object.values(k.s.agents.takeNotes(ada.id)).join('\n'), /connected you to Matrix as @helper:example\.org/)
 
     // another assistant can't take it (a stale page, or a direct API call): refused, nothing changes
     const other = await k.s.agents.create({ name: 'Otto', description: '', instructions: '', brain: 'claude' })
-    await assert.rejects(k.s.agents.update(other.id, { name: 'Otto B', matrixBotId: added.id }, { by: 'owner' }), (e: any) => e.status === 409 && /New assistant already uses/.test(e.message))
+    await assert.rejects(k.s.agents.update(other.id, { name: 'Otto B', matrixBotId: added.id }, { by: 'owner' }), (e: any) => e.status === 409 && /Ada already uses/.test(e.message))
     assert.equal(k.s.agents.get(other.id)!.name, 'Otto', 'refused before anything was saved')
     await assert.rejects(matrix.attach(added.id, other.id), /already uses that Matrix account/)
-    assert.equal(matrix.accounts()[0].agentId, draft.id)
+    assert.equal(matrix.accounts()[0].agentId, ada.id)
     await k.s.agents.remove(other.id)
 
-    // the owner's Matrix ID reaches every account; a draft's account doesn't start
+    await k.s.agents.update(ada.id, { matrixBotId: null }, { by: 'owner' })
+    assert.equal(matrix.accounts()[0].agentId, null)
+    assert.match(Object.values(k.s.agents.takeNotes(ada.id)).join('\n'), /disconnected you from Matrix/)
+
+    // the owner's Matrix ID reaches every account; one without an assistant doesn't start
     updateSettings({ owner: { name: 'Sam', timezone: 'UTC', matrixUserId: '@sam:beeper.com' } })
     await matrix.start()
     assert.equal(getChannel(getDb(), added.id)!.config.ownerUserId, '@sam:beeper.com')
-    acc = matrix.accounts()[0]
-    assert.deepEqual([acc.state, acc.detail], ['off', 'Starts once setup is done.'])
-    assert.equal(requests.filter((u) => u.includes('whoami')).length, 0, 'not started for a draft')
-    assert.equal(matrix.accounts()[0].inUseBy, 'New assistant')
-
-    await k.s.agents.update(draft.id, { matrixBotId: null }, { by: 'owner' })
-    assert.equal(matrix.accounts()[0].agentId, null)
-    assert.match(Object.values(k.s.agents.takeNotes(draft.id)).join('\n'), /disconnected you from Matrix/)
+    assert.equal(matrix.accounts()[0].state, 'ready')
+    assert.equal(requests.filter((u) => u.includes('whoami')).length, 0)
     await matrix.stop()
 
     const dataDir = getChannel(getDb(), added.id)!.config.dataDir

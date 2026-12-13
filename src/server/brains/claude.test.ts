@@ -63,9 +63,6 @@ const agent: Agent = {
   connectors: [],
   mainThreadId: 'thread-main',
   createdAt: new Date().toISOString(),
-  setup: false,
-  setupReady: false,
-  selfEditedAt: null,
   previousSlugs: [],
 }
 

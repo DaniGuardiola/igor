@@ -26,14 +26,9 @@ export function IndexRedirect() {
     )
   }
   if (!setup.data || !agents.data) return <Splash />
-  const finished = agents.data.filter((a) => !a.setup)
-  if (!finished.length) {
-    // begun in a chat, and somebody by now
-    const draft = agents.data.find((a) => a.setup && a.name.trim())
-    return draft ? <Navigate to="/new/$agentId" params={{ agentId: draft.id }} replace /> : <Navigate to="/welcome" replace />
-  }
+  if (!agents.data.length) return <Navigate to="/welcome" replace />
   const last = readLocal(LAST_AGENT_KEY)
-  const agent = finished.find((a) => a.slug === last) ?? finished[0]
+  const agent = agents.data.find((a) => a.slug === last) ?? agents.data[0]
   return <Navigate to="/a/$slug" params={{ slug: agent.slug }} replace />
 }
 

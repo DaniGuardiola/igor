@@ -1,18 +1,18 @@
 // Agent store: db rows + files under ~/.igor/agents/<folder>/ (AGENTS.md, memory/, avatars/), the
-// system prompt builder, drafts (the chat-first setup at /new), and the notes an agent gets at its next
-// turn when the owner changed something about it.
+// system prompt builder, a new agent's hello, and the notes an agent gets at its next turn when the
+// owner changed something about it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { customAlphabet, nanoid } from 'nanoid'
 import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort } from '@shared/types'
-import type { AgentAvatarOption, CreateAgentInput, CreateDraftInput, UpdateAgentInput } from '@shared/api'
+import type { AgentAvatarOption, CreateAgentInput, UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
 import { paths, settings } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
-import { OWNER_ABOUT_MAX, isValidTimezone, ownerName, ownerProfile, ownerTimezone, patchOwnerProfile } from '../owner'
+import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
 import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
 import { MatrixAccountError } from '../channels/matrix/errors'
@@ -33,9 +33,6 @@ const HELLO = 'agents.hello'
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh']
 const APPROVALS: ApprovalMode[] = ['smart', 'always', 'never']
 
-/** what a nameless draft is called in text the model reads */
-const UNNAMED = 'a new assistant without a name yet'
-
 interface AgentRow {
   id: string
   slug: string
@@ -50,9 +47,6 @@ interface AgentRow {
   position: number
   created_at: string
   folder: string | null
-  setup: number
-  setup_ready: number
-  self_edited_at: string | null
   main_thread_id: string | null
 }
 
@@ -80,9 +74,6 @@ const rowToAgent = (r: AgentRow): Agent => ({
   connectors: parseIds(r.connectors),
   mainThreadId: r.main_thread_id ?? '',
   createdAt: r.created_at,
-  setup: r.setup === 1,
-  setupReady: r.setup === 1 && r.setup_ready === 1,
-  selfEditedAt: r.self_edited_at ?? null,
   folder: r.folder ?? r.slug,
   previousSlugs: aliasesOf(r.id),
 })
@@ -383,7 +374,7 @@ export function createAgents(s: Services): AgentsService {
   /** Written to AGENTS.md, so it names no person (the base prompt introduces the owner). */
   function defaultInstructions(name: string, description: string): string {
     const template = prompt('default-agent.md')
-    return fill(template, { agent_name: name || 'New assistant', agent_description: description || 'A personal assistant.', owner_name: 'the user' }).trim() + '\n'
+    return fill(template, { agent_name: name, agent_description: description || 'A personal assistant.', owner_name: 'the user' }).trim() + '\n'
   }
 
   function validate(input: Partial<Omit<CreateAgentInput, 'matrixBotId'>>) {
@@ -417,7 +408,6 @@ export function createAgents(s: Services): AgentsService {
     effort: Effort
     approvals: ApprovalMode
     connectors: string[]
-    setup: boolean
   }): string {
     const ts = now()
     const threadId = nanoid(16)
@@ -428,9 +418,9 @@ export function createAgents(s: Services): AgentsService {
       // a new agent's slug wins over an old alias of another
       d.prepare('DELETE FROM agent_alias WHERE slug = ?').run(a.slug)
       d.prepare(
-        `INSERT INTO agent (id, slug, name, avatar, description, brain, model, effort, approvals, connectors, position, created_at, folder, setup)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(a.id, a.slug, a.name, a.avatar, a.description, a.brain, a.model, a.effort, a.approvals, JSON.stringify(a.connectors), pos, ts, a.folder, a.setup ? 1 : 0)
+        `INSERT INTO agent (id, slug, name, avatar, description, brain, model, effort, approvals, connectors, position, created_at, folder)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(a.id, a.slug, a.name, a.avatar, a.description, a.brain, a.model, a.effort, a.approvals, JSON.stringify(a.connectors), pos, ts, a.folder)
       d.prepare(
         `INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, created_at, updated_at)
          VALUES (?, ?, 'main', ?, NULL, 'idle', ?, ?)`,
@@ -482,7 +472,7 @@ export function createAgents(s: Services): AgentsService {
   }
 
   function team(agent: Agent): string {
-    const others = list().filter((a) => a.id !== agent.id && !a.setup)
+    const others = list().filter((a) => a.id !== agent.id)
     if (!others.length) return `You are ${ownerName()}’s only assistant right now.`
     return others.map((a) => `- ${a.name} (${a.slug}): ${a.description || 'no description'}`).join('\n')
   }
@@ -522,7 +512,7 @@ export function createAgents(s: Services): AgentsService {
       .slice(-3)
   }
 
-  /** The first words of an assistant that was made in one go (the first run), so its chat doesn't start empty. */
+  /** A new assistant's first words, so its chat doesn't start empty. */
   async function hello(agent: Agent) {
     if (greeting.has(agent.id)) return
     greeting.add(agent.id)
@@ -546,7 +536,7 @@ export function createAgents(s: Services): AgentsService {
 
   async function sayHello(agent: Agent) {
     greetLater(agent.id, true) // until it has said something
-    // an error would be the first thing in its chat: it waits until its brain is there (greetDrafts)
+    // an error would be the first thing in its chat: it waits until its brain is there (sayHellos)
     const state = await s.brains
       .get(agent.brain)
       .status()
@@ -557,7 +547,7 @@ export function createAgents(s: Services): AgentsService {
     // meanwhile they may have written (it answers that), or deleted it
     if (!get(agent.id) || s.conversation.isRunning(agent.mainThreadId) || hasReply(agent.mainThreadId)) return
     const wrote = unread(agent)
-    const others = list().filter((a) => a.id !== agent.id && !a.setup)
+    const others = list().filter((a) => a.id !== agent.id)
     const lines = [
       `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello in two or three short sentences: your name and one concrete thing you could do for them right away, given what you're for and what you can use. Offer it, don't start it, and don't list features or explain the app.]`,
       ...(wrote.length ? [`[You couldn't reply until now. They already wrote:\n${wrote.map((t) => `> ${t.slice(0, 500)}`).join('\n')}\nAnswer that instead of offering something.]`] : []),
@@ -593,61 +583,8 @@ export function createAgents(s: Services): AgentsService {
     )
   }
 
-  /** What a draft is told when it starts: who it's talking to and what it could connect to. */
-  async function kickoffText(agent: Agent): Promise<string> {
-    const owner = ownerProfile()
-    const waiting = unread(agent)
-    const lines = [
-      waiting.length
-        ? `[The owner is setting you up. You couldn't reply until now; they already wrote:\n${waiting.map((t) => `> ${t.slice(0, 500)}`).join('\n')}\nSay hello and pick up from there.]`
-        : '[The owner just opened your setup and is looking at it now. Say hello first.]',
-    ]
-    const others = list().filter((a) => a.id !== agent.id && !a.setup)
-    if (!owner) lines.push("It's their first time in igor and you don't know their name yet.")
-    else
-      lines.push(
-        `You'll work for ${owner.name} (you know their name: use it, don't ask for it). ${others.length ? `They have ${others.length} other assistant${others.length > 1 ? 's' : ''}.` : 'You will be their first assistant.'}`,
-      )
-    lines.push(...(await connectionLines(agent)))
-    try {
-      const free = s.matrix.accounts().filter((a) => !a.agentId)
-      if (free.length) lines.push(`Matrix (chat from their phone): ${free.length} free account${free.length === 1 ? '' : 's'}.`)
-    } catch {}
-    return lines.join('\n')
-  }
-
   function hasReply(threadId: string): boolean {
     return !!db().prepare("SELECT 1 FROM message WHERE thread_id = ? AND role = 'assistant' LIMIT 1").get(threadId)
-  }
-
-  /**
-   * A draft speaks first. Started at creation and again whenever it still hasn't said anything (its
-   * brain was signed out, or the greeting failed) once its brain is ready: never while it can't run,
-   * so the setup page shows how to sign in instead of an error.
-   */
-  async function greet(id: string): Promise<boolean> {
-    const agent = get(id)
-    if (!agent?.setup || !agent.mainThreadId || greeting.has(id)) return false
-    if (s.conversation.isRunning(agent.mainThreadId) || hasReply(agent.mainThreadId)) return false
-    greeting.add(id)
-    try {
-      const state = await s.brains
-        .get(agent.brain)
-        .status()
-        .then((st) => st.state)
-        .catch(() => 'unavailable')
-      if (state !== 'ready') return false
-      const text = await kickoffText(agent)
-      const now = get(id)
-      if (!now?.setup || s.conversation.isRunning(now.mainThreadId) || hasReply(now.mainThreadId)) return false
-      s.conversation.kickoff(now.mainThreadId, text)
-      return true
-    } catch (e) {
-      log.warn('could not start the setup conversation', e)
-      return false
-    } finally {
-      greeting.delete(id)
-    }
   }
 
   /** Short words for brain + model in a note */
@@ -671,19 +608,17 @@ export function createAgents(s: Services): AgentsService {
     if (patch.effort !== undefined) next.effort = patch.effort
     if (patch.approvals !== undefined) next.approvals = patch.approvals
     if (patch.connectors !== undefined) next.connectors = [...new Set(patch.connectors)]
-    if (patch.setup === false && agent.setup && !next.name.trim()) throw new Error('Give your assistant a name first.')
     if (patch.matrixBotId) {
       // checked before anything is saved (attach() refuses too)
       const taken = s.matrix.accounts().find((a) => a.id === patch.matrixBotId && a.agentId && a.agentId !== id)
       if (taken) {
         const other = get(taken.agentId!)
-        throw new MatrixAccountError(`${other?.name.trim() || (other?.setup ? 'New assistant' : 'Another assistant')} already uses that Matrix account.`, 409)
+        throw new MatrixAccountError(`${other?.name ?? 'Another assistant'} already uses that Matrix account.`, 409)
       }
     }
-    const finishing = patch.setup === false && agent.setup
     next.avatar = saveAvatar(folder, patch.avatar, agent.avatar, opts.avatarKind ?? 'uploaded')
 
-    // the slug follows the name; a finished agent keeps its old one as an alias (old links keep working)
+    // the slug follows the name; the old one stays as an alias (old links keep working)
     let slug = agent.slug
     if (next.name !== agent.name && next.name.trim()) {
       const base = slugify(next.name)
@@ -696,13 +631,12 @@ export function createAgents(s: Services): AgentsService {
     try {
       if (slug !== agent.slug) {
         d.prepare('DELETE FROM agent_alias WHERE slug = ? AND agent_id = ?').run(slug, id)
-        if (!agent.setup) d.prepare('INSERT OR REPLACE INTO agent_alias (slug, agent_id, created_at) VALUES (?, ?, ?)').run(agent.slug, id, now())
+        d.prepare('INSERT OR REPLACE INTO agent_alias (slug, agent_id, created_at) VALUES (?, ?, ?)').run(agent.slug, id, now())
       }
       d.prepare(
         `UPDATE agent SET name = ?, slug = ?, description = ?, brain = ?, model = ?, effort = ?, approvals = ?, connectors = ?, avatar = ?
          WHERE id = ?`,
       ).run(next.name, slug, next.description, next.brain, next.model, next.effort, next.approvals, JSON.stringify(next.connectors), next.avatar, id)
-      if (finishing) d.prepare('UPDATE agent SET setup = 0, setup_ready = 0 WHERE id = ?').run(id)
       if (patch.name !== undefined) d.prepare(`UPDATE thread SET title = ? WHERE agent_id = ? AND kind = 'main'`).run(next.name, id)
       d.exec('COMMIT')
     } catch (e) {
@@ -743,9 +677,6 @@ export function createAgents(s: Services): AgentsService {
       avatar: next.avatar !== agent.avatar,
       instructions: instructionsChanged,
     }
-    if (by === 'agent' && (changed.name || changed.description || changed.avatar || changed.instructions)) {
-      db().prepare('UPDATE agent SET self_edited_at = ? WHERE id = ?').run(now(), id)
-    }
     if (by === 'owner') {
       if (changed.name) addNote(id, 'name', `The owner changed your name to “${next.name}”.`)
       if (changed.description) addNote(id, 'description', next.description ? `The owner changed your one-line description to “${next.description}”.` : 'The owner cleared your one-line description.')
@@ -756,7 +687,7 @@ export function createAgents(s: Services): AgentsService {
         addNote(id, 'connectors', `The owner changed which connections you can use. Now: ${next.connectors.join(', ') || 'none'}.`)
       if (patch.matrixBotId) {
         const acc = s.matrix.accounts().find((a) => a.id === patch.matrixBotId)
-        addNote(id, 'matrix', `The owner connected you to Matrix${acc ? ` as ${acc.userId}` : ''}: they can chat with you from their phone${agent.setup ? ' once setup is done' : ''}.`)
+        addNote(id, 'matrix', `The owner connected you to Matrix${acc ? ` as ${acc.userId}` : ''}: they can chat with you from their phone.`)
       } else if (patch.matrixBotId === null && hadMatrix) addNote(id, 'matrix', 'The owner disconnected you from Matrix.')
       if (changed.name || changed.description || changed.instructions) bump(id)
     }
@@ -810,7 +741,6 @@ export function createAgents(s: Services): AgentsService {
         effort: input.effort ?? 'medium',
         approvals: input.approvals ?? 'smart',
         connectors,
-        setup: false,
       })
       log.info(`created agent ${slug}`)
 
@@ -830,57 +760,10 @@ export function createAgents(s: Services): AgentsService {
       return agent
     },
 
-    async createDraft(input: CreateDraftInput) {
-      if (!BRAINS.includes(input.brain)) throw new Error(`Unknown brain "${input.brain}".`)
-      // first run: the browser's zone becomes the owner's until they say otherwise
-      const tz = (input.timezone ?? '').trim()
-      if (tz && isValidTimezone(tz) && !(settings().owner?.timezone ?? '').trim()) patchOwnerProfile({ timezone: tz })
-      const connectors = await readyConnectors()
-      const id = nanoid(12)
-      let folder = `assistant-${shortId()}`
-      while (folderTaken(folder) || slugTaken(folder, null)) folder = `assistant-${shortId()}`
-      const dir = dirOfFolder(folder)
-      fs.mkdirSync(path.join(dir, 'memory'), { recursive: true })
-      writeAtomic(path.join(dir, 'AGENTS.md'), defaultInstructions('', ''))
-      insert({
-        id,
-        slug: folder,
-        folder,
-        name: '',
-        avatar: null,
-        description: '',
-        brain: input.brain,
-        model: input.model || defaultModel(input.brain),
-        effort: 'medium',
-        approvals: 'smart',
-        connectors,
-        setup: true,
-      })
-      log.info(`created a draft assistant (${folder})`)
-      bus.publish({ type: 'agents.changed' })
-      // the assistant speaks first: its greeting streams into the setup chat (once its brain is ready)
-      await greet(id)
-      return get(id)!
-    },
-
-    greet,
     helloOnMatrix,
 
-    async greetDrafts() {
-      for (const a of list()) if (a.setup) await greet(a.id)
+    async sayHellos() {
       for (const id of toGreet()) await helloAgain(id)
-    },
-
-    markSetupReady(id) {
-      const agent = get(id)
-      if (!agent) throw new Error('Agent not found.')
-      if (!agent.setup) throw new Error('Setup is already done.')
-      if (!agent.name.trim()) throw new Error('Pick a name first (update_profile).')
-      // first run: the owner's name is part of the basics (every prompt says "the user" without it)
-      if (!ownerName('')) throw new Error('Ask what to call the owner first and save it (set_owner_profile).')
-      db().prepare('UPDATE agent SET setup_ready = 1 WHERE id = ?').run(id)
-      bus.publish({ type: 'agents.changed' })
-      return get(id)!
     },
 
     async remove(id) {
@@ -909,17 +792,12 @@ export function createAgents(s: Services): AgentsService {
       revisions.delete(id)
       const dir = dirOfFolder(folder)
       if (fs.existsSync(dir)) {
-        if (agent.setup) {
-          // a discarded draft: nothing worth keeping
-          fs.rmSync(dir, { recursive: true, force: true })
-        } else {
-          // keep the files (memory is precious): move them aside instead of deleting
-          const trash = path.join(paths.agents, '.deleted')
-          fs.mkdirSync(trash, { recursive: true })
-          fs.renameSync(dir, path.join(trash, `${folder}-${new Date().toISOString().replace(/[:.]/g, '-')}`))
-        }
+        // keep the files (memory is precious): move them aside instead of deleting
+        const trash = path.join(paths.agents, '.deleted')
+        fs.mkdirSync(trash, { recursive: true })
+        fs.renameSync(dir, path.join(trash, `${folder}-${new Date().toISOString().replace(/[:.]/g, '-')}`))
       }
-      log.info(`removed ${agent.setup ? 'draft ' : ''}agent ${agent.slug}`)
+      log.info(`removed agent ${agent.slug}`)
       bus.publish({ type: 'agents.changed' })
     },
 
@@ -953,12 +831,10 @@ export function createAgents(s: Services): AgentsService {
 
     buildSystemPrompt(agent, opts) {
       const base = prompt('base.md')
-      let threadRules = prompt(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')
-      if (agent.setup && opts.threadKind === 'main') threadRules = `${threadRules.trim()}\n\n${prompt('setup.md').trim()}`
+      const threadRules = prompt(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')
       const owner = ownerName()
-      const name = agent.name.trim() || UNNAMED
       const vars: Record<string, string> = {
-        agent_name: name,
+        agent_name: agent.name,
         agent_description: agent.description || `A personal assistant for ${owner}.`,
         owner_name: owner,
         agent_instructions: (readText(path.join(dirOf(agent), 'AGENTS.md'), INSTRUCTIONS_CAP) ?? '').trim(),
@@ -972,7 +848,7 @@ export function createAgents(s: Services): AgentsService {
         igor_home: paths.home,
         files_dir: paths.files,
         // the rules have slots of their own (filled first: fill() doesn't re-scan inserted text)
-        thread_rules: fill(threadRules, { owner_name: owner, agent_name: name }).trim(),
+        thread_rules: fill(threadRules, { owner_name: owner, agent_name: agent.name }).trim(),
       }
       return fill(base, vars)
         .replace(/\n{3,}/g, '\n\n')

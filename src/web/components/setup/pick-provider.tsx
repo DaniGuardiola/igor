@@ -4,16 +4,13 @@ import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { BrainId, BrainStatus } from '@shared/types'
 import { BrainLogo } from '@web/components/status'
-import { Spinner } from '@web/components/ui/spinner'
 import { cn } from '@web/lib/utils'
 import { StepTitle } from './step-frame'
 
-/** `busy`: the one whose click is still being worked on */
-export function PickProvider({ title, brains, busy, onPick }: { title: string; brains: BrainStatus[]; busy?: BrainId | null; onPick: (brain: BrainStatus) => void }) {
+export function PickProvider({ title, brains, onPick }: { title: string; brains: BrainStatus[]; onPick: (brain: BrainStatus) => void }) {
   // only the one that goes to the next screen is named for the transition (styles.css)
   const [leaving, setLeaving] = useState<BrainId | null>(null)
   const pick = (b: BrainStatus) => {
-    if (busy) return
     flushSync(() => setLeaving(b.id))
     onPick(b)
   }
@@ -25,15 +22,11 @@ export function PickProvider({ title, brains, busy, onPick }: { title: string; b
           <button
             key={b.id}
             type="button"
-            aria-busy={busy === b.id}
             onClick={() => pick(b)}
-            className={cn(
-              'relative flex min-w-0 flex-col items-center rounded-3xl border bg-card px-3 pt-9 pb-6 shadow-soft transition-all outline-none hover:-translate-y-0.5 hover:border-border-strong hover:shadow-float focus-visible:ring-[3px] focus-visible:ring-ring active:translate-y-0 active:scale-[0.98]',
-              busy && busy !== b.id && 'opacity-50',
-            )}
+            className="relative flex min-w-0 flex-col items-center rounded-3xl border bg-card px-3 pt-9 pb-6 shadow-soft transition-all outline-none hover:-translate-y-0.5 hover:border-border-strong hover:shadow-float focus-visible:ring-[3px] focus-visible:ring-ring active:translate-y-0 active:scale-[0.98]"
           >
             <span className="flex size-12 items-center justify-center">
-              {busy === b.id ? <Spinner className="size-6" /> : <BrainLogo id={b.id} className={cn('size-12', leaving === b.id && `provider-${b.id}`)} />}
+              <BrainLogo id={b.id} className={cn('size-12', leaving === b.id && `provider-${b.id}`)} />
             </span>
             <span className="mt-4 text-[17px] font-semibold">{b.name}</span>
             <span className="mt-0.5 flex h-5 max-w-full items-center gap-1 text-[13px] text-muted-foreground">

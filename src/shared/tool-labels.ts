@@ -53,11 +53,10 @@ const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   web_search: { done: 'Searched the web', doing: 'Searching the web', kind: 'web' },
   webfetch: { done: 'Read a page', doing: 'Reading a page', kind: 'web' },
   web_fetch: { done: 'Read a page', doing: 'Reading a page', kind: 'web' },
-  // setting itself up
+  // changing itself
   update_profile: { done: 'Updated the profile', doing: 'Updating the profile', kind: 'agent' },
   update_instructions: { done: 'Updated the instructions', doing: 'Updating the instructions', kind: 'agent' },
   set_owner_profile: { done: 'Saved your details', doing: 'Saving your details', kind: 'memory' },
-  finish_setup: { done: 'Finished setting up', doing: 'Finishing setup', kind: 'agent' },
   show_action: { done: 'Showed a shortcut', doing: 'Showing a shortcut', kind: 'other' },
 }
 

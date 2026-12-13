@@ -94,10 +94,9 @@ They use it for whatever no connector covers: booking forms, shops, portals.
 
 ## Assistants
 
-Press **New assistant**, pick Claude or ChatGPT, and chat it into shape: it settles its
-name, purpose and picture with you. Rather fill in a form? The profile panel next to the chat has
-everything. Its role and personality are plain text you can edit whenever you like, and its settings
-say which connectors it can use.
+Press **New assistant** and give it a name. A picture and what it's for are optional. It says hello, and you
+take it from there: tell it how you'd like it to be, or ask it to draw its own picture. Its role and
+personality are plain text you can edit whenever you like, and its settings say which connectors it can use.
 
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.

@@ -31,7 +31,7 @@ export function AgentSettingsPage() {
   const { slug } = useParams({ from: '/shell/a/$slug/settings' })
   const { agent, moved, isLoading } = useAgentBySlug(slug)
   const detail = useAgentDetail(agent?.id)
-  if (moved) return <MovedRedirect moved={moved} suffix="settings" />
+  if (moved) return <MovedRedirect slug={moved} suffix="settings" />
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>

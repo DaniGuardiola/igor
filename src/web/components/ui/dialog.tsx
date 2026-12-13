@@ -1,6 +1,6 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ComponentProps, type PointerEvent, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { useUnsaved } from '@web/lib/unsaved'
 import { cn } from '@web/lib/utils'
 import { Button } from './button'
@@ -135,94 +135,5 @@ export function Confirm({ open, onOpenChange, title, description, confirmLabel, 
         </>
       }
     />
-  )
-}
-
-interface BottomSheetProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  title: ReactNode
-  children: ReactNode
-  footer?: ReactNode
-  className?: string
-  /** what gets focus when it opens (default: the sheet itself) */
-  initialFocus?: ComponentProps<typeof BaseDialog.Popup>['initialFocus']
-}
-
-/** How far down (px) a drag on the handle must go to close the sheet (or a quick flick). */
-const DISMISS_DISTANCE = 90
-
-/**
- * Drag the handle or title row down to close, like a native sheet: the sheet follows your finger
- * and closes past a threshold (or on a quick flick), otherwise it springs back.
- */
-function useDragToDismiss(open: boolean, onDismiss: () => void) {
-  /** px dragged down, or 'closing' (slides the rest of the way from where the finger left it) */
-  const [dy, setDy] = useState<number | 'closing'>(0)
-  useEffect(() => {
-    if (open) setDy(0)
-  }, [open])
-  const start = useRef<{ y: number; t: number; id: number } | null>(null)
-  const end = (e: PointerEvent) => {
-    const s = start.current
-    if (!s || s.id !== e.pointerId) return
-    start.current = null
-    const dist = Math.max(0, e.clientY - s.y)
-    const fast = dist > 30 && dist / Math.max(1, e.timeStamp - s.t) > 0.6
-    if (dist > DISMISS_DISTANCE || fast) {
-      setDy('closing')
-      onDismiss()
-    } else setDy(0)
-  }
-  const style = dy === 'closing' ? { transform: 'translateY(100%)' } : dy > 0 ? { transform: `translateY(${dy}px)`, transition: 'none' } : undefined
-  return {
-    style,
-    handlers: {
-      onPointerDown: (e: PointerEvent) => {
-        if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return
-        start.current = { y: e.clientY, t: e.timeStamp, id: e.pointerId }
-        e.currentTarget.setPointerCapture(e.pointerId)
-      },
-      onPointerMove: (e: PointerEvent) => {
-        if (start.current?.id === e.pointerId) setDy(Math.max(0, e.clientY - start.current.y))
-      },
-      onPointerUp: end,
-      onPointerCancel: end,
-    },
-  }
-}
-
-/** A sheet that rises from the bottom (phones): grab handle, title row, scrolling body, optional footer. */
-export function BottomSheet({ open, onOpenChange, title, children, footer, className, initialFocus }: BottomSheetProps) {
-  const drag = useDragToDismiss(open, () => onOpenChange(false))
-  return (
-    <BaseDialog.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
-      <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={backdrop} />
-        <BaseDialog.Popup
-          initialFocus={initialFocus}
-          style={drag.style}
-          className={cn(
-            'fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[22px] bg-background text-foreground shadow-pop outline-none',
-            'transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:translate-y-full data-starting-style:translate-y-full',
-            className,
-          )}
-        >
-          <div {...drag.handlers} className="shrink-0 touch-none select-none">
-            <div className="flex justify-center pt-2 pb-1" aria-hidden="true">
-              <span className="h-1 w-9 rounded-full bg-border-strong" />
-            </div>
-            <div className="flex items-center gap-3 px-4 pb-1">
-              <BaseDialog.Title className="min-w-0 flex-1 text-[16px] font-semibold tracking-tight">{title}</BaseDialog.Title>
-              <BaseDialog.Close render={<Button variant="quiet" size="icon-sm" aria-label="Close" tooltip={false} className="-mr-1" />}>
-                <X />
-              </BaseDialog.Close>
-            </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">{children}</div>
-          {footer ? <div className="shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</div> : null}
-        </BaseDialog.Popup>
-      </BaseDialog.Portal>
-    </BaseDialog.Root>
   )
 }

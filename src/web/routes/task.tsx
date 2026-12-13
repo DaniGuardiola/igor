@@ -16,7 +16,7 @@ export function TaskPage() {
   const { slug, threadId } = useParams({ from: '/shell/a/$slug/t/$threadId' })
   const { agent, moved, isLoading } = useAgentBySlug(slug)
   if (isLoading) return null
-  if (moved?.to === 'chat') return <Navigate to="/a/$slug/t/$threadId" params={{ slug: moved.slug, threadId }} replace />
+  if (moved) return <Navigate to="/a/$slug/t/$threadId" params={{ slug: moved, threadId }} replace />
   if (!agent) return <Empty title="No assistant by that name" className="pt-24" />
   return <TaskView key={threadId} agent={agent} threadId={threadId} />
 }

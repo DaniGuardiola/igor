@@ -40,8 +40,6 @@ test('tool names, effects and schemas are well-formed', () => {
     tools.map((t) => t.name),
     ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'ask_agent', 'update_profile', 'update_instructions', 'set_owner_profile', 'show_action'],
   )
-  // finish_setup only while the agent is a draft
-  assert.ok(igorTools(s, { ...agent, setup: true }).some((t) => t.name === 'finish_setup'))
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object')
     assert.ok(t.description.length < 600, `${t.name} description is short`)

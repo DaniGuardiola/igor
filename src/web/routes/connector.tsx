@@ -302,9 +302,7 @@ function ConnectionSection({ c }: { c: ConnectorDetail }) {
 
 function AccessSection({ c }: { c: ConnectorDetail }) {
   const qc = useQueryClient()
-  const all = useAgents()
-  // assistants still being set up pick their connections in their own setup panel
-  const agents = { isLoading: all.isLoading, data: all.data?.filter((a) => !a.setup) }
+  const agents = useAgents()
   const [busy, setBusy] = useState<string | null>(null)
   const set = async (a: Agent, on: boolean) => {
     setBusy(a.id)

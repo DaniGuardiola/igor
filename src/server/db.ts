@@ -1,9 +1,11 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { paths } from './config'
 
 export type DB = DatabaseSync
 
-const MIGRATIONS: string[] = [
+const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   /* 1 */ `
   CREATE TABLE agent (
     id TEXT PRIMARY KEY,
@@ -199,6 +201,22 @@ const MIGRATIONS: string[] = [
   -- built-in connectors are off until the owner turns them on; the ones an assistant has stay on
   INSERT OR IGNORE INTO connector_setting (id, enabled) SELECT DISTINCT j.value, 1 FROM agent, json_each(agent.connectors) j;
   `,
+  /* 6 */ (db) => {
+    // assistants are made in one go now. One still being set up in its chat is done if it has a name, and gone if it hasn't.
+    const nameless = `SELECT id FROM agent WHERE setup = 1 AND trim(name) = ''`
+    const threads = `SELECT id FROM thread WHERE agent_id IN (${nameless})`
+    for (const { folder } of db.prepare(`SELECT folder FROM agent WHERE id IN (${nameless})`).all() as { folder: string }[])
+      fs.rmSync(path.join(paths.agents, folder), { recursive: true, force: true })
+    db.exec(`
+      DELETE FROM message_fts WHERE thread_id IN (${threads});
+      DELETE FROM event WHERE thread_id IN (${threads});
+      DELETE FROM run WHERE thread_id IN (${threads});
+      DELETE FROM agent WHERE id IN (${nameless});
+      ALTER TABLE agent DROP COLUMN setup;
+      ALTER TABLE agent DROP COLUMN setup_ready;
+      ALTER TABLE agent DROP COLUMN self_edited_at;
+    `)
+  },
 ]
 
 let db: DatabaseSync | null = null
@@ -221,7 +239,9 @@ export function openDb(file = paths.db): DatabaseSync {
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.exec('BEGIN')
     try {
-      db.exec(MIGRATIONS[i])
+      const step = MIGRATIONS[i]
+      if (typeof step === 'string') db.exec(step)
+      else step(db)
       db.exec(`PRAGMA user_version = ${i + 1}`)
       db.exec('COMMIT')
     } catch (err) {

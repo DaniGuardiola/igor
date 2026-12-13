@@ -79,30 +79,13 @@ export function useSaveProfile() {
     },
   })
 }
-/**
- * Every assistant, drafts included (`setup: true`). Drafts never show up as normal assistants: lists
- * filter them out and show them as "Finish setting up" instead.
- */
 export const useAgents = () => useQuery(agentsQuery)
 
-/**
- * A finished assistant by its slug. `moved` is set when the slug is an old one (the slug follows the
- * name) or belongs to a draft: the page then redirects instead of showing "no assistant".
- */
-export function useAgentBySlug(slug: string): {
-  agent: Agent | undefined
-  moved: { to: 'chat'; slug: string } | { to: 'setup'; id: string } | null
-  isLoading: boolean
-  error: unknown
-} {
+/** An assistant by its slug. `moved`: the slug is an old one (it follows the name), and this is the one it has now. */
+export function useAgentBySlug(slug: string): { agent: Agent | undefined; moved: string | null; isLoading: boolean; error: unknown } {
   const q = useAgents()
-  const list = q.data ?? []
-  const agent = list.find((a) => a.slug === slug && !a.setup)
-  let moved: { to: 'chat'; slug: string } | { to: 'setup'; id: string } | null = null
-  if (!agent) {
-    const other = list.find((a) => a.slug === slug) ?? list.find((a) => a.previousSlugs?.includes(slug))
-    if (other) moved = other.setup ? { to: 'setup', id: other.id } : { to: 'chat', slug: other.slug }
-  }
+  const agent = q.data?.find((a) => a.slug === slug)
+  const moved = agent ? null : (q.data?.find((a) => a.previousSlugs?.includes(slug))?.slug ?? null)
   return { agent, moved, isLoading: q.isLoading, error: q.error }
 }
 

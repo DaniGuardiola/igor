@@ -329,11 +329,8 @@ test('agents: create, read, update, list tasks', async () => {
   assert.equal(setup.json.hasAgents, true)
   assert.equal(setup.json.brains.length, 2)
   // exactly the setup contract
-  assert.deepEqual(Object.keys(setup.json).sort(), ['brains', 'connectors', 'hasAgents', 'owner', 'timezone'])
+  assert.deepEqual(Object.keys(setup.json).sort(), ['brains', 'connectors', 'hasAgents', 'owner'])
   assert.equal(setup.json.owner, null)
-  // a finished assistant has nothing to greet with
-  assert.equal((await api('POST', `/api/agents/${agent.id}/greet`)).status, 409)
-  assert.equal((await api('POST', '/api/agents/nope/greet')).status, 404)
 })
 
 test('cancelling a schedule from the drawer is the same as from chat', async () => {
@@ -357,13 +354,6 @@ test('cancelling a schedule from the drawer is the same as from chat', async () 
 
 test('owner profile: unknown until saved, validated, and shown in setup', async () => {
   assert.equal((await api('GET', '/api/profile')).json, null)
-  // first run: the zone can be saved before there's a name, and a name save alone keeps it
-  assert.equal((await api('PUT', '/api/profile/timezone', { timezone: 'Mars/Olympus' })).status, 400)
-  assert.deepEqual((await api('PUT', '/api/profile/timezone', { timezone: 'Pacific/Auckland' })).json, { timezone: 'Pacific/Auckland' })
-  assert.equal((await api('GET', '/api/profile')).json, null)
-  assert.equal((await api('GET', '/api/setup')).json.timezone, 'Pacific/Auckland')
-  assert.equal((await api('PUT', '/api/profile', { name: 'Kim' })).json.timezone, 'Pacific/Auckland')
-  updateSettings({ owner: { name: '', timezone: '' } })
   assert.equal((await api('PUT', '/api/profile', { name: '   ' })).status, 400)
   assert.equal((await api('PUT', '/api/profile', { name: 'x'.repeat(61) })).status, 400)
   assert.equal((await api('PUT', '/api/profile', { name: 'Sam', timezone: 'Mars/Olympus' })).status, 400)
@@ -591,23 +581,18 @@ test('deleting an agent through the API', async () => {
   await sleep(10)
 })
 
-test('drafts: created with a greeting, edited, finished; pictures and Matrix accounts', async () => {
-  const bad = await api('POST', '/api/agents', { setup: true, brain: 'gemini' })
-  assert.equal(bad.status, 400)
-  const r = await api('POST', '/api/agents', { setup: true, brain: 'claude', timezone: 'Europe/Lisbon' })
+test('a new assistant says hello, is edited and renamed; pictures and Matrix accounts', async () => {
+  assert.equal((await api('POST', '/api/agents', { name: 'Bo', brain: 'gemini' })).status, 400)
+  assert.equal((await api('POST', '/api/agents', { name: ' ' })).status, 400)
+  const r = await api('POST', '/api/agents', { name: 'Bo', brain: 'claude', hello: true })
   assert.equal(r.status, 201)
-  const draft: Agent = r.json
-  assert.equal(draft.setup, true)
-  assert.equal(draft.name, '')
-  await waitFor(() => k.s.threads.messages(draft.mainThreadId).messages.length > 0, 3000, 'greeting')
-  assert.equal(k.s.threads.messages(draft.mainThreadId).messages[0].role, 'assistant')
-  assert.ok((await api('GET', '/api/agents')).json.some((a: Agent) => a.id === draft.id && a.setup))
+  const made: Agent = r.json
+  await waitFor(() => k.s.threads.messages(made.mainThreadId).messages.length > 0, 3000, 'hello')
+  assert.equal(k.s.threads.messages(made.mainThreadId).messages[0].role, 'assistant')
 
-  assert.match((await api('PATCH', `/api/agents/${draft.id}`, { setup: false })).json.error, /name first/)
-  assert.equal((await api('PATCH', `/api/agents/${draft.id}`, { name: '' })).status, 400)
-  assert.equal((await api('PATCH', `/api/agents/${draft.id}`, { setup: true })).status, 400)
+  assert.equal((await api('PATCH', `/api/agents/${made.id}`, { name: '' })).status, 400)
   const svg = `data:image/svg+xml;base64,${Buffer.from('<svg viewBox="0 0 4 4"><rect width="4" height="4" fill="teal"/><script>alert(1)</script></svg>').toString('base64')}`
-  const named = await api('PATCH', `/api/agents/${draft.id}`, { name: 'Mo', avatar: svg, matrixBotId: null })
+  const named = await api('PATCH', `/api/agents/${made.id}`, { name: 'Mo', avatar: svg, matrixBotId: null })
   assert.equal(named.status, 200)
   assert.equal(named.json.agent.slug, 'mo')
   const pic = await fetch(base + named.json.agent.avatar, { headers: K })
@@ -616,24 +601,22 @@ test('drafts: created with a greeting, edited, finished; pictures and Matrix acc
   assert.equal(pic.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
   assert.equal(pic.headers.get('x-content-type-options'), 'nosniff')
   assert.doesNotMatch(await pic.text(), /script/)
-  const avatars = await api('GET', `/api/agents/${draft.id}/avatars`)
+  const avatars = await api('GET', `/api/agents/${made.id}/avatars`)
   assert.deepEqual(
     avatars.json.map((a: any) => [a.url, a.kind, a.current]),
     [[named.json.agent.avatar, 'uploaded', true]],
   )
   assert.equal((await api('GET', '/api/agents/nope/avatars')).status, 404)
 
-  const done = await api('PATCH', `/api/agents/${draft.id}`, { setup: false })
-  assert.equal(done.json.agent.setup, false)
-  const renamed = await api('PATCH', `/api/agents/${draft.id}`, { name: 'Moira' })
-  assert.deepEqual([renamed.json.agent.slug, renamed.json.agent.previousSlugs], ['moira', ['mo']])
+  const renamed = await api('PATCH', `/api/agents/${made.id}`, { name: 'Moira' })
+  assert.deepEqual([renamed.json.agent.slug, renamed.json.agent.previousSlugs], ['moira', ['mo', 'bo']])
   // a note named after the old slug lands in the agent's folder
   const note = await api('PUT', '/api/memory/file', { path: 'agents/mo/memory/plants.md', content: '# Plants\n' })
-  assert.equal(note.json.path, `agents/${draft.slug}/memory/plants.md`)
-  assert.ok((await api('GET', `/api/memory?agentId=${draft.id}`)).json.some((f: any) => f.path === note.json.path))
+  assert.equal(note.json.path, `agents/${made.slug}/memory/plants.md`)
+  assert.ok((await api('GET', `/api/memory?agentId=${made.id}`)).json.some((f: any) => f.path === note.json.path))
 
   assert.deepEqual((await api('GET', '/api/matrix/accounts')).json, [])
-  assert.equal((await api('DELETE', '/api/agents/' + draft.id)).json.ok, true)
+  assert.equal((await api('DELETE', '/api/agents/' + made.id)).json.ok, true)
 })
 
 test('the terminal WebSocket: the owner only, same origin only, never on the live view host', async () => {

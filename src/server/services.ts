@@ -22,7 +22,7 @@ import type {
   ToolEffect,
   ToolPolicy,
 } from '@shared/types'
-import type { AgentAvatarOption, CreateAgentInput, CreateDraftInput, MatrixSetup, UpdateAgentInput } from '@shared/api'
+import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
 import type { Brain } from './brains/types'
 import type { ToolContext, ToolDef, ToolResult } from './tools/types'
@@ -32,7 +32,7 @@ import type { AguiEvent } from './brains/types'
 export interface UpdateOptions {
   /**
    * who made the change: 'owner' (the web app: the agent is told at its next turn), 'agent' (its own
-   * self-edit tools: sets selfEditedAt), 'system' (default: igor itself, e.g. a removed connector)
+   * self-edit tools), 'system' (default: igor itself, e.g. a removed connector)
    */
   by?: 'owner' | 'agent' | 'system'
   /** what a new picture is: drawn by the assistant or uploaded (default) */
@@ -40,29 +40,19 @@ export interface UpdateOptions {
 }
 
 export interface AgentsService {
-  /** every agent, drafts included (`setup: true`) */
   list(): Agent[]
   get(id: string): Agent | null
   /** by current slug, or by a slug it had before a rename */
   getBySlug(slug: string): Agent | null
   /** creates db row, main thread, agents/<folder>/AGENTS.md + memory/ */
   create(input: CreateAgentInput): Promise<Agent>
-  /** a nameless draft (setup = true) whose assistant greets the owner first (a run starts on its main thread) */
-  createDraft(input: CreateDraftInput): Promise<Agent>
   update(id: string, patch: UpdateAgentInput, opts?: UpdateOptions): Promise<Agent>
-  /** finish_setup: the basics are in place (setupReady); throws without a name or after setup */
-  markSetupReady(id: string): Agent
   remove(id: string): Promise<void>
   readInstructions(id: string): string
   /** the agent's pictures, newest first (≤ 12) */
   avatars(id: string): AgentAvatarOption[]
-  /**
-   * A draft that hasn't said anything yet greets the owner, if its brain is ready (else nothing: the
-   * setup page shows how to sign in). Returns whether a greeting run started.
-   */
-  greet(id: string): Promise<boolean>
-  /** greet() every draft, and the hellos still to come: when a brain turns ready (main.ts listens for brains.changed) */
-  greetDrafts(): Promise<void>
+  /** the hellos still to come (the brain wasn't ready, or it failed): when one turns ready (main.ts listens for brains.changed) */
+  sayHellos(): Promise<void>
   /** a new Matrix chat with the owner opened: it says hello there (once it has said something in igor) */
   helloOnMatrix(id: string): Promise<void>
   /** notes about the owner's changes since the agent's last main-thread turn, by kind (taken = cleared) */
@@ -126,8 +116,8 @@ export interface ConversationService {
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
   startTask(agentId: string, opts: { title: string; task: string; source: MessageSource; parentThreadId?: string | null }): Promise<string>
   /**
-   * Start a run from a note only the assistant sees (not stored as a message, not shown): how a draft
-   * gets to speak first. The run counts as the owner's (web): nothing is pushed elsewhere.
+   * Start a run from a note only the assistant sees (not stored as a message, not shown): how a new
+   * assistant gets to speak first. The run counts as the owner's (web): nothing is pushed elsewhere.
    */
   kickoff(threadId: string, text: string): void
   /** Store a finished assistant/system message without a run (send_to_user, notices) and push it out. */

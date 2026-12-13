@@ -149,7 +149,7 @@ export const stopSignIn = (id: BrainId) => {
   void api.cancelBrainLogin(id).catch(() => {})
 }
 
-export function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn?: () => void }) {
+function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn?: () => void }) {
   const qc = useQueryClient()
   const id = brain.id
   // the link is there when the button is: one click is all it takes

@@ -18,7 +18,7 @@ import { runStartSeq } from '../threads/threads'
 import { fileResponse } from './static'
 import { schedulerStore } from '../scheduler/scheduler'
 import { deleteMemory, listMemory, readMemory, writeMemory } from './memory'
-import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, ownerTimezone, patchOwnerProfile, saveOwnerProfile } from '../owner'
+import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, saveOwnerProfile } from '../owner'
 import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/common'
 import { MatrixAccountError } from '../channels/matrix/errors'
 import { backPage } from '../channels/matrix/setup'
@@ -70,13 +70,6 @@ const createAgentSchema = z.object({
     .optional(),
   hello: z.boolean().optional(),
 })
-// the chat-first setup at /new: a nameless draft whose assistant greets the owner
-const createDraftSchema = z.object({
-  setup: z.literal(true),
-  brain,
-  model: z.string().max(100).optional(),
-  timezone: z.string().max(100).optional(),
-})
 const updateAgentSchema = createAgentSchema
   .omit({ hello: true })
   .partial()
@@ -86,7 +79,6 @@ const updateAgentSchema = createAgentSchema
     instructions: z.string().max(100_000).optional(),
     brain: brain.optional(),
     matrixBotId: z.string().max(200).nullable().optional(),
-    setup: z.literal(false, { message: 'Setup can only be finished (setup: false).' }).optional(),
   })
 const profileSchema = z.object({
   name: z.string({ message: 'Please enter your name.' }).trim().min(1, 'Please enter your name.').max(OWNER_NAME_MAX, `The name can be up to ${OWNER_NAME_MAX} characters.`),
@@ -219,30 +211,10 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   })
 
   // the owner's zone alone: on first run it can change before they have a name (PUT /profile needs one)
-  api.put('/profile/timezone', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { timezone?: unknown } | null
-    const timezone = typeof body?.timezone === 'string' ? body.timezone.trim() : ''
-    if (!timezone || !isValidTimezone(timezone)) throw new HttpError(400, 'That timezone is not known (use an IANA name like "Europe/London").')
-    patchOwnerProfile({ timezone })
-    bus.publish({ type: 'profile.changed' })
-    return c.json({ timezone: ownerTimezone() })
-  })
-
   // ── agents ──
   api.get('/agents', (c) => c.json(s.agents.list()))
   api.post('/agents', async (c) => {
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      throw new HttpError(400, 'Expected a JSON body.')
-    }
-    if (body && typeof body === 'object' && (body as { setup?: unknown }).setup === true) {
-      const input = await json({ json: async () => body }, createDraftSchema)
-      return c.json(await s.agents.createDraft(input), 201)
-    }
-    const input = await json({ json: async () => body }, createAgentSchema)
-    return c.json(await s.agents.create(input), 201)
+    return c.json(await s.agents.create(await json(c.req, createAgentSchema)), 201)
   })
   api.get('/agents/:id', (c) => c.json(detail(c.req.param('id'))))
   api.patch('/agents/:id', async (c) => {
@@ -250,12 +222,6 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const patch = await json(c.req, updateAgentSchema)
     await s.agents.update(c.req.param('id'), patch, { by: 'owner' })
     return c.json(detail(c.req.param('id')))
-  })
-  // a draft's greeting didn't run (brain signed out, or it failed): try again
-  api.post('/agents/:id/greet', async (c) => {
-    const agent = agentOr404(c.req.param('id'))
-    if (!agent.setup) throw new HttpError(409, 'Setup is already done.')
-    return c.json({ started: await s.agents.greet(agent.id) })
   })
   api.get('/agents/:id/avatars', (c) => c.json(s.agents.avatars(agentOr404(c.req.param('id')).id)))
   api.delete('/agents/:id', async (c) => {

@@ -21,7 +21,6 @@ import { createBrains } from './brains/brains'
 import { createTools } from './tools/registry'
 import { createApprovals } from './tools/approvals'
 import { igorTools } from './tools/igor-tools'
-import { schedulerToolsFor } from './tools/providers'
 import { createConnectors } from './connectors/connectors'
 import { createComputer } from './computer/computer'
 import { createScheduler } from './scheduler/scheduler'
@@ -56,7 +55,7 @@ async function main() {
 
   // tool providers (order = order shown to the model)
   s.tools.addProvider('igor', (agent) => igorTools(s, agent))
-  s.tools.addProvider('scheduler', schedulerToolsFor(s))
+  s.tools.addProvider('scheduler', (agent) => s.scheduler.tools(agent))
   s.tools.addProvider('computer', (agent) => s.computer.tools(agent))
   s.tools.addProvider('connectors', (agent) => s.connectors.tools(agent.connectors))
 
@@ -73,18 +72,19 @@ async function main() {
   s.scheduler.start()
   s.computer.start().catch((e) => log.warn('computer did not start', e))
   s.matrix.start().catch((e) => log.error('matrix failed to start', e))
-  // a draft whose brain wasn't ready says hello as soon as it is (and any left waiting from before a restart)
+  // one whose brain wasn't ready says hello as soon as it is (and any left waiting from before a restart)
+  const hellos = () => void s.agents.sayHellos().catch((err) => log.warn('could not say hello', err))
   bus.on((e) => {
-    if (e.type === 'brains.changed') void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
+    if (e.type === 'brains.changed') hellos()
   })
-  void s.agents.greetDrafts().catch((err) => log.warn('could not greet drafts', err))
+  hellos()
   // a sign-in that ends by itself is said in a chat before it does
   startSignInReminders(s)
   const version = [VERSION.version, VERSION.build && `(${VERSION.build}, ${VERSION.commit})`].filter(Boolean).join(' ')
   log.info(`igor ${version} is up on ${localAddress()}${IS_SERVICE ? '' : `. "${COMMAND} open" opens it`}`)
   if (IS_SERVICE) background(s)
   // the first time, in a terminal: straight to the setup
-  else if (process.stdout.isTTY && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().some((a) => !a.setup) && (await browser.open(signInLink())))
+  else if (process.stdout.isTTY && !IS_DEV && process.platform === 'darwin' && !process.env.SSH_CONNECTION && !s.agents.list().length && (await browser.open(signInLink())))
     log.info('opened igor in your browser')
 
   setInterval(() => trimLog(), 60 * 60_000).unref()

@@ -1,15 +1,13 @@
-import { Tooltip } from '@web/components/ui/tooltip'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { ArrowLeft, Menu, Monitor, Moon, PanelLeft, Plug, Plus, Search, Settings, Sparkles, Sun, SunMoon, X } from 'lucide-react'
+import { ArrowLeft, Menu, Monitor, Moon, PanelLeft, Plug, Plus, Search, Settings, Sun, SunMoon } from 'lucide-react'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
-import { useAgents, useApprovals, useComputer, useSetup, useThreadMeta } from '@web/lib/queries'
+import { useAgents, useApprovals, useComputer, useThreadMeta } from '@web/lib/queries'
 import { setThemePref, useThemePref } from '@web/lib/theme'
-import { agentName, cn, readLocal, writeLocal } from '@web/lib/utils'
+import { cn, readLocal, writeLocal } from '@web/lib/utils'
 import { useDesktopCommand } from '@web/lib/desktop'
-import { clearReturnToSetup, useReturnToSetup } from '@web/lib/return-to-setup'
 import { AgentAvatar } from '../ui/avatar'
 import { Button } from '../ui/button'
 import { Sheet } from '../ui/dialog'
@@ -36,18 +34,13 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
-  const setup = useSetup()
   const agents = useAgents()
 
   // Close the mobile drawer on navigation.
   useEffect(() => setNavOpen(false), [pathname])
 
-  // First run: no assistants yet → make one. The other pages stay reachable (the welcome page's menu and
-  // a draft's action cards lead there), with a way back.
-  const noAssistants = !!setup.data && !setup.data.hasAgents && !!agents.data && !agents.data.some((a) => !a.setup)
-  const slug = /^\/a\/([^/]+)/.exec(pathname)?.[1]
-  // a draft's address leads to its setup (MovedRedirect)
-  const nobody = noAssistants && !!slug && !agents.data?.some((a) => a.slug === slug || a.previousSlugs.includes(slug))
+  // First run: no assistants yet → make one. The other pages stay reachable, with a way back.
+  const nobody = agents.data?.length === 0 && pathname.startsWith('/a/')
   useEffect(() => {
     if (nobody) void navigate({ to: '/new', replace: true })
   }, [nobody, navigate])
@@ -116,52 +109,20 @@ export function PageHeader({ children, actions, className }: { children: ReactNo
         <div className="flex min-w-0 flex-1 items-center gap-2.5">{children}</div>
         {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>
-      <BackToSetup />
+      <BackToFirstRun />
     </header>
   )
 }
 
-/** Came here from an assistant's setup (a card or a panel link): one tap back to that chat. */
-function BackToSetup() {
-  const id = useReturnToSetup()
+/** Looking around before there's any assistant: the way back. */
+function BackToFirstRun() {
   const agents = useAgents()
-  const draft = id ? agents.data?.find((a) => a.id === id) : undefined
-  // finished or discarded meanwhile: nothing to go back to
-  useEffect(() => {
-    if (id && agents.data && !draft?.setup) clearReturnToSetup()
-  }, [id, agents.data, draft])
-  // looking around before there's any assistant: back to the welcome page
-  if (agents.data?.length === 0)
-    return (
-      <div className="mb-2.5 flex w-full items-center border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
-        <Link to="/new" className="flex items-center gap-2 rounded text-[13.5px] font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
-          <ArrowLeft className="size-4 shrink-0" /> Back to setting up your first assistant
-        </Link>
-      </div>
-    )
-  if (!draft?.setup) return null
+  if (agents.data?.length !== 0) return null
   return (
-    <div className="mb-2.5 flex w-full items-center gap-2 border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
-      <Link
-        to="/new/$agentId"
-        params={{ agentId: draft.id }}
-        onClick={() => clearReturnToSetup()}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded text-[13.5px] font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        <ArrowLeft className="size-4 shrink-0" />
-        <AgentAvatar name={draft.name} src={draft.avatar} size={20} />
-        <span className="truncate">Back to setting up {agentName(draft)}</span>
+    <div className="mb-2.5 flex w-full items-center border-y border-brand/15 bg-brand-soft px-3 py-1.5 sm:px-4">
+      <Link to="/new" className="flex items-center gap-2 rounded text-[13.5px] font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+        <ArrowLeft className="size-4 shrink-0" /> Back to setting up your first assistant
       </Link>
-      <Tooltip label="Hide">
-        <button
-          type="button"
-          onClick={() => clearReturnToSetup()}
-          aria-label="Hide"
-          className="rounded p-1 text-brand/70 outline-none hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring"
-        >
-          <X className="size-3.5" />
-        </button>
-      </Tooltip>
     </div>
   )
 }
@@ -195,27 +156,14 @@ function NavContent() {
       <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 scrollbar-thin" aria-label="Assistants">
         <p className="px-2.5 pt-3 pb-1.5 text-[12px] font-medium text-subtle-foreground">Assistants</p>
         <ul className="space-y-0.5">
-          {agents.isLoading ? (
-            [0, 1, 2].map((i) => (
-              <li key={i} className="flex items-center gap-3 px-2.5 py-2">
-                <Skeleton className="size-8 rounded-full" />
-                <Skeleton className="h-3.5 w-24" />
-              </li>
-            ))
-          ) : (
-            <>
-              {agents.data
-                ?.filter((a) => !a.setup)
-                .map((a) => (
-                  <AgentRow key={a.id} agent={a} />
-                ))}
-              {agents.data
-                ?.filter((a) => a.setup)
-                .map((a) => (
-                  <DraftRow key={a.id} agent={a} />
-                ))}
-            </>
-          )}
+          {agents.isLoading
+            ? [0, 1, 2].map((i) => (
+                <li key={i} className="flex items-center gap-3 px-2.5 py-2">
+                  <Skeleton className="size-8 rounded-full" />
+                  <Skeleton className="h-3.5 w-24" />
+                </li>
+              ))
+            : agents.data?.map((a) => <AgentRow key={a.id} agent={a} />)}
           <li>
             <Link to="/new" className="flex items-center gap-3 rounded-xl px-2.5 py-2 text-[14px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
               <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-border-strong">
@@ -285,23 +233,6 @@ function AgentRow({ agent }: { agent: Agent }) {
   )
 }
 
-/** An assistant still being set up: leads back to its setup. */
-function DraftRow({ agent }: { agent: Agent }) {
-  return (
-    <li>
-      <Link to="/new/$agentId" params={{ agentId: agent.id }} className="group flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-accent">
-        <AgentAvatar name={agent.name} src={agent.avatar} size={32} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium">{agentName(agent)}</span>
-          <span className="flex items-center gap-1 truncate text-[12.5px] text-brand">
-            <Sparkles className="size-3" strokeWidth={2} /> Finish setting up
-          </span>
-        </span>
-      </Link>
-    </li>
-  )
-}
-
 function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const agents = useAgents()
   const navigate = useNavigate()
@@ -333,28 +264,13 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
                 heading="Assistants"
                 className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground"
               >
-                {agents.data
-                  ?.filter((a) => a.setup)
-                  .map((a) => (
-                    <Command.Item
-                      key={a.id}
-                      value={`finish setting up ${agentName(a)} ${a.id}`}
-                      className={item}
-                      onSelect={() => go(() => void navigate({ to: '/new/$agentId', params: { agentId: a.id } }))}
-                    >
-                      <AgentAvatar name={a.name} src={a.avatar} size={22} />
-                      Finish setting up {agentName(a)}
-                    </Command.Item>
-                  ))}
-                {agents.data
-                  ?.filter((a) => !a.setup)
-                  .map((a) => (
-                    <Command.Item key={a.id} value={`${a.name} ${a.description}`} className={item} onSelect={() => go(() => void navigate({ to: '/a/$slug', params: { slug: a.slug } }))}>
-                      <AgentAvatar name={a.name} src={a.avatar} size={22} />
-                      {a.name}
-                      <span className="truncate text-[12.5px] text-muted-foreground">{a.description}</span>
-                    </Command.Item>
-                  ))}
+                {agents.data?.map((a) => (
+                  <Command.Item key={a.id} value={`${a.name} ${a.description}`} className={item} onSelect={() => go(() => void navigate({ to: '/a/$slug', params: { slug: a.slug } }))}>
+                    <AgentAvatar name={a.name} src={a.avatar} size={22} />
+                    {a.name}
+                    <span className="truncate text-[12.5px] text-muted-foreground">{a.description}</span>
+                  </Command.Item>
+                ))}
                 <Command.Item value="new assistant" className={item} onSelect={() => go(() => void navigate({ to: '/new' }))}>
                   <Plus /> New assistant
                 </Command.Item>

@@ -1,18 +1,14 @@
-// Drafts (the chat-first setup at /new), self-editing, renames, pictures and the owner's notes.
+// An assistant's own changes to itself, renames, pictures, its hello, and the owner's notes.
 import { makeServices, testHome, waitFor } from '../threads/testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ActionPart, Message, ThreadEvent } from '@shared/types'
+import type { ActionPart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
-import { getDb } from '../db'
-import { createSetup } from '../setup'
 import { selfTools } from '../tools/self-tools'
-import { igorTools } from '../tools/igor-tools'
-import { schedulerToolsFor } from '../tools/providers'
 import type { FakeStep, FakeTurn } from '../threads/fake-brain'
 import { canonicalMemoryPath } from './folder'
 import { avatarFile } from './agents'
@@ -20,11 +16,6 @@ import { avatarFile } from './agents'
 const SVG = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#2a9d8f"/></svg>'
 const svgData = (svg = SVG) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
 const idle = (k: ReturnType<typeof makeServices>, threadId: string) => waitFor(() => !k.s.conversation.isRunning(threadId), 3000, 'run end')
-const text = (m: Message) =>
-  m.parts
-    .filter((p) => p.type === 'text')
-    .map((p: any) => p.text)
-    .join('\n')
 
 /** services whose agents also get their self-edit tools */
 function services(script?: (t: FakeTurn) => FakeStep[]) {
@@ -38,95 +29,14 @@ function resetOwner() {
   fs.rmSync(path.join(testHome, 'shared', 'USER.md'), { force: true })
 }
 
-test('a draft starts nameless, greets first with the setup rules, and stays off the team', async () => {
-  resetOwner()
-  const k = services((t) => [{ text: t.turn === 1 ? 'Hi! What should I call you?' : 'ok' }])
-  try {
-    const other = await k.s.agents.create({ name: 'Otto', description: 'Inbox', instructions: '', brain: 'claude' })
-    const setup = createSetup(k.s)
-    const draft = await k.s.agents.createDraft({ setup: true, brain: 'chatgpt', timezone: 'America/Denver' })
-    assert.equal(draft.setup, true)
-    assert.equal(draft.setupReady, false)
-    assert.equal(draft.name, '')
-    assert.match(draft.slug, /^assistant-[a-z0-9]{6}$/)
-    assert.equal(draft.brain, 'chatgpt')
-    assert.equal(draft.avatar, null)
-    assert.equal(settings().owner.timezone, 'America/Denver', 'first run: the browser zone is saved')
-    assert.ok(fs.existsSync(path.join(testHome, 'agents', draft.slug, 'AGENTS.md')))
-
-    await waitFor(() => k.brain.stats.inputs.length === 1, 3000, 'greeting run')
-    await idle(k, draft.mainThreadId)
-    const input = k.brain.stats.inputs[0].text
-    assert.match(input, /The owner just opened your setup/)
-    assert.match(input, /don't know their name yet/)
-    assert.doesNotMatch(input, /timezone|America\/Denver/, 'the zone is in the prompt, not the greeting cue')
-    const prompt = k.brain.stats.systemPrompts.at(-1)!
-    assert.match(prompt, /America\/Denver/)
-    assert.match(prompt, /You are a new assistant without a name yet/)
-    assert.match(prompt, /Getting set up/)
-    assert.match(prompt, /update_instructions/)
-    assert.match(prompt, /Otto \(otto\)/, 'the team is listed')
-    // only the greeting is in the chat: the kickoff note is never stored
-    const { messages } = k.s.threads.messages(draft.mainThreadId)
-    assert.deepEqual(
-      messages.map((m) => [m.role, text(m)]),
-      [['assistant', 'Hi! What should I call you?']],
-    )
-    assert.equal(k.outbound.length, 0, 'nothing pushed anywhere')
-
-    // never on another agent's team, and the index still goes to /new until one is done
-    const otherPrompt = k.s.agents.buildSystemPrompt(other, { threadKind: 'main' })
-    assert.doesNotMatch(otherPrompt, /assistant-/)
-    await k.s.agents.remove(other.id)
-    assert.equal((await setup.state()).hasAgents, false)
-    // a later run is a normal main-thread prompt once setup is done
-    await k.s.agents.update(draft.id, { name: 'Wren' }, { by: 'owner' })
-    await k.s.agents.update(draft.id, { setup: false }, { by: 'owner' })
-    assert.equal((await setup.state()).hasAgents, true)
-    const after = k.s.agents.buildSystemPrompt(k.s.agents.get(draft.id)!, { threadKind: 'main' })
-    assert.doesNotMatch(after, /Getting set up/)
-    assert.match(after, /^You are Wren/)
-    // the open chat picks that up at its next turn (same thread, a fresh session on the same history)
-    const opened = k.brain.stats.opened
-    await k.s.conversation.post(draft.mainThreadId, { text: 'thanks', source: 'web' })
-    await idle(k, draft.mainThreadId)
-    assert.equal(k.brain.stats.opened, opened + 1)
-    assert.doesNotMatch(k.brain.stats.systemPrompts.at(-1)!, /Getting set up/)
-    assert.equal(k.brain.stats.resumeIds.at(-1), k.brain.stats.resumeIds[0] ?? k.s.threads.getSession(draft.mainThreadId).sessionId)
-  } finally {
-    await k.dispose()
-    resetOwner()
-  }
-})
-
-test('finishing setup needs a name; the slug follows the name and old ones keep working once done', async () => {
+test('the slug follows the name, and the old ones keep working', async () => {
   const k = services()
   try {
-    const draft = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
-    await idle(k, draft.mainThreadId)
-    await assert.rejects(k.s.agents.update(draft.id, { setup: false }), /name first/)
-    assert.throws(() => k.s.agents.markSetupReady(draft.id), /name first/)
-    await assert.rejects(k.s.agents.update(draft.id, { name: '  ' }), /needs a name/)
-
-    let a = await k.s.agents.update(draft.id, { name: 'Juniper' }, { by: 'agent' })
-    assert.equal(a.slug, 'juniper')
-    assert.deepEqual(a.previousSlugs, [], "a draft's placeholder slug isn't kept")
-    assert.equal(k.s.threads.get(a.mainThreadId)!.title, 'Juniper')
-    // first run: the owner's name is part of the basics
-    resetOwner()
-    assert.throws(() => k.s.agents.markSetupReady(draft.id), /what to call the owner/)
-    updateSettings({ owner: { name: 'Sam', timezone: '' } })
-    assert.equal(k.s.agents.markSetupReady(draft.id).setupReady, true)
-
-    a = await k.s.agents.update(draft.id, { setup: false }, { by: 'owner' })
-    assert.equal(a.setup, false)
-    assert.equal(a.setupReady, false)
-    assert.throws(() => k.s.agents.markSetupReady(draft.id), /already done/)
-
-    // renames of a finished agent: the folder stays, the old slug is an alias
+    let a = await k.s.agents.create({ name: 'Juniper', description: '', instructions: '', brain: 'claude' })
+    await assert.rejects(k.s.agents.update(a.id, { name: '  ' }), /needs a name/)
     const folder = k.s.agents.dir(a)
-    fs.mkdirSync(path.join(folder, 'memory'), { recursive: true })
-    a = await k.s.agents.update(a.id, { name: 'Juniper Lee' }, { by: 'owner' })
+    a = await k.s.agents.update(a.id, { name: 'Juniper Lee' }, { by: 'agent' })
+    assert.equal(k.s.threads.get(a.mainThreadId)!.title, 'Juniper Lee')
     a = await k.s.agents.update(a.id, { name: 'June' }, { by: 'owner' })
     assert.equal(a.slug, 'june')
     assert.deepEqual(a.previousSlugs, ['juniper-lee', 'juniper'])
@@ -145,31 +55,20 @@ test('finishing setup needs a name; the slug follows the name and old ones keep 
     assert.equal(canonicalMemoryPath('agents/juniper/memory/x.md'), `agents/${path.basename(folder)}/memory/x.md`)
     assert.equal(canonicalMemoryPath('agents/june/memory/x.md'), `agents/${path.basename(folder)}/memory/x.md`)
     assert.equal(canonicalMemoryPath('shared/memory/x.md'), 'shared/memory/x.md')
-
-    // a discarded draft leaves nothing behind
-    const d2 = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
-    await idle(k, d2.mainThreadId)
-    const dir2 = k.s.agents.dir(d2)
-    await k.s.agents.remove(d2.id)
-    assert.equal(fs.existsSync(dir2), false)
-    assert.ok(!fs.readdirSync(path.join(testHome, 'agents', '.deleted')).some((n) => n.startsWith(path.basename(dir2))))
   } finally {
     await k.dispose()
   }
 })
 
-test("the owner's edits reach the agent at its next turn; its own edits don't, but mark selfEditedAt", async () => {
+test("the owner's edits reach the agent at its next turn; its own edits don't", async () => {
   const k = services()
   try {
     const agent = await k.s.agents.create({ name: 'Ada', description: 'Helps', instructions: 'Be kind.', brain: 'claude' })
     await k.s.agents.update(agent.id, { name: 'Ana' }, { by: 'agent' })
-    assert.ok(k.s.agents.get(agent.id)!.selfEditedAt)
     assert.deepEqual(k.s.agents.takeNotes(agent.id), {})
 
-    const before = k.s.agents.get(agent.id)!.selfEditedAt
     await k.s.agents.update(agent.id, { name: 'Ada', description: 'Runs errands', avatar: svgData() }, { by: 'owner' })
     await k.s.agents.update(agent.id, { name: 'Adele', instructions: 'Be brief.', connectors: ['mail'] }, { by: 'owner' })
-    assert.equal(k.s.agents.get(agent.id)!.selfEditedAt, before, 'owner edits never touch selfEditedAt')
 
     await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'web' })
     await idle(k, agent.mainThreadId)
@@ -248,13 +147,12 @@ test('pictures: SVGs are sanitized, kept in a history, reusable, and only the ag
   }
 })
 
-test('self-edit tools: profile, picture, instructions, owner profile, finish_setup', async () => {
+test('self-edit tools: profile, picture, instructions, owner profile', async () => {
   resetOwner()
   const k = services()
   try {
-    const draft = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
-    await idle(k, draft.mainThreadId)
-    const tools = await k.s.tools.forAgent(k.s.agents.get(draft.id)!)
+    const made = await k.s.agents.create({ name: 'Bird', description: '', instructions: '', brain: 'claude' })
+    const tools = await k.s.tools.forAgent(made)
     const run = (name: string, args: unknown) => tools.find((t) => t.name === name)!.run(args, {} as any)
     const txt = (r: { content: { type: string; text?: string }[] }) => r.content.map((c) => c.text ?? '').join('')
     let changed = 0
@@ -262,16 +160,13 @@ test('self-edit tools: profile, picture, instructions, owner profile, finish_set
 
     assert.equal((await run('update_profile', {})).isError, true)
     assert.equal((await run('update_profile', { name: ' ' })).isError, true)
-    assert.equal((await run('finish_setup', {})).isError, true, 'no name yet')
     let r = await run('update_profile', { name: 'Robin', description: 'Keeps the house running', avatar: { svg: SVG } })
     assert.equal(r.isError, undefined, txt(r))
-    assert.match(txt(r), /call finish_setup/, 'a draft with a name is nudged to finish setup')
-    let a = k.s.agents.get(draft.id)!
+    const a = k.s.agents.get(made.id)!
     assert.equal(a.name, 'Robin')
     assert.equal(a.slug, 'robin')
     assert.equal(a.description, 'Keeps the house running')
     assert.match(a.avatar!, /\/d-[a-z0-9]+\.svg$/)
-    assert.ok(a.selfEditedAt)
     assert.ok(changed > 0, 'agents.changed was published (Matrix and the web follow it)')
     assert.match(txt(await run('update_profile', { avatar: { svg: '<svg><script/></svg>' } })), /nothing to show/)
     assert.equal((await run('update_profile', { avatar: { file: '/etc/hosts' } })).isError, true)
@@ -280,13 +175,13 @@ test('self-edit tools: profile, picture, instructions, owner profile, finish_set
     fs.writeFileSync(pic, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
     r = await run('update_profile', { avatar: { file: pic } })
     assert.equal(r.isError, undefined, txt(r))
-    assert.match(k.s.agents.get(draft.id)!.avatar!, /\/u-[a-z0-9]+\.png$/)
+    assert.match(k.s.agents.get(made.id)!.avatar!, /\/u-[a-z0-9]+\.png$/)
     assert.equal((await run('update_profile', { avatar: null })).isError, undefined)
-    assert.equal(k.s.agents.get(draft.id)!.avatar, null)
+    assert.equal(k.s.agents.get(made.id)!.avatar, null)
 
     assert.equal((await run('update_instructions', { instructions: 'x'.repeat(20_001) })).isError, true)
     assert.equal((await run('update_instructions', { instructions: '# Robin\nCalm and tidy.' })).isError, undefined)
-    assert.equal(k.s.agents.readInstructions(draft.id), '# Robin\nCalm and tidy.\n')
+    assert.equal(k.s.agents.readInstructions(made.id), '# Robin\nCalm and tidy.\n')
 
     assert.match(txt(await run('set_owner_profile', { timezone: 'Mars/Base' })), /not a known timezone/)
     assert.equal((await run('set_owner_profile', { timezone: 'Europe/Madrid' })).isError, undefined)
@@ -296,13 +191,7 @@ test('self-edit tools: profile, picture, instructions, owner profile, finish_set
     assert.equal(settings().owner.timezone, 'Europe/Madrid')
     assert.equal(fs.readFileSync(path.join(testHome, 'shared', 'USER.md'), 'utf8'), 'Likes trains.\n')
 
-    r = await run('finish_setup', {})
-    assert.equal(r.isError, undefined, txt(r))
-    a = k.s.agents.get(draft.id)!
-    assert.equal(a.setupReady, true)
-    assert.equal(a.setup, true, 'finish_setup never finishes setup by itself')
-    assert.doesNotMatch(txt(await run('update_profile', { description: 'Tidy' })), /finish_setup/, 'no nudge once ready')
-    assert.deepEqual(k.s.agents.takeNotes(draft.id), {}, 'its own edits make no notes')
+    assert.deepEqual(k.s.agents.takeNotes(made.id), {}, 'its own edits make no notes')
     off()
   } finally {
     await k.dispose()
@@ -348,81 +237,13 @@ test('show_action: a checked card in the reply, an igor.action event, and a line
   }
 })
 
-test('drafts are listed (for the sidebar) but are nobody to ask and have nothing scheduled', async () => {
-  const k = services()
-  try {
-    const draft = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
-    await idle(k, draft.mainThreadId)
-    assert.ok(
-      k.s.agents.list().some((a) => a.id === draft.id),
-      'listed (the sidebar shows "Finish setting up")',
-    )
-    const row = getDb().prepare('SELECT setup, folder FROM agent WHERE id = ?').get(draft.id) as { setup: number; folder: string }
-    assert.equal(row.setup, 1)
-    assert.equal(row.folder, draft.slug)
-
-    // ask_agent from another assistant can't reach it, by slug or by name
-    await k.s.agents.update(draft.id, { name: 'Pip' }, { by: 'agent' })
-    const other = await k.s.agents.create({ name: 'Otto', description: '', instructions: '', brain: 'claude' })
-    const ask = igorTools(k.s, other).find((t) => t.name === 'ask_agent')!
-    for (const who of ['pip', 'Pip']) {
-      const r = await ask.run({ agent: who, message: 'hi' }, {} as any)
-      assert.equal(r.isError, true, who)
-      assert.doesNotMatch(r.content.map((c: any) => c.text).join(''), /Pip \(pip\)/, 'not offered as a target either')
-    }
-    // no scheduler tools while it's a draft; once done, they're back
-    const sched = { ...k.s, scheduler: { ...k.s.scheduler, tools: () => [{ name: 'schedule' } as any] } }
-    assert.deepEqual(schedulerToolsFor(sched)(k.s.agents.get(draft.id)!), [])
-    assert.equal(schedulerToolsFor(sched)(other).length, 1)
-    await k.s.agents.remove(other.id)
-  } finally {
-    await k.dispose()
-  }
-})
-
-test("a draft whose brain isn't ready waits quietly, then greets once it is (and picks up what was said)", async () => {
-  const k = services((t) => [{ text: t.turn === 1 ? 'Hello there!' : 'ok' }])
-  try {
-    k.brain.state = 'signed_out'
-    const draft = await k.s.agents.createDraft({ setup: true, brain: 'claude' })
-    assert.equal(k.s.conversation.isRunning(draft.mainThreadId), false, 'no greeting run while signed out')
-    assert.deepEqual(k.s.threads.messages(draft.mainThreadId).messages, [], 'no error notice: the page shows how to sign in')
-    assert.equal(await k.s.agents.greet(draft.id), false)
-
-    // the owner wrote anyway: that turn fails (signed out) and leaves a notice
-    k.brain.o.failOpen = 'Claude is signed out.'
-    await k.s.conversation.post(draft.mainThreadId, { text: 'I need help with my garden', source: 'web' })
-    await idle(k, draft.mainThreadId)
-    assert.ok(k.s.threads.messages(draft.mainThreadId).messages.some((m) => m.role === 'system'))
-
-    // signed in: brains.changed → greetDrafts; the greeting knows what they wrote
-    k.brain.state = 'ready'
-    k.brain.o.failOpen = undefined
-    const before = k.brain.stats.inputs.length
-    await k.s.agents.greetDrafts()
-    await waitFor(() => k.brain.stats.inputs.length === before + 1, 3000, 'greeting')
-    await idle(k, draft.mainThreadId)
-    assert.match(k.brain.stats.inputs.at(-1)!.text, /already wrote:\n> I need help with my garden/)
-    assert.ok(k.s.threads.messages(draft.mainThreadId).messages.some((m) => m.role === 'assistant'))
-    // once it has said something, never again
-    assert.equal(await k.s.agents.greet(draft.id), false)
-    await k.s.agents.greetDrafts()
-    assert.equal(k.brain.stats.inputs.length, before + 1)
-  } finally {
-    k.brain.state = 'ready'
-    k.brain.o.failOpen = undefined
-    await k.dispose()
-  }
-})
-
-test('an assistant made in one go says hello when asked to, and nothing otherwise', async () => {
+test('a new assistant says hello when asked to, and nothing otherwise', async () => {
   const k = services(() => [{ text: 'Hi, I am Juno.' }])
   try {
     const quiet = await k.s.agents.create({ name: 'Quiet', description: '', instructions: '', brain: 'claude' })
     assert.equal(k.s.conversation.isRunning(quiet.mainThreadId), false)
     const before = k.brain.stats.inputs.length
     const juno = await k.s.agents.create({ name: 'Juno', description: 'Plans the week', instructions: '', brain: 'claude', hello: true })
-    assert.equal(juno.setup, false)
     await waitFor(() => k.brain.stats.inputs.length === before + 1, 3000, 'hello')
     await idle(k, juno.mainThreadId)
     assert.match(k.brain.stats.inputs.at(-1)!.text, /just made you/)
@@ -443,7 +264,7 @@ test('made before its brain is there, it says hello once it is, and answers what
     k.brain.state = 'waiting'
     const juno = await k.s.agents.create({ name: 'Juno', description: '', instructions: '', brain: 'claude', hello: true })
     const pip = await k.s.agents.create({ name: 'Pip', description: '', instructions: '', brain: 'claude', hello: true })
-    await k.s.agents.greetDrafts()
+    await k.s.agents.sayHellos()
     assert.deepEqual(k.s.threads.messages(juno.mainThreadId).messages, [])
     k.brain.o.failOpen = 'Not yet.'
     await k.s.conversation.post(juno.mainThreadId, { text: 'What is on today?', source: 'web' })
@@ -452,11 +273,11 @@ test('made before its brain is there, it says hello once it is, and answers what
     k.brain.state = 'ready'
     k.brain.o.failOpen = undefined
     const before = k.brain.stats.inputs.length
-    await Promise.all([k.s.agents.greetDrafts(), k.s.agents.greetDrafts()])
+    await Promise.all([k.s.agents.sayHellos(), k.s.agents.sayHellos()])
     await waitFor(() => k.brain.stats.inputs.length >= before + 2, 3000, 'hellos')
     await idle(k, juno.mainThreadId)
     await idle(k, pip.mainThreadId)
-    await k.s.agents.greetDrafts()
+    await k.s.agents.sayHellos()
     const said = k.brain.stats.inputs.slice(before).map((i) => i.text)
     assert.equal(said.length, 2, 'once each')
     assert.equal(said.filter((t) => /> What is on today\?/.test(t)).length, 1)
@@ -481,10 +302,10 @@ test('a hello that failed is said again when its brain is back, or it gets anoth
     await k.s.agents.update(pip.id, { brain: 'chatgpt' }, { by: 'owner' })
     await waitFor(() => replies(pip.mainThreadId) === 1, 3000, 'the hello of the other brain')
     assert.equal(replies(juno.mainThreadId), 0)
-    await k.s.agents.greetDrafts()
+    await k.s.agents.sayHellos()
     await waitFor(() => replies(juno.mainThreadId) === 1, 3000, 'the second try')
     await idle(k, juno.mainThreadId)
-    await k.s.agents.greetDrafts()
+    await k.s.agents.sayHellos()
     assert.deepEqual([replies(juno.mainThreadId), replies(pip.mainThreadId), k.s.conversation.isRunning(juno.mainThreadId)], [1, 1, false])
   } finally {
     k.brain.state = 'ready'

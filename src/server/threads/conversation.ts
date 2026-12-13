@@ -483,8 +483,7 @@ export function createConversation(
 
   // a connector's revision changes when the owner edits it (tool rules, on/off, how it runs), so the
   // next turn opens a session with the new tool list instead of the one captured earlier
-  // so does the agent's own revision (the owner edited its name, description or instructions), and
-  // finishing setup (the setup rules and tools leave the prompt)
+  // so does the agent's own revision (the owner edited its name, description or instructions)
   const sessionKey = (a: Agent) =>
     [
       a.brain,
@@ -495,7 +494,7 @@ export function createConversation(
         .sort()
         .map((id) => `${id}@${s.connectors.revision(id)}`)
         .join(','),
-      `${a.setup ? 'setup' : 'ready'}@${s.agents.revision?.(a.id) ?? 0}`,
+      s.agents.revision?.(a.id) ?? 0,
     ].join('|')
 
   function scheduleIdleClose(entry: SessionEntry) {
@@ -831,7 +830,7 @@ export function createConversation(
       }
     }
     // the owner's turn in the main chat: its reply goes everywhere they talk to it (web and Matrix)
-    const everywhere = thread.kind === 'main' && !quiet && !agent.setup
+    const everywhere = thread.kind === 'main' && !quiet
     if (status === 'error' && error) {
       const notice = deliver(thread.id, { role: 'system', parts: [{ type: 'text', text: error }], source: 'system', runId })
       if (everywhere && !live.kickoff) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })

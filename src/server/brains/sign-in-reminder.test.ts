@@ -37,11 +37,10 @@ test('nothing without an end: a key, or ChatGPT', () => {
 })
 
 test('the assistant on Matrix says it, else any that thinks with it', () => {
-  const a = (id: string, brain: string, setup = false) => ({ id, brain, setup }) as unknown as Agent
-  const list = [a('draft', 'claude', true), a('gpt', 'chatgpt'), a('one', 'claude'), a('two', 'claude')]
+  const a = (id: string, brain: string) => ({ id, brain }) as unknown as Agent
+  const list = [a('gpt', 'chatgpt'), a('one', 'claude'), a('two', 'claude')]
   assert.equal(whoSays(list, 'claude', (x) => x.id === 'two')?.id, 'two')
   assert.equal(whoSays(list, 'claude', () => false)?.id, 'one')
-  assert.equal(whoSays(list, 'claude', () => false)?.id !== 'draft', true)
   assert.equal(
     whoSays([a('gpt', 'chatgpt')], 'claude', () => true),
     null,

@@ -127,21 +127,6 @@
 
   --animate-shimmer: shimmer 2.2s linear infinite;
   --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
-  /* a few pulses, then it rests (the static ring stays); motion-safe only, see setup.tsx */
-  --animate-done-glow: done-glow 2.4s ease-in-out 4;
-}
-
-/* the Done button once the assistant says the basics are in place */
-@keyframes done-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand) 0%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 5px color-mix(in oklch, var(--brand) 30%, transparent),
-      0 0 22px 2px color-mix(in oklch, var(--brand) 35%, transparent);
-  }
 }
 
 @keyframes splash-in {

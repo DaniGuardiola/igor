@@ -8,7 +8,6 @@ What the assistants are told. Plain markdown, read at runtime by the prompt buil
 | `base.md` | The system prompt template: how to talk, act, remember, work with helpers and the team, use the computer | every run |
 | `main-thread.md` | Rules for the main conversation (a reply to the owner is the message; other turns reach them only with `send_to_user`) | `{{thread_rules}}` in main-thread runs |
 | `task-thread.md` | Rules for background runs (only `send_to_user` reaches the owner) | `{{thread_rules}}` in task-thread runs |
-| `setup.md` | How a new assistant sets itself up by chatting (name, purpose, personality, picture, the owner's name) | after `main-thread.md` in `{{thread_rules}}`, only while the agent is a draft (`setup`) |
 | `default-agent.md` | Role and personality written for a new agent when none is given; names no person (the base prompt introduces the owner) | becomes its `AGENTS.md` |
 
 ## Placeholders in `base.md`
@@ -18,7 +17,7 @@ replaced as-is (no escaping); an empty slot becomes an empty string.
 
 | Placeholder | Filled with |
 |---|---|
-| `{{agent_name}}` | the agent's name ("a new assistant without a name yet" for a draft that has none) |
+| `{{agent_name}}` | the agent's name |
 | `{{agent_description}}` | its one-line description |
 | `{{owner_name}}` | the owner's name from their profile, or "the user" before onboarding (also usable in the thread rules); never start a sentence with it |
 | `{{workspace}}` | the agent's working folder in the computer, `/config/workspace/<slug>` |

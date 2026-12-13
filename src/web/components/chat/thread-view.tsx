@@ -4,11 +4,10 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
 import type { ThreadController } from '@web/lib/use-thread'
-import { agentName } from '@web/lib/utils'
 import { Button } from '../ui/button'
 import { Skeleton } from '../ui/misc'
 import { Spinner } from '../ui/spinner'
-import { ActionProvider, useNavigateAction, type ActionHandler } from './action-card'
+import { AgentSlug } from './action-card'
 import { ApprovalCard } from './approval-card'
 import { Composer, type ComposerHandle } from './composer'
 import { AssistantParts, DayMarker, OutcomeMarker, PendingBubble, SystemMarker, UserMessage, WorkingIndicator } from './messages'
@@ -22,22 +21,12 @@ interface ThreadViewProps {
   readOnly?: boolean
   empty?: ReactNode
   composerRef?: React.Ref<ComposerHandle>
-  /** what action cards do; default: navigate to their page */
-  onAction?: ActionHandler
-  /** shown above the composer (e.g. a quiet "Skip" link during setup) */
-  aboveComposer?: ReactNode
-  /** shown after the messages, when there are any (e.g. setup's "Try again" when the greeting failed) */
-  afterItems?: ReactNode
-  /** leave out notes and errors: `afterItems` already says what's wrong and fixes it (setup's sign-in) */
-  hideNotes?: boolean
 }
 
 const NEAR_BOTTOM = 96
 
-export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef, onAction, aboveComposer, afterItems, hideNotes }: ThreadViewProps) {
+export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef }: ThreadViewProps) {
   const { state, pending } = thread
-  const navigateAction = useNavigateAction(agent.slug)
-  const name = agentName(agent)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const topRef = useRef<HTMLDivElement>(null)
@@ -47,10 +36,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   const localComposer = useRef<ComposerHandle>(null)
   const prependAnchor = useRef<{ height: number; top: number } | null>(null)
 
-  const items = useMemo(() => {
-    const all = buildTimeline(state)
-    return hideNotes ? all.filter((i) => i.kind !== 'system' && i.kind !== 'outcome') : all
-  }, [state, hideNotes])
+  const items = useMemo(() => buildTimeline(state), [state])
   const isEmpty = state.loaded && items.length === 0 && pending.length === 0 && !state.running
   // the empty page reads from its top, also where it doesn't fit (phones)
   const emptyNow = useRef(isEmpty)
@@ -137,7 +123,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   }
 
   return (
-    <ActionProvider onAction={onAction ?? navigateAction}>
+    <AgentSlug value={agent.slug}>
       <div
         className="relative flex min-h-0 flex-1 flex-col"
         onDragOver={(e) => {
@@ -197,7 +183,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
                       case 'approval':
                         return <ApprovalCard key={item.key} approval={item.approval} onResolve={(ok) => thread.resolveApproval(item.approval.id, ok)} />
                       case 'takeover':
-                        return <TakeoverCard key={item.key} takeover={item.takeover} agentName={name} />
+                        return <TakeoverCard key={item.key} takeover={item.takeover} agentName={agent.name} />
                       case 'outcome':
                         return <OutcomeMarker key={item.key} {...item.outcome} />
                       case 'live':
@@ -209,7 +195,6 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
                     <PendingBubble key={p.tempId} p={p} onRetry={() => thread.retry(p.tempId)} onDiscard={() => thread.discard(p.tempId)} />
                   ))}
                 </div>
-                {afterItems}
               </>
             )}
           </div>
@@ -242,13 +227,12 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
 
         {!readOnly ? (
           <ComposerDock>
-            {aboveComposer}
             <Composer
               key={threadId}
               ref={composerRef ?? localComposer}
               threadId={threadId}
               running={state.running}
-              placeholder={state.running ? `Add something for ${agent.name.trim() || 'them'}…` : agent.name.trim() ? `Message ${name}` : 'Message your new assistant'}
+              placeholder={state.running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
               onSend={thread.send}
               onStop={thread.interrupt}
             />
@@ -269,7 +253,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
           ) : null}
         </AnimatePresence>
       </div>
-    </ActionProvider>
+    </AgentSlug>
   )
 }
 

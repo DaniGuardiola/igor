@@ -1,10 +1,11 @@
-import { Tooltip } from '@web/components/ui/tooltip'
-// One thing at a time on an otherwise empty page: the steps of the first run, and picking whom a new assistant thinks with.
+// One thing at a time on an otherwise empty page: the steps of the first run, and a new assistant.
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { Logo } from '@web/components/shell/logo'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { Input } from '@web/components/ui/input'
+import { Tooltip } from '@web/components/ui/tooltip'
 import { cn } from '@web/lib/utils'
 
 /** `at`/`of`: how far along, when it's a series. `closable`: there's an igor to go back to. */
@@ -57,3 +58,10 @@ export function StepTitle({ children }: { children: ReactNode }) {
     </h1>
   )
 }
+
+export const BigInput = ({ className, ...props }: ComponentProps<'input'>) => (
+  <Input maxLength={60} {...props} className={cn('mx-auto block h-14 max-w-xs rounded-2xl text-center text-[19px] font-medium sm:text-[19px]', className)} />
+)
+
+/** What leads on. As high as its button, also when there isn't one yet. */
+export const Next = ({ children }: { children: ReactNode }) => <div className="mt-8 flex h-11 justify-center">{children}</div>

@@ -21,20 +21,6 @@ export interface Agent {
   /** id of this agent's main thread */
   mainThreadId: string
   createdAt: string
-  /**
-   * true while the assistant is being set up (a draft made at /new). Drafts may have an empty name
-   * (show "New assistant"), are listed by GET /api/agents (the sidebar shows them as "Finish setting
-   * up") but are never offered on Matrix, to schedules/watches or as delegate targets until done.
-   */
-  setup: boolean
-  /** setup only: the assistant called finish_setup (the basics are in place); the UI shows "All set" */
-  setupReady: boolean
-  /**
-   * ISO time the assistant last changed its own profile or instructions (update_profile /
-   * update_instructions), or null. The web compares it with when the owner last opened the profile
-   * panel to show the "changed since you looked" dot. Owner edits never touch it.
-   */
-  selfEditedAt: string | null
   /** its folder under agents/ and in the computer's workspace: fixed when it's made, so not always like its name */
   folder?: string
   /** slugs this assistant had before renames (the slug follows the name); /a/<old> redirects to /a/<slug> */
@@ -101,8 +87,7 @@ export interface ActionPart {
 /**
  * In-app path an action card opens (relative; Matrix prefixes settings.publicUrl). `agentSlug` is the
  * agent that posted the card. Web conventions: /settings#brains and /settings#matrix scroll to those
- * sections; /connectors?add=1 opens the "add a connector" dialog; while an agent is still in setup,
- * open_assistant_settings opens its profile panel instead of navigating.
+ * sections; /connectors?add=1 opens the "add a connector" dialog.
  */
 export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlug: string): string {
   switch (part.action) {
@@ -501,12 +486,10 @@ export interface WebAccessCheck {
 }
 
 export interface SetupState {
-  /** true once at least one finished (non-draft) agent exists; false sends the index to /new */
+  /** true once there is an assistant; false sends the index to /welcome */
   hasAgents: boolean
   /** the owner's profile, or null until onboarding saved a name */
   owner: OwnerProfile | null
-  /** the owner's timezone (IANA), saved even before they have a name (first run: the browser's) */
-  timezone: string
   brains: BrainStatus[]
   connectors: ConnectorInfo[]
 }
@@ -519,7 +502,7 @@ export interface MatrixAccount {
   userId: string
   /** e.g. "https://matrix-client.matrix.org" */
   homeserver: string
-  /** the assistant using it, or null (attached to a draft, it only goes live once setup is done) */
+  /** the assistant using it, or null */
   agentId: string | null
   /** that assistant's name, or null */
   inUseBy: string | null

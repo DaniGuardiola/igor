@@ -42,7 +42,7 @@ import { Spinner } from '@web/components/ui/spinner'
 import { api, ApiError, humanError } from '@web/lib/api'
 import { keys, useAgents, useComputer, useFileRoots, useFiles } from '@web/lib/queries'
 import { forgetUnsaved, hasUnsaved, useUnsaved } from '@web/lib/unsaved'
-import { agentName, cn, formatBytes, formatRelative, readLocal, writeLocal } from '@web/lib/utils'
+import { cn, formatBytes, formatRelative, readLocal, writeLocal } from '@web/lib/utils'
 import { StartComputerButton } from './computer-off'
 import { FileHistoryView } from './file-history'
 
@@ -216,7 +216,7 @@ function useFolderLabel(): (path: string, name: string) => string {
     const [root, folder, ...rest] = path.split('/')
     if ((root !== 'agents' && root !== 'workspace') || rest.length) return name
     const agent = agents.data?.find((a) => a.folder === folder)
-    return agent ? agentName(agent) : name
+    return agent ? agent.name : name
   }
 }
 

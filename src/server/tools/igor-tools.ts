@@ -381,8 +381,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const want = str(args.agent).trim().toLowerCase()
         const message = str(args.message).trim()
         if (!message) return errorResult('message is empty.')
-        // drafts aren't on the team until their setup is done
-        const others = s.agents.list().filter((a) => a.id !== agent.id && !a.setup)
+        const others = s.agents.list().filter((a) => a.id !== agent.id)
         const target = others.find((a) => a.slug.toLowerCase() === want || a.name.toLowerCase() === want)
         if (!target) {
           return errorResult(`No other agent called "${args.agent}". Agents: ${others.map((a) => `${a.name} (${a.slug})`).join(', ') || 'none'}.`)

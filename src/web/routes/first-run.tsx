@@ -1,26 +1,21 @@
 // /new without any assistant yet: the providers, the apps, where to chat, and then a first one that's ready to go. Several of
 // each, and only a provider has to be. Where you are is in the address, so Back and a reload work. The rest of igor waits until
 // there is somebody to use it with.
-import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { useEffect, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
-import { toast } from 'sonner'
-import type { Agent, BrainId, BrainStatus, SetupState } from '@shared/types'
-import { AvatarPicker } from '@web/components/avatar-picker'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useState, type FormEvent } from 'react'
+import type { BrainStatus } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { ConnectList, ConnectRow, fixLabel, linkLine } from '@web/components/setup/connect-list'
 import { ConnectProvider, isConnected, stopSignIn } from '@web/components/setup/connect-provider'
 import { ConnectApp, ConnectMatrix, stopConnecting } from '@web/components/setup/connect-screen'
+import { BLANK, NewAssistantForm } from '@web/components/setup/new-assistant-form'
 import { PickProvider } from '@web/components/setup/pick-provider'
-import { StepFrame, StepTitle } from '@web/components/setup/step-frame'
-import { BrainLogo } from '@web/components/status'
+import { BigInput, Next, StepFrame, StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
-import { Input } from '@web/components/ui/input'
 import { Skeleton } from '@web/components/ui/misc'
-import { Segmented } from '@web/components/ui/segmented'
-import { api, humanError } from '@web/lib/api'
+import { humanError } from '@web/lib/api'
 import { STEPS, type Step } from '@web/lib/first-run'
-import { keys, useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
+import { useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
 import { browserTimezone } from '@web/lib/utils'
 
 export function FirstRun({ brains }: { brains: BrainStatus[] }) {
@@ -34,7 +29,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const open = step === (search.step ?? 'providers') ? search.open : undefined
 
   // here, so it outlives a look at the step before
-  const [first, setFirst] = useState<Draft>({ name: '', job: '', picture: null, brain: null })
+  const [assistant, setAssistant] = useState(BLANK)
   const go = (to: Step, what?: string, replace = false) =>
     void navigate({ to: '/new', search: { ...(to !== 'providers' && { step: to }), ...(what && { open: what }) }, replace, viewTransition: true })
   // the list it was opened from, not one more page to go back through
@@ -72,7 +67,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
       ) : step === 'you' ? (
         <You onNext={() => go('assistant')} />
       ) : (
-        <First brains={connected} draft={first} onDraft={setFirst} />
+        <NewAssistantForm first brains={connected} value={assistant} onChange={setAssistant} />
       )}
     </StepFrame>
   )
@@ -159,79 +154,3 @@ function You({ onNext }: { onNext: () => void }) {
     </form>
   )
 }
-
-interface Draft {
-  name: string
-  job: string
-  picture: string | null
-  brain: BrainId | null
-}
-
-function First({ brains, draft, onDraft }: { brains: BrainStatus[]; draft: Draft; onDraft: (d: Draft) => void }) {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const router = useRouter()
-  const { name, job, picture } = draft
-  const brain = brains.find((b) => b.id === draft.brain) ?? brains[0]!
-  const [making, setMaking] = useState(false)
-  useEffect(() => void router.preloadRoute({ to: '/a/$slug', params: { slug: '-' } }), [router])
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim() || making) return
-    setMaking(true)
-    try {
-      // also after a reload onto this step; with several, Settings says which
-      const ready = (await qc.fetchQuery({ queryKey: keys.matrixAccounts, queryFn: api.matrixAccounts })).filter((a) => a.state === 'ready')
-      const matrix = ready.length === 1 ? ready[0] : undefined
-      const agent = await api.createAgent({ name: name.trim(), description: job.trim(), instructions: '', brain: brain.id, avatar: picture, hello: true, ...(matrix && { matrixBotId: matrix.id }) })
-      qc.setQueryData(keys.agents, (list: Agent[] | undefined) => [...(list ?? []).filter((a) => a.id !== agent.id), agent])
-      // before the refetch lands, or the first run starts over
-      qc.setQueryData(keys.setup, (s: SetupState | undefined) => (s ? { ...s, hasAgents: true } : s))
-      void qc.invalidateQueries({ queryKey: keys.setup })
-      void navigate({ to: '/a/$slug', params: { slug: agent.slug }, replace: true, viewTransition: true })
-    } catch (err) {
-      toast.error(humanError(err))
-      setMaking(false)
-    }
-  }
-  return (
-    <form onSubmit={submit}>
-      <StepTitle>Your first assistant</StepTitle>
-      <div className="mt-8 flex justify-center">
-        <AvatarPicker name={name} value={picture} onChange={(p) => onDraft({ ...draft, picture: p })} size={88} className={making ? 'face' : undefined} />
-      </div>
-      <BigInput autoFocus value={name} onChange={(e) => onDraft({ ...draft, name: e.target.value })} aria-label="Their name" placeholder="Name" autoComplete="off" className="mt-5" />
-      <Input
-        value={job}
-        onChange={(e) => onDraft({ ...draft, job: e.target.value })}
-        aria-label="What they’re for"
-        placeholder="What for? (optional)"
-        autoComplete="off"
-        maxLength={300}
-        className="mx-auto mt-3 block max-w-xs text-center"
-      />
-      {brains.length > 1 ? (
-        <div className="mt-4 flex justify-center">
-          <Segmented
-            aria-label="Provider"
-            value={brain.id}
-            onChange={(id) => onDraft({ ...draft, brain: id })}
-            options={brains.map((b) => ({ value: b.id, label: b.name, icon: <BrainLogo id={b.id} className="size-4" /> }))}
-          />
-        </div>
-      ) : null}
-      <Next>
-        <Button type="submit" size="lg" className="max-w-full min-w-40" loading={making} disabled={!name.trim()}>
-          <span className="truncate">{name.trim() ? `Meet ${name.trim()}` : 'Meet them'}</span>
-        </Button>
-      </Next>
-    </form>
-  )
-}
-
-const BigInput = ({ className, ...props }: ComponentProps<'input'>) => (
-  <Input maxLength={60} {...props} className={`mx-auto block h-14 max-w-xs rounded-2xl text-center text-[19px] font-medium sm:text-[19px] ${className ?? ''}`} />
-)
-
-/** as high as its button, also when there isn't one yet */
-const Next = ({ children }: { children: ReactNode }) => <div className="mt-8 flex h-11 justify-center">{children}</div>

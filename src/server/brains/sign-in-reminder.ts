@@ -32,7 +32,7 @@ export function reminderFor(b: BrainStatus, now: number, said: readonly string[]
 
 /** whose chat says it: one that thinks with it, the one on Matrix if there is one */
 export function whoSays(agents: Agent[], brain: BrainStatus['id'], onMatrix: (a: Agent) => boolean): Agent | null {
-  const mine = agents.filter((a) => !a.setup && a.brain === brain)
+  const mine = agents.filter((a) => a.brain === brain)
   return mine.find(onMatrix) ?? mine[0] ?? null
 }
 

@@ -1,5 +1,5 @@
 // An assistant's tools for itself: its own profile (name, description, picture), its instructions,
-// the owner's profile, finishing setup, and action cards that point the owner to a place in the app.
+// the owner's profile, and action cards that point the owner to a place in the app.
 // All are igor-internal writes (no approval). Descriptions are part of the prompt: short and exact.
 import fs from 'node:fs'
 import type { Agent } from '@shared/types'
@@ -18,7 +18,7 @@ export const INSTRUCTIONS_MAX = 20_000
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function selfTools(s: Services, agent: Agent): ToolDef[] {
-  const tools: ToolDef[] = [
+  return [
     {
       name: 'update_profile',
       origin: 'igor',
@@ -89,15 +89,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
         } catch (e) {
           return errorResult(errMsg(e))
         }
-        // while setting up: once there's a name, the next step is finish_setup (models tend to forget it)
-        const now = s.agents.get(agent.id)
-        const nudge =
-          now?.setup && !now.setupReady && now.name.trim()
-            ? ownerName('')
-              ? ' You have a name now: call finish_setup, then tell them they can tap Done.'
-              : " You have a name now. You don't know the owner's name yet: ask what to call them (set_owner_profile) before you call finish_setup."
-            : ''
-        return text(`Saved (${said.join(', ')}). The owner sees it now.${nudge}`)
+        return text(`Saved (${said.join(', ')}). The owner sees it now.`)
       },
     },
     {
@@ -154,9 +146,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
           return errorResult(e instanceof OwnerProfileError ? e.message : errMsg(e))
         }
         bus.publish({ type: 'profile.changed' })
-        const now = s.agents.get(agent.id)
-        const nudge = now?.setup && !now.setupReady && now.name.trim() && ownerName('') ? ' You have a name too: call finish_setup, then tell them they can tap Done.' : ''
-        return text(`Saved the owner's ${Object.keys(input).join(', ')}.${nudge}`)
+        return text(`Saved the owner's ${Object.keys(input).join(', ')}.`)
       },
     },
     {
@@ -195,25 +185,4 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       },
     },
   ]
-  if (agent.setup) {
-    tools.push({
-      name: 'finish_setup',
-      origin: 'igor',
-      effect: 'write',
-      quiet: true,
-      description:
-        'Call once the basics are in place (at least your name, and the owner\'s name if you didn\'t know it): the owner sees "All set" and a Done button. Then tell them in a line they can tap Done whenever they like, or keep going.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-      describe: () => 'Finish setup',
-      async run() {
-        try {
-          s.agents.markSetupReady(agent.id)
-        } catch (e) {
-          return errorResult(errMsg(e))
-        }
-        return text('Marked as ready. The owner now sees "All set" and can tap Done whenever they like.')
-      },
-    })
-  }
-  return tools
 }

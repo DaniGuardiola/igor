@@ -9,18 +9,13 @@
 // POST /__mock/scenario/onboarding|normal resets the state. "onboarding" (MOCK_SCENARIO=onboarding) starts
 // fresh: no assistants, no owner profile, no Matrix accounts, nobody signed in, connectors off, and the
 // computer being set up (about 40 s; POST /__mock/computer/failed or /on ends it), so it starts at /new.
-//
-// New assistants (POST /api/agents { setup: true }) are drafts with a scripted fake assistant that sets
-// itself up as you chat: it greets you, asks your name on a first run (set_owner_profile), picks its
-// name (update_profile), draws its own picture, shows action cards (show_action) and finish_setup.
 import { serve } from '@hono/node-server'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { ACCOUNTS, Flow, FlowStopped, LINKS, makeFlows, newLogin } from './mock-connect'
-import type { AgentAvatarOption, BrainLogin, CreateAgentInput, CreateAgentRequest, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
+import type { AgentAvatarOption, BrainLogin, CreateAgentInput, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
 import { npmPackage } from '../../shared/npm'
 import type {
-  ActionPart,
   Agent,
   Approval,
   BrainId,
@@ -59,8 +54,8 @@ let agents: Agent[] = []
 let owner: OwnerProfile | null = null
 const cloneConnectors = (): ConnectorDetail[] =>
   structuredClone(data.connectors).map((c) => (c.custom ? c : { ...c, link: { ...LINKS[c.id]!, fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : null, step: null } }))
-/** the owner's zone, kept before they have a name too (like the real server) */
-let ownerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
+/** the owner's zone until they pick one */
+const ownerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
 let threads = new Map<string, ThreadLog>()
 let approvals = new Map<string, { approval: Approval; resolve?: (ok: boolean) => void }>()
 let takeovers = new Map<string, Takeover>()
@@ -73,8 +68,6 @@ let connectors = cloneConnectors()
 let matrixAccounts: MatrixAccount[] = []
 /** pictures each assistant has had, newest first */
 let avatarHistory = new Map<string, AgentAvatarOption[]>()
-/** drawn SVGs served at /avatars/<file> */
-let svgFiles = new Map<string, string>()
 const appListeners = new Set<(ev: unknown) => void>()
 const brainById = (id: string) => data.brains.find((b) => b.id === id)
 /** sign-ins on the provider's page that nobody has finished yet */
@@ -116,7 +109,6 @@ function reset(scenario: string) {
   for (const t of threads.values()) t.running?.abort()
   agents = scenario === 'onboarding' ? [] : data.agentsSeed.map((a) => ({ ...a }))
   owner = scenario === 'onboarding' ? null : { ...data.ownerSeed }
-  ownerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
   threads = new Map()
   approvals = new Map()
   takeovers = new Map()
@@ -129,7 +121,6 @@ function reset(scenario: string) {
   connectors = cloneConnectors()
   matrixAccounts = scenario === 'onboarding' ? [] : structuredClone(data.matrixAccountsSeed)
   avatarHistory = new Map()
-  svgFiles = new Map()
   for (const f of running.values()) f.stop()
   running.clear()
   logins.clear()
@@ -203,7 +194,109 @@ async function tool(threadId: string, runId: string, name: string, args: unknown
   parts.push({ type: 'tool', toolCallId, name, args: JSON.stringify(args), result, status: 'done' })
 }
 
-async function run(threadId: string, agent: Agent, text: string) {
+interface Script {
+  threadId: string
+  runId: string
+  agent: Agent
+  parts: MessagePart[]
+  signal: AbortSignal
+  text: string
+}
+
+/** a new assistant's first words */
+async function hello({ threadId, runId, agent, parts, signal }: Script) {
+  await sleep(700, signal)
+  await streamText(threadId, runId, `Hi ${owner?.name ?? 'there'}, I’m ${agent.name}. Want me to look at your week and tell you what needs a bit of preparation?`, parts, signal)
+}
+
+async function work({ threadId, runId, agent, parts, signal, text }: Script) {
+  const lower = text.toLowerCase()
+  await sleep(500, signal)
+  const thinkId = nid('th')
+  emit(threadId, runId, 'REASONING_MESSAGE_START', { messageId: thinkId, role: 'reasoning' })
+  const thought = `${owner?.name ?? 'The user'} wants this handled end to end. Check mail first, then the calendar, then answer in one short message.`
+  for (const w of thought.split(' ')) {
+    emit(threadId, runId, 'REASONING_MESSAGE_CONTENT', { messageId: thinkId, delta: w + ' ' })
+    await sleep(25, signal)
+  }
+  emit(threadId, runId, 'REASONING_MESSAGE_END', { messageId: thinkId })
+  parts.push({ type: 'thinking', text: thought })
+
+  custom(threadId, runId, 'igor.activity', 'Checking your mail')
+  await tool(threadId, runId, 'mail_query', { query: 'from:riley dinner friday' }, '2 mails from Riley, latest yesterday 21:14: "Is Friday still on?"', parts, signal, 1100)
+  custom(threadId, runId, 'igor.activity', 'Looking at your calendar')
+  await tool(threadId, runId, 'calendar_search', { query: 'Friday evening' }, 'Free after 19:00. Tennis 18:00–19:00.', parts, signal, 900)
+
+  if (lower.includes('email') || lower.includes('send')) {
+    const toolCallId = nid('tc')
+    const args = { to: 'riley@example.com', subject: 'Re: Friday', body: 'Sure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.' }
+    emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'mail_send' })
+    emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
+    emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
+    custom(threadId, runId, 'igor.activity', 'Waiting for your OK')
+    const approval: Approval = {
+      id: nid('ap'),
+      agentId: agent.id,
+      threadId,
+      runId,
+      toolName: 'mail_send',
+      title: 'Send an email to Riley about Friday',
+      detail: `To: riley@example.com\nSubject: Re: Friday\n\nSure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.`,
+      effect: 'external',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      resolvedAt: null,
+      resolvedVia: null,
+    }
+    const ok = await new Promise<boolean>((resolve, reject) => {
+      approvals.set(approval.id, { approval, resolve })
+      custom(threadId, runId, 'igor.approval', approval)
+      appEvent({ type: 'approvals.changed', agentId: agent.id })
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+    })
+    const result = ok ? 'Sent' : 'Declined'
+    emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
+    parts.push({ type: 'tool', toolCallId, name: 'mail_send', args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
+    custom(threadId, runId, 'igor.activity', null)
+    await streamText(
+      threadId,
+      runId,
+      ok ? 'Sent. Riley now has **Friday 21:00 at Corner Bistro**, and it’s in your calendar.' : 'Ok, I didn’t send it. Want me to tell them something else?',
+      parts,
+      signal,
+    )
+  } else if (lower.includes('captcha') || lower.includes('book')) {
+    custom(threadId, runId, 'igor.activity', 'Booking on trains.example.com')
+    await tool(threadId, runId, 'command_execution', { command: 'browser open https://trains.example.com' }, 'Opened', parts, signal, 900)
+    const token = nid('tk')
+    const takeover: Takeover = {
+      id: token,
+      agentId: agent.id,
+      threadId,
+      reason: 'The train site wants a captcha before showing seats. Solve it and press Done.',
+      status: 'requested',
+      url: `/takeover/${token}`,
+      createdAt: new Date().toISOString(),
+    }
+    takeovers.set(token, takeover)
+    await tool(threadId, runId, 'computer_request_human', { reason: takeover.reason }, 'Link sent', parts, signal, 300)
+    custom(threadId, runId, 'igor.takeover', takeover)
+    appEvent({ type: 'computer.changed' })
+    await streamText(threadId, runId, 'The train site is asking for a captcha. I sent you a link; tap it, solve it, and I’ll finish the booking.', parts, signal)
+  } else {
+    custom(threadId, runId, 'igor.activity', null)
+    await streamText(
+      threadId,
+      runId,
+      'Riley asked yesterday if **Friday dinner** is still on. You’re free after tennis, from **19:00**.\n\nWant me to tell them 21:00 at Corner Bistro? I can book the table too:\n\n| Place | Time | Notes |\n|---|---|---|\n| Corner Bistro | 21:00 | terrace, heated |\n| Harbour Kitchen | 21:30 | counter only |\n\n```bash\n# you asked for the command earlier\nopen -a "Beeper"\n```',
+      parts,
+      signal,
+    )
+  }
+}
+
+/** `text`: null when it's just made, and says hello */
+async function run(threadId: string, agent: Agent, text: string | null) {
   const t = log(threadId)
   t.running?.abort()
   const ctrl = new AbortController()
@@ -214,90 +307,8 @@ async function run(threadId: string, agent: Agent, text: string) {
   emit(threadId, runId, 'RUN_STARTED', { threadId, runId })
   custom(threadId, runId, 'igor.run', { runId, status: 'running' })
   appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
-  const lower = text.toLowerCase()
   try {
-    await sleep(500, signal)
-    const thinkId = nid('th')
-    emit(threadId, runId, 'REASONING_MESSAGE_START', { messageId: thinkId, role: 'reasoning' })
-    const thought = `${owner?.name ?? 'The user'} wants this handled end to end. Check mail first, then the calendar, then answer in one short message.`
-    for (const w of thought.split(' ')) {
-      emit(threadId, runId, 'REASONING_MESSAGE_CONTENT', { messageId: thinkId, delta: w + ' ' })
-      await sleep(25, signal)
-    }
-    emit(threadId, runId, 'REASONING_MESSAGE_END', { messageId: thinkId })
-    parts.push({ type: 'thinking', text: thought })
-
-    custom(threadId, runId, 'igor.activity', 'Checking your mail')
-    await tool(threadId, runId, 'mail_query', { query: 'from:riley dinner friday' }, '2 mails from Riley, latest yesterday 21:14: "Is Friday still on?"', parts, signal, 1100)
-    custom(threadId, runId, 'igor.activity', 'Looking at your calendar')
-    await tool(threadId, runId, 'calendar_search', { query: 'Friday evening' }, 'Free after 19:00. Tennis 18:00–19:00.', parts, signal, 900)
-
-    if (lower.includes('email') || lower.includes('send')) {
-      const toolCallId = nid('tc')
-      const args = { to: 'riley@example.com', subject: 'Re: Friday', body: 'Sure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.' }
-      emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'mail_send' })
-      emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
-      emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
-      custom(threadId, runId, 'igor.activity', 'Waiting for your OK')
-      const approval: Approval = {
-        id: nid('ap'),
-        agentId: agent.id,
-        threadId,
-        runId,
-        toolName: 'mail_send',
-        title: 'Send an email to Riley about Friday',
-        detail: `To: riley@example.com\nSubject: Re: Friday\n\nSure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.`,
-        effect: 'external',
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-        resolvedAt: null,
-        resolvedVia: null,
-      }
-      const ok = await new Promise<boolean>((resolve, reject) => {
-        approvals.set(approval.id, { approval, resolve })
-        custom(threadId, runId, 'igor.approval', approval)
-        appEvent({ type: 'approvals.changed', agentId: agent.id })
-        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-      })
-      const result = ok ? 'Sent' : 'Declined'
-      emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
-      parts.push({ type: 'tool', toolCallId, name: 'mail_send', args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
-      custom(threadId, runId, 'igor.activity', null)
-      await streamText(
-        threadId,
-        runId,
-        ok ? 'Sent. Riley now has **Friday 21:00 at Corner Bistro**, and it’s in your calendar.' : 'Ok, I didn’t send it. Want me to tell them something else?',
-        parts,
-        signal,
-      )
-    } else if (lower.includes('captcha') || lower.includes('book')) {
-      custom(threadId, runId, 'igor.activity', 'Booking on trains.example.com')
-      await tool(threadId, runId, 'command_execution', { command: 'browser open https://trains.example.com' }, 'Opened', parts, signal, 900)
-      const token = nid('tk')
-      const takeover: Takeover = {
-        id: token,
-        agentId: agent.id,
-        threadId,
-        reason: 'The train site wants a captcha before showing seats. Solve it and press Done.',
-        status: 'requested',
-        url: `/takeover/${token}`,
-        createdAt: new Date().toISOString(),
-      }
-      takeovers.set(token, takeover)
-      await tool(threadId, runId, 'computer_request_human', { reason: takeover.reason }, 'Link sent', parts, signal, 300)
-      custom(threadId, runId, 'igor.takeover', takeover)
-      appEvent({ type: 'computer.changed' })
-      await streamText(threadId, runId, 'The train site is asking for a captcha. I sent you a link; tap it, solve it, and I’ll finish the booking.', parts, signal)
-    } else {
-      custom(threadId, runId, 'igor.activity', null)
-      await streamText(
-        threadId,
-        runId,
-        'Riley asked yesterday if **Friday dinner** is still on. You’re free after tennis, from **19:00**.\n\nWant me to tell them 21:00 at Corner Bistro? I can book the table too:\n\n| Place | Time | Notes |\n|---|---|---|\n| Corner Bistro | 21:00 | terrace, heated |\n| Harbour Kitchen | 21:30 | counter only |\n\n```bash\n# you asked for the command earlier\nopen -a "Beeper"\n```',
-        parts,
-        signal,
-      )
-    }
+    await (text === null ? hello : work)({ threadId, runId, agent, parts, signal, text: text ?? '' })
     const message: Message = { id: nid('m'), threadId, role: 'assistant', parts, source: 'web', runId, createdAt: new Date().toISOString() }
     t.messages.push(message)
     custom(threadId, runId, 'igor.message', message)
@@ -319,16 +330,7 @@ async function run(threadId: string, agent: Agent, text: string) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// the setup script: a draft that sets itself up as you chat
-
-const DRAFT_INSTRUCTIONS = `You're my personal assistant. Warm, direct and brief: write like a thoughtful person, not a bot.
-
-- Answer first, then add the one detail that saves a follow-up.
-- Go ahead with things that are easy to undo. When something is truly unclear, ask one short question.
-`
-
-/** main threads that were set up here (they keep the script after Done, for the demo) */
-const setupThreads = new Set<string>()
+// assistants
 
 const slugify = (name: string) =>
   name
@@ -343,7 +345,7 @@ function rename(a: Agent, name: string) {
   let slug = slugify(name)
   for (let i = 2; agents.some((x) => x.id !== a.id && x.slug === slug); i++) slug = `${slugify(name)}-${i}`
   if (slug !== a.slug) {
-    if (!a.setup && !a.previousSlugs.includes(a.slug)) a.previousSlugs = [...a.previousSlugs, a.slug]
+    if (!a.previousSlugs.includes(a.slug)) a.previousSlugs = [...a.previousSlugs, a.slug]
     a.slug = slug
   }
 }
@@ -353,130 +355,14 @@ function avatarOptions(agentId: string): AgentAvatarOption[] {
   return (avatarHistory.get(agentId) ?? []).map((o) => ({ ...o, current: o.url === a?.avatar }))
 }
 
-function setAvatar(a: Agent, value: string | null, kind: 'drawn' | 'uploaded') {
-  if (value && !value.startsWith('/avatars/')) {
+function setAvatar(a: Agent, value: string | null) {
+  if (value && !avatarHistory.get(a.id)?.some((o) => o.url === value)) {
     // an upload (data: URL; the real server stores it under /avatars/): keep it in the history
-    const url = value
     const list = avatarHistory.get(a.id) ?? []
-    const option: AgentAvatarOption = { url, kind, current: true, createdAt: new Date().toISOString() }
+    const option: AgentAvatarOption = { url: value, kind: 'uploaded', current: true, createdAt: new Date().toISOString() }
     avatarHistory.set(a.id, [option, ...list].slice(0, 12))
-    a.avatar = url
-    return
   }
   a.avatar = value
-}
-
-function drawSelf(a: Agent): string {
-  const file = `${a.id}-${Date.now().toString(36)}.svg`
-  svgFiles.set(file, data.drawnAvatar((Math.abs([...a.name].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 7)) % 300) + 20))
-  const url = `/avatars/${file}`
-  const list = avatarHistory.get(a.id) ?? []
-  const option: AgentAvatarOption = { url, kind: 'drawn', current: true, createdAt: new Date().toISOString() }
-  avatarHistory.set(a.id, [option, ...list].slice(0, 12))
-  a.avatar = url
-  return url
-}
-
-/** A name from what the owner typed ("call you Maple", "Maple", "maple please") or a suggestion. */
-function pickName(text: string): string {
-  const m = text.match(/call (?:you|it)\s+([A-Za-zÀ-ÿ'-]{2,20})/i) ?? text.match(/^\s*([A-Za-zÀ-ÿ'-]{2,20})[.!]?\s*$/)
-  const raw = m?.[1] ?? ''
-  if (raw && !/^(yes|yeah|sure|ok|okay|hi|hello|hey|no)$/i.test(raw)) return raw[0].toUpperCase() + raw.slice(1).toLowerCase()
-  return 'Maple'
-}
-
-function ownerNameFrom(text: string): string {
-  const m = text.match(/(?:i'?m|i am|call me|name is)\s+([A-Za-zÀ-ÿ'-]{2,30})/i) ?? text.match(/^\s*([A-Za-zÀ-ÿ'-]{2,30})/)
-  const raw = m?.[1] ?? 'friend'
-  return raw[0].toUpperCase() + raw.slice(1)
-}
-
-async function setupRun(threadId: string, agent: Agent, text: string | null) {
-  if (agent.setup) setupThreads.add(threadId)
-  const t = log(threadId)
-  t.running?.abort()
-  const ctrl = new AbortController()
-  t.running = ctrl
-  const signal = ctrl.signal
-  const runId = nid('r')
-  const parts: MessagePart[] = []
-  const say = (s: string) => streamText(threadId, runId, s, parts, signal)
-  const selfEdit = () => {
-    agent.selfEditedAt = new Date().toISOString()
-    appEvent({ type: 'agents.changed' })
-  }
-  const action = async (part: ActionPart) => {
-    const toolCallId = nid('tc')
-    const args = { action: part.action, target: part.target, title: part.title, note: part.note }
-    emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'show_action' })
-    emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
-    emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
-    custom(threadId, runId, 'igor.action', { runId, toolCallId, part })
-    emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: 'Shown', role: 'tool' })
-    parts.push({ type: 'tool', toolCallId, name: 'show_action', args: JSON.stringify(args), result: 'Shown', status: 'done' }, part)
-    await sleep(250, signal)
-  }
-  emit(threadId, runId, 'RUN_STARTED', { threadId, runId })
-  custom(threadId, runId, 'igor.run', { runId, status: 'running' })
-  appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
-  try {
-    await sleep(700, signal)
-    if (text === null) {
-      await say(
-        !agent.setup
-          ? `Hi ${owner?.name ?? 'there'}, I’m ${agent.name}. Want me to look at your week and tell you what needs a bit of preparation?`
-          : owner
-            ? `Hi ${owner.name}! I’m your new assistant, fresh out of the box. What would you like a hand with? Once I know, we can pick a name for me.`
-            : 'Hi! I’m your new assistant. I don’t have a name yet, and I’d like to get to know you first. What should I call you?',
-      )
-    } else if (!owner) {
-      const name = ownerNameFrom(text)
-      await tool(threadId, runId, 'set_owner_profile', { name }, 'Saved', parts, signal, 500)
-      owner = { name, timezone: ownerTz, about: '', matrixUserId: null }
-      appEvent({ type: 'profile.changed' })
-      await say(`Nice to meet you, ${name}! What would you like help with: mail, your calendar, errands? And what should I be called? If nothing comes to mind, I like **Maple**.`)
-    } else if (!agent.name) {
-      const name = pickName(text)
-      const description = 'Keeps your days on track: mail, calendar and errands.'
-      await tool(threadId, runId, 'update_profile', { name, description }, 'Updated', parts, signal, 600)
-      rename(agent, name)
-      agent.description = description
-      selfEdit()
-      await say(`**${name}** it is. I’ve updated my profile. Want me to draw myself a picture?`)
-    } else if (!agent.avatar) {
-      custom(threadId, runId, 'igor.activity', 'Drawing a picture')
-      const svg = '<svg …>'
-      await tool(threadId, runId, 'update_profile', { avatar: { svg } }, 'Updated', parts, signal, 1400)
-      custom(threadId, runId, 'igor.activity', null)
-      drawSelf(agent)
-      selfEdit()
-      await say('There, that’s me. If you’d like a different look, just say so, or upload a picture on the side.\n\nI can do more once I can reach your things. Two to start with:')
-      await action({ type: 'action', action: 'open_connector', target: 'calendar', title: 'Connect your calendar', note: 'So I can tell you what’s on and add things for you.' })
-      await action({ type: 'action', action: 'connect_matrix', title: 'Chat with me on Matrix', note: 'Talk to me from Element or Beeper. Same conversation as here.' })
-      await tool(threadId, runId, 'finish_setup', {}, 'Ready', parts, signal, 300)
-      agent.setupReady = true
-      appEvent({ type: 'agents.changed' })
-      await say('That’s the basics. Tap **Done** whenever you’re ready, or keep tweaking things.')
-    } else {
-      const instructions = `${data.instructions[agent.id] ?? ''}\n- ${text.trim()}\n`
-      await tool(threadId, runId, 'update_instructions', { instructions }, 'Updated', parts, signal, 600)
-      data.instructions[agent.id] = instructions
-      selfEdit()
-      await say('Noted, I added that to my instructions.')
-    }
-    const message: Message = { id: nid('m'), threadId, role: 'assistant', parts, source: 'web', runId, createdAt: new Date().toISOString() }
-    t.messages.push(message)
-    custom(threadId, runId, 'igor.message', message)
-    emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: 'success' } })
-    custom(threadId, runId, 'igor.run', { runId, status: 'done' })
-  } catch {
-    emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: 'cancelled' } })
-    custom(threadId, runId, 'igor.run', { runId, status: 'interrupted' })
-  } finally {
-    if (t.running === ctrl) t.running = null
-    custom(threadId, runId, 'igor.activity', null)
-    appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -522,7 +408,7 @@ const serviceStatus = (): ServiceStatus => {
     viewUrl: '/computer/',
     working,
     busy: working ? 'an assistant is working' : null,
-    setUp: agents.some((a) => !a.setup),
+    setUp: agents.length > 0,
   }
 }
 app.get('/api/service', (c) => c.json(serviceStatus()))
@@ -556,24 +442,7 @@ app.post('/api/web-access/check', async (c) => {
     ...(remote.viewUrl ? [{ ok: false, text: `${new URL(remote.viewUrl).hostname} doesn't answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.` }] : []),
   ])
 })
-app.get('/api/setup', (c) =>
-  c.json({
-    ...data.setupState(
-      agents.some((a) => !a.setup),
-      profile(),
-      listConnectors(),
-    ),
-    timezone: owner?.timezone ?? ownerTz,
-  }),
-)
-app.put('/api/profile/timezone', async (c) => {
-  const { timezone } = (await c.req.json()) as { timezone?: string }
-  if (!timezone?.trim()) return c.json({ error: 'That timezone is not known.' }, 400)
-  ownerTz = timezone.trim()
-  if (owner) owner.timezone = ownerTz
-  appEvent({ type: 'profile.changed' })
-  return c.json({ timezone: ownerTz })
-})
+app.get('/api/setup', (c) => c.json(data.setupState(agents.length > 0, profile(), listConnectors())))
 app.get('/api/profile', (c) => c.json(profile()))
 app.put('/api/profile', async (c) => {
   const input = (await c.req.json()) as OwnerProfileInput
@@ -592,39 +461,7 @@ app.put('/api/profile', async (c) => {
 })
 app.get('/api/agents', (c) => c.json(agents))
 app.post('/api/agents', async (c) => {
-  const body = (await c.req.json()) as CreateAgentRequest
-  if ('setup' in body && body.setup) {
-    const brain = data.brains.find((b) => b.id === body.brain)
-    if (!brain) return c.json({ error: 'Pick a brain.' }, 400)
-    const id = nid('a-')
-    const agent: Agent = {
-      id,
-      slug: `new-${id.slice(2, 8)}`,
-      name: '',
-      avatar: null,
-      description: '',
-      brain: brain.id,
-      model: body.model ?? brain.defaultModel,
-      effort: 'medium',
-      approvals: 'smart',
-      connectors: connectors.filter((x) => x.state === 'ready').map((x) => x.id),
-      mainThreadId: nid('t-'),
-      createdAt: new Date().toISOString(),
-      setup: true,
-      setupReady: false,
-      selfEditedAt: null,
-      previousSlugs: [],
-    }
-    data.instructions[agent.id] = DRAFT_INSTRUCTIONS
-    if (!owner && body.timezone) ownerTz = body.timezone
-    agents.push(agent)
-    await sleep(500)
-    appEvent({ type: 'agents.changed' })
-    // it speaks first (once its brain is ready, like the real server)
-    setTimeout(() => greet(agent), 600 * SPEED)
-    return c.json(agent, 201)
-  }
-  const input = body as CreateAgentInput
+  const input = (await c.req.json()) as CreateAgentInput
   if (!input.name?.trim()) return c.json({ error: 'Give them a name.' }, 400)
   const slug = slugify(input.name)
   if (agents.some((a) => a.slug === slug)) return c.json({ error: `There's already an assistant called ${input.name}.` }, 409)
@@ -641,21 +478,18 @@ app.post('/api/agents', async (c) => {
     connectors: input.connectors ?? connectors.filter((x) => x.state === 'ready').map((x) => x.id),
     mainThreadId: nid('t-'),
     createdAt: new Date().toISOString(),
-    setup: false,
-    setupReady: false,
-    selfEditedAt: null,
     previousSlugs: [],
   }
   data.instructions[agent.id] = input.instructions || data.instructions['a-juniper']
   agents.push(agent)
   await new Promise((r) => setTimeout(r, 700))
   appEvent({ type: 'agents.changed' })
-  // made in one go: it writes first
+  // it writes first
   if (input.hello)
     void (async () => {
       // once its brain is there
       while (mockSetup()) await sleep(500)
-      await setupRun(agent.mainThreadId, agent, null)
+      await run(agent.mainThreadId, agent, null)
     })()
   return c.json(agent)
 })
@@ -667,9 +501,9 @@ const detail = (a: Agent) => {
     matrix: m
       ? {
           botUserId: m.userId,
-          roomId: a.setup ? null : '!abc:example.org',
-          state: a.setup ? ('off' as const) : m.state,
-          detail: a.setup ? 'Goes live once setup is done.' : m.detail,
+          roomId: '!abc:example.org',
+          state: m.state,
+          detail: m.detail,
         }
       : null,
   }
@@ -682,9 +516,8 @@ app.patch('/api/agents/:id', async (c) => {
   const a = agentById(c.req.param('id'))
   if (!a) return c.json({ error: 'No such assistant.' }, 404)
   const input = (await c.req.json()) as UpdateAgentInput
-  const { instructions, matrixBotId, setup, name, avatar, ...rest } = input
+  const { instructions, matrixBotId, name, avatar, ...rest } = input
   if (name !== undefined && !name.trim()) return c.json({ error: 'Give your assistant a name.' }, 400)
-  if (setup === false && !(name ?? a.name).trim()) return c.json({ error: 'Give your assistant a name first.' }, 400)
   if (matrixBotId) {
     const m = matrixAccounts.find((x) => x.id === matrixBotId)
     if (!m) return c.json({ error: 'No such Matrix account.' }, 404)
@@ -692,16 +525,12 @@ app.patch('/api/agents/:id', async (c) => {
   }
   Object.assign(a, rest)
   if (name !== undefined) rename(a, name.trim())
-  if (avatar !== undefined) setAvatar(a, avatar, 'uploaded')
+  if (avatar !== undefined) setAvatar(a, avatar)
   if (instructions !== undefined) data.instructions[a.id] = instructions
   if (matrixBotId !== undefined) {
     for (const m of matrixAccounts) if (m.agentId === a.id) m.agentId = null
     const m = matrixBotId ? matrixAccounts.find((x) => x.id === matrixBotId) : null
     if (m) m.agentId = a.id
-  }
-  if (setup === false) {
-    a.setup = false
-    a.setupReady = false
   }
   appEvent({ type: 'agents.changed' })
   return c.json(detail(a))
@@ -716,17 +545,6 @@ app.delete('/api/agents/:id', (c) => {
   return c.json({ ok: true })
 })
 app.get('/api/agents/:id/avatars', (c) => c.json(avatarOptions(c.req.param('id'))))
-app.get('/avatars/:file', (c) => {
-  const svg = svgFiles.get(c.req.param('file'))
-  if (!svg) return c.json({ error: 'No such picture.' }, 404)
-  return new Response(svg, {
-    headers: {
-      'content-type': 'image/svg+xml',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
-      'x-content-type-options': 'nosniff',
-    },
-  })
-})
 app.get('/api/agents/:id/tasks', (c) => c.json(data.tasks[c.req.param('id')] ?? []))
 app.get('/api/agents/:id/schedules', (c) => c.json(schedules.filter((s) => s.agentId === c.req.param('id'))))
 app.get('/api/agents/:id/watches', (c) => c.json(watches.filter((s) => s.agentId === c.req.param('id'))))
@@ -839,24 +657,10 @@ app.post('/api/threads/:id/messages', async (c) => {
     }, 400)
     return c.json(message)
   }
-  if (!t.running) void (agent.setup || setupThreads.has(id) ? setupRun(id, agent, text) : run(id, agent, text))
+  if (!t.running) void run(id, agent, text)
   return c.json(message)
 })
 
-/** A draft that hasn't said anything yet says hello, if its brain is ready. */
-function greet(agent: Agent): boolean {
-  const t = log(agent.mainThreadId)
-  const ready = data.brains.find((b) => b.id === agent.brain)?.state === 'ready'
-  if (!agent.setup || !ready || t.running || t.messages.some((m) => m.role === 'assistant')) return false
-  void setupRun(agent.mainThreadId, agent, null)
-  return true
-}
-app.post('/api/agents/:id/greet', (c) => {
-  const a = agents.find((x) => x.id === c.req.param('id'))
-  if (!a) return c.json({ error: 'Agent not found.' }, 404)
-  if (!a.setup) return c.json({ error: 'Setup is already done.' }, 409)
-  return c.json({ started: greet(a) })
-})
 app.post('/api/threads/:id/interrupt', (c) => {
   log(c.req.param('id')).running?.abort()
   return c.json({ ok: true })
@@ -1177,7 +981,6 @@ const signedIn = (id: BrainId, account = ACCOUNTS[id]) => {
   logins.delete(id)
   Object.assign(brainById(id)!, { state: 'ready', detail: null, account })
   appEvent({ type: 'brains.changed' })
-  if (!mockSetup()) for (const a of agents) greet(a)
   return brainsNow().find((b) => b.id === id)
 }
 const signIn = '/api/brains/:id{claude|chatgpt}'
@@ -1233,7 +1036,7 @@ app.post('/__mock/elsewhere/:on', (c) => {
 
 // ---- matrix accounts -------------------------------------------------------------------------
 
-/** The accounts with who uses them; drafts don't count as using one until they're done. */
+/** The accounts with who uses them. */
 function listMatrix(): MatrixAccount[] {
   return matrixAccounts.map((m) => {
     const a = m.agentId ? agentById(m.agentId) : undefined
@@ -1241,9 +1044,9 @@ function listMatrix(): MatrixAccount[] {
     return {
       ...m,
       agentId: a ? a.id : null,
-      inUseBy: a ? a.name || 'New assistant' : null,
-      state: !a ? 'ready' : a.setup ? 'off' : !ownerId ? 'error' : m.state,
-      detail: a && !a.setup && !ownerId ? 'Add your Matrix ID first, so it knows whom to talk to.' : m.detail,
+      inUseBy: a ? a.name : null,
+      state: !a ? 'ready' : !ownerId ? 'error' : m.state,
+      detail: a && !ownerId ? 'Add your Matrix ID first, so it knows whom to talk to.' : m.detail,
     }
   })
 }

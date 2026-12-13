@@ -32,17 +32,16 @@ function mistakes(a: string, b: string): number {
 
 /** Which assistant, and what to ask: `igor ask Ana "…"`, `igor ask "…"` and `igor ask what is on today` all work. */
 export function pickAssistant(agents: Agent[], words: string[], piped: boolean): { agent: Agent; text: string } {
-  const ready = agents.filter((a) => !a.setup)
-  if (!ready.length) throw new CliError('There is no assistant yet. Open igor and set one up first.')
+  if (!agents.length) throw new CliError('There is no assistant yet. Open igor and set one up first.')
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0
-  const named = words.length > 1 || piped ? ready.find((a) => same(a.name, words[0] ?? '') || a.slug === words[0]?.toLowerCase()) : undefined
+  const named = words.length > 1 || piped ? agents.find((a) => same(a.name, words[0] ?? '') || a.slug === words[0]?.toLowerCase()) : undefined
   // a name with a mistake in it: the question may be for nobody else
   const name = (words[0] ?? '').toLowerCase()
   const quoted = words.length === 2 && !/\s/.test(name) && /\s/.test(words[1].trim())
-  if (!named && words.length > 1 && (quoted || ready.some((a) => mistakes(name, a.name.toLowerCase()) <= (a.name.length > 5 ? 2 : 1))))
-    throw new CliError(`There's no assistant called ${words[0]}. You have: ${ready.map((a) => a.name).join(', ')}.\nNothing was sent. If that is part of the question, put all of it in quotes.`, 2)
+  if (!named && words.length > 1 && (quoted || agents.some((a) => mistakes(name, a.name.toLowerCase()) <= (a.name.length > 5 ? 2 : 1))))
+    throw new CliError(`There's no assistant called ${words[0]}. You have: ${agents.map((a) => a.name).join(', ')}.\nNothing was sent. If that is part of the question, put all of it in quotes.`, 2)
   return {
-    agent: named ?? ready[0],
+    agent: named ?? agents[0],
     text: words
       .slice(named ? 1 : 0)
       .join(' ')

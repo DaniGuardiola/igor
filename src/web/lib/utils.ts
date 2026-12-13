@@ -107,8 +107,3 @@ export function timezones(current: string): string[] {
   if (current && !list.includes(current)) list = [current, ...list]
   return list
 }
-
-/** What to call an assistant on screen: a draft has no name until it picks one. */
-export function agentName(agent: { name: string }): string {
-  return agent.name.trim() || 'New assistant'
-}

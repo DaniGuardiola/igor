@@ -25,19 +25,12 @@ const welcomeRoute = createRoute({
   component: WelcomePage,
 })
 
-/** The first run, one step at a time; after that: pick a provider, which makes a draft */
+/** A new assistant; the first one comes after the rest of the first run, one step at a time */
 const newAgentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/new',
   validateSearch: firstRunSearch,
   component: lazyRouteComponent(() => import('./routes/new-assistant'), 'NewAssistantPage'),
-})
-
-/** Then: chat with the draft on one side, its live profile on the other */
-const setupRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/new/$agentId',
-  component: lazyRouteComponent(() => import('./routes/setup'), 'SetupPage'),
 })
 
 const takeoverRoute = createRoute({
@@ -103,7 +96,6 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   welcomeRoute,
   newAgentRoute,
-  setupRoute,
   takeoverRoute,
   shellRoute.addChildren([chatRoute, agentSettingsRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute]),
 ])

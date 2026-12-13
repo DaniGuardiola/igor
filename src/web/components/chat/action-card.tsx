@@ -3,24 +3,13 @@
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, Brain, MessageSquare, Monitor, Plug, Plus, Settings, SlidersHorizontal } from 'lucide-react'
 import { motion } from 'motion/react'
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext } from 'react'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
 import { ConnectorIcon } from '@web/components/icons'
 import { useConnectors } from '@web/lib/queries'
 
-/** What pressing a card does. ThreadView provides navigation; the setup page overrides some actions. */
-export type ActionHandler = (part: ActionPart) => void
-const ActionContext = createContext<ActionHandler | null>(null)
-
-export function ActionProvider({ onAction, children }: { onAction: ActionHandler; children: ReactNode }) {
-  return <ActionContext.Provider value={onAction}>{children}</ActionContext.Provider>
-}
-
-/** Default handler: go to the card's page inside the app. */
-export function useNavigateAction(agentSlug: string): ActionHandler {
-  const navigate = useNavigate()
-  return (part) => void navigate({ href: actionPath(part, agentSlug) })
-}
+/** Whose card it is: its settings are one of the places a card can open. */
+export const AgentSlug = createContext('')
 
 const BUTTON: Record<ActionKind, string> = {
   open_connector: 'Open',
@@ -56,7 +45,8 @@ function KindIcon({ part }: { part: ActionPart }) {
 }
 
 export function ActionCard({ part }: { part: ActionPart }) {
-  const onAction = useContext(ActionContext)
+  const navigate = useNavigate()
+  const slug = useContext(AgentSlug)
   const connectors = useConnectors()
   const connector = part.action === 'open_connector' ? connectors.data?.find((c) => c.id === part.target) : undefined
   const label = part.action === 'open_connector' ? (connector && connector.state !== 'ready' ? 'Set up' : 'Open') : BUTTON[part.action]
@@ -72,10 +62,9 @@ export function ActionCard({ part }: { part: ActionPart }) {
         </span>
         <button
           type="button"
-          disabled={!onAction}
-          onClick={() => onAction?.(part)}
+          onClick={() => void navigate({ href: actionPath(part, slug) })}
           aria-label={`${label}: ${part.title}`}
-          className="col-start-2 inline-flex h-8 items-center gap-1.5 justify-self-start rounded-full bg-secondary px-3.5 text-[13px] font-medium whitespace-nowrap text-secondary-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50 @min-[24rem]:col-start-3 @min-[24rem]:justify-self-end [&_svg]:size-3.5"
+          className="col-start-2 inline-flex h-8 items-center gap-1.5 justify-self-start rounded-full bg-secondary px-3.5 text-[13px] font-medium whitespace-nowrap text-secondary-foreground transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring @min-[24rem]:col-start-3 @min-[24rem]:justify-self-end [&_svg]:size-3.5"
         >
           {label}
           <ArrowRight />

@@ -236,9 +236,6 @@ export const agentsSeed: Agent[] = [
     connectors: ['mail', 'calendar', 'beeper', 'drive', 'c-notes'],
     mainThreadId: 't-juniper',
     createdAt: ago(60 * 24 * 3),
-    setup: false,
-    setupReady: false,
-    selfEditedAt: null,
     previousSlugs: [],
   },
   {
@@ -254,9 +251,6 @@ export const agentsSeed: Agent[] = [
     connectors: ['mail', 'beeper'],
     mainThreadId: 't-otto',
     createdAt: ago(60 * 24 * 3),
-    setup: false,
-    setupReady: false,
-    selfEditedAt: null,
     previousSlugs: [],
   },
   {
@@ -272,9 +266,6 @@ export const agentsSeed: Agent[] = [
     connectors: ['mail', 'calendar', 'drive'],
     mainThreadId: 't-wren',
     createdAt: ago(60 * 24 * 2),
-    setup: false,
-    setupReady: false,
-    selfEditedAt: null,
     previousSlugs: [],
   },
 ]
@@ -471,16 +462,10 @@ export const matrixAccountsSeed: MatrixAccount[] = [
   { id: 'mx-4', userId: '@wren-helper:matrix.org', homeserver: 'https://matrix-client.matrix.org', agentId: 'a-wren', inUseBy: 'Wren', state: 'signed_out', detail: 'matrix.org signed it out.' },
 ]
 
-/** A drawing an assistant might make of itself (update_profile { avatar: { svg } }). */
-export function drawnAvatar(hue: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 72%)"/><stop offset="1" stop-color="hsl(${(hue + 40) % 360} 65% 58%)"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/><circle cx="64" cy="70" r="34" fill="hsl(${hue} 60% 94%)"/><ellipse cx="52" cy="66" rx="4.5" ry="6" fill="#2b2b2b"/><ellipse cx="76" cy="66" rx="4.5" ry="6" fill="#2b2b2b"/><path d="M52 82 q12 10 24 0" stroke="#2b2b2b" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="44" cy="78" r="5" fill="hsl(${(hue + 340) % 360} 80% 80%)" opacity=".7"/><circle cx="84" cy="78" r="5" fill="hsl(${(hue + 340) % 360} 80% 80%)" opacity=".7"/><path d="M64 36 q-4 -14 8 -18" stroke="hsl(${(hue + 120) % 360} 45% 40%)" stroke-width="4" fill="none" stroke-linecap="round"/><ellipse cx="78" cy="20" rx="9" ry="5" transform="rotate(-25 78 20)" fill="hsl(${(hue + 120) % 360} 50% 55%)"/></svg>`
-}
-
 export function setupState(hasAgents: boolean, owner: OwnerProfile | null, list: ConnectorInfo[] = connectors.map(toInfo)): SetupState {
   return {
     hasAgents,
     owner,
-    timezone: owner?.timezone ?? 'Europe/Madrid',
     brains,
     connectors: list,
   }

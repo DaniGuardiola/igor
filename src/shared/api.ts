@@ -43,35 +43,13 @@ export interface CreateAgentInput {
    * GET /api/agents/:id/avatars (reuse an earlier picture, e.g. one the assistant drew), or null (monogram)
    */
   avatar?: string | null
-  /** it writes first, as soon as it's made (the first run) */
+  /** it writes first, as soon as it's made */
   hello?: boolean
 }
-
-/**
- * POST /api/agents with `setup: true` makes a DRAFT (the /new flow, first run too): empty name,
- * default avatar, default connectors (the ready ones), setup = true. The server then starts a run on
- * its main thread so the assistant greets the owner first; that conversation becomes the start of
- * its main chat history.
- */
-export interface CreateDraftInput {
-  setup: true
-  brain: BrainId
-  model?: string
-  /** the browser's IANA zone; saved as the owner's timezone when none is set yet (first run) */
-  timezone?: string
-}
-
-/** body of POST /api/agents: a draft (the default UX) or a fully specified agent (kept for API use) */
-export type CreateAgentRequest = CreateAgentInput | CreateDraftInput
 
 export interface UpdateAgentInput extends Partial<Omit<CreateAgentInput, 'matrixBotId' | 'hello'>> {
   /** attach a Matrix account (MatrixAccount.id); null detaches the current one */
   matrixBotId?: string | null
-  /**
-   * false finishes setup (draft → normal assistant; 400 "Give your assistant a name first." when the
-   * name is empty). Nothing else may set it. Sending an empty name is a 400 at any time.
-   */
-  setup?: false
 }
 
 /** A picture this assistant has had (uploaded by the owner or drawn by the assistant as SVG) */
@@ -132,18 +110,14 @@ export interface UploadedFile {
  * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
  * GET    /api/profile                       → OwnerProfile | null
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile
- * PUT    /api/profile/timezone   { timezone: string } → { timezone: string }  (works before there's a name: first run)
- * GET    /api/agents                        → Agent[]          (drafts included, `setup: true`; the web filters)
- * POST   /api/agents             CreateAgentRequest → Agent (201)  (CreateDraftInput: draft + greeting run)
+ * GET    /api/agents                        → Agent[]
+ * POST   /api/agents             CreateAgentInput → Agent (201)
  * GET    /api/agents/:id                    → AgentDetail
  * PATCH  /api/agents/:id         UpdateAgentInput → AgentDetail
  *                                   (each manual change of name/description/avatar/instructions/brain/model/
  *                                    connectors/Matrix is told to the assistant at its next turn;
- *                                    `setup: false` finishes setup; `matrixBotId: null` detaches)
- * DELETE /api/agents/:id                    → { ok: true }    (also how a draft is discarded)
- * POST   /api/agents/:id/greet              → { started: boolean } (a draft that hasn't said anything yet
- *                                   greets you, if its brain is ready; 409 after setup. The server also
- *                                   does this by itself whenever a brain turns ready.)
+ *                                    `matrixBotId: null` detaches; an empty name is a 400)
+ * DELETE /api/agents/:id                    → { ok: true }
  * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12; incl. SVGs it drew)
  * GET    /api/agents/:id/tasks              → Thread[]            (background task threads, newest first)
  * GET    /api/agents/:id/schedules          → Schedule[]          (enabled ones, as list_schedules sees them)
@@ -262,18 +236,16 @@ export interface UploadedFile {
  * /computer/*                               → live view (proxied to the computer, HTTP + WebSocket)
  */
 /**
- * Assistant tools added for self-setup (origin igor, effect 'write', no approval). Names for tool labels:
+ * Assistant tools for changing itself (origin igor, effect 'write', no approval). Names for tool labels:
  *   update_profile      { name?, description?, avatar?: { svg } | { file } | null }
  *   update_instructions { instructions }                  (its full AGENTS.md, ≤ 20k chars)
  *   set_owner_profile   { name?, timezone?, about? }      (writes OwnerProfile; publishes profile.changed)
- *   finish_setup        {}                                (setup only: sets Agent.setupReady; never navigates)
  *   show_action         { action, target?, title, note? } (an ActionPart in the reply + igor.action event;
  *                                                          the web shows the card, not the tool step)
- * Changes made by these tools publish `agents.changed` (and set Agent.selfEditedAt for profile/instructions).
+ * Changes made by these tools publish `agents.changed`.
  *
- * Web routes: /new (pick a brain → POST draft) and /new/<agentId> (the split-view setup of that draft;
- * reload-safe); Done → PATCH { setup: false } → /a/<slug>. The index goes to /welcome
- * when there are no assistants, which leads to /new. /a/<previous slug> redirects to /a/<slug>.
+ * Web routes: /new makes an assistant and opens its chat, /a/<slug>. The index goes to /welcome
+ * when there are none, which leads to /new. /a/<previous slug> redirects to /a/<slug>.
  */
 
 /** `agents.changed` says when it changed. */
