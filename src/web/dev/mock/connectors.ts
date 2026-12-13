@@ -25,9 +25,28 @@ const NOTHING_NEW = { by: null, source: null, version: null, unofficial: false, 
 /** Every connector with the details its page shows. The list endpoint strips the extra fields. */
 const seed: ConnectorDetail[] = [
   {
+    id: 'email',
+    name: 'Email',
+    description: 'Gmail, iCloud, Fastmail, Yahoo or any other mailbox.',
+    icon: '/api/connectors/email/icon',
+    state: 'disabled',
+    stateDetail: null,
+    ...NOTHING_NEW,
+    toolCount: 0,
+    custom: false,
+    toolsKnown: true,
+    transport: null,
+    tools: [
+      tool('email_search', 'Search', 'read', 'Find emails by sender, subject, words or dates.'),
+      tool('email_read', 'Read', 'read', 'Open an email or its whole conversation.'),
+      tool('email_send', 'Send', 'external', 'Write and send a new email.'),
+      tool('email_trash', 'Trash', 'write', 'Move emails to the trash.'),
+    ],
+  },
+  {
     id: 'mail',
     name: 'Proton Mail',
-    description: 'Read, search, file and send mail from your Proton account.',
+    description: 'Your Proton Mail through Proton Mail Bridge.',
     icon: '/api/connectors/mail/icon',
     state: 'ready',
     stateDetail: null,
@@ -51,7 +70,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'calendar',
     name: 'Proton Calendar',
-    description: 'See your schedule and add, move or cancel events.',
+    description: 'Your Proton calendars and what’s in them.',
     icon: '/api/connectors/calendar/icon',
     state: 'ready',
     stateDetail: null,
@@ -72,7 +91,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'beeper',
     name: 'Beeper',
-    description: 'WhatsApp, Signal, Telegram and more, through Beeper Desktop.',
+    description: 'Your chats on WhatsApp, Signal, Telegram, iMessage and more, through the Beeper app.',
     icon: '/api/connectors/beeper/icon',
     state: 'ready',
     stateDetail: null,
@@ -94,7 +113,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'drive',
     name: 'Proton Drive',
-    description: 'Find, download and file documents.',
+    description: 'Your files in Proton Drive.',
     icon: '/api/connectors/drive/icon',
     state: 'ready',
     stateDetail: null,
@@ -114,7 +133,7 @@ const seed: ConnectorDetail[] = [
   {
     id: 'pass',
     name: 'Proton Pass',
-    description: 'Look up logins and one-time codes when a site asks.',
+    description: 'Your saved logins, passwords and 2FA codes.',
     icon: '/api/connectors/pass/icon',
     state: 'needs_setup',
     stateDetail: 'Proton Pass is signed out.',
@@ -127,11 +146,11 @@ const seed: ConnectorDetail[] = [
   },
   {
     id: 'bank',
-    name: 'Enable Banking',
-    description: 'Read-only balances and transactions from your banks.',
+    name: 'Banks',
+    description: 'Your bank accounts, to look at only.',
     icon: '/api/connectors/bank/icon',
     state: 'error',
-    stateDetail: 'The bank consent expired on 2 Dec.',
+    stateDetail: 'Example Bank let igor in until 2 December.',
     ...NOTHING_NEW,
     toolCount: 0,
     custom: false,
@@ -145,8 +164,8 @@ const seed: ConnectorDetail[] = [
   },
   {
     id: 'findhub',
-    name: 'Google Find Hub',
-    description: 'Locate your phone, keys and other tagged things.',
+    name: 'Find Hub',
+    description: 'Your Google Find Hub tracker tags.',
     icon: '/api/connectors/findhub/icon',
     state: 'disabled',
     stateDetail: null,
@@ -207,7 +226,7 @@ export function resetConnectors(fresh: boolean) {
           ...c,
           link: {
             ...(c.state === 'disabled' ? { via: LINKS[c.id]!.via, account: null, extra: null } : LINKS[c.id]!),
-            fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : null,
+            fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : c.id === 'bank' ? { kind: 'connect', label: 'Renew' } : null,
             step: null,
           },
         },
@@ -222,6 +241,7 @@ const had = (c: ConnectorDetail) => c.custom || c.state !== 'disabled' || !!c.li
 export const listConnectors = () => connectors.filter(had).map(toInfo)
 
 const CATEGORY: Record<string, string> = {
+  email: 'mail',
   mail: 'mail',
   calendar: 'calendar',
   beeper: 'chat',
@@ -254,7 +274,7 @@ const offer = (id: string, name: string, description: string, more: Partial<Conn
   ...more,
 })
 const STORE: ConnectorDetail[] = [
-  offer('linear', 'Linear', 'Issues, projects and what your team is on.', {
+  offer('linear', 'Linear', 'Issues, projects and documents of your team.', {
     tools: [
       tool('linear_search_issues', 'Search issues', 'read', 'Find issues by words, team or state.'),
       tool('linear_create_issue', 'Create issue', 'write', 'Add an issue to a team.'),
@@ -294,7 +314,7 @@ const plugins = (): PluginInfo[] =>
 function icon(id: string): string | null {
   const file = path.resolve(import.meta.dirname, `../../../../plugins/${id}/icon.svg`)
   if (/^[a-z]+$/.test(id) && fs.existsSync(file)) return fs.readFileSync(file, 'utf8')
-  const hue = { bank: 175, tides: 215, rides: 20, linear: 240 }[id] ?? (id.startsWith('made-up-') ? (Number(id.slice(8)) * 47) % 360 : undefined)
+  const hue = { tides: 215, rides: 20 }[id] ?? (id.startsWith('made-up-') ? (Number(id.slice(8)) * 47) % 360 : undefined)
   if (hue === undefined) return null
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.4" fill="hsl(${hue} 65% 40%)"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2"/></svg>`
 }
@@ -590,6 +610,8 @@ export function connectorRoutes(app: Hono) {
     const x = connectorById(c.req.param('id'))
     if (!x?.link) return c.json({ error: 'No such connector.' }, 404)
     await sleep(600)
+    // stopped for good: it can't be had again
+    if (x.link.fix?.kind === 'disconnect') connectors = connectors.filter((k) => k !== x)
     for (const a of agents) a.connectors = a.connectors.filter((k) => k !== x.id)
     appEvent({ type: 'agents.changed' })
     Object.assign(x, { state: 'disabled', update: null, stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null, step: null } })

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import type { Agent, Schedule, Watch } from '@shared/types'
-import { cn, formatAgo, formatRelative } from '@client/format'
+import { cn, formatAgo, formatRelative, inClock } from '@client/format'
 import { planActions } from '@client/plans'
 import { useConnectors, useSchedules, useTasks, useWatches } from '@client/queries'
 import { isGoing } from '@client/tasks'
@@ -17,7 +17,7 @@ const line = (...parts: (string | null | false | undefined)[]) => parts.filter(B
 
 const whenOf = (s: Schedule, now: number) => {
   if (!s.recurring) return capital(formatRelative(s.nextRunAt ?? s.when, now))
-  return line(s.rhythm, s.paused ? 'Paused' : s.nextRunAt && `next ${formatRelative(s.nextRunAt, now)}`)
+  return line(s.rhythm && inClock(s.rhythm), s.paused ? 'Paused' : s.nextRunAt && `next ${formatRelative(s.nextRunAt, now)}`)
 }
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 

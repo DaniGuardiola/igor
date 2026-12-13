@@ -121,6 +121,15 @@ const order = (s: ThreadState) =>
           : [`[${i.kind}]`],
   )
 
+test('a call that still runs shows that, also above what was said meanwhile', () => {
+  const parts: MessagePart[] = [{ type: 'tool', toolCallId: 't', name: 'bash', args: '', status: 'running' }]
+  const live = { runId: 'r1', status: 'running' as const, startedAt: at(0), parts, interjections: [{ at: 1, message: { ...msg('u1', 'user', 1), parts: [text('and quick')] } }] }
+  assert.deepEqual(
+    buildTimeline(state({ running: true, live: live as unknown as ThreadState['live'] }), { now }).flatMap((i) => (i.kind === 'assistant' ? [i.live] : [])),
+    [true],
+  )
+})
+
 test('what was said into a turn stands where it came, while it runs, when it ended, and after a reload', () => {
   mock.timers.enable({ apis: ['Date'], now })
   let seq = 0

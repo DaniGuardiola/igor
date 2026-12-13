@@ -55,6 +55,8 @@ export const isMine = (m: Message) => m.role === 'user' && !m.fromAgent
 /** Nothing was ever said here, and the first turn goes: a new assistant introduces itself. */
 export const isHello = (s: ThreadState) => s.loaded && s.running && !s.messages.some((m) => m.parts.length) && !s.live?.interjections.length
 
+const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running'
+
 /** these send the owner a message of its own while the turn goes on */
 const DELIVERS = new Set(['send_to_user', 'send_file', 'computer_request_human'])
 
@@ -224,7 +226,8 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         message: null,
         parts,
         isFirst: n === 0,
-        live: runs && isEnd,
+        // a call goes on while what was written meanwhile stands below it
+        live: runs && (isEnd || parts.some(isRunning)),
         approvals: isEnd ? answered(live.runId) : NONE,
         outcome: isEnd && !runs ? outcomeOf(live.runId) : null,
       }),
