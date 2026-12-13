@@ -13,11 +13,13 @@ const key = (threadId: string) => `igor.draft.${threadId}`
 
 export function readDraft(threadId: string): Draft {
   const empty = { text: '', files: [], reply: null }
+  const kept = host.store.get(key(threadId)) ?? ''
   try {
-    return { ...empty, ...(JSON.parse(host.store.get(key(threadId)) ?? '{}') as Partial<Draft>) }
-  } catch {
-    return empty
-  }
+    const draft = JSON.parse(kept) as Partial<Draft> | null
+    if (typeof draft?.text === 'string') return { ...empty, ...draft }
+  } catch {}
+  // before there were files and replies, only the text was kept
+  return { ...empty, text: kept }
 }
 
 export const writeDraft = (threadId: string, d: Draft) => host.store.set(key(threadId), d.text.trim() || d.files.length || d.reply ? JSON.stringify(d) : null)

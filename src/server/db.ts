@@ -5,7 +5,7 @@ import { paths } from './config'
 
 export type DB = DatabaseSync
 
-const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
+export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   /* 1 */ `
   CREATE TABLE agent (
     id TEXT PRIMARY KEY,
@@ -217,25 +217,63 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
     `)
     for (const { folder } of folders) fs.rmSync(path.join(paths.agents, folder), { recursive: true, force: true })
   },
-  /* 7 */ `
-  ALTER TABLE thread ADD COLUMN read_at TEXT;        -- main threads: up to when the owner has seen it
-  ALTER TABLE thread ADD COLUMN source TEXT;         -- tasks: schedule | watch | helper
-  ALTER TABLE thread ADD COLUMN source_id TEXT;      -- the schedule's or watch's id
-  ALTER TABLE message ADD COLUMN context TEXT;       -- what only the model reads: where the message came from
-  ALTER TABLE message ADD COLUMN from_agent TEXT;    -- ask_agent: which assistant wrote it
-  ALTER TABLE schedule ADD COLUMN title TEXT NOT NULL DEFAULT '';
-  ALTER TABLE schedule ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE watch ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE watch ADD COLUMN last_fired_at TEXT;
-  CREATE INDEX thread_source ON thread(agent_id, source_id, created_at);
-  UPDATE thread SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE kind = 'main';
-  UPDATE thread SET source = 'helper' WHERE kind = 'task' AND parent_thread_id IS NOT NULL;
-  `,
+  /* 7 */ (db) => {
+    db.exec(`
+      ALTER TABLE thread ADD COLUMN read_at TEXT;        -- main threads: up to when the owner has seen it
+      ALTER TABLE thread ADD COLUMN source TEXT;         -- tasks: schedule | watch | helper
+      ALTER TABLE thread ADD COLUMN source_id TEXT;      -- the schedule's or watch's id
+      ALTER TABLE message ADD COLUMN context TEXT;       -- what only the model reads: where the message came from
+      ALTER TABLE message ADD COLUMN from_agent TEXT;    -- ask_agent: which assistant wrote it
+      ALTER TABLE schedule ADD COLUMN title TEXT NOT NULL DEFAULT '';
+      ALTER TABLE schedule ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE watch ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE watch ADD COLUMN last_fired_at TEXT;
+      CREATE INDEX thread_source ON thread(agent_id, source_id, created_at);
+      UPDATE thread SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE kind = 'main';
+      UPDATE thread SET source = 'helper' WHERE kind = 'task' AND parent_thread_id IS NOT NULL;
+    `)
+    tellApart(db)
+    // new mail is looked for in every folder now; in Proton Mail that's the one with everything, as before
+    const mail = db.prepare("SELECT value FROM kv WHERE key = 'connector.mail.watch'").get() as { value: string } | undefined
+    if (mail) {
+      const { uidValidity, lastUid } = JSON.parse(mail.value) as { uidValidity: string; lastUid: number }
+      const next = { at: Date.now(), next: { 'All Mail': [uidValidity, lastUid + 1] }, seen: [] }
+      db.prepare("UPDATE kv SET value = ? WHERE key = 'connector.mail.watch'").run(JSON.stringify(next))
+    }
+  },
   /* 8 */ `
   -- the phones with igor's app on them; push: where their notifications go (PhonePush), once the phone says so
   CREATE TABLE phone (id TEXT PRIMARY KEY, name TEXT NOT NULL, push TEXT, created_at TEXT NOT NULL, seen_at TEXT NOT NULL);
   `,
 ]
+
+/** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, what began a task. */
+function tellApart(db: DatabaseSync) {
+  const messages = db
+    .prepare(
+      `SELECT m.id, m.source, m.parts ->> '$[0].text' AS text, m.thread_id AS thread, t.kind FROM message m JOIN thread t ON t.id = m.thread_id
+        WHERE m.role IN ('user', 'system') AND m.source IN ('agent', 'system', 'schedule', 'watch') AND text IS NOT NULL`,
+    )
+    .all() as { id: string; source: string; text: string; thread: string; kind: string }[]
+  const tell = (id: string, context: string, text: string, from: string | null = null) =>
+    db.prepare('UPDATE message SET context = ?, parts = ?, from_agent = ? WHERE id = ?').run(context, JSON.stringify(text ? [{ type: 'text', text }] : []), from, id)
+  for (const { id, source, text, thread, kind } of messages) {
+    if (source === 'system') {
+      if (/^Helper (finished|failed|was stopped)\b/.test(text)) tell(id, text, '')
+    } else if (source === 'agent') {
+      const [head, name] = /^\[message from (.+), another of .+'s agents\](?=\n)/.exec(text) ?? []
+      const agent = head && (db.prepare('SELECT id FROM agent WHERE name = ?').get(name) as { id: string } | undefined)
+      // one that has another name now, or is gone, still isn't the owner
+      if (head) tell(id, head, text.slice(head.length + 1), agent?.id ?? name)
+    } else if (kind === 'task') {
+      const of = /^\[(?:recurring schedule|one-off schedule|watch) (\S+) /.exec(text)?.[1] ?? null
+      db.prepare('UPDATE thread SET source = ?, source_id = ? WHERE id = ?').run(source, of, thread)
+      const plan = of && (db.prepare(`SELECT task, ${source === 'watch' ? 'on_timeout' : 'NULL'} AS late FROM ${source} WHERE id = ?`).get(of) as { task: string; late: string | null } | undefined)
+      const task = plan && [plan.task, plan.late].find((t) => t && text.endsWith(`\n\n${t}`))
+      if (task) tell(id, text.slice(0, -task.length - 1), task)
+    }
+  }
+}
 
 /** what this igor writes; the database says which one it is in `user_version` */
 export const DATA_VERSION = MIGRATIONS.length
