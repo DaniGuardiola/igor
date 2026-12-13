@@ -38,6 +38,8 @@ final class Client: NSObject, URLSessionTaskDelegate {
 
     func news(_ c: Connection, _ done: @escaping ([News]?) -> Void) { read(c, "GET", "/api/news", nil, done) }
 
+    func assistants(_ c: Connection, _ done: @escaping ([Assistant]?) -> Void) { read(c, "GET", "/api/agents", nil, done) }
+
     func setStartsAtLogin(_ c: Connection, _ on: Bool, _ done: @escaping (ServiceStatus?) -> Void) {
         read(c, "PATCH", "/api/service", ["startsAtLogin": on], done)
     }

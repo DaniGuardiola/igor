@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isMissingPart, mayReload } from './stale'
+import { isMissingPart, mayReload, MissingPart } from './stale'
 
 test('a part of the app that is gone after an update', () => {
   for (const said of [
@@ -12,6 +12,7 @@ test('a part of the app that is gone after an update', () => {
     assert.equal(isMissingPart(new TypeError(said)), true, said)
   assert.equal(isMissingPart(new TypeError("undefined is not an object (evaluating 'a.b')")), false)
   assert.equal(isMissingPart('x'), false)
+  assert.equal(isMissingPart(new MissingPart('whatever the browser said')), true)
 })
 
 test('the page loads itself again once, not in a loop', () => {
