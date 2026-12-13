@@ -1,6 +1,6 @@
 // The owner, igor itself, and its address on the web.
 import type { Hono } from 'hono'
-import { API, type ChangedMeanwhile, type OwnerProfileInput } from '../../../shared/api'
+import { API, PHONE_HEADER, type ChangedMeanwhile, type OwnerProfileInput } from '../../../shared/api'
 import type { CommandStatus, OwnerProfile, Phone, RemoteAccess, ServiceStatus, SetupState } from '../../../shared/types'
 import { mockPid } from '../mock-backups'
 import { agents } from './agents'
@@ -38,6 +38,7 @@ const phonesSeed = (): Phone[] => [
   { id: 'galaxy', name: 'Galaxy S24', seenAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), here: false },
 ]
 let phones: Phone[] = []
+export const isPhone = (id: string) => phones.some((p) => p.id === id)
 
 const OFF: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
 let remote = OFF
@@ -74,7 +75,15 @@ export function settingsRoutes(app: Hono) {
   app.post('/api/service/open-browser', (c) => c.json({ ok: true }))
   app.get('/api/service/command', (c) => c.json(command))
   app.post('/api/service/command', (c) => c.json((command = { ...command, path: command.target })))
-  app.get('/api/phones', (c) => c.json(phones))
+  app.get('/api/phones', (c) => c.json(phones.map((p) => ({ ...p, here: p.here || p.id === c.req.header(PHONE_HEADER) }))))
+  app.post('/api/phones', async (c) => {
+    const { name } = (await c.req.json()) as { name: string }
+    const phone: Phone = { id: crypto.randomUUID(), name, seenAt: new Date().toISOString(), here: false }
+    phones = [...phones, phone]
+    appEvent({ type: 'phones.changed' })
+    return c.json({ id: phone.id }, 201)
+  })
+  app.put('/api/phones/:id/push', (c) => c.json({ ok: true }))
   app.delete('/api/phones/:id', async (c) => {
     await new Promise((r) => setTimeout(r, 300 * SPEED))
     phones = phones.filter((p) => p.id !== c.req.param('id'))

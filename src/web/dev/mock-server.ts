@@ -12,6 +12,7 @@
 //   /__mock/remember[?path=…&text=…] · /__mock/offline?s=20 · /__mock/elsewhere/on · /__mock/computer/:state
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
+import { PHONE_HEADER } from '../../shared/api'
 import { agentRoutes, resetAgents } from './mock/agents'
 import { approvalRoutes, resetApprovals } from './mock/approvals'
 import { brainRoutes, resetBrains } from './mock/brains'
@@ -21,7 +22,7 @@ import { fileRoutes, resetFiles } from './mock/files'
 import { matrixRoutes, resetMatrix } from './mock/matrix'
 import { memoryRoutes, resetMemory } from './mock/memory'
 import { planRoutes, resetPlans } from './mock/plans'
-import { resetSettings, settingsRoutes } from './mock/settings'
+import { isPhone, resetSettings, settingsRoutes } from './mock/settings'
 import { appEvent, appListeners, eventStream, goAway, isAway, PORT, SPEED } from './mock/state'
 import { resetTasks, taskRoutes } from './mock/tasks'
 import { resetThreads, threadRoutes } from './mock/threads'
@@ -48,6 +49,11 @@ app.post('/__mock/scenario/:name', (c) => {
   reset(c.req.param('name'))
   for (const type of ['brains.changed', 'agents.changed', 'computer.changed', 'connectors.changed', 'profile.changed']) appEvent({ type })
   return c.json({ ok: true })
+})
+// a phone that was taken off the list hears it the next time it asks for anything
+app.use('/api/*', async (c, next) => {
+  const phone = c.req.header(PHONE_HEADER)
+  return phone && !isPhone(phone) ? c.json({ error: 'This phone was removed from igor.', code: 'removed' }, 401) : next()
 })
 app.get('/api/health', (c) => c.json({ ok: true }))
 for (const routes of ROUTES) routes(app)
