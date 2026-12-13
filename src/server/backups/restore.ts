@@ -39,16 +39,16 @@ function moveIn(from: string) {
     db.prepare(`UPDATE file SET path = ? || substr(path, ${start}) WHERE substr(path, 1, ${start}) = ?`).run(paths.home, `${from}/`)
     db.prepare(`UPDATE channel SET config = json_set(config, '$.dataDir', ? || substr(${dataDir}, ${start})) WHERE substr(${dataDir}, 1, ${start}) = ?`).run(paths.home, `${from}/`)
   })
-  // ports, and the image the computer runs, are this machine's
+  // the port is this machine's, and so is the computer, but for where it comes from and where it can be seen
   const file = path.join(opening, 'settings.json')
   const theirs = savedSettings(file)
   const { port, computer } = settings()
-  const { viewPort, streamPort, image } = computer
+  const { imageRepo, viewHost, viewOrigin } = theirs.computer ?? {}
   // the same synced folder, in the home of who is here now
   const [was, is] = [`${path.dirname(from)}/`, `${path.dirname(paths.home)}/`]
   const folder = theirs.backups?.folder ?? ''
   const backups = { folder: folder.startsWith(was) ? is + folder.slice(was.length) : folder }
-  fs.writeFileSync(file, JSON.stringify({ ...theirs, backups, port, computer: { ...theirs.computer, viewPort, streamPort, image } }, null, 2))
+  fs.writeFileSync(file, JSON.stringify({ ...theirs, backups, port, computer: { ...computer, imageRepo, viewHost, viewOrigin } }, null, 2))
 }
 
 /** With igor's home to itself (service/lock.ts) and nothing open: put a backup that is ready in place. Was there one? */

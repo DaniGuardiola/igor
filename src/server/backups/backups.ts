@@ -53,6 +53,8 @@ export function createBackups(s: Services): BackupsService {
 
   /** The assistants' working folders. Their computer isn't always on, and the rest is worth having without them. */
   async function exportWorkspace(to: string) {
+    // a restored one that isn't in the computer yet goes in as it is
+    if (fs.existsSync(path.join(paths.home, WORKSPACE))) return
     if ((await s.computer.status()).state !== 'running') return
     try {
       const { body } = await s.computer.panels.files.openTar('workspace')
@@ -65,8 +67,9 @@ export function createBackups(s: Services): BackupsService {
 
   async function make() {
     const { folder } = settings().backups
+    if (!folder) return
     const key = readSecret(KEY)
-    if (!folder || !key) return
+    if (!key) return save({ error: 'igor’s copy of the recovery key is gone. Turn backups off and on again.' })
     const scratch = path.join(paths.backups, 'now')
     const [made, check] = [path.join(scratch, 'made'), path.join(scratch, 'check')]
     const file = path.join(folder, nameFor(key, new Date()))
@@ -99,7 +102,7 @@ export function createBackups(s: Services): BackupsService {
     const names = await fs.promises.readdir(folder)
     const mine = (name: string) => parseName(name)?.tag === tag
     const unfinished = names.filter((n) => n.endsWith('.partial') && mine(n.slice(0, -'.partial'.length)))
-    for (const n of [...unfinished, ...tooOld(names.filter(mine))]) await fs.promises.rm(path.join(folder, n), { force: true })
+    for (const n of [...unfinished, ...tooOld(names.filter(mine), Date.now())]) await fs.promises.rm(path.join(folder, n), { force: true })
   }
 
   function run(): Promise<void> {
@@ -149,7 +152,8 @@ export function createBackups(s: Services): BackupsService {
       if (key) writeSecret(KEY, key)
       updateSettings({ backups: { folder } })
       if (running) await running
-      save({ error: null, since: Date.now(), told: false })
+      // with a new key, none of those before counts
+      save({ ...(key ? NEW : {}), error: null, since: Date.now(), told: false })
       void run()
       return { status: status(), key }
     },

@@ -38,7 +38,7 @@ export const STAYS = [
   'server.lock',
   'vm',
 ]
-export const stays = (rel: string) => STAYS.includes(rel) || /^boo\.igor\.server.*\.plist$/.test(rel)
+export const stays = (rel: string) => STAYS.includes(rel) || /^boo\.igor\.server.*\.plist$|^connectors\/[^/]+\/runtime$/.test(rel)
 
 /** the assistants' working folders, as they were in their computer */
 export const WORKSPACE = 'workspace.tar.gz'
@@ -83,8 +83,12 @@ export function parseName(name: string): { at: Date; tag: string } | null {
   return m && { at: new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!), tag: m[6]! }
 }
 
-/** Of these backups of one key: the last of each of the last 7 days that have one, and of the last 4 weeks. The rest can go. */
-export function tooOld(names: string[]): string[] {
+/**
+ * Of these backups of one key, the ones that can go. Those of the last week all stay: right after going back to an older one, or
+ * with two igors that have the same key, today's last isn't always the best. Then there are the last of each of the last 7 days
+ * that have one, and of the last 4 weeks.
+ */
+export function tooOld(names: string[], now: number): string[] {
   const kept = new Set<string>()
   const newestFirst = names.flatMap((name) => ({ name, at: parseName(name)?.at })).filter((b): b is { name: string; at: Date } => !!b.at)
   newestFirst.sort((a, b) => b.at.getTime() - a.at.getTime())
@@ -101,7 +105,7 @@ export function tooOld(names: string[]): string[] {
       seen.add(period(b.at))
     }
   }
-  return newestFirst.map((b) => b.name).filter((n) => !kept.has(n))
+  return newestFirst.filter((b) => !kept.has(b.name) && now - b.at.getTime() > 7 * 86_400_000).map((b) => b.name)
 }
 
 // ── making and opening one ───────────────────────────────────────────────────
@@ -131,6 +135,21 @@ function tar(args: string[], stdio: ['ignore', 'pipe', 'pipe'] | ['pipe', 'ignor
 }
 
 /**
+ * What goes into a backup, spelled out where part of a folder stays. tar's own `--exclude` matches anywhere, so it would also
+ * leave out an assistant's "secrets/local-key".
+ */
+async function contents(dir = ''): Promise<string[]> {
+  const all: string[] = []
+  for (const e of await fs.promises.readdir(path.join(paths.home, dir), { withFileTypes: true })) {
+    const rel = path.join(dir, e.name)
+    if (stays(rel) || rel.startsWith('igor.db')) continue
+    if (e.isDirectory() && /^(secrets|connectors(\/[^/]+)?)$/.test(rel)) all.push(...(await contents(rel)))
+    else all.push(rel)
+  }
+  return all
+}
+
+/**
  * Write igor's home as it is now to `file`. The database comes first, by SQLite's own means, and the files after it, so what it
  * speaks of is there. `scratch` is an empty folder; what is in it already goes into the backup, too (WORKSPACE).
  */
@@ -139,17 +158,17 @@ export async function writeBackup(o: { db: DatabaseSync; key: string; file: stri
   const manifest: Manifest = { home: paths.home }
   await fs.promises.writeFile(path.join(o.scratch, MANIFEST), JSON.stringify(manifest))
   const made = await fs.promises.readdir(o.scratch)
-  const rest = (await fs.promises.readdir(paths.home)).filter((n) => !made.includes(n) && !stays(n) && !n.startsWith('igor.db'))
+  const rest = (await contents()).filter((n) => !made.includes(n))
   const inside = (names: string[]) => names.map((n) => `./${n}`)
-  const skip = [...STAYS.filter((n) => n.includes('/')), 'connectors/*/runtime']
-  const { child, ended } = tar(['-czf', '-', ...inside(skip).map((p) => `--exclude=${p}`), '-C', o.scratch, ...inside(made), '-C', paths.home, ...inside(rest)], ['ignore', 'pipe', 'pipe'])
+  const { child, ended } = tar(['-czf', '-', '-C', o.scratch, ...inside(made), '-C', paths.home, ...inside(rest)], ['ignore', 'pipe', 'pipe'])
   try {
     const age = new Encrypter()
     age.setPassphrase(o.key)
     const encrypted = await age.encrypt(Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>)
     await pipeline(Readable.fromWeb(encrypted as Parameters<typeof Readable.fromWeb>[0]), fs.createWriteStream(o.file, { mode: 0o600 }))
-  } finally {
+  } catch (e) {
     child.kill()
+    throw e
   }
   // 1: a file changed or went while it was read. What matters is whether the backup opens.
   const { code, said } = await ended

@@ -690,10 +690,15 @@ export function createComputer(s: Services): ComputerService {
     child.stdout!.resume()
     child.stderr!.on('data', (d) => (said = `${said}${d}`.slice(-1_000)))
     const ended = new Promise((r) => child.on('error', r).on('close', r))
-    await pipeline(fs.createReadStream(file), child.stdin!).catch(() => {})
-    if ((await ended) !== 0) throw new Error(lastLine(said))
+    const sent = await pipeline(fs.createReadStream(file), child.stdin!).then(
+      () => true,
+      () => false,
+    )
+    const code = await ended
+    // 2: tar went through all of it, and some files didn't fit in; they wouldn't the next time either
+    if (!sent || (code !== 0 && code !== 2)) throw new Error(lastLine(said))
     fs.rmSync(file)
-    log.info("the assistants' working folders are back")
+    log.info(`the assistants' working folders are back${code ? `, but for some files: ${lastLine(said)}` : ''}`)
   }
 
   /** start the computer if needed; `retryImage` (the owner's Start) retries a failed image now */
