@@ -42,7 +42,7 @@ export interface ToolDef {
    * Optional; default is "<name>(<args>)".
    */
   describe?(args: any): string
-  /** how a call reads in the chat and while it runs */
+  /** how a call reads in the status line while it runs (the chat's come from ConnectorsService.words); none: `describe` */
   words?: ToolWords
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** per-call timeout (default 120 s) */

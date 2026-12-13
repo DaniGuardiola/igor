@@ -84,6 +84,34 @@ test('a matrix turn replies with only the text written after the last tool call'
   }
 })
 
+test("a connector's call is kept with its words, in the log and in the message", async () => {
+  const k = makeServices({ brain: { script: () => [{ tool: 'mail_send' }, { tool: 'get_time' }] } })
+  const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+  const asked: string[] = []
+  k.s.connectors.words = (name) => {
+    asked.push(name)
+    return name === 'mail_send' ? words : null
+  }
+  try {
+    const agent = await newAgent(k.s)
+    await k.s.conversation.post(agent.mainThreadId, { text: 'tell Ana', source: 'web' })
+    await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId), 3000, 'run end')
+    assert.deepEqual(asked, ['mail_send', 'get_time'], 'by the plain name, whatever the brain puts before it')
+    const starts = k.s.threads.eventsAfter(agent.mainThreadId, 0).filter((e) => e.type === 'TOOL_CALL_START')
+    assert.deepEqual(
+      starts.map((e) => e.data.words),
+      [words, undefined],
+    )
+    const parts = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!.parts
+    assert.deepEqual(
+      parts.map((p) => p.type === 'tool' && p.words),
+      [words, undefined],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('duplicate external ids are stored once', async () => {
   const k = makeServices()
   try {

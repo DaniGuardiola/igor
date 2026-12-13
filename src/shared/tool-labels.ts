@@ -1,4 +1,4 @@
-// Human labels for tool calls: "mail_query" → "Searched mail", with the main argument as detail.
+// Human labels for tool calls: "Searched mail", with the main argument as detail. A connector's tool comes with its words.
 import type { MessagePart } from '@shared/types'
 
 type ToolPart = Extract<MessagePart, { type: 'tool' }>
@@ -10,21 +10,11 @@ export interface ToolLabel {
   detail: string | null
   /** lucide-ish category used to pick an icon */
   kind: ToolKind
+  /** connector id: its logo instead of the icon */
+  from: string | null
 }
 
-export type ToolKind = 'mail' | 'calendar' | 'chat' | 'files' | 'password' | 'bank' | 'location' | 'web' | 'computer' | 'memory' | 'schedule' | 'todo' | 'message' | 'agent' | 'other'
-
-/** connector prefix → noun + kind */
-const NOUNS: [RegExp, string, ToolKind][] = [
-  [/^(proton_?)?mail(?=_|$)/, 'mail', 'mail'],
-  [/^(proton_?)?cal(endar)?(?=_|$)/, 'calendar', 'calendar'],
-  [/^(proton_?)?drive(?=_|$)/, 'Drive', 'files'],
-  [/^(proton_?)?pass(words?)?(?=_|$)/, 'passwords', 'password'],
-  [/^(beeper|chats?)(?=_|$)/, 'chats', 'chat'],
-  [/^(enable_?)?bank(ing)?(?=_|$)/, 'the bank', 'bank'],
-  [/^((google_?)?find_?hub|findmy)(?=_|$)/, 'Find Hub', 'location'],
-  [/^computer(?=_|$)/, 'the computer', 'computer'],
-]
+export type ToolKind = 'files' | 'web' | 'computer' | 'memory' | 'schedule' | 'todo' | 'message' | 'agent' | 'other'
 
 /** igor's own and built-in tools */
 const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
@@ -53,6 +43,8 @@ const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   web_search: { done: 'Searched the web', doing: 'Searching the web', kind: 'web' },
   webfetch: { done: 'Read a page', doing: 'Reading a page', kind: 'web' },
   web_fetch: { done: 'Read a page', doing: 'Reading a page', kind: 'web' },
+  // Claude Code's own
+  todo_write: { done: 'Updated the plan', doing: 'Updating the plan', kind: 'todo' },
   // changing itself
   update_profile: { done: 'Updated the profile', doing: 'Updating the profile', kind: 'agent' },
   update_instructions: { done: 'Updated the instructions', doing: 'Updating the instructions', kind: 'agent' },
@@ -150,41 +142,36 @@ export function normalizeToolName(name: string): string {
     .toLowerCase()
 }
 
-/** How a call reads when nobody said: by the verb its name starts with, and what it's about ("search_events", "calendar"). */
+/** by the verb a tool's name starts with, and what it's about; null: it starts with none of them */
+function byVerb(name: string, noun: string): { doing: string; done: string } | null {
+  for (const [re, done, doing] of VERBS) if (re.test(name)) return { doing: `${doing} ${noun}`, done: `${done} ${noun}` }
+  return null
+}
+
+/** How a call reads when its plugin doesn't say: "search_events" and "calendar" → "Searched calendar" */
 export function toolWords(tool: string, noun: string): { doing: string; done: string } {
   const name = normalizeToolName(tool)
-  for (const [re, done, doing] of VERBS) if (re.test(name)) return { doing: `${doing} ${noun}`, done: `${done} ${noun}` }
   const what = name.replace(/[_.-]+/g, ' ').trim()
-  return { doing: `Using ${noun}${what && `: ${what}`}`, done: `Used ${noun}${what && `: ${what}`}` }
+  return byVerb(name, noun) ?? { doing: `Using ${noun}${what && `: ${what}`}`, done: `Used ${noun}${what && `: ${what}`}` }
 }
 
-export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status'>): ToolLabel {
+export function describeTool(part: Pick<ToolPart, 'name' | 'args' | 'status' | 'words'>): ToolLabel {
   const name = normalizeToolName(part.name)
   const running = part.status === 'running'
-  const args = parseArgs(part.args)
-  const detail = mainArg(args)
+  const detail = mainArg(parseArgs(part.args))
+  if (part.words) return { label: running ? part.words.doing : part.words.done, detail, kind: 'other', from: part.words.from }
   const known = KNOWN[name]
-  if (known) return { label: running ? known.doing : known.done, detail, kind: known.kind }
-
-  for (const [re, noun, kind] of NOUNS) {
-    const m = name.match(re)
-    if (!m) continue
-    const rest = name.slice(m[0].length).replace(/^_+/, '')
-    const words = toolWords(rest, noun)
-    if (kind === 'mail' && words.done.startsWith('Sent')) return { label: running ? 'Sending an email' : 'Sent an email', detail, kind }
-    if (kind === 'chat' && words.done.startsWith('Sent')) return { label: running ? 'Sending a message' : 'Sent a message', detail, kind }
-    if (kind === 'calendar' && words.done.startsWith('Added') && /event/.test(rest)) return { label: running ? 'Adding an event' : 'Added an event', detail, kind }
-    return { label: running ? words.doing : words.done, detail, kind }
-  }
-  const words = name.replace(/_/g, ' ').trim()
-  return { label: running ? `Running ${words}` : capitalize(words), detail, kind: 'other' }
+  if (known) return { label: running ? known.doing : known.done, detail, kind: known.kind, from: null }
+  // a connector's, from before calls came with their words: "mail_search" was about mail
+  const [about, ...rest] = name.split('_')
+  const words = byVerb(rest.join('_'), about)
+  const plain = name.replace(/_/g, ' ').trim()
+  const label = running ? (words?.doing ?? `Running ${plain}`) : (words?.done ?? capitalize(plain))
+  return { label, detail, kind: 'other', from: null }
 }
 
-/** What the assistant is doing right now, for the status line: "Checking passwords". Null for a tool it doesn't know. */
-export function activityLine(name: string, args: unknown): string | null {
-  const l = describeTool({ name, args: args && typeof args === 'object' ? JSON.stringify(args) : '', status: 'running' })
-  return l.kind === 'other' && !KNOWN[normalizeToolName(name)] ? null : l.label
-}
+/** What the assistant is doing right now, for the status line, with one of igor's own tools. Null for any other. */
+export const activityLine = (name: string): string | null => KNOWN[normalizeToolName(name)]?.doing ?? null
 
 function capitalize(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s

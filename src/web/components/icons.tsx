@@ -80,13 +80,7 @@ export function ConnectorIcon({ name, className }: { name: string | null; classN
 }
 
 const BY_KIND: Record<ToolKind, LucideIcon> = {
-  mail: Mail,
-  calendar: Calendar,
-  chat: MessageCircle,
   files: FileText,
-  password: KeyRound,
-  bank: Landmark,
-  location: MapPin,
   web: Globe,
   computer: Monitor,
   memory: Brain,

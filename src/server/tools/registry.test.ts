@@ -96,3 +96,13 @@ test('execute: external asks only in background runs', async () => {
   assert.equal(asked, 1)
   off()
 })
+
+test('the status line: the words it came with, then what the call does', async () => {
+  const said: string[] = []
+  const c = { ...ctx(), activity: (t: string) => said.push(t) }
+  await tools.execute(tool({ words: { doing: 'Searching mail', done: 'Searched mail', from: 'mail' }, describe: () => 'Proton Mail: search (invoice)' }), {}, c)
+  await tools.execute(tool({ describe: () => 'My notes: search (invoice)' }), {}, c)
+  await tools.execute(tool({ name: 'computer_request_human', origin: 'computer' }), {}, c)
+  await tools.execute(tool({ name: 'remember', origin: 'igor' }), {}, c)
+  assert.deepEqual(said, ['Searching mail', 'My notes: search (invoice)', 'Asking for your hands'])
+})

@@ -7,6 +7,12 @@ import type { ToolContext } from '../tools/types'
 import { createScheduler, schedulerStore } from './scheduler'
 
 const started: { agentId: string; title: string; task: string; source: string }[] = []
+const WATCH: Record<string, ReturnType<Services['connectors']['watchable']>[number]['watch']> = {
+  mail: { what: 'new email', match: { from: { in: ['fromAddress'], help: 'sender' } }, example: { from: 'ana@' } },
+  beeper: { what: 'new chat message', match: { chat: { in: ['chatName'], help: 'chat name' } }, example: { chat: 'Mum' } },
+}
+/** connectors whose first watch was set */
+const watched: string[] = []
 let listener: ((e: ConnectorEvent) => void) | null = null
 const s = {
   conversation: {
@@ -16,15 +22,18 @@ const s = {
     },
   },
   connectors: {
+    watchable: (ids: string[]) => ids.filter((id) => WATCH[id]).map((id) => ({ id, watch: WATCH[id] })),
+    // what there is of it is in the database by now
+    watching: (id: string) => watched.push(schedulerStore.isWatched(id) ? id : `${id} too early`),
     onEvent: (fn: (e: ConnectorEvent) => void) => {
       listener = fn
       return () => (listener = null)
     },
   },
-  agents: { get: () => null },
+  agents: { get: () => agent },
 } as unknown as Services
 
-const agent = { id: 'ag1', name: 'Juniper', mainThreadId: 'main1', connectors: ['mail', 'beeper'] } as unknown as Agent
+const agent = { id: 'ag1', name: 'Juniper', mainThreadId: 'main1', connectors: ['mail', 'drive', 'beeper'] } as unknown as Agent
 const ctx = {} as ToolContext
 const sched = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100 })
 const tool = (name: string) => sched.tools(agent).find((t) => t.name === name)!
@@ -41,7 +50,7 @@ before(() => {
 })
 after(() => sched.stop())
 beforeEach(() => {
-  started.length = 0
+  started.length = watched.length = 0
   getDb().exec("DELETE FROM schedule; DELETE FROM watch; DELETE FROM todo; DELETE FROM kv WHERE key LIKE 'watch.batch.%';")
 })
 
@@ -206,6 +215,45 @@ test('watch validation and cancel', async () => {
   listener!({ source: 'mail', kind: 'email-received', summary: 'Email from Ana', data: { fromAddress: 'ana@x.com' } })
   await sleep(60)
   assert.equal(started.length, 0)
+})
+
+test('what can be watched is what its connectors say', async () => {
+  const watch = tool('watch')
+  assert.deepEqual((watch.inputSchema.properties!.source as { enum: string[] }).enum, ['mail', 'beeper'])
+  assert.match(watch.description, /mail = new email: from \(sender\); e\.g\. \{"from":"ana@"\} \| beeper = new chat message: chat \(chat name\); e\.g\. \{"chat":"Mum"\}\./)
+  assert.match((await call('watch', { source: 'drive', description: 'x', match: { from: 'a@' }, task: 'Do the thing for Sam.' })).text, /Watch one of: mail, beeper/)
+  assert.ok(!sched.tools({ ...agent, connectors: ['drive'] }).some((t) => t.name === 'watch'), 'nothing to watch: no tool')
+})
+
+test('the first watch on a connector has it begin from now, the next ones leave it going', async () => {
+  const on = (source: string, match: Record<string, string>) => call('watch', { source, description: 'An answer', match, task: 'Tell Sam what they said.' })
+  await on('mail', { chat: 'Mum' })
+  assert.deepEqual(watched, [], 'not for one that was refused')
+  await on('mail', { from: 'ana@' })
+  await on('mail', { from: 'bob@' })
+  await on('beeper', { chat: 'Mum' })
+  assert.deepEqual(watched, ['mail', 'beeper'])
+  for (const w of schedulerStore.listWatches('ag1')) schedulerStore.cancelWatch(w.id)
+  assert.equal(schedulerStore.isWatched('mail'), false)
+  await on('mail', { from: 'ana@' })
+  assert.deepEqual(watched, ['mail', 'beeper', 'mail'])
+})
+
+test('a watch says nothing while its assistant may not use the connector', async () => {
+  await call('watch', { source: 'mail', description: 'Reply from Ana', match: { from: 'ana@' }, task: 'Tell Sam what Ana replied.' })
+  const mail: ConnectorEvent = { source: 'mail', kind: 'email-received', summary: 'Email from Ana', data: { fromAddress: 'ana@x.com' } }
+  const connectors = agent.connectors
+  agent.connectors = ['beeper']
+  try {
+    listener!(mail)
+    await sleep(60)
+    assert.equal(started.length, 0)
+  } finally {
+    agent.connectors = connectors
+  }
+  listener!(mail)
+  await sleep(60)
+  assert.equal(started.length, 1)
 })
 
 test('todos: add, list, done', async () => {

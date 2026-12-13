@@ -15,6 +15,7 @@ import { streamSSE } from 'hono/streaming'
 import { ACCOUNTS, Flow, FlowStopped, LINKS, makeFlows, newLogin } from './mock-connect'
 import type { AgentAvatarOption, BrainLogin, CreateAgentInput, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
 import { npmPackage } from '../../shared/npm'
+import { toolWords } from '../../shared/tool-labels'
 import type {
   Agent,
   Approval,
@@ -184,14 +185,22 @@ async function streamText(threadId: string, runId: string, text: string, parts: 
   parts.push({ type: 'text', text: acc })
 }
 
+/** how a call of one of the connectors' tools reads, as igor says it when the call starts */
+function wordsOf(name: string) {
+  const [from, ...rest] = name.split('_')
+  const c = data.connectors.find((c) => c.id === from)
+  return c && { ...toolWords(rest.join('_'), c.name), from }
+}
+
 async function tool(threadId: string, runId: string, name: string, args: unknown, result: string, parts: MessagePart[], signal: AbortSignal, ms = 700) {
   const toolCallId = nid('tc')
-  emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: name })
+  const words = wordsOf(name)
+  emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: name, words })
   emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
   emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
   await sleep(ms, signal)
   emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
-  parts.push({ type: 'tool', toolCallId, name, args: JSON.stringify(args), result, status: 'done' })
+  parts.push({ type: 'tool', toolCallId, name, words, args: JSON.stringify(args), result, status: 'done' })
 }
 
 interface Script {
@@ -230,7 +239,8 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   if (lower.includes('email') || lower.includes('send')) {
     const toolCallId = nid('tc')
     const args = { to: 'riley@example.com', subject: 'Re: Friday', body: 'Sure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.' }
-    emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'mail_send' })
+    const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+    emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'mail_send', words })
     emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
     emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
     custom(threadId, runId, 'igor.activity', 'Waiting for your OK')
@@ -256,7 +266,7 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
     })
     const result = ok ? 'Sent' : 'Declined'
     emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
-    parts.push({ type: 'tool', toolCallId, name: 'mail_send', args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
+    parts.push({ type: 'tool', toolCallId, name: 'mail_send', words, args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
     custom(threadId, runId, 'igor.activity', null)
     await streamText(
       threadId,
