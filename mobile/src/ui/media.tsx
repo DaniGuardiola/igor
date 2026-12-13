@@ -3,8 +3,11 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { Image as ExpoImage } from 'expo-image'
 import { useState } from 'react'
 import { Modal, Pressable, Text as RNText, View as RNView } from 'react-native'
+import { Path, Svg } from 'react-native-svg'
 import { useUniwind, withUniwind } from 'uniwind'
 import { cn, formatDuration, hash, initials } from '@client/format'
+import { LOGOS } from '@screens/logos'
+import type { BrainId } from '@shared/types'
 import { Button, Dot, Glyph, Text } from './base'
 import { Pause, Play, Sparkles } from './icons'
 import { source } from './source'
@@ -99,3 +102,14 @@ export function Avatar({ name, src, size = 32, status }: { name: string; src?: s
     </RNView>
   )
 }
+
+const Mark = withUniwind(
+  ({ path, size, color }: { path: string; size?: number; color?: string }) => (
+    <Svg viewBox="0 0 24 24" width={size} height={size}>
+      <Path d={path} fill={color} />
+    </Svg>
+  ),
+  { size: { fromClassName: 'className', styleProperty: 'width' }, color: { fromClassName: 'className', styleProperty: 'color' } },
+)
+
+export const BrainLogo = ({ id, className }: { id: BrainId; className?: string }) => <Mark path={LOGOS[id].path} className={cn('size-4', LOGOS[id].className, className)} />

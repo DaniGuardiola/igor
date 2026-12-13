@@ -12,7 +12,11 @@ const app: Hono = createApp(k.s) as unknown as Hono
 const agent = await newAgent(k.s)
 
 const ask = async (method: string, path: string, body?: unknown) => {
-  const res = await app.request(`http://localhost${path}`, { method, headers: { host: 'localhost', 'x-igor-key': localKey(), 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+  const res = await app.request(`http://localhost${path}`, {
+    method,
+    headers: { host: 'localhost', 'x-igor-key': localKey(), 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
   return { status: res.status, json: (await res.json()) as any }
 }
 const newNote = (title: string, scope = 'agent') => ask('POST', '/api/memory/file', { title, scope, agentId: agent.id })

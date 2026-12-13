@@ -56,3 +56,10 @@ export async function pickImage(): Promise<Blob | null> {
   const { assets } = await launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.9 })
   return assets?.[0] ? new File(assets[0].uri) : null
 }
+
+/** A picture for an assistant, cut to a square, as a data: URL; null when they don't pick one. */
+export async function pickAvatar(): Promise<string | null> {
+  const { assets } = await launchImageLibraryAsync({ mediaTypes: 'images', allowsEditing: true, aspect: [1, 1], quality: 0.7, base64: true })
+  const a = assets?.[0]
+  return a?.base64 ? `data:${a.mimeType ?? 'image/jpeg'};base64,${a.base64}` : null
+}

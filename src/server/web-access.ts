@@ -32,7 +32,7 @@ function address(text: string, what: string): string {
   try {
     url = new URL(full)
   } catch {
-    throw new WebAccessError(`${what} isn't a web address. It looks like https://igor.example.com.`)
+    throw new WebAccessError(`${what} isn’t a web address. It looks like https://igor.example.com.`)
   }
   if (url.protocol !== 'https:') throw new WebAccessError(`${what} has to start with https://.`)
   if (isLocalName(url.hostname)) throw new WebAccessError(`${what} has to be a name on the internet, like igor.example.com.`)
@@ -54,7 +54,7 @@ function tag(text: string): string {
 }
 
 function viewAddress(text: string, publicUrl: string): string {
-  const url = address(text, "The screen's address")
+  const url = address(text, 'The screen’s address')
   if (url === publicUrl) throw new WebAccessError("The screen needs an address of its own, so that nothing in the assistants' computer can act as igor.")
   return url
 }
@@ -63,9 +63,9 @@ function viewAddress(text: string, publicUrl: string): string {
 export function cleanRemoteAccess(input: RemoteAccess): RemoteAccess {
   const [publicUrl, teamDomain, aud, viewUrl] = [input.publicUrl, input.teamDomain, input.aud, input.viewUrl].map((v) => v.trim())
   if (!publicUrl && !teamDomain && !aud && !viewUrl) return { publicUrl, teamDomain, aud, viewUrl }
-  const missing = [!publicUrl && "igor's address", !teamDomain && 'the team domain', !aud && 'the audience tag'].filter(Boolean)
+  const missing = [!publicUrl && 'igor’s address', !teamDomain && 'the team domain', !aud && 'the audience tag'].filter(Boolean)
   if (missing.length) throw new WebAccessError(`Still missing: ${missing.join(' and ')}. Without Cloudflare Access igor lets nobody in from outside.`)
-  const igor = address(publicUrl, "igor's address")
+  const igor = address(publicUrl, 'igor’s address')
   return { publicUrl: igor, teamDomain: team(teamDomain), aud: tag(aud), viewUrl: viewUrl && viewAddress(viewUrl, igor) }
 }
 
@@ -96,14 +96,14 @@ async function signInAt(url: string, get: Fetch): Promise<{ host: string; team: 
   try {
     res = await ask(get, url)
   } catch {
-    throw new WebAccessError(`${host} doesn't answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.`)
+    throw new WebAccessError(`${host} doesn’t answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.`)
   }
   void res.body?.cancel()
   let to: URL | null = null
   try {
     to = new URL(res.headers.get('location') ?? '', url)
   } catch {}
-  if (!to?.pathname.startsWith('/cdn-cgi/access/login')) throw new WebAccessError(`Cloudflare Access isn't in front of ${host}. Add it to your Access application. igor lets nobody in without it.`)
+  if (!to?.pathname.startsWith('/cdn-cgi/access/login')) throw new WebAccessError(`Cloudflare Access isn’t in front of ${host}. Add it to your Access application. igor lets nobody in without it.`)
   return { host, team: to.origin, aud: to.searchParams.get('kid') ?? '' }
 }
 
@@ -119,7 +119,7 @@ async function guarded(url: string, r: Pick<RemoteAccess, 'teamDomain' | 'aud'>,
  * as igor needs them (`aud` is empty when it has to be asked for). Throws with what to fix.
  */
 export async function lookAtRemoteAccess(input: Omit<RemoteAccess, 'teamDomain'>, get: Fetch = fetch): Promise<RemoteAccess> {
-  const publicUrl = address(input.publicUrl.trim(), "igor's address")
+  const publicUrl = address(input.publicUrl.trim(), 'igor’s address')
   const viewUrl = input.viewUrl.trim() && viewAddress(input.viewUrl.trim(), publicUrl)
   const aud = input.aud.trim() && tag(input.aud.trim())
   const at = await guarded(publicUrl, { teamDomain: '', aud }, get)
@@ -141,8 +141,8 @@ export async function checkRemoteAccess(r: RemoteAccess = remoteAccess(), get: F
       const res = await ask(get, `${r.teamDomain}/cdn-cgi/access/certs`)
       if (res.ok && Array.isArray(((await res.json()) as { keys?: unknown }).keys)) return null
     } catch {}
-    return { ok: false, text: `Cloudflare doesn't know the team ${new URL(r.teamDomain).hostname}, or igor can't reach it now.` }
+    return { ok: false, text: `Cloudflare doesn’t know the team ${new URL(r.teamDomain).hostname}, or igor can’t reach it now.` }
   }
-  const [known, igor, view] = await Promise.all([keys(), check(r.publicUrl, 'igor'), r.viewUrl ? check(r.viewUrl, "The computer's screen") : null])
+  const [known, igor, view] = await Promise.all([keys(), check(r.publicUrl, 'igor'), r.viewUrl ? check(r.viewUrl, 'The computer’s screen') : null])
   return [known, igor, view].filter((c) => c !== null)
 }

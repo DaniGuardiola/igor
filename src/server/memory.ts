@@ -79,11 +79,7 @@ function safeRealpath(p: string): string | null {
   }
 }
 
-const plain = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /** One note for a list. With `words`, only when they are all in it, and then with the line that has the first of them. */
 function info(rel: string, abs: string, scope: 'shared' | 'agent', words: string[] = []): MemoryFile | null {

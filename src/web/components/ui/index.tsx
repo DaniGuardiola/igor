@@ -9,7 +9,13 @@ import { Dialog } from './dialog'
 import { Tooltip } from './tooltip'
 
 export { Markdown } from '../chat/markdown'
-export { Empty, LoadError } from './misc'
+export { BrainLogo } from '../status'
+export { AgentAvatar as Avatar } from './avatar'
+export { Choose, Input, Options, TextArea } from './fields'
+export { Empty, LoadError, Skeleton } from './misc'
+export { Confirm, Row, SaveBar, Section, Sheet } from './page'
+export { pickAvatar } from './pick-avatar'
+export { Dot, Pill } from './pill'
 export { Segmented } from './segmented'
 export { Spinner } from './spinner'
 export { Switch, SwitchRow } from './switch'
@@ -39,8 +45,8 @@ export function Scroll({ className, children }: Box) {
 
 const InText = createContext(false)
 
-export function Text({ className, children }: Box) {
-  const Tag = useContext(InText) ? 'span' : 'p'
+export function Text({ className, children, heading }: Box & { heading?: boolean }) {
+  const Tag = useContext(InText) ? 'span' : heading ? 'h2' : 'p'
   return (
     <InText value>
       <Tag className={className}>{children}</Tag>
@@ -59,7 +65,7 @@ export function Press({ className, children, label, onPress, disabled, expanded 
 }
 
 /** Goes to a place in igor, or saves a file under the name in `download`. */
-export function Link({ className, children, label, href, download }: Box & { href: string; download?: string }) {
+export function Link({ className, children, label, href, download, isHere }: Box & { href: string; download?: string; isHere?: boolean }) {
   const navigate = useNavigate()
   const go = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -67,7 +73,13 @@ export function Link({ className, children, label, href, download }: Box & { hre
     void navigate({ href })
   }
   return (
-    <a href={href} aria-label={label} className={cn(COLUMN, RING, className)} {...(download ? { download, target: '_blank', rel: 'noopener' } : { onClick: go })}>
+    <a
+      href={href}
+      aria-label={label}
+      aria-current={isHere ? 'page' : undefined}
+      className={cn(COLUMN, RING, className)}
+      {...(download ? { download, target: '_blank', rel: 'noopener' } : { onClick: go })}
+    >
       {children}
     </a>
   )
@@ -84,16 +96,18 @@ export const Image = ({ src, label = '', className }: { src: string; label?: str
 
 interface ButtonProps extends ButtonLook {
   icon?: IconType
-  children: string
+  children?: string
+  /** what it does, when it's only an icon */
+  label?: string
   onPress: () => void
   loading?: boolean
   disabled?: boolean
 }
 
-export function Button({ icon, children, onPress, ...look }: ButtonProps) {
+export function Button({ icon, children, label, onPress, ...look }: ButtonProps) {
   return (
-    <WebButton onClick={onPress} {...look}>
-      {icon ? <Icon of={icon} strokeWidth={2.25} /> : null}
+    <WebButton onClick={onPress} aria-label={label} {...look}>
+      {icon ? <Icon of={icon} strokeWidth={children ? 2.25 : 1.75} /> : null}
       {children}
     </WebButton>
   )
@@ -150,3 +164,7 @@ export function Picture({ src, name }: { src: string; name: string }) {
 export function Sound({ src }: { src: string }) {
   return <audio controls src={src} className="h-10 w-full max-w-sm" preload="none" />
 }
+
+export const copy = (text: string) => navigator.clipboard.writeText(text)
+
+export const openWeb = (url: string) => void window.open(url, '_blank', 'noopener')

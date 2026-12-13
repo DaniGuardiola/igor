@@ -5,7 +5,7 @@ import { Check } from 'lucide-react'
 import { LayoutGroup, motion } from 'motion/react'
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import type { ConnectorInfo } from '@shared/types'
+import type { ConnectorInfo, MatrixAccount } from '@shared/types'
 import { ConnectorIcon } from '@screens/icons'
 import { Button, type ButtonProps } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
@@ -171,9 +171,14 @@ export function ConnectApp({ app, again = false, onDone }: { app: ConnectorInfo;
   )
 }
 
-/** `again`: the account that needs a new sign-in */
-export function ConnectMatrix({ again, onDone }: { again?: string; onDone: () => void }) {
+/** `again`: the account that needs a new sign-in. `onAdded`: it's there, before it has said so. */
+export function ConnectMatrix({ again, onAdded, onDone }: { again?: string; onAdded?: (a: MatrixAccount) => void; onDone: () => void }) {
   const { added, connecting } = useConnectMatrix(location.origin, again)
+  const tell = useEffectEvent((a: MatrixAccount) => onAdded?.(a))
+  const there = connecting.done ? added : null
+  useEffect(() => {
+    if (there) tell(there)
+  }, [there?.id])
   return (
     <Steps
       emblem={<IconTile name="message-circle" />}

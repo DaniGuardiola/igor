@@ -6,7 +6,7 @@ import { mockPid } from '../mock-backups'
 import { agents } from './agents'
 import { brainsNow } from './brains'
 import { listConnectors } from './connectors'
-import { memory } from './memory'
+import { memory, note } from './memory'
 import { PORT, SPEED } from './state'
 import { threads } from './threads'
 
@@ -23,7 +23,7 @@ const ownerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 let owner: OwnerProfile | null = null
 /** The owner with `about` read from shared/USER.md, which memory edits can change too. */
-export const profile = (): OwnerProfile | null => (owner ? { ...owner, about: memory.get('shared/USER.md')?.content ?? '' } : null)
+export const profile = (): OwnerProfile | null => (owner ? { ...owner, about: memory.get('shared/USER.md')?.content.trim() ?? '' } : null)
 export function setMatrixId(matrixUserId: string) {
   owner = { name: '', timezone: ownerTz, about: '', ...owner, matrixUserId }
 }
@@ -74,6 +74,24 @@ export function settingsRoutes(app: Hono) {
     remote = some ? input : OFF
     return c.json({ remote, lastVisitAt: null })
   })
+  /** An address with “nobody” in it doesn't answer, and one with “tag” doesn't say whose it is. */
+  app.post('/api/web-access/look', async (c) => {
+    const { publicUrl, aud, viewUrl } = (await c.req.json()) as Omit<RemoteAccess, 'teamDomain'>
+    await new Promise((r) => setTimeout(r, 700 * SPEED))
+    const whole = (text: string) => (text ? `https://${text.trim().replace(/^https?:\/\//, '')}` : '')
+    for (const url of [publicUrl, viewUrl].filter(Boolean).map(whole)) {
+      if (!url.includes('.')) return c.json({ error: 'igor’s address has to be a name on the internet, like igor.example.com.' }, 400)
+      if (url.includes('nobody')) return c.json({ error: `${new URL(url).hostname} doesn’t answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.` }, 400)
+    }
+    if (aud && !/^[0-9a-f]{64}$/.test(aud))
+      return c.json({ error: 'The audience tag is 64 letters and digits. Copy it from the Access application, where it is called Application Audience (AUD) Tag.' }, 400)
+    return c.json({
+      publicUrl: whole(publicUrl),
+      teamDomain: 'https://sam.cloudflareaccess.com',
+      aud: aud || (publicUrl.includes('tag') ? '' : 'ab'.repeat(32)),
+      viewUrl: whole(viewUrl),
+    } satisfies RemoteAccess)
+  })
   app.post('/api/web-access/check', async (c) => {
     await new Promise((r) => setTimeout(r, 900 * SPEED))
     return c.json([
@@ -87,18 +105,17 @@ export function settingsRoutes(app: Hono) {
     const input = (await c.req.json()) as OwnerProfileInput
     const name = input.name?.trim()
     if (!name) return c.json({ error: 'Tell us what to call you.' }, 400)
-    const about = memory.get('shared/USER.md')?.content ?? ''
-    if (input.aboutWas !== undefined && input.about !== undefined && input.aboutWas !== about)
+    const about = memory.get('shared/USER.md')?.content.trim() ?? ''
+    if (input.aboutWas !== undefined && input.about !== undefined && input.aboutWas.trim() !== about)
       return c.json({ error: 'Somebody changed this meanwhile.', content: about } satisfies ChangedMeanwhile, 409)
     owner = {
       name,
       timezone: input.timezone ?? owner?.timezone ?? ownerTz,
-      about: input.about ?? owner?.about ?? '',
+      about: (input.about ?? about).trim(),
       matrixUserId: input.matrixUserId === undefined ? (owner?.matrixUserId ?? null) : input.matrixUserId || null,
     }
     // about lives in shared/USER.md, like the real server
-    const file = { path: 'shared/USER.md', scope: 'shared' as const, title: `About ${name}`, size: owner.about.length, updatedAt: new Date().toISOString() }
-    memory.set(file.path, { file, content: owner.about })
+    memory.set('shared/USER.md', note('shared/USER.md', owner.about))
     return c.json(owner)
   })
   app.get('/api/voice-notes', (c) => c.json({ isSetUp: !!voiceKey }))

@@ -29,7 +29,7 @@ export function RestorePage() {
     if (picked) {
       setPicked(null)
       restore.reset()
-    } else void navigate({ to: hasSome ? '/settings/backups' : '/new', viewTransition: true })
+    } else void navigate({ href: hasSome ? '/settings/backups' : '/new', viewTransition: true })
   }
   const step = restore.data ? 'wait' : picked ? 'open' : 'pick'
   return (

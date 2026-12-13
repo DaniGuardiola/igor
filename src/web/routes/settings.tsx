@@ -1,129 +1,135 @@
-import { useParams, useRouterState } from '@tanstack/react-router'
-import { Moon, Sun, SunMoon } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
-import type { OwnerProfile } from '@shared/types'
-import { TimezoneField } from '@web/components/timezone-field'
-import { Button } from '@web/components/ui/button'
-import { Hint, Input, Label, Textarea } from '@web/components/ui/input'
+// /settings and /settings/<section>: the list, and one thing of it. With room for both, the list stays at the left.
+import { Navigate, useParams, useRouterState } from '@tanstack/react-router'
+import { HardDrive, Laptop, Moon, Sun, SunMoon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { formatRelative } from '@client/format'
+import { useBackups, useMachine, useService } from '@client/queries'
+import { RowIcon } from '@screens/row-icon'
+import { SettingsList } from '@screens/settings/list'
+import { Matrix } from '@screens/settings/matrix'
+import { Providers } from '@screens/settings/providers'
+import { VoiceNotes } from '@screens/settings/voice'
+import { WebAccess } from '@screens/settings/web-access'
+import { You } from '@screens/settings/you'
+import { Backups } from '@web/components/settings/backups'
+import { useMatrixDialog, useProviderDialog } from '@web/components/settings/connect'
+import { BackButton, Column } from '@web/components/settings/frame'
+import { Machine } from '@web/components/settings/machine'
 import { PageHeader } from '@web/components/shell/app-shell'
-import { ProvidersSection } from '@web/components/providers'
-import { Section, Skeleton } from '@web/components/ui/misc'
+import { Row } from '@web/components/ui/index'
+import { QrCode } from '@web/components/ui/qr'
 import { Segmented } from '@web/components/ui/segmented'
-import { MachineSection } from '@web/components/machine-settings'
-import { MatrixSection } from '@web/components/matrix-accounts'
-import { VoiceSection } from '@web/components/voice-settings'
-import { WebAccessSection } from '@web/components/web-access'
-import { humanError } from '@client/api'
-import { useBrains, useProfile, useSaveProfile } from '@client/queries'
-import { setThemePref, useThemePref } from '@web/lib/theme'
-import { useUnsaved } from '@web/lib/unsaved'
-import { browserTimezone } from '@client/format'
+import { useMedia } from '@web/lib/media'
+import { setThemePref, useThemePref, type ThemePref } from '@web/lib/theme'
+import { useTitle } from '@web/lib/title'
+
+const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
+  you: { title: 'You', body: () => <You /> },
+  brains: { title: 'Providers', body: () => <ProvidersPage /> },
+  voice: { title: 'Voice notes', body: () => <VoiceNotes /> },
+  matrix: { title: 'Matrix', body: () => <MatrixPage /> },
+  web: { title: 'Web access', body: () => <WebAccess qr={(text) => <QrCode text={text} />} /> },
+  machine: { title: 'This Mac', body: () => <Machine /> },
+  backups: { title: 'Backups', body: () => <Backups /> },
+  appearance: { title: 'Appearance', body: () => <Appearance /> },
+}
 
 export function SettingsPage() {
-  const brains = useBrains()
-  const theme = useThemePref()
-  // /settings/brains, or /settings#brains (links in old messages and older Mac apps): scroll there once the page has content
-  const { section } = useParams({ strict: false })
+  const { section = '' } = useParams({ strict: false })
+  // links in old messages and older Mac apps: /settings#brains
   const hash = useRouterState({ select: (s) => s.location.hash })
-  const at = section ?? hash
-  const ready = !brains.isLoading
-  useEffect(() => {
-    if (!at || !ready) return
-    const t = setTimeout(() => document.getElementById(at)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
-    return () => clearTimeout(t)
-  }, [at, ready])
+  const hasRoom = useMedia('(width >= 64rem)')
+  const machine = useMachineName()
+  const at = SECTIONS[section]
+  const title = section === 'machine' ? machine : at?.title
+  useTitle(title ?? 'Settings')
+
+  if (!section && hash in SECTIONS) return <Navigate to="/settings/$section" params={{ section: hash }} replace />
+  if (section && !at) return <Navigate to="/settings" replace />
+  if (!section && hasRoom) return <Navigate to="/settings/$section" params={{ section: 'you' }} replace />
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader>
-        <h1 className="text-[15px] font-semibold tracking-tight">Settings</h1>
+        {at && !hasRoom ? <BackButton to="/settings" /> : null}
+        <h1 className="truncate text-[15px] font-semibold tracking-tight">{hasRoom ? 'Settings' : (title ?? 'Settings')}</h1>
       </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-        <div className="mx-auto w-full max-w-[640px] divide-y px-4 pb-16 sm:px-6">
-          <YouSection />
-          <ProvidersSection />
-          <VoiceSection />
-          <MatrixSection />
-          <WebAccessSection />
-          <MachineSection />
-          <Section id="appearance" title="Appearance">
-            <Segmented
-              label="Theme"
-              value={theme}
-              onChange={setThemePref}
-              options={[
-                { value: 'system', label: 'System', icon: SunMoon },
-                { value: 'light', label: 'Light', icon: Sun },
-                { value: 'dark', label: 'Dark', icon: Moon },
-              ]}
-            />
-          </Section>
-        </div>
+      <div className="flex min-h-0 flex-1">
+        {hasRoom ? (
+          <nav data-side aria-label="Settings" className="w-[320px] shrink-0 overflow-y-auto px-4 pb-8 scrollbar-thin">
+            <List />
+          </nav>
+        ) : null}
+        <Column>
+          {at && hasRoom ? <h2 className="pt-1 pb-1 text-[20px] font-semibold tracking-tight">{title}</h2> : null}
+          {at ? (
+            at.body()
+          ) : (
+            <div className="pt-2">
+              <List />
+            </div>
+          )}
+        </Column>
       </div>
     </div>
   )
 }
 
-function YouSection() {
-  const profile = useProfile()
+const THEMES: { value: ThemePref; label: string; icon: typeof Sun }[] = [
+  { value: 'system', label: 'System', icon: SunMoon },
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+]
+
+/** "This Mac", or its name from somewhere else */
+function useMachineName() {
+  const name = useMachine()
+  return name[0]!.toUpperCase() + name.slice(1)
+}
+
+function List() {
+  const theme = useThemePref()
+  const version = useService().data?.version
+  const b = useBackups().data
   return (
-    <Section id="you" title="You" description="What your assistants know about you. They read this before every conversation.">
-      {profile.isLoading ? (
-        <Skeleton className="h-64 rounded-2xl" />
-      ) : profile.error ? (
-        <p className="text-[14px] text-muted-foreground">{humanError(profile.error)}</p>
-      ) : (
-        // remount (fresh fields) only when the saved profile itself changes, e.g. after a save
-        <YouForm key={JSON.stringify(profile.data ?? null)} profile={profile.data ?? null} />
-      )}
-    </Section>
+    <SettingsList>
+      <Row href="/settings/machine" icon={<RowIcon of={Laptop} />} title={useMachineName()}>
+        {version}
+      </Row>
+      <Row href="/settings/backups" icon={<RowIcon of={HardDrive} />} title="Backups">
+        {!b ? null : !b.folder ? 'Off' : b.running ? 'Backing up…' : b.error ? <span className="text-[13.5px] text-destructive">Didn’t work</span> : b.last ? formatRelative(b.last.at) : 'On'}
+      </Row>
+      <Row href="/settings/appearance" icon={<RowIcon of={SunMoon} />} title="Appearance">
+        {THEMES.find((t) => t.value === theme)!.label}
+      </Row>
+    </SettingsList>
   )
 }
 
-function YouForm({ profile }: { profile: OwnerProfile | null }) {
-  const save = useSaveProfile()
-  const [name, setName] = useState(profile?.name ?? '')
-  const [about, setAbout] = useState(profile?.about ?? '')
-  const [timezone, setTimezone] = useState(profile?.timezone || browserTimezone())
-  const dirty = !profile || name.trim() !== profile.name || about.trim() !== profile.about.trim() || timezone !== profile.timezone
-  useUnsaved(dirty && !!(name.trim() || about.trim()))
+function ProvidersPage() {
+  const [dialog, open] = useProviderDialog()
   return (
-    <form
-      className="space-y-4 rounded-2xl border bg-card p-4 shadow-soft sm:p-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!name.trim()) return
-        // "about" is shared/USER.md, which the assistants also write: send it only when edited here, so a
-        // save never overwrites it with a stale or empty copy
-        const aboutChanged = about.trim() !== (profile?.about ?? '').trim()
-        save.mutate({ name: name.trim(), timezone, ...(aboutChanged ? { about: about.trim() } : {}) }, { onSuccess: () => toast.success('Saved') })
-      }}
-    >
-      <div>
-        <Label htmlFor="you-name">Name</Label>
-        <Input id="you-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" maxLength={60} />
-      </div>
-      <div>
-        <Label htmlFor="you-tz">Timezone</Label>
-        <TimezoneField id="you-tz" value={timezone} onChange={setTimezone} />
-      </div>
-      <div>
-        <Label htmlFor="you-about">About you</Label>
-        <Textarea
-          id="you-about"
-          value={about}
-          onChange={(e) => setAbout(e.target.value)}
-          placeholder="Where you live, what you do, how you like to be spoken to…"
-          maxLength={16000}
-          className="min-h-32"
-        />
-        <Hint>Your assistants may add to this as they learn about you.</Hint>
-      </div>
-      <div className="flex items-center justify-end gap-3">
-        <Button type="submit" loading={save.isPending} disabled={!name.trim() || !dirty}>
-          Save
-        </Button>
-      </div>
-    </form>
+    <>
+      <Providers onOpen={(b, again) => open(b, { again })} />
+      {dialog}
+    </>
+  )
+}
+
+function MatrixPage() {
+  const [dialog, open] = useMatrixDialog()
+  return (
+    <>
+      <Matrix onConnect={open} />
+      {dialog}
+    </>
+  )
+}
+
+function Appearance() {
+  return (
+    <div className="pt-4">
+      <Segmented label="Theme" value={useThemePref()} onChange={setThemePref} options={THEMES} />
+    </div>
   )
 }
