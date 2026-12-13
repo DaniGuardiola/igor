@@ -1,0 +1,9 @@
+@import 'tailwindcss';
+@import 'uniwind';
+@import '../src/theme.css';
+@source '../src/screens';
+@source '../src/client';
+@theme {
+  --font-sans: 'Inter';
+  --font-mono: 'Geist Mono';
+}

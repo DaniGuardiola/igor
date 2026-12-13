@@ -13,7 +13,7 @@ export function FilePart({ fileId, name, mime, size }: Omit<Extract<MessagePart,
       <View className="size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
         <Icon of={FileText} className="size-[18px] text-muted-foreground" />
       </View>
-      <View className="min-w-0 flex-1">
+      <View className="min-w-0 shrink grow">
         <Text className="truncate text-[14px] font-medium">{name}</Text>
         <Text className="text-[12px] text-muted-foreground">{formatBytes(size)}</Text>
       </View>

@@ -1,0 +1,79 @@
+import { memo } from 'react'
+import { EnrichedMarkdownText } from 'react-native-enriched-markdown'
+import remend from 'remend'
+import { useCSSVariable, useUniwind } from 'uniwind'
+import { follow } from './actions'
+
+const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-border', '--color-border-strong']
+
+// github-light and github-dark, as in the browser
+const CODE = {
+  light: {
+    keyword: '#d73a49',
+    string: '#032f62',
+    function: '#6f42c1',
+    type: '#6f42c1',
+    attribute: '#6f42c1',
+    number: '#005cc5',
+    constant: '#005cc5',
+    property: '#005cc5',
+    tag: '#22863a',
+    comment: '#6a737d',
+  },
+  dark: {
+    keyword: '#f97583',
+    string: '#9ecbff',
+    function: '#b392f0',
+    type: '#b392f0',
+    attribute: '#b392f0',
+    number: '#79b8ff',
+    constant: '#79b8ff',
+    property: '#79b8ff',
+    tag: '#85e89d',
+    comment: '#6a737d',
+  },
+}
+
+/** What an assistant writes. While it is still writing, what is half written is drawn as if it were finished. */
+export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const [fg, muted, quiet, brand, border, strong] = useCSSVariable(COLORS) as string[]
+  const code = { operator: fg, punctuation: fg, variable: fg, embedded: fg, ...(useUniwind().theme === 'dark' ? CODE.dark : CODE.light) }
+  // the numbers of .prose-igor
+  const body = { color: fg, fontFamily: 'Inter', fontSize: 16, lineHeight: 26, marginTop: 0, marginBottom: 12 }
+  const heading = (fontSize: number) => ({ ...body, fontSize, lineHeight: fontSize * 1.3, fontWeight: '600', marginTop: 8 })
+  const mono = { fontFamily: 'Geist Mono', color: fg, backgroundColor: muted }
+  return (
+    <EnrichedMarkdownText
+      flavor="github"
+      markdown={streaming ? remend(text) : text}
+      streamingAnimation={streaming}
+      enableTaskListItemToggle={false}
+      onLinkPress={({ url }) => follow(url)}
+      markdownStyle={{
+        paragraph: body,
+        h1: heading(21),
+        h2: heading(18),
+        h3: heading(16),
+        list: { ...body, bulletColor: quiet, markerColor: quiet, markerMinWidth: 20, marginLeft: 20, itemSpacing: 4 },
+        link: { color: brand, underline: true },
+        strong: { color: fg },
+        code: { ...mono, fontSize: 14, borderColor: muted },
+        codeBlock: { ...mono, fontSize: 13, lineHeight: 20, borderColor: border, borderRadius: 12, padding: 12, syntaxColors: code },
+        table: {
+          ...body,
+          fontSize: 14,
+          lineHeight: 20,
+          headerBackgroundColor: muted,
+          headerTextColor: fg,
+          rowEvenBackgroundColor: 'transparent',
+          rowOddBackgroundColor: 'transparent',
+          borderColor: border,
+          borderRadius: 12,
+        },
+        blockquote: { ...body, color: quiet, borderColor: strong, borderWidth: 2, gapWidth: 12, backgroundColor: 'transparent' },
+        taskList: { checkedColor: brand, checkmarkColor: '#fff', borderColor: strong, checkedTextColor: fg },
+        thematicBreak: { color: border, height: 1, marginTop: 10, marginBottom: 22 },
+      }}
+    />
+  )
+})

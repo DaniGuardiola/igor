@@ -1,5 +1,6 @@
 # Checks a pull request: formatting, lint, types, tests, and the Mac app built and packaged like a release, only signed
-# ad hoc. It needs no secrets, so it works for pull requests from forks too.
+# ad hoc. The phone's app: its types, and when something of it changed, the app itself. It needs no secrets, so it works for
+# pull requests from forks too.
 name: app
 
 on:
@@ -25,7 +26,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - run: shellcheck scripts/app/*.sh
+      - run: shellcheck scripts/app/*.sh mobile/scripts/*.sh
       - name: A version that could be released, with its notes
         run: bun scripts/app/release.ts check
 
@@ -55,4 +56,36 @@ jobs:
         with:
           name: igor-dmg
           path: build/release/igor.dmg
+          retention-days: 3
+
+  phone:
+    name: Phone app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # what changed, and its version code, the number of commits
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun install --cwd mobile --frozen-lockfile
+      - run: bun run mobile:check
+      - id: changed
+        run: git diff --quiet "origin/${GITHUB_BASE_REF:-main}..." -- mobile src/client src/screens src/shared src/theme.css || echo app=yes >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.app
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "platforms;android-36" \
+            "build-tools;37.0.0" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null
+      - if: steps.changed.outputs.app
+        run: bun run mobile:apk
+      # signed with Android's test key: only for trying
+      - if: steps.changed.outputs.app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: igor-apk
+          path: build/igor-*.apk
           retention-days: 3

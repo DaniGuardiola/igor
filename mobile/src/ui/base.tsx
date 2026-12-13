@@ -1,0 +1,214 @@
+import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { Animated, Pressable, ScrollView, Text as RNText, View as RNView, type Role } from 'react-native'
+import Reanimated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, useReducedMotion } from 'react-native-reanimated'
+import { withUniwind } from 'uniwind'
+import { cn } from '@client/format'
+import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
+
+export interface Box {
+  className?: string
+  children?: ReactNode
+  /** what a screen reader says */
+  label?: string
+}
+
+/** A border has igor's colour unless it says another, as in the browser. */
+export const box = (className?: string) => (className?.includes('border') ? cn('border-border', className) : className)
+
+export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status'> }) => (
+  <RNView className={box(className)} aria-label={label} role={role}>
+    {children}
+  </RNView>
+)
+
+export const Scroll = ({ className, children, label }: Box) => (
+  <ScrollView className={box(className)} accessibilityLabel={label} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+    {children}
+  </ScrollView>
+)
+
+const InText = createContext(false)
+
+/** A browser's lines are 1.5 high unless the class says otherwise. */
+const OWN_LEADING = /(^| )(leading-|text-(xs|sm|base|lg|\d?xl)( |$))/
+
+export function Text({ className, children, label, heading }: Box & { heading?: boolean }) {
+  const inside = useContext(InText)
+  const look = inside ? className : cn('font-sans text-[15px] text-foreground', className)
+  return (
+    <InText value>
+      <RNText
+        numberOfLines={className?.split(' ').includes('truncate') ? 1 : undefined}
+        accessibilityLabel={label}
+        accessibilityRole={heading ? 'header' : undefined}
+        className={inside || OWN_LEADING.test(look ?? '') ? look : `${look} leading-normal`}
+      >
+        {children}
+      </RNText>
+    </InText>
+  )
+}
+
+/** Words in something that keeps its height: they grow with the phone's text size only as far as there is room. */
+export const Words = ({ className, children }: { className: string; children: string }) => (
+  <RNText numberOfLines={1} maxFontSizeMultiplier={1.2} className={cn('font-sans leading-normal', className)}>
+    {children}
+  </RNText>
+)
+
+interface PressProps extends Box {
+  onPress?: () => void
+  onLongPress?: () => void
+  disabled?: boolean
+  expanded?: boolean
+  checked?: boolean
+}
+
+export const Press = ({ className, children, label, onPress, onLongPress, disabled, expanded, checked }: PressProps) => (
+  <Pressable
+    onPress={onPress}
+    onLongPress={onLongPress}
+    disabled={disabled}
+    hitSlop={8}
+    className={cn('active:opacity-60', box(className))}
+    accessibilityLabel={label}
+    accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
+    accessibilityState={{ disabled, expanded, checked }}
+  >
+    {children}
+  </Pressable>
+)
+
+export type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
+
+export const Glyph = withUniwind(
+  ({ of: Of, size, color, strokeWidth }: { of: IconType; size?: number; color?: string; strokeWidth: number }) => <Of size={size} color={color} strokeWidth={strokeWidth} />,
+  {
+    size: { fromClassName: 'className', styleProperty: 'width' },
+    color: { fromClassName: 'className', styleProperty: 'color' },
+  },
+)
+
+export const Icon = ({ of, className, strokeWidth = 1.75 }: { of: IconType; className?: string; strokeWidth?: number }) => (
+  <Glyph of={of} className={cn('size-4 text-foreground', className)} strokeWidth={strokeWidth} />
+)
+
+/** Goes on for ever. React Native's own driver, so a busy answer doesn't stop it; still when the phone is set to less motion. */
+function useLoop(duration: number) {
+  const still = useReducedMotion()
+  const [at] = useState(() => new Animated.Value(0))
+  useEffect(() => {
+    if (still) return
+    const loop = Animated.loop(Animated.timing(at, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: true }))
+    loop.start()
+    return () => loop.stop()
+  }, [at, duration, still])
+  return at
+}
+
+const pulse = (at: Animated.Value, from: number, to: number) => at.interpolate({ inputRange: [0, 0.5, 1], outputRange: [from, to, from] })
+
+const Ring = withUniwind(
+  ({ size = 16, color }: { size?: number; color?: string }) => {
+    const at = useLoop(1000)
+    const ring = { position: 'absolute', width: size, height: size, borderRadius: size, borderWidth: size / 9.6, borderColor: color } as const
+    return (
+      <RNView style={{ width: size, height: size }}>
+        <RNView style={{ ...ring, opacity: 0.2 }} />
+        <Animated.View style={{ ...ring, borderColor: 'transparent', borderTopColor: color, transform: [{ rotate: at.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }} />
+      </RNView>
+    )
+  },
+  { size: { fromClassName: 'className', styleProperty: 'width' }, color: { fromClassName: 'className', styleProperty: 'color' } },
+)
+
+export const Spinner = ({ className }: { className?: string }) => <Ring className={cn('size-4 text-muted-foreground', className)} />
+
+/** A line about something that is still going on. */
+export function Working({ className, children }: Box) {
+  const at = useLoop(2200)
+  return (
+    <Animated.View style={{ flexShrink: 1, opacity: pulse(at, 1, 0.55) }}>
+      <Text className={className}>{children}</Text>
+    </Animated.View>
+  )
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  const at = useLoop(2000)
+  return (
+    <Animated.View style={{ opacity: pulse(at, 1, 0.5) }}>
+      <RNView className={cn('rounded-lg bg-muted', className)} />
+    </Animated.View>
+  )
+}
+
+const ICON_IN = { xs: 'size-3.5', sm: 'size-4', md: 'size-4', lg: 'size-[18px]', icon: 'size-[18px]', 'icon-sm': 'size-4', 'icon-xs': 'size-3.5' }
+
+interface ButtonProps extends ButtonLook {
+  icon?: IconType
+  children?: string
+  /** what it does, when it's only an icon */
+  label?: string
+  onPress: () => void
+  loading?: boolean
+  disabled?: boolean
+}
+
+export function Button({ variant, size, icon, children, label, onPress, loading, disabled }: ButtonProps) {
+  const text = buttonText({ variant, size })
+  const off = disabled || loading
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: off, busy: loading }}
+      className={cn(buttonBox({ variant, size }), 'active:opacity-80', off && 'opacity-45')}
+    >
+      {loading ? <Spinner className={cn(text, 'size-4')} /> : null}
+      {icon && !(loading && !children) ? <Icon of={icon} className={cn(text, ICON_IN[size ?? 'md'])} strokeWidth={children ? 2.25 : 1.75} /> : null}
+      {children ? <Words className={text}>{children}</Words> : null}
+    </Pressable>
+  )
+}
+
+function Pulse({ children }: { children: ReactNode }) {
+  const at = useLoop(1600)
+  return <Animated.View style={{ opacity: pulse(at, 1, 0.45), transform: [{ scale: pulse(at, 1, 0.8) }] }}>{children}</Animated.View>
+}
+
+export function Dot({ tone, pulse: pulses, className, label }: { tone: Tone; pulse?: boolean; className?: string; label?: string }) {
+  const dot = <RNView accessibilityLabel={label} className={cn('size-2 rounded-full', tones[tone].dot, className)} />
+  return pulses ? <Pulse>{dot}</Pulse> : dot
+}
+
+export const Pill = ({ tone = 'neutral', dot, pulse: pulses, children }: { tone?: Tone; dot?: boolean; pulse?: boolean; children: string }) => (
+  <RNView className={cn('h-6 flex-row items-center gap-1.5 self-start rounded-full px-2.5', tones[tone].box)}>
+    {dot ? <Dot tone={tone} pulse={pulses} className="size-1.5" /> : null}
+    <Words className={cn('text-[12px] font-medium', tones[tone].text)}>{children}</Words>
+  </RNView>
+)
+
+const Moving = withUniwind(Reanimated.View)
+const SOFT = Easing.bezier(0.32, 0.72, 0, 1)
+
+/** Comes in softly. */
+export const Appear = ({ className, children, label, role }: Parameters<typeof View>[0]) => (
+  <Moving entering={FadeInDown.duration(220).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] })} aria-label={label} role={role} className={box(className)}>
+    {children}
+  </Moving>
+)
+
+/** Opens and closes at its own height. */
+export const Expand = ({ open, children }: { open: boolean; children: ReactNode }) => (
+  <Reanimated.View layout={LinearTransition.duration(200).easing(SOFT)} style={{ overflow: 'hidden' }}>
+    {open ? (
+      <Reanimated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(120)}>
+        {children}
+      </Reanimated.View>
+    ) : null}
+  </Reanimated.View>
+)

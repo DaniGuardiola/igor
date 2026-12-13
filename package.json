@@ -25,7 +25,10 @@
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts && tsc --noEmit -p src/plugin",
-    "test": "bun test --parallel --timeout=120000"
+    "test": "bun test --parallel --timeout=120000",
+    "mobile": "cd mobile && PATH=${PATH#*/bun-node-*:} bunx expo start --dev-client",
+    "mobile:check": "tsc -p mobile",
+    "mobile:apk": "mobile/scripts/apk.sh"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.337",
