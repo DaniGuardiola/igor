@@ -60,6 +60,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
       markdown={streaming ? remend(withoutHalfTable(words)) : words}
       streamingAnimation={streaming}
       enableTaskListItemToggle={false}
+      enableBlockContextMenu={false}
       resolveImageSource={picture}
       onLinkPress={({ url }) => follow(url)}
       markdownStyle={{
