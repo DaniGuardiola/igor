@@ -32,10 +32,12 @@ export function fileRoutes(api: Hono, s: Services) {
         'Content-Type': mime,
         'Content-Disposition': `${SHOWN.test(mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
         'Cache-Control': 'private, max-age=31536000, immutable',
+        'Accept-Ranges': 'bytes',
         // What's in a file does nothing by itself. The browser's own PDF viewer runs apart, and not at all in a sandbox.
         ...(mime !== 'application/pdf' && { 'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'" }),
       },
       c.req.method,
+      c.req.header('range'),
     )
   })
   api.get('/voice-notes', (c) => c.json({ isSetUp: s.transcription.available() }))

@@ -479,6 +479,15 @@ test('files upload, download with safe headers, and the size cap', async () => {
   // the browser's viewer doesn't work in a sandbox
   assert.equal(down.headers.get('content-security-policy'), null)
   assert.deepEqual([...new Uint8Array(await down.arrayBuffer())], [1, 2, 3])
+  for (const [range, part, bytes] of [
+    ['bytes=1-', '1-2/3', [2, 3]],
+    ['bytes=0-1', '0-1/3', [1, 2]],
+    ['bytes=-1', '2-2/3', [3]],
+  ] as const) {
+    const r = await fetch(base + `/api/files/${file.id}`, { headers: { ...K, range } })
+    assert.deepEqual([r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())]], [206, `bytes ${part}`, bytes])
+  }
+  assert.equal((await fetch(base + `/api/files/${file.id}`, { headers: { ...K, range: 'bytes=9-' } })).status, 200)
   const kinds: [string, string, string, RegExp][] = [
     ['x.html', 'text/html', 'text/html;charset=utf-8', /^inline/],
     ['x.md', '', 'text/plain; charset=utf-8', /^inline/],

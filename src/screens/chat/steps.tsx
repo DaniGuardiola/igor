@@ -13,9 +13,10 @@ const useLogo = (from: string | null | undefined) => useConnectors().data?.find(
 
 /**
  * A run of tool calls and thinking, folded to one quiet line ("Checked mail · searched calendar").
- * While the turn is live, the line shows the step in progress instead.
+ * While the turn is live, the line shows the step in progress instead. `failed`: the whole turn did; a step
+ * that did is only marked in the list.
  */
-export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }) {
+export function StepsBlock({ parts, live, failed }: { parts: StepPart[]; live: boolean; failed: boolean }) {
   const [open, setOpen] = useState(false)
   const current = live ? [...parts].reverse().find((p) => p.type === 'tool' && p.status === 'running') : undefined
   const thinkingNow = live && !current && parts[parts.length - 1]?.type === 'thinking'
@@ -25,7 +26,6 @@ export function StepsBlock({ parts, live }: { parts: StepPart[]; live: boolean }
   // the line starts with what it did first
   const logo = useLogo(tools[0]?.words?.from)
   const note = toolCount === 0 && parts.some((p) => p.type === 'text')
-  const failed = parts.some((p) => p.type === 'tool' && (p.status === 'error' || p.status === 'denied'))
 
   const busy = current?.type === 'tool' ? describeTool(current) : thinkingNow ? { label: 'Thinking' } : writingNow ? { label: 'Writing a note' } : null
 

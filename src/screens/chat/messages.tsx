@@ -1,185 +1,263 @@
 import { memo, useState, type ComponentType, type ReactNode } from 'react'
-import type { Message, MessagePart, MessageSource } from '@shared/types'
+import type { Message, MessagePart } from '@shared/types'
 import { toBlocks } from '@client/blocks'
 import type { PendingMessage } from '@client/chat'
-import { cn } from '@client/format'
-import { Appear, Icon, Markdown, Press, Spinner, Text, View, Working, type IconType } from '@ui'
-import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, RotateCcw, Square, Users, X } from '@ui/icons'
-import { ActionCard } from './action-card'
-import { FilePart } from './file-part'
+import { cn, formatClock, formatMoment } from '@client/format'
+import { asTyped } from '@client/markdown'
+import { oneLine } from '@client/quote'
+import { isMine } from '@client/timeline'
+import { useAgents } from '@client/queries'
+import { Appear, Avatar, Expand, Fold, Icon, Markdown, Press, Spinner, Text, Typing, View, Working } from '@ui'
+import { AlertCircle, ChevronRight, RotateCcw, Square, X } from '@ui/icons'
+import { ActionCard, ProblemCard } from './action-card'
+import { FilePart, isPicture } from './file-part'
+import { Line, Quiet } from './line'
 import { StepsBlock } from './steps'
+import { Label, TaskLabel } from './task-link'
 
-const SOURCE: Partial<Record<MessageSource, { label: string; icon: IconType }>> = {
-  matrix: { label: 'via Matrix', icon: MessageSquare },
-  schedule: { label: 'scheduled', icon: CalendarClock },
-  watch: { label: 'from a watch', icon: Eye },
-  agent: { label: 'from another assistant', icon: Users },
-  takeover: { label: 'after the takeover', icon: Hand },
-}
+/**
+ * What an app puts around a message: copying it and answering it work differently with a mouse and on a phone.
+ * `foot`: the line under it (when it was sent), if it has one.
+ */
+export type MessageFrame = ComponentType<{ parts: MessagePart[]; mine: boolean; from: string | null; at: string; foot: ReactNode; children: ReactNode }>
 
-function SourceBadge({ source, className }: { source: MessageSource; className?: string }) {
-  const s = SOURCE[source]
-  if (!s) return null
+const Plain: MessageFrame = ({ mine, foot, children }) => (
+  <View className={cn('min-w-0', mine && 'items-end')}>
+    {children}
+    {foot}
+  </View>
+)
+
+/** When it was sent; pressed, the whole of it. */
+export function SentAt({ at }: { at: string }) {
+  const [whole, setWhole] = useState(false)
   return (
-    <View className={cn('flex-row items-center gap-1', className)}>
-      <Icon of={s.icon} className="size-3 text-subtle-foreground" strokeWidth={2} />
-      <Text className="text-[11.5px] text-subtle-foreground">{s.label}</Text>
-    </View>
+    <Press onPress={() => setWhole((w) => !w)}>
+      <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{whole ? formatMoment(at) : formatClock(at)}</Text>
+    </Press>
   )
 }
 
-const MINE = 'items-end gap-1.5 pl-10 sm:pl-16'
+const FOOT = 'h-5 flex-row items-center gap-2'
 
 function Files({ files, className }: { files: Parameters<typeof FilePart>[0][]; className?: string }) {
-  return files.length > 0 ? (
-    <View className={cn('flex-row flex-wrap gap-2', className)}>
-      {files.map((f) => (
-        <FilePart key={f.fileId} {...f} />
-      ))}
-    </View>
-  ) : null
+  const pictures = files.filter((f) => isPicture(f.mime))
+  const rest = files.filter((f) => !isPicture(f.mime))
+  return [pictures, rest].map((list, i) =>
+    list.length > 0 ? (
+      <View key={i} className={cn('max-w-full flex-row flex-wrap gap-2', className)}>
+        {list.map((f) => (
+          <FilePart key={f.fileId} {...f} inRow={pictures.length > 1} />
+        ))}
+      </View>
+    ) : null,
+  )
 }
+
+/** twelve lines */
+const FOLDED = 12 * 26
 
 function Bubble({ text, className }: { text: string; className?: string }) {
   return text ? (
     <View className={cn('max-w-full rounded-[20px] rounded-br-md bg-bubble px-4 py-2.5', className)}>
-      <Text className="text-[16px] leading-relaxed break-words whitespace-pre-wrap sm:text-[15.5px]">{text}</Text>
+      <Fold height={FOLDED}>
+        <Markdown text={asTyped(text)} />
+      </Fold>
     </View>
   ) : null
 }
 
-/** When a message was sent, where the app shows that */
-export type SentAt = ComponentType<{ at: string }>
+/** beside it there is room for what can be done with it */
+const MINE = 'max-w-full items-end gap-1.5 pl-10 sm:pl-16'
 
-export const UserMessage = memo(function UserMessage({ message, reactions: live = [], SentAt }: { message: Message; reactions?: string[]; SentAt?: SentAt }) {
+export const UserMessage = memo(function UserMessage({
+  message,
+  reactions: live,
+  showsTime,
+  seen,
+  Frame = Plain,
+}: {
+  message: Message
+  reactions: string[]
+  showsTime: boolean
+  seen: boolean
+  Frame?: MessageFrame
+}) {
   // stored reactions (parts) survive a reload; live ones arrive as igor.reaction events
   const reactions = [...new Set([...message.parts.flatMap((p) => (p.type === 'reaction' ? [p.emoji] : [])), ...live])]
-  return (
-    <View className={cn('group', MINE)}>
-      <Files files={message.parts.filter((p) => p.type === 'file')} className="justify-end" />
-      <Bubble text={textOf(message, '\n\n')} />
-      {reactions.length > 0 ? (
-        <View className="-mt-3 mr-2 flex-row gap-1" label={`Reacted with ${reactions.join(' ')}`}>
-          {reactions.map((emoji) => (
-            <View key={emoji} className="h-6 min-w-6 items-center justify-center rounded-full border border-border bg-card px-1.5 shadow-soft">
-              <Text className="text-[13px] leading-none">{emoji}</Text>
-            </View>
-          ))}
+  const files = message.parts.filter((p) => p.type === 'file')
+  const text = textOf(message, '\n\n')
+  const agents = useAgents().data
+  if (!isMine(message)) {
+    const from = agents?.find((a) => a.id === message.fromAgent)
+    return (
+      <Frame parts={message.parts} mine={false} from={from?.name ?? null} at={message.createdAt} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
+        <View className="gap-1.5">
+          <Label source="agent" text={from && `from ${from.name}`} href={from && `/a/${encodeURIComponent(from.slug)}`} />
+          <Files files={files} />
+          {text ? <Markdown text={text} /> : null}
         </View>
-      ) : null}
-      <View className="flex-row items-center gap-2 pr-1">
-        {SentAt ? <SentAt at={message.createdAt} /> : null}
-        <SourceBadge source={message.source} />
+      </Frame>
+    )
+  }
+  const foot =
+    showsTime || seen ? (
+      <View className={cn(FOOT, 'mt-1 pr-1')}>
+        {message.source === 'web' ? null : <Label source={message.source} />}
+        {seen ? <Text className="text-[11.5px] text-subtle-foreground">Seen</Text> : <SentAt at={message.createdAt} />}
       </View>
-    </View>
+    ) : null
+  return (
+    <Frame parts={message.parts} mine from={null} at={message.createdAt} foot={foot}>
+      <View className={MINE}>
+        <Files files={files} className="justify-end" />
+        <Bubble text={text} />
+        {reactions.length > 0 ? (
+          <View className="-mt-3 mr-2 flex-row gap-1" label={`Reacted with ${reactions.join(' ')}`}>
+            {reactions.map((emoji) => (
+              <View key={emoji} className="h-6 min-w-6 items-center justify-center rounded-full border border-border bg-card px-1.5 shadow-soft">
+                <Text className="text-[13px] leading-none">{emoji}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    </Frame>
   )
 })
 
+const Foot = ({ at }: { at: string }) => (
+  <View className={cn(FOOT, 'mt-1')}>
+    <SentAt at={at} />
+  </View>
+)
+
 export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; onRetry: () => void; onDiscard: () => void }) {
   return (
-    <Appear className={MINE}>
-      <Files files={p.files.map(({ id, name, mime, size }) => ({ fileId: id, name, mime, size }))} className="justify-end" />
-      <Bubble text={p.text} className={cn(p.status === 'sending' && 'opacity-70', p.status === 'failed' && 'ring-1 ring-destructive/40')} />
-      {p.status === 'failed' ? (
-        <View className="flex-row items-center gap-2">
-          <Icon of={AlertCircle} className="size-3.5 text-destructive" strokeWidth={2} />
-          <Text className="shrink text-[12.5px] text-destructive">{p.error ?? 'Not sent'}</Text>
-          <Press onPress={onRetry} className="flex-row items-center gap-1">
-            <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} />
-            <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">Retry</Text>
-          </Press>
-          <Press onPress={onDiscard} label="Discard">
-            <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />
-          </Press>
-        </View>
-      ) : (
-        <Text className="pr-1 text-[11.5px] text-subtle-foreground">{p.status === 'sending' ? 'Sending…' : 'Sent'}</Text>
-      )}
+    <Appear className="items-end">
+      <View className={MINE}>
+        <Files files={p.files.map(({ id, name, mime, size }) => ({ fileId: id, name, mime, size }))} className="justify-end" />
+        <Bubble text={p.text} className={cn(p.status === 'sending' && 'opacity-70', p.status === 'failed' && 'ring-1 ring-destructive/40')} />
+      </View>
+      <View className={cn(FOOT, 'mt-1 pr-1')}>
+        {p.status === 'failed' ? (
+          <>
+            <Icon of={AlertCircle} className="size-3.5 shrink-0 text-destructive" strokeWidth={2} />
+            <Text className="min-w-0 shrink truncate text-[12.5px] text-destructive">{p.error ?? 'Not sent'}</Text>
+            <Press onPress={onRetry} className="flex-row items-center gap-1">
+              <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} />
+              <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">Retry</Text>
+            </Press>
+            <Press onPress={onDiscard} label="Discard">
+              <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />
+            </Press>
+          </>
+        ) : (
+          <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{formatClock(p.createdAt)}</Text>
+        )}
+      </View>
     </Appear>
   )
 }
 
-/** Assistant output: no bubble, reading column. `streaming` animates the last text block. */
-export const AssistantParts = memo(function AssistantParts({
-  parts,
-  streaming = false,
-  live = false,
-  source,
-  after,
-}: {
+interface AssistantMessageProps {
+  /** null: it's being written */
+  message: Message | null
   parts: MessagePart[]
-  streaming?: boolean
-  live?: boolean
-  source?: MessageSource
-  after?: ReactNode
-}) {
+  isFirst: boolean
+  live: boolean
+  failed: boolean
+  showsTime: boolean
+  /** answers the person gave in this turn: they stand before what came of them */
+  answers?: ReactNode
+  outcome?: ReactNode
+  Frame?: MessageFrame
+}
+
+/** Assistant output: no bubble, reading column. While it's live the last words come in softly. */
+export function AssistantMessage({ message, parts, isFirst, live, failed, showsTime, answers, outcome, Frame = Plain }: AssistantMessageProps) {
   const blocks = toBlocks(parts)
-  const lastText = [...blocks].reverse().find((b) => b.kind === 'text')
-  // the last block of the run's flow (cards sit after it)
-  const flowEnd = blocks.findLastIndex((b) => b.kind !== 'action')
-  return (
-    <View className="min-w-0">
-      {source && source !== 'matrix' ? <SourceBadge source={source} className="mb-1.5" /> : null}
-      {blocks.map((b, i) => (
-        <View key={b.key} className={cn(i < blocks.length - 1 && (b.kind === 'steps' || b.kind === 'action' ? 'mb-1' : 'mb-2'))}>
+  // the run's flow; cards sit after it
+  const flow = blocks.filter((b) => b.kind !== 'action')
+  const answersAt = flow.at(-1)?.kind === 'text' ? flow.length - 1 : flow.length
+  const content = (
+    <View className="min-w-0 gap-2">
+      {isFirst && message ? message.taskId ? <TaskLabel id={message.taskId} source={message.source} /> : PROACTIVE.has(message.source) ? <Label source={message.source} /> : null : null}
+      {flow.map((b, i) => (
+        <View key={b.key} className="min-w-0 gap-2">
+          {i === answersAt ? answers : null}
           {b.kind === 'steps' ? (
-            <StepsBlock parts={b.parts} live={live && i === flowEnd} />
+            <StepsBlock parts={b.parts} live={live && i === flow.length - 1} failed={failed} />
           ) : b.kind === 'text' ? (
-            <Markdown text={b.text} streaming={streaming && b === lastText && i === flowEnd} />
-          ) : b.kind === 'action' ? (
-            <ActionCard part={b.part} />
+            <Markdown text={b.text} streaming={live && i === flow.length - 1} />
           ) : (
             <Files files={b.parts} />
           )}
         </View>
       ))}
-      {after}
+      {answersAt === flow.length ? answers : null}
+      {blocks.map((b) => (b.kind === 'action' ? <ActionCard key={b.key} part={b.part} /> : null))}
+      {outcome}
     </View>
   )
-})
+  return message ? (
+    <Frame parts={parts} mine={false} from={null} at={message.createdAt} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
+      {content}
+    </Frame>
+  ) : (
+    content
+  )
+}
+
+/** the assistant's own doing, not an answer */
+const PROACTIVE = new Set(['schedule', 'watch', 'takeover'])
 
 /** What a message says, without its steps and files. */
 const textOf = (m: Message, between: string) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(between)
 
-/** A note in the chat (a helper's result, a notice): one line, the rest on a click. */
-export function SystemMarker({ message }: { message: Message }) {
+/** Something igor says in the chat: a problem with what puts it right, or a note of one line that opens. */
+export function Note({ message }: { message: Message }) {
   const [open, setOpen] = useState(false)
-  const text = textOf(message, ' ')
-  const words = 'text-center text-[12.5px] text-subtle-foreground'
+  const text = textOf(message, '\n\n')
+  const action = message.parts.find((p) => p.type === 'action')
+  if (message.parts.some((p) => p.type === 'text' && p.problem)) return <ProblemCard text={text} action={action} />
+  const isLong = text.length > 90 || text.includes('\n')
   return (
-    <View className="flex-row items-center gap-3 py-1">
-      <View className="h-px flex-1 bg-border" />
-      {text.length > 120 ? (
-        <Press onPress={() => setOpen((o) => !o)} expanded={open} className="max-w-[80%]">
-          <Text className={cn(words, 'hover:text-muted-foreground', !open && 'line-clamp-1')}>{text}</Text>
-        </Press>
+    <View className="gap-2">
+      {isLong ? (
+        <View>
+          <Press onPress={() => setOpen((o) => !o)} expanded={open} className="group max-w-full flex-row items-center gap-1.5 self-start">
+            <Text className="min-w-0 shrink truncate text-[13px] text-muted-foreground group-hover:text-foreground">{oneLine(text)}</Text>
+            <View className={cn('shrink-0 opacity-50 transition-transform', open && 'rotate-90')}>
+              <Icon of={ChevronRight} className="size-3.5 text-muted-foreground" strokeWidth={2} />
+            </View>
+          </Press>
+          <Expand open={open}>
+            <View className="mt-2 border-l border-border pl-4">
+              <Markdown text={text} />
+            </View>
+          </Expand>
+        </View>
       ) : (
-        <Text className={cn(words, 'max-w-[80%]')}>{text}</Text>
+        <Text className="text-[13px] text-muted-foreground">{text}</Text>
       )}
-      <View className="h-px flex-1 bg-border" />
+      {action ? <ActionCard part={action} /> : null}
     </View>
   )
 }
 
 export function DayMarker({ label }: { label: string }) {
   return (
-    <View className="items-center py-2">
+    <View className="items-center">
       <Text className="text-[12px] font-medium text-subtle-foreground">{label}</Text>
     </View>
   )
 }
 
 export function OutcomeMarker({ status, error }: { status: 'error' | 'interrupted'; error: string | null }) {
-  if (status === 'interrupted') {
-    return (
-      <View className="mt-2 flex-row items-center gap-1.5">
-        <Icon of={Square} className="size-3 fill-current text-subtle-foreground" strokeWidth={2} />
-        <Text className="text-[12.5px] text-subtle-foreground">Stopped</Text>
-      </View>
-    )
-  }
+  if (status === 'interrupted') return <Line icon={<Quiet of={Square} className="size-3 fill-current text-subtle-foreground" />}>Stopped</Line>
   return (
-    <View className="mt-2 flex-row items-start gap-2 rounded-xl bg-destructive-soft px-3 py-2">
+    <View className="flex-row items-start gap-2 rounded-xl bg-destructive-soft px-3 py-2">
       <Icon of={AlertCircle} className="mt-0.5 size-4 shrink-0 text-destructive" strokeWidth={2} />
       <Text className="shrink text-[13.5px] text-destructive">{error || 'Something went wrong in that turn.'}</Text>
     </View>
@@ -188,9 +266,17 @@ export function OutcomeMarker({ status, error }: { status: 'error' | 'interrupte
 
 export function WorkingIndicator({ activity }: { activity: string | null }) {
   return (
-    <View role="status" className="flex-row items-center gap-2 py-1">
+    <View role="status" className="flex-row items-center gap-2">
       <Spinner className="size-3.5 text-brand-text" />
       <Working className="text-[13.5px]">{activity ?? 'Working on it'}</Working>
     </View>
   )
 }
+
+/** A new assistant is about to introduce itself. */
+export const Hello = ({ name, src }: { name: string; src: string | null }) => (
+  <Appear role="status" label={`${name} is writing`} className="flex-row items-center gap-3">
+    <Avatar name={name} src={src} size={40} />
+    <Typing />
+  </Appear>
+)

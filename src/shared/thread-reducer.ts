@@ -48,12 +48,15 @@ export interface ThreadState {
   reactions: Record<string, string[]>
   lastSeq: number
   hasMore: boolean
+  /** an earlier part of the chat: what came after it isn't here, nor what happens now */
+  hasNewer: boolean
   loaded: boolean
 }
 
 export type ThreadAction =
   | { type: 'reset'; page: MessagesPage }
   | { type: 'prepend'; messages: Message[]; hasMore: boolean }
+  | { type: 'append'; page: MessagesPage }
   | { type: 'events'; events: ThreadEvent[] }
   | { type: 'upsertMessage'; message: Message }
   | { type: 'upsertApproval'; approval: Approval }
@@ -78,6 +81,7 @@ export const emptyThread: ThreadState = {
   reactions: {},
   lastSeq: 0,
   hasMore: false,
+  hasNewer: false,
   loaded: false,
 }
 
@@ -98,11 +102,17 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
         outcomes: state.outcomes,
         messages,
         foldedRuns: foldedFromPage(messages, action.page.running),
-        running: action.page.running,
+        running: action.page.running && !action.page.hasNewer,
         lastSeq: action.page.lastSeq,
         hasMore: older.length ? state.hasMore : action.page.hasMore,
+        hasNewer: action.page.hasNewer,
         loaded: true,
       }
+    }
+    case 'append': {
+      const { page } = action
+      const messages = sortMessages(dedupe([...state.messages, ...page.messages]))
+      return { ...state, messages, foldedRuns: foldedFromPage(messages, page.running), running: page.running && !page.hasNewer, lastSeq: page.lastSeq, hasNewer: page.hasNewer }
     }
     case 'prepend': {
       const known = new Set(state.messages.map((m) => m.id))
@@ -418,11 +428,14 @@ function retireLive(s: ThreadState): ThreadState {
   let messages = s.messages
   for (const i of live.interjections) messages = insertMessage(messages, i.message)
   if (live.parts.length > 0 && !isFinalized(s, live.runId)) {
+    const parts = live.private ? asNotes(live.parts) : live.parts.slice()
+    // where the owner wrote, as the stored message has it; from the end, so the places stay right
+    for (const { at, message } of live.interjections.toReversed()) if (message.role === 'user') parts.splice(at, 0, { type: 'interjection', messageId: message.id })
     const temp: Message = {
       id: LIVE_PREFIX + (live.runId ?? live.startedAt),
       threadId: '',
       role: 'assistant',
-      parts: live.private ? asNotes(live.parts) : live.parts,
+      parts,
       source: 'web',
       runId: live.runId,
       taskId: null,

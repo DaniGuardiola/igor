@@ -1,16 +1,21 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowDown, RefreshCw, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Agent } from '@shared/types'
-import { formatClock } from '@client/format'
-import { buildTimeline } from '@client/timeline'
-import type { ThreadController } from '@client/use-thread'
+import { api } from '@client/api'
+import type { FileToSee } from '@client/files'
+import { wordsOf } from '@client/quote'
+import { isHello, isMine } from '@client/timeline'
+import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
-import { PendingBubble, WorkingIndicator } from '@screens/chat/messages'
 import { Button } from '../ui/button'
 import { Skeleton } from '../ui/misc'
 import { Spinner } from '../ui/spinner'
 import { Composer, type ComposerHandle } from './composer'
+import { ReplyTo, WebFrame } from './message-frame'
+import { useScroll } from './use-scroll'
+import { Viewer } from './viewer'
 
 interface ThreadViewProps {
   thread: ThreadController
@@ -18,206 +23,218 @@ interface ThreadViewProps {
   agent: Agent
   readOnly?: boolean
   empty?: ReactNode
-  composerRef?: React.Ref<ComposerHandle>
+  composerRef?: RefObject<ComposerHandle | null>
 }
 
-const NEAR_BOTTOM = 96
-
 export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef }: ThreadViewProps) {
-  const { state, pending } = thread
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const topRef = useRef<HTMLDivElement>(null)
-  const stuck = useRef(true)
-  const [showJump, setShowJump] = useState(false)
-  const [dragging, setDragging] = useState(false)
+  const { state, pending, found, latest, markRead, loadOlder, loadNewer } = thread
+  const items = useTimeline(thread, agent.id)
+  const isEmpty = state.loaded && items.length === 0
   const localComposer = useRef<ComposerHandle>(null)
-  const prependAnchor = useRef<{ height: number; top: number } | null>(null)
+  const composer = composerRef ?? localComposer
 
-  const items = useMemo(() => buildTimeline(state), [state])
-  const isEmpty = state.loaded && items.length === 0 && pending.length === 0 && !state.running
-  // the empty page reads from its top, also where it doesn't fit (phones)
-  const emptyNow = useRef(isEmpty)
-  emptyNow.current = isEmpty
-
-  const scrollToBottom = useCallback((smooth = false) => {
-    const el = scrollRef.current
-    if (!el) return
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
-  }, [])
-
-  // Track whether the reader is at the bottom.
-  const onScroll = () => {
-    const el = scrollRef.current
-    if (!el) return
-    const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
-    stuck.current = near || emptyNow.current
-    setShowJump(!near)
-  }
-
-  // Stick to the bottom while content grows (streaming), unless the reader scrolled up.
+  const { scroller, content, look, toEnd, letGo, isFar, isNew } = useScroll({
+    end: state.loaded && !isEmpty ? `${items.at(-1)!.key} ${state.live?.parts.length}` : null,
+    hasNewer: state.hasNewer,
+    found,
+    onEnd: () => document.visibilityState === 'visible' && markRead(),
+  })
+  // read: also what came while it was in view, or before the page came to the front
+  useEffect(look, [look, state.messages])
   useEffect(() => {
-    const content = contentRef.current
-    if (!content) return
-    const ro = new ResizeObserver(() => {
-      if (prependAnchor.current) return
-      if (stuck.current && !emptyNow.current) scrollToBottom()
-    })
-    ro.observe(content)
-    return () => ro.disconnect()
-  }, [scrollToBottom])
-
-  // First load lands at the bottom.
-  useLayoutEffect(() => {
-    if (state.loaded) {
-      stuck.current = true
-      if (!emptyNow.current) scrollToBottom()
-    }
-  }, [state.loaded, scrollToBottom])
+    document.addEventListener('visibilitychange', look)
+    return () => document.removeEventListener('visibilitychange', look)
+  }, [look])
 
   // Sending always brings you back down.
-  const pendingCount = pending.length
+  const sent = pending.filter((p) => p.status === 'sending').length
   useEffect(() => {
-    if (pendingCount > 0) {
-      stuck.current = true
-      scrollToBottom(true)
-    }
-  }, [pendingCount, scrollToBottom])
+    if (sent > 0) toEnd('smooth')
+  }, [sent, toEnd])
 
-  // Keep the reading position when older messages are prepended.
-  useLayoutEffect(() => {
-    const a = prependAnchor.current
-    const el = scrollRef.current
-    if (!a || !el || thread.loadingOlder) return
-    el.scrollTop = el.scrollHeight - a.height + a.top
-    prependAnchor.current = null
-  }, [state.messages, thread.loadingOlder])
+  const top = useInView(scroller, loadOlder, state.hasMore && state.messages[0]?.id)
+  const bottom = useInView(scroller, loadNewer, state.hasNewer && state.messages.at(-1)?.id)
 
-  // Infinite scroll up.
-  const { loadOlder, loadingOlder } = thread
-  useEffect(() => {
-    const el = topRef.current
-    const root = scrollRef.current
-    if (!el || !root || !state.hasMore) return
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !loadingOlder) {
-          prependAnchor.current = { height: root.scrollHeight, top: root.scrollTop }
-          void loadOlder()
-        }
-      },
-      { root, rootMargin: '400px 0px 0px 0px' },
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [state.hasMore, loadOlder, loadingOlder])
+  const isDragging = useDrop((files) => composer.current?.addFiles(files), !readOnly)
 
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    setDragging(false)
-    if (readOnly) return
-    const files = Array.from(e.dataTransfer.files)
-    if (files.length) (composerRef && 'current' in composerRef ? composerRef.current : localComposer.current)?.addFiles(files)
-  }
+  const files = useMemo<FileToSee[]>(
+    () => [...state.messages.flatMap((m) => m.parts), ...(state.live?.parts ?? [])].flatMap((p) => (p.type === 'file' ? [{ url: api.fileUrl(p.fileId), name: p.name, mime: p.mime }] : [])),
+    [state.messages, state.live?.parts],
+  )
+  const actions = useMemo(() => ({ reply: readOnly ? null : (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }), [readOnly, composer, agent.name])
+  const last = useMemo(() => {
+    const mine = [...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].findLast(isMine)
+    return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
+  }, [state.messages, state.live?.interjections, pending])
+  const running = state.running && !isHello(state)
 
   return (
-    <div
-      className="relative flex min-h-0 flex-1 flex-col"
-      onDragOver={(e) => {
-        if (readOnly || !e.dataTransfer.types.includes('Files')) return
-        e.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDragging(false)
-      }}
-      onDrop={onDrop}
-    >
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
-        <div ref={contentRef} className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-6 sm:px-6">
-          <div ref={topRef} />
-          {thread.loadError ? (
-            <div className="flex flex-col items-center gap-3 py-24 text-center">
-              <p className="text-[14px] text-muted-foreground">{thread.loadError}</p>
-              <Button variant="outline" size="sm" onClick={thread.reload}>
-                <RefreshCw /> Try again
-              </Button>
-            </div>
-          ) : !state.loaded ? (
-            <LoadingSkeleton />
-          ) : isEmpty ? (
-            empty
-          ) : (
-            <>
-              {state.hasMore ? <div className="flex h-10 items-center justify-center text-muted-foreground">{loadingOlder ? <Spinner /> : null}</div> : null}
-              <div className="space-y-6">
-                {items.map((item) => (
-                  <ChatItem key={item.key} item={item} thread={thread} agent={agent} SentAt={SentAt} />
-                ))}
-                {state.running && !state.live ? <WorkingIndicator activity={state.activity} /> : null}
-                {pending.map((p) => (
-                  <PendingBubble key={p.id} p={p} onRetry={() => thread.retry(p.id)} onDiscard={() => thread.discard(p.id)} />
-                ))}
+    <Viewer files={files}>
+      <FromAddress goTo={thread.goTo} found={found} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scroller}
+          onScroll={look}
+          // what's opened goes down from where it is; in a card its buttons stay in view
+          onClickCapture={(e) => {
+            if ((e.target as Element).closest('[aria-expanded]') && !(e.target as Element).closest('[role=group]')) letGo()
+          }}
+          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] scrollbar-thin"
+        >
+          <div ref={content} className="mx-auto w-full max-w-[740px] px-4 pb-6 sm:px-6">
+            <div ref={top} />
+            {thread.loadError ? (
+              <div className="flex flex-col items-center gap-3 py-24 text-center">
+                <p className="text-[14px] text-muted-foreground">{thread.loadError}</p>
+                <Button variant="outline" size="sm" onClick={thread.reload}>
+                  <RefreshCw /> Try again
+                </Button>
               </div>
-            </>
-          )}
+            ) : !state.loaded ? (
+              <LoadingSkeleton />
+            ) : isEmpty ? (
+              empty
+            ) : (
+              <ReplyTo value={actions}>
+                {state.hasMore ? <More loading={thread.loadingOlder} /> : null}
+                {items.map((item) => (
+                  <div key={item.key} data-id={'message' in item && item.message ? item.message.id : undefined}>
+                    <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} />
+                  </div>
+                ))}
+                {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
+              </ReplyTo>
+            )}
+            <div ref={bottom} />
+          </div>
         </div>
-      </div>
 
-      <AnimatePresence>
-        {showJump && state.loaded && !isEmpty ? (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
-            style={{ bottom: readOnly ? 16 : 'calc(var(--composer-h, 120px) + 12px)' }}
-          >
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="pointer-events-auto shadow-float"
-              aria-label="Jump to latest"
-              onClick={() => {
-                stuck.current = true
-                scrollToBottom(true)
-              }}
+        <AnimatePresence>
+          {(isFar || isNew) && state.loaded && !isEmpty ? (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.15 }}
+              className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
+              style={{ bottom: readOnly ? 16 : 'calc(var(--composer-h, 120px) + 12px)' }}
             >
-              <ArrowDown />
-            </Button>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                className="pointer-events-auto shadow-float"
+                aria-label={isNew ? 'Jump to latest, there’s something new' : 'Jump to latest'}
+                tooltip="Jump to latest"
+                onClick={() => (state.hasNewer ? void latest().then(() => toEnd()) : toEnd('smooth'))}
+              >
+                <ArrowDown />
+                {isNew ? <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background bg-brand" /> : null}
+              </Button>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
-      {!readOnly ? (
-        <ComposerDock>
-          <Composer
-            key={threadId}
-            ref={composerRef ?? localComposer}
-            threadId={threadId}
-            running={state.running}
-            placeholder={state.running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
-            onSend={thread.send}
-            onStop={thread.interrupt}
-          />
-        </ComposerDock>
-      ) : null}
-
-      <AnimatePresence>
-        {dragging ? (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-brand/50 bg-background/80 backdrop-blur-sm"
-          >
-            <Upload className="size-6 text-brand-text" />
-            <p className="text-[14px] font-medium">Drop to attach</p>
-          </motion.div>
+        {!readOnly ? (
+          <ComposerDock>
+            <Composer
+              key={threadId}
+              ref={composer}
+              threadId={threadId}
+              running={running}
+              placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
+              last={last}
+              onSend={thread.send}
+              onStop={thread.interrupt}
+            />
+          </ComposerDock>
         ) : null}
-      </AnimatePresence>
-    </div>
+
+        <AnimatePresence>
+          {isDragging ? (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-brand/50 bg-background/80 backdrop-blur-sm"
+            >
+              <Upload className="size-6 text-brand-text" />
+              <p className="text-[14px] font-medium">Drop to attach</p>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </div>
+    </Viewer>
   )
+}
+
+/** `?m=` is a message to go to. A component of its own: its effect is there before the chat starts to load, so it loads that part only. */
+function FromAddress({ goTo, found }: Pick<ThreadController, 'goTo' | 'found'>) {
+  const { m } = useSearch({ strict: false })
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (m) goTo(m)
+  }, [m, goTo])
+  // it's there: a reload later is at the end again
+  useEffect(() => {
+    if (m && found?.id === m) void navigate({ to: '.', search: (s: Record<string, unknown>) => ({ ...s, m: undefined }), replace: true })
+  }, [m, found, navigate])
+  return null
+}
+
+const More = ({ loading }: { loading: boolean }) => <div className="flex h-10 items-center justify-center text-muted-foreground">{loading ? <Spinner /> : null}</div>
+
+/** Loads more when an end of what's here is near. `at`: what is at that end, so it looks again when that changes; false: that's all. */
+function useInView(root: RefObject<HTMLElement | null>, load: () => void, at: string | false | undefined) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && load(), { root: root.current, rootMargin: '600px 0px' })
+    io.observe(ref.current!)
+    return () => io.disconnect()
+  }, [root, load, at])
+  return ref
+}
+
+/** Files can be let go anywhere over the page. Nothing happens with them where nothing can be written, instead of the browser opening them. */
+function useDrop(add: (files: File[]) => void, canAdd: boolean) {
+  const [over, setOver] = useState(false)
+  const latest = useRef(add)
+  useEffect(() => void (latest.current = add))
+  useEffect(() => {
+    // every element it moves over says so: it's gone when it left as many as it entered
+    let inside = 0
+    // a picture of the page that's dragged comes as a file, too
+    let isOurs = false
+    const start = () => void (isOurs = true)
+    const end = () => void (isOurs = false)
+    window.addEventListener('dragstart', start)
+    window.addEventListener('dragend', end)
+    const on = (type: 'dragenter' | 'dragover' | 'dragleave' | 'drop', fn: (e: DragEvent) => void) => {
+      const listen = (e: DragEvent) => !isOurs && e.dataTransfer?.types.includes('Files') && fn(e)
+      window.addEventListener(type, listen)
+      return () => window.removeEventListener(type, listen)
+    }
+    const offs = [
+      () => window.removeEventListener('dragstart', start),
+      () => window.removeEventListener('dragend', end),
+      on('dragenter', () => setOver(++inside > 0)),
+      on('dragleave', () => setOver((inside = Math.max(0, inside - 1)) > 0)),
+      on('dragover', (e) => {
+        e.preventDefault()
+        e.dataTransfer!.dropEffect = canAdd ? 'copy' : 'none'
+      }),
+      on('drop', (e) => {
+        e.preventDefault()
+        inside = 0
+        setOver(false)
+        const files = Array.from(e.dataTransfer!.files)
+        if (canAdd && files.length) latest.current(files)
+      }),
+    ]
+    return () => offs.forEach((off) => off())
+  }, [canAdd])
+  return over && canAdd
 }
 
 /** Bottom dock for the composer; publishes its height for the jump button. */
@@ -237,14 +254,6 @@ function ComposerDock({ children }: { children: ReactNode }) {
       <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-background to-transparent" />
       <div className="mx-auto w-full max-w-[740px]">{children}</div>
     </div>
-  )
-}
-
-function SentAt({ at }: { at: string }) {
-  return (
-    <time className="text-[11.5px] text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100" dateTime={at}>
-      {formatClock(at)}
-    </time>
   )
 }
 

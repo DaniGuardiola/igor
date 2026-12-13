@@ -16,6 +16,7 @@
 
   --animate-shimmer: shimmer 2.2s linear infinite;
   --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+  --animate-typing: typing 1.2s ease-in-out infinite;
 }
 
 @keyframes splash-in {
@@ -52,6 +53,18 @@
   }
   to {
     background-position: -100% 0;
+  }
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+    translate: 0 -3px;
   }
 }
 
