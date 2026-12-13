@@ -117,7 +117,7 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
     [['tides', 'acme']],
   )
   const before = (await c.detail('tides'))!
-  assert.deepEqual([before.state, before.by, before.custom, before.tools.map((x) => x.name), before.link!.account], ['disabled', 'acme', false, ['high_tide'], null])
+  assert.deepEqual([before.state, before.by, before.custom, before.tools.map((x) => x.name), before.link!.account, before.link!.again], ['disabled', 'acme', false, ['high_tide'], null, 'Change…'])
   assert.equal(await c.list().then((l) => l.length), 0)
 
   const steps = await connect(igor, 'tides', [
@@ -299,6 +299,18 @@ test('a service’s own server, at an address the owner types', async (t) => {
   assert.equal(await run((await tool(igor, 'house_lights'))!), 'lights at /mcp')
 })
 
+test('a key the owner has to make first is a step of its own', async (t) => {
+  const link = { label: 'Open its setup', url: 'https://example.com/setup' }
+  const igor = await setup(t, pack({ hosts: undefined, server: { url: 'https://mcp.example.com/mcp' }, oauth: { own: true }, link, tools: {} }, { 'index.ts': null }))
+  const [make, type] = (await connect(igor, 'tides', [{ choice: 'made' }])).filter((s) => s.kind === 'ask')
+  assert.deepEqual([make.action, make.fields, make.choices.map((c) => c.label)], [link, [], ['I have them']])
+  assert.deepEqual(
+    type.fields.map((f) => f.label),
+    ['Client ID', 'Client secret'],
+  )
+  await igor.c.cancelConnect('tides')
+})
+
 test('skills are one more tool', async (t) => {
   const skill = '---\nname: boats\ndescription: "Leaving the harbour"\n---\n\nAsk for the draught.\n'
   const igor = await setup(t, pack({ hosts: undefined, tools: {} }, { 'index.ts': null, 'skills/boats/SKILL.md': skill, 'skills/boats/ropes.md': 'Knots.\n' }))
@@ -306,6 +318,7 @@ test('skills are one more tool', async (t) => {
   const [read, ...rest] = await igor.c.tools(['tides'])
   assert.deepEqual([read.name, read.effect, rest], ['tides_skill', 'read', []])
   assert.match(read.description, /boats: Leaving the harbour$/)
+  assert.equal((await igor.c.get('tides'))!.link!.again, null, 'it asks for nothing')
   assert.equal(await run(read, { name: 'boats' }), skill)
   assert.equal(await run(read, { name: 'boats/ropes.md' }), 'Knots.\n')
   assert.equal(await run(read, { name: '../igor.json' }), 'There is only: boats, boats/ropes.md.')

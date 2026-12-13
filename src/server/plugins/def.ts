@@ -113,8 +113,15 @@ function fieldsOf(m: Manifest): FlowField[] {
   return [...Object.entries(m.fields ?? {}), ...own].map(([key, f]) => ({ key, ...f, kind: f.kind ?? 'text' }))
 }
 
-/** one step, or none when it asks for nothing; with what's there already, but never a secret */
+/** one step, or none when it asks for nothing; with what's there already, but never a secret. A key they have to make first comes before it. */
 async function askFields(flow: ConnectFlow, m: Manifest, had: Values, wrong?: string): Promise<Values> {
+  if (m.oauth?.own && m.link && !had.clientId)
+    await flow.ask({
+      title: `${m.name} needs a key of your own`,
+      detail: 'Making it takes a few minutes, and gives you a client ID and a client secret.',
+      action: m.link,
+      choices: [{ id: 'made', label: 'I have them' }],
+    })
   const fields = fieldsOf(m).map((f) => (f.kind === 'text' && had[f.key] ? { ...f, value: had[f.key] } : f))
   for (let error = wrong; fields.length;) {
     const values = await flow.ask({ title: `Connect ${m.name}`, fields, action: m.link, error })
