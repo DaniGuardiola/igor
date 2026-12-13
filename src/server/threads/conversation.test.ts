@@ -216,6 +216,7 @@ test('a waiting message from Sam runs before waiting background work', async () 
     await k.s.conversation.post(agent.mainThreadId, { text: 'from sam', source: 'web' })
     await waitFor(() => order.length >= 3, 3000, 'three runs')
     assert.deepEqual(order.slice(0, 3), ['busy', 'from sam', 'background'])
+    await waitFor(() => !k.s.conversation.anyRunning()) // what's cut off is told at the next start, which is the next test
   } finally {
     await k.dispose()
   }
@@ -289,6 +290,7 @@ test('what a task sent is told with the task, and when', async () => {
     await sleep(50)
     assert.ok(before > 0 && told.lastIndexOf(t) > told.lastIndexOf(agent.mainThreadId))
     assert.deepEqual(k.s.threads.sent(agent.mainThreadId), [])
+    await waitFor(() => !k.s.conversation.anyRunning()) // what's cut off is told at the next start, which is the next test
   } finally {
     off()
     await k.dispose()
@@ -918,34 +920,40 @@ test('a task queued behind the run cap when igor stops runs after the restart', 
   }
 })
 
-test('a scheduled task cut off by a restart is not run again; Sam is told once which', async () => {
-  const k = makeServices()
-  const agent = await newAgent(k.s)
-  const cut = ['Pay rent', 'Book dentist'].map((title) => {
-    const t = k.s.threads.createTask(agent.id, title, null)
-    k.s.threads.addMessage({ threadId: t.id, role: 'user', parts: [{ type: 'text', text: title }], source: 'schedule', runId: null })
-    getDb().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, 'schedule', 'running', ?)`).run(`stale-${t.id}`, t.id, new Date().toISOString())
-    return t.id
-  })
-  await k.dispose()
+for (const how of ['stops', 'is killed'] as const)
+  test(`scheduled tasks cut off when igor ${how}: not run again, and Sam is told once which`, async () => {
+    const k = makeServices({ brain: { script: () => [{ wait: 5000 }] } })
+    const agent = await newAgent(k.s)
+    const cut: string[] = []
+    for (const title of ['Pay rent', 'Book dentist']) {
+      if (how === 'stops') cut.push(await k.s.conversation.startTask(agent.id, { title, task: title, from: { kind: 'schedule', id: null } }))
+      else {
+        const { id } = k.s.threads.createTask(agent.id, title, null)
+        k.s.threads.addMessage({ threadId: id, role: 'user', parts: [{ type: 'text', text: title }], source: 'schedule', runId: null })
+        getDb().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, 'schedule', 'running', ?)`).run(`stale-${id}`, id, new Date().toISOString())
+        cut.push(id)
+      }
+    }
+    if (how === 'stops') await waitFor(() => k.brain.stats.active === 2)
+    await k.dispose()
 
-  const k2 = makeServices()
-  try {
-    await waitFor(() => k2.outbound.length === 1, 3000, 'the notice')
-    await sleep(50)
-    assert.equal(k2.outbound[0].kind, 'push')
-    assert.equal(textOf(k2.outbound[0].message), 'igor restarted, so these didn’t finish: “Pay rent”, “Book dentist”.')
-    assert.deepEqual(
-      cut.map((t) => runs(t).map((r) => r.status)),
-      [['interrupted'], ['interrupted']],
-    )
-    // a chat that was open all along sees the turn end, too
-    const last = k2.s.threads.eventsAfter(cut[0], 0).at(-1)!
-    assert.partialDeepStrictEqual((last.data as { value: unknown }).value, { runId: `stale-${cut[0]}`, status: 'interrupted' })
-  } finally {
-    await k2.dispose()
-  }
-})
+    const k2 = makeServices()
+    try {
+      await waitFor(() => k2.outbound.length === 1, 3000, 'the notice')
+      await sleep(50)
+      assert.equal(k2.outbound[0].kind, 'push')
+      assert.equal(textOf(k2.outbound[0].message), 'igor restarted, so these didn’t finish: “Pay rent”, “Book dentist”.')
+      assert.deepEqual(
+        cut.map((t) => runs(t).map((r) => r.status)),
+        [['interrupted'], ['interrupted']],
+      )
+      // a chat that was open all along sees the turn end, too
+      const last = k2.s.threads.eventsAfter(cut[0], 0).at(-1)!
+      assert.partialDeepStrictEqual((last.data as { value: unknown }).value, { runId: runs(cut[0])[0].id, status: 'interrupted' })
+    } finally {
+      await k2.dispose()
+    }
+  })
 
 test('what waited when igor stopped goes on: what the owner wrote, and a helper that hadn’t begun', async () => {
   const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: () => [{ wait: 5000 }] } })

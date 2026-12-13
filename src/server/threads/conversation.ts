@@ -265,7 +265,7 @@ export function createConversation(
   const db = () => getDb()
   const tz = () => ownerTimezone()
 
-  queueMicrotask(recoverAfterCrash)
+  queueMicrotask(recoverCutOff)
   const offBus = bus.on((e) => {
     if (e.type === 'brains.changed' || e.type === 'computer.changed') void resumeHeld()
   })
@@ -331,8 +331,8 @@ export function createConversation(
     return { message, files, kind: 'message', ...(thread?.kind === 'task' ? { trigger: takeoverTrigger(thread) } : {}) }
   }
 
-  /** Runs stuck as "running" from before a restart: mark them interrupted and say so. What no turn had taken yet goes on. */
-  function recoverAfterCrash() {
+  /** Runs still "running" when igor stopped or was killed: mark them interrupted and say so. What no turn had taken yet goes on. */
+  function recoverCutOff() {
     let waiting: Message[] = []
     try {
       // before anybody is told anything, which waits, too
@@ -340,7 +340,7 @@ export function createConversation(
       const stale = db().prepare(`SELECT id, thread_id, trigger FROM run WHERE status = 'running'`).all() as { id: string; thread_id: string; trigger: MessageSource }[]
       if (stale.length) {
         const ts = now()
-        db().prepare(`UPDATE run SET status = 'interrupted', error = 'igor restarted', ended_at = ? WHERE status = 'running'`).run(ts)
+        db().prepare(`UPDATE run SET status = 'interrupted', error = ?, ended_at = ? WHERE status = 'running'`).run(RESTARTED, ts)
         db().prepare(`UPDATE thread SET status = 'idle' WHERE status = 'running'`).run()
         for (const threadId of new Set(stale.map((r) => r.thread_id))) {
           if (!s.threads.get(threadId)) continue
@@ -354,7 +354,7 @@ export function createConversation(
         log.info(`marked ${stale.length} unfinished runs as interrupted`)
       }
     } catch (e) {
-      log.warn('crash recovery failed', e)
+      log.warn('could not end what the restart cut off', e)
     }
     for (const m of waiting) {
       const a = actorFor(m.threadId)
@@ -387,7 +387,7 @@ export function createConversation(
       const mainThreadId = s.agents.get(agentId)?.mainThreadId
       if (!mainThreadId) continue
       const one = cut.length === 1 ? cut[0] : null
-      const text = soThat('igor restarted', one ? `${one.name} didn’t finish` : `these didn’t finish: ${cut.map((c) => c.name).join(', ')}`)
+      const text = soThat(RESTARTED, one ? `${one.name} didn’t finish` : `these didn’t finish: ${cut.map((c) => c.name).join(', ')}`)
       deliver(mainThreadId, { role: 'system', parts: problem(text), source: 'system', runId: one?.runId, push: true })
     }
   }
@@ -905,14 +905,17 @@ export function createConversation(
       if (everywhere && !live.kickoff) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
       else if (!userInitiated) reportBackgroundError(agent, thread, runId, error)
     }
+    // igor is stopping: the next start ends it and tells whoever should hear (recoverCutOff)
+    const cutOff = stopping && status === 'interrupted'
     try {
-      endRun(runId, status, error)
+      if (!cutOff) endRun(runId, status, error)
     } catch (e) {
       log.warn('could not end run row', e)
     }
     custom(thread.id, runId, IgorEvent.run, { runId, status, at: now(), ...(error ? { error } : {}) })
     a.run = null
     s.threads.setStatus(thread.id, status === 'error' ? 'error' : 'idle')
+    if (cutOff) return
 
     try {
       afterRun({ a, thread, agent, trigger, userInitiated, everywhere, isNudge, live, status, error, finalText, message, runId })
@@ -966,7 +969,7 @@ export function createConversation(
       if (a.queue.length && !a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))) return
       if (r.status === 'done') reportToParent(thread, 'finished', finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.'))
       else if (r.status === 'error') reportToParent(thread, 'failed', r.error ?? 'unknown error')
-      else reportToParent(thread, 'was stopped', stopping ? RESTARTED : undefined)
+      else reportToParent(thread, 'was stopped')
       return
     }
 
