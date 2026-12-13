@@ -79,11 +79,12 @@ for c in list["answers"] as! [[String: Any]] {
     if case .moved(let to) = answer { same(to.absoluteString, c["to"] as! String, what) }
     said[c["is"] as! String] = answer
 }
-same(Answer(URLError(.timedOut)), .nobody)
+same(Answer(URLError(.timedOut)), .silent)
+same(Answer(URLError(.cannotFindHost)), .nobody)
 same(Answer(URLError(.serverCertificateUntrusted)), .unsafe)
 same(Answer(URLError(.notConnectedToInternet)), .offline)
 let far = try! Address(typed: "igor.example.com:8443"), overSsh = try! Address(typed: "localhost:7420"), link = try! Address(typed: "http://localhost:7420/?code=abc")
-for (answer, word) in [(Answer.closed, "closed"), (.other, "other"), (.moved(asked), "other"), (.nobody, "nobody"), (.offline, "offline"), (.unsafe, "unsafe")] {
+for (answer, word) in [(Answer.closed, "closed"), (.other, "other"), (.moved(asked), "other"), (.nobody, "nobody"), (.silent, "silent"), (.offline, "offline"), (.unsafe, "unsafe")] {
     same(answer.complaint(at: far)?.text, words[word]!.replacingOccurrences(of: "{name}", with: "igor.example.com:8443"), word)
 }
 same(said["igor"]!.complaint(at: far), nil)

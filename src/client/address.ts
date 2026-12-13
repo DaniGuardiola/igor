@@ -20,7 +20,8 @@ export type Found =
   /** igor, and it doesn't let this client in */
   | { is: 'closed' }
   | { is: 'moved'; to: string }
-  | { is: 'other' | 'nobody' | 'offline' | 'unsafe' }
+  /** silent: there is such an address, and no answer at all, not even from the tunnel in front of igor */
+  | { is: 'other' | 'nobody' | 'silent' | 'offline' | 'unsafe' }
 
 /** The address in what was typed, or what's wrong with it. igor is always at its top. */
 export function typed(text: string): { address: string } | { problem: string } {
@@ -68,7 +69,8 @@ export async function look(address: string, { headers, isOnline }: Looks, hops =
     const res = await fetch(asked, { headers: { ...headers(address), 'x-requested-with': 'XMLHttpRequest' }, redirect: 'manual', credentials: 'omit', signal: ctrl.signal })
     found = answer(asked, res.status, res.headers, await res.text())
   } catch (e) {
-    found = { is: /SSLHandshake|SSLPeerUnverified/.test(String(e)) ? 'unsafe' : (await isOnline()) ? 'nobody' : 'offline' }
+    const isSilent = ctrl.signal.aborted || /SocketTimeout/.test(String(e))
+    found = { is: /SSLHandshake|SSLPeerUnverified/.test(String(e)) ? 'unsafe' : !(await isOnline()) ? 'offline' : isSilent ? 'silent' : 'nobody' }
   } finally {
     clearTimeout(timeout)
   }

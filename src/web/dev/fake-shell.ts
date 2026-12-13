@@ -2,7 +2,7 @@
 //   /welcome.html                    the first start
 //   /welcome.html?current=here       opened to change it, from this Mac's igor
 //   /welcome.html?current=elsewhere  … from one elsewhere; &exists: this Mac has one, too
-// Addresses with closed, other, nobody, offline or unsafe in them don't work, and &fail makes this Mac's igor not start.
+// Addresses with closed, other, nobody, silent, offline or unsafe in them don't work, and &fail makes this Mac's igor not start.
 import { complaint, typed } from '@client/address'
 import type { Shell } from '../welcome/shell'
 
@@ -27,7 +27,7 @@ export const fakeShell: Shell = {
     await wait(900)
     const there = typed(address)
     if ('problem' in there) throw new Error(there.problem)
-    for (const is of ['closed', 'other', 'nobody', 'offline', 'unsafe'] as const) if (address.includes(is)) throw new Error(complaint(there.address, { is })!)
+    for (const is of ['closed', 'other', 'nobody', 'silent', 'offline', 'unsafe'] as const) if (address.includes(is)) throw new Error(complaint(there.address, { is })!)
     console.log('the app shows', address)
   },
   async back() {

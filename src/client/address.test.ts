@@ -54,6 +54,14 @@ test('a certificate that isn’t right, as Android says it', async (t) => {
   assert.equal(complaint(address, found), words.unsafe.replace('{name}', 'igor.example.com:8443'))
 })
 
+test('no answer at all, as Android says it', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('fetch failed: java.net.SocketTimeoutException: failed to connect to igor.example.com/192.0.2.1 (port 443) after 10000ms')
+  })
+  const { address, found } = await look('https://igor.example.com', { headers: () => ({}), isOnline: async () => true })
+  assert.equal(complaint(address, found), words.silent.replace('{name}', 'igor.example.com'))
+})
+
 test('a page of igor’s, and nothing else', () => {
   const at = (path: string) => pageAt('https://igor.example.com', path)
   assert.equal(at('/settings/phones?a=1'), 'https://igor.example.com/settings/phones?a=1')

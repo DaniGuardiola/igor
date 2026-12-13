@@ -170,6 +170,8 @@ enum Answer: Equatable {
     /// something else than igor
     case other
     case nobody, offline
+    /// there is such an address, and no answer at all, not even from the tunnel in front of igor
+    case silent
     /// its certificate isn't right
     case unsafe
 
@@ -189,6 +191,7 @@ enum Answer: Equatable {
     init(_ error: Error?) {
         switch (error as? URLError)?.code {
         case .notConnectedToInternet?: self = .offline
+        case .timedOut?: self = .silent
         case .secureConnectionFailed?, .serverCertificateHasBadDate?, .serverCertificateUntrusted?, .serverCertificateHasUnknownRoot?, .serverCertificateNotYetValid?: self = .unsafe
         default: self = .nobody
         }
@@ -203,6 +206,7 @@ enum Answer: Equatable {
         case .closed: return address.code != nil ? nil : Complaint(text: "igor is at \(name), but doesn’t know this window yet. Run “igor open” over SSH on the Mac igor runs on, then enter the link it prints.")
         case .other, .moved: return Complaint(text: "Something answers at \(name), but it isn’t igor.")
         case .nobody: return Complaint(text: "Nobody answers at \(name). \(sshHelp(address.url) ?? "Is the address right, and is the Mac igor runs on awake?")")
+        case .silent: return Complaint(text: "This network doesn’t get through to \(name). Try another one, or a VPN.")
         case .offline: return Complaint(text: "You’re offline.")
         case .unsafe: return Complaint(text: "There’s no safe connection to \(name): its certificate isn’t right.")
         }
