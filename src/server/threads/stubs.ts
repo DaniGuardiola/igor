@@ -186,6 +186,9 @@ export function stubConnectors(): ConnectorsService {
       return []
     },
     watching() {},
+    lookedAt() {
+      return 0
+    },
     watchingAgain() {},
     async readyIds() {
       return []

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { after, before, beforeEach, test } from 'node:test'
+import { after, before, beforeEach, mock, test } from 'node:test'
 import type { Agent } from '@shared/types'
 import { bus } from '../bus'
 import { getDb, openDb } from '../db'
@@ -21,6 +21,7 @@ const WATCH: Record<string, ReturnType<Services['connectors']['watchable']>[numb
 }
 /** connectors whose first watch was set */
 const watched: string[] = []
+let lookedAt = Infinity
 let listener: ((e: ConnectorEvent) => void) | null = null
 const s = {
   conversation: {
@@ -39,6 +40,7 @@ const s = {
     watchable: (ids: string[]) => ids.filter((id) => WATCH[id]).map((id) => ({ id, watch: WATCH[id] })),
     // what there is of it is in the database by now
     watching: (id: string) => watched.push(schedulerStore.isWatched(id) ? id : `${id} too early`),
+    lookedAt: () => lookedAt,
     onEvent: (fn: (e: ConnectorEvent) => void) => {
       listener = fn
       return () => (listener = null)
@@ -71,6 +73,7 @@ beforeEach(() => {
   started.length = watched.length = 0
   queued.clear()
   running.clear()
+  lookedAt = Infinity
   getDb().exec("DELETE FROM thread; DELETE FROM schedule; DELETE FROM watch; DELETE FROM todo; DELETE FROM kv WHERE key LIKE 'watch.batch.%';")
 })
 
@@ -109,6 +112,38 @@ test('recurring schedule advances; missed runs collapse; late runs say so', asyn
   const [after] = schedulerStore.listSchedules('ag1')
   assert.ok(Date.parse(after.nextRunAt!) > Date.now(), 'next run is in the future')
   assert.ok(after.lastRunAt)
+})
+
+test('a recurring schedule waits for its last run: one at a time, however long that takes', async () => {
+  await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
+  const due = async () => {
+    getDb()
+      .prepare('UPDATE schedule SET next_run_at = ?')
+      .run(new Date(Date.now() - 1000).toISOString())
+    await sched.tick()
+    assert.ok(Date.parse(schedulerStore.listSchedules('ag1')[0].nextRunAt!) > Date.now())
+  }
+  await due()
+  queued.add(started[0].threadId)
+  await due()
+  running.add(started[0].threadId)
+  queued.clear()
+  await due()
+  assert.equal(started.length, 1)
+  running.clear()
+  await due()
+  assert.equal(started.length, 2)
+})
+
+test('next times set by a clock that was years ahead are put right', async () => {
+  await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
+  const before = schedulerStore.listSchedules('ag1')[0].nextRunAt
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2040-01-01T12:00:00Z') })
+  await sched.tick()
+  mock.timers.reset()
+  assert.match(schedulerStore.listSchedules('ag1')[0].nextRunAt!, /^2040/)
+  await sched.tick()
+  assert.equal(schedulerStore.listSchedules('ag1')[0].nextRunAt, before)
 })
 
 test('schedule validation messages', async () => {
@@ -224,6 +259,30 @@ test('expired watch runs its timeout task; without one it just expires', async (
   assert.match(started[0].reads, /timed out/)
   const statuses = (getDb().prepare('SELECT status FROM watch').all() as { status: string }[]).map((r) => r.status)
   assert.deepEqual(statuses, ['expired', 'expired'])
+})
+
+test('a watch ends only once its connector was looked at after its time', async () => {
+  const set = (hoursAgo: number) =>
+    getDb()
+      .prepare('UPDATE watch SET expires_at = ?')
+      .run(new Date(Date.now() - hoursAgo * 3600_000).toISOString())
+  const watch = () => call('watch', { source: 'mail', description: 'Reply from Ana', match: { from: 'ana@' }, task: 'Tell Sam what Ana replied.', on_timeout: 'Tell Sam that Ana has not replied.' })
+  await watch()
+  set(8)
+  // the Mac was asleep, or offline
+  lookedAt = Date.now() - 9 * 3600_000
+  await sched.tick()
+  assert.equal(started.length, 0)
+  listener!({ source: 'mail', kind: 'email-received', summary: 'Email from Ana', data: { fromAddress: 'ana@example.com' } })
+  await runs(1)
+  assert.match(started[0].reads, /Tell Sam what Ana replied/)
+  // it never could be
+  lookedAt = 0
+  await watch()
+  set(25)
+  await sched.tick()
+  await runs(2)
+  assert.match(started[1].reads, /couldn't look at mail then/)
 })
 
 test('watch validation and cancel', async () => {

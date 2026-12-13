@@ -226,6 +226,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
   const pollFailing = new Map<string, string>()
+  const lookedAt = new Map<string, number>()
   /** the owner's plugins from the index */
   const plugins = new Map<string, ConnectorDef>()
   /** said that the owner isn't signed in, and nothing changed since */
@@ -823,9 +824,11 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     if (h.state === 'needs_setup') return
     const ac = new AbortController()
     pollAborts.set(def.id, ac)
+    const began = Date.now()
     const deadline = setTimeout(() => ac.abort(), Math.min(src.intervalMs * 2, 120_000))
     try {
       await src.poll(emit, ac.signal)
+      lookedAt.set(def.id, began)
       if (pollFailing.has(def.id)) log.info(`${def.id} events: working again`)
       pollFailing.delete(def.id)
     } catch (e) {
@@ -1176,6 +1179,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       if (!stopped) schedulePoll(id, 0)
     },
     watchingAgain: syncPolls,
+    lookedAt: (id) => lookedAt.get(id) ?? 0,
 
     async readyIds() {
       return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)
