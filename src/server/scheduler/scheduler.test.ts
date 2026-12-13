@@ -30,7 +30,7 @@ const s = {
       return () => (listener = null)
     },
   },
-  agents: { get: () => null },
+  agents: { get: () => agent },
 } as unknown as Services
 
 const agent = { id: 'ag1', name: 'Juniper', mainThreadId: 'main1', connectors: ['mail', 'drive', 'beeper'] } as unknown as Agent
@@ -237,6 +237,23 @@ test('the first watch on a connector has it begin from now, the next ones leave 
   assert.equal(schedulerStore.isWatched('mail'), false)
   await on('mail', { from: 'ana@' })
   assert.deepEqual(watched, ['mail', 'beeper', 'mail'])
+})
+
+test('a watch says nothing while its assistant may not use the connector', async () => {
+  await call('watch', { source: 'mail', description: 'Reply from Ana', match: { from: 'ana@' }, task: 'Tell Sam what Ana replied.' })
+  const mail: ConnectorEvent = { source: 'mail', kind: 'email-received', summary: 'Email from Ana', data: { fromAddress: 'ana@x.com' } }
+  const connectors = agent.connectors
+  agent.connectors = ['beeper']
+  try {
+    listener!(mail)
+    await sleep(60)
+    assert.equal(started.length, 0)
+  } finally {
+    agent.connectors = connectors
+  }
+  listener!(mail)
+  await sleep(60)
+  assert.equal(started.length, 1)
 })
 
 test('todos: add, list, done', async () => {

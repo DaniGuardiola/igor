@@ -257,6 +257,8 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
     if (!spec) return
     for (const w of rows.map(toWatch)) {
       if (w.expiresAt && Date.parse(w.expiresAt) <= Date.now()) continue
+      // the owner may have taken the connector away from it since
+      if (!s.agents.get(w.agentId)?.connectors.includes(e.source)) continue
       if (!matches(spec, w.match, e)) continue
       const p = pending.get(w.id)
       if (p) {
