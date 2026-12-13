@@ -1,9 +1,12 @@
-import { memo } from 'react'
+import { createContext, memo, useContext } from 'react'
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown'
 import remend from 'remend'
 import { useCSSVariable, useUniwind } from 'uniwind'
 import { withoutHalfTable, withoutPictures } from '@client/markdown'
 import { follow } from './actions'
+import { source } from './source'
+
+const picture = ({ url }: { url: string }) => source(url)
 
 const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-border', '--color-border-strong']
 
@@ -35,9 +38,13 @@ const CODE = {
   },
 }
 
+/** Whether a finger held on a text selects it. Not in a chat, where it is for the whole message. */
+export const Selectable = createContext(true)
+
 /** What an assistant writes. While it is still writing, what is half written is drawn as if it were finished. */
 export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const [fg, muted, quiet, brand, border, strong] = useCSSVariable(COLORS) as string[]
+  const selectable = useContext(Selectable)
   const words = withoutPictures(text)
   const code = { operator: fg, punctuation: fg, variable: fg, embedded: fg, ...(useUniwind().theme === 'dark' ? CODE.dark : CODE.light) }
   // the numbers of .prose-igor
@@ -47,9 +54,11 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
   return (
     <EnrichedMarkdownText
       flavor="github"
+      selectable={selectable}
       markdown={streaming ? remend(withoutHalfTable(words)) : words}
       streamingAnimation={streaming}
       enableTaskListItemToggle={false}
+      resolveImageSource={picture}
       onLinkPress={({ url }) => follow(url)}
       markdownStyle={{
         paragraph: body,
@@ -73,6 +82,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
           borderRadius: 12,
         },
         blockquote: { ...body, color: quiet, borderColor: strong, borderWidth: 2, gapWidth: 12, backgroundColor: 'transparent' },
+        image: { maxHeight: 288, resizeMode: 'contain', borderRadius: 12, marginTop: 0, marginBottom: 12 },
         taskList: { checkedColor: brand, checkmarkColor: '#fff', borderColor: strong, checkedTextColor: fg },
         thematicBreak: { color: border, height: 1, marginTop: 10, marginBottom: 22 },
       }}

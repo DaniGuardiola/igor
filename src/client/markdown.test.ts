@@ -24,6 +24,7 @@ test('what someone typed: every line stays one, and only links, code, lists and 
 
 test('pictures are links, and code that looks like one stays', () => {
   assert.equal(withoutPictures('![x](https://a.example/b.png) ![y][1]'), '[x](https://a.example/b.png) [y][1]')
+  assert.equal(withoutPictures('![x](/api/files/1) ![y](/api/service)'), '![x](/api/files/1) [y](/api/service)')
   for (const code of ['`![1]`', '```\nif (![1].length)\n```']) assert.equal(withoutPictures(code), code)
 })
 
