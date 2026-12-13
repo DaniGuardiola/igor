@@ -27,7 +27,8 @@ const config: ExpoConfig = {
     blockedPermissions: ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'CAMERA', 'USE_BIOMETRIC', 'USE_FINGERPRINT'].map((p) => `android.permission.${p}`),
   },
   plugins: [
-    'expo-router',
+    // its list of routes crashes the app, and any web page can open it
+    ['expo-router', { sitemap: false }],
     [
       'expo-font',
       {
