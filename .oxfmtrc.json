@@ -6,5 +6,5 @@
   "sortPackageJson": false,
   "sortTailwindcss": false,
   // Writing, and what the computer's image is made of: any change there makes everybody download a new one.
-  "ignorePatterns": ["**/*.md", "computer/**"]
+  "ignorePatterns": ["**/*.md", "computer/**", "mobile/uniwind-types.d.ts"]
 }

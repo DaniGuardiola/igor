@@ -5,3 +5,6 @@ dist
 .env*
 build
 .deps
+.expo
+mobile/android
+mobile/ios
