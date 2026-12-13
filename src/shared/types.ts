@@ -42,16 +42,39 @@ export interface Thread {
   title: string
   parentThreadId: string | null
   status: ThreadStatus
+  /** main: messages the owner hasn't seen */
+  unread: number
+  /** main: the last thing said, one line */
+  last: { text: string; at: string; role: 'user' | 'assistant' } | null
+  /** task: what started it; `id`: the schedule's or watch's */
+  from: { kind: TaskOrigin; id: string | null } | null
+  /** task: what its last run came to */
+  lastRun: TaskRun | null
   createdAt: string
   updatedAt: string
+}
+
+export type TaskOrigin = 'schedule' | 'watch' | 'helper'
+
+export interface TaskRun {
+  status: 'waiting' | 'running' | 'done' | 'stopped' | 'error'
+  /** waiting: for whom ("Claude"); null: its turn */
+  waitingFor: string | null
+  error: string | null
+  sentToUser: boolean
+  startedAt: string | null
+  endedAt: string | null
 }
 
 export type MessageRole = 'user' | 'assistant' | 'system'
 export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 'system' | 'takeover'
 
 export type MessagePart =
-  /** private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user) */
-  | { type: 'text'; text: string; private?: true }
+  /**
+   * private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user).
+   * problem: something went wrong, said by igor
+   */
+  | { type: 'text'; text: string; private?: true; problem?: true }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   /** an emoji the agent put on this (user) message */
@@ -68,8 +91,10 @@ export type MessagePart =
       result?: string
       status: 'running' | 'done' | 'error' | 'denied'
     }
-  /** a card the agent put in its reply (show_action): one button that navigates inside the app */
+  /** a card in a reply: one button that navigates inside the app */
   | ActionPart
+  /** the owner wrote this message here, mid-turn */
+  | { type: 'interjection'; messageId: string }
 
 /** How a call of a connector's tool reads in the chat. */
 export interface ToolWords {
@@ -82,13 +107,15 @@ export interface ToolWords {
 }
 
 /** What an action card's button opens. Cards only navigate (or open a dialog); they never change anything. */
-export const ACTION_KINDS = ['open_connector', 'add_connector', 'connect_matrix', 'sign_in_brain', 'open_settings', 'open_assistant_settings', 'open_computer'] as const
+export const ACTION_KINDS = ['open_connector', 'add_connector', 'connect_matrix', 'sign_in_brain', 'open_settings', 'open_assistant_settings', 'open_computer', 'take_over'] as const
 export type ActionKind = (typeof ACTION_KINDS)[number]
+/** the ones an assistant can post (show_action); a takeover has its own tool */
+export const TOOL_ACTION_KINDS = ACTION_KINDS.filter((k) => k !== 'take_over')
 
 export interface ActionPart {
   type: 'action'
   action: ActionKind
-  /** open_connector: a connector id; sign_in_brain: a BrainId; otherwise absent. Validated by the server. */
+  /** open_connector: a connector id; sign_in_brain: a BrainId; take_over: the takeover's token; otherwise absent. Validated by the server. */
   target?: string
   /** the card's title, ≤ 60 chars ("Connect your calendar") */
   title: string
@@ -117,6 +144,8 @@ export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlu
       return `/a/${encodeURIComponent(agentSlug)}/settings`
     case 'open_computer':
       return '/computer'
+    case 'take_over':
+      return `/takeover/${encodeURIComponent(part.target ?? '')}`
   }
 }
 
@@ -127,6 +156,12 @@ export interface Message {
   parts: MessagePart[]
   source: MessageSource
   runId: string | null
+  /** the background task that sent it */
+  taskId: string | null
+  /** ask_agent: the assistant that wrote it */
+  fromAgent: string | null
+  /** what only the model reads: where it came from */
+  context: string | null
   createdAt: string
 }
 
@@ -143,6 +178,8 @@ export interface Approval {
   /** details shown when expanded (the full args, rendered readably) */
   detail: string
   effect: ToolEffect
+  /** "always" can be the answer */
+  canAlways: boolean
   status: 'pending' | 'approved' | 'denied' | 'expired'
   createdAt: string
   resolvedAt: string | null
@@ -325,11 +362,16 @@ export interface BrainAccount {
 export interface Schedule {
   id: string
   agentId: string
+  /** a few words: "Morning briefing" */
+  title: string
   /** what the agent should do when it fires, self-contained */
   task: string
   /** ISO time for one-off, or cron expression for recurring */
   when: string
   recurring: boolean
+  /** recurring, in words: "Weekdays at 8:00"; '' for one-off */
+  rhythm: string
+  paused: boolean
   nextRunAt: string | null
   lastRunAt: string | null
   enabled: boolean
@@ -350,6 +392,9 @@ export interface Watch {
   /** what to do if nothing matches by expiresAt */
   onTimeout: string | null
   expiresAt: string | null
+  /** it goes on after it fired */
+  repeat: boolean
+  lastFiredAt: string | null
   status: 'active' | 'fired' | 'expired' | 'cancelled'
   createdAt: string
 }
@@ -358,6 +403,7 @@ export interface Todo {
   id: string
   agentId: string
   text: string
+  /** "2026-12-13", or with a time: "2026-12-13T18:00", in the owner's zone (due.ts reads it) */
   due: string | null
   done: boolean
   createdAt: string
@@ -367,11 +413,15 @@ export interface Todo {
 export interface ComputerStatus {
   state: 'running' | 'starting' | 'stopped' | 'unavailable'
   detail: string | null
+  /** the last start or setup failed, and `detail` says why */
+  failed: boolean
   /**
    * URL of the live view (iframe src), for where this request came from: igor's own local address on
    * this Mac, settings computer.viewOrigin through the tunnel. null: it can't be shown there.
    */
   viewUrl: string | null
+  /** why there's no viewUrl: no address for it out there, or its port is taken here */
+  noView: 'address' | 'port' | null
   takeover: Takeover | null
   /** what a start or update in progress is doing (the first one takes minutes) */
   setup?: ComputerSetup | null
@@ -390,6 +440,7 @@ export interface ComputerSetup {
   fraction: number | null
   /** "1.1 of 2.4 GB", "step 5/14" */
   progress: string | null
+  secondsLeft: number | null
 }
 
 export interface ComputerImageStatus {
@@ -420,6 +471,17 @@ export interface MemoryFile {
   title: string
   size: number
   updatedAt: string
+}
+
+/** A message that was looked for (GET /api/search) */
+export interface SearchHit {
+  threadId: string
+  agentId: string
+  messageId: string
+  role: 'user' | 'assistant'
+  at: string
+  /** around the first place it was found, in pieces */
+  excerpt: { text: string; hit: boolean }[]
 }
 
 /** Who igor works for. Unknown (null) until a name is saved (by the owner or set_owner_profile). */

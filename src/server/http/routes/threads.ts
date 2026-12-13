@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { MessagesPage } from '@shared/api'
 import type { ThreadEvent } from '@shared/types'
 import { bus } from '../../bus'
+import { errMsg } from '../../connectors/common'
 import { getFile } from '../../files'
 import type { Services } from '../../services'
 import { runStartSeq } from '../../threads/threads'
@@ -38,7 +39,7 @@ export function threadRoutes(api: Hono, s: Services) {
     const start = running ? runStartSeq(id) : null
     const lastSeq = start != null ? start - 1 : s.threads.lastSeq(id)
     const page = s.threads.messages(id, { before, limit })
-    const body: MessagesPage = { ...page, running, lastSeq }
+    const body: MessagesPage = { ...page, hasNewer: false, running, lastSeq }
     return c.json(body)
   })
   api.post('/threads/:id/messages', async (c) => {
@@ -50,6 +51,20 @@ export function threadRoutes(api: Hono, s: Services) {
   })
   api.post('/threads/:id/interrupt', async (c) => {
     await s.conversation.interrupt(threadOr404(s, c.req.param('id')).id)
+    return c.json({ ok: true })
+  })
+  api.post('/threads/:id/read', async (c) => {
+    const { at } = await json(c.req, z.object({ at: z.iso.datetime() }))
+    s.threads.markRead(threadOr404(s, c.req.param('id')).id, at)
+    return c.json({ ok: true })
+  })
+  api.post('/threads/:id/retry', (c) => {
+    const { id } = threadOr404(s, c.req.param('id'))
+    try {
+      s.conversation.retry(id)
+    } catch (e) {
+      throw new HttpError(409, errMsg(e))
+    }
     return c.json({ ok: true })
   })
   api.get('/threads/:id/stream', (c) => {

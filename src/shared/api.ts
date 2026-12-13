@@ -70,11 +70,40 @@ export interface OwnerProfileInput {
   about?: string
   /** the owner's Matrix ID ("@you:beeper.com"); absent = keep, null or "" = clear; 400 when malformed */
   matrixUserId?: string | null
+  /** `about` as it was when it was opened: 409 when it has changed since */
+  aboutWas?: string
+}
+
+export interface NewTodo {
+  text: string
+  /** "2026-12-13" or "2026-12-13T18:00" */
+  due?: string | null
+}
+
+export interface TodoPatch extends Partial<NewTodo> {
+  done?: boolean
+}
+
+/** A new note: igor finds it a file name from its title */
+export interface NewMemoryFile {
+  title: string
+  scope: MemoryFile['scope']
+  /** agent scope: whose */
+  agentId?: string
+}
+
+/** 409 of PUT /api/memory/file and /api/profile with `was`: somebody wrote meanwhile, and this is what's there */
+export interface ChangedMeanwhile {
+  error: string
+  content: string
 }
 
 export interface MessagesPage {
   messages: Message[]
+  /** there are older ones */
   hasMore: boolean
+  /** there are newer ones: the page was asked for with `around` or `after` */
+  hasNewer: boolean
   running: boolean
   /** seq of the last event in the thread log; stream with ?after=lastSeq */
   lastSeq: number
@@ -120,7 +149,7 @@ export interface UploadedFile {
  * POST   /api/backups/restore  { file, key? } → { restarts: boolean }  (400 when it doesn't open; else igor stops, and has it once it
  *                                              starts again: by itself, or by whoever started it in a terminal)
  * GET    /api/profile                       → OwnerProfile | null
- * PUT    /api/profile            OwnerProfileInput → OwnerProfile
+ * PUT    /api/profile            OwnerProfileInput → OwnerProfile   (409 ChangedMeanwhile with `aboutWas`)
  * GET    /api/agents                        → Agent[]
  * POST   /api/agents             CreateAgentInput → Agent (201)
  * GET    /api/agents/:id                    → AgentDetail
@@ -130,16 +159,25 @@ export interface UploadedFile {
  *                                    `matrixBotId: null` detaches; an empty name is a 400)
  * DELETE /api/agents/:id                    → { ok: true }
  * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12; incl. SVGs it drew)
- * GET    /api/agents/:id/tasks              → Thread[]            (background task threads, newest first)
- * GET    /api/agents/:id/schedules          → Schedule[]          (enabled ones, as list_schedules sees them)
+ * GET    /api/agents/:id/tasks?of=<id>      → Thread[]            (background tasks, newest first; `of`: the last runs of that schedule or watch)
+ * GET    /api/agents/:id/schedules          → Schedule[]          (enabled ones, as list_schedules sees them, and paused ones)
  * GET    /api/agents/:id/watches            → Watch[]             (active ones)
  * GET    /api/agents/:id/todos              → Todo[]              (open, then the 50 most recently done)
  * DELETE /api/schedules/:id                 → { ok: true }        (cancels it as cancel_schedule does; ok if already off)
  * DELETE /api/watches/:id                   → { ok: true }        (the same for watches; these and PATCH publish `thread.changed`)
- * PATCH  /api/todos/:id          { done: boolean } → Todo
+ * PATCH  /api/schedules/:id      { on: boolean } → Schedule       (off: paused, still listed; on: goes on, after a pause or a DELETE; 409 when
+ *                                                                a one-off's time has passed)
+ * POST   /api/schedules/:id/run             → { threadId }        (now, and the next time stays; 409 while its last run goes)
+ * PATCH  /api/watches/:id        { on: true } → Watch             (undoes a DELETE)
+ * POST   /api/agents/:id/todos   NewTodo    → Todo (201)          (400 for a due that isn't one)
+ * PATCH  /api/todos/:id          TodoPatch  → Todo
+ * DELETE /api/todos/:id                     → { ok: true }
  *
  * GET    /api/threads/:id                   → Thread
- * GET    /api/threads/:id/messages?before=<iso>&limit=<n> → MessagesPage (oldest→newest)
+ * GET    /api/threads/:id/messages?before=<iso>&limit=<n> → MessagesPage (oldest→newest; `after=<iso>` instead: the next ones;
+ *                                   `around=<message id>`: that one, with some from before and after it)
+ * POST   /api/threads/:id/read   { at: <iso> } → { ok: true }     (the owner has seen everything up to then; never goes back)
+ * POST   /api/threads/:id/retry             → { ok: true }        (a task that failed or was stopped, again from its start; 409 while it runs)
  * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message), what's left
  *                                   of the log first. Other events: `ready` { lastSeq } (that was all until now), `ping`,
  *                                   and `reset` (what came after <seq> isn't all there: read the messages again)
@@ -153,7 +191,10 @@ export interface UploadedFile {
  * POST   /api/transcribe            multipart (file: audio) → { text: string }
  *
  * GET    /api/approvals?agentId=<id>        → Approval[] (pending)
- * POST   /api/approvals/:id         { approved: boolean } → Approval
+ * POST   /api/approvals/:id         { approved: boolean, always?: boolean } → Approval  (always: that tool never asks again; 400 unless
+ *                                   it's a yes and `canAlways`)
+ *
+ * GET    /api/search?q=                     → SearchHit[]      (2 to 100 characters, in every assistant's main chat; newest first, ≤ 30)
  *
  * GET    /api/connectors                    → ConnectorInfo[] (what the owner has: connected, being connected, or their own)
  * GET    /api/plugins                       → PluginInfo[]    (the rest of what there is: built-ins, official ones by name, other people's by name)
@@ -242,9 +283,11 @@ export interface UploadedFile {
  * GET    /api/takeovers/:token              → Takeover
  * POST   /api/takeovers/:token/done { note?: string; outcome: 'done' | 'cant' } → Takeover
  *
- * GET    /api/memory?agentId=<id>           → MemoryFile[]  (shared + that agent's)
+ * GET    /api/memory?agentId=<id>&q=        → MemoryFile[]  (shared + that agent's; `q`: the ones with that in their text)
  * GET    /api/memory/file?path=<path>       → { path: string; content: string }
- * PUT    /api/memory/file           { path: string; content: string } → MemoryFile
+ * PUT    /api/memory/file           { path: string; content: string; was?: string } → MemoryFile  (`was`: the text it was opened with; 409
+ *                                   ChangedMeanwhile when that isn't what's there any more)
+ * POST   /api/memory/file           NewMemoryFile → MemoryFile (201; empty but for its title)
  * DELETE /api/memory/file?path=<path>       → { ok: true }
  *
  * GET    /api/events                        → text/event-stream of AppEvent (global "something changed")

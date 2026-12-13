@@ -15,8 +15,11 @@ import type {
   MatrixSetup,
   CreateAgentInput,
   MessagesPage,
+  NewMemoryFile,
+  NewTodo,
   OwnerProfileInput,
   PostMessageInput,
+  TodoPatch,
   UpdateAgentInput,
   UploadedFile,
 } from '@shared/api'
@@ -42,6 +45,7 @@ import type {
   PluginInfo,
   RemoteAccess,
   Schedule,
+  SearchHit,
   ServiceStatus,
   SetupState,
   Takeover,
@@ -59,6 +63,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** the answer, when it was JSON */
+    readonly body?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -73,10 +79,12 @@ const DEFAULT_TIMEOUT = 20_000
 /** Turn whatever the server or the network said into one human sentence. */
 async function errorFrom(res: Response): Promise<ApiError> {
   let detail = ''
+  let body: unknown
   try {
     const text = await res.text()
     try {
       const json = JSON.parse(text) as { error?: unknown; message?: unknown }
+      body = json
       const m = json.error ?? json.message
       detail = typeof m === 'string' ? m : ''
     } catch {
@@ -92,7 +100,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
     else if (res.status === 502 || res.status === 503 || res.status === 504) detail = "igor isn't answering right now. Is it running?"
     else detail = `Something went wrong (${res.status}).`
   }
-  return new ApiError(detail, res.status)
+  return new ApiError(detail, res.status, body)
 }
 
 interface RequestOptions {
@@ -156,16 +164,28 @@ export const api = {
   agentAvatars: (id: string) => request<AgentAvatarOption[]>(`/api/agents/${enc(id)}/avatars`),
   updateAgent: (id: string, input: UpdateAgentInput) => request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
   deleteAgent: (id: string) => request<{ ok: true }>(`/api/agents/${enc(id)}`, { method: 'DELETE' }),
-  tasks: (agentId: string) => request<Thread[]>(`/api/agents/${enc(agentId)}/tasks`),
+  /** `of`: the runs of one schedule or watch */
+  tasks: (agentId: string, of?: string) => request<Thread[]>(`/api/agents/${enc(agentId)}/tasks${q({ of })}`),
   schedules: (agentId: string) => request<Schedule[]>(`/api/agents/${enc(agentId)}/schedules`),
   watches: (agentId: string) => request<Watch[]>(`/api/agents/${enc(agentId)}/watches`),
   todos: (agentId: string) => request<Todo[]>(`/api/agents/${enc(agentId)}/todos`),
   deleteSchedule: (id: string) => request<{ ok: true }>(`/api/schedules/${enc(id)}`, { method: 'DELETE' }),
+  /** off: paused. on: again, after a pause or a delete */
+  setSchedule: (id: string, on: boolean) => request<Schedule>(`/api/schedules/${enc(id)}`, { method: 'PATCH', body: { on } }),
+  runSchedule: (id: string) => request<{ threadId: string }>(`/api/schedules/${enc(id)}/run`, { method: 'POST' }),
   deleteWatch: (id: string) => request<{ ok: true }>(`/api/watches/${enc(id)}`, { method: 'DELETE' }),
-  setTodoDone: (id: string, done: boolean) => request<Todo>(`/api/todos/${enc(id)}`, { method: 'PATCH', body: { done } }),
+  restoreWatch: (id: string) => request<Watch>(`/api/watches/${enc(id)}`, { method: 'PATCH', body: { on: true } }),
+  addTodo: (agentId: string, todo: NewTodo) => request<Todo>(`/api/agents/${enc(agentId)}/todos`, { body: todo }),
+  updateTodo: (id: string, patch: TodoPatch) => request<Todo>(`/api/todos/${enc(id)}`, { method: 'PATCH', body: patch }),
+  deleteTodo: (id: string) => request<{ ok: true }>(`/api/todos/${enc(id)}`, { method: 'DELETE' }),
 
   thread: (id: string) => request<Thread>(`/api/threads/${enc(id)}`),
-  messages: (threadId: string, opts: { before?: string; limit?: number } = {}) => request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q({ before: opts.before, limit: opts.limit })}`),
+  /** the newest ones; or before or after a time, or around a message */
+  messages: (threadId: string, opts: { before?: string; after?: string; around?: string; limit?: number } = {}) => request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q(opts)}`),
+  /** the owner has seen it up to then */
+  markRead: (threadId: string, at: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/read`, { body: { at } }),
+  retryTask: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
+  search: (query: string, signal?: AbortSignal) => request<SearchHit[]>(`/api/search${q({ q: query })}`, { signal }),
   postMessage: (threadId: string, input: PostMessageInput) => request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
   interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),
   streamPath: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
@@ -185,7 +205,8 @@ export const api = {
   },
 
   approvals: (agentId: string) => request<Approval[]>(`/api/approvals${q({ agentId })}`),
-  resolveApproval: (id: string, approved: boolean) => request<Approval>(`/api/approvals/${enc(id)}`, { body: { approved } }),
+  /** `always`: yes, and this tool doesn't ask again */
+  resolveApproval: (id: string, approved: boolean, always?: boolean) => request<Approval>(`/api/approvals/${enc(id)}`, { body: { approved, always } }),
 
   connectors: () => request<ConnectorInfo[]>('/api/connectors'),
   plugins: () => request<PluginInfo[]>('/api/plugins'),
@@ -284,9 +305,11 @@ export const api = {
   takeover: (token: string) => request<Takeover>(`/api/takeovers/${enc(token)}`),
   finishTakeover: (token: string, outcome: 'done' | 'cant', note?: string) => request<Takeover>(`/api/takeovers/${enc(token)}/done`, { body: { outcome, note } }),
 
-  memory: (agentId: string) => request<MemoryFile[]>(`/api/memory${q({ agentId })}`),
+  memory: (agentId: string, query?: string) => request<MemoryFile[]>(`/api/memory${q({ agentId, q: query })}`),
   memoryFile: (path: string) => request<{ path: string; content: string }>(`/api/memory/file${q({ path })}`),
-  saveMemoryFile: (path: string, content: string) => request<MemoryFile>('/api/memory/file', { method: 'PUT', body: { path, content } }),
+  /** `was`: the text it was opened with; 409 (`body.content`) when it isn't what's there any more */
+  saveMemoryFile: (path: string, content: string, was?: string) => request<MemoryFile>('/api/memory/file', { method: 'PUT', body: { path, content, was } }),
+  newMemoryFile: (note: NewMemoryFile) => request<MemoryFile>('/api/memory/file', { body: note }),
   deleteMemoryFile: (path: string) => request<{ ok: true }>(`/api/memory/file${q({ path })}`, { method: 'DELETE' }),
 }
 

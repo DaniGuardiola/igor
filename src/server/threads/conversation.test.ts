@@ -5,7 +5,7 @@ import { getDb } from '../db'
 import { saveFile } from '../files'
 import { bus } from '../bus'
 import type { Message, ThreadEvent } from '@shared/types'
-import { inputHeader, nudgeText } from './conversation'
+import { buildBrainInput, inputHeader, nudgeText } from './conversation'
 import { runStartSeq } from './threads'
 import type { FakeStep } from './fake-brain'
 
@@ -225,7 +225,7 @@ test('a background task that writes text without sending gets one nudge, and its
   const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing worth a message' }] : [{ text: "Dani doesn't need to see this one, so I'm not sending it." }]) } })
   try {
     const agent = await newAgent(k.s)
-    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Parcel check', task: 'check the parcel', source: 'schedule' })
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Parcel check', task: 'check the parcel', from: { kind: 'schedule', id: null } })
     await waitFor(() => runs(threadId).length === 2 && !k.s.conversation.isRunning(threadId))
     await sleep(30)
     assert.equal(k.brain.stats.inputs.length, 2)
@@ -245,7 +245,7 @@ test('a nudged task that replies with nothing stays quiet', async () => {
   const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing new' }] : []) } })
   try {
     const agent = await newAgent(k.s)
-    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Check', task: 'check', source: 'watch' })
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Check', task: 'check', from: { kind: 'watch', id: null } })
     await waitFor(() => runs(threadId).length === 2 && !k.s.conversation.isRunning(threadId))
     await sleep(30)
     assert.equal(k.outbound.length, 0)
@@ -261,7 +261,7 @@ test('a task that calls send_to_user is not nudged', async () => {
   })
   try {
     const agent = await newAgent(k.s)
-    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Reminder', task: 'remind sam', source: 'schedule' })
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Reminder', task: 'remind sam', from: { kind: 'schedule', id: null } })
     await waitFor(() => !k.s.conversation.isRunning(threadId) && runs(threadId).length === 1)
     await sleep(30)
     assert.equal(runs(threadId).length, 1)
@@ -289,7 +289,7 @@ test('a helper reports back to its parent thread; that turn is private, so only 
     const helper = await k.s.conversation.startTask(agent.id, {
       title: 'Flights',
       task: 'find flights',
-      source: 'agent',
+      from: { kind: 'helper', id: null },
       parentThreadId: agent.mainThreadId,
     })
     await waitFor(() => k.outbound.length === 1, 3000, 'relay')
@@ -357,13 +357,44 @@ test('a background failure is pushed to Sam once, and every failed task is still
   try {
     const agent = await newAgent(k.s)
     for (let i = 0; i < 2; i++) {
-      const t = await k.s.conversation.startTask(agent.id, { title: `Job ${i}`, task: 'x', source: 'schedule' })
+      const t = await k.s.conversation.startTask(agent.id, { title: `Job ${i}`, task: 'x', from: { kind: 'schedule', id: null } })
       await waitFor(() => runs(t).length === 1 && !k.s.conversation.isRunning(t))
     }
     assert.equal(k.outbound.length, 1)
     assert.match(textOf(k.outbound[0].message), /couldn't run\. Claude is signed out\./)
     const main = k.s.threads.messages(agent.mainThreadId).messages.map(textOf)
     assert.ok(main.some((t) => /“Job 1”.*couldn't run either/.test(t)))
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('where a message came from is for the model only, and kept beside the text', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    const m = await k.s.conversation.post(agent.mainThreadId, { text: 'any mail from the clinic?', context: '[message from Otto]', fromAgent: 'a-otto', source: 'agent' })
+    assert.deepEqual([textOf(m), m.context, m.fromAgent], ['any mail from the clinic?', '[message from Otto]', 'a-otto'])
+    assert.deepEqual(k.s.threads.findMessage(m.id), m)
+    assert.match(buildBrainInput([{ message: m, files: [] }], 'UTC').text, /\]\n\[message from Otto\]\nany mail from the clinic\?$/)
+    assert.equal(k.s.threads.recall(agent.id, 'otto').length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a task that failed can be tried again, but not while it runs', async () => {
+  let ok = false
+  const k = makeServices({ brain: { script: () => (ok ? [{ wait: 100 }, { text: 'done' }] : [{ error: 'no network' }]) } })
+  try {
+    const agent = await newAgent(k.s)
+    const t = await k.s.conversation.startTask(agent.id, { title: 'Job', task: 'x', from: { kind: 'schedule', id: 's-1' } })
+    await waitFor(() => runs(t)[0]?.status === 'error' && !k.s.conversation.isRunning(t))
+    ok = true
+    k.s.conversation.retry(t)
+    assert.throws(() => k.s.conversation.retry(t), /still going/)
+    await waitFor(() => runs(t).some((r) => r.status === 'done'))
+    assert.throws(() => k.s.conversation.retry(agent.mainThreadId), /Only a task/)
   } finally {
     await k.dispose()
   }
@@ -559,7 +590,7 @@ test('a Matrix message queued behind a web one gets its reply on Matrix', async 
   })
   try {
     const agent = await newAgent(k.s)
-    const task = await k.s.conversation.startTask(agent.id, { title: 'busy', task: 'x', source: 'schedule' })
+    const task = await k.s.conversation.startTask(agent.id, { title: 'busy', task: 'x', from: { kind: 'schedule', id: null } })
     await waitFor(() => k.brain.stats.active === 1)
     await k.s.conversation.post(agent.mainThreadId, { text: 'web one', source: 'web' })
     await k.s.conversation.post(agent.mainThreadId, { text: 'matrix two', source: 'matrix' })
@@ -639,7 +670,7 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
   })
   try {
     const agent = await newAgent(k.s)
-    const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', source: 'agent', parentThreadId: agent.mainThreadId })
+    const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', from: { kind: 'helper', id: null }, parentThreadId: agent.mainThreadId })
     const reports = () => k.s.threads.messages(agent.mainThreadId).messages.filter((m) => m.role === 'system').length
     await waitFor(() => reports() === 1, 3000, 'first report')
     await k.s.conversation.post(helper, { text: 'Sam finished on the computer: done.', source: 'takeover' })
@@ -802,12 +833,13 @@ test('background work waits while the brain is signed out, says so once, and run
     const agent = await newAgent(k.s)
     k.brain.state = 'signed_out'
     const tasks = [
-      await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', source: 'schedule' }),
-      await k.s.conversation.startTask(agent.id, { title: 'Parcel', task: 'check the parcel', source: 'watch' }),
+      await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', from: { kind: 'schedule', id: null } }),
+      await k.s.conversation.startTask(agent.id, { title: 'Parcel', task: 'check the parcel', from: { kind: 'watch', id: null } }),
     ]
     await waitFor(() => k.outbound.length === 1, 3000, 'the notice')
     await sleep(50)
     assert.deepEqual(tasks.flatMap(runs), [])
+    assert.deepEqual(tasks.map(k.s.conversation.waiting), [{ for: 'Claude' }, { for: 'Claude' }])
     assert.equal(k.outbound[0].kind, 'push')
     assert.match(textOf(k.outbound[0].message), /^Background tasks are waiting for Claude \(fake\)\. /)
     assert.equal(k.s.conversation.anyRunning(), false)
@@ -831,9 +863,9 @@ test('background work waits while the brain is signed out, says so once, and run
 test('a task queued behind the run cap when igor stops runs after the restart', async () => {
   const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: () => [{ wait: 5000 }] } })
   const agent = await newAgent(k.s)
-  const busy = await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', source: 'schedule' })
+  const busy = await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', from: { kind: 'schedule', id: null } })
   await waitFor(() => k.brain.stats.active === 1)
-  const queued = await k.s.conversation.startTask(agent.id, { title: 'Later', task: 'later', source: 'schedule' })
+  const queued = await k.s.conversation.startTask(agent.id, { title: 'Later', task: 'later', from: { kind: 'schedule', id: null } })
   await k.dispose()
   assert.equal(runs(queued).length, 0)
 
@@ -881,7 +913,7 @@ test("background work doesn't wait for a computer that isn't up: the run starts 
   try {
     const agent = await newAgent(k.s)
     k.brain.state = 'waiting'
-    const t = await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', source: 'schedule' })
+    const t = await k.s.conversation.startTask(agent.id, { title: 'Water plants', task: 'remind sam', from: { kind: 'schedule', id: null } })
     await waitFor(() => runs(t)[0]?.status === 'done', 3000, 'the task')
     assert.equal(k.outbound.filter((o) => /waiting for/.test(textOf(o.message))).length, 0)
   } finally {
@@ -892,10 +924,12 @@ test("background work doesn't wait for a computer that isn't up: the run starts 
 test('a task the owner stopped before it started is not picked up by a restart', async () => {
   const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: () => [{ wait: 5000 }] } })
   const agent = await newAgent(k.s)
-  await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', source: 'schedule' })
+  await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', from: { kind: 'schedule', id: null } })
   await waitFor(() => k.brain.stats.active === 1)
-  const stopped = await k.s.conversation.startTask(agent.id, { title: 'Later', task: 'later', source: 'schedule' })
+  const stopped = await k.s.conversation.startTask(agent.id, { title: 'Later', task: 'later', from: { kind: 'schedule', id: null } })
+  assert.deepEqual(k.s.conversation.waiting(stopped), { for: null })
   await k.s.conversation.interrupt(stopped)
+  assert.equal(k.s.conversation.waiting(stopped), null)
   await k.dispose()
 
   const k2 = makeServices()

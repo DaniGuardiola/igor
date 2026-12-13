@@ -37,6 +37,7 @@ function toApproval(r: Row): Approval {
     title: r.title,
     detail: r.detail,
     effect: r.effect as ToolEffect,
+    canAlways: false,
     status: r.status as Approval['status'],
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,

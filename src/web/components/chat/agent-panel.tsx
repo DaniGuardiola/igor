@@ -214,7 +214,7 @@ function Todos({ agent }: { agent: Agent }) {
     const prev = qc.getQueryData<Todo[]>(keys.todos(agent.id))
     qc.setQueryData(keys.todos(agent.id), (l: Todo[] | undefined) => l?.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)))
     try {
-      const updated = await api.setTodoDone(t.id, !t.done)
+      const updated = await api.updateTodo(t.id, { done: !t.done })
       qc.setQueryData(keys.todos(agent.id), (l: Todo[] | undefined) => l?.map((x) => (x.id === t.id ? updated : x)))
     } catch (e) {
       qc.setQueryData(keys.todos(agent.id), prev)

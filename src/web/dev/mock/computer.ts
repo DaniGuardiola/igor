@@ -1,10 +1,11 @@
 // The computer's state, its first start, and taking it over. Its panels are in ../mock-computer.ts.
 import type { Hono } from 'hono'
-import type { ComputerSetup, Takeover } from '../../../shared/types'
+import type { Agent, ComputerSetup, ComputerStatus, Takeover } from '../../../shared/types'
 import { mockComputerOn, mockImageStatus, registerComputerMock, resetComputerMock, setMockComputerOn } from '../mock-computer'
 import { agentById } from './agents'
-import { appEvent, SPEED } from './state'
-import { custom } from './threads'
+import { appEvent, nid, SPEED } from './state'
+import { message } from './talk'
+import { custom, say } from './threads'
 
 export let takeovers = new Map<string, Takeover>()
 
@@ -20,7 +21,10 @@ function mockSetup(): ComputerSetup | null {
   if (typeof setupAt !== 'number') return null
   let t = (Date.now() - setupAt) / SPEED
   for (const { step, ms } of SETUP) {
-    if (t < ms) return { step, fraction: step === 'download' ? t / ms : null, progress: step === 'download' ? `${((2.4 * t) / ms).toFixed(1)} of 2.4 GB` : null }
+    if (t < ms)
+      return step === 'download'
+        ? { step, fraction: t / ms, progress: `${((2.4 * t) / ms).toFixed(1)} of 2.4 GB`, secondsLeft: Math.ceil((ms - t) / 1000) }
+        : { step, fraction: null, progress: null, secondsLeft: null }
     t -= ms
   }
   setupAt = null
@@ -54,14 +58,41 @@ body{background:radial-gradient(120% 90% at 20% 10%,#3b4a6b 0%,#1d2333 55%,#1215
 <div class="win"><div class="chrome"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><div class="url">https://trains.example.com/journeys</div></div>
 <div class="page"><div class="h">Porto → Lisbon · 16 Jan</div><div class="row"></div><div class="row" style="width:45%"></div><div class="row" style="width:52%"></div><br><div class="cap"><div class="box"></div>I'm not a robot</div></div></div></body></html>`
 
+export const CAPTCHA = 'The train site wants a captcha before showing seats. Solve it and press Done.'
+
+/** An assistant needs the owner's hands: a card in the main chat, and the same when it's asked for in a task. */
+export function requestTakeover(agent: Agent, threadId: string, runId: string | null = null, token = nid('tk')): Takeover {
+  const takeover: Takeover = { id: token, agentId: agent.id, threadId, reason: CAPTCHA, status: 'requested', url: `/takeover/${token}`, createdAt: new Date().toISOString() }
+  takeovers.set(token, takeover)
+  custom(threadId, runId, 'igor.takeover', takeover)
+  say(
+    agent.mainThreadId,
+    message(agent.mainThreadId, {
+      role: 'assistant',
+      runId,
+      taskId: threadId === agent.mainThreadId ? null : threadId,
+      parts: [{ type: 'action', action: 'take_over', target: token, title: 'I need you on the computer', note: CAPTCHA }],
+    }),
+  )
+  appEvent({ type: 'computer.changed' })
+  return takeover
+}
+
+function status(): ComputerStatus {
+  const base = { detail: null, failed: false, viewUrl: '/computer/', noView: null, takeover: null, image: mockImageStatus() }
+  const setup = mockSetup()
+  if (setup) return { ...base, state: 'starting', detail: 'Getting the computer ready (first time only)', setup, viewUrl: null }
+  if (setupAt === 'failed') return { ...base, state: 'stopped', failed: true, detail: "The computer image isn't ready: couldn't download it (no internet connection).", viewUrl: null }
+  if (!mockComputerOn()) return { ...base, state: 'stopped' }
+  return { ...base, state: 'running', takeover: [...takeovers.values()].find((t) => t.status === 'requested' || t.status === 'active') ?? null }
+}
+
 export function computerRoutes(app: Hono) {
-  app.get('/api/computer', (c) => {
-    const active = [...takeovers.values()].find((t) => t.status === 'requested' || t.status === 'active') ?? null
-    const setup = mockSetup()
-    if (setup) return c.json({ state: 'starting', detail: 'Getting the computer ready (first time only)', setup, viewUrl: null, takeover: null, image: mockImageStatus() })
-    if (setupAt === 'failed') return c.json({ state: 'stopped', detail: "The computer image isn't ready: couldn't download it (no internet connection).", viewUrl: null, takeover: null })
-    if (!mockComputerOn()) return c.json({ state: 'stopped', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() })
-    return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: active, image: mockImageStatus() })
+  app.get('/api/computer', (c) => c.json(status()))
+  /** an assistant asks for your hands: POST /__mock/takeover/:agentId */
+  app.post('/__mock/takeover/:agentId', (c) => {
+    const agent = agentById(c.req.param('agentId'))
+    return agent ? c.json(requestTakeover(agent, agent.mainThreadId)) : c.json({ error: 'No such assistant.' }, 404)
   })
   /** screenshots of the computer being off: POST /__mock/computer/off (or on) */
   app.post('/__mock/computer/:state', (c) => {
@@ -73,13 +104,10 @@ export function computerRoutes(app: Hono) {
   })
   app.post('/api/computer/start', (c) => {
     setMockComputerOn(true)
-    if (setupAt === 'failed') {
-      setupAt = Date.now()
-      return c.json({ state: 'starting', detail: null, setup: mockSetup(), viewUrl: null, takeover: null })
-    }
-    return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() })
+    if (setupAt === 'failed') setupAt = Date.now()
+    return c.json(status())
   })
-  app.post('/api/computer/rollback', (c) => c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image: mockImageStatus() }))
+  app.post('/api/computer/rollback', (c) => c.json(status()))
   // Terminal (WebSocket, attached below) · Files · Health · What it sees
   registerComputerMock(
     app,
@@ -90,15 +118,7 @@ export function computerRoutes(app: Hono) {
     const t = takeovers.get(c.req.param('token'))
     if (t) return c.json(t)
     if (c.req.param('token') === 'demo') {
-      const demo: Takeover = {
-        id: 'demo',
-        agentId: 'a-juniper',
-        threadId: 't-juniper',
-        reason: 'The train site wants a captcha before showing seats. Solve it and press Done.',
-        status: 'requested',
-        url: '/takeover/demo',
-        createdAt: new Date().toISOString(),
-      }
+      const demo: Takeover = { id: 'demo', agentId: 'a-juniper', threadId: 't-juniper', reason: CAPTCHA, status: 'requested', url: '/takeover/demo', createdAt: new Date().toISOString() }
       takeovers.set('demo', demo)
       return c.json(demo)
     }

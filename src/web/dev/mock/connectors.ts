@@ -1,7 +1,9 @@
 // Connectors, and what the server would do with them.
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Hono } from 'hono'
 import { npmPackage } from '../../../shared/npm'
-import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, ConnectorTool, CustomTransport, FlowStep, ToolPolicy } from '../../../shared/types'
+import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, ConnectorTool, CustomTransport, FlowStep, PluginInfo, ToolPolicy } from '../../../shared/types'
 import { answerSchema, begin, flows, LINKS, running, stop } from '../mock-connect'
 import { agents } from './agents'
 import { appEvent, sleep } from './state'
@@ -23,7 +25,7 @@ const seed: ConnectorDetail[] = [
     id: 'mail',
     name: 'Proton Mail',
     description: 'Read, search, file and send mail from your Proton account.',
-    icon: 'mail',
+    icon: '/api/connectors/mail/icon',
     state: 'ready',
     stateDetail: null,
     ...NOTHING_NEW,
@@ -47,7 +49,7 @@ const seed: ConnectorDetail[] = [
     id: 'calendar',
     name: 'Proton Calendar',
     description: 'See your schedule and add, move or cancel events.',
-    icon: 'calendar',
+    icon: '/api/connectors/calendar/icon',
     state: 'ready',
     stateDetail: null,
     ...NOTHING_NEW,
@@ -68,7 +70,7 @@ const seed: ConnectorDetail[] = [
     id: 'beeper',
     name: 'Beeper',
     description: 'WhatsApp, Signal, Telegram and more, through Beeper Desktop.',
-    icon: 'message-circle',
+    icon: '/api/connectors/beeper/icon',
     state: 'ready',
     stateDetail: null,
     ...NOTHING_NEW,
@@ -90,7 +92,7 @@ const seed: ConnectorDetail[] = [
     id: 'drive',
     name: 'Proton Drive',
     description: 'Find, download and file documents.',
-    icon: 'hard-drive',
+    icon: '/api/connectors/drive/icon',
     state: 'ready',
     stateDetail: null,
     ...NOTHING_NEW,
@@ -110,7 +112,7 @@ const seed: ConnectorDetail[] = [
     id: 'pass',
     name: 'Proton Pass',
     description: 'Look up logins and one-time codes when a site asks.',
-    icon: 'key-round',
+    icon: '/api/connectors/pass/icon',
     state: 'needs_setup',
     stateDetail: 'Proton Pass is signed out.',
     ...NOTHING_NEW,
@@ -124,7 +126,7 @@ const seed: ConnectorDetail[] = [
     id: 'bank',
     name: 'Enable Banking',
     description: 'Read-only balances and transactions from your banks.',
-    icon: 'landmark',
+    icon: '/api/connectors/bank/icon',
     state: 'error',
     stateDetail: 'The bank consent expired on 2 Dec.',
     ...NOTHING_NEW,
@@ -142,7 +144,7 @@ const seed: ConnectorDetail[] = [
     id: 'findhub',
     name: 'Google Find Hub',
     description: 'Locate your phone, keys and other tagged things.',
-    icon: 'map-pin',
+    icon: '/api/connectors/findhub/icon',
     state: 'disabled',
     stateDetail: null,
     ...NOTHING_NEW,
@@ -156,7 +158,7 @@ const seed: ConnectorDetail[] = [
     id: 'c-notes',
     name: 'Notes',
     description: 'Search and edit the Markdown notes in my Documents folder.',
-    icon: 'plug',
+    icon: null,
     state: 'ready',
     stateDetail: null,
     ...NOTHING_NEW,
@@ -200,7 +202,29 @@ export function resetConnectors(fresh: boolean) {
 }
 
 const connectorById = (id: string) => connectors.find((k) => k.id === id)
-export const listConnectors = () => connectors.map(toInfo)
+/** what the owner has: their own, and what's connected or being connected */
+const had = (c: ConnectorDetail) => c.custom || c.state !== 'disabled' || !!c.link?.step
+export const listConnectors = () => connectors.filter(had).map(toInfo)
+
+const CATEGORY: Record<string, string> = { mail: 'mail', calendar: 'calendar', beeper: 'chat', drive: 'files', pass: 'passwords', bank: 'money', findhub: 'home' }
+/** other people's, to look at: they can't be connected here */
+const STORE: PluginInfo[] = [
+  { id: 'weather', name: 'Weather', description: 'The weather at home, or anywhere else.', icon: '/api/connectors/weather/icon', category: 'home', by: null, unofficial: false },
+  { id: 'tides', name: 'Tides', description: 'High and low water on any coast.', icon: '/api/connectors/tides/icon', category: 'home', by: 'acme', unofficial: false },
+  { id: 'rides', name: 'Rides', description: 'What a trip across town costs, and how long it takes.', icon: '/api/connectors/rides/icon', category: 'travel', by: 'acme', unofficial: true },
+]
+const plugins = (): PluginInfo[] => [
+  ...connectors.filter((c) => !had(c)).map((c) => ({ id: c.id, name: c.name, description: c.description, icon: c.icon!, category: CATEGORY[c.id]!, by: null, unofficial: false })),
+  ...STORE,
+]
+
+function icon(id: string): string | null {
+  const file = path.resolve(import.meta.dirname, `../../../../plugins/${id}/icon.svg`)
+  if (/^[a-z]+$/.test(id) && fs.existsSync(file)) return fs.readFileSync(file, 'utf8')
+  const hue = { bank: 175, tides: 215, rides: 20 }[id]
+  if (hue === undefined) return null
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.4" fill="hsl(${hue} 65% 40%)"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2"/></svg>`
+}
 const changed = () => appEvent({ type: 'connectors.changed' })
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -310,6 +334,12 @@ function applyConnectResult(x: ConnectorDetail, r: ConnectorTestResult) {
 
 export function connectorRoutes(app: Hono) {
   app.get('/api/connectors', (c) => c.json(listConnectors()))
+  app.get('/api/plugins', (c) => c.json(plugins()))
+  app.get('/api/connectors/:id/icon', (c) => {
+    const svg = icon(c.req.param('id'))
+    if (!svg) return c.json({ error: 'Icon not found.' }, 404)
+    return c.body(svg, 200, { 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" })
+  })
   app.get('/api/connectors/:id', (c) => {
     const x = connectorById(c.req.param('id'))
     return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
@@ -374,7 +404,7 @@ export function connectorRoutes(app: Hono) {
       id,
       name: body.name.trim(),
       description: body.description?.trim() ?? '',
-      icon: 'plug',
+      icon: null,
       state: 'starting',
       stateDetail: null,
       ...NOTHING_NEW,

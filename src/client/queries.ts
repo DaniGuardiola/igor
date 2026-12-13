@@ -1,5 +1,5 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
-import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, SetupState } from '@shared/types'
 import { api, humanError } from './api'
 import { host } from './host'
@@ -23,12 +23,13 @@ export const keys = {
   profile: ['profile'] as const,
   agents: ['agents'] as const,
   agent: (id: string) => ['agent', id] as const,
-  tasks: (agentId: string) => ['tasks', agentId] as const,
+  tasks: (agentId: string, of?: string) => (of ? (['tasks', agentId, of] as const) : (['tasks', agentId] as const)),
   schedules: (agentId: string) => ['schedules', agentId] as const,
   watches: (agentId: string) => ['watches', agentId] as const,
   todos: (agentId: string) => ['todos', agentId] as const,
   thread: (id: string) => ['thread', id] as const,
   approvals: (agentId: string) => ['approvals', agentId] as const,
+  search: (query: string) => ['search', query] as const,
   connectors: ['connectors'] as const,
   connector: (id: string) => ['connector', id] as const,
   brains: ['brains'] as const,
@@ -41,7 +42,7 @@ export const keys = {
   fileHistory: (path: string) => ['fileHistory', path] as const,
   agentSees: (id: string) => ['agentSees', id] as const,
   takeover: (token: string) => ['takeover', token] as const,
-  memory: (agentId: string) => ['memory', agentId] as const,
+  memory: (agentId: string, query?: string) => (query ? (['memory', agentId, query] as const) : (['memory', agentId] as const)),
   memoryFile: (path: string) => ['memoryFile', path] as const,
   avatars: (agentId: string) => ['avatars', agentId] as const,
   matrixAccounts: ['matrixAccounts'] as const,
@@ -111,11 +112,16 @@ export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: k
 
 export const useThreadMeta = (id: string | undefined) => useQuery({ queryKey: keys.thread(id ?? ''), queryFn: () => api.thread(id!), enabled: !!id, staleTime: 5_000 })
 
-export const useTasks = (agentId: string | undefined) => useQuery({ queryKey: keys.tasks(agentId ?? ''), queryFn: () => api.tasks(agentId!), enabled: !!agentId })
+/** `of`: the runs of one schedule or watch */
+export const useTasks = (agentId: string | undefined, of?: string) => useQuery({ queryKey: keys.tasks(agentId ?? '', of), queryFn: () => api.tasks(agentId!, of), enabled: !!agentId })
 export const useSchedules = (agentId: string | undefined) => useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => api.schedules(agentId!), enabled: !!agentId })
 export const useWatches = (agentId: string | undefined) => useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => api.watches(agentId!), enabled: !!agentId })
 export const useTodos = (agentId: string | undefined) => useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => api.todos(agentId!), enabled: !!agentId })
 export const useApprovals = (agentId: string | undefined) => useQuery({ queryKey: keys.approvals(agentId ?? ''), queryFn: () => api.approvals(agentId!), enabled: !!agentId })
+
+/** Messages with these words; nothing under two characters. What was found stays while the next words are looked for. */
+export const useSearch = (query: string) =>
+  useQuery({ queryKey: keys.search(query), queryFn: ({ signal }) => api.search(query, signal), enabled: query.length >= 2, placeholderData: keepPreviousData })
 
 export const useConnectors = () => useQuery({ queryKey: keys.connectors, queryFn: api.connectors })
 /**
@@ -141,7 +147,9 @@ export const useComputerHealth = (refetchInterval?: number) => useQuery({ queryK
 export const useFileRoots = () => useQuery({ queryKey: keys.fileRoots, queryFn: api.fileRoots })
 export const useFiles = (path: string) => useQuery({ queryKey: keys.files(path), queryFn: () => api.files(path) })
 export const useAgentSees = (id: string | undefined, enabled = true) => useQuery({ queryKey: keys.agentSees(id ?? ''), queryFn: () => api.agentSees(id!), enabled: !!id && enabled })
-export const useMemory = (agentId: string | undefined) => useQuery({ queryKey: keys.memory(agentId ?? ''), queryFn: () => api.memory(agentId!), enabled: !!agentId })
+/** `query`: the ones with that in their text */
+export const useMemory = (agentId: string | undefined, query?: string) =>
+  useQuery({ queryKey: keys.memory(agentId ?? '', query), queryFn: () => api.memory(agentId!, query), enabled: !!agentId, placeholderData: query ? keepPreviousData : undefined })
 
 /** Put a fresh copy of one connector everywhere it shows (the list, its page, setup). */
 export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorDetail) {

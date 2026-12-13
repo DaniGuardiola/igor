@@ -1,7 +1,7 @@
 // Action cards (show_action): a card in the assistant's reply with one button that opens a place in
 // the app. The tool checks the call; the run's fold turns the same arguments into the message part.
 import { PLUGIN_ID } from '@shared/plugin'
-import { ACTION_KINDS, type ActionKind, type ActionPart } from '@shared/types'
+import { TOOL_ACTION_KINDS, type ActionKind, type ActionPart } from '@shared/types'
 import { idFrom } from '../connectors/custom'
 import { BUILTINS } from '../plugins/builtin'
 
@@ -21,7 +21,7 @@ function connectionId(target: string): string {
 export function normalizeAction(args: unknown): ActionPart | string {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   const action = typeof a.action === 'string' ? (a.action.trim() as ActionKind) : ''
-  if (!ACTION_KINDS.includes(action as ActionKind)) return `action must be one of: ${ACTION_KINDS.join(', ')}.`
+  if (!TOOL_ACTION_KINDS.some((k) => k === action)) return `action must be one of: ${TOOL_ACTION_KINDS.join(', ')}.`
   const title = typeof a.title === 'string' ? a.title.replace(/\s+/g, ' ').trim() : ''
   if (!title) return 'title is required (a few words, like "Connect your calendar").'
   if (title.length > ACTION_TITLE_MAX) return `title is too long (${ACTION_TITLE_MAX} characters max).`

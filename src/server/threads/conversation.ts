@@ -203,6 +203,7 @@ export function buildBrainInput(items: { message: Message; files: StoredFile[] }
       .join('\n')
       .trim()
     const lines = [inputHeader(message, nowDate, timezone)]
+    if (message.context) lines.push(message.context)
     if (text) lines.push(text)
     for (const f of files) {
       if (isImage(f.mime)) {
@@ -217,9 +218,11 @@ export function buildBrainInput(items: { message: Message; files: StoredFile[] }
   return images.length ? { text: blocks.join('\n\n'), images } : { text: blocks.join('\n\n') }
 }
 
+const brainName = (brain: BrainId) => (brain === 'chatgpt' ? 'ChatGPT' : 'Claude')
+
 /** Turn a thrown brain/setup error into one calm line for the thread. */
 function describeError(e: unknown, brain: BrainId): string {
-  const name = brain === 'chatgpt' ? 'ChatGPT' : 'Claude'
+  const name = brainName(brain)
   const msg = e instanceof Error ? e.message : String(e)
   if (e instanceof TimeoutError) return `${name} didn't respond in time (${msg}). Try again in a moment.`
   // brains already phrase their errors for people ("Claude is signed out — …"): keep those as they are
@@ -470,13 +473,13 @@ export function createConversation(
   function storeInput(threadId: string, msg: IncomingMessage, role: 'user' | 'system'): QueuedInput {
     const files = getFiles(msg.fileIds)
     const parts: MessagePart[] = []
-    const text = (msg.text ?? '').trim()
+    const text = msg.text.trim()
     if (text) parts.push({ type: 'text', text })
     for (const f of files) {
       assignFileThread(f.id, threadId)
       parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
     }
-    const message = s.threads.addMessage({ id: msg.id, threadId, role, parts, source: msg.source, runId: null, externalId: msg.externalId ?? null })
+    const message = s.threads.addMessage({ id: msg.id, threadId, role, parts, source: msg.source, runId: null, context: msg.context, fromAgent: msg.fromAgent, externalId: msg.externalId })
     custom(threadId, null, IgorEvent.userMessage, message)
     return { message, files, kind: 'message' }
   }
@@ -929,7 +932,7 @@ export function createConversation(
 
   /** input only the brain reads: never stored or shown */
   function unstored(threadId: string, text: string): Message {
-    return { id: `note-${nanoid(10)}`, threadId, role: 'system', parts: [{ type: 'text', text }], source: 'system', runId: null, createdAt: now() }
+    return { id: `note-${nanoid(10)}`, threadId, role: 'system', parts: [{ type: 'text', text }], source: 'system', runId: null, taskId: null, fromAgent: null, context: null, createdAt: now() }
   }
 
   /** the owner wrote into a turn that started without them: it's theirs now, and its reply reaches them */
@@ -946,7 +949,7 @@ export function createConversation(
     if (!thread) throw new Error('Thread not found.')
     const before = (msg.id && s.threads.findMessage(msg.id)) || (msg.externalId && s.threads.findByExternalId(msg.externalId))
     if (before) return before
-    if (!(msg.text ?? '').trim() && !getFiles(msg.fileIds).length) throw new Error('The message is empty.')
+    if (!msg.text.trim() && !msg.context && !getFiles(msg.fileIds).length) throw new Error('The message is empty.')
     const item = storeInput(threadId, msg, msg.source === 'system' ? 'system' : 'user')
     if (msg.source === 'takeover' && thread.kind === 'task') item.trigger = takeoverTrigger(thread)
     if (stopping) return item.message
@@ -1014,9 +1017,27 @@ export function createConversation(
     async startTask(agentId, o) {
       const agent = s.agents.get(agentId)
       if (!agent) throw new Error('Agent not found.')
-      const thread = s.threads.createTask(agentId, o.title, o.parentThreadId ?? null)
-      await post(thread.id, { text: o.task, source: o.source })
+      const thread = s.threads.createTask(agentId, o.title, o.parentThreadId ?? null, o.from)
+      await post(thread.id, { text: o.task, context: o.context, source: o.from.kind === 'helper' ? 'agent' : o.from.kind })
       return thread.id
+    },
+
+    retry(threadId) {
+      if (s.threads.get(threadId)?.kind !== 'task') throw new Error('Only a task can be tried again.')
+      if (actors.has(threadId)) throw new Error('It’s still going.')
+      const first = db().prepare('SELECT id FROM message WHERE thread_id = ? ORDER BY created_at, rowid LIMIT 1').get(threadId) as { id: string } | undefined
+      const message = first && s.threads.findMessage(first.id)
+      if (!message) throw new Error('There’s nothing to try again.')
+      const a = actorFor(threadId)
+      a.queue.push({ message, files: [], kind: 'message' })
+      pump(a)
+    },
+
+    waiting(threadId) {
+      const a = actors.get(threadId)
+      if (!a?.queue.length || a.run) return null
+      const agent = held.has(threadId) ? s.agents.get(s.threads.get(threadId)?.agentId ?? '') : null
+      return { for: agent ? brainName(agent.brain) : null }
     },
 
     async interrupt(threadId) {

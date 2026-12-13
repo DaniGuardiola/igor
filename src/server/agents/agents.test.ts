@@ -121,7 +121,7 @@ test('remove deletes rows and moves the files aside', async () => {
     await k.s.agents.remove(agent.id)
     assert.equal(k.s.agents.get(agent.id), null)
     assert.equal(k.s.threads.get(agent.mainThreadId), null)
-    assert.equal(k.s.threads.search(agent.id, 'hello').length, 0)
+    assert.equal(k.s.threads.recall(agent.id, 'hello').length, 0)
     assert.equal(fs.existsSync(path.join(testHome, 'agents', 'temp')), false)
     assert.ok(fs.readdirSync(path.join(testHome, 'agents', '.deleted')).some((d) => d.startsWith('temp-')))
   } finally {

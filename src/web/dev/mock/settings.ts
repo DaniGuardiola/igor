@@ -1,6 +1,6 @@
 // The owner, igor itself, and its address on the web.
 import type { Hono } from 'hono'
-import type { OwnerProfileInput } from '../../../shared/api'
+import type { ChangedMeanwhile, OwnerProfileInput } from '../../../shared/api'
 import type { CommandStatus, OwnerProfile, RemoteAccess, ServiceStatus, SetupState } from '../../../shared/types'
 import { mockPid } from '../mock-backups'
 import { agents } from './agents'
@@ -87,6 +87,9 @@ export function settingsRoutes(app: Hono) {
     const input = (await c.req.json()) as OwnerProfileInput
     const name = input.name?.trim()
     if (!name) return c.json({ error: 'Tell us what to call you.' }, 400)
+    const about = memory.get('shared/USER.md')?.content ?? ''
+    if (input.aboutWas !== undefined && input.about !== undefined && input.aboutWas !== about)
+      return c.json({ error: 'Somebody changed this meanwhile.', content: about } satisfies ChangedMeanwhile, 409)
     owner = {
       name,
       timezone: input.timezone ?? owner?.timezone ?? ownerTz,

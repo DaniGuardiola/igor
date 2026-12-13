@@ -27,7 +27,7 @@ s.conversation = {
   post: async (threadId: string, msg: any) => (posted.push({ threadId, msg }), { id: 'p1' }),
   startTask: async (agentId: string, opts: any) => (tasks.push({ agentId, ...opts }), 'task-thread-1'),
 } as any
-s.threads.search = ((agentId: string, q: string) => (q.includes('sushi') ? [{ threadId: 't', messageId: 'm', snippet: 'we talked about sushi', createdAt: '2026-12-01T10:00:00Z' }] : [])) as any
+s.threads.recall = ((agentId: string, q: string) => (q.includes('sushi') ? [{ threadId: 't', messageId: 'm', snippet: 'we talked about sushi', createdAt: '2026-12-01T10:00:00Z' }] : [])) as any
 
 const tools = igorTools(s, agent)
 const byName = (n: string) => tools.find((t) => t.name === n)!
@@ -146,7 +146,7 @@ test('recall searches memory notes and past messages', async () => {
 test('delegate starts a task thread with the brief and returns at once', async () => {
   const r = await call('delegate', { title: 'Find flights', brief: 'Find MAD→LHR flights on 12 Dec' })
   assert.match(txt(r), /Helper started \(task-thread-1\)/)
-  assert.deepEqual(tasks.at(-1), { agentId: agent.id, title: 'Find flights', task: 'Find MAD→LHR flights on 12 Dec', source: 'agent', parentThreadId: 'task-thread-x' })
+  assert.deepEqual(tasks.at(-1), { agentId: agent.id, title: 'Find flights', task: 'Find MAD→LHR flights on 12 Dec', from: { kind: 'helper', id: null }, parentThreadId: 'task-thread-x' })
 })
 
 test("ask_agent posts into the other agent's main thread with a sender header", async () => {

@@ -2,167 +2,102 @@
 //   contains "email" or "send" → tool steps, then an approval card that waits for an answer
 //   contains "captcha" or "book" → asks for your hands (takeover)
 //   anything else → thinking, two tool steps, streamed answer
+// What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
-import { streamSSE } from 'hono/streaming'
-import type { PostMessageInput } from '../../../shared/api'
+import type { MessagesPage, PostMessageInput } from '../../../shared/api'
 import { toolWords } from '../../../shared/tool-labels'
-import type { Agent, Approval, Message, MessagePart, News, Takeover, Thread, ThreadEvent } from '../../../shared/types'
+import type { Agent, Message, MessagePart, News, SearchHit, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
-import { approvals } from './approvals'
+import { approvals, askFor } from './approvals'
 import { brainById } from './brains'
-import { takeovers } from './computer'
+import { CAPTCHA, requestTakeover } from './computer'
 import { connectors } from './connectors'
 import { files } from './files'
 import { profile } from './settings'
-import { ago, appEvent, nid, sleep } from './state'
+import { appEvent, eventStream, nid, sleep } from './state'
+import { message, READ, said } from './talk'
+import { taskById, taskChanged, taskTalk } from './tasks'
 
 type Listener = (ev: ThreadEvent) => void
 interface ThreadLog {
   events: ThreadEvent[]
   listeners: Set<Listener>
   messages: Message[]
-  running: AbortController | null
+  /** the turn that's going, and what it has so far */
+  running: { abort(): void; parts: MessagePart[] } | null
 }
 
 export let threads = new Map<string, ThreadLog>()
 
+/** when the owner last looked at a main chat */
+let readAt: Record<string, string> = {}
+
 export function resetThreads() {
   for (const t of threads.values()) t.running?.abort()
   threads = new Map()
-}
-
-let msgSeq = 0
-const mid = () => `m${++msgSeq}`
-
-function seedMessages(threadId: string): Message[] {
-  if (threadId !== 't-juniper') {
-    return threadId === 't-otto'
-      ? [
-          {
-            id: mid(),
-            threadId,
-            role: 'assistant',
-            source: 'schedule',
-            runId: 'rn1',
-            createdAt: ago(60 * 3),
-            parts: [{ type: 'text', text: 'Morning sweep done. Two things need you: **Riley** asked if Friday dinner is still on, and the landlord wants the meter reading by Wednesday.' }],
-          },
-        ]
-      : []
-  }
-  return [
-    {
-      id: mid(),
-      threadId,
-      role: 'user',
-      source: 'web',
-      runId: null,
-      createdAt: ago(60 * 26),
-      parts: [{ type: 'text', text: 'can you find the electricity bill from november and file it' }],
-    },
-    {
-      id: mid(),
-      threadId,
-      role: 'assistant',
-      source: 'web',
-      runId: 'r-old1',
-      createdAt: ago(60 * 26 - 1),
-      parts: [
-        {
-          type: 'tool',
-          toolCallId: 'c1',
-          name: 'mail_query',
-          args: '{"query":"from:example-energy november bill"}',
-          result: '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32',
-          status: 'done',
-        },
-        { type: 'tool', toolCallId: 'c2', name: 'drive_upload', args: '{"path":"Finance/2026/Electricity 2026-11.pdf"}', result: 'Uploaded', status: 'done' },
-        {
-          type: 'text',
-          text: 'Filed it in Drive under **Finance/2026** as "Electricity 2026-11.pdf". It\'s **$64.32**, charged to your bank account on 5 Dec.',
-        },
-      ],
-    },
-    {
-      id: mid(),
-      threadId,
-      role: 'user',
-      source: 'matrix',
-      runId: null,
-      createdAt: ago(55),
-      parts: [{ type: 'text', text: 'what do i have tomorrow?' }],
-    },
-    {
-      id: mid(),
-      threadId,
-      role: 'assistant',
-      source: 'matrix',
-      runId: 'r-old2',
-      createdAt: ago(54),
-      parts: [
-        { type: 'tool', toolCallId: 'c3', name: 'calendar_list_events', args: '{"from":"2026-12-07","to":"2026-12-07"}', result: '3 events', status: 'done' },
-        {
-          type: 'text',
-          text: 'Three things:\n\n- **10:00** dentist, Bright Smile Dental (12 Main Street)\n- **13:30** lunch with Riley at Corner Bistro\n- **18:00** tennis with Jordan\n\nThe dentist is 25 min away by bike, so leave by 9:30.',
-        },
-      ],
-    },
-    {
-      id: mid(),
-      threadId,
-      role: 'assistant',
-      source: 'schedule',
-      runId: 'r-old3',
-      createdAt: ago(12),
-      parts: [{ type: 'text', text: "Reminder: the car's inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?" }],
-    },
-  ]
-}
-
-const tasks: Record<string, Thread[]> = {
-  'a-juniper': [
-    { id: 'tt-1', agentId: 'a-juniper', kind: 'task', title: 'Watching for the headphones refund', parentThreadId: 't-juniper', status: 'running', createdAt: ago(90), updatedAt: ago(2) },
-    { id: 'tt-2', agentId: 'a-juniper', kind: 'task', title: 'Morning briefing', parentThreadId: 't-juniper', status: 'idle', createdAt: ago(60 * 9), updatedAt: ago(60 * 9 - 2) },
-    { id: 'tt-3', agentId: 'a-juniper', kind: 'task', title: 'Compare flights to Lisbon for January', parentThreadId: 't-juniper', status: 'idle', createdAt: ago(60 * 30), updatedAt: ago(60 * 29) },
-  ],
-}
-
-function taskMessages(threadId: string): Message[] {
-  return [
-    {
-      id: mid(),
-      threadId,
-      role: 'system',
-      source: 'system',
-      runId: null,
-      createdAt: ago(60 * 9),
-      parts: [{ type: 'text', text: 'Scheduled: morning briefing at 8:00' }],
-    },
-    {
-      id: mid(),
-      threadId,
-      role: 'assistant',
-      source: 'schedule',
-      runId: 'rt1',
-      createdAt: ago(60 * 9 - 2),
-      parts: [
-        { type: 'tool', toolCallId: 'x1', name: 'calendar_list_events', args: '{"day":"today"}', result: '2 events', status: 'done' },
-        { type: 'tool', toolCallId: 'x2', name: 'mail_query', args: '{"query":"is:unread newer_than:1d"}', result: '14 unread, 2 important', status: 'done' },
-        { type: 'tool', toolCallId: 'x3', name: 'send_to_user', args: '{"text":"Morning! Two meetings today…"}', result: 'Sent', status: 'done' },
-        { type: 'text', text: 'Sent the briefing.' },
-      ],
-    },
-  ]
+  readAt = { ...READ }
 }
 
 function log(threadId: string): ThreadLog {
   let t = threads.get(threadId)
   if (!t) {
-    const messages = threadId.startsWith('tt-') ? taskMessages(threadId) : seedMessages(threadId)
-    t = { events: [], listeners: new Set(), messages, running: null }
+    const task = taskById(threadId)
+    t = { events: [], listeners: new Set(), messages: task ? taskTalk(task) : said(threadId), running: null }
+    // one that was going when the mock started: until it's stopped
+    if (task?.lastRun?.status === 'running') t.running = { parts: [], abort: () => stopped(task) }
     threads.set(threadId, t)
   }
   return t
+}
+
+function stopped(task: Thread) {
+  log(task.id).running = null
+  Object.assign(task, { status: 'idle', lastRun: { ...task.lastRun, status: 'stopped', waitingFor: null, endedAt: new Date().toISOString() } })
+  custom(task.id, `r-${task.id}`, 'igor.run', { runId: `r-${task.id}`, status: 'interrupted' })
+  taskChanged(task)
+}
+
+/** the assistant a main chat or a task belongs to */
+const agentOf = (threadId: string) => agents.find((a) => a.mainThreadId === threadId || a.id === taskById(threadId)?.agentId)
+
+/** what the owner can see of a message, without its Markdown: its words, or what else there is */
+function visible(m: Message): string {
+  const words = m.parts.map((p) => (p.type === 'text' && !p.private ? p.text : '')).join(' ')
+  const rest = m.parts.map((p) => (p.type === 'action' ? p.title : p.type === 'file' ? p.name : '')).join(' ')
+  return (words.trim() || rest)
+    .replace(/[*_`#>|]|\[[ x]\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+const oneLine = (m: Message) => visible(m).slice(0, 140)
+const unreadOf = (threadId: string) => log(threadId).messages.filter((m) => m.role === 'assistant' && m.createdAt > (readAt[threadId] ?? '') && visible(m))
+
+function main(agent: Agent): Thread {
+  const id = agent.mainThreadId
+  const t = log(id)
+  const last = t.messages.findLast((m) => m.role !== 'system' && visible(m))
+  return {
+    id,
+    agentId: agent.id,
+    kind: 'main',
+    title: agent.name,
+    parentThreadId: null,
+    status: t.running ? 'running' : 'idle',
+    unread: unreadOf(id).length,
+    last: last ? { text: oneLine(last), at: last.createdAt, role: last.role === 'user' ? 'user' : 'assistant' } : null,
+    from: null,
+    lastRun: null,
+    createdAt: agent.createdAt,
+    updatedAt: t.messages.at(-1)?.createdAt ?? agent.createdAt,
+  }
+}
+
+/** Put a message in a chat, as it comes there. */
+export function say(threadId: string, m: Message) {
+  log(threadId).messages.push(m)
+  custom(threadId, m.runId, m.role === 'user' ? 'igor.user_message' : 'igor.message', m)
+  const agent = agentOf(threadId)
+  if (agent) appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
 }
 
 let seq = 0
@@ -249,26 +184,7 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
     emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
     emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
     custom(threadId, runId, 'igor.activity', 'Waiting for your OK')
-    const approval: Approval = {
-      id: nid('ap'),
-      agentId: agent.id,
-      threadId,
-      runId,
-      toolName: 'mail_send',
-      title: 'Send an email to Riley about Friday',
-      detail: `To: riley@example.com\nSubject: Re: Friday\n\nSure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.`,
-      effect: 'external',
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-      resolvedAt: null,
-      resolvedVia: null,
-    }
-    const ok = await new Promise<boolean>((resolve, reject) => {
-      approvals.set(approval.id, { approval, resolve })
-      custom(threadId, runId, 'igor.approval', approval)
-      appEvent({ type: 'approvals.changed', agentId: agent.id })
-      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-    })
+    const ok = await askFor(agent, threadId, { runId, signal })
     const result = ok ? 'Sent' : 'Declined'
     emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
     parts.push({ type: 'tool', toolCallId, name: 'mail_send', words, args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
@@ -283,20 +199,8 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   } else if (lower.includes('captcha') || lower.includes('book')) {
     custom(threadId, runId, 'igor.activity', 'Booking on trains.example.com')
     await tool(threadId, runId, 'command_execution', { command: 'browser open https://trains.example.com' }, 'Opened', parts, signal, 900)
-    const token = nid('tk')
-    const takeover: Takeover = {
-      id: token,
-      agentId: agent.id,
-      threadId,
-      reason: 'The train site wants a captcha before showing seats. Solve it and press Done.',
-      status: 'requested',
-      url: `/takeover/${token}`,
-      createdAt: new Date().toISOString(),
-    }
-    takeovers.set(token, takeover)
-    await tool(threadId, runId, 'computer_request_human', { reason: takeover.reason }, 'Link sent', parts, signal, 300)
-    custom(threadId, runId, 'igor.takeover', takeover)
-    appEvent({ type: 'computer.changed' })
+    await tool(threadId, runId, 'computer_request_human', { reason: CAPTCHA }, 'Link sent', parts, signal, 300)
+    requestTakeover(agent, threadId, runId)
     await streamText(threadId, runId, 'The train site is asking for a captcha. I sent you a link; tap it, solve it, and I’ll finish the booking.', parts, signal)
   } else {
     custom(threadId, runId, 'igor.activity', null)
@@ -310,125 +214,173 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   }
 }
 
+/** a task: a look around, and a message to the owner */
+async function errand({ threadId, runId, agent, parts, signal }: Script) {
+  await tool(threadId, runId, 'calendar_list_events', { day: 'today' }, '2 events', parts, signal, 1500)
+  await tool(threadId, runId, 'mail_query', { query: 'is:unread newer_than:1d' }, '9 unread, 1 important', parts, signal, 1500)
+  const said = 'Two things today: the dentist at **10:00** and lunch with Riley at **13:30**.'
+  await tool(threadId, runId, 'send_to_user', { text: said }, 'Sent', parts, signal, 300)
+  const task = taskById(threadId)
+  if (task?.lastRun) task.lastRun.sentToUser = true
+  say(
+    agent.mainThreadId,
+    message(agent.mainThreadId, { role: 'assistant', source: task?.from?.kind === 'watch' ? 'watch' : 'schedule', runId, taskId: threadId, parts: [{ type: 'text', text: said }] }),
+  )
+  parts.push({ type: 'text', text: 'Sent.', private: true })
+}
+
 /** `text`: null when it's just made, and says hello */
 export async function run(threadId: string, agent: Agent, text: string | null) {
   const t = log(threadId)
+  const task = taskById(threadId)
   t.running?.abort()
   const ctrl = new AbortController()
-  t.running = ctrl
-  const signal = ctrl.signal
+  const { signal } = ctrl
   const runId = nid('r')
   const parts: MessagePart[] = []
+  const turn = (t.running = { parts, abort: () => ctrl.abort() })
+  const came = (status: 'running' | 'done' | 'stopped') => {
+    if (!task) return
+    const now = new Date().toISOString()
+    const { sentToUser = false, startedAt = now } = (status !== 'running' && task.lastRun) || {}
+    Object.assign(task, {
+      status: status === 'running' ? 'running' : 'idle',
+      updatedAt: now,
+      lastRun: { status, waitingFor: null, error: null, sentToUser, startedAt, endedAt: status === 'running' ? null : now },
+    })
+  }
+  const finish = (how: 'done' | 'interrupted') => {
+    if (parts.length) say(threadId, message(threadId, { role: 'assistant', parts, source: task?.from?.kind === 'schedule' ? 'schedule' : 'web', runId }))
+    emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: how === 'done' ? 'success' : 'cancelled' } })
+    custom(threadId, runId, 'igor.run', { runId, status: how })
+    came(how === 'done' ? 'done' : 'stopped')
+  }
+  came('running')
   emit(threadId, runId, 'RUN_STARTED', { threadId, runId })
-  custom(threadId, runId, 'igor.run', { runId, status: 'running' })
+  custom(threadId, runId, 'igor.run', { runId, status: 'running', ...(task && { private: true }) })
   appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
   try {
-    await (text === null ? hello : work)({ threadId, runId, agent, parts, signal, text: text ?? '' })
-    const message: Message = { id: nid('m'), threadId, role: 'assistant', parts, source: 'web', runId, createdAt: new Date().toISOString() }
-    t.messages.push(message)
-    custom(threadId, runId, 'igor.message', message)
-    emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: 'success' } })
-    custom(threadId, runId, 'igor.run', { runId, status: 'done' })
+    await (task ? errand : text === null ? hello : work)({ threadId, runId, agent, parts, signal, text: text ?? '' })
+    finish('done')
   } catch {
-    if (parts.length) {
-      const message: Message = { id: nid('m'), threadId, role: 'assistant', parts, source: 'web', runId, createdAt: new Date().toISOString() }
-      t.messages.push(message)
-      custom(threadId, runId, 'igor.message', message)
-    }
-    emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: 'cancelled' } })
-    custom(threadId, runId, 'igor.run', { runId, status: 'interrupted' })
+    finish('interrupted')
   } finally {
-    if (t.running === ctrl) t.running = null
+    if (t.running === turn) t.running = null
     custom(threadId, runId, 'igor.activity', null)
     appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
   }
+}
+
+const EXCERPT = 120
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** messages of the main chats with all these words in them; the last one may be the start of a word */
+function search(query: string): SearchHit[] {
+  const words = plain(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  if (!words.length) return []
+  const found = words.map((w, i) => new RegExp(`(?<![\\p{L}\\p{N}])${w}${i < words.length - 1 ? '(?![\\p{L}\\p{N}])' : ''}`, 'u'))
+  return agents
+    .flatMap((a) =>
+      log(a.mainThreadId).messages.flatMap((m): SearchHit[] => {
+        const text = visible(m).normalize('NFC')
+        const at = found.map((f) => plain(text).search(f))
+        if (m.role === 'system' || at.includes(-1)) return []
+        const first = Math.min(...at)
+        const from = Math.max(0, first - EXCERPT / 3)
+        const piece = text.slice(from, from + EXCERPT)
+        const hits = new RegExp(`(${words.join('|')})`, 'iu')
+        const excerpt = piece.split(hits).flatMap((t) => (t ? [{ text: t, hit: words.includes(plain(t)) }] : []))
+        return [{ threadId: m.threadId, agentId: a.id, messageId: m.id, role: m.role, at: m.createdAt, excerpt }]
+      }),
+    )
+    .sort((a, b) => (a.at < b.at ? 1 : -1))
+    .slice(0, 30)
+}
+
+function pageOf(list: Message[], o: { before?: string; after?: string; around?: string; limit: number }): Pick<MessagesPage, 'messages' | 'hasMore' | 'hasNewer'> {
+  let [from, to] = [list.length - o.limit, list.length]
+  if (o.around) {
+    const at = list.findIndex((m) => m.id === o.around)
+    ;[from, to] = [at - 30, at + 31]
+  } else if (o.after) {
+    from = list.findIndex((m) => m.createdAt > o.after!)
+    if (from < 0) from = list.length
+    to = from + o.limit
+  } else if (o.before) {
+    to = list.findIndex((m) => m.createdAt >= o.before!)
+    if (to < 0) to = list.length
+    from = to - o.limit
+  }
+  return { messages: list.slice(Math.max(0, from), to), hasMore: from > 0, hasNewer: to < list.length }
 }
 
 export function threadRoutes(app: Hono) {
   /** start a fake run without a message: POST /__mock/run/:threadId {text} */
   app.post('/__mock/run/:threadId', async (c) => {
     const threadId = c.req.param('threadId')
-    const agent = agents.find((a) => a.mainThreadId === threadId) ?? agents[0]
     const body = (await c.req.json().catch(() => ({}))) as { text?: string }
-    void run(threadId, agent, body.text ?? '')
+    void run(threadId, agentOf(threadId) ?? agents[0]!, body.text ?? '')
     return c.json({ ok: true })
   })
-  app.get('/api/news', (c) =>
-    c.json(
-      [...approvals.values()].flatMap(({ approval: a }) => {
-        const agent = agents.find((x) => x.id === a.agentId)
-        return agent && a.status === 'pending' ? [{ id: a.id, kind: 'approval', from: agent.name, text: a.title, path: `/a/${agent.slug}`, at: a.createdAt } satisfies News] : []
-      }),
-    ),
-  )
-  app.get('/api/agents/:id/tasks', (c) => c.json(tasks[c.req.param('id')] ?? []))
-  app.get('/api/threads/:id', (c) => {
-    const id = c.req.param('id')
-    const task = Object.values(tasks)
-      .flat()
-      .find((t) => t.id === id)
-    if (task) return c.json(task)
-    const agent = agents.find((a) => a.mainThreadId === id)
-    if (!agent) return c.json({ error: 'No such thread.' }, 404)
-    const t = log(id)
-    return c.json({
-      id,
-      agentId: agent.id,
-      kind: 'main',
-      title: agent.name,
-      parentThreadId: null,
-      status: t.running ? 'running' : 'idle',
-      createdAt: agent.createdAt,
-      updatedAt: new Date().toISOString(),
+  /** something new for the owner, by itself: POST /__mock/unread/:agentId {text} */
+  app.post('/__mock/unread/:agentId', async (c) => {
+    const agent = agents.find((a) => a.id === c.req.param('agentId'))
+    if (!agent) return c.json({ error: 'No such assistant.' }, 404)
+    const body = (await c.req.json().catch(() => ({}))) as { text?: string }
+    const words = body.text ?? 'Reminder: take the bins out tonight.'
+    say(agent.mainThreadId, message(agent.mainThreadId, { role: 'assistant', source: 'schedule', runId: nid('r'), parts: [{ type: 'text', text: words }] }))
+    return c.json({ ok: true })
+  })
+  app.get('/api/news', (c) => {
+    const news = agents.flatMap((agent): News[] => {
+      const from = agent.name
+      const waiting = [...approvals.values()].filter(({ approval: a }) => a.agentId === agent.id && a.status === 'pending')
+      const wrote = unreadOf(agent.mainThreadId).filter((m) => m.source !== 'web' && m.source !== 'matrix')
+      return [
+        ...waiting.map(({ approval: a }) => ({ id: a.id, kind: 'approval' as const, from, text: a.title, path: `/a/${agent.slug}`, at: a.createdAt })),
+        ...wrote.map((m) => ({ id: m.id, kind: 'message' as const, from, text: oneLine(m), path: `/a/${agent.slug}?m=${m.id}`, at: m.createdAt })),
+      ]
     })
+    return c.json(news.sort((a, b) => (a.at < b.at ? -1 : 1)))
+  })
+  app.get('/api/search', (c) => c.json(search((c.req.query('q') ?? '').slice(0, 100))))
+  app.get('/api/threads/:id', (c) => {
+    const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
+    const thread = agent ? main(agent) : taskById(c.req.param('id'))
+    return thread ? c.json(thread) : c.json({ error: 'No such thread.' }, 404)
   })
   app.get('/api/threads/:id/messages', (c) => {
     const t = log(c.req.param('id'))
-    const before = c.req.query('before')
-    const limit = Number(c.req.query('limit') ?? 40)
-    const list = before ? t.messages.filter((m) => m.createdAt < before) : t.messages
-    const page = list.slice(-limit)
+    const { before, after, around, limit } = c.req.query()
+    if (around && !t.messages.some((m) => m.id === around)) return c.json({ error: 'That message is gone.' }, 404)
     // While a run is going, lastSeq points just before it so the client can replay the live turn.
-    const runStart = t.running ? [...t.events].reverse().find((e) => e.type === 'RUN_STARTED') : undefined
-    return c.json({ messages: page, hasMore: list.length > page.length, running: !!t.running, lastSeq: runStart ? runStart.seq - 1 : seq })
+    const runStart = t.running ? t.events.findLast((e) => e.type === 'RUN_STARTED') : undefined
+    const page: MessagesPage = { ...pageOf(t.messages, { before, after, around, limit: Number(limit ?? 40) }), running: !!t.running, lastSeq: runStart ? runStart.seq - 1 : seq }
+    return c.json(page)
+  })
+  app.post('/api/threads/:id/read', async (c) => {
+    const id = c.req.param('id')
+    const agent = agents.find((a) => a.mainThreadId === id)
+    if (!agent) return c.json({ error: 'No such thread.' }, 404)
+    const { at } = (await c.req.json()) as { at: string }
+    const before = unreadOf(id).length
+    if (at > (readAt[id] ?? '')) readAt[id] = at
+    if (unreadOf(id).length !== before) appEvent({ type: 'thread.changed', threadId: id, agentId: agent.id })
+    return c.json({ ok: true })
   })
   app.get('/api/threads/:id/stream', (c) => {
     const t = log(c.req.param('id'))
     const after = Number(c.req.query('after') ?? 0)
-    return streamSSE(c, async (stream) => {
-      const queue: ThreadEvent[] = t.events.filter((e) => e.seq > after)
-      let wake: (() => void) | null = null
-      const listener: Listener = (ev) => {
-        queue.push(ev)
-        wake?.()
-      }
-      t.listeners.add(listener)
-      stream.onAbort(() => {
-        t.listeners.delete(listener)
-        wake?.()
-      })
+    return eventStream(c, (send) => {
+      const listener: Listener = (ev) => send({ id: String(ev.seq), event: 'message', data: JSON.stringify(ev) })
       // the mock was started again: like the real one when its log doesn't go on from there
-      if (after > seq) await stream.writeSSE({ event: 'reset', data: '{}' })
-      let lastPing = Date.now()
-      let ready = false
-      while (!stream.aborted) {
-        while (queue.length) {
-          const ev = queue.shift()!
-          await stream.writeSSE({ id: String(ev.seq), event: 'message', data: JSON.stringify(ev) })
-        }
-        if (!ready) await stream.writeSSE({ event: 'ready', data: JSON.stringify({ lastSeq: seq }) })
-        ready = true
-        await new Promise<void>((r) => {
-          wake = r
-          setTimeout(r, 5000)
-        })
-        wake = null
-        if (Date.now() - lastPing > 20_000) {
-          await stream.writeSSE({ event: 'ping', data: '{}' })
-          lastPing = Date.now()
-        }
-      }
-      t.listeners.delete(listener)
+      if (after > seq) send({ event: 'reset', data: '{}' })
+      for (const ev of t.events) if (ev.seq > after) listener(ev)
+      send({ event: 'ready', data: JSON.stringify({ lastSeq: seq }) })
+      t.listeners.add(listener)
+      return () => t.listeners.delete(listener)
     })
   })
   app.post('/api/threads/:id/messages', async (c) => {
@@ -437,7 +389,7 @@ export function threadRoutes(app: Hono) {
     const t = log(id)
     const before = t.messages.find((m) => m.id === messageId)
     if (before) return c.json(before)
-    const agent = agents.find((a) => a.mainThreadId === id)
+    const agent = agentOf(id)
     if (!agent) return c.json({ error: 'No such thread.' }, 404)
     const parts: MessagePart[] = []
     for (const fid of fileIds ?? []) {
@@ -445,33 +397,38 @@ export function threadRoutes(app: Hono) {
       if (f) parts.push({ type: 'file', fileId: fid, name: f.name, mime: f.mime, size: f.bytes.length })
     }
     if (text) parts.push({ type: 'text', text })
-    const message: Message = { id: messageId ?? nid('m'), threadId: id, role: 'user', parts, source: 'web', runId: null, createdAt: new Date().toISOString() }
-    t.messages.push(message)
-    custom(id, null, 'igor.user_message', message)
-    const brain = brainById(agent.brain)
-    if (!t.running && brain && brain.state !== 'ready') {
-      // like the real server: the turn fails and says why
-      const notice: Message = {
-        id: nid('m'),
-        threadId: id,
-        role: 'system',
-        parts: [{ type: 'text', text: `${brain.name} is signed out — sign in again in Settings → Brains.` }],
-        source: 'system',
-        runId: null,
-        createdAt: new Date().toISOString(),
-      }
-      setTimeout(() => {
-        t.messages.push(notice)
-        custom(id, null, 'igor.message', notice)
-      }, 400)
-      return c.json(message)
+    const mine = message(id, { id: messageId ?? nid('m'), role: 'user', parts })
+    say(id, mine)
+    // writing reads everything before it
+    if (readAt[id] !== undefined) readAt[id] = mine.createdAt
+    if (t.running) {
+      // before the turn has said anything it's simply one more message for it
+      if (t.running.parts.length) t.running.parts.push({ type: 'interjection', messageId: mine.id })
+      return c.json(mine)
     }
-    if (!t.running) void run(id, agent, text)
-    return c.json(message)
+    const brain = brainById(agent.brain)
+    if (brain && brain.state !== 'ready') {
+      // like the real server: the turn fails and says why
+      const notice = message(id, {
+        role: 'system',
+        source: 'system',
+        parts: [
+          { type: 'text', text: `${brain.name} is signed out.`, problem: true },
+          { type: 'action', action: 'sign_in_brain', target: brain.id, title: `Sign in to ${brain.name}` },
+        ],
+      })
+      setTimeout(() => say(id, notice), 400)
+      return c.json(mine)
+    }
+    void run(id, agent, text)
+    return c.json(mine)
   })
 
   app.post('/api/threads/:id/interrupt', (c) => {
-    log(c.req.param('id')).running?.abort()
+    const t = log(c.req.param('id'))
+    const task = taskById(c.req.param('id'))
+    if (t.running) t.running.abort()
+    else if (task?.lastRun?.status === 'waiting') stopped(task)
     return c.json({ ok: true })
   })
 }

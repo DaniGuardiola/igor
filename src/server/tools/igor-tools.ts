@@ -310,11 +310,11 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           out.push('Memory:')
           for (const n of notes) out.push(`- ${n.path}: ${n.line}`)
         }
-        let past: ReturnType<Services['threads']['search']> = []
-        // The plain words first (threads.search may sanitize them itself), then an OR query of terms.
+        let past: ReturnType<Services['threads']['recall']> = []
+        // The plain words first (threads.recall may sanitize them itself), then an OR query of terms.
         for (const query of [q, ftsQuery(q)]) {
           try {
-            past = s.threads.search(agent.id, query, 8)
+            past = s.threads.recall(agent.id, query, 8)
           } catch {
             past = []
           }
@@ -357,7 +357,11 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const title = str(args.title).trim().slice(0, 120) || 'Helper'
         const brief = str(args.brief).trim()
         if (!brief) return errorResult('brief is empty.')
-        const id = await withTimeout(s.conversation.startTask(ctx.agentId, { title, task: brief, source: 'agent', parentThreadId: ctx.threadId }), 15_000, 'Could not start the helper in time.')
+        const id = await withTimeout(
+          s.conversation.startTask(ctx.agentId, { title, task: brief, from: { kind: 'helper', id: null }, parentThreadId: ctx.threadId }),
+          15_000,
+          'Could not start the helper in time.',
+        )
         return text(`Helper started (${id}). Its result will come back to you; don't wait for it.`)
       },
     },

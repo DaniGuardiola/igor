@@ -23,7 +23,7 @@ const realFetch = globalThis.fetch
 
 const message = (id: string, role: Message['role'] = 'assistant', runId: string | null = null): Message => {
   mock.timers.tick(1)
-  return { id, threadId: 't', role, parts: [{ type: 'text', text: id }], source: 'web', runId, createdAt: new Date().toISOString() }
+  return { id, threadId: 't', role, parts: [{ type: 'text', text: id }], source: 'web', runId, taskId: null, fromAgent: null, context: null, createdAt: new Date().toISOString() }
 }
 const emit = (type: string, data: Record<string, unknown>, runId: string | null = null) => {
   const e: ThreadEvent = { seq: ++seq, runId, type, data: { type, ...data } }

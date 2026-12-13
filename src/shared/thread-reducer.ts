@@ -425,6 +425,9 @@ function retireLive(s: ThreadState): ThreadState {
       parts: live.private ? asNotes(live.parts) : live.parts,
       source: 'web',
       runId: live.runId,
+      taskId: null,
+      fromAgent: null,
+      context: null,
       createdAt: live.startedAt,
     }
     messages = insertMessage(messages, temp)

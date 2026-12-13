@@ -12,6 +12,9 @@ const msg = (id: string, role: Message['role'], min: number, runId: string | nul
   parts: [{ type: 'text', text: id }],
   source: 'web',
   runId,
+  taskId: null,
+  fromAgent: null,
+  context: null,
   createdAt: at(min),
 })
 const approval = (id: string, runId: string | null, min: number): Approval => ({
@@ -23,6 +26,7 @@ const approval = (id: string, runId: string | null, min: number): Approval => ({
   title: 'Send an email',
   detail: '',
   effect: 'external',
+  canAlways: false,
   status: 'approved',
   createdAt: at(min),
   resolvedAt: at(min + 1),
@@ -91,4 +95,12 @@ test("a failed turn's error shows once: the stored note, not the outcome too", (
   const kinds = (error: string) => buildTimeline(state({ messages: [msg('u1', 'user', 0), note], outcomes: { r1: { status: 'error', error } } }), now).map((i) => i.kind)
   assert.deepEqual(kinds('Claude is signed out.'), ['day', 'user', 'system'])
   assert.deepEqual(kinds('Something else.'), ['day', 'user', 'system', 'outcome'])
+})
+
+test('a note only the assistant reads is not in the chat', () => {
+  const note = { ...msg('n1', 'system', 1), parts: [], context: 'Helper finished.' }
+  assert.deepEqual(
+    buildTimeline(state({ messages: [msg('u1', 'user', 0), note, msg('a1', 'assistant', 2)] }), now).map((i) => i.kind),
+    ['day', 'user', 'assistant'],
+  )
 })

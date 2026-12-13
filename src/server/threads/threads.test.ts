@@ -64,12 +64,12 @@ test('messages page from newest, return oldest→newest, and are searchable', as
     const older = k.s.threads.messages(t, { limit: 4, before: page.messages[0].createdAt })
     assert.ok(older.messages.every((m) => m.createdAt < page.messages[0].createdAt))
     assert.equal(k.s.threads.findByExternalId('ext-1')!.role, 'assistant')
-    const hits = k.s.threads.search(agent.id, 'dentist note')
+    const hits = k.s.threads.recall(agent.id, 'dentist note')
     assert.equal(hits.length, 5)
     assert.match(hits[0].snippet, /\[dentist\]/)
-    assert.equal(k.s.threads.search(agent.id, 'Southside "Clinic" (Tue').length, 1, 'punctuation does not break the query')
+    assert.equal(k.s.threads.recall(agent.id, 'Southside "Clinic" (Tue').length, 1, 'punctuation does not break the query')
     const other = await newAgent(k.s)
-    assert.equal(k.s.threads.search(other.id, 'dentist').length, 0, 'search is per agent')
+    assert.equal(k.s.threads.recall(other.id, 'dentist').length, 0, 'search is per agent')
   } finally {
     await k.dispose()
   }
@@ -88,8 +88,24 @@ test('task threads list newest first; sessions are stored per thread', async () 
       [b.id, a.id],
     )
     assert.equal(k.s.threads.get(b.id)!.parentThreadId, agent.mainThreadId)
+    assert.equal(b.from, null)
+    assert.deepEqual(k.s.threads.createTask(agent.id, 'Third', null, { kind: 'schedule', id: 's-1' }).from, { kind: 'schedule', id: 's-1' })
     k.s.threads.setSession(a.id, 'chatgpt', 'sess-1')
     assert.deepEqual(k.s.threads.getSession(a.id), { brain: 'chatgpt', sessionId: 'sess-1' })
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('what the owner has seen only goes forward', async () => {
+  const k = makeServices()
+  try {
+    const { mainThreadId } = await newAgent(k.s)
+    const readAt = () => (getDb().prepare('SELECT read_at FROM thread WHERE id = ?').get(mainThreadId) as { read_at: string | null }).read_at
+    assert.equal(readAt(), null)
+    k.s.threads.markRead(mainThreadId, '2026-12-10T10:00:00.000Z')
+    k.s.threads.markRead(mainThreadId, '2026-12-09T10:00:00.000Z')
+    assert.equal(readAt(), '2026-12-10T10:00:00.000Z')
   } finally {
     await k.dispose()
   }

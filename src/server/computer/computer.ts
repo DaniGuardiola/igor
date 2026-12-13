@@ -248,9 +248,9 @@ export function createComputer(s: Services): ComputerService {
   const SETUP_STEPS = { idle: 'download', checking: 'download', pulling: 'download', building: 'build', testing: 'test' } as const
   /** the start/update in progress, for the progress shown while igor is set up */
   const setup = (): ComputerSetup => {
-    if (step !== 'download') return { step, fraction: null, progress: null }
+    if (step !== 'download') return { step, fraction: null, progress: null, secondsLeft: null }
     const img = images.state()
-    return { step: SETUP_STEPS[img.phase], fraction: img.fraction, progress: img.progress }
+    return { step: SETUP_STEPS[img.phase], fraction: img.fraction, progress: img.progress, secondsLeft: null }
   }
 
   /** the download through Docker's API (it says how far it is), or with the CLI where that can't work */
@@ -1206,7 +1206,7 @@ export function createComputer(s: Services): ComputerService {
   const service: ComputerService = {
     async status(): Promise<ComputerStatus> {
       // viewUrl depends on where the request comes from: routes.ts fills it in (http/view.ts)
-      const base = { viewUrl: null, takeover: openTakeover() }
+      const base = { failed: false, viewUrl: null, noView: null, takeover: openTakeover() }
       const extra = async (info: Awaited<ReturnType<typeof inspectContainer>> | null) => {
         const img = images.state()
         let updateReady = false

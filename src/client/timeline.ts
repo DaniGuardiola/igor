@@ -76,6 +76,8 @@ export function buildTimeline(s: ThreadState, now = new Date()): TimelineItem[] 
   }
 
   for (const m of s.messages) {
+    // only for the assistant to read (its `context`)
+    if (m.role === 'system' && !m.parts.length) continue
     // Cards from a turn stay with that turn: flush them before the next thing you said, not
     // before the assistant's reply (which is stored after the card appeared).
     if (m.role !== 'assistant') while (ti < timed.length && timed[ti].at <= m.createdAt) items.push(timed[ti++].item)

@@ -1,6 +1,6 @@
 // Thread storage: threads, messages (+ full-text index), and the per-thread AG-UI event log.
 import { nanoid } from 'nanoid'
-import type { BrainId, Message, MessagePart, Thread, ThreadEvent } from '@shared/types'
+import type { BrainId, Message, MessagePart, TaskOrigin, Thread, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 import type { Services, ThreadsService } from '../services'
@@ -25,6 +25,8 @@ interface ThreadRow {
   brain_session_id: string | null
   brain: string | null
   status: string
+  source: string | null
+  source_id: string | null
   created_at: string
   updated_at: string
 }
@@ -37,6 +39,8 @@ interface MessageRow {
   source: string
   run_id: string | null
   external_id: string | null
+  context: string | null
+  from_agent: string | null
   created_at: string
 }
 
@@ -54,6 +58,10 @@ export const rowToThread = (r: ThreadRow): Thread => ({
   title: r.title,
   parentThreadId: r.parent_thread_id,
   status: r.status as Thread['status'],
+  unread: 0,
+  last: null,
+  from: r.source ? { kind: r.source as TaskOrigin, id: r.source_id } : null,
+  lastRun: null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 })
@@ -74,6 +82,9 @@ const rowToMessage = (r: MessageRow): Message => ({
   parts: parseParts(r.parts),
   source: r.source as Message['source'],
   runId: r.run_id,
+  taskId: null,
+  fromAgent: r.from_agent,
+  context: r.context,
   createdAt: r.created_at,
 })
 
@@ -216,27 +227,18 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
       db().prepare('UPDATE thread SET brain = ?, brain_session_id = ? WHERE id = ?').run(brain, sessionId, id)
     },
 
-    createTask(agentId, title, parentThreadId) {
+    createTask(agentId, title, parentThreadId, from = null) {
       const id = nanoid(16)
       const ts = now()
       const cleanTitle = title.replace(/\s+/g, ' ').trim().slice(0, 120) || 'Background task'
       db()
         .prepare(
-          `INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, created_at, updated_at)
-           VALUES (?, ?, 'task', ?, ?, 'idle', ?, ?)`,
+          `INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, source, source_id, created_at, updated_at)
+           VALUES (?, ?, 'task', ?, ?, 'idle', ?, ?, ?, ?)`,
         )
-        .run(id, agentId, cleanTitle, parentThreadId, ts, ts)
+        .run(id, agentId, cleanTitle, parentThreadId, from?.kind ?? null, from?.id ?? null, ts, ts)
       bus.publish({ type: 'thread.changed', threadId: id, agentId })
-      return {
-        id,
-        agentId,
-        kind: 'task',
-        title: cleanTitle,
-        parentThreadId,
-        status: 'idle',
-        createdAt: ts,
-        updatedAt: ts,
-      }
+      return this.get(id)!
     },
 
     listTasks(agentId, limit = 50) {
@@ -268,14 +270,14 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
       const id = m.id ?? nanoid(16)
       const createdAt = now()
       const parts = JSON.stringify(m.parts)
-      const text = messageText(m.parts)
+      const text = [m.context, messageText(m.parts)].filter(Boolean).join('\n')
       const d = db()
       d.exec('BEGIN')
       try {
         d.prepare(
-          `INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, m.threadId, m.role, parts, m.source, m.runId ?? null, m.externalId ?? null, createdAt)
+          `INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, context, from_agent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, m.threadId, m.role, parts, m.source, m.runId, m.externalId ?? null, m.context ?? null, m.fromAgent ?? null, createdAt)
         if (text) d.prepare('INSERT INTO message_fts (text, message_id, thread_id) VALUES (?, ?, ?)').run(text, id, m.threadId)
         d.prepare('UPDATE thread SET updated_at = ? WHERE id = ?').run(createdAt, m.threadId)
         d.exec('COMMIT')
@@ -283,7 +285,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
         d.exec('ROLLBACK')
         throw e
       }
-      return { id, threadId: m.threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null, createdAt }
+      return { id, threadId: m.threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId, taskId: null, fromAgent: m.fromAgent ?? null, context: m.context ?? null, createdAt }
     },
 
     findMessage(id) {
@@ -315,7 +317,13 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     firstSeq: (threadId) => (db().prepare('SELECT MIN(seq) AS m FROM event WHERE thread_id = ?').get(threadId) as { m: number | null }).m,
     lastSeq,
 
-    search(agentId, query, limit = 10) {
+    markRead(id, at) {
+      db().prepare("UPDATE thread SET read_at = ? WHERE id = ? AND kind = 'main' AND (read_at IS NULL OR read_at < ?)").run(at, id, at)
+    },
+
+    search: () => [],
+
+    recall(agentId, query, limit = 10) {
       const q = ftsQuery(query)
       if (!q) return []
       try {
@@ -337,7 +345,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
         }[]
         return rows.map((r) => ({ ...r }))
       } catch (e) {
-        log.warn('search failed', e)
+        log.warn('recall failed', e)
         return []
       }
     },

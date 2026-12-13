@@ -5,9 +5,11 @@
 // POST /__mock/scenario/onboarding|normal resets the state. "onboarding" (MOCK_SCENARIO=onboarding) starts
 // fresh: no assistants, no owner profile, no Matrix accounts, nobody signed in, connectors off, and the
 // computer being set up (about 40 s; POST /__mock/computer/failed or /on ends it), so it starts at /new.
+//
+// Things that happen by themselves (POST, each is described where it is):
+//   /__mock/approval/:threadId[?money=1] · /__mock/takeover/:agentId · /__mock/unread/:agentId · /__mock/run/:threadId · /__mock/offline?s=20
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
-import { streamSSE } from 'hono/streaming'
 import { agentRoutes, resetAgents } from './mock/agents'
 import { approvalRoutes, resetApprovals } from './mock/approvals'
 import { brainRoutes, resetBrains } from './mock/brains'
@@ -18,13 +20,14 @@ import { matrixRoutes, resetMatrix } from './mock/matrix'
 import { memoryRoutes, resetMemory } from './mock/memory'
 import { planRoutes, resetPlans } from './mock/plans'
 import { resetSettings, settingsRoutes } from './mock/settings'
-import { appEvent, appListeners, PORT, SPEED } from './mock/state'
+import { appEvent, appListeners, eventStream, goAway, isAway, PORT, SPEED } from './mock/state'
+import { resetTasks, taskRoutes } from './mock/tasks'
 import { resetThreads, threadRoutes } from './mock/threads'
 import { registerBackupsMock, resetBackupsMock } from './mock-backups'
 import { attachMockTerminal } from './mock-computer'
 
-const RESETS = [resetThreads, resetAgents, resetSettings, resetMemory, resetApprovals, resetFiles, resetPlans, resetConnectors, resetMatrix, resetBrains, resetComputer, resetBackupsMock]
-const ROUTES = [agentRoutes, settingsRoutes, threadRoutes, planRoutes, approvalRoutes, fileRoutes, connectorRoutes, brainRoutes, matrixRoutes, computerRoutes, memoryRoutes]
+const RESETS = [resetThreads, resetTasks, resetAgents, resetSettings, resetMemory, resetApprovals, resetFiles, resetPlans, resetConnectors, resetMatrix, resetBrains, resetComputer, resetBackupsMock]
+const ROUTES = [agentRoutes, settingsRoutes, threadRoutes, taskRoutes, planRoutes, approvalRoutes, fileRoutes, connectorRoutes, brainRoutes, matrixRoutes, computerRoutes, memoryRoutes]
 
 function reset(scenario: string) {
   for (const r of RESETS) r(scenario === 'onboarding')
@@ -33,6 +36,12 @@ reset(process.env.MOCK_SCENARIO ?? 'normal')
 
 const app = new Hono()
 
+/** igor is gone for a while: POST /__mock/offline?s=20 drops the streams and answers 502 that long (s=0: back at once) */
+app.post('/__mock/offline', (c) => {
+  goAway(Number(c.req.query('s') ?? 20))
+  return c.json({ ok: true })
+})
+app.use('*', async (c, next) => (isAway() && !c.req.path.startsWith('/__mock/') ? c.text('Bad gateway', 502) : next()))
 app.post('/__mock/scenario/:name', (c) => {
   reset(c.req.param('name'))
   for (const type of ['brains.changed', 'agents.changed', 'computer.changed', 'connectors.changed', 'profile.changed']) appEvent({ type })
@@ -41,28 +50,10 @@ app.post('/__mock/scenario/:name', (c) => {
 for (const routes of ROUTES) routes(app)
 registerBackupsMock(app, { speed: SPEED, changed: () => appEvent({ type: 'backups.changed' }), restored: () => reset('normal') })
 app.get('/api/events', (c) =>
-  streamSSE(c, async (stream) => {
-    const queue: unknown[] = []
-    let wake: (() => void) | null = null
-    const l = (ev: unknown) => {
-      queue.push(ev)
-      wake?.()
-    }
+  eventStream(c, (send) => {
+    const l = (ev: unknown) => send({ event: 'message', data: JSON.stringify(ev) })
     appListeners.add(l)
-    stream.onAbort(() => {
-      appListeners.delete(l)
-      wake?.()
-    })
-    while (!stream.aborted) {
-      while (queue.length) await stream.writeSSE({ event: 'message', data: JSON.stringify(queue.shift()) })
-      await new Promise<void>((r) => {
-        wake = r
-        setTimeout(r, 20_000)
-      })
-      wake = null
-      if (!queue.length && !stream.aborted) await stream.writeSSE({ event: 'ping', data: '{}' })
-    }
-    appListeners.delete(l)
+    return () => appListeners.delete(l)
   }),
 )
 

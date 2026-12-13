@@ -20,13 +20,16 @@ const msg = (over: Partial<Message>): Message => ({
   parts: [{ type: 'text', text: 'hi' }],
   source: 'web',
   runId: null,
+  taskId: null,
+  fromAgent: null,
+  context: null,
   createdAt: new Date().toISOString(),
   ...over,
 })
 
 function loaded(messages: Message[] = [], running = false): ThreadState {
   seq = 100
-  return threadReducer(emptyThread, { type: 'reset', page: { messages, hasMore: false, running, lastSeq: 100 } })
+  return threadReducer(emptyThread, { type: 'reset', page: { messages, hasMore: false, hasNewer: false, running, lastSeq: 100 } })
 }
 
 const apply = (s: ThreadState, ...events: ThreadEvent[]) => threadReducer(s, { type: 'events', events })
@@ -341,7 +344,7 @@ test('igor.reaction puts an emoji on the referenced message, once per emoji', ()
   s = apply(s, custom('igor.reaction', { emoji: '👀', runId: 'r1' }))
   assert.deepEqual(s.reactions.u2, ['👀'])
   // kept across a reset (the page has no reactions)
-  s = threadReducer(s, { type: 'reset', page: { messages: [u1, u2], hasMore: false, running: false, lastSeq: 500 } })
+  s = threadReducer(s, { type: 'reset', page: { messages: [u1, u2], hasMore: false, hasNewer: false, running: false, lastSeq: 500 } })
   assert.deepEqual(s.reactions.u1, ['👍', '🎉'])
 })
 

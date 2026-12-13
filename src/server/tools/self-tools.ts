@@ -10,7 +10,7 @@ import { checkLocalFile } from '../connectors/common'
 import { OwnerProfileError, ownerName, patchOwnerProfile } from '../owner'
 import { mimeForFile } from '../agents/agents'
 import { SvgError, sanitizeSvg } from '../agents/svg'
-import { ACTION_KINDS } from '@shared/types'
+import { TOOL_ACTION_KINDS } from '@shared/types'
 import { BRAIN_IDS, normalizeAction } from './action'
 import { errorResult, text, type ToolDef } from './types'
 
@@ -174,7 +174,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: [...ACTION_KINDS] },
+          action: { type: 'string', enum: TOOL_ACTION_KINDS },
           target: { type: 'string', description: 'Connection id or name, or brain id, when the action takes one.' },
           title: { type: 'string', description: 'A few words, up to 60 characters ("Connect your calendar").' },
           note: { type: 'string', description: 'Optional line under the title, up to 160 characters.' },

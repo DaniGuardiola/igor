@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
 import { useConnectors } from '@client/queries'
 import { Appear, Icon, Link, Text, View, type IconType } from '@ui'
-import { ArrowRight, Brain, MessageSquare, Monitor, Plug, Plus, Settings, SlidersHorizontal } from '@ui/icons'
+import { ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, Plus, Settings, SlidersHorizontal } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 
 /** Whose card it is: its settings are one of the places a card can open. */
@@ -18,6 +18,7 @@ const BUTTON: Record<ActionKind, string> = {
   open_settings: 'Open Settings',
   open_assistant_settings: 'Open settings',
   open_computer: 'Open the computer',
+  take_over: 'Take over',
 }
 
 const ICON: Record<ActionKind, IconType> = {
@@ -28,6 +29,7 @@ const ICON: Record<ActionKind, IconType> = {
   open_settings: Settings,
   open_assistant_settings: SlidersHorizontal,
   open_computer: Monitor,
+  take_over: Hand,
 }
 
 export function ActionCard({ part }: { part: ActionPart }) {

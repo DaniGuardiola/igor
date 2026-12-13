@@ -194,7 +194,7 @@ export function stubConnectors(): ConnectorsService {
 export function stubComputer(): ComputerService {
   return {
     async status() {
-      return { state: 'unavailable', detail: 'No computer in this build.', viewUrl: null, takeover: null }
+      return { state: 'unavailable', detail: 'No computer in this build.', failed: false, viewUrl: null, noView: null, takeover: null }
     },
     async ensureRunning() {
       throw new Error('No computer in this build.')

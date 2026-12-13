@@ -60,7 +60,7 @@ const delegate: ToolDef = {
   effect: 'write',
   async run(args: { brief?: string }, ctx) {
     const brief = String(args?.brief ?? '').trim() || 'do something useful'
-    await s.conversation.startTask(ctx.agentId, { title: brief.slice(0, 60), task: brief, source: 'agent', parentThreadId: ctx.threadId })
+    await s.conversation.startTask(ctx.agentId, { title: brief.slice(0, 60), task: brief, from: { kind: 'helper', id: null }, parentThreadId: ctx.threadId })
     return text('Helper started.')
   },
 }

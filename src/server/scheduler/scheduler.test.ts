@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
-import type { Agent } from '@shared/types'
+import type { Agent, Thread } from '@shared/types'
 import { getDb, openDb } from '../db'
 import type { ConnectorEvent, Services } from '../services'
 import type { ToolContext } from '../tools/types'
 import { createScheduler, schedulerStore } from './scheduler'
 
-const started: { agentId: string; title: string; task: string; source: string }[] = []
+const started: { agentId: string; title: string; task: string; from: Thread['from'] }[] = []
 const WATCH: Record<string, ReturnType<Services['connectors']['watchable']>[number]['watch']> = {
   mail: { what: 'new email', match: { from: { in: ['fromAddress'], help: 'sender' } }, example: { from: 'ana@' } },
   beeper: { what: 'new chat message', match: { chat: { in: ['chatName'], help: 'chat name' } }, example: { chat: 'Mum' } },
@@ -16,7 +16,7 @@ const watched: string[] = []
 let listener: ((e: ConnectorEvent) => void) | null = null
 const s = {
   conversation: {
-    startTask: async (agentId: string, o: { title: string; task: string; source: string }) => {
+    startTask: async (agentId: string, o: { title: string; task: string; from: Thread['from'] }) => {
       started.push({ agentId, ...o })
       return 'thread-x'
     },
@@ -66,7 +66,7 @@ test('one-off schedule fires once and is disabled', async () => {
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1)
-  assert.equal(started[0].source, 'schedule')
+  assert.deepEqual(started[0].from, { kind: 'schedule', id: row.id })
   assert.match(started[0].task, /plumber \(Juan, 600 123 456\)/)
   assert.match(started[0].task, /one-off schedule/)
   assert.doesNotMatch(started[0].task, /runs late/)
@@ -120,7 +120,7 @@ test('watch fires once on a matching burst of events', async () => {
   listener!(ev('21:00 is perfect'))
   await sleep(80)
   assert.equal(started.length, 1)
-  assert.equal(started[0].source, 'watch')
+  assert.equal(started[0].from?.kind, 'watch')
   assert.match(started[0].task, /2 matching events/)
   assert.match(started[0].task, /21:00 is perfect/)
   assert.doesNotMatch(started[0].task, /hey there/)

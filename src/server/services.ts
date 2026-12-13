@@ -19,6 +19,7 @@ import type {
   MessageSource,
   NewConnector,
   PluginInfo,
+  SearchHit,
   SetupState,
   Takeover,
   Thread,
@@ -83,11 +84,11 @@ export interface ThreadsService {
   /** internal fields too */
   getSession(id: string): { brain: BrainId | null; sessionId: string | null }
   setSession(id: string, brain: BrainId, sessionId: string | null): void
-  createTask(agentId: string, title: string, parentThreadId: string | null): Thread
+  createTask(agentId: string, title: string, parentThreadId: string | null, from?: Thread['from']): Thread
   listTasks(agentId: string, limit?: number): Thread[]
   setStatus(id: string, status: Thread['status']): void
   messages(threadId: string, opts?: { before?: string; limit?: number }): { messages: Message[]; hasMore: boolean }
-  addMessage(m: Omit<Message, 'id' | 'createdAt'> & { id?: string; externalId?: string | null }): Message
+  addMessage(m: NewMessage): Message
   findMessage(id: string): Message | null
   findByExternalId(externalId: string): Message | null
   /** append to the thread's event log + publish on the bus */
@@ -96,15 +97,25 @@ export interface ThreadsService {
   /** the oldest one that is still there (they go after two days); null: none */
   firstSeq(threadId: string): number | null
   lastSeq(threadId: string): number
-  /** full-text search over past messages of an agent */
-  search(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]
+  /** the owner has seen a main thread up to then (never goes back) */
+  markRead(id: string, at: string): void
+  /** what an agent's own past messages say about something, what only it read included */
+  recall(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]
+  /** what the owner can see of every agent's main thread */
+  search(query: string): SearchHit[]
 }
+
+export type NewMessage = Pick<Message, 'threadId' | 'role' | 'parts' | 'source' | 'runId'> & Partial<Pick<Message, 'id' | 'context' | 'fromAgent'>> & { externalId?: string | null }
 
 // ── conversation (the actor that runs brains) ───────────────────────────────
 export interface IncomingMessage {
   /** its id, when the app that sends it made one (dedupe) */
   id?: string
   text: string
+  /** what only the model reads, before the text: where it came from */
+  context?: string
+  /** the assistant that wrote it */
+  fromAgent?: string
   /** ids of uploaded files (file table) */
   fileIds?: string[]
   source: MessageSource
@@ -125,7 +136,11 @@ export interface ConversationService {
   /** Deliver a message from the owner (or a system source) into a thread: starts a run or steers the live one. */
   post(threadId: string, msg: IncomingMessage): Promise<Message>
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
-  startTask(agentId: string, opts: { title: string; task: string; source: MessageSource; parentThreadId?: string | null }): Promise<string>
+  startTask(agentId: string, opts: { title: string; task: string; context?: string; from: NonNullable<Thread['from']>; parentThreadId?: string | null }): Promise<string>
+  /** A task that isn't running, once more from its first message. Throws when it is, or there's nothing to do again. */
+  retry(threadId: string): void
+  /** It has work that hasn't started: `for` the provider ("Claude"), or null: only its turn. */
+  waiting(threadId: string): { for: string | null } | null
   /**
    * Start a run from a note only the assistant sees (not stored as a message, not shown): how a new
    * assistant gets to speak first. The run counts as the owner's (web): nothing is pushed elsewhere.
