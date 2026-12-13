@@ -18,6 +18,7 @@ import { computerAbsent, workspaceDir } from '../computer/docker'
 import { browserSession } from '../computer/tools'
 import { logger } from '../log'
 import type { Services } from '../services'
+import { sharedPath } from '../shared-folders'
 import type { ToolContext, ToolDef } from '../tools/types'
 import { ChatgptAuth, SignedOut } from './chatgpt-auth'
 import { ChatgptRelay, listModels, type ModelFailure } from './chatgpt-relay'
@@ -371,10 +372,11 @@ export class ChatgptSession implements BrainSession {
     // written on the Mac into the agent's folder, which the computer mounts at the same path: no exec
     if (this.instructionsWritten !== this.opts.systemPrompt) {
       const dir = path.dirname(this.instructionsFile)
+      if (!sharedPath(dir)) throw new Error(`${dir} is a link to somewhere else.`)
       fs.mkdirSync(dir, { recursive: true })
       // what an igor that was killed left behind
       for (const f of fs.readdirSync(dir)) if (f.startsWith(this.instructionsName)) fs.rmSync(path.join(dir, f), { force: true })
-      fs.writeFileSync(this.instructionsFile, this.opts.systemPrompt)
+      fs.writeFileSync(this.instructionsFile, this.opts.systemPrompt, { flag: 'wx' })
       this.instructionsWritten = this.opts.systemPrompt
     }
 

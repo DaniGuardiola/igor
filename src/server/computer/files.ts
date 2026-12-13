@@ -10,7 +10,7 @@
 // same file everywhere; igor reads and writes them directly. The computer's folders are reached through
 // computer/runtime/igor-files with one bounded exec per operation (it resolves symlinks again).
 // Every path is checked here first: no "..", no absolute paths, no odd characters, and once symlinks
-// are followed it must still be inside its root (memory.ts isConfined). Deleting moves to the root's
+// are followed it must still be inside its root (shared-folders.ts). Deleting moves to the root's
 // .trash folder. Writes are atomic (a temp file in the same folder, then rename).
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -21,7 +21,7 @@ import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES } from '@shared/api'
 import type { FileContent, FileEntry, FileListing, FilePreview, FileRoot, FileRootInfo } from '@shared/types'
 import { paths } from '../config'
 import { chatFiles, filesMoved, typeOf, type ChatFile } from '../files'
-import { isConfined } from '../memory'
+import { realPathIn } from '../shared-folders'
 import { IGOR_RUN, RUNTIME_MOUNT, WORKSPACE, type RunResult } from './docker'
 
 export class FileOpError extends Error {
@@ -126,9 +126,12 @@ export function hostPath(t: TreePath): string {
   if (inComputer(t.root)) throw new Error('not a host path')
   const dir = hostRootDir(t.root)
   const abs = path.join(dir, ...t.parts)
-  if (!isConfined(dir, abs)) throw new FileOpError(403, 'That path leads outside its folder.')
+  if (!realPathIn([dir], abs)) throw new FileOpError(403, 'That path leads outside its folder.')
   return abs
 }
+
+/** where a host root's trash keeps where things were */
+const originsOf = (root: FileRoot) => hostPath({ root, parts: [TRASH, ORIGINS], path: `${root}/${TRASH}/${ORIGINS}`, inTrash: true })
 
 /** Path inside the computer of a workspace/ or home/ tree path (igor-files checks symlinks there). */
 export const computerPath = (t: TreePath) => [COMPUTER_DIRS[t.root as ComputerRoot], ...t.parts].join('/')
@@ -448,7 +451,7 @@ export function createFiles(deps: FilesDeps) {
           if (d.name.startsWith('.') || !readableName(d.name)) continue
           const ct = join(t, d.name)
           const p = path.join(abs, d.name)
-          if (d.isSymbolicLink() && !isConfined(hostRootDir(t.root as HostRoot), p)) continue
+          if (d.isSymbolicLink() && !realPathIn([hostRootDir(t.root as HostRoot)], p)) continue
           let st: fs.Stats
           try {
             st = fs.statSync(p)
@@ -639,13 +642,13 @@ export function createFiles(deps: FilesDeps) {
       } catch {
         throw new FileOpError(404, 'Not found.')
       }
-      const trashDir = path.join(hostRootDir(t.root as HostRoot), TRASH)
+      const trashDir = path.dirname(originsOf(t.root))
       if (t.inTrash) {
         fs.rmSync(abs, { recursive: true, force: true })
-        if (t.parts.length === 2) fs.rmSync(path.join(trashDir, ORIGINS, t.parts[1]), { force: true })
+        if (t.parts.length === 2) fs.rmSync(path.join(originsOf(t.root), t.parts[1]), { force: true })
         return ''
       }
-      fs.mkdirSync(path.join(trashDir, ORIGINS), { recursive: true })
+      fs.mkdirSync(originsOf(t.root), { recursive: true })
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
       // stamp (16 bytes) + name + a possible " (n)" stays within 255 bytes
       const name = freeName(`${stamp}-${fitName(path.basename(abs), 255 - 16 - 8)}`, (n) => fs.existsSync(path.join(trashDir, n)))
@@ -655,7 +658,7 @@ export function createFiles(deps: FilesDeps) {
         throw new FileOpError(400, `Couldn’t move it to the trash: ${(e as NodeJS.ErrnoException).code ?? 'error'}.`)
       }
       try {
-        fs.writeFileSync(path.join(trashDir, ORIGINS, name), t.parts.join('/'))
+        fs.writeFileSync(path.join(originsOf(t.root), name), t.parts.join('/'))
       } catch {}
       moved(t, [TRASH, name])
       changed(t.path)
@@ -705,7 +708,7 @@ export function createFiles(deps: FilesDeps) {
         throw new FileOpError(404, 'Not found.')
       }
       const rootDir = hostRootDir(t.root as HostRoot)
-      const originFile = path.join(rootDir, TRASH, ORIGINS, trashName)
+      const originFile = path.join(originsOf(t.root), trashName)
       let origin = ''
       try {
         origin = fs.readFileSync(originFile, 'utf8').trim()

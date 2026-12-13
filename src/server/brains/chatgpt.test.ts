@@ -295,6 +295,24 @@ test('what OpenAI says no with becomes one clear sentence, and the status knows'
   assert.equal((await brain.status()).state, 'ready')
 })
 
+test('its instructions are never written where a link leads', async () => {
+  const dir = path.join(home, 'agents', agent.slug, '.codex')
+  const elsewhere = path.join(home, 'elsewhere')
+  fs.rmSync(dir, { recursive: true, force: true })
+  fs.mkdirSync(elsewhere)
+  fs.symlinkSync(elsewhere, dir)
+  const before = session
+  session = await open(null)
+  try {
+    assert.match(String((await run('hi', 'r-link')).at(-1)!.message), /somewhere else/)
+    assert.deepEqual(fs.readdirSync(elsewhere), [])
+  } finally {
+    await session.close()
+    session = before
+    fs.rmSync(dir)
+  }
+})
+
 test('codex config: shell and unified exec on; apps, plugins, memories off; no AGENTS.md', () => {
   const c = codexConfig({ effort: 'high', instructionsFile: '/x/y.md', relay: { port: 5, search: false } })
   assert.equal(c['features.shell_tool'], 'true')

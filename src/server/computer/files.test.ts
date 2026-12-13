@@ -226,6 +226,12 @@ test('host roots: symlinks out of a root are refused, and hidden in listings', a
   assert.equal(await status(files.upload('files/escape', [{ name: 'x.txt', data: Buffer.from('x') }])), 403)
   assert.equal((await files.readText('files/alias.txt')).content, 'ok')
   assert.equal(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8'), 'nope')
+  // nor is a trash that is a link one to put things in
+  fs.rmSync(path.join(paths.files, '.trash'), { recursive: true, force: true })
+  fs.symlinkSync(outside, path.join(paths.files, '.trash'))
+  assert.equal(await status(files.trash('files/fine.txt')), 403)
+  await files.emptyTrash('files')
+  assert.deepEqual(fs.readdirSync(outside), ['secret.txt'])
 })
 
 test('uploads: free names, size cap, binary kept as is; text-only reads', async () => {

@@ -482,6 +482,8 @@ until the owner picks one.
   it has proved to be this computer's (`whoAnswers`), and takes another port when somebody else is there.
 - A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
+- The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
+  folders (`shared-folders.ts`): the rest of its home can't get into a prompt, a note or a message that way.
 - Connectors' sign-ins and ChatGPT's never enter the computer. Claude's is kept there, because its CLI is, and an API key for
   Claude is in the environment of its processes: assistants can read both.
 

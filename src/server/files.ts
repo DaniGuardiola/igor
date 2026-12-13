@@ -5,6 +5,7 @@ import { nanoid } from 'nanoid'
 import type { UploadedFile } from '@shared/api'
 import { paths } from './config'
 import { getDb, now } from './db'
+import { sharedPath } from './shared-folders'
 
 /** Largest upload accepted (web and API). */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -118,7 +119,7 @@ export function fileAt(file: string, threadId: string, name = path.basename(file
 
 export function getFile(id: string): StoredFile | null {
   const row = getDb().prepare('SELECT * FROM file WHERE id = ?').get(id) as FileRow | undefined
-  return row ? toFile(row) : null
+  return row && sharedPath(row.path) ? toFile(row) : null
 }
 
 export interface ChatFile {

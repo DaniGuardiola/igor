@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { deleteMemory, listMemory, MemoryPathError, readMemory, removeLines, replaceSection, resolveMemoryPath, searchMemory, setMemoryRoot, writeMemory } from './memory'
+import { deleteMemory, listMemory, MemoryPathError, readMemory, removeLines, replaceSection, resolveMemoryPath, searchMemory, writeMemory } from './memory'
+import { paths } from './config'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-mem-'))
-setMemoryRoot(root)
+const root = paths.home
 const agent = { slug: 'juniper' }
 
 test('accepts only shared/ and agents/<slug>/memory/ markdown paths', () => {
@@ -33,12 +33,34 @@ test('accepts only shared/ and agents/<slug>/memory/ markdown paths', () => {
   }
 })
 
-test('refuses symlinks that lead outside the root', () => {
+test('refuses links that lead out of the shared folders, also to somewhere else in igor’s home', () => {
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-out-'))
   fs.mkdirSync(path.join(root, 'agents', 'evil'), { recursive: true })
   fs.symlinkSync(outside, path.join(root, 'agents', 'evil', 'memory'))
   assert.throws(() => writeMemory('agents/evil/memory/x.md', 'hi'), MemoryPathError)
   assert.equal(fs.readdirSync(outside).length, 0)
+
+  fs.mkdirSync(paths.secrets, { recursive: true })
+  fs.mkdirSync(path.join(root, 'shared', 'memory'), { recursive: true })
+  fs.writeFileSync(path.join(paths.secrets, 'made-up.md'), 'a made-up secret')
+  fs.symlinkSync(path.join(paths.secrets, 'made-up.md'), path.join(root, 'shared', 'memory', 'one.md'))
+  fs.symlinkSync(paths.secrets, path.join(root, 'shared', 'all'))
+  fs.symlinkSync(path.join(paths.secrets, 'not-there.md'), path.join(root, 'shared', 'memory', 'new.md'))
+  fs.mkdirSync(path.join(root, 'agents', 'linked'))
+  fs.symlinkSync(paths.secrets, path.join(root, 'agents', 'linked', 'memory'))
+  for (const note of ['shared/memory/one.md', 'shared/all/made-up.md', 'shared/memory/new.md', 'agents/linked/memory/made-up.md']) {
+    assert.throws(() => readMemory(note), MemoryPathError, note)
+    assert.throws(() => writeMemory(note, 'hi'), MemoryPathError, note)
+    assert.throws(() => deleteMemory(note), MemoryPathError, note)
+  }
+  assert.deepEqual(listMemory({ slug: 'linked' }), [])
+  assert.deepEqual(fs.readdirSync(paths.secrets), ['made-up.md'])
+
+  // one that stays in them is fine
+  writeMemory('shared/memory/real.md', 'Likes tea.')
+  fs.symlinkSync(path.join(root, 'shared', 'memory', 'real.md'), path.join(root, 'shared', 'memory', 'alias.md'))
+  assert.equal(readMemory('shared/memory/alias.md'), 'Likes tea.\n')
+  for (const gone of ['shared', 'agents']) fs.rmSync(path.join(root, gone), { recursive: true })
 })
 
 test('write, read, list and delete', () => {

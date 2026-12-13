@@ -8,6 +8,7 @@ import { Manifest } from '@shared/plugin'
 import type { ConnectorLink, ConnectorState } from '@shared/types'
 import { HOME, paths, writeAtomic } from '../config'
 import type { ConnectorEvent } from '../services'
+import { sharedPath } from '../shared-folders'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
 import type { ConnectFlow } from '../flow'
 import type { McpLaunch, McpTool } from './mcp-client'
@@ -204,6 +205,7 @@ export const fail = (msg: string): ToolResult => ({ content: [{ type: 'text', te
 /** A fresh private folder for files a connector downloads (~/.igor/files/<id>/<stamp>). */
 export function downloadDir(id: string): string {
   const dir = path.join(paths.files, 'connectors', id, `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`)
+  if (!sharedPath(dir)) throw new Error(`The folder for downloads (${path.join(paths.files, 'connectors', id)}) is a link to somewhere else.`)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
 }
