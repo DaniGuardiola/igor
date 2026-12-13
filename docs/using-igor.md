@@ -136,6 +136,23 @@ running, and you can go back to it the same way.
 The `igor` command is always about the Mac it runs on, so for the other igor use it there, over SSH. Only `igor open` opens the app with
 whichever igor its window shows. And on a Mac that is only the window, the app updates while it is open.
 
+## Backups
+
+**Settings → Backups**: pick a folder that outlives this Mac, like iCloud Drive or another disk, and save the recovery key it shows
+you somewhere else, for example in your password manager. From then on igor backs itself up every day, and keeps the last seven days
+and four weeks. In a terminal it is `igor backup --to <folder>`, and `igor backup` makes one now.
+
+A backup has your assistants, conversations, memory, files, settings and connectors with their sign-ins, and what the assistants made
+in their computer. It doesn't have the apps and sign-ins in that computer: on another Mac you sign in to websites there again, and to
+Claude and Matrix.
+
+**Restoring:** on a new Mac, press **Restore from a backup** when igor opens the first time. Otherwise it is **Restore…** in Settings →
+Backups, or `igor restore`. What igor had until then is moved to `~/.igor/before-restore`, where you can delete it once all is well. To
+take a restore back, stop igor and move those folders and files to where they were.
+
+Without igor, [age](https://age-encryption.org) opens a backup with the recovery key, dashes included:
+`age -d igor-….tar.gz.age | tar -xz`.
+
 ## When something's off
 
 - **Claude or ChatGPT is signed out:** connect it again in **Settings → Providers**, then write to your assistant again.

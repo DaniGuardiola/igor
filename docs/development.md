@@ -118,6 +118,8 @@ and a `bin/igor` that prints `{"state":"running"}`.
 | `src/service` | igor in the background: start, stop, login |
 | `src/client` | what igor's apps do, without a browser or a phone in it |
 | `src/screens` | what igor's apps show, made of `@ui`: classes must work on a phone too (`portable.test.ts`) |
+| `mobile` | the phone's app around those screens, with its own install: `bun install --cwd mobile`, then `bun run mobile:check` |
+| `plugins`, `src/plugin` | the plugins, and what they are written against |
 | `src/shared` | types, and the command's client for the API |
 | `macos` | the Mac app around the web app |
 | `prompts` | what the assistants are told |

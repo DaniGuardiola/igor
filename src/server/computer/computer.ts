@@ -3,6 +3,7 @@
 // agents' computer tools, takeovers and the live-view proxy.
 import fs from 'node:fs'
 import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import type { Agent, ComputerHealth, ComputerSetup, ComputerSetupStep, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
 import type { BakeResult } from '@shared/api'
 import { bus } from '../bus'
@@ -50,6 +51,7 @@ import {
   type Chore,
   type ChoreState,
 } from './chores'
+import { WORKSPACE as WORKSPACE_BACKUP } from '../backups/archive'
 import { createFiles } from './files'
 import {
   bakeInto,
@@ -630,6 +632,7 @@ export function createComputer(s: Services): ComputerService {
         bus.publish({ type: 'brains.changed' })
         // on a Mac without git, history needs the computer's
         if (started) void startHistory()
+        void bringWorkspace().catch((e) => log.warn("couldn't bring back the assistants' working folders; trying again at the next start", e))
       }
     })
     ensuring = (async () => {
@@ -676,6 +679,26 @@ export function createComputer(s: Services): ComputerService {
       ok = false
     })
     return ok
+  }
+
+  /** the assistants' working folders of a backup that was restored; what is in the computer already stays as it is */
+  async function bringWorkspace() {
+    const file = path.join(paths.home, WORKSPACE_BACKUP)
+    if (!fs.existsSync(file)) return
+    const child = spawnExec(['tar', '-xzf', '-', '--skip-old-files', '-C', '/config'], { cwd: '/' })
+    let said = ''
+    child.stdout!.resume()
+    child.stderr!.on('data', (d) => (said = `${said}${d}`.slice(-1_000)))
+    const ended = new Promise((r) => child.on('error', r).on('close', r))
+    const sent = await pipeline(fs.createReadStream(file), child.stdin!).then(
+      () => true,
+      () => false,
+    )
+    const code = await ended
+    // 2: tar went through all of it, and some files didn't fit in; they wouldn't the next time either
+    if (!sent || (code !== 0 && code !== 2)) throw new Error(lastLine(said))
+    fs.rmSync(file)
+    log.info(`the assistants' working folders are back${code ? `, but for some files: ${lastLine(said)}` : ''}`)
   }
 
   /** start the computer if needed; `retryImage` (the owner's Start) retries a failed image now */
@@ -1003,7 +1026,7 @@ export function createComputer(s: Services): ComputerService {
   const chores = (): ChoreState => ({ ...emptyChores(), ...kvGet<ChoreState>(CHORES_KEY) })
   const setChores = (patch: Partial<ChoreState>) => kvSet(CHORES_KEY, { ...chores(), ...patch })
   let choreRunning: Chore | null = null
-  const BACKUP_DIR = path.join(paths.home, 'backups')
+  const BACKUP_DIR = paths.backups
 
   /** prunes old computer images (all but the one in use and :previous); never while one is being made */
   async function pruneImages() {

@@ -49,6 +49,11 @@ export const paths = {
   history: path.join(IGOR_HOME, 'history.git'),
   /** the app's copies of computer/runtime, one per version of it (computer/vm.ts) */
   runtime: path.join(IGOR_HOME, 'runtime'),
+  /** the computer's weekly copies of its home (computer/chores.ts), and where a backup of igor is put together */
+  backups: path.join(IGOR_HOME, 'backups'),
+  /** a backup being restored (backups/restore.ts), and what was here before the last ones were */
+  restore: path.join(IGOR_HOME, 'restore'),
+  beforeRestore: path.join(IGOR_HOME, 'before-restore'),
   /** root of igor's own files (for prompts/, computer/, dist/) */
   repo: RESOURCES,
   /** scripts some connectors run as their own process */
@@ -96,6 +101,8 @@ export interface Settings {
     /** Origin of the live view (https://<viewHost>); the web app embeds `${viewOrigin}/computer/` */
     viewOrigin: string
   }
+  /** where igor's own backups go (backups/backups.ts); empty = none are made */
+  backups: { folder: string }
   /** who igor works for; empty until onboarding (see owner.ts; "about" lives in shared/USER.md) */
   owner: {
     name: string
@@ -131,6 +138,7 @@ const defaults: Settings = {
     viewHost: '',
     viewOrigin: '',
   },
+  backups: { folder: '' },
   owner: { name: '', timezone: '' },
 }
 
@@ -157,9 +165,9 @@ export function rereadSettings() {
 }
 
 /** what settings.json says itself, without the defaults (nothing when it can't be read) */
-export function savedSettings(): DeepPartial<Settings> {
+export function savedSettings(file = paths.settings): DeepPartial<Settings> {
   try {
-    return JSON.parse(fs.readFileSync(paths.settings, 'utf8')) ?? {}
+    return JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}
   } catch {
     return {}
   }

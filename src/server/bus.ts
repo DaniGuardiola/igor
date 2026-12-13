@@ -15,6 +15,7 @@ export type AppEvent =
   | { type: 'brains.changed' }
   /** the owner's profile was saved (refresh /api/setup and /api/profile) */
   | { type: 'profile.changed' }
+  | { type: 'backups.changed' }
 
 class Bus {
   private ee = new EventEmitter()

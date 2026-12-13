@@ -15,7 +15,9 @@ process.env.IGOR_DEV = '1'
 const { ensureHome } = await import('./config')
 const { openDb } = await import('./db')
 const { logger } = await import('./log')
+const { finishRestore } = await import('./backups/restore')
 ensureHome()
+finishRestore()
 openDb()
 
 const { createThreads } = await import('./threads/threads')
@@ -26,6 +28,7 @@ const stubs = await import('./threads/stubs')
 const { startHttp } = await import('./http/server')
 const { text } = await import('./tools/types')
 const { announce } = await import('../service/local')
+const { createBackups } = await import('./backups/backups')
 import type { Services } from './services'
 import type { ToolDef } from './tools/types'
 
@@ -46,6 +49,7 @@ s.computer = stubs.stubComputer()
 s.scheduler = stubs.stubScheduler()
 s.matrix = stubs.stubMatrix()
 s.transcription = stubs.stubTranscription()
+s.backups = createBackups(s)
 s.stop = () => void stop('asked to')
 
 const delegate: ToolDef = {

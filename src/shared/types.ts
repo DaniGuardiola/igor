@@ -483,6 +483,38 @@ export interface News {
   at: string
 }
 
+/** igor's own backups (GET /api/backups) */
+export interface BackupStatus {
+  /** where they go; null: none are made */
+  folder: BackupPlace | null
+  running: boolean
+  /** the last one that worked */
+  last: { at: string; sizeBytes: number } | null
+  /** why the last try didn't work */
+  error: string | null
+}
+
+/** A folder for them, on igor's machine */
+export interface BackupPlace {
+  path: string
+  /** "iCloud Drive", a disk's name, or the path */
+  name: string
+  icon: 'cloud' | 'hard-drive' | 'folder'
+  /** whose it is, when that is known */
+  detail: string | null
+}
+
+/** One to go back to */
+export interface FoundBackup {
+  /** the whole path, on igor's machine */
+  file: string
+  place: string
+  at: string
+  sizeBytes: number
+  /** this igor doesn't have the key for it */
+  needsKey: boolean
+}
+
 /** Whether voice notes can become text (GET and PUT /api/voice-notes) */
 export interface VoiceNotes {
   isSetUp: boolean

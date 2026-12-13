@@ -30,6 +30,17 @@ export const bold = style(1)
 export const print = (line = '') => void process.stdout.write(`${line}\n`)
 export const note = (line = '') => void process.stderr.write(`${line}\n`)
 
+/** Wait with something to look at, on a terminal. */
+export async function during<T>(text: string, work: () => Promise<T>): Promise<T> {
+  if (!process.stderr.isTTY) return work()
+  process.stderr.write(dim(text, process.stderr))
+  try {
+    return await work()
+  } finally {
+    process.stderr.write('\r\x1b[K')
+  }
+}
+
 /** The person at the terminal, also when stdin is a file or a pipe. Null when there is nobody. */
 function keyboard(): tty.ReadStream | null {
   if (process.stdin.isTTY) return process.stdin
@@ -45,18 +56,23 @@ export const canAsk = () => process.stderr.isTTY && (process.stdin.isTTY || fs.e
 
 /** A yes or no question. Anything but yes is a no; null when `signal` ended it, or there's nobody to ask. */
 export async function askYesNo(question: string, signal?: AbortSignal): Promise<boolean | null> {
+  const answer = await askText(`${question} [y/N]`, signal)
+  return answer === null ? null : /^\s*y(es)?\s*$/i.test(answer)
+}
+
+export async function askText(question: string, signal?: AbortSignal): Promise<string | null> {
   const input = keyboard()
   if (!input) return null
   const rl = readline.createInterface({ input, output: process.stderr, terminal: true })
   try {
-    return await new Promise<boolean | null>((resolve) => {
+    return await new Promise<string | null>((resolve) => {
       signal?.addEventListener('abort', () => resolve(null), { once: true })
       rl.on('SIGINT', () => {
         resolve(null)
         process.kill(process.pid, 'SIGINT')
       })
       rl.on('close', () => resolve(null))
-      rl.question(`${question} [y/N] `, (answer) => resolve(/^\s*y(es)?\s*$/i.test(answer)))
+      rl.question(`${question} `, resolve)
     })
   } finally {
     rl.close()

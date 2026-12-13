@@ -1,14 +1,17 @@
 // Settings → the machine igor runs on (its name is the title): whether igor starts with it, and the `igor` command.
 // Whoever looks at this may be somewhere else, so every word about the machine comes from what igor says of itself.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { CopyButton } from '@web/components/ui/copy-button'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@client/api'
+import { cn, formatRelative } from '@client/format'
+import { keys, useBackups, useCommand, useService } from '@client/queries'
 import { CHOOSE_IGOR, isDesktopApp } from '@web/lib/desktop'
-import { keys, useCommand, useService } from '@client/queries'
 
 export function MachineSection() {
   const service = useService()
@@ -19,6 +22,7 @@ export function MachineSection() {
         <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-soft">
           {s.startsAtLogin === null ? <Row title="Started in a terminal">igor stops when that terminal does. Run bun igor start to keep it running.</Row> : <AtLogin on={s.startsAtLogin} />}
           <Command />
+          <Backups />
           {isDesktopApp() ? (
             <Row
               title="This window"
@@ -53,6 +57,23 @@ function Row({ title, children, action }: { title: string; children?: ReactNode;
         <div className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{children}</div>
       </div>
       {action}
+    </li>
+  )
+}
+
+function Backups() {
+  const b = useBackups().data
+  if (!b) return null
+  const last = b.last ? `${b.folder?.name}, ${formatRelative(b.last.at)}` : b.folder?.name
+  return (
+    <li className="relative flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-accent/50">
+      <div className="min-w-0 flex-1">
+        <Link to="/settings/backups" className="rounded text-[14.5px] font-medium outline-none after:absolute after:inset-0 focus-visible:ring-[3px] focus-visible:ring-ring">
+          Backups
+        </Link>
+        <p className={cn('mt-0.5 truncate text-[13px] leading-relaxed text-muted-foreground', b.error && 'text-destructive')}>{!b.folder ? 'Off' : b.running ? 'Backing up…' : (b.error ?? last)}</p>
+      </div>
+      <ChevronRight className="size-4 shrink-0 text-subtle-foreground" />
     </li>
   )
 }

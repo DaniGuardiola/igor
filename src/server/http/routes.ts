@@ -19,6 +19,7 @@ import { fileResponse, PICTURE_HEADERS } from './static'
 import { schedulerStore } from '../scheduler/scheduler'
 import { deleteMemory, listMemory, readMemory, writeMemory } from './memory'
 import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, saveOwnerProfile } from '../owner'
+import { BackupError } from '../backups/archive'
 import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/common'
 import { MatrixAccountError } from '../channels/matrix/errors'
 import { cameBack } from '../plugins/oauth'
@@ -199,6 +200,32 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
   api.get('/health', (c) => c.json({ ok: true }))
   api.get('/setup', async (c) => c.json(await setup.state()))
   serviceRoutes(api, s)
+
+  // ── backups ──
+  const backups = async <T>(what: T | Promise<T>): Promise<T> => {
+    try {
+      return await what
+    } catch (e) {
+      if (e instanceof BackupError) throw new HttpError(400, e.message)
+      throw e
+    }
+  }
+  api.get('/backups', (c) => c.json(s.backups.status()))
+  api.get('/backups/places', async (c) => c.json(await s.backups.places()))
+  api.put('/backups', async (c) => {
+    const { folder } = await json(c.req, z.object({ folder: z.string().trim().min(1, 'Choose a folder.').max(1000) }))
+    return c.json(await backups(s.backups.setUp(folder)))
+  })
+  api.delete('/backups', (c) => c.json(s.backups.turnOff()))
+  api.post('/backups/run', (c) => {
+    s.backups.run()
+    return c.json(s.backups.status())
+  })
+  api.get('/backups/found', async (c) => c.json(await backups(s.backups.found(c.req.query('where') || undefined))))
+  api.post('/backups/restore', async (c) => {
+    const { file, key } = await json(c.req, z.object({ file: z.string().min(1).max(1000), key: z.string().max(200).optional() }))
+    return c.json(await backups(s.backups.restore(file, key)))
+  })
 
   // ── owner profile ──
   api.get('/profile', (c) => c.json(ownerProfile()))

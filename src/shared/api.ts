@@ -110,6 +110,15 @@ export interface UploadedFile {
  * GET    /api/web-access                    → WebAccess
  * PUT    /api/web-access       RemoteAccess → WebAccess        (all empty = off; 400 { error } in plain words)
  * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
+ * GET    /api/backups                       → BackupStatus
+ * GET    /api/backups/places                → BackupPlace[]    (synced folders and disks of igor's machine)
+ * PUT    /api/backups          { folder }   → { status: BackupStatus; key: string | null }  (an "igor backups" folder is made in it;
+ *                                              `key`: the recovery key, when it's a new one. It is never sent again)
+ * DELETE /api/backups                       → BackupStatus     (off, and the key is forgotten; the backups stay)
+ * POST   /api/backups/run                   → BackupStatus     (starts one; how it goes comes as `backups.changed`)
+ * GET    /api/backups/found?where=          → FoundBackup[]    (newest first; `where`: a folder or a backup, else the usual places)
+ * POST   /api/backups/restore  { file, key? } → { restarts: boolean }  (400 when it doesn't open; else igor stops, and has it once it
+ *                                              starts again: by itself, or by whoever started it in a terminal)
  * GET    /api/profile                       → OwnerProfile | null
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile
  * GET    /api/agents                        → Agent[]

@@ -14,6 +14,8 @@ import { logger, trimLog } from './log'
 import { isTaken, separatePorts, settlePorts } from './ports'
 import { handOver, lookForUpdates, watchFiles } from './replaced'
 import type { Services } from './services'
+import { createBackups } from './backups/backups'
+import { finishRestore } from './backups/restore'
 import { createAgents } from './agents/agents'
 import { createThreads } from './threads/threads'
 import { createConversation } from './threads/conversation'
@@ -52,6 +54,7 @@ async function main() {
   s.scheduler = createScheduler(s)
   s.matrix = createMatrix(s)
   s.transcription = createTranscription(s)
+  s.backups = createBackups(s)
 
   // tool providers (order = order shown to the model)
   s.tools.addProvider('igor', (agent) => igorTools(s, agent))
@@ -80,6 +83,7 @@ async function main() {
   hellos()
   // a sign-in that ends by itself is said in a chat before it does
   startSignInReminders(s)
+  s.backups.start()
   const version = [VERSION.version, VERSION.build && `(${VERSION.build}, ${VERSION.commit})`].filter(Boolean).join(' ')
   log.info(`igor ${version} is up on ${localAddress()}${IS_SERVICE ? '' : `. "${COMMAND} open" opens it`}`)
   if (IS_SERVICE) background(s)
@@ -95,7 +99,7 @@ async function main() {
 /** Put everything down properly, then end. Once: a second call changes nothing. */
 function createStop(s: Services, http: () => Server[]) {
   let stopping = false
-  return async (o: { computer: boolean }, exitCode = 0) => {
+  return async (o: { computer: boolean; restart?: boolean }) => {
     if (stopping) return
     stopping = true
     log.info(o.computer ? 'stopping, and turning the computer off' : 'stopping')
@@ -113,7 +117,7 @@ function createStop(s: Services, http: () => Server[]) {
       srv.close()
     }
     unannounce()
-    process.exit(exitCode)
+    process.exit(o.restart ? EXIT_RESTART : 0)
   }
 }
 
@@ -128,14 +132,13 @@ function background(s: Services) {
   if (!IS_APP) return
   const bundle = appBundle()
   if (bundle) lookForUpdates(bundle)
-  const stop = s.stop as ReturnType<typeof createStop>
   let handedOver = false
   const isBusy = () => s.conversation.anyRunning() || s.computer.busy() !== null
   watchFiles({
     updated() {
       if (isBusy()) return
       log.info('igor was updated: starting again')
-      void stop({ computer: false }, EXIT_RESTART)
+      s.stop({ computer: false, restart: true })
     },
     moved(to) {
       if (isBusy() || handedOver) return
@@ -176,6 +179,7 @@ async function claim() {
     while (!(await ready())) await sleep(2_000)
   }
   await hold(lockHome, () => `igor is already running on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. "${COMMAND} open" opens it.`)
+  if (finishRestore()) log.info(`restored a backup; what was here before is in ${paths.beforeRestore}`)
   const free = async () => {
     rereadSettings()
     if (IS_SERVICE) return settlePorts()
