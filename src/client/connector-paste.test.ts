@@ -108,6 +108,10 @@ test('what can’t be used is said', () => {
   }
 })
 
+test('a package that’s only called mcp has the name of who makes it', () => {
+  assert.deepEqual([read('npx @playwright/mcp@latest').name, read('npx -y @acme/mcp-tides').name], ['Playwright', 'Tides'])
+})
+
 test('the missing values are filled in; “Bearer” isn’t said twice', () => {
   const s = read('https://example.com/mcp\nAuthorization: Bearer <token>')
   const at = (v: string) => fillIn(s, { [s.missing[0]!.mark]: v })
@@ -142,6 +146,8 @@ test('what’s only an example inside a command or an address is asked for, too'
   for (const typed of ['k1', 'fc-k1']) ask('npx -y mcp-maps --key fc-YOUR_API_KEY', ['API key'], [typed], ['--key', 'fc-k1'])
   ask('npx -y mcp-maps --key "sk-..."', ['Key'], ['sk-1'], ['--key', 'sk-1'])
   for (const typed of ['home.example:8123', 'http://home.example:8123/']) ask('http://<your-home>/api/mcp', ['Home'], [typed], ['http://home.example:8123/api/mcp', {}])
+  const home = read('http://<your-home>:8123/api/mcp?key=<key>')
+  assert.deepEqual([home.name, home.missing.map((m) => m.isSecret)], ['Home', [false, true]])
   ask('{"mcpServers":{"maps":{"url":"<YOUR_MCP_URL>"}}}', ['Mcp URL'], ['https://maps.example.com/mcp'], ['https://maps.example.com/mcp', {}])
   // "${AUTH}" is the variable beside it, and a variable can be JSON
   const env = (block: object, typed: string) => {

@@ -109,7 +109,7 @@ export interface Setup {
 interface Missing {
   mark: string
   label: string
-  /** not to be read over a shoulder: all but folders */
+  /** not to be read over a shoulder: all but folders and sites */
   isSecret: boolean
 }
 
@@ -164,7 +164,7 @@ const title = (s: string) => {
 /** "YOUR_API_KEY" and "--api-key" → "API key" */
 const spoken = (s: string) => title(s.toLowerCase()).replace(/\b(api|id|url)\b/gi, (w) => w.toUpperCase())
 
-/** "@modelcontextprotocol/server-github@1" → "Github", "/opt/tools/mcp_notes.py" → "Notes" */
+/** "@modelcontextprotocol/server-github@1" → "Github", "@playwright/mcp" → "Playwright", "/opt/tools/mcp_notes.py" → "Notes" */
 function nameOf(path: string): string {
   const last =
     npmName(path)
@@ -172,7 +172,7 @@ function nameOf(path: string): string {
       .pop()!
       .replace(/(:[\w.-]+|\.(m?[jt]s|py))$/, '') || path
   const words = last.split(/[-_.]+/).filter((w) => !/^(mcp|server)$/i.test(w))
-  return title(words.join(' ') || last)
+  return title(words.join(' ') || /^@([^/]+)\//.exec(path)?.[1] || last)
 }
 
 const RUNNERS = /^(npx|bunx|uvx|uv|node|bun|deno|python[\d.]*|docker|podman|pipx)$/
@@ -191,14 +191,19 @@ function nameOfSite(url: URL): string {
   return /^[\d.]+$|^localhost$/.test(url.hostname) ? 'Local' : title(parts.at(-2) ?? parts[0]!)
 }
 
+/** "https://", what comes before the path, and the rest */
+const partsOf = (url: string) => /^(https?:\/\/)?([^/?#]*)([\s\S]*)$/i.exec(url)!.slice(1) as [string | undefined, string, string]
+
 function setup(p: PastedSetup): Setup | { error: string } {
   const { inside, pairs, missing } = marker(p.kind === 'command' ? p.env.map(([key]) => key) : [])
   if (p.kind === 'url') {
     const url = inside(p.url)
+    for (const m of missing) m.isSecret = !partsOf(url)[1].includes(m.mark)
     try {
       const is = new URL(unmark(url.replace(/^\0/, 'https://$&'), () => 'x'))
       if (!/^https?:$/.test(is.protocol)) throw new Error()
-      return { name: p.name ? title(p.name) : nameOfSite(is), transport: { kind: 'url', url, headers: pairs(p.headers) }, missing }
+      const site = nameOfSite(is)
+      return { name: p.name ? title(p.name) : site === 'X' ? missing[0]!.label : site, transport: { kind: 'url', url, headers: pairs(p.headers) }, missing }
     } catch {
       return { error: 'That web address should start with https://' }
     }
@@ -289,7 +294,7 @@ export function fillIn({ transport: t }: Setup, typed: Record<string, string>): 
   const all = (pairs: Record<string, string | null>) => Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, put(v ?? '')]))
   if (t.kind !== 'url') return { ...t, ...(t.kind === 'command' ? { command: put(t.command) } : {}), args: t.args.map(put), env: all(t.env) }
   // where the site goes, somebody may paste its whole address
-  const [, scheme = '', site, rest] = /^(https?:\/\/)?([^/?#]*)([\s\S]*)$/i.exec(t.url)!
+  const [scheme = '', site, rest] = partsOf(t.url)
   const bare = (v: string) => (scheme ? v.replace(/^https?:\/\//i, '') : v).replace(/\/+$/, '')
-  return { ...t, url: scheme + unmark(site!, (m) => bare(value(m))) + unmark(rest!, (m) => encodeURIComponent(value(m))), headers: all(t.headers) }
+  return { ...t, url: scheme + unmark(site, (m) => bare(value(m))) + unmark(rest, (m) => encodeURIComponent(value(m))), headers: all(t.headers) }
 }

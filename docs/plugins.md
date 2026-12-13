@@ -186,25 +186,27 @@ too.
    cd ../..
    ```
 
-2. Have igor write its entry, which names exactly this commit:
+2. Have igor write its entry, which names exactly this commit. It starts from what's in igor today:
 
    ```sh
+   git fetch upstream
+   git switch --no-track -c holidays-1.0.0 upstream/main
+   bun install
    bun plugins entry <you>/igor-holidays@$(git -C plugins/holidays rev-parse HEAD)
    ```
 
 3. Open a pull request with that one file:
 
    ```sh
-   git switch -c holidays
    git add registry/holidays.json
-   git commit -m "Add Holidays"
+   git commit -m "Holidays 1.0.0"
    gh pr create
    ```
 
 A person reads the code and merges it. A few minutes later every igor has it in its list, with your name on it.
 
-**A new version** goes the same way: raise `version`, push, and do steps 2 and 3 again. It reaches everybody who has the plugin by
-itself. If it can do more than before (a new host, a tool that sends something), they're asked first.
+**A new version** goes the same way: raise `version` and do all three again, with the new number. It reaches everybody who has the
+plugin by itself. If it can do more than before (a new host, a tool that sends something), they're asked first.
 
 **A plugin can be pulled** when it turns out to do harm. It then stops everywhere, and its owners are told why.
 
