@@ -8,6 +8,7 @@ import type { ActionPart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
+import { normalizeAction } from '../tools/action'
 import { selfTools } from '../tools/self-tools'
 import type { FakeStep, FakeTurn } from '../threads/fake-brain'
 import { canonicalMemoryPath } from './folder'
@@ -377,7 +378,12 @@ test("the owner's change notes survive a turn that fails", async () => {
 test('show_action takes a connection by its name, and a miss gets what is close to it', async () => {
   const k = services()
   const there = (id: string, name: string, description = '') => ({ id, name, description, icon: '', category: 'other', by: null, unofficial: false })
-  const plugins = [there('homeassistant', 'Home Assistant'), there('calendar', 'Proton Calendar'), ...Array.from({ length: 300 }, (_, i) => there(`p${i}`, `Plugin ${i}`, 'Plays music'))]
+  const plugins = [
+    there('homeassistant', 'Home Assistant'),
+    there('calendar', 'Proton Calendar'),
+    there('cafe', 'Café'),
+    ...Array.from({ length: 300 }, (_, i) => there(`p${i}`, `Plugin ${i}`, 'Plays music')),
+  ]
   k.s.connectors.plugins = async () => plugins
   k.s.connectors.get = async (id) => (plugins.find((p) => p.id === id) as never) ?? null
   try {
@@ -387,7 +393,9 @@ test('show_action takes a connection by its name, and a miss gets what is close 
       const r = await show.run({ action: 'open_connector', target, title: 'Connect it' }, { userInitiated: true } as never)
       return (r.content[0] as { text: string }).text
     }
-    assert.match(await said('Home Assistant'), /is in your reply/)
+    for (const it of ['calendar', 'Proton Calendar', 'proton calendar', 'Home Assistant', 'Café']) assert.match(await said(it), /is in your reply/, it)
+    assert.equal((normalizeAction({ action: 'open_connector', target: 'Proton Calendar', title: 'x' }) as ActionPart).target, 'calendar', 'and that is where the card leads')
+    assert.equal(await said('日記'), 'No connection "日記".')
     assert.equal(await said('Google Calendar'), 'No connection "Google Calendar". Close to it (id: name): calendar: Proton Calendar.')
     assert.equal((await said('music')).split(': Plugin').length, 6, 'five at most')
     assert.equal(await said('zzz'), 'No connection "zzz".')
