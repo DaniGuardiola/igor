@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown'
 import remend from 'remend'
 import { useCSSVariable, useUniwind } from 'uniwind'
-import { go, openWeb } from './actions'
+import { follow } from './actions'
 
 const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-border', '--color-border-strong']
 
@@ -47,7 +47,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
       flavor="github"
       markdown={streaming ? remend(text) : text}
       streamingAnimation={streaming}
-      onLinkPress={({ url }) => (url.startsWith('/') ? go(url) : openWeb(url))}
+      onLinkPress={({ url }) => follow(url)}
       markdownStyle={{
         paragraph: body,
         h1: heading(21),

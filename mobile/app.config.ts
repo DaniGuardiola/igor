@@ -6,10 +6,7 @@ import igor from '../package.json'
 const release = process.env.IGOR_RELEASE === '1'
 const commits = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }))
 
-const font = (family: string, name: string, weight: number, folder: string) => ({
-  path: `./node_modules/@expo-google-fonts/${family}/${folder}/${name}_${folder}.ttf`,
-  weight,
-})
+const font = (file: string, weight: number) => ({ path: `./node_modules/@expo-google-fonts/${file}.ttf`, weight })
 
 const config: ExpoConfig = {
   name: release ? 'igor' : 'igor dev',
@@ -38,9 +35,9 @@ const config: ExpoConfig = {
           fonts: [
             {
               fontFamily: 'Inter',
-              fontDefinitions: [font('inter', 'Inter', 400, '400Regular'), font('inter', 'Inter', 500, '500Medium'), font('inter', 'Inter', 600, '600SemiBold')],
+              fontDefinitions: [font('inter/400Regular/Inter_400Regular', 400), font('inter/500Medium/Inter_500Medium', 500), font('inter/600SemiBold/Inter_600SemiBold', 600)],
             },
-            { fontFamily: 'Geist Mono', fontDefinitions: [font('geist-mono', 'GeistMono', 400, '400Regular')] },
+            { fontFamily: 'Geist Mono', fontDefinitions: [font('geist-mono/400Regular/GeistMono_400Regular', 400)] },
           ],
         },
       },

@@ -1,0 +1,96 @@
+import { formatHex } from 'culori'
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { Image as ExpoImage } from 'expo-image'
+import { useState } from 'react'
+import { Modal, Pressable, Text as RNText, View as RNView } from 'react-native'
+import { useUniwind, withUniwind } from 'uniwind'
+import { cn, formatDuration, hash, initials } from '@client/format'
+import { Button, Dot, Glyph, Text } from './base'
+import { Pause, Play, Sparkles } from './icons'
+import { source } from './source'
+
+const Shown = withUniwind(ExpoImage)
+
+/** Without a label it is only for the eye. */
+export const Image = ({ src, label, className }: { src: string; label?: string; className?: string }) => (
+  <Shown source={source(src)} accessibilityLabel={label} accessible={!!label} contentFit="cover" transition={120} className={className} />
+)
+
+/** A picture in a chat: small, and the whole of it when pressed. */
+export function Picture({ src, name }: { src: string; name: string }) {
+  const [open, setOpen] = useState(false)
+  const [ratio, setRatio] = useState(4 / 3)
+  const from = source(src)
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`Open ${name}`}
+        style={{ aspectRatio: ratio, width: Math.min(288, 288 * ratio) }}
+        className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
+      >
+        <Shown source={from} onLoad={(e) => setRatio(e.source.width / e.source.height)} transition={120} className="size-full" />
+      </Pressable>
+      <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <Pressable className="flex-1 bg-black" onPress={() => setOpen(false)} accessibilityLabel={`${name}. Close`}>
+          <Shown source={from} contentFit="contain" className="flex-1" />
+        </Pressable>
+      </Modal>
+    </>
+  )
+}
+
+/** A recording: play, stop, how far it is. */
+export function Sound({ src }: { src: string }) {
+  const player = useAudioPlayer(source(src))
+  const { playing, currentTime, duration, didJustFinish } = useAudioPlayerStatus(player)
+  const toggle = async () => {
+    if (playing) return player.pause()
+    if (didJustFinish || currentTime >= duration) await player.seekTo(0)
+    player.play()
+  }
+  return (
+    <RNView className="h-12 w-72 max-w-full flex-row items-center gap-3 self-start rounded-full bg-muted pr-4 pl-1.5">
+      <Button size="icon" icon={playing ? Pause : Play} label={playing ? 'Pause' : 'Play'} onPress={() => void toggle()} />
+      <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
+        <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+      </RNView>
+      <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
+    </RNView>
+  )
+}
+
+const STATUS = { working: { tone: 'brand', label: 'Working' }, approval: { tone: 'warning', label: 'Needs your OK' }, hands: { tone: 'warning', label: 'Needs you' } } as const
+
+/** The assistant's picture, or its letter in a colour that comes from the name (a sparkle while it has none). */
+export function Avatar({ name, src, size = 32, status }: { name: string; src?: string | null; size?: number; status?: 'idle' | keyof typeof STATUS | null }) {
+  const dark = useUniwind().theme === 'dark'
+  const h = hash(name.toLowerCase()) % 360
+  const color = (l: number, c: number) => formatHex({ mode: 'oklch', l, c, h })
+  const round = { width: size, height: size, borderRadius: size }
+  const EDGE = 'border border-black/5 dark:border-white/10'
+  const dot = status && status !== 'idle' ? STATUS[status] : null
+  return (
+    <RNView style={{ width: size, height: size }}>
+      {src ? (
+        <Shown source={source(src)} style={round} contentFit="cover" className={EDGE} />
+      ) : !name.trim() ? (
+        <RNView style={round} className="items-center justify-center border-[1.5px] border-dashed border-brand/45 bg-brand-soft">
+          <Glyph of={Sparkles} size={Math.round(size * 0.44)} className="text-brand" strokeWidth={1.75} />
+        </RNView>
+      ) : (
+        <RNView style={{ ...round, backgroundColor: dark ? color(0.34, 0.06) : color(0.9, 0.05) }} className={cn('items-center justify-center', EDGE)}>
+          <RNText allowFontScaling={false} className="font-sans font-semibold tracking-tight" style={{ fontSize: Math.round(size * 0.42), color: dark ? color(0.9, 0.06) : color(0.42, 0.09) }}>
+            {initials(name)}
+          </RNText>
+        </RNView>
+      )}
+      {dot ? (
+        <RNView className="absolute -right-1 -bottom-1 rounded-full bg-background p-0.5">
+          <Dot tone={dot.tone} pulse={status === 'working'} label={dot.label} className={size >= 40 ? 'size-3' : 'size-2.5'} />
+        </RNView>
+      ) : null}
+    </RNView>
+  )
+}

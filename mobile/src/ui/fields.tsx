@@ -4,7 +4,7 @@ import { Pressable, TextInput, View as RNView, type KeyboardTypeOptions } from '
 import Reanimated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useCSSVariable, useUniwind, withUniwind } from 'uniwind'
 import { cn } from '@client/format'
-import { Icon, Ink, Press, Text, type IconType } from './base'
+import { Icon, Press, Text, Words, type IconType } from './base'
 import { CalendarDays, ChevronDown, Eye, EyeOff } from './icons'
 import { Pick, Sheet } from './sheet'
 
@@ -108,8 +108,8 @@ interface OneOf<T extends string> {
   label: string
 }
 
-const OFF = { text: 'text-[13px] font-medium text-muted-foreground', icon: 'size-3.5 text-muted-foreground' }
-const ON = { text: 'text-[13px] font-medium text-foreground', icon: 'size-3.5 text-foreground' }
+const OFF = 'text-muted-foreground'
+const ON = 'text-foreground'
 
 /** Two to four things side by side, and one of them is it. */
 export function Segmented<T extends string>({ value, onChange, options, label }: OneOf<T>) {
@@ -130,10 +130,8 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
             accessibilityState={{ checked: o.value === value }}
             className="h-8 flex-1 flex-row items-center justify-center gap-1.5 px-2"
           >
-            <Ink value={o.value === value ? ON : OFF}>
-              {o.icon ? <Icon of={o.icon} /> : null}
-              <Text className="shrink truncate">{o.label}</Text>
-            </Ink>
+            {o.icon ? <Icon of={o.icon} className={cn('size-3.5', o.value === value ? ON : OFF)} /> : null}
+            <Words className={cn('shrink text-[13px] font-medium', o.value === value ? ON : OFF)}>{o.label}</Words>
           </Pressable>
         ))}
       </RNView>

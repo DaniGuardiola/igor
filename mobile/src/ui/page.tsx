@@ -19,11 +19,7 @@ export function Page({ title, actions, children }: { title: string; actions?: Re
   return (
     <RNView className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
       <RNView className={cn('h-14 flex-row items-center gap-1 pr-2', canGoBack ? 'pl-2' : 'pl-4')}>
-        {canGoBack ? (
-          <Button variant="quiet" size="icon" label="Back" onPress={back}>
-            <Icon of={ArrowLeft} className="size-5" />
-          </Button>
-        ) : null}
+        {canGoBack ? <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} /> : null}
         <Text heading className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
           {title}
         </Text>

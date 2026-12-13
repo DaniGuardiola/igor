@@ -136,9 +136,7 @@ export function Menu({ label, icon = MoreHorizontal, items }: { label: string; i
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="quiet" size="icon" label={label} onPress={() => setOpen(true)}>
-        <Icon of={icon} />
-      </Button>
+      <Button variant="quiet" size="icon" icon={icon} label={label} onPress={() => setOpen(true)} />
       <Sheet open={open} onClose={() => setOpen(false)}>
         {items.map((i) =>
           i ? (
