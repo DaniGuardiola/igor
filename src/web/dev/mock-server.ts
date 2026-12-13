@@ -8,7 +8,7 @@
 //
 // Things that happen by themselves (POST, each is described where it is):
 //   /__mock/approval/:threadId[?money=1] · /__mock/takeover/:agentId · /__mock/unread/:agentId · /__mock/run/:threadId ·
-//   /__mock/offline?s=20 · /__mock/elsewhere/on · /__mock/computer/:state
+//   /__mock/due/:id · /__mock/offline?s=20 · /__mock/elsewhere/on · /__mock/computer/:state
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { agentRoutes, resetAgents } from './mock/agents'

@@ -351,7 +351,7 @@ test('agents: create, read, update, list tasks', async () => {
 test('cancelling a schedule from the drawer is the same as from chat', async () => {
   const tools = createScheduler(k.s).tools(agent)
   const run = async (name: string, args: unknown) => ((await tools.find((t) => t.name === name)!.run(args, {} as any)).content[0] as { text: string }).text
-  const add = async () => (await run('schedule', { task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })).match(/s-\w+/)![0]
+  const add = async () => (await run('schedule', { title: 'Water the plants', task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })).match(/s-\w+/)![0]
   const [viaTool, viaHttp] = [await add(), await add()]
   assert.equal((await api('GET', `/api/agents/${agent.id}/schedules`)).json.length, 2)
   await run('cancel_schedule', { id: viaTool })

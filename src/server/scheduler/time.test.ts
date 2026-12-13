@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatLocal, localParts, looksLikeCron, nextCronRun, parseLocalTime, parseWhen, tzOffsetMs, validateCron } from './time'
+import { cleanDue, describeWhen, formatLocal, localParts, looksLikeCron, nextCronRun, parseLocalTime, parseWhen, tzOffsetMs, validateCron } from './time'
 
 const TZ = 'Europe/Paris'
 
@@ -69,4 +69,42 @@ test('formatLocal and looksLikeCron', () => {
   assert.equal(localParts(new Date('2026-09-04T22:05:00Z'), TZ).date, '2026-09-05')
   assert.ok(looksLikeCron('0 9 * * 1-5'))
   assert.ok(!looksLikeCron('2026-12-07T09:00'))
+})
+
+test('a rhythm in words, and only “Repeats” for the odd ones', () => {
+  const words: Record<string, string> = {
+    '0 8 * * 1-5': 'Weekdays at 8:00',
+    '0 8 * * MON-FRI': 'Weekdays at 8:00',
+    '30 21 * * *': 'Every day at 21:30',
+    '5 08,20 * * *': 'Every day at 8:05 and 20:05',
+    '0 9 * * 0-6': 'Every day at 9:00',
+    '0 9 * * 4,1': 'Mondays and Thursdays at 9:00',
+    '0 9 * * mon,wed,fri': 'Mondays, Wednesdays and Fridays at 9:00',
+    '0 19 * * 0': 'Sundays at 19:00',
+    '0 19 * * 7': 'Sundays at 19:00',
+    '0 10 * * 6,0': 'Weekends at 10:00',
+    '0 10 1 * *': 'The 1st of each month at 10:00',
+    '0 10 22,2,13 * *': 'The 2nd, 13th and 22nd of each month at 10:00',
+    '*/15 * * * *': 'Repeats',
+    '0 */2 * * *': 'Repeats',
+    '0 9-17 * * 1-5': 'Repeats',
+    '0 9 1 1 *': 'Repeats',
+    '0 9 1 * 1': 'Repeats',
+    '0 9 L * *': 'Repeats',
+    '0 9 * * 5#2': 'Repeats',
+    '0 9 * * 1-5/2': 'Repeats',
+    '@daily': 'Repeats',
+  }
+  for (const [pattern, said] of Object.entries(words)) {
+    assert.doesNotThrow(() => validateCron(pattern, TZ), pattern)
+    assert.equal(describeWhen(pattern), said, pattern)
+  }
+})
+
+test('a todo’s due is a day, or a day and a time, in the owner’s zone', () => {
+  assert.equal(cleanDue('2026-12-13', TZ), '2026-12-13')
+  assert.equal(cleanDue('2026-12-13T18:00', TZ), '2026-12-13T18:00')
+  assert.equal(cleanDue('2026-12-13 18:00:00', TZ), '2026-12-13T18:00')
+  assert.equal(cleanDue('2026-12-13T23:30:00Z', TZ), '2026-12-14T00:30')
+  for (const no of ['', 'soon', '2026-02-30', '2026-12-13T25:00', '13/12/2026']) assert.equal(cleanDue(no, TZ), null, no)
 })
