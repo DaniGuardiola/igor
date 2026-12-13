@@ -140,6 +140,20 @@ test('over an igor that is in use: what it had is moved aside, and what is this 
   assert.equal(read(aside, 'shared/memory/new.md'), 'newer')
 })
 
+test('what is back is for its owner’s account alone', () => {
+  const home = tmp('open-home')
+  fs.chmodSync(home, 0o755)
+  const at = (...p: string[]) => path.join(home, ...p)
+  elsewhere(home, `await prepareRestore(${JSON.stringify(path.join(folder, backups()[0]!))}, ${JSON.stringify(key)})`)
+  for (const dir of [home, at('secrets'), at('restore/next/secrets')]) fs.chmodSync(dir, 0o755)
+  elsewhere(home, 'finishRestore()')
+  assert.equal(read(home, 'secrets/backup-key'), key)
+  assert.deepEqual(
+    [home, at('secrets')].map((dir) => fs.statSync(dir).mode & 0o777),
+    [0o700, 0o700],
+  )
+})
+
 test('cut short while it takes its place, it goes on at the next start', () => {
   for (const half of ['old', 'new'] as const) {
     const home = tmp(`half-${half}`)
