@@ -99,7 +99,8 @@ function forget(qc: QueryClient, path: string) {
   for (const key of [keys.files(path), keys.fileContent(path), keys.fileHistory(path)]) qc.removeQueries({ queryKey: key })
 }
 
-export function FilesPanel({ initialPath }: { initialPath?: string }) {
+/** `history`: what `initialPath` was, not what it is */
+export function FilesPanel({ initialPath, history = false }: { initialPath?: string; history?: boolean }) {
   const navigate = useNavigate({ from: '/computer' })
   const roots = useFileRoots()
   const [loc, setLoc] = useState<Location | null>(null)
@@ -128,7 +129,7 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
       setLoc(next)
       setEditOnOpen(opts.edit ? next.path : null)
       writeLocal(LAST_KEY, next.path || null)
-      void navigate({ search: (s) => ({ ...s, tab: 'files', path: next.path || undefined }), replace: true })
+      void navigate({ search: (s) => ({ ...s, tab: 'files', path: next.path || undefined, history: undefined }), replace: true })
     })
 
   if (roots.error)
@@ -146,7 +147,7 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
         {loc.kind === 'dir' ? (
           <FolderView key={loc.path} path={loc.path} roots={roots.data} onOpen={go} />
         ) : (
-          <FileView key={loc.path} path={loc.path} roots={roots.data} onOpen={go} guard={guard} startEditing={editOnOpen === loc.path} />
+          <FileView key={loc.path} path={loc.path} roots={roots.data} onOpen={go} guard={guard} startIn={editOnOpen === loc.path ? 'edit' : history && loc.path === initialPath ? 'history' : 'view'} />
         )}
       </div>
       <Confirm
@@ -566,14 +567,14 @@ function EntryRow({ entry: e, onOpen }: { entry: FileEntry; onOpen: () => void }
 
 type Mode = 'view' | 'edit' | 'history'
 
-function FileView({ path, roots, onOpen, guard, startEditing }: { path: string; roots: FileRootInfo[]; onOpen: (l: Location) => void; guard: Guard; startEditing: boolean }) {
+function FileView({ path, roots, onOpen, guard, startIn }: { path: string; roots: FileRootInfo[]; onOpen: (l: Location) => void; guard: Guard; startIn: Mode }) {
   const qc = useQueryClient()
   const parent = useFiles(parentOf(path))
   const entry = parent.data?.entries.find((e) => e.path === path)
   const root = roots.find((r) => r.id === rootOf(path))
   const textual = entry?.preview === 'markdown' || entry?.preview === 'text'
   const content = useQuery({ queryKey: keys.fileContent(path), queryFn: () => api.fileContent(path), enabled: textual, staleTime: 0 })
-  const [mode, setMode] = useState<Mode>(startEditing ? 'edit' : 'view')
+  const [mode, setMode] = useState<Mode>(startIn)
   const [md, setMd] = useState<'rendered' | 'raw'>(() => (readLocal(VIEW_KEY) === 'raw' ? 'raw' : 'rendered'))
   const [renaming, setRenaming] = useState(false)
   const [trashing, setTrashing] = useState(false)

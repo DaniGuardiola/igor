@@ -125,8 +125,7 @@ export interface ActionPart {
 
 /**
  * In-app path an action card opens (relative; Matrix prefixes settings.publicUrl). `agentSlug` is the
- * agent that posted the card. Web conventions: /settings#brains and /settings#matrix scroll to those
- * sections; /connectors?add=1 opens the "add a connector" dialog.
+ * agent that posted the card. Web conventions: /connectors?add=1 opens the "add a connector" dialog.
  */
 export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlug: string): string {
   switch (part.action) {
@@ -135,9 +134,9 @@ export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlu
     case 'add_connector':
       return '/connectors?add=1'
     case 'connect_matrix':
-      return '/settings#matrix'
+      return '/settings/matrix'
     case 'sign_in_brain':
-      return '/settings#brains'
+      return '/settings/brains'
     case 'open_settings':
       return '/settings'
     case 'open_assistant_settings':
@@ -469,6 +468,8 @@ export interface MemoryFile {
   path: string
   scope: 'shared' | 'agent'
   title: string
+  /** its first one under the title; of a search, the one with what was looked for */
+  line: string
   size: number
   updatedAt: string
 }

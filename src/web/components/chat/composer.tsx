@@ -344,7 +344,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
         title="Voice notes need a key first"
         description="Another service, Groq, turns what you say into text. igor needs a key from them, which is free and takes a minute."
         confirmLabel="Set it up"
-        onConfirm={() => void navigate({ to: '/settings', hash: 'voice' })}
+        onConfirm={() => void navigate({ to: '/settings/$section', params: { section: 'voice' } })}
       />
     </div>
   )

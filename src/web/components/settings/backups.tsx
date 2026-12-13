@@ -1,10 +1,8 @@
-// /settings/backups: where they go, how the last one went, and back to one.
+// Settings → Backups: where they go, how the last one went, and back to one.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import type { BackupStatus } from '@shared/types'
-import { PageHeader } from '@web/components/shell/app-shell'
 import { ConnectList, ConnectRow } from '@web/components/setup/connect-list'
 import { Fading } from '@web/components/setup/flow-view'
 import { Next, StepTitle } from '@web/components/setup/step-frame'
@@ -12,16 +10,15 @@ import { Button, buttonVariants } from '@web/components/ui/button'
 import { CopyButton } from '@web/components/ui/copy-button'
 import { Confirm } from '@web/components/ui/dialog'
 import { Input } from '@web/components/ui/input'
-import { Skeleton } from '@web/components/ui/misc'
-import { Tooltip } from '@web/components/ui/tooltip'
+import { LoadError, Skeleton } from '@web/components/ui/misc'
 import { api, humanError } from '@client/api'
 import { keys, useBackups } from '@client/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 import { formatBytes, formatRelative } from '@client/format'
 
-export function BackupsPage() {
+export function Backups() {
   const qc = useQueryClient()
-  const { data: status, error } = useBackups()
+  const { data: status, error, refetch, isFetching } = useBackups()
   const [moving, setMoving] = useState(false)
   // shown once: igor doesn't give it again
   const [key, setKey] = useState<string | null>(null)
@@ -37,45 +34,33 @@ export function BackupsPage() {
   })
   const pick = !status?.folder || moving
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader>
-        <Tooltip label="Back to Settings">
-          <Link to="/settings" hash="machine" aria-label="Back to Settings" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
-            <ArrowLeft />
-          </Link>
-        </Tooltip>
-        <h1 className="text-[15px] font-semibold tracking-tight">Backups</h1>
-      </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-        <div className="mx-auto w-full max-w-[508px] px-4 pt-8 pb-16 sm:px-6 sm:pt-16">
-          {status ? (
-            <Fading id={key ? 'key' : pick ? 'pick' : 'on'}>
-              {key ? (
-                <RecoveryKey value={key} onDone={() => setKey(null)} />
-              ) : pick ? (
-                <Pick
-                  busy={setUp.isPending ? setUp.variables : null}
-                  problem={setUp.error && humanError(setUp.error)}
-                  onPick={(folder) => setUp.mutate(folder)}
-                  onCancel={moving ? () => setMoving(false) : undefined}
-                />
-              ) : (
-                <On
-                  status={status}
-                  onMove={() => {
-                    setUp.reset()
-                    setMoving(true)
-                  }}
-                />
-              )}
-            </Fading>
-          ) : error ? (
-            <p className="text-center text-[14.5px] text-muted-foreground">{humanError(error)}</p>
+    <div className="mx-auto max-w-[460px] pt-8">
+      {status ? (
+        <Fading id={key ? 'key' : pick ? 'pick' : 'on'}>
+          {key ? (
+            <RecoveryKey value={key} onDone={() => setKey(null)} />
+          ) : pick ? (
+            <Pick
+              busy={setUp.isPending ? setUp.variables : null}
+              problem={setUp.error && humanError(setUp.error)}
+              onPick={(folder) => setUp.mutate(folder)}
+              onCancel={moving ? () => setMoving(false) : undefined}
+            />
           ) : (
-            <Skeleton className="h-56 rounded-3xl" />
+            <On
+              status={status}
+              onMove={() => {
+                setUp.reset()
+                setMoving(true)
+              }}
+            />
           )}
-        </div>
-      </div>
+        </Fading>
+      ) : error ? (
+        <LoadError text={humanError(error)} onRetry={() => void refetch()} loading={isFetching} />
+      ) : (
+        <Skeleton className="h-56 rounded-3xl" />
+      )}
     </div>
   )
 }

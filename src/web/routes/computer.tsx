@@ -136,7 +136,7 @@ export function ComputerPage() {
               {computer.isLoading ? <Skeleton className="h-full w-full rounded-none" /> : <ComputerOff status={c} error={computer.error} />}
             </div>
           ) : null}
-          {tab === 'files' ? <FilesPanel initialPath={search.path} /> : null}
+          {tab === 'files' ? <FilesPanel initialPath={search.path} history={!!search.history} /> : null}
           {tab === 'health' ? <HealthPanel /> : null}
         </Suspense>
       </div>

@@ -45,6 +45,9 @@ export const buttonText = cva('font-medium whitespace-nowrap', {
 
 export type ButtonLook = VariantProps<typeof buttonBox>
 
+/** The box around rows. */
+export const LIST = 'overflow-hidden rounded-2xl border border-border bg-card shadow-soft'
+
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'brand'
 
 export const tones: Record<Tone, { box: string; text: string; dot: string }> = {

@@ -44,7 +44,7 @@ function BrainNotice({ agent }: { agent: Agent }) {
   return (
     <p className="mt-4 max-w-sm rounded-xl bg-warning-soft px-3 py-2 text-[13.5px] text-warning-foreground">
       {brain.state === 'signed_out' ? `${brain.name} isn’t connected.` : (brain.detail ?? `${brain.name} isn’t answering right now.`)}{' '}
-      <Link to="/settings" hash="brains" className="font-medium underline underline-offset-2">
+      <Link to="/settings/$section" params={{ section: 'brains' }} className="font-medium underline underline-offset-2">
         {brain.state === 'signed_out' ? 'Connect it' : 'Open Settings'}
       </Link>
     </p>

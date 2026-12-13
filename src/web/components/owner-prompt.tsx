@@ -66,7 +66,7 @@ function OwnerDialog({ onClose }: { onClose: () => void }) {
           <Input id="owner-prompt-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" maxLength={60} autoFocus />
         </div>
         <div>
-          <TimezoneField value={timezone} onChange={setTimezone} subtle />
+          <TimezoneField value={timezone} onChange={setTimezone} />
           <Hint>Reminders and schedules use this timezone.</Hint>
         </div>
       </form>

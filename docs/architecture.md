@@ -117,7 +117,8 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   required, trimmed, 1-60 chars; about up to 16k chars, the prompt's cap for USER.md; timezone a valid IANA zone, else 400). A save
   emits the `profile.changed` app event (so does any write to `shared/USER.md`: the memory API or an
   agent's remember/forget). `about` is optional and left alone when missing; the web sends it only
-  when the owner edited it, so a save never overwrites what the agents added.
+  when the owner edited it, with the text it was when they began. Is the file another by now, the answer is a 409 with
+  what it says (`ChangedMeanwhile`), so a save never overwrites what the agents added. Notes are saved the same way.
   `GET /api/setup` carries it as `owner`.
 - Server helpers: `ownerName(fallback = 'the user')` for prompts, tool descriptions and results;
   `ownerTimezone()` for "now" in prompts, schedules, the brains' `TZ` and the computer. Tool
@@ -441,10 +442,11 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
    Cloudflare's free certificate doesn't cover `computer.igor.example.com`.)
 2. Create one Access application covering both hostnames, with a policy that only lets you in. Both
    share its audience (AUD) tag.
-3. In Settings → Web access (`src/server/web-access.ts`), enter the address, the team domain, the audience tag
-   and the address for the live view. They are `publicUrl`, `access.teamDomain` (with the scheme: it is the JWT
+3. In Settings → Web access (`src/server/web-access.ts`), enter the address, and the one for the live view under
+   **More**. Access's answer to a stranger names the team and the application, so the audience tag is only asked for when it
+   doesn't (`POST /api/web-access/look`). They are `publicUrl`, `access.teamDomain` (with the scheme: it is the JWT
    issuer), `access.aud`, `computer.viewHost` and `computer.viewOrigin` in `settings.json`, and count at once.
-   All or none: without Access igor answers nobody from outside, so half of them is refused. **Check** asks the
+   All or none: without Access igor answers nobody from outside, so half of them is refused. The page asks the
    addresses like a stranger would: Access has to answer with its sign-in for that very application. Whether the
    tunnel reaches igor is known when somebody came through it ("Last opened").
 

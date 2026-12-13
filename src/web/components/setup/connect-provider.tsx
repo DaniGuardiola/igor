@@ -9,19 +9,16 @@ import type { BrainId, BrainStatus } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { BrainLogo } from '@web/components/status'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { Dialog } from '@web/components/ui/dialog'
 import { Input, SecretInput } from '@web/components/ui/input'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@client/api'
+import { accountLine, isConnected } from '@client/brains'
 import { useStart } from '@client/connecting'
 import { keys, storeBrain } from '@client/queries'
 import { Connected, Emblem, Moment } from './connect-screen'
 import { Fading, Problem, Waiting } from './flow-view'
 import { StepTitle } from './step-frame'
-
-/** Somebody is signed in (whether it can answer right now is another matter) */
-export const isConnected = (b: BrainStatus) => !!b.account
-
-export const accountLine = (b: BrainStatus) => (b.account ? [b.account.label, b.account.plan].filter(Boolean).join(' · ') : null)
 
 /** what to bring back from the page when it can't come back by itself */
 const PASTE: Record<BrainId, { detail: string; placeholder: string }> = {
@@ -109,6 +106,21 @@ export function ConnectProvider({ brain, again = false, onDone }: { brain: Brain
         </LayoutGroup>
       )}
     </Fading>
+  )
+}
+
+/** The same in a dialog. It closes when it's done. */
+export function ProviderDialog({ brain, again, onClose }: { brain: BrainStatus; again?: boolean; onClose: () => void }) {
+  const close = () => {
+    stopSignIn(brain.id)
+    onClose()
+  }
+  return (
+    <Dialog open steady hideTitle title={brain.name} onOpenChange={(o) => !o && close()}>
+      <div className="pt-8 pb-4">
+        <ConnectProvider brain={brain} again={again} onDone={close} />
+      </div>
+    </Dialog>
   )
 }
 

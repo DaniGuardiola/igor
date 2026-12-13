@@ -14,14 +14,15 @@ Either way your Mac has to be on and awake.
 It's the same conversation as in igor, end-to-end encrypted. Each assistant has a Matrix account of its own, and writes to you at
 yours.
 
-1. In **Settings → Matrix**, press **Add an account for an assistant**. The first run offers it, too.
+1. In the assistant's settings, open **Matrix** and press **Connect Matrix**.
 2. Enter your own Matrix ID, like `@sam:matrix.org`. Just `sam` means matrix.org, too. If you don't have one, get an app like [Element](https://element.io/download)
    and make an account in it.
 3. Make an account for your assistant on matrix.org, or sign in to one you made for it. matrix.org takes only one account per email
    address: if yours is there, the assistant needs another address.
-4. In the assistant's settings, choose that account under **Matrix**, and save. (Your first assistant gets the one from the first run
-   by itself.)
-5. Accept the invite in your Matrix app.
+4. Accept the invite in your Matrix app.
+
+**Settings → Matrix** has all the accounts together, and your own ID. One that no assistant uses can be chosen on the **Matrix** page of
+any of them.
 
 Was the assistant's account used in an app like Element before? Then igor asks for its recovery key, the long code that app gave you.
 Without it, igor makes new keys, and the account's old messages can't be read any more.
@@ -68,21 +69,16 @@ Try it with `cloudflared tunnel run igor`. To keep it running,
 ### 2. The sign-in
 
 In Cloudflare Zero Trust, add a self-hosted Access application for both names, with a policy that allows only your email
-address. Copy its **Application Audience (AUD) Tag**.
+address.
 
 ### 3. igor
 
-In **Settings → Web access**, press **Set up**, and fill in:
+In **Settings → Web access**, enter `igor.example.com` and press **Continue**. igor looks at the sign-in in front of it, and says
+what's missing. Should it ask for the audience tag, that is the **Application Audience (AUD) Tag** of the application from step 2.
 
-| Field | For example |
-|---|---|
-| igor's address | `https://igor.example.com` |
-| Access team domain | `my-team.cloudflareaccess.com` |
-| Access audience tag | the tag from step 2 |
-| Address for the computer's screen | `https://igor-computer.example.com` |
+Then point your phone's camera at the code. Added to the home screen, igor looks like an app.
 
-Save. igor checks them at once and says what's missing. Then open `https://igor.example.com` on your phone. Added to the home
-screen, it looks like an app.
+For the screen of the assistants' computer, press **More** and enter `igor-computer.example.com`.
 
 The igor app on another Mac can open this address as well:
 [an igor that runs somewhere else](using-igor.md#an-igor-that-runs-somewhere-else).
