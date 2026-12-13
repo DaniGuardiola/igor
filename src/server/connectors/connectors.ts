@@ -605,13 +605,13 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     if (params.mode === 'url') return { action: 'decline' as const }
     const def = defById(captured.id) ?? captured // its current name
     const message = String(params.message ?? '').trim() || `${def.name} asks for approval.`
-    const approved = await s.approvals.request(ctx, {
+    const answer = await s.approvals.request(ctx, {
       toolName: `${def.id}_approval`,
       title: `${def.name}: ${message.split('\n')[0].slice(0, 160)}`,
       detail: message,
       effect: 'destructive',
     })
-    if (!approved) return { action: 'decline' as const }
+    if (answer !== 'approved') return { action: answer === 'denied' ? ('decline' as const) : ('cancel' as const) }
     const content = fillApproval(params.requestedSchema)
     if (!content) {
       log.warn(`${def.id}: approved elicitation has a form igor can't fill; declined`)

@@ -94,7 +94,7 @@ test('signed out until somebody signs in, for which no computer is needed; then 
   const s0 = await brain.status()
   assert.deepEqual([s0.state, s0.detail, s0.account], ['signed_out', null, null])
   const evs = await run('hi', 'r0')
-  assert.match(String(evs.at(-1)!.message), /ChatGPT is signed out\. Sign in from Settings/)
+  assert.match(String(evs.at(-1)!.message), /ChatGPT is signed out\./)
 
   const running = s.computer.status
   s.computer.status = async () => ({ state: 'stopped' }) as never
@@ -273,7 +273,7 @@ test('what OpenAI says no with becomes one clear sentence, and the status knows'
 
   // disconnected in ChatGPT's settings
   ai.disconnect()
-  assert.deepEqual(await fails(200, ''), ['auth', 'ChatGPT is signed out. Sign in from Settings, then try again.', 'signed_out'])
+  assert.deepEqual(await fails(200, ''), ['auth', 'ChatGPT is signed out.', 'signed_out'])
   assert.equal((await brain.status()).detail, 'ChatGPT signed igor out.')
   await signIn()
   assert.equal((await brain.status()).state, 'ready')

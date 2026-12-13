@@ -4,24 +4,22 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { actionLines, outboundText } from '../channels/matrix/content'
 import { getDb } from '../db'
-import { problem, shortError, soThat } from './problem'
+import { because, problem } from './problem'
 
-const SIGNED_OUT = 'Claude is signed out. Sign in from Settings, then try again.'
+const SIGNED_OUT = 'Claude is signed out.'
 const signIn = { type: 'action', action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' }
 const onMatrix = (parts: ReturnType<typeof problem>) => [outboundText(parts), actionLines(parts, 'https://igor.example.org', 'juniper')].filter(Boolean).join('\n\n')
 
-test('the problem first, then whose it is; a sign-in has its card', () => {
-  assert.equal(soThat('Claude is signed out.', '“Morning briefing” is waiting'), 'Claude is signed out, so “Morning briefing” is waiting.')
-  assert.equal(soThat('Claude isn’t answering. Try again later.', 'a background task didn’t finish'), 'Claude isn’t answering. Try again later. A background task didn’t finish.')
-  assert.equal(soThat('Claude 5.5 isn’t there', 'it waits'), 'Claude 5.5 isn’t there, so it waits.')
-  assert.equal(shortError(SIGNED_OUT), 'Claude is signed out.')
-  assert.equal(shortError('Your Claude API key doesn’t work. Change it in Settings, then try again.'), 'Your Claude API key doesn’t work.')
-  assert.equal(shortError('Usage limit reached until 14:00. Pick another model.'), 'Usage limit reached until 14:00. Pick another model.')
+test('whose it is, then what is wrong; a sign-in has its card', () => {
+  assert.equal(because('“Morning briefing” is waiting', SIGNED_OUT), '“Morning briefing” is waiting: Claude is signed out.')
+  assert.equal(because('“Mail” didn’t finish', 'Your Claude plan has no usage left. See claude.ai/settings/usage'), '“Mail” didn’t finish: your Claude plan has no usage left.')
+  assert.equal(because('“Mail” didn’t finish', 'It needed your OK for “Message Ana: I’m late. Sorry!”.'), '“Mail” didn’t finish: it needed your OK for “Message Ana: I’m late. Sorry!”.')
+  assert.equal(because('Background work didn’t finish', 'Claude 5.5 isn’t there'), 'Background work didn’t finish: Claude 5.5 isn’t there.')
 
   assert.deepEqual(problem('ChatGPT is signed out.')[1], { type: 'action', action: 'sign_in_brain', target: 'chatgpt', title: 'Sign in to ChatGPT' })
-  assert.equal(problem('Your Claude API key doesn’t work, so “Mail” is waiting.').length, 2)
+  assert.equal(problem('“Mail” is waiting: your Claude API key doesn’t work.').length, 2)
   assert.equal(problem('Claude hit a problem: no disk space.').length, 1)
-  assert.equal(onMatrix(problem('Claude is signed out, so “Mail” is waiting.')), 'Claude is signed out, so “Mail” is waiting.\n\nSign in to Claude: https://igor.example.org/settings/brains')
+  assert.equal(onMatrix(problem('“Mail” is waiting: Claude is signed out.')), '“Mail” is waiting: Claude is signed out.\n\nSign in to Claude: https://igor.example.org/settings/brains')
 })
 
 test("the owner's own turn that fails: the same words in the chat, its log and on Matrix", async () => {
@@ -32,7 +30,7 @@ test("the owner's own turn that fails: the same words in the chat, its log and o
       await k.s.conversation.post(t, { text: 'hi', source: 'matrix' })
       await waitFor(() => !k.s.conversation.isRunning(t))
       const m = k.s.threads.messages(t).messages.at(-1)!
-      assert.deepEqual([m.role, m.parts], ['system', [{ type: 'text', text: 'Claude is signed out.', problem: true }, signIn]])
+      assert.deepEqual([m.role, m.parts], ['system', [{ type: 'text', text: SIGNED_OUT, problem: true, retry: t }, signIn]])
       assert.deepEqual(
         k.outbound.map((o) => o.message.parts),
         [m.parts],
@@ -68,8 +66,8 @@ test('igor restarted in the middle: the chat says so, the owner hears which task
     assert.deepEqual(
       said.map((m) => [m.parts, m.taskId]),
       [
-        [[{ type: 'text', text: 'igor restarted, so this didn’t finish.', problem: true }], null],
-        [[{ type: 'text', text: 'igor restarted, so “Pay rent” didn’t finish.', problem: true }], cut.id],
+        [[{ type: 'text', text: 'igor restarted, so this didn’t finish.', problem: true, retry: agent.mainThreadId }], null],
+        [[{ type: 'text', text: '“Pay rent” didn’t finish: igor restarted.', problem: true, retry: cut.id }], cut.id],
       ],
     )
     assert.deepEqual(

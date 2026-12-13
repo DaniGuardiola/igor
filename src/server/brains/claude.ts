@@ -270,10 +270,10 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
       const account = state === 'out' ? null : knownAccount()
       const base = { id: 'claude' as const, name: 'Claude', account, models: health.models ?? FALLBACK_MODELS, defaultModel: settings().claude.defaultModel }
       if (state === 'out') return { ...base, state: 'signed_out', detail: health.refused ?? (planEnded() ? 'Your Claude sign-in ended.' : SIGNED_OUT) }
-      if (state === 'missing') return { ...base, state: 'unavailable', detail: 'igor’s computer needs an update.' }
+      if (state === 'missing') return { ...base, state: 'unavailable', detail: 'The computer needs an update.' }
       if (state === 'waiting') return { ...base, state: 'waiting', detail: WAITING_DETAIL }
       // no answer says nothing about an account that was there before
-      if (!account) return { ...base, state: 'unavailable', detail: 'Claude isn’t answering on igor’s computer.' }
+      if (!account) return { ...base, state: 'unavailable', detail: 'Claude isn’t answering on the computer.' }
       if (health.rateLimitedUntil > Date.now()) {
         return { ...base, state: 'rate_limited', detail: claudeErrorMessage('rate_limit', { timezone: ownerTimezone(), resetsAt: health.rateLimitedUntil }) }
       }

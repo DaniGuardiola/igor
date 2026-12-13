@@ -189,7 +189,7 @@ test("when the computer can't run, the turn stops with one clear message and not
   const end = events[events.length - 1]
   assert.equal(end.type, 'RUN_ERROR')
   assert.equal(end.code, 'computer')
-  assert.match(String(end.message), /igor's computer, which isn't answering right now: Colima "igor" did not start: disk full\. See the Computer page\./)
+  assert.match(String(end.message), /The computer isn’t answering: Colima "igor" did not start: disk full\./)
   assert.ok(!calls().some((c) => /\/igor-run /.test(c.argv)))
   await session.close()
 })
@@ -359,7 +359,7 @@ test('a turn fails for its sign-in: only called signed out when it is, or when i
   signedInAs(null)
   const end = await turn()
   assert.notEqual(name(), first)
-  assert.deepEqual([end.code, end.message], ['auth', 'Claude is signed out. Sign in from Settings, then try again.'])
+  assert.deepEqual([end.code, end.message], ['auth', 'Claude is signed out.'])
   st = await brain.status()
   assert.deepEqual([st.state, st.detail], ['signed_out', 'Your Claude sign-in ended.'])
   await session.close()

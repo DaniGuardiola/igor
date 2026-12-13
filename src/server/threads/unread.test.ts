@@ -173,12 +173,7 @@ test('the news are what is unread and nobody asked for, the same after a restart
   let failing = false
   const k = makeServices({
     brain: {
-      script: (t) =>
-        failing
-          ? [{ error: 'Claude is signed out. Sign in from Settings, then try again.' }]
-          : /water/.test(t.input.text)
-            ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }]
-            : [{ text: 'Sure.' }],
+      script: (t) => (failing ? [{ error: 'Claude is signed out.' }] : /water/.test(t.input.text) ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }] : [{ text: 'Sure.' }]),
     },
   })
   getDb().exec("UPDATE thread SET read_at = '2999-01-01' WHERE kind = 'main'")
@@ -202,8 +197,10 @@ test('the news are what is unread and nobody asked for, the same after a restart
   const all = news(k.s)
   assert.deepEqual(
     all.map((n) => n.text),
-    ['Water the plants.', 'Claude is signed out, so “Mail” didn’t finish.'],
+    ['Water the plants.', '“Mail” didn’t finish: Claude is signed out.'],
   )
+  assert.equal(k.s.threads.get(t)!.unread, 5, 'and so is the chat: the answer, the plants and three that failed')
+  assert.equal(k.s.threads.get(t)!.last!.text, '“News” didn’t finish: Claude is signed out.')
   assert.deepEqual([all[0].from, all[0].path], ['Juniper', `/a/${agent.slug}?m=${all[0].id}`])
   await k.dispose()
 

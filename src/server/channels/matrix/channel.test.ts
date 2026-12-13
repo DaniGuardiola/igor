@@ -690,7 +690,7 @@ test("a background task's question, which the chat shows as well, is one Matrix 
   assert.deepEqual(messages(), [['new', '✋ **Approve?** Email Wren', false]])
   // answered in the app
   approvals.resolve(approvals.latestPending('ag1')!.id, true, 'web')
-  assert.equal(await answer, true)
+  assert.equal(await answer, 'approved')
   await settle()
   assert.deepEqual(messages().slice(1), [['m.replace', '✋ **Approve?** Email Wren', true]])
   off()

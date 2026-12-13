@@ -23,6 +23,8 @@ export interface ToolContext {
   /** true when the run was started by a message from the owner in this run's thread */
   userInitiated: boolean
   signal: AbortSignal
+  /** the run only waits for the owner now: another one may work meanwhile. Returns what to call when it goes on. */
+  pause?(): () => void
   /** mark that this run delivered something to the owner (send_to_user) */
   markSent(): void
   /** short live progress line shown in the UI ("Searching mail") */

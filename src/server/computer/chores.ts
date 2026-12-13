@@ -292,9 +292,3 @@ export function runBackup(o: {
     })
   })
 }
-
-/** `cat memory.peak memory.current` of the container's cgroup → bytes */
-export function parseMemorySample(out: string): { peak: number; current: number } | null {
-  const [peak, current] = out.trim().split(/\s+/).map(Number)
-  return Number.isFinite(peak) && Number.isFinite(current) && peak > 0 ? { peak, current } : null
-}

@@ -10,7 +10,7 @@ import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
 import { paths, settings } from '../config'
 import { workspaceDir } from '../computer/docker'
-import { getDb, kvDelete, kvGet, kvSet, now } from '../db'
+import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
 import { builtinById } from '../plugins/builtin'
@@ -412,9 +412,8 @@ export function createAgents(s: Services): AgentsService {
   }): string {
     const ts = now()
     const threadId = nanoid(16)
-    const d = db()
-    d.exec('BEGIN')
-    try {
+    tx(() => {
+      const d = db()
       const pos = (d.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM agent').get() as { p: number }).p
       // a new agent's slug wins over an old alias of another
       d.prepare('DELETE FROM agent_alias WHERE slug = ?').run(a.slug)
@@ -426,11 +425,7 @@ export function createAgents(s: Services): AgentsService {
         `INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, created_at, updated_at)
          VALUES (?, ?, 'main', ?, NULL, 'idle', ?, ?)`,
       ).run(threadId, a.id, a.name, ts, ts)
-      d.exec('COMMIT')
-    } catch (e) {
-      d.exec('ROLLBACK')
-      throw e
-    }
+    })
     return threadId
   }
 
@@ -631,9 +626,8 @@ export function createAgents(s: Services): AgentsService {
       if (!fits) slug = uniqueSlug(next.name, id)
     }
 
-    const d = db()
-    d.exec('BEGIN')
-    try {
+    tx(() => {
+      const d = db()
       if (slug !== agent.slug) {
         d.prepare('DELETE FROM agent_alias WHERE slug = ? AND agent_id = ?').run(slug, id)
         d.prepare('INSERT OR REPLACE INTO agent_alias (slug, agent_id, created_at) VALUES (?, ?, ?)').run(agent.slug, id, now())
@@ -643,11 +637,7 @@ export function createAgents(s: Services): AgentsService {
          WHERE id = ?`,
       ).run(next.name, slug, next.description, next.brain, next.model, next.effort, next.approvals, JSON.stringify(next.connectors), next.avatar, id)
       if (patch.name !== undefined) d.prepare(`UPDATE thread SET title = ? WHERE agent_id = ? AND kind = 'main'`).run(next.name, id)
-      d.exec('COMMIT')
-    } catch (e) {
-      d.exec('ROLLBACK')
-      throw e
-    }
+    })
     if (slug !== agent.slug) log.info(`agent ${agent.slug} is now ${slug}`)
 
     const file = path.join(dirOfFolder(folder), 'AGENTS.md')
@@ -779,20 +769,15 @@ export function createAgents(s: Services): AgentsService {
       for (const t of threadIds) {
         if (s.conversation?.isRunning(t)) await s.conversation.interrupt(t).catch(() => {})
       }
-      const d = db()
-      d.exec('BEGIN')
-      try {
+      tx(() => {
+        const d = db()
         for (const t of threadIds) {
           d.prepare('DELETE FROM message_fts WHERE thread_id = ?').run(t)
           d.prepare('DELETE FROM event WHERE thread_id = ?').run(t)
           d.prepare('DELETE FROM run WHERE thread_id = ?').run(t)
         }
         d.prepare('DELETE FROM agent WHERE id = ?').run(id) // cascades threads, messages, schedules, watches, todos, aliases
-        d.exec('COMMIT')
-      } catch (e) {
-        d.exec('ROLLBACK')
-        throw e
-      }
+      })
       kvDelete(notesKey(id))
       revisions.delete(id)
       const dir = dirOfFolder(folder)

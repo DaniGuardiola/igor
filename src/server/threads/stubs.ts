@@ -91,7 +91,7 @@ export function stubBrains(brains: Partial<Record<'claude' | 'chatgpt', Brain>>)
 export function stubApprovals(): ApprovalsService {
   return {
     async request() {
-      return true
+      return 'approved'
     },
     get() {
       return null

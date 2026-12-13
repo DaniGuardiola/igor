@@ -52,6 +52,7 @@ export class RunFold {
   private tools = new Map<string, ToolPart>()
   private userMessageIds = new Set<string>()
   error: string | null = null
+  errorCode: string | null = null
   /** called when a show_action call succeeded and its card joined the message */
   onAction: ((toolCallId: string, part: ActionPart) => void) | null = null
 
@@ -123,6 +124,7 @@ export class RunFold {
       }
       case 'RUN_ERROR': {
         const err = ev.error as { message?: string } | undefined
+        this.errorCode = typeof ev.code === 'string' ? ev.code : null
         this.error = String(ev.message ?? err?.message ?? 'The assistant stopped with an error.')
         return
       }

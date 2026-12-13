@@ -67,9 +67,9 @@ export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 
 export type MessagePart =
   /**
    * private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user).
-   * problem: something went wrong, said by igor
+   * problem: something went wrong, said by igor. retry: the thread (this one, or a task's) that can be tried again (POST …/retry)
    */
-  | { type: 'text'; text: string; private?: true; problem?: true }
+  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   /** an emoji the agent put on this (user) message */

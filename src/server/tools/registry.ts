@@ -81,18 +81,18 @@ export function createTools(s: Services): ToolsService {
       const agent = s.agents.get(ctx.agentId)
       const mode = agent?.approvals ?? 'smart'
       if (needsApproval(tool, mode, ctx.userInitiated)) {
-        const ok = await s.approvals.request(ctx, {
+        const answer = await s.approvals.request(ctx, {
           toolName: tool.name,
           title: await describeCall(tool, input),
           detail: detailOf(input),
           effect: tool.effect,
         })
-        if (!ok) {
+        if (answer !== 'approved') {
           return errorResult(
             ctx.signal.aborted
               ? `The run was stopped before ${ownerName()} answered; nothing was done.`
               : // stable "Not approved:" prefix: src/shared/tool-result.ts DENIED_RE matches it
-                `Not approved: ${ownerName('The user')} declined this (or didn't answer in time), so it was not done. Don't retry unless they ask.`,
+                `Not approved: ${answer === 'denied' ? `${ownerName('The user')} said no` : `${ownerName('The user')} didn't answer in time, which isn't a no`}, so it was not done. Don't retry unless they ask.`,
           )
         }
       }

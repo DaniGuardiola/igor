@@ -395,7 +395,7 @@ export class ChatgptSession implements BrainSession {
     } catch (e) {
       if (ac.signal.aborted) return
       // the computer service's own sentence (fit for the owner)
-      yield runError(this.model, computerDownMessage('ChatGPT', String((e as Error)?.message ?? e)), 'computer')
+      yield runError(this.model, computerDownMessage(String((e as Error)?.message ?? e)), 'computer')
       return
     }
     const timer = setTimeout(() => ac.abort(new Error('turn timeout')), TURN_TIMEOUT_MS)
@@ -468,7 +468,7 @@ export class ChatgptSession implements BrainSession {
       // Docker's text goes to the log only; the next turn checks the computer again (and starts it)
       log.warn(`chatgpt turn failed: the computer is not answering: ${detail.slice(0, 300)}`)
       this.s.computer?.markSuspect()
-      return runError(this.model, computerDownMessage('ChatGPT'), 'computer')
+      return runError(this.model, computerDownMessage(), 'computer')
     }
     const { auth, health } = this.link
     const f = this.failure

@@ -154,7 +154,7 @@ export interface ConversationService {
   post(threadId: string, msg: IncomingMessage): Promise<Message>
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
   startTask(agentId: string, opts: { title: string; task: string; context?: string; from: NonNullable<Thread['from']>; parentThreadId?: string | null }): Promise<string>
-  /** A task that isn't running, once more from its first message. Throws when it is, or there's nothing to do again. */
+  /** What failed, once more: a task from its first message, a chat from what the owner wrote last. Throws when it runs, or there's nothing to do again. */
   retry(threadId: string): void
   /** It has work that hasn't started: `for` the provider ("Claude"), or null: only its turn. */
   waiting(threadId: string): { for: string | null } | null
@@ -192,9 +192,12 @@ export interface ToolsService {
   execute(tool: ToolDef, args: unknown, ctx: ToolContext): Promise<ToolResult>
 }
 
+/** expired: nobody answered in time, or the run was stopped */
+export type ApprovalAnswer = 'approved' | 'denied' | 'expired'
+
 export interface ApprovalsService {
-  /** blocks until answered (or timeout → false). Emits igor.approval events + outbound to Matrix. */
-  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<boolean>
+  /** blocks until answered. Emits igor.approval events + outbound to Matrix. */
+  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<ApprovalAnswer>
   get(id: string): Approval | null
   /** `always`: the yes is for good (who asks sees to that) */
   resolve(id: string, approved: boolean, via: 'web' | 'matrix', always?: boolean): Approval | null
@@ -316,8 +319,6 @@ export interface ComputerService {
   applyVmConfig(): Promise<ComputerStatus>
   /** the Computer page's Terminal, Files and Health (the advanced layer) */
   panels: ComputerPanels
-  /** the container's cgroup memory (peak since it started, current); null when it isn't known to run */
-  memorySample?(): Promise<{ peak: number; current: number } | null>
   /** Hono handler for /computer/* (HTTP); WebSocket upgrades are handled by `handleUpgrade` */
   proxyRoutes(): Hono
   handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean

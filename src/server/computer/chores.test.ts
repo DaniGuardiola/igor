@@ -16,7 +16,6 @@ import {
   listBackups,
   nextChore,
   parseFreed,
-  parseMemorySample,
   WEEK,
 } from './chores'
 
@@ -131,6 +130,4 @@ test('backups: a finished copy is kept; a failed one or a write that fails stops
 test('small parsers', () => {
   assert.equal(parseFreed('freed 12345\n'), 12345)
   assert.equal(parseFreed('nothing'), 0)
-  assert.deepEqual(parseMemorySample('9000000000\n6000000000\n'), { peak: 9e9, current: 6e9 })
-  assert.equal(parseMemorySample('cat: no such file'), null)
 })

@@ -511,7 +511,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     private func dialog(_ message: String, _ frame: WKFrameInfo, cancel: Bool = true) -> NSAlert {
         let alert = NSAlert()
         let origin = frame.securityOrigin
-        alert.messageText = isIgor(origin) ? "igor" : signIn.isOpen ? "\(origin.host) says" : "A page in igor's computer says"
+        alert.messageText = isIgor(origin) ? "igor" : signIn.isOpen ? "\(origin.host) says" : "A page on the computer says"
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         if cancel { alert.addButton(withTitle: "Cancel") }

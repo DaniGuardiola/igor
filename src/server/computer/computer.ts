@@ -36,21 +36,7 @@ import {
   toolsMissing,
   volumes,
 } from './docker'
-import {
-  backupSpaceProblem,
-  CLEAR_CACHES_SCRIPT,
-  emptyChores,
-  freeBytesAt,
-  imagesToPrune,
-  listBackups,
-  nextChore,
-  parseFreed,
-  parseMemorySample,
-  runBackup,
-  TIDY_SCRIPT,
-  type Chore,
-  type ChoreState,
-} from './chores'
+import { backupSpaceProblem, CLEAR_CACHES_SCRIPT, emptyChores, freeBytesAt, imagesToPrune, listBackups, nextChore, parseFreed, runBackup, TIDY_SCRIPT, type Chore, type ChoreState } from './chores'
 import { WORKSPACE as WORKSPACE_BACKUP } from '../backups/archive'
 import { createFiles } from './files'
 import {
@@ -1314,12 +1300,6 @@ export function createComputer(s: Services): ComputerService {
     },
 
     panels,
-
-    async memorySample() {
-      if (!upFresh()) return null
-      const r = await exec(['cat', '/sys/fs/cgroup/memory.peak', '/sys/fs/cgroup/memory.current'], { timeoutMs: 5_000, cwd: '/' })
-      return r.code === 0 ? parseMemorySample(r.stdout) : null
-    },
 
     proxyRoutes: () => proxy.routes(),
     handleUpgrade: (req, socket, head) => proxy.handleUpgrade(req, socket, head),

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { kvGet, getDb } from '../db'
+import { kvGet } from '../db'
 import { makeServices, newAgent, waitFor } from '../threads/testkit'
 import { redactSecrets, seenTools, seesKey, toolLabel, type StoredSees } from './sees'
 
@@ -34,10 +34,8 @@ test('token-shaped strings are cut out of the stored prompt', () => {
   assert.match(t, / ok$/)
 })
 
-test('opening a session stores what the assistant sees; each run logs the computer memory', async () => {
+test('opening a session stores what the assistant sees', async () => {
   const k = makeServices()
-  let samples = 0
-  ;(k.s.computer as any).memorySample = async () => ({ peak: 1000 + 500 * samples++, current: 800 })
   try {
     const agent = await newAgent(k.s)
     await k.s.conversation.post(agent.mainThreadId, { text: 'hello', source: 'web' })
@@ -46,9 +44,6 @@ test('opening a session stores what the assistant sees; each run logs the comput
     assert.ok(st.systemPrompt.length > 100)
     assert.equal(st.brain, agent.brain)
     assert.ok(st.openedAt)
-    await waitFor(() => !!(getDb().prepare('SELECT mem_peak_bytes FROM run WHERE thread_id = ?').get(agent.mainThreadId) as any)?.mem_peak_bytes, 2000, 'memory logged')
-    const row = getDb().prepare('SELECT mem_peak_bytes AS peak, mem_peak_delta_bytes AS delta FROM run WHERE thread_id = ?').get(agent.mainThreadId) as { peak: number; delta: number }
-    assert.deepEqual({ ...row }, { peak: 1500, delta: 500 })
   } finally {
     await k.dispose()
   }

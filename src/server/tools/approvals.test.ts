@@ -28,7 +28,7 @@ test('request waits for resolve, emits requested + resolved events and notifies 
   const r = approvals.resolve(pending[0].id, true, 'matrix')
   assert.equal(r?.status, 'approved')
   assert.equal(r?.resolvedVia, 'matrix')
-  assert.equal(await p, true)
+  assert.equal(await p, 'approved')
   // second answer doesn't change anything
   assert.equal(approvals.resolve(pending[0].id, false, 'web')?.status, 'approved')
   const evs = events.slice(before).map((e) => (e.ev.value as { status: string }).status)
@@ -36,11 +36,11 @@ test('request waits for resolve, emits requested + resolved events and notifies 
   assert.equal(approvals.pending(agent.id).length, 0)
 })
 
-test('deny resolves false', async () => {
+test('a no', async () => {
   const approvals = createApprovals(s)
   const p = approvals.request(makeCtx(agent, 'run-2', new AbortController().signal), req)
   approvals.resolve(approvals.latestPending(agent.id)!.id, false, 'web')
-  assert.equal(await p, false)
+  assert.equal(await p, 'denied')
 })
 
 test("a background task's shows in the chat, too, opens and closes there, and is asked for once", async () => {
@@ -53,7 +53,7 @@ test("a background task's shows in the chat, too, opens and closes there, and is
   const p = approvals.request({ ...makeCtx(agent, 'run-task', new AbortController().signal), threadId: 'task-1', trigger: 'schedule', userInitiated: false }, req)
   const [open] = approvals.pending(agent.id)
   approvals.resolve(open.id, true, 'matrix')
-  assert.equal(await p, true)
+  assert.equal(await p, 'approved')
   off()
   assert.deepEqual(
     events.slice(before).map((e) => [e.threadId, (e.ev.value as Approval).status, (e.ev.value as Approval).threadId]),
@@ -75,7 +75,7 @@ test('two answers at once: the first one counts, and the tool goes on once', asy
   const p = approvals.request(makeCtx(agent, 'run-race', new AbortController().signal), req)
   const { id } = approvals.latestPending(agent.id)!
   const [web, matrix] = [approvals.resolve(id, false, 'web'), approvals.resolve(id, true, 'matrix')]
-  assert.equal(await p, false)
+  assert.equal(await p, 'denied')
   assert.deepEqual([web?.status, web?.resolvedVia, matrix?.status, matrix?.resolvedVia], ['denied', 'web', 'denied', 'web'])
   assert.equal(events.length - before, 2)
 })
@@ -93,10 +93,13 @@ test('only what a connected thing does, and neither money nor destruction, can b
   assert.deepEqual([can('mail_pay', 'money'), can('mail_delete', 'destructive'), can('ask_agent', 'external'), can('react', 'external')], [false, false, false, false])
 })
 
-test('timeout expires the approval as a no', async () => {
+test('no answer in time isn’t a no, and the run doesn’t count as one at work until then', async () => {
   const approvals = createApprovals(s, { timeoutMs: 50 })
-  const ok = await approvals.request(makeCtx(agent, 'run-3', new AbortController().signal), req)
-  assert.equal(ok, false)
+  const steps: string[] = []
+  const pause = () => (steps.push('waits'), () => void steps.push('goes on'))
+  const answer = await approvals.request({ ...makeCtx(agent, 'run-3', new AbortController().signal), pause }, req)
+  assert.equal(answer, 'expired')
+  assert.deepEqual(steps, ['waits', 'goes on'])
   const row = getDb().prepare('SELECT status, resolved_via FROM approval WHERE run_id = ?').get('run-3') as { status: string; resolved_via: string }
   assert.deepEqual({ ...row }, { status: 'expired', resolved_via: 'timeout' })
 })
@@ -106,7 +109,7 @@ test('aborting the run expires a waiting approval', async () => {
   const ac = new AbortController()
   const p = approvals.request(makeCtx(agent, 'run-4', ac.signal), req)
   ac.abort()
-  assert.equal(await p, false)
+  assert.equal(await p, 'expired')
   assert.equal(approvals.pending(agent.id).length, 0)
 })
 
