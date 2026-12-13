@@ -6,7 +6,7 @@ import type { FlowField, FlowStep } from '@shared/types'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { Hint, Input, Label, SecretInput } from '@web/components/ui/input'
 import { Spinner } from '@web/components/ui/spinner'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { StepTitle } from './step-frame'
 
 export interface FlowHandlers {

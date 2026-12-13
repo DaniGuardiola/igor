@@ -9,7 +9,7 @@ import { Empty } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { useAgentBySlug, useThreadMeta } from '@web/lib/queries'
 import { useThread } from '@web/lib/use-thread'
-import { formatRelative } from '@web/lib/utils'
+import { formatRelative } from '@client/format'
 
 /** Read-only view of a background task thread (reminder, watch, helper). */
 export function TaskPage() {

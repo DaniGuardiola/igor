@@ -2,7 +2,7 @@ import { Check, ChevronDown, ShieldQuestion, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useState } from 'react'
 import type { Approval, ToolEffect } from '@shared/types'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { Button } from '../ui/button'
 
 const EFFECT: Record<ToolEffect, string> = {

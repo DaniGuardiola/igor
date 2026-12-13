@@ -6,7 +6,7 @@ import { Logo } from '@web/components/shell/logo'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { Input } from '@web/components/ui/input'
 import { Tooltip } from '@web/components/ui/tooltip'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 /** `at`/`of`: how far along, when it's a series. `closable`: there's an igor to go back to. */
 export function StepFrame({ at, of, onBack, closable, children }: { at?: number; of?: number; onBack?: () => void; closable?: boolean; children: ReactNode }) {

@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import type { ComponentProps, ReactNode } from 'react'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { Spinner } from './spinner'
 import { Tooltip } from './tooltip'
 

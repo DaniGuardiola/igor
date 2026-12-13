@@ -1,6 +1,6 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import type { ReactElement, ReactNode } from 'react'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export interface MenuItem {
   label: string

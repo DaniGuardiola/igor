@@ -11,6 +11,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@shared', replacement: path.resolve(import.meta.dirname, 'src/shared') },
+      { find: '@client', replacement: path.resolve(import.meta.dirname, 'src/client') },
       { find: '@web', replacement: path.resolve(import.meta.dirname, 'src/web') },
       // only languages that igor may include, instead of all of Shiki's
       { find: /^shiki$/, replacement: path.resolve(import.meta.dirname, 'src/web/lib/shiki.ts') },

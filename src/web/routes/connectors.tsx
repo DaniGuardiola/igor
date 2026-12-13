@@ -14,7 +14,7 @@ import { Pill } from '@web/components/ui/pill'
 import { Switch } from '@web/components/ui/switch'
 import { humanError } from '@web/lib/api'
 import { useConnectorToggle, useConnectors } from '@web/lib/queries'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function ConnectorsPage() {
   const connectors = useConnectors()

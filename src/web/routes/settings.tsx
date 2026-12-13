@@ -18,7 +18,7 @@ import { humanError } from '@web/lib/api'
 import { useBrains, useProfile, useSaveProfile } from '@web/lib/queries'
 import { setThemePref, useThemePref } from '@web/lib/theme'
 import { useUnsaved } from '@web/lib/unsaved'
-import { browserTimezone } from '@web/lib/utils'
+import { browserTimezone } from '@client/format'
 
 export function SettingsPage() {
   const brains = useBrains()

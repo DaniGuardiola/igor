@@ -12,8 +12,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "types": ["vite/client"],
-    "paths": { "@shared/*": ["../shared/*"], "@web/*": ["./*"] }
+    "paths": { "@shared/*": ["../shared/*"], "@client/*": ["../client/*"], "@web/*": ["./*"] }
   },
-  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts"],
-  "exclude": ["./dev/**", "./**/*.test.ts"]
+  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts", "../client/**/*.ts"],
+  "exclude": ["./dev/**", "./**/*.test.ts", "../**/*.test.ts"]
 }

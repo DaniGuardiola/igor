@@ -1,7 +1,7 @@
 import { Globe } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Select } from '@web/components/ui/input'
-import { cn, timezones } from '@web/lib/utils'
+import { cn, timezones } from '@client/format'
 
 const pretty = (tz: string) => tz.replace(/_/g, ' ').replace(/\//g, ' / ')
 

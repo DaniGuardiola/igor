@@ -15,7 +15,7 @@ import { Pill } from '@web/components/ui/pill'
 import { api, humanError } from '@web/lib/api'
 import { keys, useMachine, useService, useWebAccess } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
-import { formatRelative } from '@web/lib/utils'
+import { formatRelative } from '@client/format'
 
 const GUIDE = 'https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md#a-web-address'
 

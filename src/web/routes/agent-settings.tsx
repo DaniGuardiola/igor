@@ -25,7 +25,7 @@ import { api, humanError } from '@web/lib/api'
 import { MatrixFix, MatrixPill } from '@web/components/matrix-state'
 import { keys, useAgentAvatars, useAgentBySlug, useAgentDetail, useBrains, useConnectors, useMatrixAccounts, useMemory } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
-import { cn, formatBytes, formatRelative } from '@web/lib/utils'
+import { cn, formatBytes, formatRelative } from '@client/format'
 
 export function AgentSettingsPage() {
   const { slug } = useParams({ from: '/shell/a/$slug/settings' })

@@ -1,7 +1,7 @@
 import { Download, FileText } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@web/lib/api'
-import { cn, formatBytes } from '@web/lib/utils'
+import { cn, formatBytes } from '@client/format'
 import { Dialog } from '../ui/dialog'
 
 export function FilePart({ fileId, name, mime, size, className }: { fileId: string; name: string; mime: string; size: number; className?: string }) {

@@ -18,7 +18,8 @@ import { useAgentBySlug, useBrains, useTasks } from '@web/lib/queries'
 import { threadActivity } from '@shared/thread-reducer'
 import { suggestionsFor } from '@web/lib/suggestions'
 import { useThread } from '@web/lib/use-thread'
-import { cn, writeLocal } from '@web/lib/utils'
+import { cn } from '@client/format'
+import { writeLocal } from '@web/lib/storage'
 import { LAST_AGENT_KEY } from './index-redirect'
 
 export function ChatPage() {

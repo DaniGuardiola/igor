@@ -15,7 +15,7 @@ import { api, humanError } from '@web/lib/api'
 import { keys, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
 import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
 import { useUnsaved } from '@web/lib/unsaved'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function MatrixSection() {
   return (

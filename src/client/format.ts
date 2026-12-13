@@ -28,6 +28,9 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
 }
 
+// the phone and the browser differ with '2-digit'
+const CLOCK = { hour: 'numeric', minute: '2-digit' } as const
+
 /** "just now", "5 min ago", "yesterday 14:02", "3 Dec" */
 export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return ''
@@ -46,7 +49,7 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
   const d = new Date(t)
   const today = new Date(now)
   const sameDay = d.toDateString() === today.toDateString()
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString([], CLOCK)
   if (sameDay) return future ? `today ${time}` : time
   const yesterday = new Date(now - 86_400_000)
   if (d.toDateString() === yesterday.toDateString()) return `yesterday ${time}`
@@ -58,7 +61,7 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
 
 export function formatClock(iso: string): string {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], CLOCK)
 }
 
 export function formatDuration(ms: number): string {
@@ -69,25 +72,7 @@ export function formatDuration(ms: number): string {
   return rest ? `${m}m ${rest}s` : `${m}m`
 }
 
-/** Read and return a value from localStorage without ever throwing */
-export function readLocal(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-export function writeLocal(key: string, value: string | null) {
-  try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
-  } catch {
-    // storage full or blocked: drafts are a convenience only
-  }
-}
-
-/** The browser's IANA timezone (what onboarding suggests). */
+/** This device's IANA timezone (what onboarding suggests). */
 export function browserTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -96,7 +81,7 @@ export function browserTimezone(): string {
   }
 }
 
-/** All IANA timezones the browser knows, with `current` always included. */
+/** All IANA timezones this device knows, with `current` always included. */
 export function timezones(current: string): string[] {
   let list: string[] = []
   try {

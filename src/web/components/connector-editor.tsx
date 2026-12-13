@@ -16,7 +16,7 @@ import { api, humanError, type ConnectorTestInput } from '@web/lib/api'
 import { looksLikeJson, parseSetupJson, splitCommandLine, type PastedSetup } from '@web/lib/connector-paste'
 import { keys, storeConnector, useMachine } from '@web/lib/queries'
 import { joinArgs, quoteArg, splitArgs } from '@web/lib/shell-args'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export interface KvRow {
   id: string

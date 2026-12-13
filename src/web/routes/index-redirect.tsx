@@ -5,7 +5,7 @@ import { Button } from '@web/components/ui/button'
 import { Logo } from '@web/components/shell/logo'
 import { humanError } from '@web/lib/api'
 import { useAgents, useSetup } from '@web/lib/queries'
-import { readLocal } from '@web/lib/utils'
+import { readLocal } from '@web/lib/storage'
 
 export const LAST_AGENT_KEY = 'igor.lastAgent'
 

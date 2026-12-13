@@ -16,7 +16,7 @@ import { Skeleton } from '@web/components/ui/misc'
 import { humanError } from '@web/lib/api'
 import { STEPS, type Step } from '@web/lib/first-run'
 import { useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@web/lib/queries'
-import { browserTimezone } from '@web/lib/utils'
+import { browserTimezone } from '@client/format'
 
 export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const navigate = useNavigate()

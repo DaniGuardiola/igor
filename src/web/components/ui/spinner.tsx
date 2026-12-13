@@ -1,4 +1,4 @@
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function Spinner({ className }: { className?: string }) {
   return (

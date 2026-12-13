@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'brand'
 

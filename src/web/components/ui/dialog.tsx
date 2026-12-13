@@ -2,7 +2,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
 import { useUnsaved } from '@web/lib/unsaved'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { Button } from './button'
 
 const backdrop =

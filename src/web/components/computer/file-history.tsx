@@ -12,7 +12,7 @@ import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@web/lib/api'
 import { keys, useAgents } from '@web/lib/queries'
-import { cn, formatRelative } from '@web/lib/utils'
+import { cn, formatRelative } from '@client/format'
 
 export function FileHistoryView({ path, onReverted }: { path: string; onReverted: () => void }) {
   const history = useQuery({ queryKey: keys.fileHistory(path), queryFn: () => api.fileHistory(path), staleTime: 0 })

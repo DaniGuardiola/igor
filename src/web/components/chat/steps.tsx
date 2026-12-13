@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import type { MessagePart } from '@shared/types'
 import { describeTool, parseArgs, summarizeSteps } from '@shared/tool-labels'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { ToolIcon } from '../icons'
 import { Spinner } from '../ui/spinner'
 

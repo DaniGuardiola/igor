@@ -8,7 +8,7 @@ import type { ComputerStatus } from '@shared/types'
 import { Button } from '@web/components/ui/button'
 import { api, humanError } from '@web/lib/api'
 import { keys } from '@web/lib/queries'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { ComputerSetupCard } from './computer-setup'
 
 /** "Start it", when the computer is stopped (starting and unavailable have nothing to press) */

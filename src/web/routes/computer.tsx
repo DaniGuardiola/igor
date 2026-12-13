@@ -11,7 +11,8 @@ import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Pill, type Tone } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
 import { useAgents, useComputer } from '@web/lib/queries'
-import { cn, readLocal, writeLocal } from '@web/lib/utils'
+import { cn } from '@client/format'
+import { readLocal, writeLocal } from '@web/lib/storage'
 
 // xterm is the big one: load each panel when its tab is first opened
 const TerminalPanel = lazy(() => import('@web/components/computer/terminal-panel').then((m) => ({ default: m.TerminalPanel })))

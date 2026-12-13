@@ -20,7 +20,7 @@ import { Switch } from '@web/components/ui/switch'
 import { api, humanError } from '@web/lib/api'
 import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorToggle } from '@web/lib/queries'
 import { useUnsaved } from '@web/lib/unsaved'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function ConnectorPage() {
   const { id } = useParams({ from: '/shell/connectors/$id' })
