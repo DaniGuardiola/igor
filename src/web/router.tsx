@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet, redirect } from '@tanstack/react-router'
 import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { PageError } from './components/shell/page-error'
@@ -94,19 +94,23 @@ const taskRoute = createRoute({
   component: page(() => import('./routes/task'), 'TaskPage'),
 })
 
-const connectorsRoute = createRoute({
+const pluginsRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/connectors',
-  // ?add=1 opens "Add a connector" (action cards link here)
+  path: '/plugins',
+  // ?add=1 asks for one of the owner's own (action cards link here)
   validateSearch: (s: Record<string, unknown>): { add?: 1 } => (s.add ? { add: 1 } : {}),
-  component: page(() => import('./routes/connectors'), 'ConnectorsPage'),
+  component: page(() => import('./routes/plugins'), 'PluginsPage'),
 })
 
-const connectorRoute = createRoute({
+const pluginRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/connectors/$id',
-  component: page(() => import('./routes/connector'), 'ConnectorPage'),
+  path: '/plugins/$id',
+  component: page(() => import('./routes/plugin'), 'PluginPage'),
 })
+
+// bookmarks, and links in old messages
+const connectorsRoute = createRoute({ getParentRoute: () => shellRoute, path: '/connectors', beforeLoad: () => redirect({ to: '/plugins', throw: true }) })
+const connectorRoute = createRoute({ getParentRoute: () => shellRoute, path: '/connectors/$id', beforeLoad: ({ params }) => redirect({ to: '/plugins/$id', params, throw: true }) })
 
 const COMPUTER_TABS = ['screen', 'terminal', 'files', 'health'] as const satisfies readonly ComputerTab[]
 
@@ -145,7 +149,20 @@ const routeTree = rootRoute.addChildren([
   newAgentRoute,
   restoreRoute,
   takeoverRoute,
-  shellRoute.addChildren([chatRoute, agentSettingsRoute, agentSettingsSectionRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute, settingsSectionRoute, backupsRoute]),
+  shellRoute.addChildren([
+    chatRoute,
+    agentSettingsRoute,
+    agentSettingsSectionRoute,
+    taskRoute,
+    pluginsRoute,
+    pluginRoute,
+    connectorsRoute,
+    connectorRoute,
+    computerRoute,
+    settingsRoute,
+    settingsSectionRoute,
+    backupsRoute,
+  ]),
 ])
 
 export const router = createRouter({

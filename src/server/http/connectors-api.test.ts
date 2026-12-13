@@ -100,8 +100,14 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
 })
 
 test('a built-in has nothing to update to', async () => {
-  assert.equal((await api('POST', '/api/connectors/mail/update')).status, 400)
-  assert.equal((await api('POST', '/api/connectors/nope/update')).status, 404)
+  assert.equal((await api('POST', '/api/connectors/mail/update', { update: [] })).status, 400)
+  assert.equal((await api('POST', '/api/connectors/nope/update', { update: [] })).status, 404)
+})
+
+test('what’s on offer is only sent when it changed', async () => {
+  const first = await fetch(`${base}/api/plugins`, { headers: { 'x-igor-key': KEY } })
+  const again = await fetch(`${base}/api/plugins`, { headers: { 'x-igor-key': KEY, 'if-none-match': first.headers.get('etag')! } })
+  assert.deepEqual([first.status, again.status], [200, 304])
 })
 
 test('a logo is at its address, and opened on its own it runs nothing', async () => {
@@ -136,9 +142,9 @@ test('connecting says whose account it is; disconnecting forgets it', async () =
   const gone = await api<ConnectorDetail>('POST', '/api/connectors/bank/disconnect')
   assert.deepEqual([gone.status, gone.json.state, gone.json.link!.account], [200, 'disabled', null])
   const tool = gone.json.tools[0].name
-  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'ask' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: [tool], policy: 'ask' })
   assert.deepEqual([await get(), await offered()], [undefined, true], 'a tool rule does not connect it either')
-  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'default' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: [tool], policy: 'default' })
 })
 
 test('why it could not be connected is said until it is put away; answers to nothing are refused', async () => {
@@ -165,39 +171,39 @@ test('tool policies: off hides the tool from agents, ask/allow ride on the tool'
   const names = async () => (await connectors.tools(['bank'])).map((t) => t.name)
   assert.ok((await names()).includes('bank_get_balances'))
 
-  const off = await api<ConnectorDetail>('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'off' })
+  const off = await api<ConnectorDetail>('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'off' })
   assert.equal(off.status, 200, off.text)
   assert.equal(off.json.tools.find((t) => t.name === 'get_balances')?.policy, 'off', 'off tools are still listed for the owner')
   assert.ok(!(await names()).includes('bank_get_balances'))
   const all = (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json
   assert.equal(all.toolCount, all.tools.length - 1)
 
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'ask' })
-  await api('PUT', '/api/connectors/bank/tools/list_accounts', { policy: 'allow' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'ask' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['list_accounts'], policy: 'allow' })
   const tools = await connectors.tools(['bank'])
   assert.equal(tools.find((t) => t.name === 'bank_get_balances')?.approval, 'ask')
   assert.equal(tools.find((t) => t.name === 'bank_list_accounts')?.approval, 'allow')
 
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'default' })
-  await api('PUT', '/api/connectors/bank/tools/list_accounts', { policy: 'default' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'default' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['list_accounts'], policy: 'default' })
   assert.equal((await connectors.tools(['bank'])).find((t) => t.name === 'bank_get_balances')?.approval, undefined)
 
   // tools an open chat already holds follow the owner's later choices, and the chat's session key moves on
   const held = (await connectors.tools(['bank'])).find((t) => t.name === 'bank_get_balances')!
   const rev = connectors.revision('bank')
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'ask' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'ask' })
   assert.equal(held.approval, 'ask')
   assert.ok(connectors.revision('bank') > rev)
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'off' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'off' })
   const ctx = { signal: new AbortController().signal } as Parameters<typeof held.run>[1]
   const refused = await held.run({}, ctx)
   assert.equal(refused.isError, true)
   assert.match(JSON.stringify(refused.content), /turned off/)
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'default' })
+  await api('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'default' })
   assert.equal(held.approval, undefined)
 
-  assert.equal((await api('PUT', '/api/connectors/bank/tools/nope', { policy: 'off' })).status, 404)
-  assert.equal((await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'sometimes' })).status, 400)
+  assert.equal((await api('PUT', '/api/connectors/bank/tools', { tools: ['nope'], policy: 'off' })).status, 404)
+  assert.equal((await api('PUT', '/api/connectors/bank/tools', { tools: ['get_balances'], policy: 'sometimes' })).status, 400)
 })
 
 test('testing a connector: a real stdio round trip, and a clear message when it cannot start', async () => {
@@ -258,7 +264,7 @@ test('custom connectors: create, list, detail with secrets masked, edit with nul
   // agents get its tools (when an agent lists it)
   const tools = await connectors.tools([id])
   assert.ok(tools.some((t) => t.name === 'mynotes_echo' && t.origin === 'mynotes'))
-  await api('PUT', `/api/connectors/${id}/tools/echo`, { policy: 'off' })
+  await api('PUT', `/api/connectors/${id}/tools`, { tools: ['echo'], policy: 'off' })
   assert.ok(!(await connectors.tools([id])).some((t) => t.name === 'mynotes_echo'))
 
   // edit: null keeps a saved value, a missing key is removed, a new one is added

@@ -16,6 +16,7 @@ export {
   Cloud,
   CreditCard,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Folder,

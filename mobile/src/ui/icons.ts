@@ -16,6 +16,7 @@ export { default as ChevronRight } from 'lucide-react-native/icons/chevron-right
 export { default as Cloud } from 'lucide-react-native/icons/cloud'
 export { default as CreditCard } from 'lucide-react-native/icons/credit-card'
 export { default as Download } from 'lucide-react-native/icons/download'
+export { default as ExternalLink } from 'lucide-react-native/icons/external-link'
 export { default as Eye } from 'lucide-react-native/icons/eye'
 export { default as EyeOff } from 'lucide-react-native/icons/eye-off'
 export { default as FileText } from 'lucide-react-native/icons/file-text'

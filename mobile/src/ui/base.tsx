@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Animated, Pressable, ScrollView, Text as RNText, View as RNView, type Role } from 'react-native'
-import Reanimated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, useReducedMotion } from 'react-native-reanimated'
+import Reanimated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, useReducedMotion, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
+import { openWeb } from './actions'
 
 export interface Box {
   className?: string
@@ -15,7 +16,7 @@ export interface Box {
 /** A border has igor's colour unless it says another, as in the browser. */
 export const box = (className?: string) => (className?.includes('border') ? cn('border-border', className) : className)
 
-export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status'> }) => (
+export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status' | 'alert'> }) => (
   <RNView className={box(className)} aria-label={label} role={role}>
     {children}
   </RNView>
@@ -150,20 +151,26 @@ interface ButtonProps extends ButtonLook {
   children?: string
   /** what it does, when it's only an icon */
   label?: string
-  onPress: () => void
+  onPress?: () => void
+  /** a page on the web that it opens */
+  href?: string
   loading?: boolean
   disabled?: boolean
 }
 
-export function Button({ variant, size, icon, children, label, onPress, loading, disabled }: ButtonProps) {
+export function Button({ variant, size, icon, children, label, onPress, href, loading, disabled }: ButtonProps) {
   const text = buttonText({ variant, size })
   const off = disabled || loading
+  const press = () => {
+    if (href) void openWeb(href)
+    onPress?.()
+  }
   return (
     <Pressable
-      onPress={onPress}
+      onPress={press}
       disabled={off}
       hitSlop={8}
-      accessibilityRole="button"
+      accessibilityRole={href ? 'link' : 'button'}
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy: loading }}
       className={cn(buttonBox({ variant, size }), 'active:opacity-80', off && 'opacity-45')}
@@ -200,6 +207,36 @@ export const Appear = ({ className, children, label, role }: Parameters<typeof V
   <Moving entering={FadeInDown.duration(220).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] })} aria-label={label} role={role} className={box(className)}>
     {children}
   </Moving>
+)
+
+/** A step comes in where the last one was. */
+export const Fading = ({ id, children }: { id: string | number; children: ReactNode }) => <Appear key={id}>{children}</Appear>
+
+/** Lands where it is; the `order`th of several, after the ones before it. */
+export const Pop = ({ order = 0, className, children }: { order?: number; className?: string; children: ReactNode }) => (
+  <Moving
+    entering={ZoomIn.springify()
+      .damping(18)
+      .delay(order * 50)}
+    className={className}
+  >
+    {children}
+  </Moving>
+)
+
+/** The same picture in two places. Here the new one is just there. */
+export const Glide = ({ children }: { id: string; children: ReactNode }) => <RNView className="self-start">{children}</RNView>
+
+/** How far along it is, from 0 to 1. */
+export const Progress = ({ value, label }: { value: number; label: string }) => (
+  <RNView
+    accessibilityRole="progressbar"
+    accessibilityLabel={label}
+    accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
+    className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+  >
+    <RNView className="h-full rounded-full bg-brand" style={{ width: `${value * 100}%` }} />
+  </RNView>
 )
 
 /** Opens and closes at its own height. */

@@ -138,7 +138,7 @@ test('action cards become lines with a link into the web app', () => {
   ]
   assert.equal(
     actionLines(parts, 'https://igor.example.org/', 'juniper'),
-    'Connect your calendar (Read-only is fine.): https://igor.example.org/connectors/calendar\nMy settings: https://igor.example.org/a/juniper/settings',
+    'Connect your calendar (Read-only is fine.): https://igor.example.org/plugins/calendar\nMy settings: https://igor.example.org/a/juniper/settings',
   )
   assert.equal(
     actionLines([{ type: 'action', action: 'take_over', target: 'tok', title: 'I need you on the computer', note: 'Solve the captcha' }], 'https://igor.example.org', 'juniper'),

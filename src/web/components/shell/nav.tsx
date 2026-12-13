@@ -2,7 +2,8 @@ import { Link } from '@tanstack/react-router'
 import { Menu, Monitor, PanelLeft, Plug, Plus, Search, Settings } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useAssistants, useOpenTakeover, wantsYou } from '@client/attention'
-import { useAgents, useComputer, useConnectors } from '@client/queries'
+import { usePluginsNeedYou } from '@client/plugins'
+import { useAgents, useComputer } from '@client/queries'
 import { useNow } from '@client/use-now'
 import { AssistantRow } from '@screens/assistant-row'
 import { useChatInView, useChatSlug } from '@web/lib/attention'
@@ -47,11 +48,10 @@ export function NavContent() {
   const assistants = useAssistants(useChatInView())
   const computer = useComputer()
   const takeover = useOpenTakeover()
-  const connectors = useConnectors()
+  const pluginsNeedYou = usePluginsNeedYou()
   const { openPalette } = useShell()
   const now = useNow()
   const computerTone = takeover ? 'warning' : computer.data?.state === 'running' ? 'success' : computer.data?.state === 'starting' ? 'brand' : 'neutral'
-  const broken = connectors.data?.some((c) => c.state !== 'disabled' && c.link?.fix)
   return (
     <div className="flex h-full flex-col pt-safe pb-safe">
       <div className="top-bar top-bar-sidebar flex h-14 shrink-0 items-center gap-2 px-4">
@@ -96,8 +96,8 @@ export function NavContent() {
 
       <div className="relative shrink-0 space-y-0.5 border-t px-2.5 py-2.5">
         <Reconnecting className="absolute inset-x-0 bottom-full pb-2.5" />
-        <NavLink to="/connectors" icon={<Plug strokeWidth={1.75} />} trailing={broken ? <Dot tone="warning" label="Needs you" /> : null}>
-          Connectors
+        <NavLink to="/plugins" icon={<Plug strokeWidth={1.75} />} trailing={pluginsNeedYou ? <Dot tone="warning" label="Needs you" /> : null}>
+          Plugins
         </NavLink>
         <NavLink to="/computer" icon={<Monitor strokeWidth={1.75} />} trailing={<Dot tone={computerTone} pulse={computerTone === 'warning'} />}>
           Computer
@@ -110,7 +110,7 @@ export function NavContent() {
   )
 }
 
-function NavLink({ to, icon, children, trailing }: { to: '/connectors' | '/computer' | '/settings'; icon: ReactNode; children: ReactNode; trailing?: ReactNode }) {
+function NavLink({ to, icon, children, trailing }: { to: '/plugins' | '/computer' | '/settings'; icon: ReactNode; children: ReactNode; trailing?: ReactNode }) {
   return (
     <Link
       to={to}

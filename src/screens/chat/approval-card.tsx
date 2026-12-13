@@ -53,7 +53,7 @@ function Answered({ approval, always }: ApprovalCardProps) {
   )
   // where "always" is undone
   return always && connector ? (
-    <Link href={`/connectors/${encodeURIComponent(connector.id)}`} className="max-w-full self-start">
+    <Link href={`/plugins/${encodeURIComponent(connector.id)}`} className="max-w-full self-start">
       {line}
     </Link>
   ) : (

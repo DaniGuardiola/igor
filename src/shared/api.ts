@@ -202,12 +202,13 @@ export interface UploadedFile {
  * GET    /api/connectors/:id/icon           → image/svg+xml   (headers like /avatars; 404 when it has none)
  * PATCH  /api/connectors/:id        { enabled?, name?, description?, transport?: CustomTransport } → ConnectorDetail
  *                                   (name/description/transport: custom only; env/header value null = keep)
- * PUT    /api/connectors/:id/tools/:tool  { policy: ToolPolicy } → ConnectorDetail
+ * PUT    /api/connectors/:id/tools     { tools: string[]; policy: ToolPolicy } → ConnectorDetail (one, or several at once)
  * POST   /api/connectors            NewConnector → ConnectorDetail (201; saved even if it can't connect yet)
  * POST   /api/connectors/test       NewConnector | { id, transport } → ConnectorTestResult
  * DELETE /api/connectors/:id                → { ok: true } (custom only; also leaves every agent)
  * POST   /api/connectors/:id/check          → ConnectorInfo
- * POST   /api/connectors/:id/update         → ConnectorDetail (take the new version that waits for a yes: `update`; 400 when none does)
+ * POST   /api/connectors/:id/update { update: string[] } → ConnectorDetail (take the new version that waits for a yes; `update` as it was shown,
+ *                                   400 when that isn't what waits any more)
  * POST   /api/connectors/:id/connect        → ConnectorDetail (start connecting, or the one in progress; `link.step` says
  *                                   what it waits for. One that's connected stays as it is until the new sign-in worked.)
  * POST   /api/connectors/:id/connect/answer { n, values: Record<string, string> } → ConnectorDetail (an `ask` step; 400 when it's over)

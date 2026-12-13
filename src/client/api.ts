@@ -225,8 +225,9 @@ export const api = {
   checkConnector: (id: string) => request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
   connector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`),
   updateConnector: (id: string, patch: ConnectorPatch) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
-  updatePlugin: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/update`, { method: 'POST', timeout: 75_000 }),
-  setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
+  /** `update`: what it can do more, as the owner saw it */
+  updatePlugin: (id: string, update: string[]) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/update`, { body: { update }, timeout: 75_000 }),
+  setToolPolicy: (id: string, tools: string[], policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools`, { method: 'PUT', body: { tools, policy } }),
   createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
   /** a throwaway connection; the server gives up after 30 s, or 90 when it has to download it first */
   testConnector: (body: ConnectorTestInput) => request<ConnectorTestResult>('/api/connectors/test', { body, timeout: 100_000 }),

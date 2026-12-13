@@ -1,6 +1,6 @@
 // ⌘K: everything there is to go to, and what was said.
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, type NavigateOptions } from '@tanstack/react-router'
 import { Command } from 'cmdk'
 import { Activity, CalendarClock, CheckSquare, FolderOpen, Hand, Layers, Monitor, Moon, Play, Plug, Plus, Search, Settings, Settings2, SquareTerminal, Sun, SunMoon } from 'lucide-react'
@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { useAssistants, useOpenTakeover } from '@client/attention'
 import { api, humanError } from '@client/api'
 import { cn, formatWhen } from '@client/format'
+import { needsYou, usePlugins } from '@client/plugins'
 import { keys, tasksQuery, useComputer, useConnectors, useSearch } from '@client/queries'
 import { ConnectorIcon } from '@screens/icons'
 import { useAgentSlug } from '@web/lib/attention'
@@ -170,7 +171,7 @@ function useEntries(onGo: (leaves: boolean) => void) {
   const people = useAssistants()
   const tasks = useQueries({ queries: people.map((a) => tasksQuery(a.agent.id)) })
   const connectors = useConnectors().data ?? []
-  const plugins = useQuery({ queryKey: ['plugins'], queryFn: api.plugins }).data ?? []
+  const plugins = usePlugins().data ?? []
   const computer = useComputer().data
   const takeover = useOpenTakeover()
   const theme = useThemePref()
@@ -202,13 +203,13 @@ function useEntries(onGo: (leaves: boolean) => void) {
       .filter((a) => a.status === 'hands')
       .map((a) => ({ key: `hands ${a.agent.id}`, name: `${a.agent.name} needs your hands`, icon: <Hand />, go: to({ to: '/takeover/$token', params: { token: takeover!.url.split('/').pop()! } }) })),
     ...connectors
-      .filter((c) => c.state !== 'disabled' && c.link?.fix)
-      .map((c) => ({ key: `fix ${c.id}`, name: `${c.name} needs you`, icon: <ConnectorIcon name={c.icon} className="size-5.5" />, go: to({ to: '/connectors/$id', params: { id: c.id } }) })),
+      .filter(needsYou)
+      .map((c) => ({ key: `fix ${c.id}`, name: `${c.name} needs you`, icon: <ConnectorIcon name={c.icon} className="size-5.5" />, go: to({ to: '/plugins/$id', params: { id: c.id } }) })),
   ]
   const assistants = people.map((a) => ({ key: `a ${a.agent.id}`, agent: a.agent, name: a.agent.name, about: a.agent.description, icon: face(a), go: () => openChat(a.agent.slug) }))
   const pages: Entry[] = [
     { key: 'new', name: 'New assistant', words: 'add create', icon: <Plus />, go: to({ to: '/new' }) },
-    { key: 'connectors', name: 'Connectors', words: 'plugins apps accounts connect', icon: <Plug />, go: to({ to: '/connectors' }) },
+    { key: 'plugins', name: 'Plugins', words: 'connectors apps accounts connect', icon: <Plug />, go: to({ to: '/plugins' }) },
     { key: 'computer', name: 'Computer', icon: <Monitor />, go: to({ to: '/computer' }) },
     { key: 'settings', name: 'Settings', icon: <Settings />, go: to({ to: '/settings' }) },
   ]
@@ -261,9 +262,9 @@ function useEntries(onGo: (leaves: boolean) => void) {
     ...connectors.map((c) => ({
       key: `c ${c.id}`,
       name: c.name,
-      words: 'connector',
+      words: 'plugin connector',
       icon: <ConnectorIcon name={c.icon} className="size-5.5" />,
-      go: to({ to: '/connectors/$id', params: { id: c.id } }),
+      go: to({ to: '/plugins/$id', params: { id: c.id } }),
     })),
     ...plugins
       .filter((p) => !connectors.some((c) => c.id === p.id))
@@ -273,7 +274,7 @@ function useEntries(onGo: (leaves: boolean) => void) {
         words: `connect ${p.category}`,
         about: 'Connect',
         icon: <ConnectorIcon name={p.icon} className="size-5.5" />,
-        go: to({ to: '/connectors', search: { add: 1 } }),
+        go: to({ to: '/plugins/$id', params: { id: p.id } }),
       })),
     ...sections.map((s) => ({ key: `s ${s.id}`, name: s.name, words: `settings ${s.words}`, about: 'Settings', icon: <Settings />, go: to({ to: '/settings/$section', params: { section: s.id } }) })),
     ...THEMES.map(([id, name, icon]) => ({

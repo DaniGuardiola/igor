@@ -37,6 +37,8 @@ export const signedOut = (detail: string, label = 'Sign in again'): Health => ({
 /** its app has to run (ConnectorDef.open) */
 export const closed = (detail: string, label: string): Health => ({ state: 'error', detail, fix: { kind: 'open', label } })
 export const broken = (detail: string): Health => ({ state: 'error', detail })
+/** it isn't allowed to run any more: what's left is to disconnect it */
+export const stopped = (detail: string): Health => ({ state: 'error', detail, fix: { kind: 'disconnect', label: 'Disconnect' } })
 
 /** A tool implemented in-process (no MCP server). `name` is without the connector prefix. */
 export interface NativeTool {

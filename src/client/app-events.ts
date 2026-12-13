@@ -27,6 +27,7 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
     case 'connectors.changed':
       inv(keys.connectors)
       inv(['connector'])
+      inv(keys.plugins)
       inv(keys.setup)
       break
     case 'computer.changed':

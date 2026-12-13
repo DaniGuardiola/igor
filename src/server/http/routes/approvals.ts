@@ -13,7 +13,7 @@ async function allow(s: Services, a: Approval) {
   const tool = (await s.connectors.detail(id))?.tools.find((t) => toolName(id, t.name) === a.toolName)
   if (!tool) throw new HttpError(400, 'That tool isn’t there any more.')
   try {
-    await s.connectors.setToolPolicy(id, tool.name, 'allow')
+    await s.connectors.setToolPolicy(id, [tool.name], 'allow')
   } catch (e) {
     throw new HttpError(400, errMsg(e))
   }

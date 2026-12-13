@@ -28,8 +28,8 @@ export interface FollowOptions {
 export interface Follow {
   /** what the next version can do more, while it waits for a yes */
   waiting(id: string): string[] | null
-  /** the owner's yes */
-  take(id: string): Promise<void>
+  /** the owner's yes to what it can do more, as it was shown */
+  take(id: string, lines: string[]): Promise<void>
   /** compare what the owner has with the index now */
   look(): Promise<void>
   start(): void
@@ -133,10 +133,12 @@ export function createFollow(o: FollowOptions): Follow {
       const lines = next(id)?.lines
       return lines?.length ? lines : null
     },
-    take: (id) =>
+    take: (id, lines) =>
       inTurn(async () => {
         const to = next(id)
         if (!to) throw new ConnectorInputError('There’s nothing new for it.')
+        // the index may have moved on since
+        if (JSON.stringify(to.lines) !== JSON.stringify(lines)) throw new ConnectorInputError('There’s a newer one now. Look at what it can do.')
         if (!(await apply(to.is, to.entry))) throw new ConnectorInputError(`${to.is.manifest.name} is being used right now. Try again in a moment.`)
       }),
     look: () => inTurn(look),

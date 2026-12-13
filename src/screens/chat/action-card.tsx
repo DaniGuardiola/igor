@@ -2,6 +2,7 @@
 // takes you somewhere in the app. Cards only navigate (or open a dialog); they never change anything.
 import type { ReactNode } from 'react'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
+import { usePlugins } from '@client/plugins'
 import { useBrains, useConnectors } from '@client/queries'
 import { Appear, Icon, Link, Text, View, type IconType } from '@ui'
 import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, Plus, Settings, SlidersHorizontal } from '@ui/icons'
@@ -11,7 +12,7 @@ import { useChatAgent } from './task-link'
 
 const BUTTON: Record<ActionKind, string> = {
   open_connector: 'Set up',
-  add_connector: 'Add a connector',
+  add_connector: 'Add a plugin',
   connect_matrix: 'Set up Matrix',
   sign_in_brain: 'Sign in',
   open_settings: 'Open Settings',
@@ -34,9 +35,11 @@ const ICON: Record<ActionKind, IconType> = {
 /** where the card leads, and whether that's done already */
 function useAction(part: ActionPart) {
   const href = actionPath(part, useChatAgent().slug)
-  const connector = useConnectors().data?.find((c) => part.action === 'open_connector' && c.id === part.target)
+  const is = (p: { id: string }) => part.action === 'open_connector' && p.id === part.target
+  const connector = useConnectors().data?.find(is)
+  const plugin = usePlugins().data?.find(is)
   const brain = useBrains().data?.find((b) => part.action === 'sign_in_brain' && b.id === part.target)
-  return { href, connector, isDone: connector?.state === 'ready' || brain?.state === 'ready' }
+  return { href, logo: (connector ?? plugin)?.icon, isDone: connector?.state === 'ready' || brain?.state === 'ready' }
 }
 
 const DoneLine = ({ href, children }: { href: string; children: string }) => (
@@ -62,7 +65,7 @@ function Go({ part, href }: { part: ActionPart; href: string }) {
 const CARD = 'w-full max-w-md gap-2.5 rounded-2xl border bg-card p-3 shadow-soft sm:flex-row sm:items-center sm:gap-3'
 
 export function ActionCard({ part }: { part: ActionPart }) {
-  const { href, connector, isDone } = useAction(part)
+  const { href, logo, isDone } = useAction(part)
   // one that's open has its card at the end of the chat (timeline.ts)
   if (part.action === 'take_over') return <Line icon={<Quiet of={Hand} />}>{['Asked for your hands', part.note].filter(Boolean).join(' · ')}</Line>
   if (isDone) return <DoneLine href={href}>{part.title}</DoneLine>
@@ -71,7 +74,7 @@ export function ActionCard({ part }: { part: ActionPart }) {
     <Appear className={`${CARD} border-border`}>
       <View className="min-w-0 flex-row items-center gap-3 sm:flex-1">
         <View className="size-9 shrink-0 items-center justify-center rounded-xl bg-muted">
-          {connector ? <ConnectorIcon name={connector.icon} className={icon} /> : <Icon of={ICON[part.action]} className={icon} />}
+          {logo ? <ConnectorIcon name={logo} className={icon} /> : <Icon of={ICON[part.action]} className={icon} />}
         </View>
         <View className="min-w-0 flex-1">
           <Text className="text-[14.5px] leading-snug font-medium">{part.title}</Text>
