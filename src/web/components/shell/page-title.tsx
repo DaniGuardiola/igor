@@ -2,7 +2,6 @@ import { useRouterState } from '@tanstack/react-router'
 import { useAgents } from '@client/queries'
 import { useAgentSlug, useAttention } from '@web/lib/attention'
 import { COMPUTER, useSettingsSections } from '@web/lib/places'
-import { readLocal } from '@web/lib/storage'
 import { useAddressTitle } from '@web/lib/title'
 
 /** Says in the browser's tab where you are and how many want something. */
@@ -18,10 +17,7 @@ export function PageTitle() {
     if (page === 'new') return 'New assistant'
     if (page === 'restore') return 'Restore a backup'
     if (page === 'plugins') return 'Plugins'
-    if (page === 'computer') {
-      const tab = search.tab ?? readLocal('igor.computer.tab') ?? 'screen'
-      return `${COMPUTER.find((t) => t.id === tab)?.name ?? 'Screen'} · Computer`
-    }
+    if (page === 'computer') return `${COMPUTER.find((t) => t.id === search.tab)?.name ?? 'Screen'} · Computer`
     if (page === 'settings') return section ? `${section.name} · Settings` : 'Settings'
     if (page === 'takeover') return 'Take over'
   }
