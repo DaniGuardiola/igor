@@ -32,6 +32,7 @@ export const queryClient = new QueryClient({
 export const keys = {
   setup: ['setup'] as const,
   profile: ['profile'] as const,
+  timezones: ['timezones'] as const,
   agents: ['agents'] as const,
   agent: (id: string) => ['agent', id] as const,
   tasks: (agentId: string, of?: string) => (of ? (['tasks', agentId, of] as const) : (['tasks', agentId] as const)),
@@ -78,6 +79,12 @@ export const tasksQuery = (agentId: string, of?: string) => queryOptions({ query
 
 export const useSetup = () => useQuery(setupQuery)
 export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: api.getProfile })
+
+/** All timezones igor knows, and the `current` one */
+export function useTimezones(current: string): string[] {
+  const { data = [] } = useQuery({ queryKey: keys.timezones, queryFn: api.timezones, staleTime: Infinity })
+  return data.includes(current) ? data : [current, ...data]
+}
 
 /** Save the owner's profile and refresh everything that shows it. */
 export function useSaveProfile() {

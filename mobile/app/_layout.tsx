@@ -1,6 +1,7 @@
 import '../global.css'
 import '../src/host'
 import '../src/cache'
+import '../src/theme'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack, type ErrorBoundaryProps } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
@@ -36,6 +37,22 @@ export default function Layout() {
               <Stack.Protected guard={isConnected}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="a/[slug]/index" />
+                <Stack.Screen name="a/[slug]/panel" />
+                <Stack.Screen name="a/[slug]/plan/[id]" />
+                <Stack.Screen name="a/[slug]/t/[id]" />
+                <Stack.Screen name="a/[slug]/settings/index" />
+                <Stack.Screen name="a/[slug]/settings/[section]" />
+                <Stack.Screen name="new" />
+                <Stack.Screen name="search" />
+                <Stack.Screen name="plugins/index" />
+                <Stack.Screen name="plugins/[id]/index" />
+                <Stack.Screen name="plugins/[id]/connect" />
+                <Stack.Screen name="connectors/index" />
+                <Stack.Screen name="connectors/[id]" />
+                <Stack.Screen name="settings/index" />
+                <Stack.Screen name="settings/[section]" />
+                <Stack.Screen name="settings/connect/[brain]" />
+                <Stack.Screen name="settings/connect/matrix" />
                 <Stack.Screen name="web" />
                 <Stack.Screen name="+not-found" />
               </Stack.Protected>

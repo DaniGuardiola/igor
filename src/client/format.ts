@@ -111,15 +111,3 @@ export function browserTimezone(): string {
     return 'UTC'
   }
 }
-
-/** All IANA timezones this device knows, with `current` always included. */
-export function timezones(current: string): string[] {
-  let list: string[] = []
-  try {
-    list = Intl.supportedValuesOf('timeZone')
-  } catch {
-    // older browsers: just offer the current one
-  }
-  if (current && !list.includes(current)) list = [current, ...list]
-  return list
-}

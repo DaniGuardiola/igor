@@ -150,8 +150,8 @@ function Door({ address, done }: NonNullable<typeof asked>) {
 
 // ---- a page of igor's -------------------------------------------------------------------------------
 
-/** What the app draws itself: Home and the chats. A page that leads there leads back to the app. */
-const isApps = ({ pathname, searchParams }: URL) => /^\/(a\/[^/]+\/?)?$/.test(pathname) && !searchParams.has('panel')
+/** What the app draws itself. A page that leads there leads back to the app. */
+const OURS = /^\/(a\/[^/]+(\/t\/[^/]+|\/settings(\/[^/]+)?)?|plugins(\/[^/]+)?|settings(\/(you|brains|voice|matrix|phones|web))?|new)?\/?$/
 
 /** One of igor's pages that the app doesn't have. `onSignIn`: igor wants that first; true when it's done. */
 export function IgorPage({ path, onSignIn }: { path: string; onSignIn: () => Promise<boolean> }) {
@@ -171,7 +171,7 @@ export function IgorPage({ path, onSignIn }: { path: string; onSignIn: () => Pro
   /** true: the app has it */
   const leave = (url: string) => {
     const to = URL.parse(url)
-    if (to?.origin !== host.address || !isApps(to)) return false
+    if (url === uri || to?.origin !== host.address || !OURS.test(to.pathname)) return false
     router.dismissTo((to.pathname + to.search) as Href)
     return true
   }
@@ -190,7 +190,7 @@ export function IgorPage({ path, onSignIn }: { path: string; onSignIn: () => Pro
         onOpenWindow={({ nativeEvent: { targetUrl } }) => void (/^https?:/.test(targetUrl) && openBrowserAsync(targetUrl))}
         onNavigationStateChange={(s) => {
           canGoBack.current = s.canGoBack
-          if (s.url !== uri) leave(s.url)
+          leave(s.url)
         }}
       />
     </View>

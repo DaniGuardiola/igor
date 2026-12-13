@@ -1,8 +1,8 @@
 // Settings → You: what the assistants know about their person. "About you" is a note they write in, too.
 import { useState } from 'react'
 import type { OwnerProfile } from '@shared/types'
-import { browserTimezone, timezones } from '@client/format'
-import { useProfile, useSaveProfile } from '@client/queries'
+import { browserTimezone } from '@client/format'
+import { useProfile, useSaveProfile, useTimezones } from '@client/queries'
 import { both, theirsIn, useTyped } from '@client/typed'
 import { humanError } from '@client/api'
 import { Choose, Input, LoadError, SaveBar, Section, Skeleton, TextArea } from '@ui'
@@ -24,6 +24,8 @@ function Fields({ profile }: { profile: OwnerProfile | null }) {
   const [theirs, setTheirs] = useState<string | null>(null)
   const timezone = profile ? (save.isPending && save.variables.timezone) || profile.timezone : picked
 
+  const timezones = useTimezones(timezone)
+
   const store = async (text: string, was: string) => {
     try {
       await save.mutateAsync({ name: name.text.trim(), timezone, ...(about.dirty && { about: text, aboutWas: was }) })
@@ -44,7 +46,7 @@ function Fields({ profile }: { profile: OwnerProfile | null }) {
         <Choose
           value={timezone}
           onChange={(tz) => (profile ? save.mutate({ name: profile.name, timezone: tz }) : setPicked(tz))}
-          options={timezones(timezone).map((tz) => ({ value: tz, label: tz.replaceAll('_', ' ').replaceAll('/', ' / ') }))}
+          options={timezones.map((tz) => ({ value: tz, label: tz.replaceAll('_', ' ').replaceAll('/', ' / ') }))}
           label="Timezone"
         />
       </Section>

@@ -9,8 +9,8 @@ import { usePluginsNeedYou } from '@client/plugins'
 import { useAgents, useComputer } from '@client/queries'
 import { useNow } from '@client/use-now'
 import { AssistantRow } from '@screens/assistant-row'
-import { Dot, go, Icon, LoadError, Press, Skeleton, Text, View, type IconType } from '@ui'
-import { Monitor, Plug, Plus, Settings } from '@ui/icons'
+import { Button, Dot, go, Icon, LoadError, Press, Skeleton, Text, View, type IconType } from '@ui'
+import { Monitor, Plug, Plus, Search, Settings } from '@ui/icons'
 import { LAST_CHAT } from '../src/host'
 import { Logo } from '../src/logo'
 import { Reconnecting } from '../src/reconnecting'
@@ -24,11 +24,12 @@ export default function Home() {
   const isSetUp = useAgents().data?.length !== 0
   return (
     <Box className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
-      <View className="h-14 flex-row items-center gap-2.5 px-5">
+      <View className="h-14 flex-row items-center gap-2.5 pr-2 pl-5">
         <Logo size={26} />
-        <Text heading className="text-[18px] font-semibold tracking-tight">
+        <Text heading className="flex-1 text-[18px] font-semibold tracking-tight">
           igor
         </Text>
+        <Button variant="quiet" size="icon" icon={Search} label="Search" onPress={() => go('/search')} />
         <View className="absolute inset-x-0 top-2">
           <Reconnecting />
         </View>

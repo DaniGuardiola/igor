@@ -128,6 +128,7 @@ export function settingsRoutes(app: Hono) {
     ])
   })
   app.get('/api/setup', (c) => c.json({ hasAgents: agents.length > 0, owner: profile(), brains: brainsNow(), connectors: listConnectors() } satisfies SetupState))
+  app.get('/api/timezones', (c) => c.json(Intl.supportedValuesOf('timeZone')))
   app.get('/api/profile', (c) => c.json(profile()))
   app.put('/api/profile', async (c) => {
     const input = (await c.req.json()) as OwnerProfileInput

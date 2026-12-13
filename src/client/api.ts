@@ -145,6 +145,7 @@ export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(
 
 export const api = {
   setup: () => request<SetupState>('/api/setup'),
+  timezones: () => request<string[]>('/api/timezones'),
   getProfile: () => request<OwnerProfile | null>('/api/profile'),
   putProfile: (input: OwnerProfileInput) => request<OwnerProfile>('/api/profile', { method: 'PUT', body: input }),
 

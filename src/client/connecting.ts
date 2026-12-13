@@ -1,5 +1,5 @@
 // Connecting something: igor's server does it, this starts it, answers it and watches it. An app and Matrix go step by step
-// (FlowStep); a provider is one page (web/components/setup/connect-provider.tsx).
+// (FlowStep); a provider is one page (screens/connect/provider.tsx).
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { ConnectorDetail, FlowStep } from '@shared/types'

@@ -384,6 +384,7 @@ test('cancelling a schedule from the drawer is the same as from chat', async () 
 })
 
 test('owner profile: unknown until saved, validated, and shown in setup', async () => {
+  assert.ok((await api('GET', '/api/timezones')).json.includes('Asia/Tokyo'))
   assert.equal((await api('GET', '/api/profile')).json, null)
   assert.equal((await api('PUT', '/api/profile', { name: '   ' })).status, 400)
   assert.equal((await api('PUT', '/api/profile', { name: 'x'.repeat(61) })).status, 400)

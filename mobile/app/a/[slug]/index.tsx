@@ -4,10 +4,9 @@ import { ScrollView, View } from 'react-native'
 import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { humanError } from '@client/api'
 import { cn } from '@client/format'
 import { host } from '@client/host'
-import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
+import { useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
 import { isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
@@ -22,17 +21,11 @@ import { ReplyTo } from '../../../src/chat/message-frame'
 import { ThreadList } from '../../../src/chat/thread-list'
 import { LAST_CHAT } from '../../../src/host'
 import { Reconnecting } from '../../../src/reconnecting'
+import { useRouteAgent } from '../../../src/route-agent'
 
 export default function ChatPage() {
-  const { slug } = useLocalSearchParams<{ slug: string }>()
-  const agents = useAgents()
-  const { agent, moved } = useAgentBySlug(slug)
+  const { agent, trouble } = useRouteAgent()
   const insets = useSafeAreaInsets()
-  const isNobody = !!agents.data && !agent && !moved && !agents.isFetching
-  useEffect(() => {
-    if (moved) router.setParams({ slug: moved })
-    else if (isNobody) back()
-  }, [moved, isNobody])
   useFocusEffect(
     useCallback(() => {
       if (agent) host.store.set(LAST_CHAT, agent.slug)
@@ -47,7 +40,7 @@ export default function ChatPage() {
           <View className="h-14 justify-center pl-2">
             <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} />
           </View>
-          {agents.error && !agents.data ? <LoadError text={humanError(agents.error)} onRetry={() => void agents.refetch()} loading={agents.isFetching} /> : null}
+          {trouble}
         </>
       )}
     </View>
@@ -55,9 +48,10 @@ export default function ChatPage() {
 }
 
 function Chat({ agent }: { agent: Agent }) {
-  const { m, panel } = useLocalSearchParams<{ m?: string; panel?: string }>()
+  const { m, panel, open } = useLocalSearchParams<{ m?: string; panel?: string; open?: string }>()
   const thread = useThread(agent.mainThreadId, { agentId: agent.id, isMain: true })
   const { state, goTo } = thread
+  const home = `/a/${encodeURIComponent(agent.slug)}`
   // a message to go to, once
   useEffect(() => {
     if (!m) return
@@ -66,9 +60,9 @@ function Chat({ agent }: { agent: Agent }) {
   }, [m, goTo])
   useEffect(() => {
     if (!panel) return
-    router.setParams({ panel: undefined })
-    openPanel(agent, panel)
-  }, [panel, agent])
+    router.setParams({ panel: undefined, open: undefined })
+    go(open ? `${home}/plan/${encodeURIComponent(open)}` : `${home}/panel?tab=${panel}`)
+  }, [panel, open, home])
 
   const insets = useSafeAreaInsets()
   const composer = useRef<ComposerHandle>(null)
@@ -138,9 +132,6 @@ function Chat({ agent }: { agent: Agent }) {
 /** the composer with one line in it */
 const DOCK = 66
 
-/** the assistant's background work, plans and todos, as igor's own page */
-const openPanel = (agent: Agent, tab: string) => go(`/web?path=${encodeURIComponent(`/a/${agent.slug}?panel=${tab}`)}`)
-
 function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHello>[0] }) {
   const { needs, working } = groupTasks(useTasks(agent.id).data ?? [], useAsks(agent.id))
   const activity = isHello(state) ? 'idle' : threadActivity(state)
@@ -170,7 +161,7 @@ function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHel
           size="icon"
           icon={Layers}
           label={`Background, later and todos${needs.length ? ' (needs you)' : working.length ? ' (working)' : ''}`}
-          onPress={() => openPanel(agent, 'background')}
+          onPress={() => go(`/a/${encodeURIComponent(agent.slug)}/panel`)}
         />
         {needs.length || working.length ? (
           <View pointerEvents="none" className={cn('absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-background', needs.length ? 'bg-warning' : 'bg-brand')} />

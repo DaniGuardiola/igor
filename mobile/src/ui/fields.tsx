@@ -1,11 +1,13 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker'
 import { useState, type ReactNode } from 'react'
-import { Pressable, TextInput, View as RNView, type KeyboardTypeOptions } from 'react-native'
+import { FlatList, Modal, Pressable, TextInput, View as RNView, type KeyboardTypeOptions } from 'react-native'
+import { useKeyboardState } from 'react-native-keyboard-controller'
 import Reanimated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useCSSVariable, useUniwind, withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { Button, Icon, Press, Text, Words, type IconType } from './base'
-import { CalendarDays, ChevronDown, Eye, EyeOff } from './icons'
+import { ArrowLeft, CalendarDays, Check, ChevronDown, Eye, EyeOff } from './icons'
 import { Pick, Sheet } from './sheet'
 
 const FIELD = 'w-full rounded-xl border border-input bg-card px-3.5 text-[16px] text-foreground'
@@ -161,8 +163,73 @@ export function Choose<T extends string>({ value, onChange, options, label }: On
   return (
     <>
       <Opens label={label} text={options.find((o) => o.value === value)?.label ?? ''} icon={ChevronDown} onPress={() => setOpen(true)} />
-      <Choices open={open} onClose={() => setOpen(false)} title={label} value={value} onChange={onChange} options={options} />
+      {options.length > MANY ? (
+        <Many open={open} onClose={() => setOpen(false)} label={label} value={value} onChange={onChange} options={options} />
+      ) : (
+        <Choices open={open} onClose={() => setOpen(false)} title={label} value={value} onChange={onChange} options={options} />
+      )}
     </>
+  )
+}
+
+/** more than this many are looked through by typing, and have the whole screen */
+const MANY = 12
+const ROW_HEIGHT = 52
+
+function Many<T extends string>({ open, onClose, value, onChange, options, label }: OneOf<T> & { open: boolean; onClose: () => void }) {
+  const insets = useSafeAreaInsets()
+  const keyboard = useKeyboardState((s) => s.height)
+  const [query, setQuery] = useState('')
+  const words = query.toLowerCase().split(/\s+/)
+  const found = options.filter((o) => words.every((w) => o.label.toLowerCase().includes(w)))
+  const close = () => {
+    onClose()
+    setQuery('')
+  }
+  return (
+    <Modal visible={open} statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={close}>
+      <RNView className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+        <RNView className="h-14 flex-row items-center border-b border-border pr-4 pl-1">
+          <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={close} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            accessibilityLabel={label}
+            placeholder={label}
+            placeholderTextColorClassName="accent-subtle-foreground"
+            cursorColorClassName="accent-brand"
+            selectionColorClassName="accent-brand/30"
+            autoCorrect={false}
+            className="ml-1 h-full flex-1 font-sans text-[17px] text-foreground"
+          />
+        </RNView>
+        <FlatList
+          key={query}
+          data={found}
+          keyExtractor={(o) => o.value}
+          getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+          // the one that's chosen, with a few before it
+          initialScrollIndex={query ? 0 : Math.max(0, options.findIndex((o) => o.value === value) - 3)}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, keyboard) }}
+          renderItem={({ item: o }) => (
+            <Pressable
+              onPress={() => {
+                close()
+                onChange(o.value)
+              }}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: o.value === value }}
+              style={{ height: ROW_HEIGHT }}
+              className="flex-row items-center gap-3 px-5 active:bg-accent"
+            >
+              <Words className="min-w-0 flex-1 text-[16px] text-foreground">{o.label}</Words>
+              {o.value === value ? <Icon of={Check} className="size-[18px] text-brand-text" strokeWidth={2.5} /> : null}
+            </Pressable>
+          )}
+        />
+      </RNView>
+    </Modal>
   )
 }
 

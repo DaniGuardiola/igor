@@ -8,7 +8,7 @@ import { useUniwind, withUniwind } from 'uniwind'
 import { cn, formatDuration, hash, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
-import { Button, Dot, Glyph, Text } from './base'
+import { Button, Dot, Glyph, Text, type IconType } from './base'
 import { ImageOff, Pause, Play, Sparkles } from './icons'
 import { source } from './source'
 
@@ -140,3 +140,10 @@ const Mark = withUniwind(
 )
 
 export const BrainLogo = ({ id, className }: { id: BrainId; className?: string }) => <Mark path={LOGOS[id].path} className={cn('size-4', LOGOS[id].className, className)} />
+
+const asIcon = (id: BrainId): IconType =>
+  function Brain({ size }) {
+    return <Mark path={LOGOS[id].path} size={size} className={LOGOS[id].className} />
+  }
+/** The same for a part that wants an icon */
+export const brainIcons: Record<BrainId, IconType> = { claude: asIcon('claude'), chatgpt: asIcon('chatgpt') }

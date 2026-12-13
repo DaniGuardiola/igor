@@ -1,6 +1,7 @@
-import { setStringAsync } from 'expo-clipboard'
+import { getStringAsync, setStringAsync } from 'expo-clipboard'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AndroidHaptics, performAndroidHapticsAsync } from 'expo-haptics'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { launchImageLibraryAsync } from 'expo-image-picker'
 import { openURL } from 'expo-linking'
 import { router, type Href } from 'expo-router'
@@ -13,8 +14,14 @@ import { Press, type Box } from './base'
 /** A place in igor without its address: '/a/juniper'. Another site's stays as it is. */
 const pathOf = (url: string) => (url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url)
 
-/** To a path of igor's, the same one as in the browser. */
-export const go = (path: string) => router.push(path as Href)
+let last = { path: '', at: 0 }
+/** To a path of igor's, the same one as in the browser. A second press while the page comes isn't for a second one. */
+export function go(path: string) {
+  const now = Date.now()
+  if (path === last.path && now - last.at < 800) return
+  last = { path, at: now }
+  router.push(path as Href)
+}
 export const back = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
 /** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
@@ -57,6 +64,8 @@ export function follow(url: string) {
 }
 
 export const copy = async (text: string) => void (await setStringAsync(text))
+/** What was copied last. */
+export const paste: (() => Promise<string>) | null = async () => (await getStringAsync()).trim()
 
 const FEEL = { tap: AndroidHaptics.Context_Click, yes: AndroidHaptics.Confirm, no: AndroidHaptics.Reject }
 export const haptic = (kind: keyof typeof FEEL = 'tap') => void performAndroidHapticsAsync(FEEL[kind])
@@ -73,9 +82,23 @@ export async function pickImage(): Promise<Blob | null> {
   return assets?.[0] ? new File(assets[0].uri) : null
 }
 
-/** A picture for an assistant, cut to a square, as a data: URL; null when they don't pick one. */
+const SIZE = 256
+
+/** The middle square of a picture they pick, small, as a data: URL; null when they don't pick one. */
 export async function pickAvatar(): Promise<string | null> {
-  const { assets } = await launchImageLibraryAsync({ mediaTypes: 'images', allowsEditing: true, aspect: [1, 1], quality: 0.7, base64: true })
-  const a = assets?.[0]
-  return a?.base64 ? `data:${a.mimeType ?? 'image/jpeg'};base64,${a.base64}` : null
+  const { assets } = await launchImageLibraryAsync({ mediaTypes: 'images' })
+  const picked = assets?.[0]
+  if (!picked) return null
+  try {
+    const side = Math.min(picked.width, picked.height)
+    const square = await ImageManipulator.manipulate(picked.uri)
+      .crop({ originX: (picked.width - side) / 2, originY: (picked.height - side) / 2, width: side, height: side })
+      .resize({ width: SIZE, height: SIZE })
+      .renderAsync()
+    const { base64 } = await square.saveAsync({ base64: true, compress: 0.88, format: SaveFormat.JPEG })
+    return `data:image/jpeg;base64,${base64}`
+  } catch {
+    host.error('Couldn’t read that image.')
+    return null
+  }
 }

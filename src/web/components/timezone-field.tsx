@@ -1,14 +1,14 @@
 import { Globe } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Select } from '@web/components/ui/input'
-import { timezones } from '@client/format'
+import { useTimezones } from '@client/queries'
 
 const pretty = (tz: string) => tz.replace(/_/g, ' ').replace(/\//g, ' / ')
 
 /** The timezone as a quiet line; "Change" makes it a select. */
 export function TimezoneField({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
   const [open, setOpen] = useState(false)
-  const options = useMemo(() => timezones(value), [value])
+  const options = useTimezones(value)
   if (!open)
     return (
       <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
