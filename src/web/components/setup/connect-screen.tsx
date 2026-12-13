@@ -176,7 +176,7 @@ export function ConnectMatrix({ again, onDone }: { again?: string; onDone: () =>
   const { added, connecting } = useConnectMatrix(location.origin, again)
   return (
     <Steps
-      emblem={<IconTile name="message-circle" />}
+      emblem={<IconTile name="/matrix.svg" />}
       connecting={connecting}
       well={connecting.done}
       connected={connecting.done && added ? <Connected name="Matrix" account={added.userId} onSeen={onDone} /> : null}

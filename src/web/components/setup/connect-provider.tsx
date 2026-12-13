@@ -9,6 +9,7 @@ import type { BrainId, BrainStatus } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { BrainLogo } from '@web/components/status'
 import { Button, buttonVariants } from '@web/components/ui/button'
+import { Dialog } from '@web/components/ui/dialog'
 import { Input, SecretInput } from '@web/components/ui/input'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@client/api'
@@ -112,6 +113,21 @@ export function ConnectProvider({ brain, again = false, onDone }: { brain: Brain
   )
 }
 
+/** The same in a dialog. It closes when it's done. */
+export function ProviderDialog({ brain, again, onClose }: { brain: BrainStatus; again?: boolean; onClose: () => void }) {
+  const close = () => {
+    stopSignIn(brain.id)
+    onClose()
+  }
+  return (
+    <Dialog open steady hideTitle title={brain.name} onOpenChange={(o) => !o && close()}>
+      <div className="pt-8 pb-4">
+        <ConnectProvider brain={brain} again={again} onDone={close} />
+      </div>
+    </Dialog>
+  )
+}
+
 const POLL = 3_000
 
 /** next to what was pressed, instead of a toast */
@@ -209,6 +225,7 @@ function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn?: () => 
             href={l.url}
             target="_blank"
             rel="noopener noreferrer"
+            data-next={opened ? undefined : ''}
             onClick={() => setTimeout(() => setOpenedOne(l.expiresAt), 300)}
             className={buttonVariants({ variant: opened ? 'outline' : 'primary', size: paste ? 'md' : 'lg' })}
           >
@@ -247,22 +264,43 @@ const Screen = ({ title, detail, children }: { title: string; detail?: string | 
   </>
 )
 
+/** Brought back, it goes by itself: with a paste into the field, or with the button, which does both. */
 function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone: (s: BrainStatus) => void }) {
   const [text, setText] = useState('')
-  const submit = useMutation({ mutationFn: () => api.submitBrainCode(id, text.trim()), onSuccess: onDone, onError: shownHere })
+  const field = useRef<HTMLInputElement>(null)
+  const submit = useMutation({ mutationFn: (code: string) => api.submitBrainCode(id, code), onSuccess: onDone, onError: shownHere })
+  const send = (code: string) => {
+    if (code.trim() && !submit.isPending) submit.mutate(code.trim())
+  }
+  const paste = async () => {
+    // it can say no
+    const copied = await navigator.clipboard.readText().catch(() => '')
+    setText(copied.trim())
+    if (copied.trim()) send(copied)
+    else field.current?.focus()
+  }
+  const canPaste = !text.trim() && !!navigator.clipboard?.readText
   return (
     <form
       className="space-y-3"
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
-        if (text.trim()) submit.mutate()
+        send(text)
       }}
     >
       <div className="flex gap-2">
         <Input
+          ref={field}
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            if (text) return
+            e.preventDefault()
+            const code = e.clipboardData.getData('text')
+            setText(code.trim())
+            send(code)
+          }}
           placeholder={what.placeholder}
           aria-label={what.detail}
           autoComplete="off"
@@ -271,9 +309,15 @@ function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone
           spellCheck={false}
           className="min-w-0 flex-1"
         />
-        <Button type="submit" size="lg" loading={submit.isPending} disabled={!text.trim()}>
-          Finish
-        </Button>
+        {canPaste ? (
+          <Button size="lg" onClick={() => void paste()}>
+            Paste
+          </Button>
+        ) : (
+          <Button type="submit" size="lg" loading={submit.isPending} disabled={!text.trim()}>
+            Finish
+          </Button>
+        )}
       </div>
       {submit.error ? <Problem>{humanError(submit.error)}</Problem> : null}
     </form>

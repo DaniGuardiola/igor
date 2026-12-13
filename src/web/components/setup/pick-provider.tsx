@@ -7,23 +7,37 @@ import { BrainLogo } from '@web/components/status'
 import { cn } from '@client/format'
 import { StepTitle } from './step-frame'
 
-export function PickProvider({ title, brains, onPick }: { title: string; brains: BrainStatus[]; onPick: (brain: BrainStatus) => void }) {
+interface PickProviderProps {
+  brains: BrainStatus[]
+  /** the one the assistant will think with, when there's more than one it could be */
+  used?: BrainId
+  /** to connect it, or to see as whom it is */
+  onOpen: (brain: BrainId) => void
+  onUse?: (brain: BrainId) => void
+}
+
+export function PickProvider({ brains, used, onOpen, onUse }: PickProviderProps) {
   // only the one that goes to the next screen is named for the transition (styles.css)
   const [leaving, setLeaving] = useState<BrainId | null>(null)
   const pick = (b: BrainStatus) => {
+    if (used && b.account && b.id !== used) return onUse?.(b.id)
     flushSync(() => setLeaving(b.id))
-    onPick(b)
+    onOpen(b.id)
   }
   return (
     <>
-      <StepTitle>{title}</StepTitle>
+      <StepTitle>Connect a provider</StepTitle>
       <div className="mt-7 grid grid-cols-2 gap-3 sm:mt-8 sm:gap-4">
         {brains.map((b) => (
           <button
             key={b.id}
             type="button"
+            aria-pressed={used && b.account ? b.id === used : undefined}
             onClick={() => pick(b)}
-            className="relative flex min-w-0 flex-col items-center rounded-3xl border bg-card px-3 pt-9 pb-6 shadow-soft transition-all outline-none hover:-translate-y-0.5 hover:border-border-strong hover:shadow-float focus-visible:ring-[3px] focus-visible:ring-ring active:translate-y-0 active:scale-[0.98]"
+            className={cn(
+              'relative flex min-w-0 flex-col items-center rounded-3xl border bg-card px-3 pt-9 pb-6 shadow-soft transition-all outline-none hover:-translate-y-0.5 hover:border-border-strong hover:shadow-float focus-visible:ring-[3px] focus-visible:ring-ring active:translate-y-0 active:scale-[0.98]',
+              b.id === used && 'border-brand ring-1 ring-brand hover:border-brand',
+            )}
           >
             <span className="flex size-12 items-center justify-center">
               <BrainLogo id={b.id} className={cn('size-12', leaving === b.id && `provider-${b.id}`)} />

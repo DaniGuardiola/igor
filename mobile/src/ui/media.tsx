@@ -63,11 +63,21 @@ export function Sound({ src }: { src: string }) {
 
 const STATUS = { working: { tone: 'brand', label: 'Working' }, approval: { tone: 'warning', label: 'Needs your OK' }, hands: { tone: 'warning', label: 'Needs you' } } as const
 
+interface AvatarProps {
+  name: string
+  src?: string | null
+  size?: number
+  /** the name its colour comes from, while that isn't this one: '' has none yet */
+  colorOf?: string
+  status?: 'idle' | keyof typeof STATUS | null
+}
+
 /** The assistant's picture, or its letter in a colour that comes from the name (a sparkle while it has none). */
-export function Avatar({ name, src, size = 32, status }: { name: string; src?: string | null; size?: number; status?: 'idle' | keyof typeof STATUS | null }) {
+export function Avatar({ name, src, size = 32, colorOf = name, status }: AvatarProps) {
   const dark = useUniwind().theme === 'dark'
-  const h = hash(name.toLowerCase()) % 360
+  const h = hash(colorOf.toLowerCase()) % 360
   const color = (l: number, c: number) => formatHex({ mode: 'oklch', l, c, h })
+  const colored = !!colorOf.trim()
   const round = { width: size, height: size, borderRadius: size }
   const EDGE = 'border border-black/5 dark:border-white/10'
   const dot = status && status !== 'idle' ? STATUS[status] : null
@@ -80,12 +90,12 @@ export function Avatar({ name, src, size = 32, status }: { name: string; src?: s
           <Glyph of={Sparkles} size={Math.round(size * 0.44)} className="text-brand-text" strokeWidth={1.75} />
         </RNView>
       ) : (
-        <RNView style={{ ...round, backgroundColor: dark ? color(0.34, 0.06) : color(0.9, 0.05) }} className={cn('items-center justify-center', EDGE)}>
+        <RNView style={{ ...round, ...(colored && { backgroundColor: dark ? color(0.34, 0.06) : color(0.9, 0.05) }) }} className={cn('items-center justify-center bg-brand-soft', EDGE)}>
           <RNText
             allowFontScaling={false}
             importantForAccessibility="no"
-            className="font-sans font-semibold tracking-tight"
-            style={{ fontSize: Math.round(size * 0.42), color: dark ? color(0.9, 0.06) : color(0.42, 0.09) }}
+            className="font-sans font-semibold tracking-tight text-brand-text"
+            style={{ fontSize: Math.round(size * 0.42), ...(colored && { color: dark ? color(0.9, 0.06) : color(0.42, 0.09) }) }}
           >
             {initials(name)}
           </RNText>

@@ -1,13 +1,16 @@
 // The parts shared screens (src/screens) are made of, in a browser. The phone's are in mobile/src/ui: same names, same props.
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { createContext, useContext, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ChangeEvent, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@client/format'
 import type { ButtonLook } from '@screens/look'
 import { Button as WebButton } from './button'
 import { Dialog } from './dialog'
+import { SecretInput, Input as WebInput } from './input'
 import { Tooltip } from './tooltip'
 
+export { AgentAvatar as Avatar } from './avatar'
+export { pickAvatar } from './pick-avatar'
 export { Markdown } from '../chat/markdown'
 export { Empty, LoadError } from './misc'
 export { Segmented } from './segmented'
@@ -81,6 +84,43 @@ export function Icon({ of: Of, className, strokeWidth = 1.75 }: { of: IconType; 
 
 /** Without a label it is only for the eye. */
 export const Image = ({ src, label = '', className }: { src: string; label?: string; className?: string }) => <img src={src} alt={label} className={className} />
+
+interface InputProps {
+  value: string
+  onChange: (value: string) => void
+  /** what it is, for screen readers */
+  label: string
+  placeholder?: string
+  /** what is typed: the keyboard, capitals and corrections follow from it */
+  kind?: 'text' | 'email' | 'url' | 'number' | 'code'
+  /** a password or a key: hidden, unless the eye says otherwise */
+  secret?: boolean
+  autoFocus?: boolean
+  disabled?: boolean
+  onSubmit?: () => void
+  className?: string
+}
+
+const KEYBOARD = { text: undefined, email: 'email', url: 'url', number: 'numeric', code: undefined } as const
+
+export function Input({ onChange, label, kind = 'text', secret, onSubmit, className, ...props }: InputProps) {
+  const words = kind === 'text' && !secret
+  const all = {
+    ...props,
+    'aria-label': label,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.nativeEvent.isComposing || !onSubmit) return
+      e.preventDefault()
+      onSubmit()
+    },
+    inputMode: KEYBOARD[kind],
+    autoComplete: 'off',
+    ...(words ? {} : { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }),
+    className: cn(kind === 'code' && 'font-mono', className),
+  }
+  return secret ? <SecretInput {...all} label={label.toLowerCase()} /> : <WebInput {...all} />
+}
 
 interface ButtonProps extends ButtonLook {
   icon?: IconType

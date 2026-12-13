@@ -5,7 +5,7 @@ import type { Agent } from '@shared/types'
 import { AgentPanel } from '@web/components/chat/agent-panel'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import type { ComposerHandle } from '@web/components/chat/composer'
-import { EmptyChat } from '@web/components/chat/empty-chat'
+import { EmptyChat, Suggestions } from '@web/components/chat/empty-chat'
 import { ThreadView } from '@web/components/chat/thread-view'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { AgentAvatar } from '@web/components/ui/avatar'
@@ -53,6 +53,10 @@ function Chat({ agent }: { agent: Agent }) {
   const tasks = useTasks(agent.id)
   const runningTasks = tasks.data?.filter((t) => t.status === 'running').length ?? 0
   const activity = threadActivity(thread.state)
+  const ask = { onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
+  const { messages, hasMore, running } = thread.state
+  // nobody has answered their hello yet
+  const helloOnly = messages.length > 0 && !hasMore && !running && !thread.pending.length && messages.every((m) => m.role === 'assistant')
   const reconnecting = thread.streamStatus === 'reconnecting'
 
   const status =
@@ -94,7 +98,14 @@ function Chat({ agent }: { agent: Agent }) {
         </div>
       </PageHeader>
 
-      <ThreadView thread={thread} threadId={agent.mainThreadId} agent={agent} composerRef={composer} empty={<EmptyChat agent={agent} onPick={(t) => composer.current?.setText(t)} />} />
+      <ThreadView
+        thread={thread}
+        threadId={agent.mainThreadId}
+        agent={agent}
+        composerRef={composer}
+        empty={<EmptyChat agent={agent} {...ask} />}
+        end={helloOnly ? <Suggestions agent={agent} {...ask} /> : null}
+      />
 
       <Sheet open={panelOpen} onOpenChange={setPanelOpen} side="right" title={agent.name} showTitle>
         <AgentPanel agent={agent} />

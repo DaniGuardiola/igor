@@ -21,6 +21,7 @@ export {
   Globe,
   Hand,
   HardDrive,
+  ImagePlus,
   Inbox,
   KeyRound,
   Landmark,

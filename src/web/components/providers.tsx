@@ -1,10 +1,9 @@
 // Settings → Providers: whose models the assistants think with, and on whose account.
 import { useState } from 'react'
 import type { BrainId, BrainStatus } from '@shared/types'
-import { accountLine, ConnectProvider, isConnected, stopSignIn } from '@web/components/setup/connect-provider'
+import { accountLine, isConnected, ProviderDialog } from '@web/components/setup/connect-provider'
 import { BrainMark, brainState } from '@web/components/status'
 import { Button } from '@web/components/ui/button'
-import { Dialog } from '@web/components/ui/dialog'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { humanError } from '@client/api'
@@ -23,10 +22,6 @@ export function ProvidersSection() {
   const brains = useBrains()
   const [open, setOpen] = useState<{ id: BrainId; again: boolean } | null>(null)
   const brain = brains.data?.find((b) => b.id === open?.id)
-  const close = () => {
-    if (open) stopSignIn(open.id)
-    setOpen(null)
-  }
   return (
     <Section id="brains" title="Providers" description="What your assistants think with. Each assistant uses one.">
       {brains.isLoading ? (
@@ -70,13 +65,7 @@ export function ProvidersSection() {
           })}
         </ul>
       )}
-      {open && brain ? (
-        <Dialog open steady hideTitle title={brain.name} onOpenChange={(o) => !o && close()}>
-          <div className="pt-8 pb-4">
-            <ConnectProvider brain={brain} again={open.again} onDone={close} />
-          </div>
-        </Dialog>
-      ) : null}
+      {open && brain ? <ProviderDialog brain={brain} again={open.again} onClose={() => setOpen(null)} /> : null}
     </Section>
   )
 }

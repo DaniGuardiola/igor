@@ -18,12 +18,14 @@ interface ThreadViewProps {
   agent: Agent
   readOnly?: boolean
   empty?: ReactNode
+  /** under the last message */
+  end?: ReactNode
   composerRef?: React.Ref<ComposerHandle>
 }
 
 const NEAR_BOTTOM = 96
 
-export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef }: ThreadViewProps) {
+export function ThreadView({ thread, threadId, agent, readOnly, empty, end, composerRef }: ThreadViewProps) {
   const { state, pending } = thread
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -158,6 +160,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
                 {pending.map((p) => (
                   <PendingBubble key={p.id} p={p} onRetry={() => thread.retry(p.id)} onDiscard={() => thread.discard(p.id)} />
                 ))}
+                {end}
               </div>
             </>
           )}

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import type { AgentDetail, UpdateAgentInput } from '@shared/api'
 import type { Agent, ApprovalMode, BrainId, Effort, MemoryFile } from '@shared/types'
-import { AvatarPicker } from '@web/components/avatar-picker'
+import { AvatarPicker } from '@screens/avatar-picker'
 import { ConnectorIcon } from '@screens/icons'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import { WhatItSees } from '@web/components/what-it-sees'
@@ -198,9 +198,10 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
         <div className="mx-auto w-full max-w-[680px] divide-y px-4 pb-32 sm:px-6">
           <Section title="Profile">
             <div className="space-y-4">
-              <AvatarPicker row name={draft.name || agent.name} value={draft.avatar} onChange={(v) => set('avatar', v)} size={64}>
+              <div className="flex items-center gap-4">
+                <AvatarPicker name={draft.name || agent.name} value={draft.avatar} onChange={(v) => set('avatar', v)} size={64} />
                 <PastPictures agentId={agent.id} value={draft.avatar} onPick={(v) => set('avatar', v)} />
-              </AvatarPicker>
+              </div>
               <div>
                 <Label htmlFor="s-name">Name</Label>
                 <Input id="s-name" value={draft.name} onChange={(e) => set('name', e.target.value)} maxLength={40} />
