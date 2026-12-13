@@ -8,12 +8,17 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import type { FlowStep } from '@shared/types'
 import { paths, settings } from '../config'
+import { connectorDir } from '../connectors/common'
+import { createConnectors } from '../connectors/connectors'
 import { McpConnection } from '../connectors/mcp-client'
 import { Flow, FlowStopped } from '../flow'
 import { startHttp } from '../http/server'
-import { makeServices } from '../threads/testkit'
+import type { ConnectorsService } from '../services'
+import { makeServices, waitFor } from '../threads/testkit'
 import type { ToolContext } from '../tools/types'
+import { createCatalogue } from './catalogue'
 import { BACK_PATH, cameBack, revoke, savedProvider, signIn, type SignInTo } from './oauth'
+import { pack, publisher, tempDir } from './testkit'
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -167,7 +172,7 @@ const connection = (onSignedOut: () => void = () => {}) =>
     id: 'todoist',
     name: 'Todoist',
     launch: () => {
-      const saved = savedProvider(to(), onSignedOut)
+      const saved = savedProvider(to())
       return { transport: 'http', url: to().url, authProvider: saved?.provider, fetch: saved?.fetch }
     },
     requestTimeoutMs: 5_000,
@@ -197,11 +202,7 @@ test('signing in from this Mac: the page, the way back, and then it works', asyn
   assert.equal(cameBack(back), true)
   assert.equal(cameBack(back), false, 'a state works once')
   const { save } = await going
-  assert.equal(
-    savedProvider(to(), () => {}),
-    null,
-    'nothing is kept until it is said',
-  )
+  assert.equal(savedProvider(to()), null, 'nothing is kept until it is said')
   save()
   assert.equal(fs.statSync(to().file).mode & 0o777, 0o600)
 
@@ -212,11 +213,7 @@ test('signing in from this Mac: the page, the way back, and then it works', asyn
   )
   assert.equal(await call(c), 'found')
   await c.stop()
-  assert.equal(
-    savedProvider(to({ url: `${origin}/other` }), () => {}),
-    null,
-    'a sign-in is for one address',
-  )
+  assert.equal(savedProvider(to({ url: `${origin}/other` })), null, 'a sign-in is for one address')
 })
 
 test('the browser is let in without igor’s key, once, and only there', async () => {
@@ -420,29 +417,19 @@ test('a tool that needs more than the owner said yes to: only that call fails', 
   await c.stop()
 })
 
-test('signed out by the service: said once, and the assistant is told to ask', async () => {
+test('signed out by the service: igor hears it, and the assistant is told to ask', async () => {
   for (const how of ['refused', 'nonsense'] as const) {
     await signedIn()
     let out = 0
-    const saved = savedProvider(to(), () => out++)!
-    const c = new McpConnection({
-      id: 'todoist',
-      name: 'Todoist',
-      launch: () => ({ transport: 'http', url: to().url, authProvider: saved.provider, fetch: saved.fetch }),
-      requestTimeoutMs: 5_000,
-      log: quiet,
-    })
+    const c = connection(() => out++)
     await c.listTools()
     service.access = 'revoked'
     if (how === 'refused') service.refresh = 'revoked'
     else service.tokenEndpoint = 'nonsense'
     const said = await Promise.all([call(c), call(c)])
     assert.deepEqual(said, Array(2).fill('error: Todoist needs a sign-in. Ask the owner to sign in again.'))
-    assert.equal(out, 1)
-    assert.equal(
-      savedProvider(to(), () => {}),
-      null,
-    )
+    assert.equal(out, 2)
+    assert.equal(savedProvider(to()), null)
     await c.stop()
     service = fresh()
   }
@@ -470,4 +457,84 @@ test('revoking tells the service, and is fine without a sign-in', async () => {
   await signedIn()
   await revoke(to())
   assert.deepEqual(service.revoked, [service.refresh])
+})
+
+// ── as a connector ──
+/** answers what connecting asks, and says yes on the service's page, until it's connected */
+async function connect(c: ConnectorsService, id: string, answers: Record<string, string> = {}) {
+  await c.connect(id, HERE)
+  for (let n = 0; ; await sleep(5)) {
+    const step = (await c.detail(id))!.link!.step
+    if (!step) return
+    if (step.n === n || step.kind === 'working') continue
+    n = step.n
+    if (step.kind === 'ask') await c.answerConnect(id, n, answers)
+    else if (step.kind === 'you') cameBack(sayYes(step).searchParams)
+    else throw new Error(step.title)
+  }
+}
+const find = async (c: ConnectorsService, id: string) => {
+  const tool = (await c.tools([id])).find((t) => t.name === `${id}_find`)
+  return tool && (await tool.run({}, ctx)).content
+}
+
+test('a plugin whose server one signs in to: signed in, signed out, in again, gone', async (t) => {
+  const hub = await publisher()
+  const todoist = { id: 'todoist', name: 'Todoist', hosts: undefined, server: { url: '{address}/mcp' }, oauth: {}, fields: { address: { label: 'Address' } }, tools: { find: 'read' } }
+  hub.publish(1, [[pack(todoist, { 'index.ts': null }), null]])
+  const catalogue = createCatalogue({ base: hub.url, own: { app: tempDir() } })
+  await catalogue.refresh()
+  const k = makeServices()
+  const c = createConnectors(k.s, catalogue)
+  t.after(async () => {
+    await c.stop()
+    await k.dispose()
+    hub.close()
+  })
+  await connect(c, 'todoist', { address: origin })
+  assert.deepEqual([(await c.get('todoist'))!.state, kept().tokens.access_token], ['ready', service.access])
+  assert.deepEqual(await find(c, 'todoist'), [{ type: 'text', text: 'found' }])
+
+  const [tool] = await c.tools(['todoist'])
+  service.access = service.refresh = 'revoked'
+  assert.match(JSON.stringify(await tool.run({}, ctx)), /Todoist needs a sign-in\. Ask the owner/)
+  const out = (await c.get('todoist'))!
+  assert.deepEqual([out.state, out.stateDetail, out.link!.fix], ['needs_setup', 'Signed out of Todoist.', { kind: 'connect', label: 'Sign in again' }])
+  assert.equal((await c.check('todoist')).state, 'needs_setup')
+
+  await connect(c, 'todoist', { address: origin })
+  assert.deepEqual(await find(c, 'todoist'), [{ type: 'text', text: 'found' }])
+  await c.disconnect('todoist')
+  assert.deepEqual([service.revoked, fs.existsSync(to().file)], [[service.refresh], false])
+})
+
+test('the owner’s own, by its address: it says when it wants a sign-in', async (t) => {
+  const k = makeServices()
+  const c = createConnectors(k.s)
+  t.after(async () => {
+    await c.stop()
+    await k.dispose()
+  })
+  const made = await c.create({ name: 'Notes', transport: { kind: 'url', url: `${origin}/mcp`, headers: {} } })
+  assert.deepEqual([made.state, made.stateDetail, made.link!.fix, made.custom], ['needs_setup', 'Notes wants you to sign in.', { kind: 'connect', label: 'Sign in' }, true])
+  await connect(c, 'notes')
+  assert.equal((await c.get('notes'))!.state, 'ready')
+  assert.deepEqual(await find(c, 'notes'), [{ type: 'text', text: 'found' }])
+  await assert.rejects(c.disconnect('notes'), /remove it instead/)
+
+  const file = path.join(connectorDir('notes'), 'oauth.json')
+  await c.update('notes', { transport: { kind: 'url', url: `${origin}/mcp`, headers: { 'X-Team': 'a' } } })
+  assert.ok(fs.existsSync(file), 'the same address keeps it')
+  await c.update('notes', { transport: { kind: 'url', url: `${origin}/other`, headers: {} } })
+  assert.equal(fs.existsSync(file), false)
+
+  await c.update('notes', { transport: { kind: 'url', url: `${origin}/mcp`, headers: { authorization: 'Bearer wrong' } } })
+  const wrong = await c.check('notes')
+  assert.deepEqual([wrong.state, wrong.stateDetail, wrong.link], ['error', 'Notes doesn’t let igor in. Look at its headers.', undefined])
+
+  await c.update('notes', { transport: { kind: 'url', url: `${origin}/mcp`, headers: {} } })
+  await connect(c, 'notes')
+  await c.remove('notes')
+  await waitFor(() => service.revoked.length > 0, 3_000, 'the service to know')
+  assert.equal(fs.existsSync(connectorDir('notes')), false)
 })

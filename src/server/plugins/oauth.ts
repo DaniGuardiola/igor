@@ -199,7 +199,7 @@ async function whereToSignIn(url: string, request: (url: string, init: RequestIn
 const renewing = new Map<string, Promise<void>>()
 
 /** the sign-in that's kept, and the `fetch` to use with it, which renews it; null: there is none */
-export function savedProvider(to: SignInTo, onSignedOut: () => void): { provider: OAuthClientProvider; fetch: typeof fetch } | null {
+export function savedProvider(to: SignInTo): { provider: OAuthClientProvider; fetch: typeof fetch } | null {
   const first = readKept(to.file)
   if (!first?.tokens || first.url !== to.url) return null
   const read = () => {
@@ -234,7 +234,6 @@ export function savedProvider(to: SignInTo, onSignedOut: () => void): { provider
     const kept = read()
     if (!kept) return
     writePrivateJson(to.file, { ...kept, tokens: renewed ? { ...tokens, ...renewed } : undefined })
-    if (!renewed) onSignedOut()
   }
 
   const request = async (url: string | URL, init?: RequestInit): Promise<Response> => {

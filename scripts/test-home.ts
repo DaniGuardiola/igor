@@ -10,4 +10,6 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-test-user-'))
 process.env.NODE_ENV = 'test'
 process.env.HOME = home
 for (const name of Object.keys(process.env)) if (name.startsWith('IGOR_')) delete process.env[name]
+// nor the plugins that are published, or the ones in plugins/: a test says which there are
+process.env.IGOR_PLUGINS = 'http://127.0.0.1:9'
 afterAll(() => fs.rmSync(home, { recursive: true, force: true }))

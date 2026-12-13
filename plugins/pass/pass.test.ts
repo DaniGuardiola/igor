@@ -144,7 +144,7 @@ test('no internet isn’t signed out', async () => {
 })
 
 test('assistants hear that the owner signs in, not which command does', async () => {
-  const launch = pass.mcp!.launch()
+  const launch = await pass.mcp!.launch()
   assert.ok(launch.transport === 'stdio')
   const fails = (e: Error) =>
     plainRunner(

@@ -17,6 +17,7 @@ import { dep, deps, ROOT } from './deps'
 import { licencesOfGrammars } from './grammars'
 import { GO_LICENCES, goLicencesHeader } from './go-licences'
 import { type Licence, notices, packageDir, packageLicence } from './licences'
+import { commits, official, writeIndex } from '../plugins'
 
 const OUT = path.join(ROOT, 'build', 'igor')
 const out = (...p: string[]) => path.join(OUT, ...p)
@@ -56,14 +57,47 @@ async function server(used: Set<string>) {
     define: { 'import.meta.main': 'false', __dirname: '"."', __filename: '"."' },
   })
   fs.renameSync(out('server/server.mjs'), out('server/main.mjs'))
-  for (const o of Object.values(metafile!.outputs)) for (const [f, { bytesInOutput }] of Object.entries(o.inputs)) if (bytesInOutput > 0) used.add(path.resolve(ROOT, f))
-  for (const f of fs.readdirSync(out('server'))) if (fs.readFileSync(out('server', f), 'utf8').includes(ROOT)) throw new Error(`${f} has this machine's paths in it`)
+  bundled('server', metafile!, used)
   // the one file a package reads at run time: Matrix's encryption, which looks for it beside its code
   const wasm = [...used].find((f) => f.includes('/matrix-sdk-crypto-wasm/'))
   if (!wasm) throw new Error("the bundle has no Matrix encryption in it; check this script's copy of its .wasm file")
   const file = 'pkg/matrix_sdk_crypto_wasm_bg.wasm'
   fs.mkdirSync(out('server/pkg'))
   fs.copyFileSync(path.join(packageDir(wasm)!, file), out('server', file))
+}
+
+/** notes what ended up in a bundle, which can't have this machine's paths in it */
+function bundled(folder: string, { outputs }: Bun.BuildMetafile, used: Set<string>) {
+  for (const o of Object.values(outputs)) for (const [f, { bytesInOutput }] of Object.entries(o.inputs)) if (bytesInOutput > 0) used.add(path.resolve(ROOT, f))
+  for (const f of fs.readdirSync(out(folder))) if (fs.readFileSync(out(folder, f), 'utf8').includes(ROOT)) throw new Error(`${f} has this machine's paths in it`)
+}
+
+/**
+ * What runs a plugin's code, in a folder of its own: its sandbox can read all that's in there. And the plugins that come with igor:
+ * the list as it is at this commit, and the packs.
+ */
+async function plugins(used: Set<string>) {
+  const { metafile } = await Bun.build({
+    root: path.join(ROOT, 'src/plugin'),
+    entrypoints: [path.join(ROOT, 'src/plugin/host.ts')],
+    outdir: out('plugin-host'),
+    naming: { entry: 'host.mjs' },
+    target: 'bun',
+    format: 'esm',
+    minify: { syntax: true, whitespace: false, identifiers: false },
+    metafile: true,
+  })
+  bundled('plugin-host', metafile!, used)
+  copy(path.join(ROOT, 'src/plugin/sandbox.sb'), 'plugin-host/sandbox.sb')
+
+  const ours = official((id, why) => {
+    throw new Error(`plugins/${id}: ${why}`)
+  })
+  writeIndex(
+    out('plugins'),
+    { n: commits(), plugins: ours.map((p) => p.entry), pulled: {} },
+    ours.map((p) => p.pack),
+  )
 }
 
 async function web(used: Set<string>) {
@@ -142,8 +176,9 @@ async function main() {
 
   const used = new Set<string>()
   await server(used)
+  await plugins(used)
   await web(used)
-  const bundled = await programs()
+  const tools = await programs()
 
   copy(path.join(ROOT, 'prompts'), 'prompts')
   // with its Dockerfile: the image's name is a hash of these files
@@ -162,7 +197,7 @@ async function main() {
     'THIRD-PARTY-NOTICES',
     notices(
       [...licences, ...grammars],
-      bundled,
+      tools,
       [GO_LICENCES, CRYPTO_LICENCES].map((f) => fs.readFileSync(f, 'utf8')),
     ),
   )

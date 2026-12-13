@@ -11,7 +11,8 @@ import type { CustomTransport } from '@shared/types'
 import { HOME } from '../config'
 import { getDb } from '../db'
 import { BUILTINS } from '../plugins/builtin'
-import { broken, connectorDir, ConnectorInputError, expandHome, explainNpm, ready, writePrivateJson, type ConnectorDef, type Health } from './common'
+import { revoke, savedProvider, signIn, type SignInTo } from '../plugins/oauth'
+import { broken, connectorDir, ConnectorInputError, expandHome, explainNpm, oauthFile, ready, signedOut, writePrivateJson, type ConnectorDef, type Health } from './common'
 import type { McpLaunch } from './mcp-client'
 import { childEnv, resolveBin } from './proc'
 
@@ -242,25 +243,46 @@ export function transportHealth(t: SavedTransport | null): Health {
   }
 }
 
-/** A runtime ConnectorDef for a saved custom connector (what its tools do: effectOf). */
-export function customDef(row: CustomRow): ConnectorDef {
-  const id = row.id
+/**
+ * A runtime ConnectorDef for a saved custom connector (what its tools do: effectOf). `saidSignedOut`: it answered that the owner
+ * isn't signed in, and nothing changed since.
+ */
+export function customDef(row: CustomRow, saidSignedOut: () => boolean): ConnectorDef {
+  const { id, name } = row
+  const t = readTransport(id)
+  // one that comes with a key in its headers has no page to sign in on
+  const signsIn = t?.kind === 'url' && !Object.keys(t.headers).some((k) => k.toLowerCase() === 'authorization')
+  const to: SignInTo | null = signsIn ? { url: t.url, name, file: oauthFile(id), oauth: {} } : null
   return {
     id,
-    name: row.name,
+    name,
     description: row.description,
     manifest: null,
     icon: null,
     async health() {
-      return transportHealth(readTransport(id))
+      const h = transportHealth(t)
+      if (h.state !== 'ready') return h
+      if (!to) return saidSignedOut() ? broken(`${name} doesn’t let igor in. Look at its headers.`) : ready
+      const over = saidSignedOut() || (fs.existsSync(to.file) && !savedProvider(to))
+      return over ? signedOut(`${name} wants you to sign in.`, 'Sign in') : ready
     },
     mcp: {
       launch() {
-        const t = readTransport(id)
-        if (!t) throw new Error(`${row.name}'s settings are missing. Edit it and save again.`)
-        return launchFor(t)
+        if (!t) throw new Error(`${name}'s settings are missing. Edit it and save again.`)
+        const launch = launchFor(t)
+        if (!to || launch.transport !== 'http') return launch
+        const signedIn = savedProvider(to)
+        return { ...launch, authProvider: signedIn?.provider, fetch: signedIn?.fetch }
       },
       timeoutMs: 120_000,
     },
+    ...(to && {
+      async connect(flow) {
+        const { save } = await signIn(flow, to)
+        save()
+        return { account: null }
+      },
+      disconnect: () => revoke(to),
+    }),
   }
 }

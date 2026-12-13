@@ -10,7 +10,7 @@ import { HOME, paths } from '../config'
 import type { ConnectorEvent } from '../services'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
 import type { ConnectFlow } from '../flow'
-import type { McpLaunch } from './mcp-client'
+import type { McpLaunch, McpTool } from './mcp-client'
 
 export interface Health {
   state: Extract<ConnectorState, 'ready' | 'needs_setup' | 'error'>
@@ -43,6 +43,8 @@ export interface NativeTool {
   name: string
   description: string
   inputSchema: JsonSchema
+  /** what it does, when the manifest can't say it */
+  annotations?: McpTool['annotations']
   describe?(args: any): string
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** overall deadline for one call (default 240 s); the registry limit is set just above it */
@@ -53,10 +55,16 @@ export interface EventSource {
   intervalMs: number
   /** check for new items since the stored checkpoint and emit them; throw with a human message on failure */
   poll(emit: (e: ConnectorEvent) => void, signal: AbortSignal): Promise<void>
+  /** looked at only while somebody waits for something; none: all the time */
+  onDemand?: {
+    wanted(): boolean
+    /** what's there already isn't news */
+    fromNow(): void
+  }
 }
 
 export interface McpSpec {
-  launch(): McpLaunch
+  launch(): McpLaunch | Promise<McpLaunch>
   timeoutMs?: number
   /** rewrite an upstream tool's description (`about` in the manifest replaces it) */
   descriptions?: Record<string, (upstream: string) => string>
@@ -74,6 +82,10 @@ export interface ConnectorDef {
   manifest: Manifest | null
   /** its logo, SVG text */
   icon: string | null
+  /** GitHub name of who made it; null or none: official, or the owner's own */
+  by?: string | null
+  /** its code on GitHub, when it's from the index */
+  source?: string
   /** cheap readiness check of one that's connected (< 3 s, no side effects); used for the connectors list */
   health(): Promise<Health>
   /** thorough check for the Check button (e.g. a real login); defaults to health + starting the server */
@@ -110,6 +122,8 @@ export class ConnectorInputError extends Error {}
 export class ConnectorNotFoundError extends Error {}
 
 export const connectorDir = (id: string) => path.join(paths.connectors, id)
+/** the sign-in on its service's page (plugins/oauth.ts) */
+export const oauthFile = (id: string) => path.join(connectorDir(id), 'oauth.json')
 
 const configFile = (id: string) => path.join(connectorDir(id), 'config.json')
 
