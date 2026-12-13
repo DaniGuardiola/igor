@@ -6,8 +6,8 @@ import type { AgentSeenTool, ToolEffect } from '@shared/types'
 import { Button } from '@web/components/ui/button'
 import { Skeleton } from '@web/components/ui/misc'
 import { Pill, type Tone } from '@web/components/ui/pill'
-import { humanError } from '@web/lib/api'
-import { useAgentSees, useBrains } from '@web/lib/queries'
+import { humanError } from '@client/api'
+import { useAgentSees, useBrains } from '@client/queries'
 import { cn, formatRelative } from '@client/format'
 
 const EFFECT: Record<ToolEffect, { label: string; tone: Tone }> = {

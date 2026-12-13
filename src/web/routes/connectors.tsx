@@ -12,8 +12,8 @@ import { Button } from '@web/components/ui/button'
 import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { Switch } from '@web/components/ui/switch'
-import { humanError } from '@web/lib/api'
-import { useConnectorToggle, useConnectors } from '@web/lib/queries'
+import { humanError } from '@client/api'
+import { useConnectorToggle, useConnectors } from '@client/queries'
 import { cn } from '@client/format'
 
 export function ConnectorsPage() {

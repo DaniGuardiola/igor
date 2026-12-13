@@ -1,4 +1,4 @@
-// Where you are in the first run (../routes/first-run.tsx), as it is in the address: ?step=connections&open=drive, nothing for the first step.
+// Where you are in the first run (web/routes/first-run.tsx), as it is in the address: ?step=connections&open=drive, nothing for the first step.
 
 export const STEPS = ['providers', 'connections', 'channels', 'you', 'assistant'] as const
 export type Step = (typeof STEPS)[number]

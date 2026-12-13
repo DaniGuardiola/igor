@@ -3,7 +3,7 @@ import { ArrowDown, RefreshCw, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
-import type { ThreadController } from '@web/lib/use-thread'
+import type { ThreadController } from '@client/use-thread'
 import { Button } from '../ui/button'
 import { Skeleton } from '../ui/misc'
 import { Spinner } from '../ui/spinner'
@@ -12,7 +12,7 @@ import { ApprovalCard } from './approval-card'
 import { Composer, type ComposerHandle } from './composer'
 import { AssistantParts, DayMarker, OutcomeMarker, PendingBubble, SystemMarker, UserMessage, WorkingIndicator } from './messages'
 import { TakeoverCard } from './takeover-card'
-import { buildTimeline } from './timeline'
+import { buildTimeline } from '@client/timeline'
 
 interface ThreadViewProps {
   thread: ThreadController

@@ -1,8 +1,8 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, SetupState } from '@shared/types'
 import { api, humanError } from './api'
+import { host } from './host'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -13,7 +13,7 @@ export const queryClient = new QueryClient({
       refetchOnWindowFocus: true,
     },
     mutations: {
-      onError: (e) => toast.error(humanError(e)),
+      onError: (e) => host.error(humanError(e)),
     },
   },
 })

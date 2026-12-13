@@ -2,50 +2,16 @@ import { Tooltip } from '@web/components/ui/tooltip'
 import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, RotateCcw, Square, Users, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { memo, useState, type ReactNode } from 'react'
-import type { ActionPart, Message, MessagePart, MessageSource } from '@shared/types'
-import { isHiddenTool } from '@shared/thread-reducer'
-import type { PendingMessage } from '@web/lib/use-thread'
+import type { Message, MessagePart, MessageSource } from '@shared/types'
+import { toBlocks } from '@client/blocks'
+import type { PendingMessage } from '@client/use-thread'
 import { cn, formatClock } from '@client/format'
 import { Spinner } from '../ui/spinner'
 import { ActionCard } from './action-card'
 import { FilePart } from './file-part'
 import { Markdown } from './markdown'
 
-import { StepsBlock, type StepPart } from './steps'
-type Block =
-  | { kind: 'steps'; parts: StepPart[]; key: string }
-  | { kind: 'text'; text: string; key: string }
-  | { kind: 'files'; parts: Extract<MessagePart, { type: 'file' }>[]; key: string }
-  | { kind: 'action'; part: ActionPart; key: string }
-
-/**
- * Contiguous tools/thinking fold into one steps block; text and files stay in order. Action cards go
- * last, under the reply that mentions them (as on Matrix), wherever in the run the tool was called.
- */
-export function toBlocks(parts: MessagePart[]): Block[] {
-  const blocks: Block[] = []
-  const cards: Block[] = []
-  parts.forEach((p, i) => {
-    const last = blocks[blocks.length - 1]
-    // show_action shows as its card, not as a step
-    if (p.type === 'tool' && isHiddenTool(p.name)) return
-    if (p.type === 'action') cards.push({ kind: 'action', part: p, key: `a${i}` })
-    else if (p.type === 'tool' || p.type === 'thinking' || (p.type === 'text' && p.private)) {
-      if (p.type === 'text' && !p.text.trim()) return
-      const step: StepPart = p.type === 'text' ? { type: 'text', text: p.text, private: true } : p
-      if (last?.kind === 'steps') last.parts.push(step)
-      else blocks.push({ kind: 'steps', parts: [step], key: `s${i}` })
-    } else if (p.type === 'text') {
-      if (!p.text.trim()) return
-      if (last?.kind === 'text') last.text += `\n\n${p.text}`
-      else blocks.push({ kind: 'text', text: p.text, key: `t${i}` })
-    } else if (p.type === 'file') {
-      if (last?.kind === 'files') last.parts.push(p)
-      else blocks.push({ kind: 'files', parts: [p], key: `f${i}` })
-    }
-  })
-  return [...blocks, ...cards]
-}
+import { StepsBlock } from './steps'
 
 const SOURCE_LABEL: Partial<Record<MessageSource, { label: string; icon: ReactNode }>> = {
   matrix: { label: 'via Matrix', icon: <MessageSquare className="size-3" /> },

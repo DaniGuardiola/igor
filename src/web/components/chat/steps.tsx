@@ -3,12 +3,10 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import type { MessagePart } from '@shared/types'
 import { describeTool, parseArgs, summarizeSteps } from '@shared/tool-labels'
+import type { StepPart } from '@client/blocks'
 import { cn } from '@client/format'
 import { ToolIcon } from '../icons'
 import { Spinner } from '../ui/spinner'
-
-/** steps: tool calls, thinking, and a private turn's own note */
-export type StepPart = Extract<MessagePart, { type: 'tool' } | { type: 'thinking' }> | { type: 'text'; text: string; private: true }
 
 /**
  * A run of tool calls and thinking, folded to one quiet line ("Checked mail · searched calendar").

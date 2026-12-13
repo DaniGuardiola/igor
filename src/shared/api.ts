@@ -1,5 +1,5 @@
-// HTTP API contract between the web app and the server. All JSON unless noted.
-// Server: src/server/http/*. Client: src/web/lib/api.ts.
+// HTTP API contract between igor's apps and the server. All JSON unless noted.
+// Server: src/server/http/*. Client: src/client/api.ts.
 import type {
   ActionEventValue,
   ActionKind,

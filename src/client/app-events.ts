@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import type { AppEvent } from './api'
 import { keys } from './queries'
-import { openStream } from './sse'
+import { openStream } from './stream'
 
 export function invalidateFor(qc: QueryClient, ev: AppEvent) {
   const inv = (queryKey: readonly unknown[]) => void qc.invalidateQueries({ queryKey })

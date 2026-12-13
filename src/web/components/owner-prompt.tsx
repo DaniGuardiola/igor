@@ -7,7 +7,7 @@ import { TimezoneField } from '@web/components/timezone-field'
 import { Button } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
 import { Hint, Input, Label } from '@web/components/ui/input'
-import { useSaveProfile, useSetup } from '@web/lib/queries'
+import { useSaveProfile, useSetup } from '@client/queries'
 import { browserTimezone } from '@client/format'
 
 let dismissedThisVisit = false

@@ -1,4 +1,4 @@
-// Typed client for the HTTP contract in src/shared/api.ts. The only place the web app talks to the server.
+// Typed client for the HTTP contract in src/shared/api.ts. The only place igor's apps talk to the server.
 import type {
   AgentAvatarOption,
   AgentDetail,
@@ -49,6 +49,7 @@ import type {
   WebAccess,
   WebAccessCheck,
 } from '@shared/types'
+import { host } from './host'
 
 export class ApiError extends Error {
   constructor(
@@ -59,6 +60,9 @@ export class ApiError extends Error {
     this.name = 'ApiError'
   }
 }
+
+/** where a path of igor's is, for pictures, files and links */
+export const apiUrl = (path: string) => host.address + path
 
 const DEFAULT_TIMEOUT = 20_000
 
@@ -102,9 +106,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   opts.signal?.addEventListener('abort', onAbort, { once: true })
   let res: Response
   try {
-    res = await fetch(path, {
+    res = await fetch(apiUrl(path), {
       method: opts.method ?? (opts.body !== undefined || opts.form ? 'POST' : 'GET'),
-      headers: opts.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+      headers: { ...host.headers(), ...(opts.body !== undefined && { 'content-type': 'application/json' }) },
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       signal: ctrl.signal,
       credentials: 'same-origin',
@@ -167,7 +171,7 @@ export const api = {
     form.append('file', file, name ?? (file instanceof File ? file.name : 'file'))
     return request<UploadedFile>('/api/files', { form, timeout: 120_000, signal })
   },
-  fileUrl: (id: string) => `/api/files/${enc(id)}`,
+  fileUrl: (id: string) => apiUrl(`/api/files/${enc(id)}`),
   voiceNotes: () => request<VoiceNotes>('/api/voice-notes'),
   setVoiceKey: (key: string) => request<VoiceNotes>('/api/voice-notes', { method: 'PUT', body: { key }, timeout: 30_000 }),
   transcribe: (audio: Blob, name = 'voice-note.webm') => {
@@ -217,8 +221,8 @@ export const api = {
 
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),
   matrixSetup: () => request<MatrixSetup>('/api/matrix/setup'),
-  /** `again`: a new sign-in for that account */
-  startMatrixSetup: (again?: string) => request<MatrixSetup>('/api/matrix/setup', { body: { origin: location.origin, again }, timeout: 30_000 }),
+  /** `origin`: where this app is, for a sign-in that comes back to it. `again`: a new sign-in for that account */
+  startMatrixSetup: (origin: string, again?: string) => request<MatrixSetup>('/api/matrix/setup', { body: { origin, again }, timeout: 30_000 }),
   answerMatrixSetup: (n: number, values: Record<string, string>) => request<MatrixSetup>('/api/matrix/setup/answer', { body: { n, values }, timeout: 30_000 }),
   actMatrixSetup: (n: number) => request<MatrixSetup>('/api/matrix/setup/act', { body: { n }, timeout: 45_000 }),
   stopMatrixSetup: () => request<MatrixSetup>('/api/matrix/setup', { method: 'DELETE', timeout: 30_000 }),
@@ -246,7 +250,7 @@ export const api = {
       body: { path, content, expectedModifiedAt: expectedModifiedAt ?? undefined },
       timeout: 30_000,
     }),
-  fileRawUrl: (path: string, download = false) => `/api/computer/files/raw${q({ path, download: download ? 1 : undefined })}`,
+  fileRawUrl: (path: string, download = false) => apiUrl(`/api/computer/files/raw${q({ path, download: download ? 1 : undefined })}`),
   uploadFiles: (dir: string, files: File[], signal?: AbortSignal) => {
     const form = new FormData()
     for (const f of files) form.append('file', f, f.name)

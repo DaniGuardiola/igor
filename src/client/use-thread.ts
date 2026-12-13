@@ -1,11 +1,11 @@
 // Owns one open thread: loads its latest page, follows its event stream, folds events, and sends.
 // Mount it keyed by threadId; everything it opens is closed on unmount.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import type { UploadedFile } from '@shared/api'
 import type { Message, ThreadEvent } from '@shared/types'
 import { api, humanError } from './api'
-import { openStream, type StreamStatus } from './sse'
+import { host } from './host'
+import { openStream, type StreamStatus } from './stream'
 import { emptyThread, threadReducer } from '@shared/thread-reducer'
 
 const PAGE = 40
@@ -53,7 +53,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
     const schedule = () => {
       if (frame !== null || timer !== null) return
       // rAF batches token deltas per frame; background tabs get a timer instead (rAF doesn't fire there)
-      if (document.visibilityState === 'visible') frame = requestAnimationFrame(flush)
+      if (host.awake()) frame = requestAnimationFrame(flush)
       else timer = setTimeout(flush, 100)
     }
 
@@ -123,7 +123,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
       const page = await api.messages(threadId, { before: s.messages[0].createdAt, limit: PAGE })
       dispatch({ type: 'prepend', messages: page.messages, hasMore: page.hasMore })
     } catch (e) {
-      toast.error(humanError(e))
+      host.error(humanError(e))
     } finally {
       setLoadingOlder(false)
     }
@@ -202,7 +202,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
     try {
       await api.interrupt(threadId)
     } catch (e) {
-      toast.error(humanError(e))
+      host.error(humanError(e))
     }
   }, [threadId])
 
@@ -211,7 +211,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
       const approval = await api.resolveApproval(id, approved)
       dispatch({ type: 'upsertApproval', approval })
     } catch (e) {
-      toast.error(humanError(e))
+      host.error(humanError(e))
     }
   }, [])
 

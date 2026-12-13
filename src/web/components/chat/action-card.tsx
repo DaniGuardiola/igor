@@ -6,7 +6,7 @@ import { motion } from 'motion/react'
 import { createContext, useContext } from 'react'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
 import { ConnectorIcon } from '@web/components/icons'
-import { useConnectors } from '@web/lib/queries'
+import { useConnectors } from '@client/queries'
 
 /** Whose card it is: its settings are one of the places a card can open. */
 export const AgentSlug = createContext('')

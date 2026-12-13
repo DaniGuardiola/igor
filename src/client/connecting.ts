@@ -1,12 +1,18 @@
 // Connecting something: igor's server does it, this starts it, answers it and watches it. An app and Matrix go step by step
-// (FlowStep); a provider is one page (components/setup/connect-provider.tsx).
+// (FlowStep); a provider is one page (web/components/setup/connect-provider.tsx).
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import type { ConnectorDetail, FlowStep } from '@shared/types'
-import type { FlowHandlers } from '@web/components/setup/flow-view'
 import { api, humanError } from './api'
+import { host } from './host'
 import { keys, storeConnector, useConnector } from './queries'
+
+export interface FlowHandlers {
+  /** false: it didn't get there, or it was too late */
+  onAnswer: (n: number, values: Record<string, string>) => Promise<boolean>
+  onAct: (n: number) => Promise<boolean>
+  onRetry: () => void
+}
 
 export interface Connecting extends FlowHandlers {
   /** null: it's being started, or it got to the end */
@@ -69,7 +75,7 @@ const tell = (p: Promise<unknown>, reload: () => unknown): Promise<boolean> =>
   p.then(
     () => true,
     (e) => {
-      toast.error(humanError(e))
+      host.error(humanError(e))
       reload()
       return false
     },
@@ -92,7 +98,8 @@ export function useConnectApp(id: string, on: boolean): { c: ConnectorDetail | u
   }
 }
 
-export function useConnectMatrix(again?: string) {
+/** `origin`: where this app is */
+export function useConnectMatrix(origin: string, again?: string) {
   const qc = useQueryClient()
   const { data, refetch } = useQuery({
     queryKey: keys.matrixSetup,
@@ -103,7 +110,7 @@ export function useConnectMatrix(again?: string) {
   })
   const keep = useKeep(keys.matrixSetup)
   const store = (s: Awaited<ReturnType<typeof api.matrixSetup>>) => qc.setQueryData(keys.matrixSetup, s)
-  const start = useStart(() => keep(api.startMatrixSetup(again), store))
+  const start = useStart(() => keep(api.startMatrixSetup(origin, again), store))
   // null from its start until it got to the end
   const added = data?.added ?? null
   return {

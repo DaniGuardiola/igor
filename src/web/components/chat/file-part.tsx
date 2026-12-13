@@ -1,6 +1,6 @@
 import { Download, FileText } from 'lucide-react'
 import { useState } from 'react'
-import { api } from '@web/lib/api'
+import { api } from '@client/api'
 import { cn, formatBytes } from '@client/format'
 import { Dialog } from '../ui/dialog'
 

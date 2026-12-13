@@ -10,7 +10,7 @@ import { Button, buttonVariants } from '@web/components/ui/button'
 import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Pill, type Tone } from '@web/components/ui/pill'
 import { Spinner } from '@web/components/ui/spinner'
-import { useAgents, useComputer } from '@web/lib/queries'
+import { useAgents, useComputer } from '@client/queries'
 import { cn } from '@client/format'
 import { readLocal, writeLocal } from '@web/lib/storage'
 

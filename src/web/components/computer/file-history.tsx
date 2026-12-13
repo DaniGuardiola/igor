@@ -10,8 +10,8 @@ import { Button } from '@web/components/ui/button'
 import { Confirm } from '@web/components/ui/dialog'
 import { Empty, Skeleton } from '@web/components/ui/misc'
 import { Spinner } from '@web/components/ui/spinner'
-import { api, humanError } from '@web/lib/api'
-import { keys, useAgents } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys, useAgents } from '@client/queries'
 import { cn, formatRelative } from '@client/format'
 
 export function FileHistoryView({ path, onReverted }: { path: string; onReverted: () => void }) {
