@@ -62,6 +62,7 @@ const serviceStatus = (): ServiceStatus => {
     working,
     busy: working ? 'an assistant is working' : null,
     setUp: agents.length > 0,
+    pushKey: 'BNbxGYNMhEIi9zrneh7mqV4oUanjLUK3m-mYZBc62frMKrEoMk88r3Lk596T0ck9xlT-aok0fO1KXBLV4-XqxYM',
   }
 }
 let voiceKey = ''

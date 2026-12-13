@@ -37,6 +37,27 @@ export interface PhonePush {
   keys: { p256dh: string; auth: string }
 }
 
+/** What a push says, under 4 KB: something new, or what's gone because it was read or answered */
+export type PhoneNews =
+  | {
+      id: string
+      kind: 'message' | 'approval' | 'takeover'
+      /** the main chat it's in: where a reply goes */
+      chat: string
+      /** the assistant's name and picture (a path at igor's) */
+      from: string
+      avatar: string | null
+      text: string
+      /** of an approval */
+      detail?: string
+      /** in igor, where it's read or answered */
+      path: string
+      at: string
+      /** an approval can't be answered after that */
+      until?: string
+    }
+  | { gone: string[] }
+
 export interface CreateAgentInput {
   name: string
   description: string
@@ -172,7 +193,7 @@ export interface UploadedFile {
  * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
  * GET    /api/phones                        → Phone[]
  * POST   /api/phones           { name }     → { id } (201)     (the phone sends it along from then on, as `x-igor-phone`)
- * PUT    /api/phones/:id/push  PhonePush | null → { ok: true }
+ * PUT    /api/phones/:id/push  PhonePush | null → { ok: true }  (where its PhoneNews go, made with ServiceStatus.pushKey)
  * DELETE /api/phones/:id                    → { ok: true }     (it and POST publish `phones.changed`)
  * GET    /api/backups                       → BackupStatus
  * GET    /api/backups/places                → BackupPlace[]    (synced folders and disks of igor's machine)

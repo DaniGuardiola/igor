@@ -6,6 +6,7 @@ import type { ThreadEvent } from '@shared/types'
 import { bus } from '../../bus'
 import { errMsg } from '../../connectors/common'
 import { getFile } from '../../files'
+import { follow } from '../../push'
 import type { Services, Span } from '../../services'
 import { runStartSeq } from '../../threads/threads'
 import { frame, sseResponse } from '../sse'
@@ -98,7 +99,11 @@ export function threadRoutes(api: Hono, s: Services) {
       replaying = false
       buffered.splice(0).forEach(write)
       sink.write(frame({ lastSeq: last }, { event: 'ready' }))
-      return off
+      const unfollow = follow(id)
+      return () => {
+        off()
+        unfollow()
+      }
     })
   })
 }

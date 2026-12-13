@@ -535,6 +535,8 @@ export interface ServiceStatus {
   busy: string | null
   /** the first assistant is set up */
   setUp: boolean
+  /** what a phone signs up for igor's notifications with (VAPID) */
+  pushKey: string
 }
 
 /** A phone with igor's app on it */

@@ -16,6 +16,7 @@ import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { signInLink, takeCode } from './sign-in-link'
 import { openStreams } from './sse'
+import { pushKey } from '../push'
 import type { Agent, ThreadEvent } from '@shared/types'
 
 const TEAM = 'https://team.example.cloudflareaccess.com'
@@ -576,6 +577,7 @@ test('igor says what it is and where, and from elsewhere only does what works th
       working: false,
       busy: null,
       setUp: true,
+      pushKey: pushKey(),
     },
   )
   assert.ok(json.version && json.machine.name)

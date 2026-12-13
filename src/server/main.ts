@@ -32,6 +32,7 @@ import { startHttp } from './http/server'
 import { startLocalView } from './http/view'
 import { startSignInReminders } from './brains/sign-in-reminder'
 import { bus } from './bus'
+import { startPush } from './push'
 
 const log = logger('main')
 
@@ -83,6 +84,7 @@ async function main() {
   hellos()
   // a sign-in that ends by itself is said in a chat before it does
   startSignInReminders(s)
+  startPush(s)
   s.backups.start()
   const version = [VERSION.version, VERSION.build && `(${VERSION.build}, ${VERSION.commit})`].filter(Boolean).join(' ')
   log.info(`igor ${version} is up on ${localAddress()}${IS_SERVICE ? '' : `. "${COMMAND} open" opens it`}`)
