@@ -8,7 +8,7 @@ import { api, humanError } from '@client/api'
 import { readDraft, writeDraft } from '@client/draft'
 import { cn, formatBytes, formatDuration } from '@client/format'
 import { useVoiceNotes } from '@client/queries'
-import { oneLine, withQuote, type Reply } from '@client/quote'
+import { joinWords, oneLine, withQuote, type Reply } from '@client/quote'
 import { microphoneHelp } from '@web/lib/desktop'
 import { MicrophoneBlocked, useVoiceRecorder } from '@web/lib/use-voice-recorder'
 import { Button } from '../ui/button'
@@ -16,7 +16,7 @@ import { Confirm } from '../ui/dialog'
 import { Spinner } from '../ui/spinner'
 import { useAttachments, type Attachment } from './attachments'
 import { useViewer, Viewer } from './viewer'
-import { joinWords, useVoiceNote } from './voice-note'
+import { useVoiceNote } from './voice-note'
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void

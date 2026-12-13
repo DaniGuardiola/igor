@@ -2,6 +2,7 @@ import { memo, useState, type ComponentType, type ReactNode } from 'react'
 import type { Message, MessagePart } from '@shared/types'
 import { toBlocks } from '@client/blocks'
 import type { PendingMessage } from '@client/chat'
+import { useConnection } from '@client/connection'
 import { cn, formatClock, formatMoment } from '@client/format'
 import { asTyped } from '@client/markdown'
 import { oneLine } from '@client/quote'
@@ -138,11 +139,13 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
       <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />
     </Press>
   )
+  const isAway = useConnection() !== 'here'
+  const isOnItsWay = p.status === 'sending' || p.status === 'waiting'
   return (
     <Appear className="items-end">
-      <View className={MINE}>
-        <Files files={p.files.map(({ id, name, mime, size }) => ({ fileId: id, name, mime, size }))} className="justify-end" />
-        <Bubble text={p.text} className={cn((p.status === 'sending' || p.status === 'waiting') && 'opacity-70', p.status === 'failed' && 'ring-1 ring-destructive/40')} />
+      <View className={cn(MINE, isOnItsWay && 'opacity-70')}>
+        <Files files={p.files.map(({ id, name, mime, size, uri, isVoice }) => ({ fileId: id, name: isVoice ? 'Voice note' : name, mime, size, uri }))} className="justify-end" />
+        <Bubble text={p.text} className={cn(p.status === 'failed' && 'ring-1 ring-destructive/40')} />
       </View>
       <View className={cn(FOOT, 'mt-1 pr-1')}>
         {p.status === 'failed' ? (
@@ -155,9 +158,9 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
             </Press>
             {discard}
           </>
-        ) : p.status === 'waiting' ? (
+        ) : isOnItsWay && (p.status === 'waiting' || p.files.some((f) => f.uri)) ? (
           <>
-            <Text className="text-[11.5px] text-subtle-foreground">Not sent yet</Text>
+            <Text className="text-[11.5px] text-subtle-foreground">{isAway ? 'Not sent yet' : 'Sending…'}</Text>
             {discard}
           </>
         ) : (

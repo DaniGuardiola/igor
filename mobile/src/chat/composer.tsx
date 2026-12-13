@@ -1,12 +1,18 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { TextInput, View, type TextInputInstance } from 'react-native'
-import Reanimated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
+import { findNodeHandle, TextInput, View, type TextInputInstance } from 'react-native'
+import Reanimated, { FadeIn, FadeOut, LinearTransition, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
-import type { UploadedFile } from '@shared/api'
-import { readDraft, writeDraft } from '@client/draft'
-import { oneLine, withQuote, type Reply } from '@client/quote'
-import { Button, haptic, Text } from '@ui'
-import { ArrowUp, Square, X } from '@ui/icons'
+import { useConnection } from '@client/connection'
+import { readDraft, writeDraft, type Draft } from '@client/draft'
+import { letGo, withResult, type KeptFile } from '@client/kept'
+import { useVoiceNotes } from '@client/queries'
+import { joinWords, oneLine, withQuote, type Reply } from '@client/quote'
+import { Button, Confirm, go, haptic, Text } from '@ui'
+import { ArrowUp, Mic, Square, X } from '@ui/icons'
+import { Files } from '../../modules/phone'
+import { asKept, leftPhoto } from '../files'
+import { AttachButton, Strip, useBringing } from './attach'
+import { mayRecord, Recording } from './recorder'
 
 export interface ComposerHandle {
   setText: (text: string) => void
@@ -18,9 +24,21 @@ interface ComposerProps {
   threadId: string
   running: boolean
   placeholder: string
-  onSend: (text: string, files: UploadedFile[]) => void
+  onSend: (text: string, files: KeptFile[]) => void
   onStop: () => void
   ref?: Ref<ComposerHandle>
+}
+
+const withMore = (d: Draft, text: string, files: KeptFile[]): Draft => ({ ...d, text: text ? joinWords(d.text, text) : d.text, files: [...d.files, ...files] })
+
+/** the composers that are there, by their chat */
+const boxes = new Map<string, (text: string, files: KeptFile[]) => void>()
+
+/** Puts something in a chat's composer, whether or not that's open. */
+export function put(threadId: string, text: string, files: KeptFile[]) {
+  const box = boxes.get(threadId)
+  if (box) box(text, files)
+  else writeDraft(threadId, withMore(readDraft(threadId), text, files))
 }
 
 const Moving = withUniwind(Reanimated.View)
@@ -54,13 +72,61 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
     },
   }))
 
-  const canSend = !!text.trim() || files.length > 0
-  const send = () => {
+  const add = (text: string, files: KeptFile[]) => setDraft((d) => withMore(d, text, files))
+  useEffect(() => {
+    boxes.set(threadId, add)
+    void leftPhoto((f) => add('', [f]))
+    const id = findNodeHandle(field.current)
+    void Files.takePastes(id)
+    const pastes = Files.addListener('pasted', (e) => void (e.field === id && asKept(e.files, (f) => add('', [f]))))
+    return () => {
+      boxes.delete(threadId)
+      pastes.remove()
+    }
+  }, [threadId])
+
+  // ---- what goes along ------------------------------------------------------------------------------
+
+  const { problems, retry } = useBringing(files, (f, got) => setDraft((d) => (d.files.some((x) => x.id === f.id) ? { ...d, ...withResult(d, f, got) } : d)))
+  const isAway = useConnection() !== 'here'
+  const remove = (f: KeptFile) => {
+    letGo(f)
+    setDraft((d) => ({ ...d, files: d.files.filter((x) => x.id !== f.id) }))
+  }
+  /** in a moment there are words in the empty field, so that's what it says */
+  const isSoon = (f: KeptFile) => !!f.isVoice && !isAway && !problems[f.id] && !text
+  const shown = files.filter((f) => !isSoon(f))
+  const isWriting = shown.length < files.length
+
+  // ---- voice ----------------------------------------------------------------------------------------
+
+  const voiceNotes = useVoiceNotes()
+  const [isRecording, setRecording] = useState(false)
+  const [asksSetUp, setAsksSetUp] = useState(false)
+  const record = async () => {
     haptic()
-    onSend(withQuote(reply, text.trim()), files)
+    const isOff = (v: typeof voiceNotes) => v.data?.isSetUp === false
+    // it may have been set up since
+    if (isOff(voiceNotes) && isOff(await voiceNotes.refetch())) return setAsksSetUp(true)
+    if (await mayRecord()) setRecording(true)
+  }
+  const recorded = (note: KeptFile | null, isToSend: boolean) => {
+    setRecording(false)
+    if (!note) return
+    if (isToSend) sendWith([note])
+    else put(threadId, '', [note])
+  }
+
+  const canSend = !!text.trim() || files.length > 0
+  const sendWith = (more: KeptFile[]) => {
+    onSend(withQuote(reply, text.trim()), [...files, ...more])
     const empty = { text: '', files: [], reply: null }
     setDraft(empty)
     writeDraft(threadId, empty)
+  }
+  const send = () => {
+    haptic()
+    sendWith([])
   }
   const stop = () => {
     haptic()
@@ -78,28 +144,53 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
           <Button variant="quiet" size="icon-sm" icon={X} label="Don’t reply to this" onPress={() => setDraft({ ...draft, reply: null })} />
         </Moving>
       ) : null}
+      {shown.length ? (
+        <Moving entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
+          <Strip files={shown} problems={problems} isAway={isAway} onRetry={retry} onRemove={remove} />
+        </Moving>
+      ) : null}
       <View className="flex-row items-end">
+        <View className="py-[7px] pl-[7px]">
+          <AttachButton onPick={(f) => add('', [f])} />
+        </View>
         <TextInput
           ref={field}
           multiline
           value={text}
           onChangeText={(text) => setDraft((d) => ({ ...d, text }))}
           accessibilityLabel="Message"
-          placeholder={placeholder}
+          placeholder={isWriting ? 'Writing down what you said…' : placeholder}
           placeholderTextColorClassName="accent-subtle-foreground"
           cursorColorClassName="accent-brand"
           selectionColorClassName="accent-brand/30"
           textAlignVertical="center"
-          className="max-h-48 min-h-[52px] flex-1 py-3 pl-4 font-sans text-[16px] text-foreground"
+          className="max-h-48 min-h-[52px] flex-1 px-2 py-3 font-sans text-[16px] text-foreground"
         />
-        <View className="p-[7px]">
-          {running && !canSend ? (
-            <Button size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} />
+        <View className="flex-row gap-1 p-[7px]">
+          {canSend ? (
+            <Moving key="send" entering={ZoomIn.duration(140)}>
+              <Button size="icon" icon={ArrowUp} label="Send" onPress={send} />
+            </Moving>
           ) : (
-            <Button size="icon" icon={ArrowUp} label="Send" onPress={send} disabled={!canSend} />
+            <>
+              <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={Mic} label="Record a voice note" onPress={() => void record()} />
+              {running ? <Button size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} /> : null}
+            </>
           )}
         </View>
+        {isRecording ? <Recording onEnd={recorded} /> : null}
       </View>
+      <Confirm
+        open={asksSetUp}
+        onClose={() => setAsksSetUp(false)}
+        title="Voice notes need a key first"
+        text="Another service, Groq, turns what you say into text. Its key is free and takes a minute."
+        action="Set it up"
+        onConfirm={() => {
+          setAsksSetUp(false)
+          go('/settings/voice')
+        }}
+      />
     </Moving>
   )
 }

@@ -261,8 +261,8 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
   )
 }
 
-export function Sound({ src }: { src: string }) {
-  return <audio controls src={src} className="h-10 w-full max-w-sm" preload="none" />
+export function Sound({ src, name }: { src: string; name: string }) {
+  return <audio controls aria-label={name} src={src} className="h-10 w-full max-w-sm" preload="none" />
 }
 
 /** What's longer is cut there, until the rest is asked for. */

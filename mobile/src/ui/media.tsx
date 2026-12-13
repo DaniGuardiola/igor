@@ -1,13 +1,16 @@
 import { formatHex } from 'culori'
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { Image as ExpoImage } from 'expo-image'
-import { useState } from 'react'
-import { Modal, Pressable, Text as RNText, View as RNView } from 'react-native'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Pressable, Text as RNText, View as RNView, type ViewInstance } from 'react-native'
 import { Path, Svg } from 'react-native-svg'
 import { useUniwind, withUniwind } from 'uniwind'
+import { whenBack } from '@client/connection'
 import { cn, formatDuration, hash, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
+import { Gallery, openPictures, ratios } from '../chat/viewer'
+import { Hold } from '../files'
 import { Button, Dot, Glyph, Text } from './base'
 import { ImageOff, Pause, Play, Sparkles } from './icons'
 import { source } from './source'
@@ -21,10 +24,14 @@ export const Image = ({ src, label, className }: { src: string; label?: string; 
 
 /** A picture in a chat: small, and the whole of it when pressed. One that's gone is its name. `inRow`: next to others, all as high. */
 export function Picture({ src, name, inRow }: { src: string; name: string; inRow?: boolean }) {
-  const [open, setOpen] = useState(false)
-  const [ratio, setRatio] = useState(4 / 3)
-  const [gone, setGone] = useState(false)
   const from = source(src)
+  const [ratio, setRatio] = useState(ratios.get(from.uri) ?? 4 / 3)
+  const [gone, setGone] = useState(false)
+  // or igor can't be reached
+  useEffect(() => (gone ? whenBack(() => setGone(false)) : undefined), [gone])
+  const box = useRef<ViewInstance>(null)
+  const gallery = useContext(Gallery)
+  const hold = useContext(Hold)
   const height = inRow ? 160 : 240
   if (gone)
     return (
@@ -33,36 +40,39 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
         <Text className="max-w-48 truncate text-[13px] text-muted-foreground">{name}</Text>
       </RNView>
     )
+  const open = () => {
+    const all = gallery()
+    void openPictures(all.some((f) => f.src === src) ? all : [{ src, name }], src, box.current)
+  }
   return (
-    <>
-      <Pressable
-        onPress={() => setOpen(true)}
-        accessibilityRole="imagebutton"
-        accessibilityLabel={`Open ${name}`}
-        style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
-        className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
-      >
-        <Shown
-          source={from}
-          onLoad={(e) => setRatio(e.source.width / e.source.height)}
-          onError={() => setGone(true)}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          transition={120}
-          className="size-full"
-        />
-      </Pressable>
-      <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable className="flex-1 bg-black" onPress={() => setOpen(false)} accessibilityLabel={`${name}. Close`}>
-          <Shown source={from} contentFit="contain" className="flex-1" />
-        </Pressable>
-      </Modal>
-    </>
+    <Pressable
+      ref={box}
+      onPress={open}
+      onLongPress={hold ? () => hold({ src, name }) : undefined}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={`Open ${name}`}
+      style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
+      className="max-w-full overflow-hidden rounded-xl border border-border bg-muted active:opacity-90"
+    >
+      <Shown
+        source={from}
+        onLoad={(e) => {
+          ratios.set(from.uri, e.source.width / e.source.height)
+          setRatio(e.source.width / e.source.height)
+        }}
+        onError={() => setGone(true)}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={120}
+        className="size-full"
+      />
+    </Pressable>
   )
 }
 
 /** A recording: play, stop, how far it is. */
-export function Sound({ src }: { src: string }) {
+export function Sound({ src, name }: { src: string; name: string }) {
+  const hold = useContext(Hold)
   const player = useAudioPlayer(source(src))
   const { playing, currentTime, duration, didJustFinish } = useAudioPlayerStatus(player)
   const toggle = async () => {
@@ -71,13 +81,22 @@ export function Sound({ src }: { src: string }) {
     player.play()
   }
   return (
-    <RNView className="h-12 w-72 max-w-full flex-row items-center gap-3 self-start rounded-full bg-muted pr-4 pl-1.5">
-      <Button size="icon" icon={playing ? Pause : Play} label={playing ? 'Pause' : 'Play'} onPress={() => void toggle()} />
-      <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
-        <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+    <Pressable
+      accessible={false}
+      onLongPress={hold ? () => hold({ src, name }) : undefined}
+      className="w-80 max-w-full flex-row items-center gap-3 rounded-xl border border-border bg-card py-2.5 pr-4 pl-3"
+    >
+      <Button size="icon" variant="secondary" icon={playing ? Pause : Play} label={`${playing ? 'Pause' : 'Play'} ${name}`} onPress={() => void toggle()} />
+      <RNView className="min-w-0 flex-1 gap-1.5">
+        <Text className="truncate text-[14px] font-medium">{name}</Text>
+        <RNView className="flex-row items-center gap-3">
+          <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
+            <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+          </RNView>
+          <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
+        </RNView>
       </RNView>
-      <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
-    </RNView>
+    </Pressable>
   )
 }
 

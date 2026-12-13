@@ -4,7 +4,7 @@ import { ScrollView, View } from 'react-native'
 import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { humanError } from '@client/api'
+import { api, humanError } from '@client/api'
 import { cn } from '@client/format'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
@@ -12,6 +12,7 @@ import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
 import { isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
+import { isPicture } from '@screens/chat/file-part'
 import { useAsks } from '@screens/panel/parts'
 import { threadActivity } from '@shared/thread-reducer'
 import type { Agent } from '@shared/types'
@@ -21,9 +22,11 @@ import { Composer, type ComposerHandle } from '../../../src/chat/composer'
 import { EmptyChat, Suggestions } from '../../../src/chat/empty-chat'
 import { ReplyTo } from '../../../src/chat/message-frame'
 import { ThreadList } from '../../../src/chat/thread-list'
+import { Gallery } from '../../../src/chat/viewer'
 import { LAST_CHAT } from '../../../src/host'
 import { askToNotify, lookAt } from '../../../src/notifications'
 import { Reconnecting } from '../../../src/reconnecting'
+import { setFloor } from '../../../src/toast'
 
 export default function ChatPage() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -83,6 +86,12 @@ function Chat({ agent }: { agent: Agent }) {
     thread.send(...message)
     askToNotify()
   }
+  useFocusEffect(
+    useCallback(() => {
+      setFloor(dock)
+      return () => setFloor(0)
+    }, [dock]),
+  )
   const ask = { agent, onSend: send, onType: (text: string) => composer.current?.setText(text) }
   const running = state.running && !isHello(state)
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
@@ -90,58 +99,64 @@ function Chat({ agent }: { agent: Agent }) {
   const helloOnly = state.messages.length > 0 && !state.hasMore && !state.running && !thread.pending.length && state.messages.every((x) => x.role === 'assistant')
   const [replyTo] = useState(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }))
 
+  const messages = useRef(state.messages)
+  useEffect(() => void (messages.current = state.messages), [state.messages])
+  const [pictures] = useState(() => () => messages.current.flatMap((m) => m.parts.flatMap((p) => (p.type === 'file' && isPicture(p.mime) ? [{ src: api.fileUrl(p.fileId), name: p.name }] : []))))
+
   return (
-    <ReplyTo value={replyTo}>
-      <Header agent={agent} state={state} />
-      <View className="flex-1">
-        {isEmpty ? (
-          <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={{ flex: 1 }}>
-            <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: DOCK + insets.bottom }} keyboardShouldPersistTaps="handled">
-              <EmptyChat {...ask} />
-            </ScrollView>
-          </KeyboardAvoidingView>
-        ) : state.loaded ? (
-          <ThreadList
-            thread={thread}
-            agent={agent}
-            dock={dock}
-            keyboardOffset={insets.bottom}
-            end={
-              helloOnly ? (
-                <View className="items-start px-4 pt-6">
-                  <Suggestions {...ask} />
-                </View>
-              ) : null
-            }
-          />
-        ) : thread.loadError ? (
-          <LoadError text={thread.loadError} onRetry={thread.reload} />
-        ) : (
-          // only a chat this phone never had, on a slow connection
-          <Animated.View entering={FadeIn.delay(500)} className="flex-1 items-center justify-center" style={{ paddingBottom: DOCK + insets.bottom }}>
-            <Spinner />
-          </Animated.View>
-        )}
-        {/* what's said goes under the header and the composer without an edge */}
-        <View pointerEvents="none" className="absolute inset-x-0 top-0 h-4 bg-linear-to-b from-background to-background/0" />
-        <KeyboardStickyView offset={{ opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
-          <View pointerEvents="none" className="absolute inset-x-0 -top-4 h-4 bg-linear-to-t from-background to-background/0" />
-          <View onLayout={(e) => setDock(e.nativeEvent.layout.height)} style={{ paddingBottom: insets.bottom + 8 }} className="bg-background px-3 pt-1">
-            <View className="w-full max-w-[640px] self-center">
-              <Composer
-                ref={composer}
-                threadId={agent.mainThreadId}
-                running={running}
-                placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
-                onSend={send}
-                onStop={() => void thread.interrupt()}
-              />
+    <Gallery value={pictures}>
+      <ReplyTo value={replyTo}>
+        <Header agent={agent} state={state} />
+        <View className="flex-1">
+          {isEmpty ? (
+            <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={{ flex: 1 }}>
+              <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: DOCK + insets.bottom }} keyboardShouldPersistTaps="handled">
+                <EmptyChat {...ask} />
+              </ScrollView>
+            </KeyboardAvoidingView>
+          ) : state.loaded ? (
+            <ThreadList
+              thread={thread}
+              agent={agent}
+              dock={dock}
+              keyboardOffset={insets.bottom}
+              end={
+                helloOnly ? (
+                  <View className="items-start px-4 pt-6">
+                    <Suggestions {...ask} />
+                  </View>
+                ) : null
+              }
+            />
+          ) : thread.loadError ? (
+            <LoadError text={thread.loadError} onRetry={thread.reload} />
+          ) : (
+            // only a chat this phone never had, on a slow connection
+            <Animated.View entering={FadeIn.delay(500)} className="flex-1 items-center justify-center" style={{ paddingBottom: DOCK + insets.bottom }}>
+              <Spinner />
+            </Animated.View>
+          )}
+          {/* what's said goes under the header and the composer without an edge */}
+          <View pointerEvents="none" className="absolute inset-x-0 top-0 h-4 bg-linear-to-b from-background to-background/0" />
+          <KeyboardStickyView offset={{ opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+            <View pointerEvents="none" className="absolute inset-x-0 -top-4 h-4 bg-linear-to-t from-background to-background/0" />
+            <View onLayout={(e) => setDock(e.nativeEvent.layout.height)} style={{ paddingBottom: insets.bottom + 8 }} className="bg-background px-3 pt-1">
+              <View className="w-full max-w-[640px] self-center">
+                <Composer
+                  ref={composer}
+                  threadId={agent.mainThreadId}
+                  running={running}
+                  placeholder={running ? 'Add something…' : `Message ${agent.name}`}
+                  onSend={send}
+                  onStop={() => void thread.interrupt()}
+                />
+              </View>
             </View>
-          </View>
-        </KeyboardStickyView>
-        <Reconnecting />
-      </View>
-    </ReplyTo>
+          </KeyboardStickyView>
+          <Reconnecting />
+        </View>
+      </ReplyTo>
+    </Gallery>
   )
 }
 

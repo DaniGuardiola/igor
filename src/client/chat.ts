@@ -1,25 +1,23 @@
 // A chat as this device has it. It outlives the page that shows it, so going back to one shows it at once; only while it
 // is shown does it follow igor. useThread is how a component gets one.
-import type { UploadedFile } from '@shared/api'
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
 import type { Agent, ThreadEvent } from '@shared/types'
 import { api, ApiError, humanError, isUnreachable, newId } from './api'
-import { connection, whenBack } from './connection'
+import { tryAgain, whenBack } from './connection'
 import { host } from './host'
+import { bring, letGo, withResult, type KeptFile } from './kept'
 import { openStream, type Stream } from './stream'
 
 const PAGE = 40
 /** away for longer: the messages are read again, instead of everything that happened meanwhile */
 const AWAY = 60_000
 const KEPT = 10
-/** igor didn't answer, though nothing else says so: a message is tried again after this */
-const AGAIN = 3_000
 
 export interface PendingMessage {
   /** the message's, from the start */
   id: string
   text: string
-  files: UploadedFile[]
+  files: KeptFile[]
   /** 'waiting': igor couldn't be reached; it goes by itself as soon as it can. 'failed': igor doesn't take it */
   status: 'sending' | 'waiting' | 'failed' | 'sent'
   error?: string
@@ -347,6 +345,11 @@ export class Chat {
     this.isDelivering = true
     for (let p; (p = this.view.pending.find((x) => x.status === 'sending' || x.status === 'waiting'));) {
       try {
+        const kept = p.files.find((f) => f.uri)
+        if (kept) {
+          this.change(p.id, withResult(p, kept, await bring(kept)))
+          continue
+        }
         const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
         this.change(p.id, { status: 'sent' })
         // While a turn is live, wait for the stream so the message lands where it was written. An earlier part isn't where it goes.
@@ -363,17 +366,11 @@ export class Chat {
   }
   private wait() {
     this.setPending(this.view.pending.map((p) => (p.status === 'sending' ? { ...p, status: 'waiting' } : p)))
-    const stop = whenBack(() => go())
-    const soon = connection() === 'here' ? setTimeout(() => go(), AGAIN) : undefined
-    const go = () => {
-      stop()
-      clearTimeout(soon)
-      void this.deliver()
-    }
+    tryAgain(() => void this.deliver())
   }
 
   /** `id`: when it has one already, from a notification it couldn't be sent from */
-  send = (text: string, files: UploadedFile[] = [], id = newId()) => {
+  send = (text: string, files: KeptFile[] = [], id = newId()) => {
     const p: PendingMessage = { id, text, files, status: 'sending', createdAt: new Date().toISOString() }
     this.setPending([...this.view.pending, p])
     void this.latest()
@@ -384,7 +381,10 @@ export class Chat {
     this.change(id, { status: 'sending', error: undefined })
     void this.deliver()
   }
-  discard = (id: string) => this.setPending(this.view.pending.filter((p) => p.id !== id))
+  discard = (id: string) => {
+    this.view.pending.find((p) => p.id === id)?.files.forEach(letGo)
+    this.setPending(this.view.pending.filter((p) => p.id !== id))
+  }
 
   interrupt = async () => {
     try {

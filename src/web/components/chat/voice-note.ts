@@ -3,10 +3,9 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api, humanError } from '@client/api'
 import { readDraft, writeDraft } from '@client/draft'
+import { joinWords } from '@client/quote'
 
 type Take = (said: string, isToSend: boolean) => void
-
-export const joinWords = (a: string, b: string) => [a.trimEnd(), b].filter(Boolean).join(' ')
 
 class VoiceNote {
   private state: 'idle' | 'writing' | 'failed' = 'idle'

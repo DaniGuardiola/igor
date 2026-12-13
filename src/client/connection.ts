@@ -45,6 +45,24 @@ export function whenBack(fn: () => void) {
   return () => void waiting.delete(fn)
 }
 
+/** igor didn't answer, though nothing else says so: it's asked again after this */
+const AGAIN = 3_000
+
+/** Once, when it's worth asking igor again after it didn't answer. Returns what stops waiting. */
+export function tryAgain(fn: () => void) {
+  const stop = whenBack(() => go())
+  const soon = now === 'here' ? setTimeout(() => go(), AGAIN) : undefined
+  const end = () => {
+    stop()
+    clearTimeout(soon)
+  }
+  const go = () => {
+    end()
+    fn()
+  }
+  return end
+}
+
 const watch = (fn: () => void) => {
   watchers.add(fn)
   return () => void watchers.delete(fn)

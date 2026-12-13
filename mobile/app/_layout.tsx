@@ -14,6 +14,7 @@ import { queryClient, usePhones, useService } from '@client/queries'
 import { useUnsent } from '@client/use-thread'
 import { API } from '@shared/api'
 import { Button, Text } from '@ui'
+import { useIsViewing, Viewer } from '../src/chat/viewer'
 import { putOnList } from '../src/connect'
 import { useIgor } from '../src/host'
 import { SignIn, useIsSigningIn } from '../src/igor-page'
@@ -27,24 +28,29 @@ export default function Layout() {
   const background = useCSSVariable('--color-background') as string
   const isConnected = !!useIgor()
   const isSigningIn = useIsSigningIn()
+  const isViewing = useIsViewing()
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: background }}>
       <KeyboardProvider>
         <QueryClientProvider client={queryClient}>
           <StatusBar style="auto" />
           <View style={{ flex: 1 }} importantForAccessibility={isSigningIn ? 'no-hide-descendants' : 'auto'}>
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }}>
-              <Stack.Protected guard={isConnected}>
-                <Stack.Screen name="index" />
-                <Stack.Screen name="a/[slug]/index" />
-                <Stack.Screen name="web" />
-                <Stack.Screen name="+not-found" />
-              </Stack.Protected>
-              <Stack.Protected guard={!isConnected}>
-                <Stack.Screen name="connect" options={{ animation: 'fade' }} />
-              </Stack.Protected>
-            </Stack>
+            <View style={{ flex: 1 }} importantForAccessibility={isViewing ? 'no-hide-descendants' : 'auto'}>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }}>
+                <Stack.Protected guard={isConnected}>
+                  <Stack.Screen name="index" />
+                  <Stack.Screen name="a/[slug]/index" />
+                  <Stack.Screen name="web" />
+                  <Stack.Screen name="share" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+                  <Stack.Screen name="+not-found" />
+                </Stack.Protected>
+                <Stack.Protected guard={!isConnected}>
+                  <Stack.Screen name="connect" options={{ animation: 'fade' }} />
+                </Stack.Protected>
+              </Stack>
+            </View>
             {isConnected ? <Igor /> : null}
+            <Viewer />
             <Toasts />
           </View>
           <SignIn />

@@ -1,14 +1,14 @@
 import { setStringAsync } from 'expo-clipboard'
-import { Directory, File, Paths } from 'expo-file-system'
+import { File } from 'expo-file-system'
 import { AndroidHaptics, performAndroidHapticsAsync } from 'expo-haptics'
 import { launchImageLibraryAsync } from 'expo-image-picker'
 import { openURL } from 'expo-linking'
 import { router, type Href } from 'expo-router'
-import { shareAsync } from 'expo-sharing'
 import { openBrowserAsync } from 'expo-web-browser'
+import { useContext, useState } from 'react'
 import { host } from '@client/host'
-import { send } from '@client/send'
-import { Press, type Box } from './base'
+import { Hold, openFile } from '../files'
+import { Press, Spinner, type Box } from './base'
 
 /** A place in igor without its address: '/a/juniper'. Another site's stays as it is. */
 const pathOf = (url: string) => (url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url)
@@ -17,25 +17,25 @@ const pathOf = (url: string) => (url.startsWith(`${host.address}/`) ? url.slice(
 export const go = (path: string) => router.push(path as Href)
 export const back = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
-/** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
-export const Link = ({ href, download, ...rest }: Box & { href: string; download?: string }) => <Press onPress={() => (download ? void hand(href, download) : follow(href))} {...rest} />
-
-async function hand(href: string, name: string) {
-  try {
-    // not downloadFileAsync: it goes wherever a redirect leads, and takes along what lets this phone in
-    const res = await send(pathOf(href))
-    if (!res.ok || !res.body) throw new Error(`${res.status}`)
-    const folder = new Directory(Paths.cache, 'files')
-    folder.create({ idempotent: true })
-    const file = new File(folder, name.replaceAll('/', '_'))
-    file.create({ overwrite: true })
-    await res.body.pipeTo(file.writableStream())
-    // Android doesn't see what a file is when its name has a space or an accent
-    const kind = { mimeType: new File(Paths.cache, `file${file.extension}`).type || undefined }
-    await ((await file.canPreview(kind)) ? file.preview(kind) : shareAsync(file.uri, kind))
-  } catch {
-    host.error(`Couldn’t get ${name}`)
+/** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. */
+export function Link({ href, download, children, ...rest }: Box & { href: string; download?: string }) {
+  const hold = useContext(Hold)
+  const [isComing, setComing] = useState(false)
+  const file = download ? { src: href, name: download } : null
+  const open = async () => {
+    if (!file) return follow(href)
+    // one that's here already needs no sign of it
+    const soon = setTimeout(setComing, 250, true)
+    await openFile(file)
+    clearTimeout(soon)
+    setComing(false)
   }
+  return (
+    <Press onPress={() => void open()} onLongPress={file && hold ? () => hold(file) : undefined} disabled={isComing} {...rest}>
+      {children}
+      {isComing ? <Spinner /> : null}
+    </Press>
+  )
 }
 
 /** Opens a page on the web: one of igor's here, where the phone is signed in, another site's in the browser, and an address of another kind (mailto:) in the app it's for. */

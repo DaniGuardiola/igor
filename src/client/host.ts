@@ -17,6 +17,8 @@ export interface Host {
   removed(): void
   /** small things this device remembers */
   store: Store
+  /** what the person gave the app, where this device has it (kept.ts); null: it's gone */
+  file?(uri: string): Blob | null
   /** What igor said, for the first moment after a start. A browser keeps none of it. */
   cache: Store | null
 }

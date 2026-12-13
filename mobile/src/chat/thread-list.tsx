@@ -4,8 +4,8 @@ import { KeyboardAwareLegendList } from '@legendapp/list/keyboard'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { useWindowDimensions, View } from 'react-native'
-import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
-import Reanimated, { FadeIn, FadeOut, useReducedMotion, useSharedValue } from 'react-native-reanimated'
+import { KeyboardController, KeyboardEvents, KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
+import Reanimated, { FadeIn, FadeOut, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
@@ -54,8 +54,16 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     const changes = (['keyboardWillShow', 'keyboardWillHide'] as const).map((what) => KeyboardEvents.addListener(what, () => setUnknown(0)))
     return () => changes.forEach((change) => change.remove())
   }, [unknown])
-  const inset = useSharedValue(dock + unknown)
-  useLayoutEffect(() => inset.set(dock + unknown), [inset, dock, unknown])
+  const covered = useSharedValue(dock + unknown)
+  useLayoutEffect(() => covered.set(dock + unknown), [covered, dock, unknown])
+  // the keyboard first takes the space that's still empty under an answer, so what's said stays where it is
+  const { height: keyboard, progress } = useReanimatedKeyboardAnimation()
+  const empty = useSharedValue(0)
+  const keyboardBefore = useSharedValue(0)
+  const inset = useDerivedValue(() => {
+    const up = -keyboard.get() - keyboardOffset * progress.get()
+    return covered.get() - Math.min(empty.get(), Math.max(0, up - keyboardBefore.get()))
+  })
   const turns = useMemo(() => inTurns(items), [items])
   const indexOf = (id: string) => turns.findIndex((t) => t.items.some((i) => is(i, id)))
 
@@ -116,11 +124,15 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     if (!rising || !isLoaded) return
     // by then the composer is as high as one line again
     const soon = setTimeout(() => {
-      const covered = dock + Math.max(0, KeyboardController.state().height - keyboardOffset)
-      setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END, width })
+      const up = Math.max(0, KeyboardController.state().height - keyboardOffset)
+      keyboardBefore.set(up)
+      setTop({ id: rising, height: list.current!.getState().scrollLength - dock - up - END, width })
     }, 50)
     return () => clearTimeout(soon)
-  }, [rising, isLoaded, dock, keyboardOffset, width])
+  }, [rising, isLoaded, dock, keyboardOffset, keyboardBefore, width])
+  useLayoutEffect(() => {
+    if (top?.width !== width) empty.set(0)
+  }, [top, width, empty])
   const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
 
   // ---- what was looked for ----
@@ -165,6 +177,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
             agent={agent}
             height={item.key === top?.id && top.width === width ? top.height : 0}
             onReady={rise}
+            onEmpty={(height) => empty.set(height)}
             found={found && item.items.some((i) => is(i, found.id)) ? found : null}
             onFound={(y) => (inTurn.current = { in: found, y })}
           />
@@ -229,13 +242,15 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent'> {
   /** at least */
   height: number
   onReady: () => void
+  /** how much of it there's nothing in */
+  onEmpty: (height: number) => void
   /** it's in this turn */
   found: { id: string } | null
   onFound: (y: number) => void
 }
 
 const TurnRow = memo(
-  function TurnRow({ turn, thread, agent, height, onReady, found, onFound }: TurnRowProps) {
+  function TurnRow({ turn, thread, agent, height, onReady, onEmpty, found, onFound }: TurnRowProps) {
     const [said, setSaid] = useState(0)
     const over = Math.max(0, said - height * SHOWN)
     const isUnderPill = useConnection() !== 'here' && !!height && turn.items.length === 1
@@ -260,18 +275,20 @@ const TurnRow = memo(
           onReady()
         }}
       >
-        {turn.items.map((item, i) => (
-          <View
-            key={item.key}
-            onLayout={({ nativeEvent: { layout } }) => {
-              if (!i) setSaid(layout.height)
-              ys.current.set(item.key, layout.y)
-              look()
-            }}
-          >
-            <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} />
-          </View>
-        ))}
+        <View onLayout={(e) => height && onEmpty(Math.max(0, height + over - e.nativeEvent.layout.height))}>
+          {turn.items.map((item, i) => (
+            <View
+              key={item.key}
+              onLayout={({ nativeEvent: { layout } }) => {
+                if (!i) setSaid(layout.height)
+                ys.current.set(item.key, layout.y)
+                look()
+              }}
+            >
+              <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} />
+            </View>
+          ))}
+        </View>
       </View>
     )
   },

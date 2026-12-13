@@ -1,5 +1,6 @@
 // igor's UI on a phone (src/client/host.ts), and the igor it is connected to. The first thing that loads.
 import { reloadAppAsync } from 'expo'
+import { Directory, File, Paths } from 'expo-file-system'
 import { Image } from 'expo-image'
 import { addNetworkStateListener } from 'expo-network'
 import { SQLiteStorage } from 'expo-sqlite/kv-store'
@@ -23,7 +24,7 @@ const open = (name: string) => {
       else db.setItemSync(key, value)
     },
   }
-  return { ...store, clear: () => db.clearSync() }
+  return { ...store, clear: () => db.clearSync(), all: () => db.getAllKeysSync().map(store.get).join() }
 }
 /** what the person left on this phone: drafts, what isn't sent yet, the chat they had open */
 const store = open('igor')
@@ -32,6 +33,13 @@ export const cache = open('cache')
 export const LAST_CHAT = 'last-chat'
 /** on the connect screen after a start: the address in its field, and what's said under it */
 export const LEFT = { address: 'left.address', problem: 'left.problem' }
+
+// What they gave the app, until igor has it (modules/phone makes the copies). What no draft or message waits for any more goes now.
+const kept = new Directory(Paths.document, 'kept')
+if (kept.exists) {
+  const waiting = store.all()
+  for (const copy of kept.list()) if (!waiting.includes(copy.name)) copy.delete()
+}
 
 let igor = Phone.igor()
 const watchers = new Set<() => void>()
@@ -75,6 +83,7 @@ export async function forget(problem: string | null = null) {
   await Image.clearMemoryCache()
   cache.clear()
   store.clear()
+  if (kept.exists) kept.delete()
   store.set(LEFT.address, address)
   store.set(LEFT.problem, problem)
   isGone = true
@@ -96,4 +105,8 @@ setHost({
   removed: () => void forget('This phone was removed from igor.'),
   store,
   cache,
+  file(uri) {
+    const file = new File(uri)
+    return file.exists ? file : null
+  },
 })

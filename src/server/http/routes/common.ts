@@ -49,7 +49,7 @@ export async function uploadedFile(c: { req: { parseBody(): Promise<Record<strin
   }
   const f = body.file
   if (!(f instanceof File)) throw new HttpError(400, 'Expected a multipart upload with a "file" field.')
-  return f
+  return typeof body.name === 'string' ? new File([f], body.name, { type: f.type }) : f
 }
 
 export const uploadLimit = bodyLimit({
