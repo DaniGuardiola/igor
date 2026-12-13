@@ -63,6 +63,8 @@ const Tool = z.union([
   z.literal('off'),
   z.object({
     effect: Effect,
+    /** on its page: "Set lights"; none: made from its name */
+    label: line(40).optional(),
     /** replaces the server's description, for the model */
     about: text(1500).optional(),
     /** the approval card: "Comment: {body}". {name} is an argument, and nothing is evaluated */
@@ -95,8 +97,8 @@ export const Manifest = z
     version: z.string().regex(/^\d+\.\d+\.\d+$/),
     api: z.literal(PLUGIN_API),
     name: line(30),
-    /** the one line in the list */
-    about: line(90),
+    /** the one line in the list: two on a phone, so about 45 characters */
+    about: line(60),
     category: z.enum(CATEGORIES),
     /** it uses the service in a way its maker doesn't offer */
     unofficial: z.literal(true).optional(),
@@ -104,6 +106,8 @@ export const Manifest = z
     via: line(60).optional(),
     /** "Searched {noun}"; none: the name */
     noun: line(30).optional(),
+    /** what connecting it once more is for: "Add or renew a bank"; none: "Use another account" */
+    again: line(30).optional(),
     /** a first thing to ask */
     try: line(90).optional(),
 
@@ -189,7 +193,7 @@ export function more(old: Manifest, next: Manifest): string[] {
   for (const tool of new Set([...Object.keys(old.tools), ...Object.keys(next.tools)])) {
     const was = effectIn(old, tool)
     const is = effectIn(next, tool)
-    const label = toolLabel(bareTool(next.id, tool))
+    const label = labelOf(next, tool)
     const what = label.charAt(0).toLowerCase() + label.slice(1)
     if (is === was || is === 'off') continue
     if (is === null) {
@@ -236,6 +240,12 @@ export function toolName(id: string, tool: string): string {
  */
 export function bareTool(id: string, tool: string): string {
   return tool.replace(new RegExp(`^(${id}[-_]+|[a-z_]+__(Hass(?=[A-Z]))?)(?=.)`), '')
+}
+
+/** what its page calls a tool */
+export function labelOf(m: Manifest, tool: string): string {
+  const t = Object.hasOwn(m.tools, tool) ? m.tools[tool] : null
+  return (t && typeof t === 'object' && t.label) || toolLabel(bareTool(m.id, tool))
 }
 
 /** "list_calendars" → "List calendars", "searchChats" → "Search chats" */

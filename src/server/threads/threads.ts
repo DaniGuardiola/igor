@@ -1,6 +1,7 @@
 // Thread storage: threads, messages (+ full-text index), and the per-thread AG-UI event log.
 import { nanoid } from 'nanoid'
 import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
+import type { TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 import type { Services, ThreadsService } from '../services'
@@ -336,6 +337,16 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       return { messages, hasMore: others, hasNewer: false }
     },
 
+    outcomes(threadId, { from, to, runIds }) {
+      const rows = db()
+        .prepare(
+          `SELECT id, status, error, ended_at AS at FROM run WHERE thread_id = ? AND status IN ('error', 'interrupted')
+              AND (ended_at BETWEEN ? AND ? OR id IN (SELECT value FROM json_each(?)))`,
+        )
+        .all(threadId, from, to, JSON.stringify(runIds)) as unknown as (TurnOutcome & { id: string })[]
+      return Object.fromEntries(rows.map(({ id, ...outcome }) => [id, outcome]))
+    },
+
     addMessage(m) {
       const id = m.id ?? nanoid(16)
       // each one later than the one before it: pages, what was read and the order all go by it
@@ -348,9 +359,9 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       d.exec('BEGIN')
       try {
         d.prepare(
-          `INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, context, from_agent, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, m.threadId, m.role, parts, m.source, m.runId, m.externalId ?? null, m.context ?? null, m.fromAgent ?? null, createdAt)
+          `INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, context, from_agent, waits, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, m.threadId, m.role, parts, m.source, m.runId, m.externalId ?? null, m.context ?? null, m.fromAgent ?? null, Number(!!m.waits), createdAt)
         if (text) d.prepare('INSERT INTO message_fts (text, message_id, thread_id) VALUES (?, ?, ?)').run(text, id, m.threadId)
         d.prepare('UPDATE thread SET updated_at = ? WHERE id = ?').run(createdAt, m.threadId)
         d.exec('COMMIT')
@@ -370,6 +381,11 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       if (!externalId) return null
       const row = db().prepare(`${MESSAGE} WHERE m.external_id = ? LIMIT 1`).get(externalId) as MessageRow | undefined
       return row ? rowToMessage(row) : null
+    },
+
+    sent(threadId) {
+      const rows = db().prepare(`${MESSAGE} WHERE r.thread_id = ? AND m.thread_id <> r.thread_id AND m.role = 'assistant' ORDER BY m.created_at`).all(threadId) as unknown as MessageRow[]
+      return rows.map(rowToMessage)
     },
 
     appendEvent(threadId, runId, ev) {

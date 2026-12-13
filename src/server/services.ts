@@ -90,9 +90,13 @@ export interface ThreadsService {
   setStatus(id: string, status: Thread['status']): void
   /** the newest ones, those before or after a time, or a message (its id) with some from before and after it; oldest first */
   messages(threadId: string, opts?: { before?: string; after?: string; around?: string; limit?: number }): Pick<MessagesPage, 'messages' | 'hasMore' | 'hasNewer'>
+  /** the turns that failed or were stopped, by run */
+  outcomes(threadId: string, span: Span): MessagesPage['outcomes']
   addMessage(m: NewMessage): Message
   findMessage(id: string): Message | null
   findByExternalId(externalId: string): Message | null
+  /** what a task sent into other chats, oldest first */
+  sent(threadId: string): Message[]
   /** append to the thread's event log + publish on the bus */
   appendEvent(threadId: string, runId: string | null, ev: AguiEvent): ThreadEvent
   eventsAfter(threadId: string, seq: number): ThreadEvent[]
@@ -107,7 +111,18 @@ export interface ThreadsService {
   search(query: string): SearchHit[]
 }
 
-export type NewMessage = Pick<Message, 'threadId' | 'role' | 'parts' | 'source' | 'runId'> & Partial<Pick<Message, 'id' | 'context' | 'fromAgent'>> & { externalId?: string | null }
+export interface NewMessage extends Pick<Message, 'threadId' | 'role' | 'parts' | 'source' | 'runId'>, Partial<Pick<Message, 'id' | 'context' | 'fromAgent'>> {
+  externalId?: string | null
+  /** it's for a turn that is still to come */
+  waits?: boolean
+}
+
+/** A part of a chat: from one time to another, and what belongs to these runs */
+export interface Span {
+  from: string
+  to: string
+  runIds: string[]
+}
 
 // ── conversation (the actor that runs brains) ───────────────────────────────
 export interface IncomingMessage {
@@ -181,8 +196,11 @@ export interface ApprovalsService {
   /** blocks until answered (or timeout → false). Emits igor.approval events + outbound to Matrix. */
   request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<boolean>
   get(id: string): Approval | null
-  resolve(id: string, approved: boolean, via: 'web' | 'matrix'): Approval | null
+  /** `always`: the yes is for good (who asks sees to that) */
+  resolve(id: string, approved: boolean, via: 'web' | 'matrix', always?: boolean): Approval | null
   pending(agentId?: string): Approval[]
+  /** the ones that don't wait any more, as a chat shows them: a main chat has all of its assistant's */
+  over(thread: Thread, span: Span): Approval[]
   /** latest pending approval for an agent (Matrix yes/no answers) */
   latestPending(agentId: string): Approval | null
   onRequested(fn: (a: Approval) => void): () => void
@@ -341,8 +359,8 @@ export interface MatrixService {
   /** adding one, step by step; throws MatrixAccountError */
   setup: {
     current(): MatrixSetup
-    /** `origin`: where igor is open, for its way back. `again`: sign in again to the account with this id */
-    start(origin: string, again?: string): MatrixSetup
+    /** `origin`: where igor is open, for its way back. `again`: sign in again to the account with this id. `name`: the assistant's */
+    start(origin: string, o?: { again?: string; name?: string }): MatrixSetup
     answer(n: number, values: Record<string, string>): MatrixSetup
     act(n: number): Promise<MatrixSetup>
     cancel(): MatrixSetup

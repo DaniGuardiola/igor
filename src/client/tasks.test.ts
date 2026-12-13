@@ -76,25 +76,40 @@ const message = (role: Message['role'], parts: MessagePart[], runId: string | nu
   context: null,
   createdAt: ago(1),
 })
-const told = (...messages: Message[]) => ({ messages, live: null, hasMore: false })
+const told = (...messages: Message[]) => ({ messages, live: null, hasMore: false, approvals: [] })
+const sent = (runId: string, ...parts: MessagePart[]) => ({ ...message('assistant', parts, runId), threadId: 'main' })
 
 test('a task’s page starts with what it wrote to the owner', () => {
   const look = calls('mail_query', { query: 'is:unread' })
   const brief = message('user', [says('Look at the mail.')])
-  const s = taskStory(told(brief, message('assistant', [look, calls('mcp__igor__send_to_user', { text: 'Two mails.' }), says('Sent.')], 'r1')), false)
-  assert.deepEqual(s, { result: ['Two mails.'], fix: null, steps: [look, { ...says('Sent.'), private: true }], asked: 'Look at the mail.' })
-
-  // one that wasn't sent, and one with files: their steps stay
+  // one that wasn't sent: its step stays
   const no = calls('send_to_user', { text: 'x' }, 'denied')
-  const files = calls('send_to_user', { text: 'The ticket', files: ['ticket.pdf'] })
-  const other = taskStory(told(brief, message('assistant', [no, files], 'r1')), false)
-  assert.deepEqual([other.result, other.steps], [['The ticket'], [no, files]])
+  const ticket = { type: 'file', fileId: 'f1', name: 'ticket.pdf', mime: 'application/pdf', size: 1 } as const
+  const ok = { id: 'ap1', runId: 'r1', status: 'approved' } as Asks['approvals'][number]
+  const s = taskStory(
+    {
+      ...told(brief, message('assistant', [look, calls('mcp__igor__send_to_user', { text: 'Two mails.' }), no, says('Sent.')], 'r1')),
+      approvals: [ok, { ...ok, id: 'ap2', status: 'pending' }, { ...ok, id: 'ap0', runId: 'r0' }],
+    },
+    [sent('r0', says('An earlier try.')), sent('r1', says('Two mails.')), sent('r1', ticket), sent('r1', { type: 'action', action: 'take_over', title: 'I need you' })],
+    false,
+  )
+  assert.deepEqual(s, {
+    result: [
+      { text: 'Two mails.', files: [] },
+      { text: '', files: [ticket] },
+    ],
+    fix: null,
+    steps: [look, no, { ...says('Sent.'), private: true }],
+    answered: [ok],
+    asked: 'Look at the mail.',
+  })
 })
 
 test('a helper’s report is its result, and the last try counts', () => {
   const brief = message('user', [says('Find a hotel.')])
   const failed = message('system', [says('Claude is signed out.'), { type: 'action', action: 'sign_in_brain', target: 'claude', title: 'Sign in to Claude' }], 'r1')
-  assert.equal(taskStory(told(brief, failed), true).fix?.action, 'sign_in_brain')
-  const s = taskStory(told(brief, failed, message('assistant', [says('Casa do Jardim.')], 'r2')), true)
-  assert.deepEqual(s, { result: ['Casa do Jardim.'], fix: null, steps: [], asked: 'Find a hotel.' })
+  assert.equal(taskStory(told(brief, failed), [], true).fix?.action, 'sign_in_brain')
+  const s = taskStory(told(brief, failed, message('assistant', [says('Casa do Jardim.')], 'r2')), [], true)
+  assert.deepEqual(s, { result: [{ text: 'Casa do Jardim.', files: [] }], fix: null, steps: [], answered: [], asked: 'Find a hotel.' })
 })

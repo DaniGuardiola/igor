@@ -8,6 +8,7 @@ import type { ButtonLook } from '@screens/look'
 import { useViewer } from '../chat/viewer'
 import { Button as WebButton, buttonVariants } from './button'
 import { MoreHorizontal } from './icons'
+import { List } from './list'
 import { Menu as WebMenu } from './menu'
 import { Tooltip } from './tooltip'
 
@@ -37,6 +38,12 @@ const COLUMN = 'flex flex-col'
 const RING = 'outline-none focus-visible:ring-[3px] focus-visible:ring-ring'
 
 export function View({ className, children, label, role }: Box & { role?: 'list' | 'listitem' | 'group' | 'status' | 'alert' }) {
+  if (role === 'list')
+    return (
+      <List aria-label={label} className={cn(COLUMN, className)}>
+        {children}
+      </List>
+    )
   return (
     <div role={role} aria-label={label} className={cn(COLUMN, className)}>
       {children}

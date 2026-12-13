@@ -171,8 +171,8 @@ test('one they have: its own server is asked, on its page or with the password, 
   const t = setup(homeservers(), (p) => void passwords.push(p))
   iAmSam()
   try {
-    t.matrix.setup.start(ORIGIN)
-    await t.answer('An account for your assistant', { choice: 'have' })
+    t.matrix.setup.start(ORIGIN, { name: 'Wren' })
+    await t.answer('An account for Wren', { choice: 'have' })
     const ID = 'Its Matrix ID'
     for (const [id, error] of [
       ['@sam:example.org', 'That’s your own account.'],
@@ -239,8 +239,8 @@ test('one that is there already: taken as it is, refused when an assistant has i
     // signed out from the server's side: the same account and assistant, with a new session
     t.hs.tokens.clear()
     const old = getChannel(getDb(), first.id)!.config.dataDir
-    assert.throws(() => t.matrix.setup.start(ORIGIN, 'gone'), /not found/)
-    t.matrix.setup.start(ORIGIN, first.id)
+    assert.throws(() => t.matrix.setup.start(ORIGIN, { again: 'gone' }), /not found/)
+    t.matrix.setup.start(ORIGIN, { again: first.id })
     await t.onPage('Sign in on matrix.org', '@helper:matrix.org')
     const back = await t.ended()
     assert.deepEqual([back.id, back.agentId], [first.id, ada.id])
@@ -281,7 +281,7 @@ test('one that is in chats is only taken when they say so: it leaves them', asyn
   }
 })
 
-test('started again it goes on, unless it is about another account or the page would come back to the wrong address', async () => {
+test('started again it goes on, unless it is about another account or assistant or the page would come back to the wrong address', async () => {
   const AWAY = 'https://igor.example.org'
   const t = setup()
   iAmSam()
@@ -303,7 +303,12 @@ test('started again it goes on, unless it is about another account or the page w
     assert.equal((await back('Make the account')).origin, ORIGIN)
     assert.equal(t.matrix.setup.back(there.pathname.split('/').at(-1)!, 'once'), false, 'the old page is over')
 
-    t.matrix.setup.start(ORIGIN, id)
+    t.matrix.setup.start(ORIGIN, { name: 'Wren' })
+    await t.step('An account for Wren')
+    t.matrix.setup.start(ORIGIN, { name: 'Otto' })
+    await t.step('An account for Otto')
+
+    t.matrix.setup.start(ORIGIN, { again: id })
     assert.equal((await t.step('Sign in on matrix.org')).detail, '@helper:matrix.org')
   } finally {
     await t.done()

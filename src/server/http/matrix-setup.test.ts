@@ -48,10 +48,10 @@ test('the sign-in page may only send people back to igor itself', async () => {
     assert.equal((await ask('POST', '/api/matrix/setup', { origin })).status, 400, origin)
   assert.equal((await ask('POST', '/api/matrix/setup', { origin: here }, away)).status, 400)
   assert.equal((await ask('POST', '/api/matrix/setup', { origin: here })).status, 200)
-  assert.equal((await ask('POST', '/api/matrix/setup', { origin: 'https://igor.example.org', again: 'matrix-1' }, away)).status, 200)
+  assert.equal((await ask('POST', '/api/matrix/setup', { origin: 'https://igor.example.org', again: 'matrix-1', name: 'Wren' }, away)).status, 200)
   assert.deepEqual(started, [
-    [here, undefined],
-    ['https://igor.example.org', 'matrix-1'],
+    [here, {}],
+    ['https://igor.example.org', { again: 'matrix-1', name: 'Wren' }],
   ])
 })
 

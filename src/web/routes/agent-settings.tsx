@@ -84,7 +84,7 @@ function ProviderPage({ detail }: { detail: AgentDetail }) {
 
 function MatrixPage({ detail }: { detail: AgentDetail }) {
   const save = useSaveAgent(detail.agent.id)
-  const [dialog, open] = useMatrixDialog((a) => save.mutate({ matrixBotId: a.id }))
+  const [dialog, open] = useMatrixDialog(detail.agent.name, (a) => save.mutate({ matrixBotId: a.id }))
   return (
     <>
       <AgentMatrix detail={detail} onConnect={open} />

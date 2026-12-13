@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Find Hub",
-  "about": "Your Google Find Hub tracker tags.",
+  "about": "Google’s tracker tags: find them, ring them.",
   "category": "other",
   "unofficial": true,
   "via": "GoogleFindMyTools",

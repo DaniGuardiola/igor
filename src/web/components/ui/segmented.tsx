@@ -64,7 +64,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, k
             className={cn(
               'relative inline-flex h-8 items-center justify-center rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5',
               on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-              compact ? 'flex-1 max-sm:px-2' : 'min-w-0 flex-auto',
+              compact ? 'flex-1 max-sm:px-2' : 'min-w-0 flex-auto max-[360px]:px-2',
             )}
           >
             {on ? (

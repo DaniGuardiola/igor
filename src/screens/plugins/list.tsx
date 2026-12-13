@@ -41,10 +41,10 @@ export function PluginList({ place, onConnect, onOwn }: ListProps) {
     return out
   }, [connectors.data, plugins.data])
 
-  // those that need the owner first, as it is now; what's shown already stays where it is
+  // those that need the owner first, as it is now; what's shown already stays where it is, also what's just been connected
   const order = useMemo(() => {
     const had = (connectors.data ?? []).toSorted((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || byName(a, b))
-    const now = had.filter(isYours).map((c) => c.id)
+    const now = had.filter((c) => isYours(c) && !rest.includes(c.id)).map((c) => c.id)
     const others = [...all.keys()].filter((id) => !now.includes(id))
     return { yours: steady(yours, now), rest: steady(rest, others) }
   }, [connectors.data, all, yours, rest])
@@ -57,23 +57,20 @@ export function PluginList({ place, onConnect, onOwn }: ListProps) {
     return q.error ? <LoadError text={humanError(q.error)} onRetry={() => void q.refetch()} loading={q.isFetching} /> : <Loading />
   }
   const shown = (ids: string[]) => ids.flatMap((id) => all.get(id) ?? []).filter((p) => found(searched, p))
-  const mine = shown(order.yours) as ConnectorInfo[]
+  const mine = shown(order.yours)
   const others = shown(order.rest)
+  const row = (p: ConnectorInfo | PluginInfo) => ('state' in p && isYours(p) ? <Mine key={p.id} c={p} agents={agents} onConnect={onConnect} /> : <Other key={p.id} p={p} onConnect={onConnect} />)
   return (
     <View className="gap-4">
       <Input label="Search plugins" placeholder="Search" kind="name" value={query} onChange={setQuery} />
       {mine.length ? (
         <View role="list" label="Connected" className={BOX}>
-          {mine.map((c) => (
-            <Mine key={c.id} c={c} agents={agents} onConnect={onConnect} />
-          ))}
+          {mine.map(row)}
         </View>
       ) : null}
       {others.length ? (
         <View role="list" label="More" className={BOX}>
-          {others.map((p) => (
-            <Other key={p.id} p={p} onConnect={onConnect} />
-          ))}
+          {others.map(row)}
         </View>
       ) : null}
       {!mine.length && !others.length ? <Empty title={`Nothing for “${searched.trim()}”`} /> : null}

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Notion",
-  "about": "Your pages, databases and meeting notes.",
+  "about": "Pages, databases and meeting notes.",
   "category": "notes",
   "try": "What did we decide in the last meeting notes?",
   "server": {

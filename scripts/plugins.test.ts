@@ -123,6 +123,21 @@ test('one that can not be read does not keep the others from being checked', asy
   assert.deepEqual(wrong.ours, [])
 })
 
+test('somebody else’s is checked like one, while it is written in a repository of its own in plugins/', async () => {
+  const root = checkout()
+  const wrong = async () => (await check(['waves'], { tests: false }, root)).waves.join()
+  create('waves', 'server', root)
+  const dir = path.join(root, 'plugins/waves')
+  assert.equal(await wrong(), '')
+  git(dir, 'init', '-q')
+  assert.match(await wrong(), /LICENSE/)
+  fs.writeFileSync(path.join(dir, 'LICENSE'), 'MIT License\n')
+  assert.equal(await wrong(), '', 'its own id isn’t taken')
+  const json = path.join(dir, 'igor.json')
+  fs.writeFileSync(json, fs.readFileSync(json, 'utf8').replace('"Waves"', '"Our’s"'))
+  assert.match(await wrong(), /reads like Ours/)
+})
+
 test('what `new` makes passes the rules and the formatter', { timeout: 60_000 }, async () => {
   const root = checkout()
   create('waves', 'code', root)

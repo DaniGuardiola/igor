@@ -1,7 +1,7 @@
 // Folds a thread's stored messages plus its live AG-UI event log into what the chat renders.
 // Pure and synchronous so it can be tested offline. Raw events are never kept: each one is applied
 // to the fold and dropped, so memory stays bounded by what is on screen.
-import type { MessagesPage } from '@shared/api'
+import type { MessagesPage, TurnOutcome } from '@shared/api'
 import { isToolDenied, isToolError } from '@shared/tool-result'
 import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type Takeover, type ThreadEvent, type ToolWords } from '@shared/types'
 
@@ -41,7 +41,7 @@ export interface ThreadState {
   approvals: Approval[]
   takeovers: Takeover[]
   /** runs that ended badly, keyed by runId, shown as a quiet marker after the turn */
-  outcomes: Record<string, { status: 'error' | 'interrupted'; error: string | null }>
+  outcomes: Record<string, TurnOutcome>
   /** runs whose final (folded) assistant message is stored: their late events are ignored */
   foldedRuns: Record<string, true>
   /** emoji reactions the agent put on messages (igor.reaction), keyed by message id */
@@ -55,7 +55,7 @@ export interface ThreadState {
 
 export type ThreadAction =
   | { type: 'reset'; page: MessagesPage }
-  | { type: 'prepend'; messages: Message[]; hasMore: boolean }
+  | { type: 'prepend'; page: MessagesPage }
   | { type: 'append'; page: MessagesPage }
   | { type: 'events'; events: ThreadEvent[] }
   | { type: 'upsertMessage'; message: Message }
@@ -94,11 +94,10 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
       const messages = sortMessages(dedupe([...older, ...action.page.messages]))
       return {
         ...emptyThread,
-        // keep what isn't in the page but known already (approvals and takeovers are loaded separately)
-        approvals: state.approvals,
+        // keep what isn't in the page but known already (what waits for the person is loaded separately)
+        ...withTurns(state, action.page),
         takeovers: state.takeovers,
         reactions: state.reactions,
-        outcomes: state.outcomes,
         messages,
         foldedRuns: foldedFromPage(messages, action.page.running),
         running: action.page.running && !action.page.hasNewer,
@@ -111,15 +110,24 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     case 'append': {
       const { page } = action
       const messages = sortMessages(dedupe([...state.messages, ...page.messages]))
-      return { ...state, messages, foldedRuns: foldedFromPage(messages, page.running), running: page.running && !page.hasNewer, lastSeq: page.lastSeq, hasNewer: page.hasNewer }
+      return {
+        ...state,
+        ...withTurns(state, page),
+        messages,
+        foldedRuns: foldedFromPage(messages, page.running),
+        running: page.running && !page.hasNewer,
+        lastSeq: page.lastSeq,
+        hasNewer: page.hasNewer,
+      }
     }
     case 'prepend': {
       const known = new Set(state.messages.map((m) => m.id))
-      const older = action.messages.filter((m) => !known.has(m.id))
+      const { page } = action
+      const older = page.messages.filter((m) => !known.has(m.id))
       // older pages hold only finished runs
       const foldedRuns = { ...state.foldedRuns }
       for (const m of older) if (m.role === 'assistant' && m.runId) foldedRuns[m.runId] = true
-      return { ...state, messages: sortMessages([...older, ...state.messages]), foldedRuns, hasMore: action.hasMore }
+      return { ...state, ...withTurns(state, page), messages: sortMessages([...older, ...state.messages]), foldedRuns, hasMore: page.hasMore }
     }
     case 'events': {
       let s = state
@@ -133,7 +141,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     case 'upsertMessage':
       return upsertMessage(state, action.message)
     case 'upsertApproval':
-      return { ...state, approvals: upsertById(state.approvals, action.approval) }
+      return { ...state, approvals: upsertApproval(state.approvals, action.approval) }
     case 'upsertTakeover':
       return { ...state, takeovers: upsertById(state.takeovers, action.takeover) }
     case 'answered':
@@ -144,6 +152,12 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
       }
   }
 }
+
+/** what a page says about its turns */
+const withTurns = (s: ThreadState, page: MessagesPage) => ({
+  approvals: page.approvals.reduce(upsertApproval, s.approvals),
+  outcomes: { ...s.outcomes, ...page.outcomes },
+})
 
 const isOpen = (t: Takeover) => t.status === 'requested' || t.status === 'active'
 
@@ -242,8 +256,8 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       const m = value as Message
       if (!m?.id) return s
       if (s.messages.some((x) => x.id === m.id)) return s
-      // A message that arrives while a turn is live is shown inside that turn, where the agent took it.
-      if (s.live && s.live.status === 'running' && !s.live.interjections.some((i) => i.message.id === m.id)) {
+      // A message that arrives while a turn is live is shown inside that turn, where it was written.
+      if (s.live && !s.live.interjections.some((i) => i.message.id === m.id)) {
         return {
           ...s,
           live: { ...s.live, interjections: [...s.live.interjections, { at: s.live.parts.length, message: m }] },
@@ -259,7 +273,7 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
     case IgorEvent.approval: {
       const a = value as Approval
       if (!a?.id) return s
-      return { ...s, approvals: upsertById(s.approvals, a) }
+      return { ...s, approvals: upsertApproval(s.approvals, a) }
     }
     case IgorEvent.takeover: {
       const t = value as Takeover
@@ -271,14 +285,14 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       return { ...s, activity: text && text.trim() ? text.trim() : null }
     }
     case IgorEvent.run: {
-      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; private?: boolean }
+      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; at?: string; private?: boolean }
       const id = v.runId ?? runId
       if (v.status === 'running') {
         const next = startRun(s, id)
         // private: a turn the owner didn't start; false again once they write into it (then it's theirs)
         return next.live && next.live.runId === id && !!next.live.private !== !!v.private ? { ...next, live: { ...next.live, private: !!v.private } } : next
       }
-      if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null)
+      if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null, v.at)
       return s
     }
     case IgorEvent.action: {
@@ -321,9 +335,9 @@ function asActionPart(v: unknown): ActionPart | null {
 
 const sameAction = (a: ActionPart, b: ActionPart) => a.action === b.action && a.target === b.target && a.title === b.title
 
-/** Tool steps the chat never shows: show_action is shown as its card instead. */
+/** Tool steps the chat never shows: show_action is shown as its card instead, and looking up a tool isn't work for anybody. */
 export function isHiddenTool(name: string): boolean {
-  return /(^|__)show_action$/.test(name)
+  return /(^|__)(show_action|ToolSearch)$/.test(name)
 }
 
 // --- runs ------------------------------------------------------------------------------------
@@ -395,7 +409,7 @@ function startRun(s: ThreadState, runId: string | null): ThreadState {
   return { ...base, running: true, activity: null, live: newLive(runId) }
 }
 
-function endRun(s: ThreadState, runId: string | null, status: Exclude<RunOutcome, 'running'>, error: string | null): ThreadState {
+function endRun(s: ThreadState, runId: string | null, status: Exclude<RunOutcome, 'running'>, error: string | null, at = new Date().toISOString()): ThreadState {
   // The run ended right after a same-run assistant message with nothing streamed in between: take
   // that message as the run's final one (it came before RUN_FINISHED). If it was really a tool
   // delivery, the final message follows at once and is simply added.
@@ -411,7 +425,7 @@ function endRun(s: ThreadState, runId: string | null, status: Exclude<RunOutcome
   }
   const key = runId ?? next.live?.runId
   if (key && (status === 'error' || status === 'interrupted')) {
-    next = { ...next, outcomes: { ...next.outcomes, [key]: { status, error } } }
+    next = { ...next, outcomes: { ...next.outcomes, [key]: { status, error, at } } }
   }
   // Nothing was said and nothing was done: drop the empty live turn.
   if (next.live && next.live.status !== 'running' && next.live.parts.length === 0) {
@@ -571,6 +585,11 @@ function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
   const copy = list.slice()
   copy[i] = item
   return copy
+}
+
+/** what was answered stays answered, also when its asking is told once more */
+function upsertApproval(list: Approval[], a: Approval): Approval[] {
+  return a.status === 'pending' && list.some((x) => x.id === a.id && x.status !== 'pending') ? list : upsertById(list, a)
 }
 
 // --- helpers ---------------------------------------------------------------------------------

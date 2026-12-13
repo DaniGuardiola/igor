@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Fastmail",
-  "about": "Your mail, calendars, contacts and notes at Fastmail.",
+  "about": "Mail, calendars, contacts and notes.",
   "category": "mail",
   "try": "Did anything important come in today?",
   "server": {

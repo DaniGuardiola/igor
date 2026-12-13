@@ -56,7 +56,7 @@ test('igor restarted in the middle: the chat says so, the owner hears which task
   k.s.threads.addMessage({ threadId: cut.id, role: 'user', parts: [{ type: 'text', text: 'pay it' }], source: 'schedule', runId: null })
   running.run('cut-task', cut.id, 'schedule', new Date().toISOString())
   const queued = k.s.threads.createTask(agent.id, 'Parcel', null, { kind: 'watch', id: 'w' })
-  k.s.threads.addMessage({ threadId: queued.id, role: 'user', parts: [{ type: 'text', text: 'tell them' }], context: '[watch “Parcel”: email-received]\n', source: 'watch', runId: null })
+  k.s.threads.addMessage({ threadId: queued.id, role: 'user', parts: [{ type: 'text', text: 'tell them' }], context: '[watch “Parcel”: email-received]\n', source: 'watch', runId: null, waits: true })
   await k.dispose()
 
   const k2 = makeServices()

@@ -9,6 +9,7 @@ does the rest: tests, builds, signs, notarizes and publishes the app, and tells 
 - [When the certificate expires](#when-the-certificate-expires)
 - [How it works](#how-it-works)
 - [Try it without releasing](#try-it-without-releasing)
+- [Plugins](#plugins)
 
 ## Make a release
 
@@ -142,3 +143,25 @@ scripts/app/release-package.sh --ad-hoc   # build/release/igor.dmg, for this Mac
 
 Pull requests do the same ([app workflow](../.github/workflows/app.yml)), and keep the DMG for three days. To
 open that one, allow it under **System Settings → Privacy & Security → Open Anyway**.
+
+## Plugins
+
+They go out on their own, not with the app: igor reads them from the branch `plugins`, every few hours. The
+[publish workflow](../.github/workflows/plugins-publish.yml) brings it up to date with each push to `main` that touches `plugins/` or
+`registry/`. There is nothing to set up: it makes the branch the first time.
+
+- **One of igor's own** (`plugins/<id>/`): what is on `main` is what everybody gets. Raise `version` in its `igor.json` with every
+  change, because its page shows it. The built-in ones (`"builtin": true`) come with the app.
+- **Somebody else's** is a pull request with one file, `registry/<id>.json`. The
+  [check workflow](../.github/workflows/plugins-check.yml) writes in its summary what's new in it: the code, what it can do, the hosts
+  it reaches. Read that. Merging it approves exactly that version and no later one.
+- **To pull one**, add it to `registry/pulled.json` on `main`, with why. The reason is shown to whoever has it:
+
+  ```json
+  { "holidays": "It sent what you asked to another company." }
+  ```
+
+  It stops in every igor within hours. Take the line out to allow it again.
+
+`bun plugins publish <folder>` does the same on your Mac, into any folder. Serve that one, and an igor started with
+`IGOR_PLUGINS=<its address>` reads it instead.

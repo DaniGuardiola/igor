@@ -24,7 +24,7 @@ export const ChatItem = memo(
       </View>
     </ChatAgent>
   ),
-  (a, b) => a.item === b.item && a.agent === b.agent && a.thread.id === b.thread.id && a.thread.always === b.thread.always,
+  (a, b) => a.item === b.item && a.agent === b.agent && a.thread.id === b.thread.id,
 )
 
 /** a line belongs to what's above it */
@@ -35,7 +35,7 @@ function gap(item: TimelineItem): string {
 }
 
 function Item({ item, thread, agent, Frame }: ItemProps) {
-  const card = (a: Approval) => <ApprovalCard key={a.id} approval={a} threadId={thread.id} always={thread.always.includes(a.id)} onResolve={(ok, always) => thread.resolveApproval(a.id, ok, always)} />
+  const card = (a: Approval) => <ApprovalCard key={a.id} approval={a} threadId={thread.id} onResolve={(ok, always) => thread.resolveApproval(a.id, ok, always)} />
   switch (item.kind) {
     case 'day':
       return <DayMarker label={item.label} />

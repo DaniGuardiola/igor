@@ -27,14 +27,14 @@ export function useProviderDialog(): [dialog: ReactNode, open: (b: BrainStatus, 
   return [asked && brain ? <ProviderDialog brain={brain} again={asked.again} onClose={close} /> : null, (b, { again = false, onConnected } = {}) => setAsked({ id: b.id, again, onConnected })]
 }
 
-/** `onAdded`: there's a new account (also when the dialog is closed before it says so) */
-export function useMatrixDialog(onAdded?: (a: MatrixAccount) => void): [dialog: ReactNode, open: (again?: string) => void] {
+/** `name`: the assistant's it's for. `onAdded`: there's a new account (also when the dialog is closed before it says so) */
+export function useMatrixDialog(name?: string, onAdded?: (a: MatrixAccount) => void): [dialog: ReactNode, open: (again?: string) => void] {
   const [asked, setAsked] = useState<{ again?: string } | null>(null)
   const close = () => setAsked(null)
   return [
     asked ? (
       <ConnectDialog what="matrix" title="Matrix" onClose={close}>
-        <ConnectMatrix again={asked.again} onAdded={asked.again ? undefined : onAdded} onDone={close} />
+        <ConnectMatrix again={asked.again} name={name} onAdded={asked.again ? undefined : onAdded} onDone={close} />
       </ConnectDialog>
     ) : null,
     (again) => setAsked({ again }),

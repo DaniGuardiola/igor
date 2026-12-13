@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Canva",
-  "about": "Your designs: find them, make new ones, export them.",
+  "about": "Designs: find, make and export them.",
   "category": "media",
   "try": "Make an invitation for a dinner on Saturday.",
   "server": {

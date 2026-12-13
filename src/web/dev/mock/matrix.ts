@@ -36,13 +36,16 @@ function listMatrix(): MatrixAccount[] {
     }
   })
 }
+/** which account, and for whom */
+let asked = ''
 const matrixNow = () => ({ step: running.get('matrix')?.step ?? null, added: matrixAdded })
 
 export function matrixRoutes(app: Hono) {
   app.get('/api/matrix/accounts', (c) => c.json(listMatrix()))
   app.get('/api/matrix/setup', (c) => c.json(matrixNow()))
   app.post('/api/matrix/setup', async (c) => {
-    const { again } = (await c.req.json()) as { again?: string }
+    const { again, name } = (await c.req.json()) as { again?: string; name?: string }
+    if (asked !== (asked = `${again} ${name}`)) stop('matrix')
     matrixAdded = null
     begin(
       'matrix',
@@ -57,7 +60,7 @@ export function matrixRoutes(app: Hono) {
           matrixAdded = old
           return
         }
-        const userId = await flows.matrix(f, profile()?.matrixUserId ?? null, setMatrixId)
+        const userId = await flows.matrix(f, profile()?.matrixUserId ?? null, setMatrixId, name)
         matrixAdded = { id: nid('mx-'), userId, homeserver: 'https://matrix-client.matrix.org', agentId: null, inUseBy: null, state: 'waiting', detail: 'Accept the invite in Element.' }
         matrixAccounts.push(matrixAdded)
       },

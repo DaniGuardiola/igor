@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { humanError } from '@client/api'
 import { joinArgs } from '@client/shell-args'
 import { host } from '@client/host'
-import { isBroken, isYours, lineOf, updateSays, useCheck, useDisconnect, useGive, useTakeUpdate, useWho } from '@client/plugins'
+import { isBroken, isYours, lineOf, updateSays, useCheck, useDisconnect, useGive, useTakeUpdate, useWho, whoseOf } from '@client/plugins'
 import { useConnectorToggle } from '@client/queries'
 import { IconTile } from '@screens/connect/parts'
 import type { ConnectorDetail, CustomTransport } from '@shared/types'
@@ -34,7 +34,9 @@ export function PluginView({ c, onConnect, onEdit }: PageProps) {
             {c.name}
           </Text>
           {maker ? <Text className="mt-0.5 text-[13.5px] text-muted-foreground">{maker}</Text> : null}
-          {isMine && c.state !== 'disabled' && !isBroken(c) && !c.update ? <Text className="mt-0.5 text-[14.5px] break-words text-muted-foreground">{lineOf(c)}</Text> : null}
+          {isMine && c.state !== 'disabled' && !isBroken(c) && !c.update ? (
+            <Text className="mt-0.5 text-[14.5px] break-words text-muted-foreground">{c.state === 'starting' ? lineOf(c) : whoseOf(c)}</Text>
+          ) : null}
         </View>
         {!isMine ? <Button onPress={() => onConnect()}>Connect</Button> : isStopped(c) || c.state === 'disabled' ? null : <More c={c} onConnect={onConnect} />}
       </View>
@@ -158,7 +160,7 @@ function More({ c, onConnect }: PageProps) {
       <Menu
         label="More"
         items={[
-          !!c.link && { label: 'Use another account', onPress: () => onConnect(true) },
+          !!c.link && { label: c.link.again, onPress: () => onConnect(true) },
           c.custom ? { label: 'Turn off', onPress: () => toggle.mutate({ id: c.id, enabled: false }) } : { label: 'Disconnect', onPress: () => setLeaving(true), destructive: true },
         ]}
       />

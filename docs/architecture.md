@@ -153,9 +153,11 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   - `context` is what only the model reads, before the text: what started a task, which agent wrote, a helper's report, how a
     takeover ended. One without parts is nothing but that, and no app shows it.
   - `taskId` is the task whose run sent it into the chat (not stored: the run knows its thread).
-  - What the owner writes while a turn streams goes into that turn (`steer`), one message at a time, and leaves an
-    `interjection` part where it came. One that is refused, or taken by a turn that then fails, waits for the next turn, in
-    the order it was written, and leaves none.
+  - What the owner or another assistant writes while a turn streams leaves an `interjection` part where it came, and goes
+    into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
+    next turn, in the order it was written.
+  - `waits`: no turn has taken it yet. After a restart those go on, for three days. A turn a restart cut off doesn't: its chat
+    says so, and whoever started it hears it (the owner for a schedule or a watch, the parent for a helper).
   - What went wrong is a system message with `problem` (`threads/problem.ts`): one sentence, and a card for signing in when
     that's the way out.
 - **event**: threadId, seq, runId, type, data (JSON). Append-only AG-UI event log of runs, used to
@@ -163,6 +165,9 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   older than 2 days are deleted (messages remain).
 - **run**: id, threadId, trigger, status (`running`|`done`|`error`|`interrupted`), startedAt, endedAt,
   error.
+
+A page of messages (`MessagesPage`) also has the approvals of that time that don't wait any more, and how its turns ended when
+they failed or were stopped, so a chat reads the same on every device and after a reload.
 
 ## Streaming (AG-UI)
 
@@ -183,7 +188,7 @@ Besides brain events, igor emits `CUSTOM` events:
 | `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web); not one with nothing to show |
 | `igor.message` | a stored assistant/system message (final, folded) |
 | `igor.approval` | `Approval` (requested / resolved); a task's is in the agent's main thread, too |
-| `igor.run` | `{ runId, status }` run lifecycle (running, done, error, interrupted) |
+| `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted) |
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
 
@@ -300,6 +305,7 @@ built-in ones (`plugins/builtin.ts`), which need the whole Mac and run inside ig
 sandbox (`plugins/sandbox.ts`) that reaches only the hosts they name (`plugins/way-out.ts`); and the owner's own. What each can do is
 in the `igor.json` of its folder in `plugins/`. The index and the packs come from the branch `plugins` of igor's repository, and an
 older copy with the app (`plugins/catalogue.ts`). `plugins/follow.ts` keeps what is installed at the version the index names.
+[plugins.md](plugins.md) is for who writes one, [releasing.md](releasing.md#plugins) for who lets them in.
 
 Catalog of connector definitions (id, name, icon, description, how to connect it, how to launch its MCP server or its own tools,
 health check, per-tool effects). A built-in is on when somebody is connected (`linked` in its `config.json`), and the owner's
@@ -326,6 +332,10 @@ backoff, stopped after 15 min idle.
   ports it listens on, and takes the certificate from there. Bridge shows the owner every wrong login, so igor tries a refused
   one only once more.
 - **Health** says what is wrong and, if something helps, what (`Health.fix`): connect again, or open the app on the Mac.
+- **Sign-ins that run out** (`Linked.ends`): a week before, the plugin's page offers to renew it, and an assistant who uses it says so
+  once in their chat. That needs no model.
+- **Very many tools** don't fill a conversation. ChatGPT's Codex always looks tools up when it needs them. For Claude, the smallest
+  plugins are in view until `ROOM` (`brains/claude-mcp.ts`) is full, and of the others it sees only the names until it looks them up.
 - `bank` ran inside igor once: at a start, `plugins/moved.ts` gives a sign-in from then to the plugin.
 
 The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are
@@ -378,8 +388,8 @@ igor's `agents/`, `shared/`, `files/` and `history.git` folders and `computer/ru
 Colima, Lima and docker is in igor's home (`COLIMA_HOME`, `DOCKER_CONFIG`; `toolEnv()` in `docker.ts`), so
 it can't clash with the person's own and goes when that folder goes. macOS limits the length of a
 socket's path, so a very long `IGOR_HOME` is refused with a message. Override in `settings.json`
-under `computer.vm`. An existing VM that differs is never restarted on its own; the owner applies the
-change with `POST /api/computer/apply-vm-config`.
+under `computer.vm`. An existing VM that differs is never restarted on its own: Computer, Health says
+so, with a button that restarts it (`POST /api/computer/apply-vm-config`).
 
 **The image** (`computer/image.ts`, `image-hash.ts`). The computer runs `igor-computer:<sha12>`, a
 content hash of `computer/`. igor pulls it prebuilt from `ghcr.io/daniguardiola/igor-computer`

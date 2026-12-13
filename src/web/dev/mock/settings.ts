@@ -73,6 +73,8 @@ export function settingsRoutes(app: Hono) {
     return c.json(serviceStatus())
   })
   app.post('/api/service/open-browser', (c) => c.json({ ok: true }))
+  app.post('/api/service/sign-in-link', (c) => c.json({ url: `${serviceStatus().address}/?code=mock` }))
+  app.post('/api/service/stop', (c) => c.json({ ok: true }))
   app.get('/api/service/command', (c) => c.json(command))
   app.post('/api/service/command', (c) => c.json((command = { ...command, path: command.target })))
   app.get('/api/phones', (c) => c.json(phones.map((p) => ({ ...p, here: p.here || p.id === c.req.header(PHONE_HEADER) }))))

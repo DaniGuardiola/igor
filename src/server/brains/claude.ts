@@ -21,7 +21,7 @@ import type { Services } from '../services'
 import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessionOptions } from './types'
 import { AsyncQueue } from './queue'
 import { claudeErrorMessage, classifyClaudeCode, classifyText, WAITING_DETAIL, type BrainErrorClass } from './errors'
-import { igorSdkServer } from './claude-mcp'
+import { igorSdkServer, lookedUp } from './claude-mcp'
 import { askClaude, forgetKey, knownAccount, leavePlan, leaving, planEnded, readKey, rememberPlan, saveKey, signOutThere, tryKey, usePlan, type Asked } from './claude-account'
 import { AuthLogin, type LoginProcess } from './claude-login'
 import { appendStderr, CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, claudeExec, claudeSessionName, redactTokens, stderrText } from './claude-spawn'
@@ -80,8 +80,6 @@ export function claudeEnv(): Record<string, string> {
     CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
     DISABLE_AUTOUPDATER: '1',
-    // Every igor tool stays in view instead of behind a tool search.
-    ENABLE_TOOL_SEARCH: 'false',
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: '150000',
     // Fail fast to igor's health handling instead of retrying an outage for minutes.
     CLAUDE_CODE_MAX_RETRIES: '3',
@@ -415,10 +413,13 @@ export class ClaudeSession implements BrainSession {
     if (this.q) return
     this.stderrRaw = ''
     const input = new AsyncQueue<SDKUserMessage>()
+    // with it on, Claude's own web tools have to be looked up, too
+    const search = lookedUp(this.opts.tools).size > 0
+    const native = search ? [...NATIVE_TOOLS, 'ToolSearch'] : NATIVE_TOOLS
     const options: Options = {
       // the image's pinned CLI, started by spawnProcess inside the computer (never on the Mac)
       pathToClaudeCodeExecutable: CLAUDE_IN_COMPUTER,
-      env: claudeEnv(),
+      env: { ...claudeEnv(), ENABLE_TOOL_SEARCH: String(search) },
       cwd: this.cwd,
       additionalDirectories: [this.agentDir, paths.shared, paths.files, '/config', '/tmp'],
       // SDK isolation: no user/project settings, CLAUDE.md or auto memory from the computer's config dir
@@ -426,8 +427,8 @@ export class ClaudeSession implements BrainSession {
       settings: { autoMemoryEnabled: false, autoDreamEnabled: false },
       strictMcpConfig: true,
       systemPrompt: this.opts.systemPrompt,
-      tools: NATIVE_TOOLS,
-      allowedTools: [...NATIVE_TOOLS, `mcp__${MCP_SERVER}`],
+      tools: native,
+      allowedTools: [...native, `mcp__${MCP_SERVER}`],
       // No permission prompts: the computer is the agent's own; igor gates risky tools inside them (approvals).
       permissionMode: 'dontAsk',
       mcpServers: {

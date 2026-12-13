@@ -67,7 +67,7 @@ function There({ c, onAgain }: { c: ConnectorInfo; onAgain: () => void }) {
         </Button>
       ) : null}
       <Button size={open ? 'sm' : 'lg'} variant={open ? 'quiet' : 'outline'} onPress={onAgain}>
-        Use another account
+        {c.link?.again}
       </Button>
       <Button variant="quiet" size="sm" loading={disconnect.isPending} onPress={() => disconnect.mutate(undefined, { onError: (e) => host.error(humanError(e)) })}>
         Disconnect

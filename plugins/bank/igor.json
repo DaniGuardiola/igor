@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Banks",
-  "about": "Your bank accounts, to look at only.",
+  "about": "Balances and transactions, to look at only.",
   "category": "money",
   "via": "Enable Banking",
   "noun": "the bank",
+  "again": "Add, renew or remove a bank",
   "try": "What did I spend on groceries this month?",
   "hosts": ["api.enablebanking.com"],
   "tools": {

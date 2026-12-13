@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Proton Mail",
-  "about": "Your Proton Mail through Proton Mail Bridge.",
+  "about": "Proton Mail, through its Bridge app.",
   "category": "mail",
   "via": "Proton Mail Bridge",
   "noun": "mail",

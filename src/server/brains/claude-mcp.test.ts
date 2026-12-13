@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { ToolContext, ToolDef } from '../tools/types'
-import { IGOR_TOOL_TIMEOUT_MS, igorSdkServer } from './claude-mcp'
+import { IGOR_TOOL_TIMEOUT_MS, igorSdkServer, lookedUp } from './claude-mcp'
 
 const tool: ToolDef = {
   name: 'echo',
@@ -116,5 +116,27 @@ test('a slow tool call sends progress heartbeats', async () => {
   const r = await client.callTool({ name: 'echo', arguments: { text: 'x' } }, undefined, { onprogress: (p) => beats.push(p.progress) })
   assert.deepEqual(r.content, [{ type: 'text', text: 'done' }])
   assert.ok(beats.length >= 3, `expected heartbeats, got ${beats.length}`)
+  await client.close()
+})
+
+test('a plugin with very many tools is looked up, the rest stays in view', async () => {
+  const of = (origin: string, n: number, about = 200): ToolDef[] => Array.from({ length: n }, (_, i) => ({ ...tool, name: `${origin}_${i}`, origin, description: 'x'.repeat(about) }))
+  const own = of('igor', 60, 1000)
+  assert.deepEqual([...lookedUp([...own, ...of('mail', 11), ...of('weather', 2)])], [], 'igor’s own don’t count')
+  // 100 and 40 of them don’t fit together: the big one goes, however they’re ordered
+  const tools = [...own, ...of('linear', 100), ...of('mail', 11), ...of('home', 40)]
+  assert.deepEqual([...lookedUp(tools)], ['linear'])
+  assert.deepEqual([...lookedUp(of('github', 51, 1000))], ['github'], 'too big on its own')
+
+  const client = await connect(
+    igorSdkServer(
+      'igor',
+      tools,
+      async () => ({ content: [] }),
+      () => null,
+    ),
+  )
+  const inView = (await client.listTools()).tools.filter((t) => t._meta?.['anthropic/alwaysLoad'])
+  assert.deepEqual([...new Set(inView.map((t) => t.name.split('_')[0]))], ['igor', 'mail', 'home'])
   await client.close()
 })

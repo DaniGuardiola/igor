@@ -25,6 +25,9 @@ const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
 /** Sources whose text the owner wrote themselves (a steered one is presented to the model as their words) */
 const OWNER_WROTE = new Set<MessageSource>(['web', 'matrix'])
 
+/** why a helper didn't finish */
+const RESTARTED = 'igor restarted'
+
 const SOURCE_LABEL: Record<MessageSource, string> = {
   web: 'web',
   matrix: 'matrix',
@@ -262,7 +265,7 @@ export function createConversation(
   const db = () => getDb()
   const tz = () => ownerTimezone()
 
-  queueMicrotask(recoverAfterCrash)
+  queueMicrotask(recoverCutOff)
   const offBus = bus.on((e) => {
     if (e.type === 'brains.changed' || e.type === 'computer.changed') void resumeHeld()
   })
@@ -313,73 +316,80 @@ export function createConversation(
   const working = (a: Actor) => !!a.run || (a.queue.length > 0 && !held.has(a.threadId))
   const isBackground = (src: MessageSource) => src === 'schedule' || src === 'watch'
 
-  /** Runs stuck as "running" from before a restart: mark them interrupted and say so. Tasks that never started run now. */
-  function recoverAfterCrash() {
+  /** whether an input still waits for a turn that takes it: after a restart those go on */
+  function setWaits(items: QueuedInput[], waits: boolean) {
+    for (const { message } of items)
+      db()
+        .prepare('UPDATE message SET waits = ? WHERE id = ?')
+        .run(waits ? 1 : 0, message.id)
+  }
+
+  /** a stored message, as a turn takes it */
+  function inputOf(message: Message): QueuedInput {
+    const files = getFiles(message.parts.flatMap((p) => (p.type === 'file' ? [p.fileId] : [])))
+    const thread = message.source === 'takeover' ? s.threads.get(message.threadId) : null
+    return { message, files, kind: 'message', ...(thread?.kind === 'task' ? { trigger: takeoverTrigger(thread) } : {}) }
+  }
+
+  /** Runs still "running" when igor stopped or was killed: mark them interrupted and say so. What no turn had taken yet goes on. */
+  function recoverCutOff() {
+    let waiting: Message[] = []
     try {
+      // before anybody is told anything, which waits, too
+      waiting = stillWaiting()
       const stale = db().prepare(`SELECT id, thread_id, trigger FROM run WHERE status = 'running'`).all() as { id: string; thread_id: string; trigger: MessageSource }[]
       if (stale.length) {
         const ts = now()
-        db().prepare(`UPDATE run SET status = 'interrupted', error = 'igor restarted', ended_at = ? WHERE status = 'running'`).run(ts)
+        db().prepare(`UPDATE run SET status = 'interrupted', error = ?, ended_at = ? WHERE status = 'running'`).run(RESTARTED, ts)
         db().prepare(`UPDATE thread SET status = 'idle' WHERE status = 'running'`).run()
         for (const threadId of new Set(stale.map((r) => r.thread_id))) {
           if (!s.threads.get(threadId)) continue
           const runId = stale.findLast((r) => r.thread_id === threadId)!.id
           deliver(threadId, { role: 'system', parts: problem('igor restarted, so this didn’t finish.'), source: 'system', runId })
           // whoever saw it start sees it end
-          for (const r of stale) if (r.thread_id === threadId) custom(threadId, r.id, IgorEvent.run, { runId: r.id, status: 'interrupted' })
+          for (const r of stale) if (r.thread_id === threadId) custom(threadId, r.id, IgorEvent.run, { runId: r.id, status: 'interrupted', at: ts })
         }
-        tellCutOff(stale)
+        // one that goes on with what waits for it says itself what came of it; what the owner wrote to it is between the two
+        tellCutOff(stale.filter((r) => !waiting.some((m) => m.threadId === r.thread_id && !USER_SOURCES.has(m.source))))
         log.info(`marked ${stale.length} unfinished runs as interrupted`)
       }
     } catch (e) {
-      log.warn('crash recovery failed', e)
+      log.warn('could not end what the restart cut off', e)
     }
-    try {
-      requeueUnstarted()
-    } catch (e) {
-      log.warn('could not queue the tasks that never started', e)
+    for (const m of waiting) {
+      const a = actorFor(m.threadId)
+      if (a.queue.some((q) => q.message.id === m.id)) continue
+      enqueue(a, inputOf(m))
+      pump(a)
     }
+    if (waiting.length) log.info(`${waiting.length} messages from before the restart go on`)
+  }
+
+  /** What no turn had taken when igor stopped, unless that's days ago. */
+  function stillWaiting(): Message[] {
+    const since = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString()
+    const rows = db().prepare('SELECT id FROM message WHERE waits = 1 AND created_at > ? ORDER BY created_at, rowid').all(since) as { id: string }[]
+    return rows.map((r) => s.threads.findMessage(r.id)!)
   }
 
   const nameOf = (t: Thread) => (t.kind === 'task' && t.title ? `“${t.title}”` : 'a background task')
 
-  /** Scheduled and watch tasks a restart cut off: not run again (they may have half-acted), but the owner hears which, once. */
+  /** Tasks a restart cut off: not run again (they may have half-acted), but the owner hears which, once, and of a helper whoever started it. */
   function tellCutOff(stale: { id: string; thread_id: string; trigger: MessageSource }[]) {
     const byAgent = new Map<string, { runId: string; name: string }[]>()
     for (const r of stale) {
-      const t = isBackground(r.trigger) ? s.threads.get(r.thread_id) : null
-      if (!t || t.kind !== 'task' || t.parentThreadId) continue
+      const t = s.threads.get(r.thread_id)
+      if (t?.parentThreadId && !USER_SOURCES.has(r.trigger)) reportToParent(t, 'was stopped', RESTARTED)
+      if (!t || t.kind !== 'task' || t.parentThreadId || !isBackground(r.trigger)) continue
       byAgent.set(t.agentId, [...(byAgent.get(t.agentId) ?? []), { runId: r.id, name: nameOf(t) }])
     }
     for (const [agentId, cut] of byAgent) {
       const mainThreadId = s.agents.get(agentId)?.mainThreadId
       if (!mainThreadId) continue
       const one = cut.length === 1 ? cut[0] : null
-      const text = soThat('igor restarted', one ? `${one.name} didn’t finish` : `these didn’t finish: ${cut.map((c) => c.name).join(', ')}`)
+      const text = soThat(RESTARTED, one ? `${one.name} didn’t finish` : `these didn’t finish: ${cut.map((c) => c.name).join(', ')}`)
       deliver(mainThreadId, { role: 'system', parts: problem(text), source: 'system', runId: one?.runId, push: true })
     }
-  }
-
-  /** Scheduled and watch tasks still waiting their turn when igor stopped: they never started, so they run now. */
-  function requeueUnstarted() {
-    const since = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString()
-    const rows = db()
-      .prepare(
-        `SELECT id FROM thread t WHERE kind = 'task' AND parent_thread_id IS NULL AND created_at > ?
-           AND NOT EXISTS (SELECT 1 FROM run r WHERE r.thread_id = t.id) ORDER BY created_at, rowid`,
-      )
-      .all(since) as { id: string }[]
-    let n = 0
-    for (const { id } of rows) {
-      if (actors.has(id)) continue
-      const [m] = s.threads.messages(id, { limit: 1 }).messages
-      if (!m || m.role !== 'user' || !isBackground(m.source)) continue
-      const a = actorFor(id)
-      a.queue.push({ message: m, files: [], kind: 'message' })
-      pump(a)
-      n++
-    }
-    if (n) log.info(`queued ${n} background tasks that never started`)
   }
 
   // ── background work waits while its brain can't work ───────────────────────
@@ -493,7 +503,7 @@ export function createConversation(
     } catch {}
   }
 
-  function storeInput(threadId: string, msg: IncomingMessage, role: 'user' | 'system'): QueuedInput {
+  function storeInput(threadId: string, msg: IncomingMessage, role: 'user' | 'system'): Message {
     const files = getFiles(msg.fileIds)
     const parts: MessagePart[] = []
     const text = msg.text.trim()
@@ -512,6 +522,7 @@ export function createConversation(
       context: msg.context,
       fromAgent: msg.fromAgent,
       externalId: msg.externalId,
+      waits: true,
     })
     if (parts.length) {
       custom(threadId, null, IgorEvent.userMessage, message)
@@ -519,7 +530,7 @@ export function createConversation(
       if (OWNER_WROTE.has(msg.source)) s.threads.markRead(threadId, message.createdAt)
       changed(threadId)
     }
-    return { message, files, kind: 'message' }
+    return message
   }
 
   // ── sessions ─────────────────────────────────────────────────────────────
@@ -653,6 +664,7 @@ export function createConversation(
           let batch = a.queue.splice(0)
           // the owner wrote: that turn is theirs, and a reminder about a private turn must not ride along with it
           if (hasOwner(batch)) batch = batch.filter((b) => b.kind !== 'nudge')
+          setWaits(batch, false)
           if (batch.length) await executeRun(a, batch)
         } catch (e) {
           log.error(`run loop failed for ${a.threadId}`, e)
@@ -782,6 +794,7 @@ export function createConversation(
       userInitiated,
       signal: live.abort.signal,
       markSent: () => {
+        changed(thread.id)
         if (live.sent) return
         live.sent = true
         try {
@@ -811,6 +824,7 @@ export function createConversation(
       live.session = entry.session
       if (live.interrupted) throw new Error('interrupted')
       const early = live.early.splice(0)
+      setWaits(early, false)
       if (hasOwner(early)) ownerJoined(thread, live)
       const input = buildBrainInput([...batch, ...early], tz())
       // what the owner changed about the agent by hand since its last turn here
@@ -855,8 +869,8 @@ export function createConversation(
     // dropped it); on a stop, only what never reached the brain (steered input was part of the
     // stopped turn, like the rest of it).
     const unanswered = status === 'error' ? [...live.early.splice(0), ...live.steered] : status === 'interrupted' ? live.early.splice(0) : []
+    setWaits(unanswered, true)
     enqueue(a, ...unanswered)
-    for (const q of unanswered) fold.withdraw(q.message.id)
     if (status === 'error' && notes && Object.keys(notes).length) {
       try {
         s.agents.restoreNotes(agent.id, notes)
@@ -891,14 +905,17 @@ export function createConversation(
       if (everywhere && !live.kickoff) emitOutbound({ agentId: agent.id, threadId: thread.id, message: notice, kind: 'reply' })
       else if (!userInitiated) reportBackgroundError(agent, thread, runId, error)
     }
+    // igor is stopping: the next start ends it and tells whoever should hear (recoverCutOff)
+    const cutOff = stopping && status === 'interrupted'
     try {
-      endRun(runId, status, error)
+      if (!cutOff) endRun(runId, status, error)
     } catch (e) {
       log.warn('could not end run row', e)
     }
-    custom(thread.id, runId, IgorEvent.run, error ? { runId, status, error } : { runId, status })
+    custom(thread.id, runId, IgorEvent.run, { runId, status, at: now(), ...(error ? { error } : {}) })
     a.run = null
     s.threads.setStatus(thread.id, status === 'error' ? 'error' : 'idle')
+    if (cutOff) return
 
     try {
       afterRun({ a, thread, agent, trigger, userInitiated, everywhere, isNudge, live, status, error, finalText, message, runId })
@@ -948,8 +965,8 @@ export function createConversation(
     if (r.userInitiated && thread.kind !== 'main') return // the owner is talking to it directly (web): they see the reply
 
     if (thread.parentThreadId) {
-      // a helper: its result goes back to whoever started it, once its queue is done
-      if (a.queue.length) return
+      // a helper: its result goes back to whoever started it, once its queue is done. A turn of the owner's doesn't tell them
+      if (a.queue.length && !a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))) return
       if (r.status === 'done') reportToParent(thread, 'finished', finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.'))
       else if (r.status === 'error') reportToParent(thread, 'failed', r.error ?? 'unknown error')
       else reportToParent(thread, 'was stopped')
@@ -991,27 +1008,27 @@ export function createConversation(
     const before = (msg.id && s.threads.findMessage(msg.id)) || (msg.externalId && s.threads.findByExternalId(msg.externalId))
     if (before) return before
     if (!msg.text.trim() && !msg.context && !getFiles(msg.fileIds).length) throw new Error('The message is empty.')
-    const item = storeInput(threadId, msg, msg.source === 'system' ? 'system' : 'user')
-    if (msg.source === 'takeover' && thread.kind === 'task') item.trigger = takeoverTrigger(thread)
-    if (stopping) return item.message
+    const message = storeInput(threadId, msg, msg.source === 'system' ? 'system' : 'user')
+    if (stopping) return message
 
+    const item = inputOf(message)
     const a = actorFor(threadId)
     const live = a.run
+    // it stands where it was written, whichever turn takes it
+    if (live && live.phase !== 'preparing' && message.role === 'user') live.fold.interject(message.id)
     if (live && !live.interrupted && live.phase === 'preparing') live.early.push(item)
     else if (live && !live.interrupted && live.phase === 'streaming' && live.session) steer(a, thread, live, live.session, item)
     else {
       enqueue(a, item)
       pump(a)
     }
-    return item.message
+    return message
   }
 
   /** Into the turn that's going, where it is now; when it's refused, into the next one. */
   function steer(a: Actor, thread: Thread, live: LiveRun, session: BrainSession, item: QueuedInput) {
-    const { id, source } = item.message
-    const fromUser = OWNER_WROTE.has(source)
-    const input: BrainInput = { ...buildBrainInput([item], tz()), fromUser }
-    if (fromUser) live.fold.interject(id)
+    const { source } = item.message
+    const input: BrainInput = { ...buildBrainInput([item], tz()), fromUser: OWNER_WROTE.has(source) }
     live.steering = live.steering
       .then(() => {
         // one from before waits for the next turn: this one must not get ahead of it. A stopped one would take it and say nothing
@@ -1021,11 +1038,11 @@ export function createConversation(
       .then(
         () => {
           live.steered.push(item)
+          setWaits([item], false)
           if (USER_SOURCES.has(source)) ownerJoined(thread, live)
         },
         (e) => {
           log.info(`steer failed, queueing for the next run: ${e instanceof Error ? e.message : e}`)
-          live.fold.withdraw(id)
           enqueue(a, item)
           pump(a)
         },
@@ -1073,7 +1090,9 @@ export function createConversation(
       const message = first && s.threads.findMessage(first.id)
       if (!message || last?.status === 'done') throw new Error('There’s nothing to try again.')
       const a = actorFor(threadId)
-      a.queue.push({ message, files: [], kind: 'message' })
+      const again = inputOf(message)
+      setWaits([again], true)
+      enqueue(a, again)
       pump(a)
     },
 
@@ -1092,11 +1111,12 @@ export function createConversation(
       else {
         const dropped = a.queue
         a.queue = []
+        setWaits(dropped, false)
         held.delete(threadId)
         forgetIfIdle(a)
         const thread = s.threads.get(threadId)
         if (thread?.kind !== 'task' || !dropped.length) return
-        // stopped before it started: its list says so, and a restart must not pick it up again (requeueUnstarted)
+        // stopped before it started: its list says so
         try {
           db()
             .prepare(`INSERT INTO run (id, thread_id, trigger, status, error, started_at, ended_at) VALUES (?, ?, ?, 'interrupted', 'stopped before it started', ?, ?)`)
@@ -1115,7 +1135,7 @@ export function createConversation(
       return !!a && working(a)
     },
 
-    // work waiting for its brain doesn't hold up a restart (scheduled and watch tasks are picked up again)
+    // work waiting for its brain doesn't hold up a restart: it goes on after it
     anyRunning: () => [...actors.values()].some(working),
 
     onOutbound(fn) {

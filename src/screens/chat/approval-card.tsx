@@ -19,8 +19,6 @@ interface ApprovalCardProps {
   approval: Approval
   /** the chat it's shown in: a background task's names the task */
   threadId: string
-  /** it was answered with "always" */
-  always: boolean
   onResolve: (approved: boolean, always?: boolean) => Promise<void>
 }
 
@@ -29,7 +27,8 @@ export function ApprovalCard(props: ApprovalCardProps) {
   return props.approval.status === 'pending' ? <Question {...props} /> : <Answered {...props} />
 }
 
-function Answered({ approval, always }: ApprovalCardProps) {
+function Answered({ approval }: ApprovalCardProps) {
+  const { always } = approval
   const ok = approval.status === 'approved'
   const connector = useConnectors().data?.find((c) => approval.toolName.startsWith(`${c.id}_`))
   const line = (

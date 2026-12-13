@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Granola",
-  "about": "Your meetings: notes and what was said.",
+  "about": "Meetings: notes and what was said.",
   "category": "notes",
   "noun": "your meetings",
   "try": "What did I promise in yesterday’s meetings?",

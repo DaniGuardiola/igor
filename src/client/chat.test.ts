@@ -131,21 +131,23 @@ beforeEach(async () => {
     if (around) {
       const at = messages.findIndex((m) => m.id === around)
       if (at < 0) return Response.json({ error: 'No such message.' }, { status: 404 })
-      return Response.json({ messages: messages.slice(Math.max(0, at - 5), at + 6), hasMore: at > 5, hasNewer: at + 6 < messages.length, running: isRunning, lastSeq: seq })
+      return Response.json({ ...TURNS, messages: messages.slice(Math.max(0, at - 5), at + 6), hasMore: at > 5, hasNewer: at + 6 < messages.length, running: isRunning, lastSeq: seq })
     }
     const before = u.searchParams.get('before')
     const after = u.searchParams.get('after')
     const limit = Number(u.searchParams.get('limit'))
     if (after) {
       const list = messages.filter((m) => m.createdAt > after)
-      return Response.json({ messages: list.slice(0, limit), hasMore: true, hasNewer: list.length > limit, running: isRunning, lastSeq: seq })
+      return Response.json({ ...TURNS, messages: list.slice(0, limit), hasMore: true, hasNewer: list.length > limit, running: isRunning, lastSeq: seq })
     }
     const list = messages.filter((m) => !before || m.createdAt < before)
     const start = isRunning ? log.findLast((e) => e.type === 'RUN_STARTED')?.seq : undefined
-    return Response.json({ messages: list.slice(-limit), hasMore: list.length > limit, hasNewer: false, running: isRunning, lastSeq: start ? start - 1 : seq })
+    return Response.json({ ...TURNS, messages: list.slice(-limit), hasMore: list.length > limit, hasNewer: false, running: isRunning, lastSeq: start ? start - 1 : seq })
   }) as typeof fetch
   chat = new Chat('t', { agentId: 'a' })
 })
+
+const TURNS = { approvals: [], outcomes: {} }
 afterEach(() => {
   leave()
   mock.timers.reset()

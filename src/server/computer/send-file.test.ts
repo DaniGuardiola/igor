@@ -30,7 +30,7 @@ test('fileToSend copies a file of agents/ into files/ (the original stays), refu
   const r = await fileToSend(src, { agentSlug: 'juni', threadId: 'thread-1' })
   assert.ok(r && 'path' in r, JSON.stringify(r))
   assert.ok(r.path.startsWith(path.join(paths.files, 'thread-1') + path.sep))
-  assert.match(path.basename(r.path), /-notes\.md$/)
+  assert.equal(path.basename(r.path), 'notes.md')
   assert.equal(fs.readFileSync(r.path, 'utf8'), '# notes')
   assert.ok(fs.existsSync(src))
 

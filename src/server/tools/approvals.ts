@@ -22,6 +22,7 @@ interface Row {
   detail: string
   effect: string
   status: string
+  always: number
   created_at: string
   resolved_at: string | null
   resolved_via: string | null
@@ -48,6 +49,7 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
     effect: r.effect as ToolEffect,
     canAlways: canAlways(r),
     status: r.status as Approval['status'],
+    always: r.always === 1,
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
     resolvedVia: r.resolved_via as Approval['resolvedVia'],
@@ -93,8 +95,8 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
   }
 
   /** Moves a pending row to its final state. Returns the updated approval, or null if it wasn't pending. */
-  function finish(id: string, status: 'approved' | 'denied' | 'expired', via: Approval['resolvedVia']): Approval | null {
-    const res = getDb().prepare("UPDATE approval SET status = ?, resolved_at = ?, resolved_via = ? WHERE id = ? AND status = 'pending'").run(status, now(), via, id)
+  function finish(id: string, status: 'approved' | 'denied' | 'expired', via: Approval['resolvedVia'], always = false): Approval | null {
+    const res = getDb().prepare("UPDATE approval SET status = ?, always = ?, resolved_at = ?, resolved_via = ? WHERE id = ? AND status = 'pending'").run(status, Number(always), now(), via, id)
     if (Number(res.changes) === 0) return null
     const row = getRow(id)
     if (!row) return null
@@ -150,9 +152,9 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
       return row ? toApproval(row) : null
     },
 
-    resolve(id, approved, via) {
+    resolve(id, approved, via, always) {
       expireOrphans()
-      return finish(id, approved ? 'approved' : 'denied', via) ?? this.get(id)
+      return finish(id, approved ? 'approved' : 'denied', via, approved && always) ?? this.get(id)
     },
 
     pending(agentId?: string) {
@@ -160,6 +162,18 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
       const rows = (agentId
         ? getDb().prepare("SELECT * FROM approval WHERE status = 'pending' AND agent_id = ? ORDER BY created_at").all(agentId)
         : getDb().prepare("SELECT * FROM approval WHERE status = 'pending' ORDER BY created_at").all()) as unknown as Row[]
+      return rows.map(toApproval)
+    },
+
+    over(thread, { from, to, runIds }) {
+      expireOrphans()
+      const [column, of] = thread.kind === 'main' ? ['agent_id', thread.agentId] : ['thread_id', thread.id]
+      const rows = getDb()
+        .prepare(
+          `SELECT * FROM approval WHERE ${column} = ? AND status != 'pending'
+              AND (created_at BETWEEN ? AND ? OR run_id IN (SELECT value FROM json_each(?))) ORDER BY created_at`,
+        )
+        .all(of, from, to, JSON.stringify(runIds)) as unknown as Row[]
       return rows.map(toApproval)
     },
 

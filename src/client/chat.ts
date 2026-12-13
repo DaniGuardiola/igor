@@ -3,7 +3,7 @@
 import type { UploadedFile } from '@shared/api'
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
 import type { Agent, ThreadEvent } from '@shared/types'
-import { api, ApiError, humanError, isUnreachable } from './api'
+import { api, ApiError, humanError, isUnreachable, newId } from './api'
 import { connection, whenBack } from './connection'
 import { host } from './host'
 import { openStream, type Stream } from './stream'
@@ -30,8 +30,6 @@ export interface ChatView {
   state: ThreadState
   /** the message that was looked for and is here now; a new object every time */
   found: { id: string } | null
-  /** OKs answered with "always" since the app was opened */
-  always: string[]
   /** on its way to igor, or not back from it yet */
   pending: PendingMessage[]
   loadError: string | null
@@ -46,7 +44,7 @@ export interface ChatOptions {
 }
 
 export class Chat {
-  private view: ChatView = { state: emptyThread, found: null, always: [], pending: [], loadError: null, loadingOlder: false, loadingNewer: false }
+  private view: ChatView = { state: emptyThread, found: null, pending: [], loadError: null, loadingOlder: false, loadingNewer: false }
   private watchers = new Set<() => void>()
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
@@ -303,7 +301,7 @@ export class Chat {
     try {
       const page = await api.messages(this.id, { before: state.messages[0].createdAt, limit: PAGE })
       if (visit !== this.visit) return this.set({ loadingOlder: false })
-      this.apply([{ type: 'prepend', messages: page.messages, hasMore: page.hasMore }], { loadingOlder: false })
+      this.apply([{ type: 'prepend', page }], { loadingOlder: false })
     } catch (e) {
       this.set({ loadingOlder: false })
       host.error(humanError(e))
@@ -351,8 +349,8 @@ export class Chat {
       try {
         const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
         this.change(p.id, { status: 'sent' })
-        // While a turn is live, wait for the stream so the message lands where the agent took it. An earlier part isn't where it goes.
-        if (this.view.state.live?.status !== 'running' && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
+        // While a turn is live, wait for the stream so the message lands where it was written. An earlier part isn't where it goes.
+        if (!this.view.state.live && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
       } catch (e) {
         if (isUnreachable(e)) {
           this.wait()
@@ -375,7 +373,7 @@ export class Chat {
   }
 
   /** `id`: when it has one already, from a notification it couldn't be sent from */
-  send = (text: string, files: UploadedFile[] = [], id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`) => {
+  send = (text: string, files: UploadedFile[] = [], id = newId()) => {
     const p: PendingMessage = { id, text, files, status: 'sending', createdAt: new Date().toISOString() }
     this.setPending([...this.view.pending, p])
     void this.latest()
@@ -399,7 +397,7 @@ export class Chat {
   resolveApproval = async (id: string, approved: boolean, always = false) => {
     try {
       const approval = await api.resolveApproval(id, approved, always)
-      this.apply([{ type: 'upsertApproval', approval }], always ? { always: [...this.view.always, id] } : {})
+      this.apply([{ type: 'upsertApproval', approval }])
     } catch (e) {
       host.error(humanError(e))
     }

@@ -11,7 +11,7 @@ import type { ConnectorEvent } from '@server/services'
 import type { ToolResult } from '@server/tools/types'
 import { getThrough, openApp } from '@server/connectors/app-steps'
 import { approve } from '@server/connectors/approve'
-import { broken, builtin, closed, downloadDir, errMsg, fetchWithTimeout, readValues, safeFileName, signedOut, type Health, type Linked } from '@server/connectors/common'
+import { broken, builtin, closed, downloadDir, errMsg, fetchWithTimeout, readValues, ready, safeFileName, signedOut, type Health, type Linked } from '@server/connectors/common'
 import { ownerName } from '@server/owner'
 import icon from './icon.svg' with { type: 'text' }
 import manifest from './igor.json'
@@ -22,8 +22,6 @@ const BEEPER = { id: 'com.automattic.beeper.desktop', file: 'Beeper Desktop' }
 const CHECKPOINT_KEY = 'connector.beeper.watch'
 /** how far back each poll looks (bridges can deliver late); the seen-set dedupes the overlap */
 const OVERLAP_MS = 15 * 60_000
-
-const DAY = 24 * 3600_000
 
 const savedToken = () => readValues(ID)?.token ?? null
 
@@ -106,9 +104,6 @@ interface Access {
   exp?: number
 }
 
-/** null: for good */
-const endOf = (a: Access) => (typeof a.exp === 'number' ? a.exp * 1000 : null)
-
 const and = (names: string[]) => new Intl.ListFormat('en-GB').format(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)
 
 /** Pure: whose Beeper it is, with which chats and limits. Exported for tests. */
@@ -119,14 +114,13 @@ export function linkedFrom(accounts: BeeperAccount[], access: Access): Linked {
     return and([...new Set(some.map((a) => a.network || (a.bridge?.type ?? '').replace(/^./, (c) => c.toUpperCase())).filter(Boolean))])
   }
   const down = networks(true)
-  const end = endOf(access)
-  const extra = [
-    networks(false),
-    down && `${down} disconnected`,
-    access.scope !== undefined && !access.scope.split(' ').includes('write') && 'can’t send',
-    end && `until ${new Date(end).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
-  ]
-  return { account: own?.user?.email || own?.user?.username || own?.user?.id || null, extra: extra.filter(Boolean).join(' · ') || null, matrixId: own?.user?.id ?? null }
+  const extra = [networks(false), down && `${down} disconnected`, access.scope !== undefined && !access.scope.split(' ').includes('write') && 'can’t send']
+  return {
+    account: own?.user?.email || own?.user?.username || own?.user?.id || null,
+    extra: extra.filter(Boolean).join(' · ') || null,
+    ends: access.exp ? [{ on: new Date(access.exp * 1000).toISOString() }] : [],
+    matrixId: own?.user?.id ?? null,
+  }
 }
 
 /** What igor may do there, and for whom. Throws Refused. */
@@ -139,15 +133,8 @@ async function letIn(at: URL, token: string): Promise<Health> {
       return null
     })
   const [access, accounts] = await Promise.all([ask<Access>('/oauth/userinfo'), ask<BeeperAccount[]>('/v1/accounts')])
-  const end = endOf(access ?? {})
-  if (end && end <= Date.now()) throw new Refused()
-  return {
-    state: 'ready',
-    detail: null,
-    ...(Array.isArray(accounts) ? { linked: linkedFrom(accounts, access ?? {}) } : {}),
-    // it still works, but not for long
-    ...(end && end - Date.now() < 7 * DAY ? { fix: { kind: 'connect' as const, label: 'Renew' } } : {}),
-  }
+  if (access?.exp && access.exp * 1000 <= Date.now()) throw new Refused()
+  return { ...ready, ...(Array.isArray(accounts) ? { linked: linkedFrom(accounts, access ?? {}) } : {}) }
 }
 
 async function health(): Promise<Health> {

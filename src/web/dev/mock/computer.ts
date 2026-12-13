@@ -3,7 +3,7 @@ import type { Hono } from 'hono'
 import type { Agent, ComputerSetup, ComputerStatus, Takeover } from '../../../shared/types'
 import { mockComputerOn, mockImageStatus, registerComputerMock, resetComputerMock, setMockComputerOn } from '../mock-computer'
 import { agentById } from './agents'
-import { appEvent, nid, SPEED } from './state'
+import { appEvent, nid, sleep, SPEED } from './state'
 import { message } from './talk'
 import { custom, say } from './threads'
 
@@ -13,6 +13,8 @@ export let takeovers = new Map<string, Takeover>()
 let setupAt: number | 'failed' | null = null
 /** it runs, but there's nowhere to show its screen from */
 let noView: ComputerStatus['noView'] = null
+/** what its settings say that it isn't yet */
+let vmChanges: string[] = []
 const SETUP: { step: ComputerSetup['step']; ms: number }[] = [
   { step: 'vm', ms: 6_000 },
   { step: 'download', ms: 24_000 },
@@ -42,6 +44,7 @@ export function resetComputer(fresh: boolean) {
   takeovers = new Map()
   resetComputerMock()
   setupAt = fresh ? Date.now() : null
+  vmChanges = []
 }
 
 const FAKE_DESKTOP = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
@@ -82,7 +85,7 @@ export function requestTakeover(agent: Agent, threadId: string, runId: string | 
 }
 
 function status(): ComputerStatus {
-  const base = { detail: null, failed: false, viewUrl: noView ? null : '/computer/', noView, takeover: null, image: mockImageStatus() }
+  const base = { detail: null, failed: false, viewUrl: noView ? null : '/computer/', noView, takeover: null, image: mockImageStatus(), vm: { restartNeeded: vmChanges.length > 0, changes: vmChanges } }
   const setup = mockSetup()
   if (setup) return { ...base, state: 'starting', setup, viewUrl: null }
   if (setupAt === 'failed') return { ...base, state: 'stopped', failed: true, detail: 'It couldn’t be downloaded. Check this Mac’s internet connection.', viewUrl: null }
@@ -102,11 +105,12 @@ export function computerRoutes(app: Hono) {
     const agent = agentById(c.req.param('agentId'))
     return agent ? c.json(requestTakeover(agent, agent.mainThreadId)) : c.json({ error: 'No such assistant.' }, 404)
   })
-  /** how the computer is: POST /__mock/computer/off (on, failed, setup; no-address and no-port: no screen to show) */
+  /** how the computer is: POST /__mock/computer/off (on, failed, setup; no-address and no-port: no screen to show; resized: its settings want another size) */
   app.post('/__mock/computer/:state', (c) => {
     const state = c.req.param('state')
     setupAt = state === 'failed' ? 'failed' : state === 'setup' ? Date.now() : null
     noView = state === 'no-address' ? 'address' : state === 'no-port' ? 'port' : null
+    if (state === 'resized') vmChanges = ['CPUs 8 → 12', 'memory 16 GiB → 24 GiB']
     setMockComputerOn(state !== 'off' && state !== 'failed' && state !== 'setup')
     appEvent({ type: 'computer.changed' })
     return c.json({ ok: true })
@@ -117,6 +121,11 @@ export function computerRoutes(app: Hono) {
     return c.json(status())
   })
   app.post('/api/computer/rollback', (c) => c.json(status()))
+  app.post('/api/computer/apply-vm-config', async (c) => {
+    await sleep(1_500)
+    vmChanges = []
+    return c.json(status())
+  })
   // Terminal (WebSocket, attached below) · Files · Health · What it sees
   registerComputerMock(
     app,

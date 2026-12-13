@@ -68,7 +68,7 @@ test('a message that joins before the first words is simply before them', async 
   }
 })
 
-test("only the owner's words leave a mark: a helper's report and another assistant's message don't", async () => {
+test("the owner's words and another assistant's message leave a mark, a helper's report doesn't", async () => {
   const k = makeServices({ brain: { script: () => work, answerSteers: false } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
@@ -78,14 +78,14 @@ test("only the owner's words leave a mark: a helper's report and another assista
     await k.s.conversation.post(t, { text: '', context: 'Helper finished: 3 flights', source: 'system' })
     await k.s.conversation.post(t, { text: 'any news?', context: '[message from Otto]', fromAgent: 'otto', source: 'agent' })
     await idle(k, t)
-    assert.deepEqual(shape(k, list(k, t).at(-1)!), ['Looking.', '(get_time)', 'All done.'])
+    assert.deepEqual(shape(k, list(k, t).at(-1)!), ['Looking.', '(get_time)', '→ any news?', 'All done.'])
     assert.equal(k.brain.stats.steers.length, 2)
   } finally {
     await k.dispose()
   }
 })
 
-test('a refused message leaves no mark in the turn and is answered by the next one', async () => {
+test('a refused message stands where it was written and is answered by the next turn', async () => {
   let n = 0
   const k = makeServices({ brain: { script: () => (++n === 1 ? work : [{ text: 'For two, then.' }]), rejectSteer: true } })
   try {
@@ -99,14 +99,14 @@ test('a refused message leaves no mark in the turn and is answered by the next o
     const said = list(k, t).filter((m) => m.role === 'assistant')
     assert.deepEqual(
       said.map((m) => shape(k, m)),
-      [['Looking.', '(get_time)', 'All done.'], ['For two, then.']],
+      [['Looking.', '(get_time)', '→ for two', 'All done.'], ['For two, then.']],
     )
   } finally {
     await k.dispose()
   }
 })
 
-test('refused only after the turn is over: still no mark, still answered once', async () => {
+test('refused only after the turn is over: still where it was written, still answered once', async () => {
   let n = 0
   const k = makeServices({ brain: { script: () => (++n === 1 ? work : [{ text: 'And that.' }]) } })
   // longer than the turn takes
@@ -123,7 +123,7 @@ test('refused only after the turn is over: still no mark, still answered once', 
       list(k, t)
         .filter((m) => m.role === 'assistant')
         .map((m) => shape(k, m)),
-      [['Looking.', '(get_time)', 'All done.'], ['And that.']],
+      [['Looking.', '(get_time)', '→ for two', 'All done.'], ['And that.']],
     )
     assert.deepEqual(
       k.outbound.map((o) => (o.message.parts[0] as { text: string }).text),
@@ -165,14 +165,14 @@ test('messages never overtake each other: after one is refused, the next waits w
         k,
         list(k, t).find((m) => m.role === 'assistant')!,
       ),
-      ['Hm.', '→ a', 'done'],
+      ['Hm.', '→ a', '→ b', '→ c', '→ d', 'done'],
     )
   } finally {
     await k.dispose()
   }
 })
 
-test('a turn that fails gives back what it took, in order, without marks', async () => {
+test('a turn that fails gives back what it took, in order', async () => {
   let n = 0
   const k = makeServices({ brain: { script: () => (++n === 1 ? [{ text: 'Hm.' }, { wait: 150 }, { error: 'The network is gone.' }] : [{ text: 'both' }]), answerSteers: false } })
   steering(k, async (input, take) => {
@@ -191,7 +191,7 @@ test('a turn that fails gives back what it took, in order, without marks', async
     const said = list(k, t).filter((m) => m.role === 'assistant')
     assert.deepEqual(
       said.map((m) => shape(k, m)),
-      [['Hm.'], ['both']],
+      [['Hm.', '→ first', '→ second'], ['both']],
     )
     assert.deepEqual(
       k.brain.stats.inputs[1].text.split('\n').filter((l) => /^\w+$/.test(l)),
@@ -248,7 +248,7 @@ test('written right before stop, behind one that is still on its way: the stoppe
       list(k, t)
         .filter((m) => m.role === 'assistant')
         .map((m) => shape(k, m)),
-      [['Looking.', '→ first'], ['that one']],
+      [['Looking.', '→ first', '→ second'], ['that one']],
     )
   } finally {
     await k.dispose()
@@ -286,13 +286,12 @@ test('the fold: a sentence goes on where it was, calls keep their results, and c
   f.add({ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'mcp__igor__show_action' })
   f.add({ type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: JSON.stringify({ action: 'open_settings', title: 'Settings' }) })
   f.interject('m3')
-  f.withdraw('m1')
   f.add({ type: 'TOOL_CALL_RESULT', toolCallId: 'c1', content: 'ok' })
   f.add({ type: 'TEXT_MESSAGE_CONTENT', messageId: 't2', delta: 'Done.' })
   f.interject('m4')
   assert.deepEqual(
     f.result().map((p) => (p.type === 'text' ? p.text : p.type === 'interjection' ? p.messageId : p.type === 'tool' ? p.status : p.type)),
-    ['I will look.', 'm2', 'done', 'm3', 'action', 'Done.', 'm4'],
+    ['I will look.', 'm1', 'm2', 'done', 'm3', 'action', 'Done.', 'm4'],
   )
   assert.equal(f.finalText(), 'I will look.\n\nDone.')
 })

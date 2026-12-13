@@ -134,8 +134,8 @@ export function useConnectApp(id: string, on: boolean): { c: ConnectorDetail | u
   }
 }
 
-/** `origin`: where this app is */
-export function useConnectMatrix(origin: string, again?: string) {
+/** `origin`: where this app is. `again`: the account that needs a new sign-in. `name`: the assistant's it's for. */
+export function useConnectMatrix(origin: string, o: { again?: string; name?: string }) {
   const qc = useQueryClient()
   const { data, refetch } = useQuery({
     queryKey: keys.matrixSetup,
@@ -146,7 +146,7 @@ export function useConnectMatrix(origin: string, again?: string) {
   })
   const keep = useKeep(keys.matrixSetup)
   const store = (s: Awaited<ReturnType<typeof api.matrixSetup>>) => qc.setQueryData(keys.matrixSetup, s)
-  const start = useStart(() => keep(api.startMatrixSetup(origin, again), store))
+  const start = useStart(() => keep(api.startMatrixSetup(origin, o), store))
   // null from its start until it got to the end
   const added = data?.added ?? null
   return {

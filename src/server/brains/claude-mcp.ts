@@ -4,6 +4,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
+import { RESERVED_IDS } from '@shared/plugin'
 import { logger } from '../log'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 
@@ -16,6 +17,20 @@ export const IGOR_TOOL_TIMEOUT_MS = 45 * 60_000
 const PROGRESS_HEARTBEAT_MS = 30_000
 
 type Execute = (tool: ToolDef, args: unknown, ctx: ToolContext) => Promise<ToolResult>
+
+/** What plugins' tools may take up in every conversation, in characters of JSON: about 15,000 tokens. GitHub's 51 tools take 20,000. */
+const ROOM = 40_000
+
+/**
+ * The plugins that don't fit: Claude sees only the names of their tools, and looks one up when it needs it (its ToolSearch).
+ * The small ones go first, so what it uses all the time, mail and the calendar, stays in view.
+ */
+export function lookedUp(tools: ToolDef[]): Set<string> {
+  const size = new Map<string, number>()
+  for (const t of tools) if (!RESERVED_IDS.has(t.origin)) size.set(t.origin, (size.get(t.origin) ?? 0) + JSON.stringify(toMcpTool(t)).length)
+  let room = ROOM
+  return new Set([...size].sort(([, a], [, b]) => a - b).flatMap(([id, n]) => ((room -= n) < 0 ? [id] : [])))
+}
 
 /** MCP `tools/list` entry for a ToolDef. */
 function toMcpTool(t: ToolDef) {
@@ -38,7 +53,10 @@ function toMcpTool(t: ToolDef) {
 export function igorSdkServer(name: string, tools: ToolDef[], execute: Execute, ctx: () => ToolContext | null, heartbeatMs = PROGRESS_HEARTBEAT_MS): McpSdkServerConfigWithInstance {
   const server = new Server({ name, version: '0.2.0' }, { capabilities: { tools: {} } })
   const byName = new Map(tools.map((t) => [t.name, t]))
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools.map(toMcpTool) }))
+  const later = lookedUp(tools)
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: tools.map((t) => ({ ...toMcpTool(t), ...(later.has(t.origin) ? {} : { _meta: { 'anthropic/alwaysLoad': true } }) })),
+  }))
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const tool = byName.get(req.params.name)
     if (!tool) return { content: [{ type: 'text' as const, text: `Unknown tool "${req.params.name}".` }], isError: true }

@@ -149,14 +149,9 @@ export class RunFold {
     return this.parts.filter((p): p is ActionPart => p.type === 'action')
   }
 
-  /** the owner wrote this message now, while it was at work */
+  /** this message came now, while it was at work */
   interject(messageId: string) {
     this.parts.push({ type: 'interjection', messageId })
-  }
-
-  /** that message waits for the next run */
-  withdraw(messageId: string) {
-    this.parts = this.parts.filter((p) => p.type !== 'interjection' || p.messageId !== messageId)
   }
 
   private tool(id: unknown): ToolPart | null {

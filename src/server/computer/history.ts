@@ -177,7 +177,7 @@ export function createHistory(deps: HistoryDeps) {
   const gitDir = path.join(deps.home, 'history.git')
   const debounceMs = deps.debounceMs ?? DEBOUNCE_MS
   const maxWaitMs = deps.maxWaitMs ?? MAX_WAIT_MS
-  const notes = new Map<string, { who: string; at: number }>()
+  const notes = new Map<string, { who: string; at: number; message?: string }>()
   /** paths seen changing since the last commit, with who changed them (as guessed at that moment) */
   const seen = new Map<string, string>()
   const watchers: fs.FSWatcher[] = []
@@ -290,7 +290,7 @@ export function createHistory(deps: HistoryDeps) {
   }
 
   /** commit what changed under agents/ and shared/, one commit per author */
-  async function commitPending(override?: { paths: string[]; who: string; message?: string }): Promise<number> {
+  async function commitPending(): Promise<number> {
     if (!ready) return 0
     clearStaleLock()
     const st = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...HISTORY_DIRS])
@@ -317,7 +317,7 @@ export function createHistory(deps: HistoryDeps) {
     }
     const groups = new Map<string, string[]>()
     for (const p of changed) {
-      const who = override?.paths.includes(p) ? override.who : whoFor(p)
+      const who = whoFor(p)
       groups.set(who, [...(groups.get(who) ?? []), p])
     }
     let commits = 0
@@ -330,7 +330,8 @@ export function createHistory(deps: HistoryDeps) {
         deps.log?.warn(`history: git add failed: ${add.stderr.slice(0, 300)}`)
         continue
       }
-      const msg = override && files.every((f) => override.paths.includes(f)) && override.message ? override.message : commitMessage(name, files)
+      const [message, ...others] = new Set(files.map((f) => notes.get(f)?.message))
+      const msg = message && !others.length ? message : commitMessage(name, files)
       const c = await git(['commit', '-q', '--no-verify', '--author', `${name} <igor@localhost>`, '-m', msg])
       if (c.code === 0) {
         commits++
@@ -412,7 +413,7 @@ export function createHistory(deps: HistoryDeps) {
       }
       writeExclude()
       ready = true
-      await serial(() => commitPending({ paths: [], who: 'auto' }))
+      await serial(() => commitPending())
       for (const d of HISTORY_DIRS) {
         try {
           watchers.push(fs.watch(path.join(deps.home, d), { recursive: true }, (_e, f) => onEvent(d, f)))
@@ -445,16 +446,19 @@ export function createHistory(deps: HistoryDeps) {
       timer = null
     },
 
-    /** the next change of these paths (relative to igor's home) is attributed to `who` */
-    note(rels: string[], who: string) {
-      for (const r of rels) notes.set(r, { who, at: Date.now() })
+    /** the next change of these paths (relative to igor's home) is attributed to `who`, and called `message` */
+    note(rels: string[], who: string, message?: string) {
+      for (const r of rels) notes.set(r, { who, at: Date.now(), message })
     },
 
     /** commit pending changes now */
     flush: () => serial(() => commitPending()),
 
-    /** commit these paths now, as `who`, with `message` (a revert) */
-    commitNow: (rels: string[], who: string, message?: string) => serial(() => commitPending({ paths: rels, who, message })),
+    /** commit these paths now, as `who`, with `message` (a revert). One that's under way may be the one that takes them. */
+    commitNow(rels: string[], who: string, message: string) {
+      history.note(rels, who, message)
+      return history.flush()
+    },
 
     /** versions of one file, newest first */
     async versions(rel: string, limit = 100): Promise<FileVersion[]> {

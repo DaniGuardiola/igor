@@ -98,7 +98,8 @@ test('history: commits by author after a quiet moment, per-file versions, diff, 
   for (let i = 0; i < 30 && (await count()) === before; i++) await sleep(100)
   assert.equal(await count(), before + 1)
 
-  // a revert is a new version with its own message
+  // a revert is a new version with its own message, also when a commit that was under way takes it
+  void h.flush()
   fs.writeFileSync(path.join(home, 'shared', 'USER.md'), '# Owner\n')
   await h.commitNow(['shared/USER.md'], 'you', 'you: shared/USER.md (back to the version of abc1234)')
   assert.equal((await h.versions('shared/USER.md'))[0].message, 'you: shared/USER.md (back to the version of abc1234)')

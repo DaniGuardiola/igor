@@ -240,7 +240,6 @@ const TurnRow = memo(
     a.found === b.found &&
     a.agent === b.agent &&
     a.thread.id === b.thread.id &&
-    a.thread.always === b.thread.always &&
     a.turn.items.length === b.turn.items.length &&
     a.turn.items.every((item, i) => item === b.turn.items[i]),
 )
