@@ -95,16 +95,16 @@ export function createBackups(s: Services): BackupsService {
       await fs.promises.rename(partial, file)
       const { size } = await fs.promises.stat(file)
       const last = { at: new Date().toISOString(), sizeBytes: size }
-      // better than none, but the ones before stay: they may have what this one hasn't
       if (missing.length) {
         log.warn(`the backup is without ${missing.length} file(s): ${missing.slice(0, 20).join(', ')}`)
-        return save({
+        save({
           last,
           error: `igor can’t read ${short(path.join(paths.home, missing[0]!))}${missing.length > 1 ? ` and ${missing.length - 1} more` : ''}, so the last backup is without ${missing.length > 1 ? 'them' : 'it'}.`,
         })
+      } else {
+        save({ last, error: null, since: Date.now(), told: false })
+        log.info(`backed up to ${file}`)
       }
-      save({ last, error: null, since: Date.now(), told: false })
-      log.info(`backed up to ${file}`)
       await clean(folder, tagOf(key)).catch((e) => log.warn("couldn't delete old backups", e))
     } catch (e) {
       save({ error: explain(e, folder).message })
@@ -115,12 +115,17 @@ export function createBackups(s: Services): BackupsService {
     }
   }
 
-  /** old ones, and what is left of ones that were cut short; only this igor's */
+  /** old ones, and what is left of ones that were cut short; only this igor's, and never the last one that has everything */
   async function clean(folder: string, tag: string) {
     const names = await fs.promises.readdir(folder)
     const mine = (name: string) => parseName(name)?.tag === tag
     const unfinished = names.filter((n) => n.endsWith('.partial') && mine(n.slice(0, -'.partial'.length)))
-    for (const n of [...unfinished, ...tooOld(names.filter(mine), Date.now())]) await fs.promises.rm(path.join(folder, n), { force: true })
+    const { since } = state()
+    const complete = names
+      .filter((n) => mine(n) && parseName(n)!.at.getTime() <= since)
+      .sort()
+      .at(-1)
+    for (const n of [...unfinished, ...tooOld(names.filter(mine), Date.now()).filter((n) => n !== complete)]) await fs.promises.rm(path.join(folder, n), { force: true })
   }
 
   function run(): Promise<void> {

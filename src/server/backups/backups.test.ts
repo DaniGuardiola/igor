@@ -261,13 +261,14 @@ test('a folder that is gone, can’t be written to, or is full: it says why, and
   assert.deepEqual(backups(), before)
 })
 
-test('a file that can’t be read: the backup is made, says what it is without, and older ones stay', async () => {
+test('a file that can’t be read: the backup is made, says what it is without, and the last complete one stays', async () => {
   const config = path.join(paths.connectors, 'mail/config.json')
   const closed = path.join(paths.agents, 'juniper/closed')
   write(path.join(closed, 'a.txt'), 'a')
   const old = Array.from({ length: 10 }, (_, i) => path.join(folder, nameFor(key, new Date(Date.now() - (400 + i) * DAY))))
   for (const file of old) fs.writeFileSync(file, 'old')
-  const before = backups()
+  // the oldest is the last one that had everything
+  kvSet('backups', { ...kvGet<object>('backups'), since: Date.now() - 409 * DAY })
   const make = async () => {
     k.s.backups.run()
     await done()
@@ -279,12 +280,30 @@ test('a file that can’t be read: the backup is made, says what it is without, 
   assert.ok(Date.now() - Date.parse(one.last!.at) < 60_000)
   fs.chmodSync(closed, 0)
   assert.match((await make()).error!, /^igor can’t read .* and \d more, so the last backup is without them\.$/)
-  for (const n of before) assert.ok(backups().includes(n), n)
+  assert.deepEqual(
+    old.slice(-2).map((file) => fs.existsSync(file)),
+    [false, true],
+  )
   fs.chmodSync(config, 0o600)
   fs.chmodSync(closed, 0o700)
   assert.equal((await make()).error, null)
-  assert.ok(!fs.existsSync(old.at(-1)!), 'now the oldest can go')
+  assert.ok(!fs.existsSync(old.at(-1)!), 'now it can go')
   for (const file of old) fs.rmSync(file, { force: true })
+})
+
+test('what a Mac’s zip leaves beside the files is neither in it nor missed', async () => {
+  const photos = path.join(paths.files, 'photos')
+  // the start of what macOS writes there
+  const extra = Buffer.from('00051607000200004d6163204f5320582020202020202020000100000009000000320000000e', 'hex')
+  for (const rel of ['photo.jpg', '._photo.jpg', '__MACOSX/in/._photo.jpg']) write(path.join(photos, rel), rel)
+  for (const rel of ['._photo.jpg', '__MACOSX/in/._photo.jpg']) fs.writeFileSync(path.join(photos, rel), extra)
+  k.s.backups.run()
+  await done()
+  assert.equal(k.s.backups.status().error, null)
+  const into = tmp('photos')
+  await openBackup(path.join(folder, backups().at(-1)!), key, into)
+  assert.deepEqual((fs.readdirSync(path.join(into, 'files/photos'), { recursive: true }) as string[]).sort(), ['__MACOSX', '__MACOSX/in', 'photo.jpg'])
+  fs.rmSync(photos, { recursive: true })
 })
 
 test('a disk that fills up: it says so, and leaves nothing behind', async () => {

@@ -135,10 +135,14 @@ async function contents(dir = ''): Promise<string[]> {
   return all
 }
 
+/** What a Mac keeps beside a file on other disks, and in its zips. macOS' tar takes one for a part of that file, and then can't open its own archive. */
+const MAC_EXTRA = '._'
+
 /** Every file in these, by its path in the home; a folder that can't be read counts as one. */
 async function filesIn(names: string[]): Promise<string[]> {
   const all: string[] = []
   for (const rel of names) {
+    if (path.basename(rel).startsWith(MAC_EXTRA)) continue
     const at = path.join(paths.home, rel)
     const st = await fs.promises.lstat(at).catch(() => null)
     if (st?.isFile() || st?.isSymbolicLink()) all.push(rel)
@@ -168,7 +172,7 @@ export async function writeBackup(o: { db: DatabaseSync; key: string; file: stri
   const rest = (await contents()).filter((n) => !made.includes(n))
   const files = await filesIn(rest)
   const inside = (names: string[]) => names.map((n) => `./${n}`)
-  const { child, ended } = tar(['-czf', '-', '-C', o.scratch, ...inside(made), '-C', paths.home, ...inside(rest)], ['ignore', 'pipe', 'pipe'])
+  const { child, ended } = tar(['-czf', '-', `--exclude=${MAC_EXTRA}*`, '-C', o.scratch, ...inside(made), '-C', paths.home, ...inside(rest)], ['ignore', 'pipe', 'pipe'])
   try {
     const age = new Encrypter()
     age.setPassphrase(o.key)
