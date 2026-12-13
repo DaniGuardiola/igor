@@ -29,9 +29,11 @@ export default function Home() {
         <Text heading className="text-[18px] font-semibold tracking-tight">
           igor
         </Text>
+        <View className="absolute inset-x-0 top-2">
+          <Reconnecting />
+        </View>
       </View>
       <View className="flex-1">
-        <Reconnecting />
         {isSetUp ? (
           <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 8 }}>
             <View className="w-full max-w-[640px] flex-1 self-center">
