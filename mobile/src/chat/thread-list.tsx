@@ -3,7 +3,7 @@
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
 import Reanimated, { FadeIn, FadeOut, useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
@@ -104,7 +104,9 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
 
   // ---- what they just sent rises to the top ----
   const sent = pending.findLast((p) => p.status === 'sending')?.id
-  const [top, setTop] = useState<{ id: string; height: number }>()
+  const [top, setTop] = useState<{ id: string; height: number; width: number }>()
+  // of a phone held the other way the room is another
+  const { width } = useWindowDimensions()
   const [rising, setRising] = useState<string>()
   const isRising = !!rising || (!!sent && sent !== top?.id)
   useLayoutEffect(() => {
@@ -115,10 +117,10 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     // by then the composer is as high as one line again
     const soon = setTimeout(() => {
       const covered = dock + Math.max(0, KeyboardController.state().height - keyboardOffset)
-      setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END })
+      setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END, width })
     }, 50)
     return () => clearTimeout(soon)
-  }, [rising, isLoaded, dock, keyboardOffset])
+  }, [rising, isLoaded, dock, keyboardOffset, width])
   const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
 
   // ---- what was looked for ----
@@ -161,13 +163,13 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
             turn={item}
             thread={thread}
             agent={agent}
-            height={item.key === top?.id ? top.height : 0}
+            height={item.key === top?.id && top.width === width ? top.height : 0}
             onReady={rise}
             found={found && item.items.some((i) => is(i, found.id)) ? found : null}
             onFound={(y) => (inTurn.current = { in: found, y })}
           />
         )}
-        extraData={[thread, agent, top, found]}
+        extraData={[thread, agent, top, width, found]}
         estimatedItemSize={300}
         drawDistance={600}
         alwaysRender={LAST}
