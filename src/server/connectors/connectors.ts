@@ -12,6 +12,7 @@ import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
 import { bareTool, effectIn, toolLabel, toolName } from '@shared/plugin'
 import { settings } from '../config'
+import { ownerTimezone } from '../owner'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 import { BUILTINS, builtinById } from '../plugins/builtin'
@@ -33,6 +34,7 @@ import {
   type ConnectorDef,
   type EventSource,
   type Health,
+  type Linked,
   type McpSpec,
   type NativeTool,
 } from './common'
@@ -65,6 +67,8 @@ const HEALTH_TTL = 20_000
 const PATIENCE = 3_000
 /** signing in with what didn't work isn't tried again all the time */
 const DOUBTED_TTL = 60_000
+const WEEK = 7 * 24 * 60 * 60_000
+const ENDINGS_EVERY = 6 * 60 * 60_000
 const MAX_DESCRIPTION = 1500
 const NATIVE_DEADLINE = 240_000
 const MCP_TIMEOUT = 120_000
@@ -177,6 +181,17 @@ export function withDeadline(name: string, p: Promise<ToolResult>, signal: Abort
   })
 }
 
+/** soonest first */
+const endings = (linked: Linked | null) => (linked?.ends ?? []).map((e) => ({ at: Date.parse(e.on), what: e.what })).sort((a, b) => a.at - b.at)
+
+/** "5 March", "Friday 5 March", and with its year when that's another one */
+function dayOf(at: number, weekday?: 'long') {
+  const timeZone = ownerTimezone()
+  const year = (t: number) => new Date(t).toLocaleDateString('en-GB', { year: 'numeric', timeZone })
+  return new Date(at).toLocaleDateString('en-GB', { weekday, day: 'numeric', month: 'long', year: year(at) === year(Date.now()) ? undefined : 'numeric', timeZone })
+}
+const endingSays = (name: string, e: { at: number; what?: string }, weekday?: 'long') => `Access to ${e.what ?? name} ${e.at > Date.now() ? 'ends' : 'ended'} on ${dayOf(e.at, weekday)}`
+
 // ── manager ────────────────────────────────────────────────────────────────────────────────────
 /** POST /connectors/test: the whole throwaway connection, start to stop */
 const TEST_LIMIT = 30_000
@@ -225,6 +240,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   const lives = new Map<string, number>()
   /** nothing is looked at for news before start() */
   let stopped = true
+  let endingTimers: NodeJS.Timeout[] = []
 
   const changed = () => bus.publish({ type: 'connectors.changed' })
   /** the owner changed this connector: open chats pick up its new tools and rules at their next turn */
@@ -421,10 +437,10 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   /** a check that saw the account says what it's called now */
   function noteLinked(def: ConnectorDef, h: Health) {
-    const cur = h.linked && readLinked(def.id)
-    if (!cur || (cur.account === h.linked!.account && cur.extra === (h.linked!.extra ?? null) && cur.matrixId === (h.linked!.matrixId ?? null))) return
+    const was = h.linked && readLinked(def.id)
+    if (!was) return
     writeLinked(def.id, h.linked!)
-    changed()
+    if (JSON.stringify(was) !== JSON.stringify(readLinked(def.id))) changed()
   }
 
   /** what it had before (its connection, its cached client, what open chats know of it) is over */
@@ -504,7 +520,15 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   function linkOf(def: ConnectorDef, fix: ConnectorLink['fix'] = null): ConnectorLink | undefined {
     if (!def.connect) return undefined
     const linked = readLinked(def.id)
-    return { via: def.manifest?.via ?? def.name, account: linked?.account ?? null, extra: linked?.extra ?? null, fix, step: flows.get(def.id)?.step ?? null }
+    const until = endings(linked).find((e) => e.at > Date.now())
+    return {
+      via: def.manifest?.via ?? def.name,
+      account: linked?.account ?? null,
+      extra: [linked?.extra, until && `until ${dayOf(until.at)}`].filter(Boolean).join(' · ') || null,
+      fix,
+      again: def.manifest?.again ?? 'Use another account',
+      step: flows.get(def.id)?.step ?? null,
+    }
   }
 
   /** thorough check: deepCheck (or health), then start the MCP server and list its tools */
@@ -639,12 +663,14 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const link = (fix?: ConnectorLink['fix']) => (def.connect ? { link: linkOf(def, fix) } : {})
     if (!enabled(def.id)) return { ...base, ...link(), state: 'disabled', stateDetail: null }
     const h = await healthOf(def)
+    const [first] = endings(readLinked(def.id))
+    const ends = first && first.at < Date.now() + WEEK ? { link: linkOf(def, { kind: 'connect', label: 'Renew' }), stateDetail: endingSays(def.name, first) } : null
+    if (h.state === 'needs_setup' && ends && first.at < Date.now()) return { ...base, ...ends, state: h.state }
     if (h.state !== 'ready') return { ...base, ...link(h.fix), state: h.state, stateDetail: h.detail }
     const c = def.mcp ? conns.get(def.id) : undefined
     if (c?.state === 'starting') return { ...base, ...link(), state: 'starting', stateDetail: null }
     if (c?.state === 'error') return { ...base, ...link(), state: 'error', stateDetail: c.lastError }
-    // it works, but not for long
-    return { ...base, ...link(h.fix), state: 'ready', stateDetail: null }
+    return { ...base, ...link(), state: 'ready', stateDetail: null, ...ends }
   }
 
   const infos = () =>
@@ -869,6 +895,24 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const mine = s.agents.list().filter((a) => a.connectors.includes(id))
     const who = mine.find((a) => s.matrix.status(a.id)?.roomId) ?? mine[0]
     if (who) s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'text', text }], source: 'system', push: true })
+    return !!who
+  }
+
+  /** A yes that's about to run out is said once in a chat: that reaches the owner's phone, too. */
+  async function sayEndings() {
+    for (const def of allDefs()) {
+      if (!enabled(def.id) || !endings(readLinked(def.id)).length || pulled(def.id)) continue
+      // it may have ended, or been renewed, without igor
+      const h = await (def.deepCheck ?? def.health)().catch(() => null)
+      if (h) noteLinked(def, h)
+      const key = `connector.${def.id}.ends`
+      const said = kvGet<number[]>(key) ?? []
+      for (const e of endings(readLinked(def.id))) {
+        if (e.at < Date.now() || e.at > Date.now() + WEEK || said.includes(e.at)) continue
+        if (tellOwner(def.id, `${endingSays(def.name, e, 'long')}. Renew it here: ${settings().publicUrl}/plugins/${def.id}`)) said.push(e.at)
+      }
+      kvSet(key, said.slice(-20))
+    }
   }
 
   async function bankMoves() {
@@ -965,7 +1009,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
           plugins.delete(id)
           fs.rmSync(connectorDir(id), { recursive: true, force: true })
           installed.remove(id)
-          for (const key of [`connector.tools.${id}`, `connector.${id}.since`, `connector.${id}.pulled`]) kvDelete(key)
+          for (const key of [`connector.tools.${id}`, `connector.${id}.since`, `connector.${id}.pulled`, `connector.${id}.ends`]) kvDelete(key)
         }
         log.info(`${id}: disconnected`)
         await startOver(def)
@@ -1151,6 +1195,9 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       catalogue.onChange(() => void bankMoves())
       syncPolls()
       follow.start()
+      // first what they run on may still be starting
+      endingTimers = [setTimeout(() => void sayEndings(), 60_000), setInterval(() => void sayEndings(), ENDINGS_EVERY)]
+      for (const t of endingTimers) t.unref()
       // first run ever: learn each MCP connector's tool list once so the UI and agents see it
       void Promise.all(
         allDefs().map(async (d) => {
@@ -1163,6 +1210,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     async stop() {
       stopped = true
       follow.stop()
+      endingTimers.forEach(clearTimeout)
       for (const t of pollTimers.values()) clearTimeout(t)
       pollTimers.clear()
       for (const ac of pollAborts.values()) ac.abort()

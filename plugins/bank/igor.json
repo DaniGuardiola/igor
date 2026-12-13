@@ -7,6 +7,7 @@
   "category": "money",
   "via": "Enable Banking",
   "noun": "the bank",
+  "again": "Add, renew or remove a bank",
   "try": "What did I spend on groceries this month?",
   "hosts": ["api.enablebanking.com"],
   "tools": {

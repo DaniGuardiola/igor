@@ -149,8 +149,8 @@ const seed: ConnectorDetail[] = [
     name: 'Banks',
     description: 'Your bank accounts, to look at only.',
     icon: '/api/connectors/bank/icon',
-    state: 'error',
-    stateDetail: 'Example Bank let igor in until 2 December.',
+    state: 'ready',
+    stateDetail: 'Access to Example Bank ends on 18 December',
     ...NOTHING_NEW,
     toolCount: 0,
     custom: false,
@@ -227,6 +227,7 @@ export function resetConnectors(fresh: boolean) {
           link: {
             ...(c.state === 'disabled' ? { via: LINKS[c.id]!.via, account: null, extra: null } : LINKS[c.id]!),
             fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : c.id === 'bank' ? { kind: 'connect', label: 'Renew' } : null,
+            again: c.id === 'bank' ? 'Add, renew or remove a bank' : 'Use another account',
             step: null,
           },
         },
@@ -534,7 +535,7 @@ export function connectorRoutes(app: Hono) {
   })
   app.post('/api/connectors/:id/connect', (c) => {
     const x = connectorById(c.req.param('id'))
-    const work = x && (flows.apps[x.id] ?? flows.signIn)
+    const work = x && (flows.apps[x.id === 'bank' && x.state !== 'disabled' ? 'banks' : x.id] ?? flows.signIn)
     if (!x?.link || !work) return c.json({ error: 'No such plugin.' }, 404)
     const show = (step: FlowStep | null) => {
       x.link = { ...x.link!, step }

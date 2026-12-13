@@ -11,6 +11,7 @@ import {
   errMsg,
   fail,
   oauthFile,
+  readLinked,
   readValues,
   ready,
   signedOut,
@@ -63,6 +64,10 @@ const Account = z
   .object({
     account: z.string().trim().max(200).nullish(),
     extra: z.string().trim().max(200).nullish(),
+    ends: z
+      .array(z.object({ on: z.string().refine((on) => !Number.isNaN(Date.parse(on)), 'not a date'), what: z.string().trim().min(1).max(60).optional() }))
+      .max(50)
+      .optional(),
     values: z.record(z.string(), z.string().max(20_000)).optional(),
   })
   .nullish()
@@ -232,7 +237,7 @@ async function connectCode(flow: ConnectFlow, p: Version, values: Values, ask: (
     () => launchCode(p, all),
     async (c) => read(name, Account, (await c.request('igor/check', {}, AbortSignal.any([flow.signal, AbortSignal.timeout(CHECK_LIMIT)]))).value),
   )
-  return { account: then?.account || first?.account || null, extra: then?.extra || first?.extra || null, values: { ...all, ...then?.values } }
+  return { account: then?.account || first?.account || null, extra: then?.extra || first?.extra || null, ends: then?.ends ?? first?.ends, values: { ...all, ...then?.values } }
 }
 
 // ── as a connector ──
@@ -302,7 +307,7 @@ export function pluginDef(p: Installed, hooks: PluginHooks): ConnectorDef {
         if (h.state !== 'ready') return h
         const is = read(name, Account, (await hooks.ask('igor/check', {}, AbortSignal.timeout(CHECK_LIMIT))).value)
         if (is?.values) writeValues(id, { ...values(), ...is.values })
-        return is?.account ? { ...ready, linked: { account: is.account, extra: is.extra ?? null } } : ready
+        return is?.account || is?.ends ? { ...ready, linked: { account: is.account ?? readLinked(id)?.account ?? null, extra: is.extra, ends: is.ends } } : ready
       },
       ...(m.watch && { events: eventsOf(id, name, m.watch, hooks) }),
     }),

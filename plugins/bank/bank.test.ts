@@ -138,7 +138,7 @@ test('from a key file to a bank', async (t) => {
   assert.deepEqual(banks[0].accounts, [{ uid: 'acc1', name: 'Everyday', currency: 'EUR', account_id: { iban: 'FI00123456789' } }], 'one without an id can’t be looked at')
   const linked = (await plugin.check!(sam.igor))!
   assert.equal(linked.account, 'Example Bank')
-  assert.match(linked.extra!, /^until \d+ \w+ 20\d\d$/)
+  assert.deepEqual(linked.ends, [{ on: banks[0].expiresAt, what: 'Example Bank' }])
   assert.deepEqual((await sam.tool('list_accounts')).banks[0].accounts, [{ id: 'acc1', name: 'Everyday', currency: 'EUR', ibanLast4: '6789' }])
 })
 
@@ -240,7 +240,7 @@ test('connecting again: keeps, adds, renews', async (t) => {
   const [yours] = await sam.connect({ choice: 'keep' })
   assert.deepEqual(
     yours.choices!.map((c) => c.label),
-    ['Renew Example Bank', 'Add a bank', 'Renew Other Bank', 'Keep them as they are'],
+    ['Renew Example Bank', 'Add a bank', 'Renew Other Bank', 'Remove a bank', 'Keep them as they are'],
   )
   assert.equal((await plugin.check!(sam.igor))!.account, 'Other Bank, Example Bank')
 
@@ -274,9 +274,17 @@ test('connecting again: keeps, adds, renews', async (t) => {
     ],
   )
 
+  // only one of them goes
+  const [, them] = await sam.connect({ choice: 'remove' }, { choice: 'back' }, { choice: 'remove' }, { choice: 'Example Bank' })
+  assert.deepEqual(
+    them.choices!.map((c) => c.label),
+    ['Other Bank ··FI99', 'Example Bank', 'Other Bank ··6789', 'Back'],
+  )
+  assert.deepEqual(is.asked.at(-1)!.slice(0, 2), ['DELETE', '/sessions/s1'])
+
   is.asked = []
   await plugin.disconnect!(sam.igor)
-  assert.deepEqual(is.asked.map(([m, p]) => `${m} ${p}`).sort(), ['DELETE /sessions/old%20Other%20Bank', 'DELETE /sessions/s1', 'DELETE /sessions/s3'])
+  assert.deepEqual(is.asked.map(([m, p]) => `${m} ${p}`).sort(), ['DELETE /sessions/old%20Other%20Bank', 'DELETE /sessions/s3'])
 })
 
 test('no internet isn’t the key’s fault; an application that’s gone is, and takes its banks with it', async (t) => {

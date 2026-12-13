@@ -104,6 +104,8 @@ export const Manifest = z
     via: line(60).optional(),
     /** "Searched {noun}"; none: the name */
     noun: line(30).optional(),
+    /** what connecting it once more is for: "Add or renew a bank"; none: "Use another account" */
+    again: line(30).optional(),
     /** a first thing to ask */
     try: line(90).optional(),
 

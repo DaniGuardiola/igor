@@ -43,6 +43,8 @@ export interface Account {
   account?: string | null
   /** one more thing worth a line: "3 calendars" */
   extra?: string | null
+  /** when the owner's yes runs out: igor says it in time. `what`: one of several, "Monzo"; none: the plugin's name */
+  ends?: { on: string; what?: string }[]
   /** kept, and in `Igor.values` from then on */
   values?: Record<string, string>
 }

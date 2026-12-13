@@ -110,7 +110,7 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
     assert.ok(c.toolCount > 3 && c.toolCount === c.tools.length, 'what it can do, before it is connected')
     const { via, ...link } = c.link!
     assert.ok(via, 'what it goes through')
-    assert.deepEqual(link, { account: null, extra: null, fix: null, step: null })
+    assert.deepEqual(link, { account: null, extra: null, fix: null, again: 'Use another account', step: null })
   }
   const calendar = (await api<ConnectorDetail>('GET', '/api/connectors/calendar')).json.tools
   assert.equal(calendar.find((t) => t.name === 'delete_event')!.effect, 'destructive')

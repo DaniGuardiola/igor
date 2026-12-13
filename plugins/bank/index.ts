@@ -29,9 +29,7 @@ export default definePlugin({
       const { app, banks } = await store.read()
       // this doesn't count as looking at an account, which banks allow only a few times a day
       await call(app!, '/application', signal)
-      const soonest = banks.filter(works).sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt))[0]
-      const day = new Date(soonest.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: igor.owner.timezone })
-      return { account: [...new Set(banks.map((b) => b.aspsp.name))].join(', '), extra: `until ${day}` }
+      return { account: [...new Set(banks.map((b) => b.aspsp.name))].join(', '), ends: banks.map((b) => ({ on: b.expiresAt, what: b.aspsp.name.slice(0, 60) })) }
     }),
 
   async disconnect({ dir, signal }) {

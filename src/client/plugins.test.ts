@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { ConnectorInfo, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
 import { found, isYours, lineOf, needsYou, policyOf, steady, todoOf, toolGroups, updateSays } from './plugins'
 
-const link = { via: 'Tides', account: 'Porto', extra: '3 places', fix: null, step: null }
+const link = { via: 'Tides', account: 'Porto', extra: '3 places', fix: null, again: 'Use another account', step: null }
 const plugin = (more: Partial<ConnectorInfo> = {}): ConnectorInfo => ({
   id: 'tides',
   name: 'Tides',

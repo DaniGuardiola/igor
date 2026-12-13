@@ -1,5 +1,5 @@
 // From the key of the owner's application at Enable Banking to a bank that lets igor look. Connecting again renews a bank
-// or adds one.
+// or adds one, or removes one.
 import { randomUUID } from 'node:crypto'
 import type { Connecting } from 'igor/plugin'
 import { type App, BankError, call } from './api'
@@ -47,6 +47,13 @@ export async function connect(igor: Connecting): Promise<void> {
   for (let error: string | undefined; ;) {
     const renew = mine.length ? await yours(igor, mine, error) : null
     if (renew === 'keep') return
+    if (renew === 'remove') {
+      const gone = await which(igor, mine)
+      if (!gone) continue
+      igor.working(`Removing ${gone.aspsp.name}`)
+      await end(is.app, gone, igor.signal)
+      return store.update((s) => void (s.banks = s.banks.filter((b) => b.id !== gone.id)))
+    }
     const done = await attempt(async () => {
       const to = await find(igor, is, renew, mine.length ? undefined : error)
       const bank = await signIn(igor, is, to)
@@ -113,16 +120,35 @@ async function application(igor: Connecting, had: App | undefined): Promise<Appl
   }
 }
 
-/** one of them to renew, null for another bank, or 'keep' */
-async function yours(igor: Connecting, banks: Bank[], error?: string): Promise<Bank | null | 'keep'> {
-  const renew = (b: Bank) => ({ id: b.id, label: `Renew ${b.aspsp.name}` })
-  const good = banks.filter(works)
+/** by its name, and one of its accounts when two have the same */
+const called = (b: Bank, banks: Bank[]) =>
+  [b.aspsp.name, banks.filter((x) => x.aspsp.name === b.aspsp.name).length > 1 && b.accounts.map((a) => a.account_id?.iban?.slice(-4)).find(Boolean)].filter(Boolean).join(' ··')
+
+const SOON = 14 * 24 * 3600_000
+
+/** one of them to renew, null for another bank, or 'remove' or 'keep' */
+async function yours(igor: Connecting, banks: Bank[], error?: string): Promise<Bank | null | 'remove' | 'keep'> {
+  const renew = (b: Bank) => ({ id: b.id, label: `Renew ${called(b, banks)}` })
+  const isDue = (b: Bank) => !works(b) || Date.parse(b.expiresAt) < Date.now() + SOON
   const { choice } = await igor.ask({
     title: 'Your banks',
     error,
-    choices: [...banks.filter((b) => !works(b)).map(renew), { id: 'add', label: 'Add a bank' }, ...good.map(renew), ...(good.length ? [{ id: 'keep', label: 'Keep them as they are' }] : [])],
+    choices: [
+      ...banks.filter(isDue).map(renew),
+      { id: 'add', label: 'Add a bank' },
+      ...banks.filter((b) => !isDue(b)).map(renew),
+      // the last one goes by disconnecting
+      ...(banks.length > 1 ? [{ id: 'remove', label: 'Remove a bank' }] : []),
+      ...(banks.some(works) ? [{ id: 'keep', label: 'Keep them as they are' }] : []),
+    ],
   })
-  return choice === 'keep' ? choice : (banks.find((b) => b.id === choice) ?? null)
+  return choice === 'keep' || choice === 'remove' ? choice : (banks.find((b) => b.id === choice) ?? null)
+}
+
+/** the one to remove, or null */
+async function which(igor: Connecting, banks: Bank[]): Promise<Bank | null> {
+  const { choice } = await igor.ask({ title: 'Remove a bank', choices: [...banks.map((b) => ({ id: b.id, label: called(b, banks) })), { id: 'back', label: 'Back' }] })
+  return banks.find((b) => b.id === choice) ?? null
 }
 
 const signInWay = (b: Offered) => b.auth_methods.find((m) => m.psu_type === 'personal' && m.approach === 'REDIRECT' && !m.credentials?.some((c) => c.required))

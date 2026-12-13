@@ -26,6 +26,8 @@ export interface Health {
 export interface Linked {
   account: string | null
   extra?: string | null
+  /** when the owner's yes runs out, for all or for one of several ("Monzo") */
+  ends?: { on: string; what?: string }[]
   /** their Matrix ID, when it says: whom the assistants' Matrix accounts may write to */
   matrixId?: string | null
 }
@@ -157,13 +159,18 @@ export function readLinked(id: string): Required<Linked> | null {
   const l = readConfigFile(id).linked as Linked | undefined
   if (!l || typeof l !== 'object') return null
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
-  return { account: text(l.account), extra: text(l.extra), matrixId: text(l.matrixId) }
+  return { account: text(l.account), extra: text(l.extra), ends: Array.isArray(l.ends) ? l.ends : [], matrixId: text(l.matrixId) }
 }
 
 /** null forgets the saved values with it */
 export function writeLinked(id: string, linked: Linked | null) {
   const { linked: _linked, values, ...rest } = readConfigFile(id)
-  writePrivateJson(configFile(id), linked ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null, matrixId: linked.matrixId ?? undefined } } : rest)
+  writePrivateJson(
+    configFile(id),
+    linked
+      ? { ...rest, values: values ?? {}, linked: { account: linked.account, extra: linked.extra ?? null, ends: linked.ends?.length ? linked.ends : undefined, matrixId: linked.matrixId ?? undefined } }
+      : rest,
+  )
 }
 
 /** Write JSON readable only by the owner (folder 0700, file 0600), atomically (temp file + rename). */

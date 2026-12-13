@@ -129,7 +129,7 @@ export class Banking {
       const { code, retryAt } = e as BankError
       if (code === 'RATE_LIMITED') await note({ retryAt })
       if (code !== 'RECONNECT_REQUIRED') throw e
-      await note({ needsReconnect: true })
+      await note({ needsReconnect: true, expiresAt: new Date().toISOString() })
       throw this.over(b)
     }
   }
