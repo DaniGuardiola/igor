@@ -34,8 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// each before one of the stop items
     private let stopSeparators = [NSMenuItem.separator(), NSMenuItem.separator()]
     private let updateMenuItem = NSMenuItem(title: "", action: #selector(installUpdate), keyEquivalent: "")
-    /// the assistants are at its end
+    /// the assistants are at its end, after a line
     private let goMenu = NSMenu(title: "Go")
+    private let goSeparator = NSMenuItem.separator()
     private var assistants: [Assistant] = []
 
     private let defaults = UserDefaults.standard
@@ -416,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             goMenu.addItem(item)
         }
         assistants = now
+        goSeparator.isHidden = now.isEmpty
     }
 
     @objc private func openAssistant(_ item: NSMenuItem) { if let path = item.representedObject as? String { openPage(path) } }
@@ -552,8 +554,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let help = menu("Help", [item("igor Help", #selector(openHelp)), logsMenuItem])
         goMenu.items = [
             item("Go To…", #selector(search), "k"), .separator(), item("Back", #selector(goBack), "["), item("Forward", #selector(goForward), "]"), .separator(),
-            item("Plugins", #selector(openPlugins)), item("Computer", #selector(openComputer)), .separator(),
+            item("Plugins", #selector(openPlugins)), item("Computer", #selector(openComputer)), goSeparator,
         ]
+        goSeparator.isHidden = assistants.isEmpty
         let go = NSMenuItem()
         go.submenu = goMenu
         let bar = NSMenu()
