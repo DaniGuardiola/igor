@@ -22,11 +22,12 @@ Docker).
 - **Only the owner's turns get a reply; everything else needs an explicit message.** When the owner writes
   (in the app or on Matrix), the assistant's reply text is the message, and it goes everywhere they talk to it.
   Any other turn is private: background runs (reminders, watches, helpers) and main-chat turns the owner didn't
-  start (a helper's result, another agent's note) reach them only through `send_to_user`; their text shows as a
-  note in the steps. A turn that ends with text but no send gets one reminder (never stored or shown); its text
-  is never sent for it.
+  start (a helper's result, another agent's note) reach them only through `send_to_user`; their text is a
+  note, seen with **Show the work** on. A turn that ends with text but no send gets one reminder (never stored or
+  shown); its text is never sent for it.
 - **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
-  Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model.
+  Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model. A turn that a reaction started (`quiet` in `igor.run`) shows
+  nothing until it says or does something: often it ends in silence.
 - **No model fallback.** If a brain is signed out or rate-limited, an owner turn stops and says why. Background work waits
   for it, with one notice per outage, and runs once it's back. No other model answers for it.
 - **No leaks.** Every subprocess has an owner, an idle timeout and is killed with its process group.
@@ -109,9 +110,9 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 
 ## Owner profile (`src/server/owner.ts`)
 
-`OwnerProfile = { name, timezone, about, matrixUserId }`, `null` until onboarding saved a name.
+`OwnerProfile = { name, timezone, about, matrixUserId, showsWork }`, `null` until onboarding saved a name.
 
-- Storage: `name`, `timezone` and `matrixUserId` in `settings.json` under `owner` (defaults: empty); `about` is the
+- Storage: `name`, `timezone`, `matrixUserId` and `showsWork` in `settings.json` under `owner` (defaults: empty); `about` is the
   content of `shared/USER.md`, the same file the agents read and may extend through their memory tools.
 - `timezone` comes from the browser during onboarding; when never set, the server's own Intl zone.
 - API: `GET /api/profile` → `OwnerProfile | null`; `PUT /api/profile` (`OwnerProfileInput`: name
@@ -127,6 +128,8 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 - Prompt slots: `{{owner_name}}` (name or "the user") and `{{user_profile}}` ("Name: …" + USER.md;
   "No profile yet." while no name is saved, whatever USER.md holds).
   Default agent instructions (written to AGENTS.md) name no person.
+- `showsWork` (off until they want it) is for the main chats of every app. Off, a chat reads like texting: `buildTimeline`
+  (`src/client/timeline.ts`) leaves out tools, thinking, notes, helpers and what other assistants wrote. A task's page always has them.
 - The Matrix owner (who a bot talks to) is `OwnerProfile.matrixUserId` (asked when the first account is added, and in
   Settings → Matrix); each channel row's `config.ownerUserId` follows it, never a default.
 - Web: the first run asks for the name in a step of its own (`routes/first-run.tsx`) and saves the browser's timezone
@@ -157,6 +160,11 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   - What the owner or another assistant writes while a turn streams leaves an `interjection` part where it came, and goes
     into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
     next turn, in the order it was written.
+  - A `reply` part, always the first, is the message it answers: its id, whose it is and how it begins. A `reaction` part is an
+    emoji of the other side's. Assistants name messages by the first 6 characters of their id, which is in the header of each one the
+    owner wrote (`#k3J9xa`).
+  - An assistant hears of the owner's reactions with its next turn in that chat (`threads/reactions.ts`, kept in kv until a turn has
+    told it). A yes or no (`isAnswer` in `shared/emoji.ts`) on something the owner hasn't written after starts one at once.
   - `waits`: no turn has taken it yet. After a restart those go on, however old. A turn a restart cut off doesn't: what it had written is kept, its chat
     says so, and whoever started it hears it (the owner for a schedule or a watch, the parent for a helper).
   - What went wrong is a system message with `problem` (`threads/problem.ts`): one sentence, and a card for signing in when
@@ -195,6 +203,7 @@ Besides brain events, igor emits `CUSTOM` events:
 | `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web); not one with nothing to show |
 | `igor.message` | a stored assistant/system message (final, folded) |
 | `igor.approval` | `Approval` (requested / resolved); a task's is in the agent's main thread, too |
+| `igor.reaction` | `{ messageId, emojis }`: all the reactions on that message now |
 | `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted) |
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
@@ -302,7 +311,7 @@ Brains reach the registry over their own channel, with the run's `ToolContext` (
 trigger): Claude through an in-process SDK MCP server on its stdio pipe, ChatGPT as TanStack server
 tools over the per-turn loopback bridge.
 
-igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer), `react`,
+igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer; `reply_to` a message), `react`,
 `remember`, `forget`, `recall` (FTS over memory + past messages), `schedule` / `list_schedules` /
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
 `delegate` (background helper task thread; result comes back to the main thread), `ask_agent` (hand a
@@ -461,6 +470,9 @@ until the owner picks one.
   to every turn of the owner's (from Matrix or the app) once its DM exists, `send_to_user` messages, approvals and takeover
   links. A DM that opens after the agent has spoken gets a short hello of its own (`helloOnMatrix`), not what it said before. Typing while running, 👀 after 20 s. A
   bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no rooms (`channels/matrix/retire.ts`).
+  - Replies and reactions go both ways, and the owner can take a reaction back. The table `channel_event` (`channels/events.ts`, for any
+    channel) says which events carry which message. An answer to something that isn't in the room, because the owner wrote it in the
+    app, has its words in front. The owner's reactions in the app stay there: the bot can't react for them.
 
 ## Security
 

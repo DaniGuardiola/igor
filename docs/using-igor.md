@@ -14,10 +14,12 @@ voice note; voice notes become text before the assistant reads them (with a [Gro
 - **Write like you'd text a person.** "remind me to call the dentist", "what's on tomorrow",
   "find the boiler warranty". No commands needed.
 - **Write again while they're working** and your message joins what they're doing.
-- **A reaction is often the whole answer.** Say thanks and you'll get a 👍, not a paragraph.
-- **You see when they're busy.** A line shows what they're doing. They won't send "on it" messages.
-- **Answer one message** with *Reply*: it's under a message when the mouse is on it, next to *Copy*,
-  and on a phone it's there when you hold one.
+- **A reaction is often the whole answer.** Say thanks and you'll get a 👍, not a paragraph. Yours count, too: 👍 or 👎 on the
+  last thing they said is a yes or a no, and they go on from there. Any other they hear of the next time they're at work in the chat.
+- **You see when they're busy.** Three dots mean they're at it. They won't send "on it" messages. To see how they get to an
+  answer, switch on **Show the work** in Settings.
+- **Answer one message, or react to it**: *Reply* and the smiley are beside it when the mouse is on it, next to *Copy*. On a phone
+  they're there when you hold it. Your assistants do both, too. Press what a message answers to go there.
 - **Files open in igor**: pictures, PDFs, tables, video and sound. Drop yours anywhere on the page.
 - **Say it instead.** The round button sends what you said; the pencil puts the words in the box first.
 - **⌘K finds what was said**, and everything with a name: todos, schedules, watches, errands, notes and files.

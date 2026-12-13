@@ -10,6 +10,9 @@ here: it becomes the release's notes and what the update window shows. See
   can use each one and what asks you first. They update by themselves, and
   [you can write your own](https://github.com/DaniGuardiola/igor/blob/main/docs/plugins.md).
 - **Backups.** Pick a folder in Settings, like iCloud Drive, and igor backs itself up every day, encrypted. Restore one on a new Mac.
+- **Chats look like texting**: bubbles, and three dots while an answer is on its way. To see how your assistants get there, switch on
+  **Show the work** in Settings.
+- **Reply to one message, or react to it**, in igor and on Matrix. Your assistants can, too, and your 👍 on their question is a yes.
 - **Chats keep up.** Write while your assistant is working, and they read it right away. A chat opens where you left it, and what went
   wrong has **Try again**.
 - **⌘K finds everything**: what was said in any chat, and todos, reminders, notes and files by name.

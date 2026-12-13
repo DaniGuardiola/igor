@@ -21,6 +21,9 @@ yours.
    address: if yours is there, the assistant needs another address.
 4. Accept the invite in your Matrix app.
 
+Replies and reactions go both ways, as in any chat. Only the reactions you give in igor stay there, because igor can't react as you on
+Matrix.
+
 **Settings → Matrix** has all the accounts together, and your own ID. One that no assistant uses can be chosen on the **Matrix** page of
 any of them.
 
@@ -98,6 +101,8 @@ On a phone with Android 10 or newer:
 
 When you write your first message, the app asks to send you notifications. You can answer from them, and say yes or no to what needs your OK.
 What they say comes from your Mac, encrypted for your phone. **Settings → This phone** can hide it.
+
+In a chat, swipe a message to the right to answer it. Hold it to react, copy or share.
 
 For a newer version, download the app again and open it: you stay signed in. **Settings → This phone** says when there is one.
 
