@@ -264,9 +264,9 @@ test('what the owner is asked says whom an answer goes to', async () => {
   assert.equal(asks('reply', { id: 'INBOX:1', body: 'Yes' }), 'Reply to an email: Yes')
   await ids()
   assert.equal(asks('reply', { id: 'INBOX:1', body: 'Yes' }), 'Reply to wren@work.example.org: Yes')
-  server.add(mail('Lunch'))
+  server.add(mail('Lunch', { Cc: 'otto@example.org' }))
   await call('read', { id: 'INBOX:2' })
-  assert.equal(asks('reply', { id: 'INBOX:2', body: 'Yes', replyAll: true }), 'Reply to wren@example.org and everybody else: Yes')
+  assert.equal(asks('reply', { id: 'INBOX:2', body: 'Yes', replyAll: true }), 'Reply to wren@example.org, otto@example.org: Yes')
   assert.equal(asks('forward', { id: 'INBOX:1', to: ['otto@example.org'] }), 'Forward “Dinner” to otto@example.org')
 })
 

@@ -402,14 +402,14 @@ export function mailbox(way: Way) {
   }
 
   /** whom an answer to an email goes to and what it's about, of those an assistant saw: what the owner is asked says it */
-  const shown = new Map<string, { to: string; subject: string }>()
-  function show(id: string, to: string[], subject = '') {
+  const shown = new Map<string, { to: string[]; cc: string[]; subject: string }>()
+  function show(id: string, who: Whom, subject = '') {
     if (shown.size > 5000) shown.clear()
-    shown.set(id, { to: to.join(', '), subject })
+    shown.set(id, { ...answerTo(who, true), subject })
   }
   function showListed(id: string, e: Seen['envelope']) {
     const by = (list: MessageAddressObject[] = []) => list.flatMap((x) => x.address ?? [])
-    show(id, answerTo({ from: by(e?.from), replyTo: by(e?.replyTo), to: by(e?.to), cc: [] }, false).to, e?.subject)
+    show(id, { from: by(e?.from), replyTo: by(e?.replyTo), to: by(e?.to), cc: by(e?.cc) }, e?.subject)
   }
 
   // ── reading ──────────────────────────────────────────────────────────────────────────────────
@@ -504,7 +504,7 @@ export function mailbox(way: Way) {
     const parsed = await simpleParser(m.source)
     // mailparser only turns HTML into text when there's nothing beside it, not when it comes with an attachment or a picture
     if (parsed.html && !parsed.text?.trim()) parsed.text = (await simpleParser(`Content-Type: text/html; charset=utf-8\r\n\r\n${parsed.html}`)).text
-    show(String(id), answerTo(whom(parsed), false).to, parsed.subject)
+    show(String(id), whom(parsed), parsed.subject)
     return { parsed, unread: !m.flags?.has('\\Seen'), came: m.internalDate }
   }
 
@@ -850,7 +850,10 @@ export function mailbox(way: Way) {
       { id: { type: 'string' }, body: { type: 'string' }, replyAll: { type: 'boolean' }, attachments: attachSchema },
       ['id', 'body'],
       reply,
-      (a) => `Reply to ${shown.get(a.id)?.to || 'an email'}${a.replyAll ? ' and everybody else' : ''}: ${String(a.body ?? '').slice(0, 80)}`,
+      (a) => {
+        const { to, cc } = shown.get(a.id) ?? { to: ['an email'], cc: [] }
+        return `Reply to ${[...to, ...(a.replyAll ? cc : [])].join(', ')}: ${String(a.body ?? '').slice(0, 80)}`
+      },
     ),
     tool(
       'forward',
