@@ -1,0 +1,41 @@
+# Looks at a pull request that adds or updates somebody else's plugin (registry/<id>.json), and writes what changes into
+# the summary of the run. A person merges it: that is the approval of exactly that version.
+#
+# The plugin is a stranger's code. It only runs in igor's sandbox, this job can only read, and there are no secrets. The
+# script and its rules are main's: the pull request is only read.
+name: plugins check
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['registry/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: What changes
+    runs-on: macos-26 # the sandbox is macOS's
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # with the branch "plugins", and what was approved before
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/remotes/origin/reviewed"
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+      - run: bun scripts/plugins.ts review origin/main origin/reviewed >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,57 @@
+# Brings the branch "plugins" up to date with main: index.json and a file per plugin version, which every igor reads from
+# raw.githubusercontent.com. The branch makes itself the first time, and running this again is always safe.
+#
+# Nothing of a plugin runs here. Only versions that aren't there yet are fetched, and each must be, byte for byte, what
+# was approved (its sha256 in registry/).
+name: plugins publish
+
+on:
+  push:
+    branches: [main]
+    paths: ['plugins/**', 'registry/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugins
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # also when an old run is started again
+          fetch-depth: 0 # the index counts commits
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: The branch, empty the first time
+        run: |
+          if git rev-parse --quiet --verify origin/plugins; then
+            git worktree add -B plugins "$RUNNER_TEMP/plugins" origin/plugins
+          else
+            git worktree add --orphan -b plugins "$RUNNER_TEMP/plugins"
+          fi
+      - run: bun scripts/plugins.ts publish "$RUNNER_TEMP/plugins"
+      - name: Push what changed
+        if: ${{ !cancelled() }} # one plugin that can't be fetched doesn't hold back the others, or a pulled one
+        run: |
+          cd "$RUNNER_TEMP/plugins"
+          git add --all
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --quiet --message "Plugins of $(git rev-parse --short=12 origin/main)"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/plugins
+        env:
+          GH_TOKEN: ${{ github.token }}
