@@ -77,11 +77,7 @@ interface PendingMessage {
   roomId: string
   text: string
   fileIds: string[]
-  at: number
 }
-
-/** an owner-facing message gives up on Matrix after this long (the web app has it anyway) */
-const PENDING_MAX_AGE_MS = 6 * 60 * 60_000
 
 interface ApprovalLink {
   approvalId: string
@@ -591,10 +587,10 @@ export class MatrixChannel {
     const status = approvalId ? this.approvalStatus(approvalId) : null
     const text =
       status === 'approved'
-        ? 'That request was already approved.'
+        ? 'You said yes to that already.'
         : status === 'denied'
-          ? 'That request was already denied.'
-          : "That request already expired, so it wasn't approved. Ask me again if you still want it."
+          ? 'You said no to that already.'
+          : 'There was no answer in time, so it didn’t happen. Ask me again if you still want it.'
     this.sendNotice(text, `closed-${seenKey(answerEventId).slice(0, 32)}`)
     this.onApprovalsChanged()
   }
@@ -726,7 +722,7 @@ export class MatrixChannel {
     const text = [outboundText(o.message.parts), actionLines(o.message.parts, this.deps.publicUrl(), slug)].filter(Boolean).join('\n\n')
     const fileIds = outboundFiles(o.message.parts).map((f) => f.fileId)
     if (!text && !fileIds.length) return
-    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds, at: Date.now() }
+    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds }
     kvSet(this.pendingKey, [...this.pending().filter((x) => x.messageId !== p.messageId), p].slice(-200))
     this.deliver(p)
   }
@@ -736,7 +732,7 @@ export class MatrixChannel {
     const parts: { label: string; send(): Promise<void> }[] = []
     if (p.text) parts.push({ label: `message ${p.messageId}`, send: () => this.sendText(p.text, `igor-${p.messageId}`).then(() => {}) })
     p.fileIds.forEach((fileId, i) => parts.push({ label: `file ${fileId}`, send: () => this.sendFile(fileId, `igor-${p.messageId}-f${i}`) }))
-    parts.forEach((part, i) => this.outbox.push({ ...part, at: p.at, maxAgeMs: PENDING_MAX_AGE_MS, done: i === parts.length - 1 ? () => this.forgetPending(p.messageId) : undefined }))
+    parts.forEach((part, i) => this.outbox.push({ ...part, keep: true, done: i === parts.length - 1 ? () => this.forgetPending(p.messageId) : undefined }))
   }
 
   /** Messages a previous run didn't get out; never into another room than the one they were for. */
@@ -770,6 +766,7 @@ export class MatrixChannel {
     if (this.approvals.some((l) => l.approvalId === a.id)) return
     this.outbox.push({
       label: `approval ${a.id}`,
+      keep: true,
       send: async () => {
         const fresh = this.approvalStatus(a.id)
         if (fresh && fresh !== 'pending') return // answered on the web before we got to it
@@ -811,6 +808,7 @@ export class MatrixChannel {
       const text = approvalText({ title: row.title, detail: row.detail, status: status as Approval['status'] })
       this.outbox.push({
         label: `approval ${link.approvalId} closed`,
+        keep: true,
         send: async () => {
           await this.editText(link.eventId, text, `approval-${link.approvalId}-${status}`)
           for (const r of link.reactions) await this.session?.client.redactEvent(this.room, r, `redact-${seenKey(r).slice(0, 32)}`).catch(() => {})

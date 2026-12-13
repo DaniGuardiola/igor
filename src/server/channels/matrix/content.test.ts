@@ -46,7 +46,7 @@ test('replies drop the legacy fallback but keep what was quoted', () => {
 })
 
 test('a reply to an approval with a legacy fallback still reads as a yes', () => {
-  const body = `> <@bot:matrix.org> ✋ **Approve?** Send an email to Ana\n>\n> > To: ana@x.com\n>\n> React ✅ to approve or ❌ to deny (or reply yes / no).\n\nyes`
+  const body = `> <@bot:matrix.org> ✋ **Needs your OK:** Send an email to Ana\n>\n> > To: ana@x.com\n>\n> ✅ yes · ❌ no\n\nyes`
   const r = mapInbound(msg({ msgtype: 'm.text', body, 'm.relates_to': { 'm.in_reply_to': { event_id: '$ap' } } }), OWNER)
   assert.equal(r.kind, 'text')
   if (r.kind !== 'text') return
@@ -98,10 +98,10 @@ test('approval answers: yes/no words and emoji, nothing else', () => {
 
 test('approval message shows title, quoted detail and the answer hint, then the outcome', () => {
   const pending = approvalText({ title: 'Send an email to Ana', detail: 'To: ana@x.com\nSubject: Friday', status: 'pending' })
-  assert.equal(pending, '✋ **Approve?** Send an email to Ana\n\n> To: ana@x.com\n> Subject: Friday\n\nReact ✅ to approve or ❌ to deny (or reply yes / no).')
-  assert.match(approvalText({ title: 't', detail: '', status: 'approved' }), /✅ Approved$/)
-  assert.match(approvalText({ title: 't', detail: 't', status: 'denied' }), /^✋ \*\*Approve\?\*\* t\n\n❌ Denied$/)
-  assert.match(approvalText({ title: 't', detail: 'x'.repeat(5000), status: 'expired' }), / …\n\n⌛ Expired/)
+  assert.equal(pending, '✋ **Needs your OK:** Send an email to Ana\n\n> To: ana@x.com\n> Subject: Friday\n\n✅ yes · ❌ no')
+  assert.match(approvalText({ title: 't', detail: '', status: 'approved' }), /✅ You said yes$/)
+  assert.match(approvalText({ title: 't', detail: 't', status: 'denied' }), /^✋ \*\*Needs your OK:\*\* t\n\n❌ You said no$/)
+  assert.match(approvalText({ title: 't', detail: 'x'.repeat(5000), status: 'expired' }), / …\n\n⌛ No answer/)
 })
 
 test('outbound text joins text parts only; files are listed separately', () => {

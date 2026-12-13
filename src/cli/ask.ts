@@ -266,18 +266,18 @@ export class Printer {
       const open = this.waiting.get(e.id)
       this.waiting.delete(e.id)
       open?.abort()
-      if (open) this.aside(e.status === 'approved' ? 'Allowed.' : e.status === 'denied' ? 'Not allowed.' : 'Nobody answered in time, so it counts as a no.')
+      if (open) this.aside(e.status === 'approved' ? 'You said yes.' : e.status === 'denied' ? 'You said no.' : 'No answer, so it didn’t.')
       return
     }
     const closed = new AbortController()
     this.waiting.set(e.id, closed)
     const detail = plain(e.detail).trim()
-    this.aside(`\nIt wants your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
+    this.aside(`\nNeeds your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
     if (!canAsk()) return this.aside('Answer it in igor, in the app or in a browser.')
     // one question at a time
     this.queue = this.queue.then(async () => {
       if (closed.signal.aborted) return
-      const yes = await askYesNo('Allow this?', closed.signal)
+      const yes = await askYesNo('OK?', closed.signal)
       if (yes === null || closed.signal.aborted) return
       await request(this.c, `/api/approvals/${encodeURIComponent(e.id)}`, { body: { approved: yes } }).catch((err) => this.aside(String(err.message)))
     })

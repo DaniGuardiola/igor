@@ -1,15 +1,13 @@
 // Ordered outgoing queue for one channel. Items wait while the channel is disconnected and are retried
 // with backoff; each item has a stable Matrix transaction id, so a retry never posts twice.
-// Bounded: at most `maxItems` waiting (oldest dropped) and each item gives up after `maxAgeMs` (or its own).
+// Bounded: at most `maxItems` waiting (oldest dropped), and one that isn't kept gives up after `maxAgeMs`.
 
 export interface OutboxItem {
   /** for logs */
   label: string
   send(): Promise<void>
-  /** when it was first queued, if before this process */
-  at?: number
-  /** gives up after this long instead of the outbox's default */
-  maxAgeMs?: number
+  /** never too late to send */
+  keep?: boolean
   /** it left the queue for good: sent or dropped (not on stop) */
   done?(): void
 }
@@ -62,7 +60,7 @@ export function createOutbox(o: {
       let attempt = 0
       let left = false
       while (!stop.signal.aborted) {
-        if (now() - entry.at > (entry.item.maxAgeMs ?? maxAge)) {
+        if (!entry.item.keep && now() - entry.at > maxAge) {
           o.onDrop(entry.item, 'gave up after waiting too long')
           left = true
           break
@@ -92,7 +90,7 @@ export function createOutbox(o: {
   return {
     push(item: OutboxItem) {
       if (stop.signal.aborted) return
-      queue.push({ item, at: item.at ?? now() })
+      queue.push({ item, at: now() })
       while (queue.length > maxItems) {
         // never drop the head while it is being sent
         const dropped = queue.splice(1, 1)[0]
