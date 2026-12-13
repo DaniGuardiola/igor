@@ -23,7 +23,7 @@ export function SettingsList({ children }: { children?: ReactNode }) {
       </Row>
       <Row href="/settings/brains" icon={<RowIcon of={Sparkles} />} title="Providers">
         {brains.length ? (
-          <View className="min-w-0 max-w-[60%] flex-row items-center gap-2">
+          <View className="min-w-0 flex-row items-center gap-2">
             {brains.map((b) => (
               <BrainLogo key={b.id} id={b.id} className="size-4 shrink-0" />
             ))}

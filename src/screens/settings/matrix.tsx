@@ -67,7 +67,7 @@ function Accounts({ onConnect }: { onConnect: (again?: string) => void }) {
               <Row
                 key={a.id}
                 title={agent?.name ?? 'Nobody’s yet'}
-                detail={[a.userId, matrixTrouble(a)].filter(Boolean).join(' · ')}
+                detail={matrixTrouble(a) ?? a.userId}
                 icon={
                   agent ? (
                     <Avatar name={agent.name} src={agent.avatar} size={32} />

@@ -10,24 +10,9 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cn('rounded-2xl border bg-card shadow-soft', className)}>{children}</div>
 }
 
-export function Section({
-  title,
-  description,
-  children,
-  className,
-  action,
-  id,
-}: {
-  title: string
-  description?: ReactNode
-  children: ReactNode
-  className?: string
-  action?: ReactNode
-  /** anchor for links like /settings#matrix */
-  id?: string
-}) {
+export function Section({ title, description, children, className, action }: { title: string; description?: ReactNode; children: ReactNode; className?: string; action?: ReactNode }) {
   return (
-    <section id={id} className={cn('scroll-mt-16 py-6 first:pt-2', className)}>
+    <section className={cn('py-6 first:pt-2', className)}>
       <div className="mb-3 flex items-end gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>

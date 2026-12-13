@@ -13,20 +13,29 @@ export function useSaveAgent(id: string) {
     qc.setQueryData(keys.agents, (list: Agent[] | undefined) => list?.map((a) => (a.id === id ? agent(a) : a)))
     qc.setQueryData(keys.agent(id), (d: AgentDetail | undefined) => d && detail(d))
   }
+  const put = ({ instructions, ...change }: UpdateAgentInput, matrix: AgentDetail['matrix'] = null) =>
+    show(
+      (a) => ({ ...a, ...change }),
+      (d) => ({ agent: { ...d.agent, ...change }, instructions: instructions ?? d.instructions, matrix }),
+    )
   return useMutation({
     mutationKey: key,
     // one after the other, as they were chosen
     scope: { id: key.join() },
     mutationFn: (change: UpdateAgentInput) => api.updateAgent(id, change),
-    onMutate: async ({ instructions, matrixBotId, ...change }) => {
+    onMutate: async (change) => {
       await qc.cancelQueries({ queryKey: keys.agent(id) })
       await qc.cancelQueries({ queryKey: keys.agents })
-      show(
-        (a) => ({ ...a, ...change }),
-        (d) => ({ ...d, agent: { ...d.agent, ...change }, instructions: instructions ?? d.instructions, matrix: matrixBotId === null ? null : d.matrix }),
-      )
+      const before = qc.getQueryData<AgentDetail>(keys.agent(id))
+      put(change, change.matrixBotId === null ? null : before?.matrix)
+      return before
     },
-    onError: (e) => host.error(humanError(e)),
+    onError: (e, change, before) => {
+      host.error(humanError(e))
+      if (!before) return
+      const was = { ...before.agent, instructions: before.instructions }
+      put(Object.fromEntries(Object.keys(change).map((k) => [k, was[k as keyof typeof was]])), before.matrix)
+    },
     onSuccess: (now, change) => {
       if (qc.isMutating({ mutationKey: key }) > 1) return
       show(

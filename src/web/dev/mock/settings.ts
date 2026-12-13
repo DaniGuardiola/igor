@@ -74,7 +74,7 @@ export function settingsRoutes(app: Hono) {
     remote = some ? input : OFF
     return c.json({ remote, lastVisitAt: null })
   })
-  /** An address with “nobody” in it doesn't answer, and one with “tag” doesn't say whose it is. */
+  /** An address with “nobody” in it doesn't answer, and one with “tag” doesn't say whose it is; a screen's with “slow” is looked at again and doesn't answer then. */
   app.post('/api/web-access/look', async (c) => {
     const { publicUrl, aud, viewUrl } = (await c.req.json()) as Omit<RemoteAccess, 'teamDomain'>
     await new Promise((r) => setTimeout(r, 700 * SPEED))
@@ -96,7 +96,9 @@ export function settingsRoutes(app: Hono) {
     await new Promise((r) => setTimeout(r, 900 * SPEED))
     return c.json([
       { ok: true, text: `igor is at ${new URL(remote.publicUrl).hostname}, behind your Cloudflare sign-in.` },
-      ...(remote.viewUrl ? [{ ok: false, text: `${new URL(remote.viewUrl).hostname} doesn't answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.` }] : []),
+      ...(remote.viewUrl.includes('slow')
+        ? [{ ok: false, text: `${new URL(remote.viewUrl).hostname} doesn’t answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.` }]
+        : []),
     ])
   })
   app.get('/api/setup', (c) => c.json({ hasAgents: agents.length > 0, owner: profile(), brains: brainsNow(), connectors: listConnectors() } satisfies SetupState))
@@ -122,7 +124,7 @@ export function settingsRoutes(app: Hono) {
   app.put('/api/voice-notes', async (c) => {
     const { key } = (await c.req.json()) as { key: string }
     await new Promise((r) => setTimeout(r, 500 * SPEED))
-    if (key && !key.startsWith('gsk_')) return c.json({ error: "Groq doesn't accept this key. Copy it again, or make a new one." }, 400)
+    if (key && !key.startsWith('gsk_')) return c.json({ error: 'Groq doesn’t accept this key. Copy it again, or make a new one.' }, 400)
     voiceKey = key
     return c.json({ isSetUp: !!voiceKey })
   })

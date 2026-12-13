@@ -38,7 +38,7 @@ export const ROW = '-mt-px flex min-h-13 w-full flex-row items-center gap-3 bord
 const PRESSED = 'transition-colors outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:bg-accent'
 
 export const RowText = ({ title, detail }: Pick<RowProps, 'title' | 'detail'>) => (
-  <span className="min-w-0 flex-1">
+  <span className={detail ? 'min-w-0 flex-1' : 'shrink-0 grow'}>
     <span className="block text-[14px] font-medium">{title}</span>
     {detail ? <span className="block text-[12.5px] break-words text-muted-foreground">{detail}</span> : null}
   </span>
@@ -51,7 +51,7 @@ export function Row({ title, detail, icon, href, onPress, children }: RowProps) 
     <>
       {icon}
       <RowText title={title} detail={detail} />
-      {typeof children === 'string' ? <span className="max-w-[55%] truncate text-[13.5px] text-muted-foreground">{children}</span> : children}
+      {typeof children === 'string' ? <span className="min-w-0 truncate text-[13.5px] text-muted-foreground">{children}</span> : children}
       {href || onPress ? <ChevronRight className="size-4 shrink-0 text-subtle-foreground in-[[data-side]]:hidden" /> : null}
     </>
   )

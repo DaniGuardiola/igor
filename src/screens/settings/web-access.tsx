@@ -193,31 +193,33 @@ function On({ access: { remote, lastVisitAt }, service, qr }: { access: Access; 
           Turn off
         </Button>
       </View>
-      <Expand open={more}>
-        <Section
-          title="The screen’s address"
-          action={
-            <Button variant="quiet" size="sm" icon={ExternalLink} onPress={() => openWeb(`${GUIDE}#1-the-tunnel`)}>
-              Make one
-            </Button>
-          }
-        >
-          <View className="p-1 -m-1">
-            <Input
-              value={screen.text}
-              onChange={(v) => {
-                setScreen.reset()
-                screen.set(v)
-              }}
-              label="The screen’s address"
-              placeholder="igor-computer.example.com"
-              kind="url"
-              onSubmit={() => setScreen.mutate(screen.text.trim())}
-            />
-            <Problem error={setScreen.error} />
+      <View className="-mx-1">
+        <Expand open={more}>
+          <View className="px-1">
+            <Section
+              title="The screen’s address"
+              action={
+                <Button variant="quiet" size="sm" icon={ExternalLink} onPress={() => openWeb(`${GUIDE}#1-the-tunnel`)}>
+                  Make one
+                </Button>
+              }
+            >
+              <Input
+                value={screen.text}
+                onChange={(v) => {
+                  setScreen.reset()
+                  screen.set(v)
+                }}
+                label="The screen’s address"
+                placeholder="igor-computer.example.com"
+                kind="url"
+                onSubmit={() => setScreen.mutate(screen.text.trim())}
+              />
+              <Problem error={setScreen.error} />
+            </Section>
           </View>
-        </Section>
-      </Expand>
+        </Expand>
+      </View>
       <SaveBar
         show={screen.dirty}
         saving={setScreen.isPending}

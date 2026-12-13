@@ -53,7 +53,7 @@ test('a key is tried before it is kept, and nobody gets it back', async () => {
       key: () => kept,
       saveKey: (k) => void (kept = k),
     })
-  await assert.rejects(trying(401).setKey('gsk_bad'), /doesn't accept this key/)
+  await assert.rejects(trying(401).setKey('gsk_bad'), /doesn’t accept this key/)
   await assert.rejects(trying(0).setKey('gsk_x'), /Couldn't reach Groq/)
   await assert.rejects(trying(500).setKey('gsk_x'), /Nothing is saved/)
   assert.equal(asked[0], 'https://api.groq.com/openai/v1/models/whisper-large-v3-turbo Bearer gsk_bad')

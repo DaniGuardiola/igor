@@ -57,7 +57,7 @@ export function createTranscription(_s: Services, opts: { fetch?: typeof fetch; 
           throw new Error("Couldn't reach Groq to try the key. Nothing is saved.")
         }
         await res.body?.cancel()
-        if (res.status === 401 || res.status === 403) throw new Error("Groq doesn't accept this key. Copy it again, or make a new one.")
+        if (res.status === 401 || res.status === 403) throw new Error('Groq doesn’t accept this key. Copy it again, or make a new one.')
         if (!res.ok) throw new Error(`Groq couldn't check the key right now (HTTP ${res.status}). Nothing is saved.`)
       }
       save(k)

@@ -5,7 +5,7 @@ import { api, humanError } from '@client/api'
 import { formatRelative } from '@client/format'
 import { useMemory } from '@client/queries'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Button, Empty, Expand, Input, LoadError, Row, Segmented, Skeleton, Text, View } from '@ui'
+import { Button, Empty, Expand, Input, Link, LoadError, Segmented, Skeleton, Text, View } from '@ui'
 import { Plus } from '@ui/icons'
 import { LIST } from '../look'
 
@@ -30,15 +30,19 @@ export function Memory({ agent, looking, onLook, onNew }: { agent: Agent; lookin
   const notes = (found.data ?? []).filter((n) => !isMixed || looking.whose === 'all' || n.scope === looking.whose).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   return (
     <View className="gap-3 pt-4">
-      <View className="flex-row items-center gap-2">
-        <View className="min-w-0 flex-1">
-          <Input value={looking.query} onChange={(q) => onLook({ ...looking, query: q })} label="Search" placeholder="Search" />
+      <View>
+        <View className="flex-row items-center gap-2">
+          <View className="min-w-0 flex-1">
+            <Input value={looking.query} onChange={(q) => onLook({ ...looking, query: q })} label="Search" placeholder="Search" />
+          </View>
+          <Button variant="outline" size="icon" icon={Plus} label="New note" onPress={() => setMaking(!making)} />
         </View>
-        <Button variant="outline" size="icon" icon={Plus} label="New note" onPress={() => setMaking(!making)} />
+        <View className="-mx-1">
+          <Expand open={making}>
+            <NewNote agent={agent} onNew={onNew} />
+          </Expand>
+        </View>
       </View>
-      <Expand open={making}>
-        <NewNote agent={agent} onNew={onNew} />
-      </Expand>
       {isMixed ? (
         <View className="flex-row">
           <Segmented
@@ -56,14 +60,17 @@ export function Memory({ agent, looking, onLook, onNew }: { agent: Agent; lookin
       {notes.length ? (
         <View className={LIST}>
           {notes.map((n) => (
-            <Row
+            <Link
               key={n.path}
               href={n.path === ABOUT ? '/settings/you' : `/a/${encodeURIComponent(agent.slug)}/settings/memory?note=${encodeURIComponent(n.path)}`}
-              title={n.path === ABOUT ? 'About you' : n.title}
-              detail={n.line}
+              className="-mt-px gap-0.5 border-t border-border px-4 py-2.5 hover:bg-accent/50 focus-visible:ring-inset"
             >
-              <Text className="shrink-0 text-[12.5px] text-subtle-foreground">{formatRelative(n.updatedAt)}</Text>
-            </Row>
+              <View className="flex-row items-baseline gap-3">
+                <Text className="min-w-0 flex-1 truncate text-[14px] font-medium">{n.path === ABOUT ? 'About you' : n.title}</Text>
+                <Text className="shrink-0 text-[12px] text-subtle-foreground">{formatRelative(n.updatedAt)}</Text>
+              </View>
+              {n.line ? <Text className="truncate text-[13px] text-muted-foreground">{n.line}</Text> : null}
+            </Link>
           ))}
         </View>
       ) : (
@@ -87,7 +94,7 @@ function NewNote({ agent, onNew }: { agent: Agent; onNew: (path: string) => void
     if (title.trim() && !make.isPending) make.mutate()
   }
   return (
-    <View className="-m-1 flex-row items-center gap-2 p-1">
+    <View className="flex-row items-center gap-2 px-1 pt-3 pb-1">
       <View className="min-w-0 flex-1">
         <Input value={title} onChange={setTitle} label="Title" placeholder="Title" autoFocus onSubmit={submit} />
       </View>

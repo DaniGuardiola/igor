@@ -98,7 +98,7 @@ were opened this way.
 **Your phone.** Give igor a web address of its own behind a Cloudflare sign-in, or chat with your assistants in a Matrix app
 like Element or Beeper: [docs/phone.md](docs/phone.md).
 
-**The terminal.** The `igor` command comes with Homebrew's igor. If you downloaded the app, press **Add command** in Settings.
+**The terminal.** The `igor` command comes with Homebrew's igor. If you downloaded the app, add it in **Settings → This Mac**.
 
 ```sh
 igor ask "what's on tomorrow?"

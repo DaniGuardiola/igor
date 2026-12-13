@@ -1,13 +1,13 @@
 // An assistant's settings: who they are, changed right there, and a row for everything else with how it is now.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { AgentDetail } from '@shared/api'
 import type { ApprovalMode } from '@shared/types'
 import { api } from '@client/api'
 import { keys, useBrains, useConnectors, useMemory } from '@client/queries'
 import { useSaveAgent } from '@client/save-agent'
 import { useTyped } from '@client/typed'
-import { BrainLogo, Button, Confirm, Input, Row, SaveBar, Text, View } from '@ui'
+import { BrainLogo, Button, Confirm, Input, Row, SaveBar, Text, TextArea, View } from '@ui'
 import { Eye, FileText, MessageSquare, NotebookPen, Plug, ShieldQuestion, Sparkles, Trash2 } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 import { LIST } from '../look'
@@ -30,14 +30,13 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
   const notes = useMemory(agent.id).data?.length
   const trouble = matrix && matrixTrouble(matrix)
   return (
-    <>
-      <Who detail={detail} />
+    <Who detail={detail}>
       <View className={LIST}>
         <Row href={`${base}/instructions`} icon={<RowIcon of={FileText} />} title="Instructions">
           {firstLine(instructions)}
         </Row>
         <Row href={`${base}/provider`} icon={<RowIcon of={Sparkles} />} title="Provider">
-          <View className="min-w-0 max-w-[60%] flex-row items-center gap-2">
+          <View className="min-w-0 flex-row items-center gap-2">
             <BrainLogo id={agent.brain} className="size-4 shrink-0" />
             <Text className={`min-w-0 truncate ${VALUE}`}>{brain?.models.find((m) => m.id === agent.model)?.name ?? agent.model}</Text>
           </View>
@@ -58,7 +57,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
           ) : null}
         </Row>
         <Row href={`${base}/matrix`} icon={<RowIcon of={MessageSquare} />} title="Matrix">
-          {!matrix ? 'Off' : trouble ? <Text className="max-w-[55%] truncate text-[13.5px] text-warning-foreground">{trouble}</Text> : matrix.botUserId}
+          {!matrix ? 'Off' : trouble ? <Text className="min-w-0 truncate text-[13.5px] text-warning-foreground">{trouble}</Text> : matrix.botUserId}
         </Row>
         <Row href={`${base}/memory`} icon={<RowIcon of={NotebookPen} />} title="Memory">
           {notes === undefined ? null : `${notes} note${notes === 1 ? '' : 's'}`}
@@ -66,7 +65,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
         <Row href={`${base}/sees`} icon={<RowIcon of={Eye} />} title={`What ${agent.name} sees`} />
       </View>
       <Delete id={agent.id} name={agent.name} onGone={onGone} />
-    </>
+    </Who>
   )
 }
 
@@ -76,7 +75,8 @@ const firstLine = (text: string) =>
     .map((l) => l.replace(/^[\s#>*-]+/, '').trim())
     .find(Boolean) ?? 'None'
 
-function Who({ detail: { agent } }: { detail: AgentDetail }) {
+/** Their picture, name and what for, over the rest of the page. */
+function Who({ detail: { agent }, children }: { detail: AgentDetail; children: ReactNode }) {
   const save = useSaveAgent(agent.id)
   const name = useTyped(agent.name)
   const job = useTyped(agent.description)
@@ -93,14 +93,15 @@ function Who({ detail: { agent } }: { detail: AgentDetail }) {
     )
   }
   return (
-    <View className="py-4">
-      <View className="flex-row items-center gap-4">
+    <>
+      <View className="flex-row items-start gap-4 py-4">
         <PictureButton agent={agent} />
         <View className="min-w-0 flex-1 gap-2">
           <Input value={name.text} onChange={(v) => name.set(v.slice(0, NAME_MAX))} label="Name" onSubmit={submit} className="font-medium" />
-          <Input value={job.text} onChange={(v) => job.set(v.slice(0, FOR_MAX))} label="What they’re for" placeholder="What for?" onSubmit={submit} />
+          <TextArea value={job.text} onChange={(v) => job.set(v.replaceAll('\n', ' ').slice(0, FOR_MAX))} label="What they’re for" placeholder="What for?" className="min-h-11 py-2 leading-normal" />
         </View>
       </View>
+      {children}
       <SaveBar
         show={name.dirty || job.dirty}
         saving={save.isPending}
@@ -111,7 +112,7 @@ function Who({ detail: { agent } }: { detail: AgentDetail }) {
           job.drop()
         }}
       />
-    </View>
+    </>
   )
 }
 
