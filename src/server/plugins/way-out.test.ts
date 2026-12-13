@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import net from 'node:net'
+import os from 'node:os'
 import { after, test } from 'node:test'
 import { createWayOut, dial, isInside } from './way-out'
 
@@ -39,6 +40,26 @@ test('a plugin gets to its hosts, at 443, and nowhere else', async () => {
   assert.equal(await status(tides, 'CONNECT down.example.com:443'), 502)
 })
 
+test('all of an answer arrives, also when the plugin takes its time', async () => {
+  const size = 3_000_000
+  const big = net.createServer((s) => void s.on('error', () => {}).end(Buffer.alloc(size)))
+  await new Promise<void>((r) => big.listen(0, '127.0.0.1', r))
+  const to = await createWayOut(async () => net.connect((big.address() as net.AddressInfo).port, '127.0.0.1'))('tides', ['api.example.com'])
+  const answers = Array.from({ length: 12 }, async () => {
+    let got = 0
+    const s = net.connect(Number(to.port), '127.0.0.1', () => s.write(`CONNECT api.example.com:443 HTTP/1.1\r\nProxy-Authorization: Basic ${btoa(`${to.username}:${to.password}`)}\r\n\r\n`))
+    s.once('data', () => {
+      s.pause()
+      setTimeout(() => s.resume(), 500)
+    })
+    s.on('data', (d) => (got += d.length))
+    await new Promise((r) => s.once('close', r))
+    return got - 'HTTP/1.1 200 Connection Established\r\n\r\n'.length
+  })
+  assert.deepEqual(await Promise.all(answers), Array(12).fill(size))
+  big.close()
+})
+
 test('each start of a plugin has a password of its own', async () => {
   const [tides, other] = [await wayOut('tides', ['api.example.com']), await wayOut('other', ['other.example.com'])]
   assert.equal(tides.port, other.port)
@@ -69,6 +90,7 @@ test('a name never leads to this Mac or its network', async () => {
     '::ffff:7f00:1',
   ])
     assert.equal(isInside(a), true, a)
+  for (const { address } of Object.values(os.networkInterfaces()).flatMap((i) => i ?? [])) assert.equal(isInside(address), true, address)
   for (const a of ['1.1.1.1', '172.32.0.1', '192.169.1.1', '2606:4700:4700::1111']) assert.equal(isInside(a), false, a)
   for (const host of ['localhost', '127.0.0.1', '10.0.0.1']) await assert.rejects(dial(host), /inside this network/)
 })

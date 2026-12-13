@@ -4,11 +4,12 @@ import { randomBytes } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
+import os from 'node:os'
 import { logger } from '../log'
 
 const log = logger('plugins')
 
-/** this Mac, the network it's in, and what isn't one machine on the internet */
+/** private networks, and what isn't one machine on the internet */
 const inside = new net.BlockList()
 for (const [address, bits] of [
   ['0.0.0.0', 8],
@@ -29,7 +30,15 @@ for (const [address, bits] of [
 ] as const)
   inside.addSubnet(address, bits, 'ipv6')
 
-export const isInside = (address: string) => inside.check(address, net.isIPv6(address) ? 'ipv6' : 'ipv4')
+/** this Mac and the networks it's in now: with IPv6 they have public addresses, too */
+function around(): net.BlockList {
+  const list = new net.BlockList()
+  for (const { address, cidr, family } of Object.values(os.networkInterfaces()).flatMap((i) => i ?? []))
+    if (cidr) list.addSubnet(address, Number(cidr.split('/')[1]), family === 'IPv6' ? 'ipv6' : 'ipv4')
+  return list
+}
+
+export const isInside = (address: string) => [inside, around()].some((list) => list.check(address, net.isIPv6(address) ? 'ipv6' : 'ipv4'))
 
 const connected = (address: string) =>
   new Promise<net.Socket>((resolve, reject) => {
@@ -80,7 +89,6 @@ export function createWayOut(to = dial) {
     try {
       const there = await to(host)
       there.on('error', () => client.destroy())
-      there.on('close', () => client.destroy())
       client.on('close', () => there.destroy())
       if (client.destroyed) return there.destroy()
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
@@ -91,6 +99,8 @@ export function createWayOut(to = dial) {
       refuse('502 Bad Gateway')
     }
   })
+  // a plugin that opens ever more of them would leave igor without any
+  server.maxConnections = 256
   server.unref()
 
   const listen = () =>
