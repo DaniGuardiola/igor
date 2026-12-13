@@ -409,7 +409,7 @@ export class McpConnection {
       const { code } = e as StreamableHTTPError
       return code === 404 ? `${this.name} isn't at that address.` : `${this.name} answered ${code}.`
     }
-    if (/^Unexpected content type/.test(msg)) return `Something else answered instead of ${this.name}.`
+    if (msg.startsWith('Unexpected content type')) return `Something else answered instead of ${this.name}.`
     const elsewhere = /^Redirect to (\S+) not followed/.exec(msg)?.[1]
     if (elsewhere && URL.canParse(elsewhere)) return `${this.name} is at ${new URL(elsewhere).origin} now.`
     if (/ECONNREFUSED/.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
