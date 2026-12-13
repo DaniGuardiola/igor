@@ -2,7 +2,6 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import { openSettings } from 'expo-linking'
 import { shareAsync } from 'expo-sharing'
-import { createContext } from 'react'
 import { PermissionsAndroid } from 'react-native'
 import { api, newId } from '@client/api'
 import { host } from '@client/host'
@@ -73,9 +72,6 @@ export interface ChatFile {
   src: string
   name: string
 }
-
-/** What a finger held on a file does. */
-export const Hold = createContext<((file: ChatFile) => void) | null>(null)
 
 /** Where this phone has igor's file, if it was sent from here. */
 export function nearby(src: string): string | undefined {

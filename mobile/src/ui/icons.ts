@@ -47,6 +47,7 @@ export { default as MessageCircle } from 'lucide-react-native/icons/message-circ
 export { default as MessageSquare } from 'lucide-react-native/icons/message-square'
 export { default as MessagesSquare } from 'lucide-react-native/icons/messages-square'
 export { default as Mic } from 'lucide-react-native/icons/mic'
+export { default as Minus } from 'lucide-react-native/icons/minus'
 export { default as Monitor } from 'lucide-react-native/icons/monitor'
 export { default as MonitorCheck } from 'lucide-react-native/icons/monitor-check'
 export { default as Moon } from 'lucide-react-native/icons/moon'

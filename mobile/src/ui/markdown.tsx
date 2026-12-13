@@ -4,11 +4,12 @@ import remend from 'remend'
 import { useCSSVariable, useUniwind } from 'uniwind'
 import { withoutHalfTable, withoutPictures } from '@client/markdown'
 import { follow } from './actions'
+import { InBubble } from './base'
 import { source } from './source'
 
 const picture = ({ url }: { url: string }) => source(url)
 
-const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-border', '--color-border-strong']
+const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-brand-text', '--color-border', '--color-border-strong', '--color-background']
 
 // github-light and github-dark, as in the browser
 const CODE = {
@@ -43,14 +44,15 @@ export const Selectable = createContext(true)
 
 /** What an assistant writes. While it is still writing, what is half written is drawn as if it were finished. */
 export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  const [fg, muted, quiet, brand, border, strong] = useCSSVariable(COLORS) as string[]
+  const [fg, muted, quiet, brand, link, line, strong, page] = useCSSVariable(COLORS) as string[]
+  const [apart, border] = useContext(InBubble) ? [page, strong] : [muted, line]
   const selectable = useContext(Selectable)
   const words = withoutPictures(text)
   const code = { operator: fg, punctuation: fg, variable: fg, embedded: fg, ...(useUniwind().theme === 'dark' ? CODE.dark : CODE.light) }
   // the numbers of .prose-igor
   const body = { color: fg, fontFamily: 'Inter', fontSize: 16, lineHeight: 26, marginTop: 0, marginBottom: 12 }
   const heading = (fontSize: number) => ({ ...body, fontSize, lineHeight: fontSize * 1.3, fontWeight: '600', marginTop: 8 })
-  const mono = { fontFamily: 'Geist Mono', color: fg, backgroundColor: muted }
+  const mono = { fontFamily: 'Geist Mono', color: fg, backgroundColor: apart }
   return (
     <EnrichedMarkdownText
       flavor="github"
@@ -66,15 +68,15 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
         h2: heading(18),
         h3: heading(16),
         list: { ...body, bulletColor: quiet, markerColor: quiet, markerMinWidth: 20, marginLeft: 20, itemSpacing: 4 },
-        link: { color: brand, underline: true },
+        link: { color: link, underline: true },
         strong: { color: fg },
-        code: { ...mono, fontSize: 14, borderColor: muted },
+        code: { ...mono, fontSize: 14, borderColor: apart },
         codeBlock: { ...mono, fontSize: 13, lineHeight: 20, borderColor: border, borderRadius: 12, padding: 12, syntaxColors: code },
         table: {
           ...body,
           fontSize: 14,
           lineHeight: 20,
-          headerBackgroundColor: muted,
+          headerBackgroundColor: apart,
           headerTextColor: fg,
           rowEvenBackgroundColor: 'transparent',
           rowOddBackgroundColor: 'transparent',

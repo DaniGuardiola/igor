@@ -10,9 +10,9 @@ import { cn, formatDuration, hueOf, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
 import { Gallery, openPictures, ratios } from '../chat/viewer'
-import { Hold, openFile } from '../files'
+import { openFile } from '../files'
 import { follow } from './actions'
-import { Button, Dot, Glyph, Press, Spinner, Text, type Box, type IconType } from './base'
+import { Button, Dot, Glyph, Hold, HOLD, Press, Spinner, Text, type Box, type IconType } from './base'
 import { ImageOff, Pause, Play, Sparkles } from './icons'
 import { source } from './source'
 
@@ -50,6 +50,7 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
       ref={box}
       onPress={open}
       onLongPress={hold ? () => hold({ src, name }) : undefined}
+      delayLongPress={HOLD}
       accessibilityRole="imagebutton"
       accessibilityLabel={`Open ${name}`}
       style={{ height, width: Math.min(inRow ? 288 : 320, height * ratio) }}
@@ -106,6 +107,7 @@ export function Sound({ src, name }: { src: string; name: string }) {
     <Pressable
       accessible={false}
       onLongPress={hold ? () => hold({ src, name }) : undefined}
+      delayLongPress={HOLD}
       className="w-80 max-w-full flex-row items-center gap-3 rounded-xl border border-border bg-card py-2.5 pr-4 pl-3"
     >
       <Button size="icon" variant="secondary" icon={playing ? Pause : Play} label={`${playing ? 'Pause' : 'Play'} ${name}`} onPress={() => void toggle()} />

@@ -71,8 +71,7 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
     },
     reply: (reply) => {
       setDraft((d) => ({ ...d, reply }))
-      // after the sheet it was asked for in has gone
-      setTimeout(() => field.current?.focus(), 350)
+      field.current?.focus()
     },
     takeBack: (m) => {
       setDraft((d) => ({ text: [m.text, d.text].filter(Boolean).join('\n\n'), files: [...m.files, ...d.files], reply: m.reply }))

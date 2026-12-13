@@ -17,7 +17,7 @@ import type { Agent } from '@shared/types'
 import { Button, Spinner } from '@ui'
 import { ArrowDown } from '@ui/icons'
 import { Selectable } from '@ui/markdown'
-import { PhoneFrame } from './message-frame'
+import { Found, PhoneFrame } from './message-frame'
 
 /** under the last message */
 const END = 16
@@ -70,6 +70,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   const turns = useMemo(() => inTurns(items), [items])
   /** it may be one that isn't shown */
   const target = found && nearest(items, state.messages, found.id)
+  const lit = useMemo(() => (found && target ? { id: target } : null), [found, target])
   const indexOf = (id: string) => turns.findIndex((t) => t.items.some((i) => is(i, id)))
 
   // ---- at the end, or not ----
@@ -148,75 +149,91 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   const [isOpen, setOpen] = useState(false)
   if (isLoaded && !isSeeking && !isOpen) setOpen(true)
   const inTurn = useRef<{ in: typeof found; y: number }>(null)
+  const yOf = () => (inTurn.current?.in === found ? inTurn.current.y : null)
+  // the last one would go to its end without a `viewPosition`
+  const seekTo = (index: number, y: number, animated: boolean) => list.current!.scrollToIndex({ index, animated, viewPosition: 0, viewOffset: LOOKED_AT - y })
+  /** to one that's drawn already, the way is shown */
+  const glide = useEffectEvent(async () => {
+    const index = indexOf(target!)
+    const { startBuffered, endBuffered } = list.current!.getState()
+    const y = yOf()
+    if (isOpen && !calm && y !== null && index >= startBuffered && index <= endBuffered) await seekTo(index, y, true)
+  })
   const seek = useEffectEvent((stops: number[]) => {
     const index = indexOf(target!)
-    const y = inTurn.current?.in === found ? inTurn.current.y : null
+    const y = yOf()
     if (y !== null) stops.push(list.current!.getState().scroll)
     const last = stops.slice(-3)
     if (index < 0 || (last.length === 3 && Math.max(...last) - Math.min(...last) < 1)) setReached(found)
-    // the last one would go to its end otherwise
-    else void list.current?.scrollToIndex({ index, animated: false, viewPosition: 0, viewOffset: LOOKED_AT - (y ?? 0) })
+    else void seekTo(index, y ?? 0, false)
   })
   useEffect(() => {
     if (!isLoaded || !isSeeking) return
     const stops: number[] = []
-    const again = setInterval(() => seek(stops), 30)
-    const enough = setTimeout(() => setReached(found), 1_000)
-    return () => {
-      clearInterval(again)
-      clearTimeout(enough)
-    }
+    const timers = [
+      setTimeout(async () => {
+        await glide()
+        if (timers.length)
+          timers.push(
+            setInterval(() => seek(stops), 30),
+            setTimeout(() => setReached(found), 1_000),
+          )
+      }, 30),
+    ]
+    return () => timers.splice(0).forEach(clearTimeout)
   }, [isLoaded, isSeeking, found])
 
   return (
     <Selectable value={false}>
-      <KeyboardAwareLegendList
-        ref={list}
-        style={{ flex: 1, opacity: Number(isOpen) }}
-        data={turns}
-        keyExtractor={(t) => t.key}
-        renderItem={({ item }: { item: Turn }) => (
-          <TurnRow
-            turn={item}
-            thread={thread}
-            agent={agent}
-            onEdit={onEdit}
-            height={item.key === top?.id && top.width === width ? top.height : 0}
-            onReady={rise}
-            onEmpty={(height) => empty.set(height)}
-            found={target && item.items.some((i) => is(i, target)) ? found : null}
-            target={target}
-            onFound={(y) => (inTurn.current = { in: found, y })}
-          />
-        )}
-        extraData={[thread, agent, top, width, found]}
-        estimatedItemSize={300}
-        drawDistance={600}
-        alwaysRender={LAST}
-        alignItemsAtEnd
-        recycleItems={false}
-        initialScrollAtEnd
-        maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
-        maintainScrollAtEndThreshold={NEAR}
-        maintainVisibleContentPosition
-        contentInsetEndAdjustment={inset}
-        keyboardOffset={keyboardOffset}
-        onLoad={() => setLoaded(true)}
-        onContentSizeChange={(_, height) => setTall(height)}
-        onStartReached={() => void loadOlder()}
-        onStartReachedThreshold={2}
-        onEndReached={() => void loadNewer()}
-        onEndReachedThreshold={1}
-        ListHeaderComponent={<More loading={thread.loadingOlder} />}
-        ListFooterComponent={
-          <View style={{ paddingBottom: END }}>
-            {end}
-            {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
-          </View>
-        }
-        keyboardShouldPersistTaps="handled"
-        scrollsChildToFocus={false}
-      />
+      <Found value={lit}>
+        <KeyboardAwareLegendList
+          ref={list}
+          style={{ flex: 1, opacity: Number(isOpen) }}
+          data={turns}
+          keyExtractor={(t) => t.key}
+          renderItem={({ item }: { item: Turn }) => (
+            <TurnRow
+              turn={item}
+              thread={thread}
+              agent={agent}
+              onEdit={onEdit}
+              height={item.key === top?.id && top.width === width ? top.height : 0}
+              onReady={rise}
+              onEmpty={(height) => empty.set(height)}
+              found={target && item.items.some((i) => is(i, target)) ? found : null}
+              target={target}
+              onFound={(y) => (inTurn.current = { in: found, y })}
+            />
+          )}
+          extraData={[thread, agent, top, width, found]}
+          estimatedItemSize={300}
+          drawDistance={600}
+          alwaysRender={LAST}
+          alignItemsAtEnd
+          recycleItems={false}
+          initialScrollAtEnd
+          maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
+          maintainScrollAtEndThreshold={NEAR}
+          maintainVisibleContentPosition
+          contentInsetEndAdjustment={inset}
+          keyboardOffset={keyboardOffset}
+          onLoad={() => setLoaded(true)}
+          onContentSizeChange={(_, height) => setTall(height)}
+          onStartReached={() => void loadOlder()}
+          onStartReachedThreshold={2}
+          onEndReached={() => void loadNewer()}
+          onEndReachedThreshold={1}
+          ListHeaderComponent={<More loading={thread.loadingOlder} />}
+          ListFooterComponent={
+            <View style={{ paddingBottom: END }}>
+              {end}
+              {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
+            </View>
+          }
+          keyboardShouldPersistTaps="handled"
+          scrollsChildToFocus={false}
+        />
+      </Found>
       {isFollowing || isRising || isSeeking ? null : <Jump isNew={seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
     </Selectable>
   )

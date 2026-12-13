@@ -4,6 +4,7 @@ import Reanimated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
+import type { ChatFile } from '../files'
 import { openWeb } from './actions'
 
 export interface Box {
@@ -16,9 +17,12 @@ export interface Box {
 /** A border has igor's colour unless it says another, as in the browser. */
 export const box = (className?: string) => (className?.includes('border') ? cn('border-border', className) : className)
 
+/** In a bubble, what's set apart has other colours (./markdown.tsx), as in web/prose.css. */
+export const InBubble = createContext(false)
+
 export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status' | 'alert'> }) => (
   <RNView className={box(className)} aria-label={label} role={role}>
-    {children}
+    {className?.includes('bg-bubble') ? <InBubble value>{children}</InBubble> : children}
   </RNView>
 )
 
@@ -33,13 +37,15 @@ const InText = createContext(false)
 /** A browser's lines are 1.5 high unless the class says otherwise. Inter's own height is what "tight" means, and that never cuts a letter when the phone's text is large. */
 const OWN_LEADING = /(^| )(leading-|text-(xs|sm|base|lg|\d?xl)( |$))/
 
+const linesOf = (className = '') => (/(^| )truncate( |$)/.test(className) ? 1 : Number(/(?:^| )line-clamp-(\d)/.exec(className)?.[1]) || undefined)
+
 export function Text({ className, children, label, heading }: Box & { heading?: boolean }) {
   const inside = useContext(InText)
   const look = inside ? className : cn('font-sans text-[15px] text-foreground', className)
   return (
     <InText value>
       <RNText
-        numberOfLines={className?.split(' ').includes('truncate') ? 1 : undefined}
+        numberOfLines={linesOf(className)}
         accessibilityLabel={label}
         accessibilityRole={heading ? 'header' : undefined}
         className={inside || OWN_LEADING.test(look ?? '') ? look?.replace('leading-tight', '') : `${look} leading-normal`}
@@ -57,6 +63,10 @@ export const Words = ({ className, children }: { className: string; children: st
   </RNText>
 )
 
+/** What a finger held on a message does; on one of its files, that's for the file. */
+export const Hold = createContext<((file: ChatFile | null) => void) | null>(null)
+export const HOLD = 350
+
 interface PressProps extends Box {
   onPress?: () => void
   onLongPress?: () => void
@@ -65,20 +75,25 @@ interface PressProps extends Box {
   checked?: boolean
 }
 
-export const Press = ({ className, children, label, onPress, onLongPress, disabled, expanded, checked }: PressProps) => (
-  <Pressable
-    onPress={onPress}
-    onLongPress={onLongPress}
-    disabled={disabled}
-    hitSlop={8}
-    className={cn('active:opacity-60', box(className))}
-    accessibilityLabel={label}
-    accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-    accessibilityState={{ disabled, expanded, checked }}
-  >
-    {children}
-  </Pressable>
-)
+export function Press({ className, children, label, onPress, onLongPress, disabled, expanded, checked }: PressProps) {
+  // what's pressed in a message doesn't take its long press away
+  const hold = useContext(Hold)
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress ?? (hold ? () => hold(null) : undefined)}
+      delayLongPress={HOLD}
+      disabled={disabled}
+      hitSlop={8}
+      className={cn('active:opacity-60', box(className))}
+      accessibilityLabel={label}
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
+      accessibilityState={{ disabled, expanded, checked }}
+    >
+      {children}
+    </Pressable>
+  )
+}
 
 export type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
 
