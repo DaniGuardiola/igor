@@ -72,6 +72,6 @@ export async function launchPlugin(p: SandboxedPlugin, out = wayOut, sandbox = S
       NODE_USE_ENV_PROXY: '1',
       IGOR_GIVEN: JSON.stringify(p.given),
     },
-    explain: (lines) => (lines.some((l) => l.startsWith('sandbox-exec:')) ? "macOS didn't start the sandbox for plugins, and igor doesn't run them without one." : null),
+    explain: (lines) => (lines.some((l) => l.startsWith('sandbox-exec:')) ? 'macOS didn’t start the sandbox for plugins, and igor doesn’t run them without one.' : null),
   }
 }
