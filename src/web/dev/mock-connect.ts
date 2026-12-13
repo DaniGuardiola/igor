@@ -1,9 +1,10 @@
 // The mock's accounts: what connecting each app, Matrix and the providers looks like, with the real step engine and nobody
 // behind it. Names that go wrong on purpose: a password or code "wrong" is refused, a Matrix name with "used" has keys.
+import type { Context } from 'hono'
 import { Flow, FlowStopped, type ConnectFlow } from '../../server/flow'
 import type { BrainLogin } from '../../shared/api'
 import { asMatrixId, MATRIX_ID } from '../../shared/matrix-id'
-import type { BrainAccount, BrainId, ConnectorLink } from '../../shared/types'
+import type { BrainAccount, BrainId, ConnectorLink, FlowStep } from '../../shared/types'
 
 const ME = 'sam@proton.me'
 
@@ -18,7 +19,7 @@ export const LINKS: Record<string, Pick<ConnectorLink, 'via' | 'account' | 'extr
   findhub: { via: 'GoogleFindMyTools (unofficial)', account: 'sam@example.com', extra: null },
 }
 
-export function makeFlows(speed: number) {
+function makeFlows(speed: number) {
   const pause = (ms: number, signal: AbortSignal) =>
     new Promise<void>((ok, no) => {
       const t = setTimeout(ok, ms * speed)
@@ -186,4 +187,29 @@ const PAGE: Record<BrainId, string> = { claude: 'https://claude.ai/', chatgpt: '
 /** `returns`: false for another device (/__mock/elsewhere/on makes every browser one) */
 export const newLogin = (id: BrainId, returns: boolean): BrainLogin => ({ url: PAGE[id], returns, state: 'waiting', error: null, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() })
 
-export { Flow, FlowStopped }
+export const flows = makeFlows(Number(process.env.MOCK_SPEED ?? 1))
+/** what's being connected: connector ids, and 'matrix' */
+export const running = new Map<string, Flow>()
+
+/** run one, shown as it goes; `show` gets its steps */
+export function begin(key: string, what: string, show: (step: FlowStep | null) => void, work: (f: Flow) => Promise<void>) {
+  const was = running.get(key)
+  if (was?.step && was.step.kind !== 'failed') return
+  const f: Flow = new Flow(was?.last ?? 0, () => running.get(key) === f && show(f.step), '', 400)
+  running.set(key, f)
+  f.working(`Connecting ${what}`)
+  void work(f)
+    .then(() => {
+      if (running.get(key) !== f) return
+      running.delete(key)
+      show(null)
+    })
+    .catch((e) => e instanceof FlowStopped || f.fail(e))
+}
+export const stop = (key: string) => {
+  running.get(key)?.stop()
+  return running.delete(key)
+}
+
+/** an answer to a step: which one, and what */
+export const answerSchema = async (c: Context) => (await c.req.json()) as { n: number; values: Record<string, string> }
