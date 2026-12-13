@@ -81,7 +81,7 @@ export function ComputerPage() {
       panel={PANEL_ID}
       compact
       value={tab}
-      onChange={(t) => void navigate({ search: (s) => ({ ...s, tab: t }), replace: true })}
+      onChange={(t) => void navigate({ search: (s) => ({ ...s, tab: t }), state: true, replace: true })}
       options={c?.image?.updateReady ? TABS.map((t) => (t.value === 'health' ? { ...t, icon: HealthNews } : t)) : TABS}
       className={low ? undefined : 'w-full sm:w-auto'}
     />

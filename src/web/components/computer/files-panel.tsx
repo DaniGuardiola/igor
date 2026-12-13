@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import type { FileEntry, FileRoot, FileRootInfo } from '@shared/types'
+import type { FileContent, FileEntry, FileListing, FileRoot, FileRootInfo } from '@shared/types'
 import { Markdown } from '@web/components/chat/markdown'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { UNSAVED } from '@web/components/shell/unsaved-guard'
@@ -98,6 +98,11 @@ function refreshAfterChange(qc: QueryClient, ...paths: string[]) {
   }
 }
 
+/** Something new: its folder has it from now on, not only once it has been read again. */
+function addToFolder(qc: QueryClient, entry: FileEntry) {
+  qc.setQueryData<FileListing>(keys.files(parentOf(entry.path)), (d) => d && { ...d, entries: [...d.entries.filter((e) => e.path !== entry.path), entry] })
+}
+
 /** A path that moved away: drop what was cached for it (refetching would only 404). */
 function forget(qc: QueryClient, path: string) {
   for (const key of [keys.files(path), keys.fileContent(path), keys.fileHistory(path)]) qc.removeQueries({ queryKey: key })
@@ -114,7 +119,7 @@ export function FilesPanel({ path }: { path: string }) {
   const entry = parent.data?.entries.find((e) => e.path === path)
   const [edit, setEdit] = useState<string | null>(null)
 
-  const show = (to: string, replace = false) => void navigate({ search: (s) => ({ ...s, tab: 'files', path: to || undefined }), state: replace ? undefined : { from: path }, replace })
+  const show = (to: string, replace = false) => void navigate({ search: (s) => ({ ...s, tab: 'files', path: to || undefined }), state: replace ? true : { from: path }, replace })
   const open = (to: Location, o: { edit?: boolean } = {}) => {
     setEdit(o.edit ? to.path : null)
     if (to.path !== path) show(to.path)
@@ -482,6 +487,7 @@ function FolderView({ path, roots, onOpen, onUp, onMoved }: PlaceProps) {
           onClose={() => setCreating(null)}
           onSubmit={async (name) => {
             const entry = await api.createFile(`${path}/${name}`, creating)
+            addToFolder(qc, entry)
             refreshAfterChange(qc, path)
             setCreating(null)
             onOpen({ path: entry.path, kind: entry.kind }, { edit: entry.kind === 'file' && entry.editable })
@@ -620,21 +626,21 @@ function FileView({ path, roots, entry, onUp, onMoved, startEditing }: PlaceProp
       </header>
 
       <div className="relative min-h-0 flex-1">
-        {!entry ? (
-          <Empty title="This file isn’t there anymore" className="h-full justify-center" />
-        ) : mode === 'history' ? (
-          <FileHistoryView path={path} onReverted={() => (refreshAfterChange(qc, path, parentOf(path)), setMode('view'))} />
-        ) : mode === 'edit' && content.data ? (
+        {mode === 'edit' && content.data ? (
           <Editor
             path={path}
-            initial={content.data.content}
-            modifiedAt={content.data.entry.modifiedAt}
+            opened={content.data}
             onCancel={stopEditing}
-            onSaved={() => {
+            onSaved={(saved) => {
+              qc.setQueryData(keys.fileContent(path), saved)
               refreshAfterChange(qc, path, parentOf(path))
               setMode('view')
             }}
           />
+        ) : !entry ? (
+          <Empty title="This file isn’t there anymore" className="h-full justify-center" />
+        ) : mode === 'history' ? (
+          <FileHistoryView path={path} onReverted={() => (refreshAfterChange(qc, path, parentOf(path)), setMode('view'))} />
         ) : textual ? (
           content.isLoading ? (
             <div className="flex h-full items-center justify-center text-muted-foreground">
@@ -686,18 +692,20 @@ function NoPreview({ path, why }: { path: string; why: string }) {
   )
 }
 
-function Editor({ path, initial, modifiedAt, onCancel, onSaved }: { path: string; initial: string; modifiedAt: string | null; onCancel: () => void; onSaved: () => void }) {
-  const [text, setText] = useState(initial)
+function Editor({ path, opened, onCancel, onSaved }: { path: string; opened: FileContent; onCancel: () => void; onSaved: (saved: FileContent) => void }) {
+  // as it was then, also when it's read again: somebody else's change in between is for the save to find
+  const [from] = useState(opened)
+  const [text, setText] = useState(from.content)
   const [saving, setSaving] = useState(false)
-  const dirty = text !== initial
+  const dirty = text !== from.content
   useUnsaved(dirty)
   const save = async () => {
     setSaving(true)
     try {
-      await api.saveFile(path, text, modifiedAt)
+      const entry = await api.saveFile(path, text, from.entry.modifiedAt)
       forgetUnsaved()
       toast.success('Saved.')
-      onSaved()
+      onSaved({ entry, content: text })
     } catch (e) {
       toast.error(e instanceof ApiError && e.status === 409 ? 'It changed while you were editing. Copy your text, then open the file again.' : humanError(e))
     } finally {
@@ -815,6 +823,7 @@ function RenameDialog({ path, onClose, onDone }: { path: string; onClose: () => 
       onClose={onClose}
       onSubmit={async (name) => {
         const entry = await api.renameFile(path, `${parentOf(path)}/${name}`)
+        addToFolder(qc, entry)
         onClose()
         onDone(entry)
         forget(qc, path)
@@ -864,6 +873,7 @@ function TrashItemActions({ path, onPutBack, onDeleted }: { path: string; onPutB
     setBusy(true)
     try {
       const e = await api.restoreFile(path)
+      addToFolder(qc, e)
       toast.success(`Put back in ${parentOf(e.path).split('/').slice(1).join('/') || 'the top folder'}.`)
       forget(qc, path)
       refreshAfterChange(qc, parentOf(path), parentOf(e.path))
