@@ -1,6 +1,9 @@
 // Ordered outgoing queue for one channel. Items wait while the channel is disconnected and are retried
 // with backoff; each item has a stable Matrix transaction id, so a retry never posts twice.
-// Bounded: at most `maxItems` waiting (oldest dropped), and one that isn't kept gives up after `maxAgeMs`.
+// Bounded: at most `maxItems` waiting (oldest dropped), and one that isn't kept gives up after `maxAgeMs`. One that keeps failing
+// while the channel is connected is dropped, too: the others wait behind it.
+
+const MAX_TRIES = 360
 
 export interface OutboxItem {
   /** for logs */
@@ -74,12 +77,12 @@ export function createOutbox(o: {
           left = true
           break
         } catch (err) {
-          if (o.isPermanent?.(err)) {
+          if (o.isPermanent?.(err) || ++attempt === MAX_TRIES) {
             o.onDrop(entry.item, (err as Error)?.message ?? String(err))
             left = true
             break
           }
-          await sleep(backoff(attempt++), stop.signal)
+          await sleep(backoff(attempt - 1), stop.signal)
         }
       }
       if (queue[0] === entry) queue.shift()

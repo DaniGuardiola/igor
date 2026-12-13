@@ -73,4 +73,5 @@ test('the details of a call read like what it sends, without ids', () => {
   )
   assert.equal(detailOf({ chatID: '331', text: 'On my way' }), 'Text: On my way')
   assert.equal(detailOf({ eventId: '331' }), 'Event id: 331', 'nothing else to go by')
+  assert.equal(detailOf({ to: 'a', note: 'c2VjcmV0IGtleSAxMjM0NTY3ODkw' }), 'To: a\nNote: c2VjcmV0IGtleSAxMjM0NTY3ODkw', 'what nobody can read is let out, too')
 })

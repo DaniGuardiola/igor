@@ -81,6 +81,17 @@ test('outbox: bounded size and max age', async () => {
   assert.ok(dropped.includes('1:gave up after waiting too long'))
 })
 
+test('outbox: one that fails for ever while connected lets the others go', async () => {
+  const sent: string[] = []
+  const dropped: string[] = []
+  const ob = createOutbox({ ready: () => true, onDrop: (i, why) => dropped.push(`${i.label}:${why}`), backoff: () => 0 })
+  ob.push({ label: 'a', keep: true, send: () => Promise.reject(new Error('500')) })
+  ob.push({ label: 'b', keep: true, send: async () => void sent.push('b') })
+  await ob.drain(5_000)
+  await ob.stop()
+  assert.deepEqual([sent, dropped], [['b'], ['a:500']])
+})
+
 test('outbox: one that is kept waits as long as it takes; done runs once sent or dropped, not on stop', async () => {
   let t = 0
   let ready = false

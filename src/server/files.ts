@@ -144,6 +144,16 @@ export function chatFiles(): Map<string, ChatFile> {
   return new Map(rows.map(({ path: p, ...f }) => [path.relative(p.startsWith(root + path.sep) ? root : paths.files, p), f]))
 }
 
+/** The owner renamed one, put it in the trash or took it out again (or a folder of them): a chat still finds it. Paths in the files folder. */
+export function filesMoved(from: string, to: string) {
+  const isRenamed = path.basename(from) !== path.basename(to) && !to.startsWith('.') && !from.startsWith('.')
+  for (const root of new Set([paths.files, fs.realpathSync(paths.files)])) {
+    const at = { from: path.join(root, from), to: path.join(root, to) }
+    getDb().prepare(`UPDATE file SET path = :to || substr(path, length(:from) + 1) WHERE path = :from OR substr(path, 1, length(:from) + 1) = :from || '/'`).run(at)
+    if (isRenamed) getDb().prepare('UPDATE file SET name = ? WHERE path = ?').run(path.basename(to), at.to)
+  }
+}
+
 /** Files that still exist on disk, in the given order; unknown ids are skipped. */
 export function getFiles(ids: string[] | undefined): StoredFile[] {
   const out: StoredFile[] = []

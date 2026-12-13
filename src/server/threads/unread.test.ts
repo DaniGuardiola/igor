@@ -95,6 +95,23 @@ test("a private turn isn't unread, what it sends is, and writing from anywhere r
   }
 })
 
+test('what goes wrong is unread unless it was their own turn', async () => {
+  const k = makeServices({ brain: { script: () => [{ error: 'Claude is signed out.' }] } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    for (const [source, unread] of [
+      ['web', 0],
+      ['agent', 1],
+    ] as const) {
+      await k.s.conversation.post(t, { text: 'psst', source })
+      await idle(k, t)
+      assert.equal(k.s.threads.get(t)!.unread, unread, source)
+    }
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('last: the newest thing either side said, in one line', async () => {
   const k = makeServices()
   try {

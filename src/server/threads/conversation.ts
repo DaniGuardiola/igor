@@ -104,8 +104,8 @@ interface Actor {
   queue: QueuedInput[]
   run: LiveRun | null
   looping: boolean
-  /** since when its runs fail for something that goes over by itself */
-  stuckSince: number | null
+  /** its runs fail for something that goes over by itself: since when, and when it last tried */
+  stuck: { since: number; tried: number } | null
 }
 
 interface SessionEntry {
@@ -305,7 +305,7 @@ export function createConversation(
   function actorFor(threadId: string): Actor {
     let a = actors.get(threadId)
     if (!a) {
-      a = { threadId, queue: [], run: null, looping: false, stuckSince: null }
+      a = { threadId, queue: [], run: null, looping: false, stuck: null }
       actors.set(threadId, a)
     }
     return a
@@ -453,7 +453,7 @@ export function createConversation(
     const st = await brainStatus(agent.brain)
     if (st?.state === 'ready') heldNoticed.delete(agent.id)
     if (!cantWork(st) || !a.queue.length) return false
-    a.stuckSince = null
+    a.stuck = null
     held.set(a.threadId, agent.brain)
     changed(a.threadId)
     if (heldNoticed.get(agent.id) !== agent.brain && agent.mainThreadId) {
@@ -477,9 +477,11 @@ export function createConversation(
     for (const [id, brain] of held) {
       // it may have another one by now
       if (out.has(brain) && s.agents.get(s.threads.get(id)?.agentId ?? '')?.brain === brain) continue
+      const a = actors.get(id)
+      // another one that fails for the same says so, too: that isn't a reason to try again at once
+      if (a?.stuck && Date.now() - a.stuck.tried < heldRetryMs / 2) continue
       held.delete(id)
       changed(id)
-      const a = actors.get(id)
       if (a) pump(a)
     }
     syncHeldTimer()
@@ -853,7 +855,8 @@ export function createConversation(
       const early = live.early.splice(0)
       setWaits(early, false)
       if (hasOwner(early)) ownerJoined(thread, live)
-      const input = buildBrainInput([...batch, ...early], tz())
+      batch.push(...early)
+      const input = buildBrainInput(batch, tz())
       // what the owner changed about the agent by hand since its last turn here
       notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
       const noteLines = notes ? Object.values(notes) : []
@@ -913,8 +916,8 @@ export function createConversation(
 
     // the owner hears nothing of it yet: it goes again when that's over, unless it has done something already
     const passes = status === 'error' && !userInitiated && !live.ownerInput && PASSES.has(fold.errorCode ?? '') && !fold.result().some((p) => p.type === 'tool')
-    if (!passes) a.stuckSince = null
-    else if (Date.now() - (a.stuckSince ??= Date.now()) < stuckMs && !stopping) {
+    a.stuck = passes ? { since: a.stuck?.since ?? Date.now(), tried: Date.now() } : null
+    if (a.stuck && a.stuck.tried - a.stuck.since < stuckMs && !stopping) {
       setWaits(batch, true)
       enqueue(a, ...batch)
       a.run = null
@@ -1148,18 +1151,14 @@ export function createConversation(
       const going = actors.get(threadId)
       if (going?.run || going?.queue.length) throw new Error('It’s still going.')
       const last = db().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(threadId) as { status: string } | undefined
-      const first = `SELECT id FROM message WHERE thread_id = :id ORDER BY created_at, rowid LIMIT 1`
-      const sinceAnswered = `SELECT id FROM message WHERE thread_id = :id AND role = 'user' AND source IN ('web', 'matrix') AND created_at > COALESCE((
-        SELECT MAX(m.created_at) FROM message m JOIN run r ON r.id = m.run_id WHERE m.thread_id = :id AND r.thread_id = :id AND m.role = 'assistant' AND r.status = 'done'), '')
-        ORDER BY created_at, rowid`
-      const again =
-        last?.status === 'done'
-          ? []
-          : (
-              db()
-                .prepare(thread?.kind === 'task' ? first : sinceAnswered)
-                .all({ id: threadId }) as { id: string }[]
-            ).map((r) => inputOf(s.threads.findMessage(r.id)!))
+      const first = 'SELECT id FROM message WHERE thread_id = :id ORDER BY created_at, rowid LIMIT 1'
+      // the owner's last message, and those before it that no turn answered; one they stopped isn't wanted any more
+      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND role = 'user' AND source IN ('web', 'matrix'))
+        SELECT id FROM said WHERE n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
+          SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL)))
+        ORDER BY created_at, n`
+      const rows = last?.status === 'done' ? [] : (db().prepare(thread?.kind === 'task' ? first : unanswered).all({ id: threadId }) as { id: string }[])
+      const again = rows.map((r) => inputOf(s.threads.findMessage(r.id)!))
       if (!again.length) throw new Error('There’s nothing to try again.')
       const a = actorFor(threadId)
       setWaits(again, true)

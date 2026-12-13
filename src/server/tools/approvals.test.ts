@@ -91,6 +91,9 @@ test('only what a connected thing does, and neither money nor destruction, can b
   }
   assert.deepEqual([can('mail_send', 'external'), can('mail_move', 'write')], [true, true])
   assert.deepEqual([can('mail_pay', 'money'), can('mail_delete', 'destructive'), can('ask_agent', 'external'), can('react', 'external')], [false, false, false, false])
+  agent.approvals = 'always'
+  assert.equal(can('mail_send', 'external'), false, 'they want to be asked before every message')
+  agent.approvals = 'smart'
 })
 
 test('no answer in time isn’t a no, and the run doesn’t count as one at work until then', async () => {

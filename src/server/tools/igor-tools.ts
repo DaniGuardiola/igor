@@ -103,7 +103,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
     return msg
   }
 
-  const tools: (ToolDef & { timeoutMs?: number })[] = [
+  const tools: ToolDef[] = [
     {
       name: 'send_to_user',
       origin: 'igor',

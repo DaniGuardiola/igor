@@ -433,7 +433,7 @@ function FolderView({ path, roots, onOpen, onUp, onMoved }: PlaceProps) {
             </Button>
           ) : null
         ) : trashItem ? (
-          <TrashItemActions path={path} onPutBack={onMoved} onDeleted={onUp} />
+          <TrashItemActions path={path} name={untrashed(nameOf(path))} onPutBack={onMoved} onDeleted={onUp} />
         ) : path && root?.available ? (
           <Tooltip label="Download as .tar.gz">
             <a href={api.fileRawUrl(path, true)} aria-label="Download as .tar.gz" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
@@ -561,7 +561,7 @@ function EntryRow({ entry: e, trashed, onOpen }: { entry: FileEntry; trashed: bo
       </button>
       {trashed ? (
         <span className="flex shrink-0 items-center gap-1 pr-3">
-          <TrashItemActions path={e.path} />
+          <TrashItemActions path={e.path} name={label} />
         </span>
       ) : null}
     </li>
@@ -590,7 +590,8 @@ function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & {
   // the address doesn't change here: UnsavedGuard asks for everything else
   const stopEditing = () => (hasUnsaved() ? setLeaving(true) : setMode('view'))
 
-  const name = trashItem ? untrashed(nameOf(path)) : (entry?.name ?? nameOf(path))
+  const at = entry?.name ?? nameOf(path)
+  const name = trashItem ? untrashed(at) : at
   const navigate = useNavigate()
   const agent = useAgents().data?.find((a) => a.id === entry?.chat?.agentId)
   const message = entry?.chat?.messageId
@@ -610,7 +611,7 @@ function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & {
           {entry && mode === 'view' ? (
             <div className="flex shrink-0 items-center gap-1">
               {trashItem ? (
-                <TrashItemActions path={path} onPutBack={onMoved} onDeleted={onUp} />
+                <TrashItemActions path={path} name={name} onPutBack={onMoved} onDeleted={onUp} />
               ) : writable && entry.editable && content.data ? (
                 <Button variant="outline" size="sm" onClick={() => setMode('edit')}>
                   Edit
@@ -889,7 +890,7 @@ function TrashConfirm({ path, name = nameOf(path), open, onOpenChange, onDone }:
 }
 
 /** Put back · Delete for good, for something right in a trash. */
-function TrashItemActions({ path, onPutBack, onDeleted }: { path: string; onPutBack?: (to: string) => void; onDeleted?: () => void }) {
+function TrashItemActions({ path, name, onPutBack, onDeleted }: { path: string; name: string; onPutBack?: (to: string) => void; onDeleted?: () => void }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -919,7 +920,7 @@ function TrashItemActions({ path, onPutBack, onDeleted }: { path: string; onPutB
       <Confirm
         open={deleting}
         onOpenChange={setDeleting}
-        title={`Delete “${untrashed(nameOf(path))}” for good?`}
+        title={`Delete “${name}” for good?`}
         description="It can’t be brought back after this."
         confirmLabel="Delete for good"
         destructive

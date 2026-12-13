@@ -362,6 +362,65 @@ test('a chat whose answer failed can be tried again, with all that has no answer
   }
 })
 
+test('what they stopped isn’t tried again with what failed after it', async () => {
+  let script: FakeStep[] = [{ wait: 5000 }]
+  const k = makeServices({ brain: { script: () => script } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'send it to Ana', source: 'web' })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.interrupt(t)
+    await waitFor(() => !k.s.conversation.isRunning(t))
+    script = [{ error: 'Claude is busy right now.' }]
+    await k.s.conversation.post(t, { text: 'what else is there?', source: 'web' })
+    await waitFor(() => runs(t).length === 2 && !k.s.conversation.isRunning(t))
+    k.s.conversation.retry(t)
+    await waitFor(() => k.brain.stats.inputs.length === 3)
+    assert.match(k.brain.stats.inputs[2].text, /^\[web · [^\n]*\]\nwhat else is there\?$/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('what joined background work that then has to go again goes with it', async () => {
+  let down = true
+  const k = makeServices({
+    conversation: { heldRetryMs: 30 },
+    brain: { openDelayMs: 60, script: () => (down ? [{ error: 'This Mac can’t reach Claude.', code: 'network' }] : []) },
+  })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'first', source: 'agent' })
+    await waitFor(() => runs(t)[0]?.status === 'running')
+    await k.s.conversation.post(t, { text: 'second', source: 'agent' })
+    await waitFor(() => k.brain.stats.inputs.length === 1)
+    down = false
+    await waitFor(() => runs(t)[0]?.status === 'done')
+    for (const input of k.brain.stats.inputs) assert.match(input.text, /first\n\n.*\nsecond$/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('work that has to go again takes its time, whatever happens meanwhile', async () => {
+  const k = makeServices({ conversation: { heldRetryMs: 400 }, brain: { script: () => [{ error: 'Claude’s limit is reached.', code: 'rate_limit' }] } })
+  try {
+    const agent = await newAgent(k.s)
+    const t = await k.s.conversation.startTask(agent.id, { title: 'Mail', task: 'x', from: { kind: 'schedule', id: null } })
+    await waitFor(() => k.s.conversation.waiting(t)?.for === 'Claude')
+    for (let i = 0; i < 5; i++) {
+      bus.publish({ type: 'brains.changed' })
+      await sleep(10)
+    }
+    assert.equal(k.brain.stats.inputs.length, 1)
+    await waitFor(() => k.brain.stats.inputs.length === 2)
+    await waitFor(() => !!k.s.conversation.waiting(t))
+    await k.s.conversation.interrupt(t)
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('what takes longer than igor lets it: the owner hears that, as of any problem', async () => {
   const k = makeServices({ conversation: { runTimeLimitMs: 60 }, brain: { script: () => [{ text: 'Looking' }, { wait: 5000 }] } })
   try {

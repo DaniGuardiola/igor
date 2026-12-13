@@ -74,7 +74,7 @@ export function joinUrl(base: string, rel: string): string {
 // ── approval answers ────────────────────────────────────────────────────────
 
 const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'ok', 'okay', 'k', 'sure', 'go', 'go ahead', 'do it', 'approve', 'approved', 'allow', 'si', 'sí', 'vale', 'dale', '👍', '✅', '✔', '☑', '👌'])
-const NO = new Set(['no', 'n', 'nope', 'nah', 'deny', 'denied', "don't", 'dont', 'stop', 'cancel', 'reject', '❌', '👎', '🚫', '✖', '❎'])
+const NO = new Set(['no', 'n', 'nope', 'nah', 'deny', 'denied', "don't", 'don’t', 'dont', 'stop', 'cancel', 'reject', '❌', '👎', '🚫', '✖', '❎'])
 
 function normalizeAnswer(text: string) {
   return text

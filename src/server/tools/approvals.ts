@@ -35,8 +35,8 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
   const listeners = new Set<(a: Approval) => void>()
   let orphansExpired = false
 
-  /** a tool of something connected can be let through for good; money and what can't be undone never */
-  const canAlways = (r: Row) => r.effect !== 'money' && r.effect !== 'destructive' && !!s.connectors.words(r.tool_name)
+  /** a tool of something connected can be let through for good; money and what can't be undone never, nor for one that asks before everything */
+  const canAlways = (r: Row) => r.effect !== 'money' && r.effect !== 'destructive' && s.agents.get(r.agent_id)?.approvals !== 'always' && !!s.connectors.words(r.tool_name)
 
   const toApproval = (r: Row): Approval => ({
     id: r.id,

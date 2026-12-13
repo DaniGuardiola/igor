@@ -20,7 +20,7 @@ import { Readable } from 'node:stream'
 import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES } from '@shared/api'
 import type { FileContent, FileEntry, FileListing, FilePreview, FileRoot, FileRootInfo } from '@shared/types'
 import { paths } from '../config'
-import { chatFiles, typeOf, type ChatFile } from '../files'
+import { chatFiles, filesMoved, typeOf, type ChatFile } from '../files'
 import { isConfined } from '../memory'
 import { IGOR_RUN, RUNTIME_MOUNT, WORKSPACE, type RunResult } from './docker'
 
@@ -215,6 +215,8 @@ function makeEntry(t: TreePath, kind: 'file' | 'dir', size: number, mtimeMs: num
     editable: kind === 'file' && (pv === 'text' || pv === 'markdown') && size <= FILE_TEXT_MAX_BYTES && !t.inTrash,
   }
 }
+
+const moved = (t: TreePath, to: string[]) => t.root === 'files' && filesMoved(t.parts.join('/'), to.join('/'))
 
 function ofChat(t: TreePath, e: FileEntry, known: Map<string, ChatFile>): FileEntry {
   const f = known.get(t.parts.join('/'))
@@ -616,6 +618,7 @@ export function createFiles(deps: FilesDeps) {
       if (fs.existsSync(to) && from.toLowerCase() !== to.toLowerCase()) throw new FileOpError(409, 'Something with that name is already there.')
       if (!fs.existsSync(path.dirname(to))) throw new FileOpError(404, 'That folder doesn’t exist.')
       fs.renameSync(from, to)
+      moved(a, b.parts)
       changed(a.path, b.path)
       return hostStat(b)
     },
@@ -654,6 +657,7 @@ export function createFiles(deps: FilesDeps) {
       try {
         fs.writeFileSync(path.join(trashDir, ORIGINS, name), t.parts.join('/'))
       } catch {}
+      moved(t, [TRASH, name])
       changed(t.path)
       return `${t.root}/${TRASH}/${name}`
     },
@@ -724,6 +728,7 @@ export function createFiles(deps: FilesDeps) {
       )
       fs.renameSync(from, hostPath(dest))
       fs.rmSync(originFile, { force: true })
+      moved(t, dest.parts)
       changed(dest.path)
       return hostStat(dest)
     },

@@ -54,7 +54,7 @@ function shortArgs(args: unknown): string {
   return bits.length ? ` (${bits.join(', ')})` : ''
 }
 
-const isId = (key: string, v: unknown) => /^ids?$|_ids?$|[a-z]I[dD]s?$/.test(key) || (typeof v === 'string' && isOpaque(v))
+const ID_KEY = /^ids?$|_ids?$|[a-z]I[dD]s?$/
 const isList = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x !== 'object')
 
 /** What a call says, for the one who has to OK it: "To: a, b", and a letter as a letter. Ids only when there's nothing else. */
@@ -62,7 +62,7 @@ export function detailOf(args: unknown): string {
   if (args === undefined || args === null) return ''
   if (typeof args !== 'object') return String(args)
   const all = Object.entries(args as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length))
-  const said = all.filter(([k, v]) => !isId(k, v))
+  const said = all.filter(([k]) => !ID_KEY.test(k))
   const rows = (said.length ? said : all).map(([k, v]) => ({
     key: humanName(k.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()),
     text: typeof v === 'string' ? v.trim() : isList(v) ? (v as unknown[]).join(', ') : JSON.stringify(v, null, 2),

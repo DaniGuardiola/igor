@@ -210,9 +210,9 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     if (t) bus.publish({ type: 'thread.changed', threadId, agentId: t.agent_id })
   }
 
-  /** igor says something went wrong; NEWS: in the background, so it's the first they hear of it */
+  /** igor says something went wrong; NEWS: not in a turn the owner started, so it's the first they hear of it */
   const PROBLEM = `(m.role = 'system' AND m.parts LIKE '%"problem":true%')`
-  const NEWS = `(${PROBLEM} AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = m.run_id AND r.thread_id = m.thread_id))`
+  const NEWS = `(${PROBLEM} AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = m.run_id AND r.thread_id = m.thread_id AND r.trigger IN ('web', 'matrix', 'takeover')))`
 
   /** how much there is in the chat that the owner hasn't seen */
   const unread = (threadId: string, readAt: string | null): number =>

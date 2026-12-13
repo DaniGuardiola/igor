@@ -136,7 +136,7 @@ function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>
                 </Command.Item>
               ) : null,
             )}
-            {search.hasNextPage && !search.isFetching ? <MoreBelow key={said.length} load={() => void search.fetchNextPage()} /> : null}
+            {search.hasNextPage && !search.isFetching && !search.isError ? <MoreBelow key={said.length} load={() => void search.fetchNextPage()} /> : null}
           </Command.Group>
         ) : null}
       </Command.List>

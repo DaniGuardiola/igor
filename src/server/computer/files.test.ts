@@ -8,7 +8,7 @@ import path from 'node:path'
 import type { MessagePart } from '@shared/types'
 import { paths } from '../config'
 import { getDb, openDb } from '../db'
-import { saveFile } from '../files'
+import { getFile, saveFile } from '../files'
 import { checkNewName, createFiles, FileOpError, fitName, freeName, untrashedName, looksLikeText, parseTreePath, parseWsRows, previewOf, type WorkspaceDeps } from './files'
 import type { RunResult } from './docker'
 
@@ -106,6 +106,22 @@ test('a file of a chat is listed by the name it was sent by, with whose chat and
   assert.equal(at(unsent.path)?.name, 'draft 1.txt')
   assert.deepEqual(at(unsent.path)?.chat, { agentId: null, messageId: null })
   assert.equal((await files.stat(`files/${path.basename(sent.path)}`)).name, 'Invoice (final) é.pdf')
+
+  // the chat still has it, wherever the owner puts it
+  const here = () => fs.existsSync(getFile(sent.id)!.path)
+  const trashed = await files.trash(`files/${path.basename(sent.path)}`)
+  assert.equal((await files.list('files/.trash')).entries[0].name, 'Invoice (final) é.pdf')
+  assert.ok(here())
+  const back = await files.restore(trashed)
+  assert.equal(back.name, 'Invoice (final) é.pdf')
+  assert.ok(here())
+  const renamed = await files.rename(back.path, 'files/Boiler.pdf')
+  assert.deepEqual([renamed.name, renamed.chat?.messageId], ['Boiler.pdf', 'm1'])
+  assert.ok(here())
+  await files.create('files/Bills', 'dir')
+  await files.rename('files/Boiler.pdf', 'files/Bills/Boiler.pdf')
+  await files.rename('files/Bills', 'files/Old bills')
+  assert.ok(here())
 })
 
 test('host roots: list, read, atomic write, create, rename, trash; owner changes reported', async () => {
