@@ -32,11 +32,8 @@ export function formatBytes(n: number): string {
 /** "2:14 AM", "9:00". The phone and the browser differ with '2-digit', and some places put a 0 before the hour. */
 const clock = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/^0(?=[1-9])/, '')
 
-/** "Friday" within six days, else "3 Dec" */
-function dayName(d: Date, daysAway: number, now: Date) {
-  if (Math.abs(daysAway) <= 6) return d.toLocaleDateString([], { weekday: 'long' })
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
-}
+const weekday = (d: Date) => d.toLocaleDateString([], { weekday: 'long' })
+const date = (d: Date, now: Date) => d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
 
 const midnight = (d: Date) => new Date(d).setHours(0, 0, 0, 0)
 
@@ -57,17 +54,16 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
   if (days === 0) return future ? `today ${time}` : time
   if (days === -1) return `yesterday ${time}`
   if (days === 1) return `tomorrow ${time}`
-  const name = dayName(d, days, today)
-  return Math.abs(days) <= 6 ? `${name} ${time}` : name
+  return Math.abs(days) <= 6 ? `${weekday(d)} ${time}` : date(d, today)
 }
 
-/** "Today", "Today 18:00", "Friday", "3 Dec" */
+/** "Today", "Today 18:00", "Friday" (the next one), "3 Dec" */
 export function formatDue(due: string, zone: string, now = Date.now()): string {
   const d = parseDue(due, zone)
   if (!d) return due
   const days = daysUntil(d, zone, new Date(now))
   const at = new Date(`${d.day}T${d.time ?? '12:00'}`)
-  const name = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : dayName(at, days, new Date(now))
+  const name = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : days > 0 && days <= 6 ? weekday(at) : date(at, new Date(now))
   return d.time ? `${name} ${clock(at)}` : name
 }
 

@@ -17,6 +17,7 @@ test('how long ago, and until when', () => {
 })
 
 test('when a todo is due', () => {
-  const said = ['2026-12-13', '2026-12-13T18:00', '2026-12-14', '2026-12-12', '2026-12-18', 'soon'].map((due) => formatDue(due, zone, now))
+  const said = ['2026-12-13', '2026-12-13T18:00', '2026-12-14', '2026-12-12', '2026-12-18', 'soon', '2026-12-11'].map((due) => formatDue(due, zone, now))
+  assert.doesNotMatch(said.pop()!, /Friday/)
   assert.deepEqual(said, ['Today', `Today ${formatClock(at(13, 18))}`, 'Tomorrow', 'Yesterday', 'Friday', 'soon'])
 })
