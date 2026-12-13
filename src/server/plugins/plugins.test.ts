@@ -14,6 +14,7 @@ import { createConnectors } from '../connectors/connectors'
 import { getDb, kvGet, now } from '../db'
 import { schedulerStore } from '../scheduler/scheduler'
 import type { ConnectorEvent } from '../services'
+import { needsApproval } from '../tools/policy'
 import type { ToolContext, ToolDef } from '../tools/types'
 import { createCatalogue } from './catalogue'
 import { installed } from './installed'
@@ -372,6 +373,29 @@ test('one that can do more waits for a yes; one that doesn’t start isn’t tak
   assert.deepEqual([await version(igor), (await c.get('tides'))!.update, installed.get('tides')!.skipped], ['2.0.0', null, broken.sha256])
   assert.equal(await run((await tool(igor, 'tides_high_tide'))!), 'At noon in Faro.')
   assert.deepEqual(fs.readdirSync(paths.plugins), ['tides'])
+})
+
+test('“Never ask” is about what a tool did then', async (t) => {
+  const water = (...names: string[]) => `tools: { ${names.map((n) => `${n}: tool({ about: 'Water.', input: {}, run: async () => 'Done.' })`).join(', ')} },`
+  const all = ['open_gate', 'close_gate', 'drain', 'tell']
+  const of = (version: string, tools: Record<string, string>) => pack({ version, tools }, { 'index.ts': code(`async connect() { return { account: 'Brest' } }, ${water(...all)}`) })
+  const igor = await setup(t, of('1.0.0', { open_gate: 'write', close_gate: 'external', drain: 'destructive', tell: 'external' }))
+  const { c, publish } = igor
+  const chosen = async () => Object.fromEntries((await c.detail('tides'))!.tools.map((x) => [x.name, x.policy]))
+  await connect(igor, 'tides')
+  await c.setToolPolicy('tides', ['open_gate', 'close_gate', 'drain'], 'allow')
+  await c.setToolPolicy('tides', ['tell'], 'ask')
+
+  await publish([of('2.0.0', { open_gate: 'money', close_gate: 'external', drain: 'destructive', tell: 'destructive' })])
+  await c.takeUpdate('tides', (await c.get('tides'))!.update!)
+  assert.deepEqual(await chosen(), { open_gate: 'default', close_gate: 'allow', drain: 'allow', tell: 'ask' })
+  assert.equal(needsApproval((await tool(igor, 'tides_open_gate'))!, 'smart', true), true)
+  await c.setToolPolicy('tides', ['open_gate'], 'allow')
+  assert.equal(needsApproval((await tool(igor, 'tides_open_gate'))!, 'smart', true), false, 'the owner can still say so')
+
+  await c.disconnect('tides')
+  await connect(igor, 'tides')
+  assert.deepEqual(await chosen(), { open_gate: 'default', close_gate: 'default', drain: 'default', tell: 'ask' }, 'what they were careful about stays')
 })
 
 test('when not even the one in use starts, a new version gets another try', async (t) => {

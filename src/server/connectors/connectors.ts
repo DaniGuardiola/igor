@@ -363,6 +363,14 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       .run(id, enabled(id) ? 1 : 0, JSON.stringify(config))
   }
 
+  const isRisky = (effect: ToolEffect | 'off') => effect === 'money' || effect === 'destructive'
+
+  /** "Never ask" was said about what a tool did then */
+  function dropAllowed(id: string, over: (tool: string) => boolean) {
+    const kept = Object.entries(policies(id)).filter(([tool, policy]) => policy !== 'allow' || !over(tool))
+    writePolicies(id, Object.fromEntries(kept))
+  }
+
   /** why a plugin of the owner's may not run any more, or null */
   const pulled = (id: string) => (plugins.has(id) ? catalogue.pulled(id) : null)
 
@@ -939,9 +947,16 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     catalogue,
     busy: (id) => (conns.get(id)?.busy ?? 0) > 0,
     replaced(id) {
+      const before = plugins.get(id)!
+      const tools = cachedTools(before) ?? []
       usePlugin(id)
+      const is = plugins.get(id)!
+      dropAllowed(id, (name) => {
+        const t = tools.find((x) => x.name === name) ?? { name }
+        return isRisky(effectOf(is, t)) && !isRisky(effectOf(before, t))
+      })
       kvDelete(`connector.tools.${id}`)
-      void startOver(plugins.get(id)!)
+      void startOver(is)
       changed()
     },
     pulled({ manifest: { id, name } }, why) {
@@ -1068,6 +1083,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       try {
         await def.disconnect?.()
       } finally {
+        dropAllowed(id, () => true)
         if (builtinById.has(id)) writeLinked(id, null)
         else {
           plugins.delete(id)

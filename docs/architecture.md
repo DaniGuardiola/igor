@@ -293,7 +293,8 @@ Approvals block inside the tool call, emit `igor.approval`, appear inline in the
 Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
 (after 30 min without one it isn't done, which is no "no": a background task is then
 unfinished, says so in the chat and can be tried again). "Never ask before …" on a card (`always`, where it `canAlways`) sets that connector tool's policy to `allow` and then says yes; it
-isn't there for `money`, `destructive` or igor's own tools.
+isn't there for `money`, `destructive` or igor's own tools. It goes when the plugin is disconnected, and when a version of the plugin makes
+that tool `money` or `destructive`.
 A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
 `src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).
 
