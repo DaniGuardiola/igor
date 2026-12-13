@@ -78,7 +78,7 @@ async function fetchPart(p: Program, part: string, o: GetOptions) {
     await new Promise((r) => setTimeout(r, 500 * 2 ** i))
   }
   log.warn(`${p.name}: download failed`, (last as Error)?.message)
-  throw new Error(`The download from ${p.from} didn't finish. Check the internet connection.`)
+  throw new Error(`The download from ${p.from} didn’t finish. Check the internet connection.`)
 }
 
 const digest = (file: string, algorithm: string) =>
@@ -108,7 +108,7 @@ export async function getProgram(p: Program, file: string, o: GetOptions = {}): 
   if (wrong) {
     fs.rmSync(part, { force: true })
     log.warn(`${p.name}: wrong ${wrong}`)
-    throw new Error(`What came from ${p.from} isn't ${p.name}, so igor didn't use it. Try again later.`)
+    throw new Error(`What came from ${p.from} isn’t ${p.name}, so igor didn’t use it. Try again later.`)
   }
   fs.chmodSync(part, 0o700)
   fs.renameSync(part, file)

@@ -49,28 +49,28 @@ export function createTranscription(_s: Services, opts: { fetch?: typeof fetch; 
       const k = typed.trim()
       if (k) {
         // it goes into a header, which takes no more than this
-        if (!/^[\x21-\x7e]{1,200}$/.test(k)) throw new Error("That isn't a key from Groq. They begin with gsk_.")
+        if (!/^[\x21-\x7e]{1,200}$/.test(k)) throw new Error('That isn’t a key from Groq. They begin with gsk_.')
         let res: Response
         try {
           res = await doFetch(`${API}/models/${MODEL}`, { headers: { Authorization: `Bearer ${k}` }, signal: AbortSignal.timeout(Math.min(timeoutMs, 15_000)) })
         } catch {
-          throw new Error("Couldn't reach Groq to try the key. Nothing is saved.")
+          throw new Error('Couldn’t reach Groq to try the key. Nothing is saved.')
         }
         await res.body?.cancel()
         if (res.status === 401 || res.status === 403) throw new Error('Groq doesn’t accept this key. Copy it again, or make a new one.')
-        if (!res.ok) throw new Error(`Groq couldn't check the key right now (HTTP ${res.status}). Nothing is saved.`)
+        if (!res.ok) throw new Error(`Groq couldn’t check the key right now (HTTP ${res.status}). Nothing is saved.`)
       }
       save(k)
     },
 
     async transcribe(file, mime) {
       const k = key()
-      if (!k) throw new Error("Voice notes aren't set up yet: they need a key, in Settings under Voice notes.")
+      if (!k) throw new Error('Voice notes aren’t set up yet: they need a key, in Settings under Voice notes.')
       let bytes: Buffer
       try {
         bytes = await fs.readFile(file)
       } catch {
-        throw new Error("Couldn't read the voice note.")
+        throw new Error('Couldn’t read the voice note.')
       }
       if (bytes.length === 0) throw new Error('The voice note is empty.')
       if (bytes.length > MAX_BYTES) throw new Error(`The voice note is too long to transcribe (${Math.round(bytes.length / 1e6)} MB; max 25 MB).`)
@@ -85,7 +85,7 @@ export function createTranscription(_s: Services, opts: { fetch?: typeof fetch; 
         res = await doFetch(`${API}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${k}` }, body: form, signal: AbortSignal.timeout(timeoutMs) })
       } catch (e) {
         if ((e as Error).name === 'TimeoutError') throw new Error(`Transcription took longer than ${Math.round(timeoutMs / 1000)}s; try again.`)
-        throw new Error("Couldn't reach Groq to transcribe the voice note.")
+        throw new Error('Couldn’t reach Groq to transcribe the voice note.')
       }
       if (!res.ok) {
         let detail = ''
@@ -96,7 +96,7 @@ export function createTranscription(_s: Services, opts: { fetch?: typeof fetch; 
         if (res.status === 429) throw new Error('Groq is rate-limiting transcriptions right now; try again in a minute.')
         if (res.status === 401 || res.status === 403) throw new Error('Groq no longer accepts the key. Put a new one in Settings, under Voice notes.')
         if (res.status === 413) throw new Error('The voice note is too long to transcribe.')
-        if (res.status === 400) throw new Error(`Groq couldn't read this audio${detail ? `: ${detail.slice(0, 150)}` : ''}.`)
+        if (res.status === 400) throw new Error(`Groq couldn’t read this audio${detail ? `: ${detail.slice(0, 150)}` : ''}.`)
         throw new Error(`Transcription failed (Groq HTTP ${res.status}).`)
       }
       const data = (await res.json().catch(() => null)) as { text?: string } | null

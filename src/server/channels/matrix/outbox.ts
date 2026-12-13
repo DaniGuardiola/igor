@@ -1,15 +1,16 @@
 // Ordered outgoing queue for one channel. Items wait while the channel is disconnected and are retried
 // with backoff; each item has a stable Matrix transaction id, so a retry never posts twice.
-// Bounded: at most `maxItems` waiting (oldest dropped) and each item gives up after `maxAgeMs` (or its own).
+// Bounded: at most `maxItems` waiting (oldest dropped), and one that isn't kept gives up after `maxAgeMs`. One that keeps failing
+// while the channel is connected is dropped, too: the others wait behind it.
+
+const MAX_TRIES = 360
 
 export interface OutboxItem {
   /** for logs */
   label: string
   send(): Promise<void>
-  /** when it was first queued, if before this process */
-  at?: number
-  /** gives up after this long instead of the outbox's default */
-  maxAgeMs?: number
+  /** never too late to send */
+  keep?: boolean
   /** it left the queue for good: sent or dropped (not on stop) */
   done?(): void
 }
@@ -62,7 +63,7 @@ export function createOutbox(o: {
       let attempt = 0
       let left = false
       while (!stop.signal.aborted) {
-        if (now() - entry.at > (entry.item.maxAgeMs ?? maxAge)) {
+        if (!entry.item.keep && now() - entry.at > maxAge) {
           o.onDrop(entry.item, 'gave up after waiting too long')
           left = true
           break
@@ -76,12 +77,12 @@ export function createOutbox(o: {
           left = true
           break
         } catch (err) {
-          if (o.isPermanent?.(err)) {
+          if (o.isPermanent?.(err) || ++attempt === MAX_TRIES) {
             o.onDrop(entry.item, (err as Error)?.message ?? String(err))
             left = true
             break
           }
-          await sleep(backoff(attempt++), stop.signal)
+          await sleep(backoff(attempt - 1), stop.signal)
         }
       }
       if (queue[0] === entry) queue.shift()
@@ -92,7 +93,7 @@ export function createOutbox(o: {
   return {
     push(item: OutboxItem) {
       if (stop.signal.aborted) return
-      queue.push({ item, at: item.at ?? now() })
+      queue.push({ item, at: now() })
       while (queue.length > maxItems) {
         // never drop the head while it is being sent
         const dropped = queue.splice(1, 1)[0]

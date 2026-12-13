@@ -1,9 +1,9 @@
 import { memo, useState, type ComponentType, type ReactNode } from 'react'
-import type { Message, MessagePart } from '@shared/types'
+import type { Agent, Message, MessagePart } from '@shared/types'
 import { toBlocks } from '@client/blocks'
 import type { PendingMessage } from '@client/chat'
 import { useConnection } from '@client/connection'
-import { cn, formatClock, formatMoment } from '@client/format'
+import { cn, formatClock } from '@client/format'
 import { asTyped } from '@client/markdown'
 import { oneLine } from '@client/quote'
 import { isMine } from '@client/timeline'
@@ -29,15 +29,7 @@ const Plain: MessageFrame = ({ mine, foot, children }) => (
   </View>
 )
 
-/** When it was sent; pressed, the whole of it. */
-export function SentAt({ at }: { at: string }) {
-  const [whole, setWhole] = useState(false)
-  return (
-    <Press onPress={() => setWhole((w) => !w)}>
-      <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{whole ? formatMoment(at) : formatClock(at)}</Text>
-    </Press>
-  )
-}
+const SentAt = ({ at }: { at: string }) => <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{formatClock(at)}</Text>
 
 const FOOT = 'min-h-5 flex-row items-center gap-2'
 
@@ -133,7 +125,9 @@ const Foot = ({ at }: { at: string }) => (
   </View>
 )
 
-export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; onRetry: () => void; onDiscard: () => void }) {
+/** `onEdit`: for one that was refused */
+export function PendingBubble({ p, onRetry, onEdit, onDiscard }: { p: PendingMessage; onRetry: () => void; onEdit?: () => void; onDiscard: () => void }) {
+  const isRetry = !p.refused || !onEdit
   const discard = (
     <Press onPress={onDiscard} label="Discard">
       <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />
@@ -152,9 +146,9 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
           <>
             <Icon of={AlertCircle} className="size-3.5 shrink-0 text-destructive" strokeWidth={2} />
             <Text className="min-w-0 shrink truncate text-[12.5px] text-destructive">{p.error ?? 'Not sent'}</Text>
-            <Press onPress={onRetry} className="flex-row items-center gap-1">
-              <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} />
-              <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">Retry</Text>
+            <Press onPress={isRetry ? onRetry : onEdit} className="flex-row items-center gap-1">
+              {isRetry ? <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} /> : null}
+              <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">{isRetry ? 'Retry' : 'Edit'}</Text>
             </Press>
             {discard}
           </>
@@ -227,11 +221,12 @@ const PROACTIVE = new Set(['schedule', 'watch', 'takeover'])
 const textOf = (m: Message, between: string) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(between)
 
 /** Something igor says in the chat: a problem with what puts it right, or a note of one line that opens. */
-export function Note({ message }: { message: Message }) {
+export function Note({ message, isNow }: { message: Message; isNow: boolean }) {
   const [open, setOpen] = useState(false)
   const text = textOf(message, '\n\n')
   const action = message.parts.find((p) => p.type === 'action')
-  if (message.parts.some((p) => p.type === 'text' && p.problem)) return <ProblemCard text={text} action={action} />
+  const problem = message.parts.find((p) => p.type === 'text' && p.problem)
+  if (problem?.type === 'text') return <ProblemCard text={text} action={action} again={problem.retry} isNow={isNow} />
   const isLong = text.length > 90 || text.includes('\n')
   return (
     <View className="gap-2">
@@ -249,9 +244,9 @@ export function Note({ message }: { message: Message }) {
             </View>
           </Expand>
         </View>
-      ) : (
+      ) : text ? (
         <Text className="text-[13px] text-muted-foreground">{text}</Text>
-      )}
+      ) : null}
       {action ? <ActionCard part={action} /> : null}
     </View>
   )
@@ -288,9 +283,9 @@ export function WorkingIndicator({ activity }: { activity: string | null }) {
 }
 
 /** A new assistant is about to introduce itself. */
-export const Hello = ({ name, src }: { name: string; src: string | null }) => (
+export const Hello = ({ agent: { name, avatar, folder } }: { agent: Agent }) => (
   <Appear role="status" label={`${name} is writing`} className="flex-row items-center gap-3">
-    <Avatar name={name} src={src} size={40} />
+    <Avatar name={name} src={avatar} colorOf={folder} size={40} />
     <Typing />
   </Appear>
 )

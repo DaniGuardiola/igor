@@ -91,6 +91,13 @@ async function get<T>(at: URL, token: string, path: string, timeoutMs = 2500, si
   return (await res.json()) as T
 }
 
+/** what its person calls a chat */
+async function chatName(id: unknown): Promise<string> {
+  const token = savedToken()
+  const chat = base && token && (await get<{ title?: string }>(base, token, `/v1/chats/${encodeURIComponent(String(id))}`).catch(() => null))
+  return (chat && chat.title) || 'a chat'
+}
+
 interface BeeperAccount {
   accountID?: string
   network?: string
@@ -416,9 +423,9 @@ export const beeper = builtin(manifest, icon, {
         `${d} For beeper-mcp://attachments/331/3365/0 pass chatID 331, messageID 3365, index 0. The file is saved in igor's files folder, so its path can be attached to an email or uploaded to Drive.`,
     },
     describe: {
-      send_message: (a) => `Send a message: ${clip(String(a?.text ?? ''), 120)}`,
+      send_message: async (a) => `Message ${await chatName(a?.chatID)}: ${clip(String(a?.text ?? ''), 120)}`,
       start_chat: (a) => `Start a chat with ${a?.username ?? a?.phoneNumber ?? a?.email ?? a?.userID ?? 'someone'}${a?.messageText ? `: ${clip(String(a.messageText), 100)}` : ''}`,
-      react: (a) => `React ${a?.reactionKey ?? ''} to a message`,
+      react: async (a) => `React ${a?.reactionKey ?? ''} to a message in ${await chatName(a?.chatID)}`,
     },
   },
   events: { intervalMs: 30_000, poll: pollBeeper },

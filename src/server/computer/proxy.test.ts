@@ -20,7 +20,7 @@ let lastWsHeaders: http.IncomingHttpHeaders = {}
 // deployment settings (empty by default): the public host and the live view's own host
 updateSettings({
   publicUrl: 'https://igor.example.org',
-  computer: { ...settings().computer, viewHost: 'igor-computer.example.org', viewOrigin: 'https://igor-computer.example.org' },
+  computer: { ...settings().computer, viewOrigin: 'https://igor-computer.example.org' },
 })
 
 const listen = (srv: http.Server) => new Promise<number>((r) => srv.listen(0, '127.0.0.1', () => r((srv.address() as AddressInfo).port)))
@@ -39,6 +39,7 @@ before(async () => {
       res.setHeader('set-cookie', ['a=1', 'b=2; Domain=igor.example.org; Path=/', 'CF_Authorization=evil; Domain=.example.org', 'igor_key=x'])
       res.setHeader('x-frame-options', 'DENY')
       res.setHeader('content-security-policy', 'frame-ancestors *')
+      res.setHeader('clear-site-data', '"cookies"')
       res.end(JSON.stringify({ method: req.method, url: req.url, headers: req.headers, body }))
     })
   })
@@ -112,6 +113,7 @@ test('HTTP: only igor may frame the live view', async () => {
   const res = await fetch(`http://127.0.0.1:${frontPort}/computer/`)
   await res.arrayBuffer()
   assert.equal(res.headers.get('x-frame-options'), null)
+  assert.equal(res.headers.get('clear-site-data'), null, 'igor’s cookies would go, too')
   const csp = res.headers.get('content-security-policy')!
   assert.equal(csp, frameAncestors())
   assert.match(csp, /^frame-ancestors /)

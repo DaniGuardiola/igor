@@ -9,7 +9,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Writable } from 'node:stream'
 import { after, before, mock, test } from 'node:test'
-import type { FoundBackup } from '@shared/types'
+import { actionPath, type ActionPart, type FoundBackup } from '@shared/types'
 import { HOME, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { saveFile } from '../files'
@@ -42,7 +42,7 @@ before(async () => {
   getDb()
     .prepare(`INSERT INTO channel (id, kind, config) VALUES ('matrix-1', 'matrix', ?)`)
     .run(JSON.stringify({ dataDir: path.join(paths.channels, 'matrix-1') }))
-  updateSettings({ owner: { name: 'Sam', timezone: 'Europe/London' }, port: 7777, computer: { image: 'igor-computer:mine', vm: { cpus: 12 }, viewHost: 'screen.example' } })
+  updateSettings({ owner: { name: 'Sam', timezone: 'Europe/London' }, port: 7777, computer: { image: 'igor-computer:mine', vm: { cpus: 12 }, viewOrigin: 'https://screen.example' } })
   // this machine's own, and what can be fetched again
   writeSecret('local-key', 'mine')
   write(path.join(paths.channels, 'matrix-1/token'), 'a session')
@@ -124,13 +124,13 @@ test('over an igor that is in use: what it had is moved aside, and what is this 
   write(path.join(home, 'shared/memory/new.md'), 'newer')
   write(path.join(home, 'secrets/local-key'), 'theirs')
   write(path.join(home, 'vm/disk'), 'their computer')
-  write(path.join(home, 'settings.json'), JSON.stringify({ port: 7555, computer: { image: 'igor-computer:theirs', vm: { cpus: 2 }, viewHost: 'old.example' } }))
+  write(path.join(home, 'settings.json'), JSON.stringify({ port: 7555, computer: { image: 'igor-computer:theirs', vm: { cpus: 2 }, viewOrigin: 'https://old.example' } }))
   const shared = fs.statSync(path.join(home, 'shared')).ino
   assert.equal(restoreInto(home, path.join(folder, backups()[0]!)), null)
   assert.equal(read(home, 'secrets/local-key'), 'theirs')
   assert.equal(read(home, 'vm/disk'), 'their computer')
   const now = JSON.parse(read(home, 'settings.json'))
-  assert.deepEqual([now.port, now.computer.image, now.computer.vm.cpus, now.computer.viewHost], [7555, 'igor-computer:theirs', 2, 'screen.example'])
+  assert.deepEqual([now.port, now.computer.image, now.computer.vm.cpus, now.computer.viewOrigin], [7555, 'igor-computer:theirs', 2, 'https://screen.example'])
   assert.equal(fs.statSync(path.join(home, 'shared')).ino, shared, 'the VM shares this very folder')
   assert.ok(!fs.existsSync(path.join(home, 'shared/memory/new.md')))
   assert.ok(!fs.existsSync(path.join(home, 'igor.db-wal')))
@@ -138,6 +138,20 @@ test('over an igor that is in use: what it had is moved aside, and what is this 
   assert.equal(read(aside, 'igor.db'), 'another database')
   assert.equal(read(aside, 'igor.db-wal'), 'and its log')
   assert.equal(read(aside, 'shared/memory/new.md'), 'newer')
+})
+
+test('what is back is for its owner’s account alone', () => {
+  const home = tmp('open-home')
+  fs.chmodSync(home, 0o755)
+  const at = (...p: string[]) => path.join(home, ...p)
+  elsewhere(home, `await prepareRestore(${JSON.stringify(path.join(folder, backups()[0]!))}, ${JSON.stringify(key)})`)
+  for (const dir of [home, at('secrets'), at('restore/next/secrets')]) fs.chmodSync(dir, 0o755)
+  elsewhere(home, 'finishRestore()')
+  assert.equal(read(home, 'secrets/backup-key'), key)
+  assert.deepEqual(
+    [home, at('secrets')].map((dir) => fs.statSync(dir).mode & 0o777),
+    [0o700, 0o700],
+  )
 })
 
 test('cut short while it takes its place, it goes on at the next start', () => {
@@ -247,6 +261,51 @@ test('a folder that is gone, can’t be written to, or is full: it says why, and
   assert.deepEqual(backups(), before)
 })
 
+test('a file that can’t be read: the backup is made, says what it is without, and the last complete one stays', async () => {
+  const config = path.join(paths.connectors, 'mail/config.json')
+  const closed = path.join(paths.agents, 'juniper/closed')
+  write(path.join(closed, 'a.txt'), 'a')
+  const old = Array.from({ length: 10 }, (_, i) => path.join(folder, nameFor(key, new Date(Date.now() - (400 + i) * DAY))))
+  for (const file of old) fs.writeFileSync(file, 'old')
+  // the oldest is the last one that had everything
+  kvSet('backups', { ...kvGet<object>('backups'), since: Date.now() - 409 * DAY })
+  const make = async () => {
+    k.s.backups.run()
+    await done()
+    return k.s.backups.status()
+  }
+  fs.chmodSync(config, 0)
+  const one = await make()
+  assert.match(one.error!, /^igor can’t read .*mail\/config\.json, so the last backup is without it\.$/)
+  assert.ok(Date.now() - Date.parse(one.last!.at) < 60_000)
+  fs.chmodSync(closed, 0)
+  assert.match((await make()).error!, /^igor can’t read .* and \d more, so the last backup is without them\.$/)
+  assert.deepEqual(
+    old.slice(-2).map((file) => fs.existsSync(file)),
+    [false, true],
+  )
+  fs.chmodSync(config, 0o600)
+  fs.chmodSync(closed, 0o700)
+  assert.equal((await make()).error, null)
+  assert.ok(!fs.existsSync(old.at(-1)!), 'now it can go')
+  for (const file of old) fs.rmSync(file, { force: true })
+})
+
+test('what a Mac’s zip leaves beside the files is neither in it nor missed', async () => {
+  const photos = path.join(paths.files, 'photos')
+  // the start of what macOS writes there
+  const extra = Buffer.from('00051607000200004d6163204f5320582020202020202020000100000009000000320000000e', 'hex')
+  for (const rel of ['photo.jpg', '._photo.jpg', '__MACOSX/in/._photo.jpg']) write(path.join(photos, rel), rel)
+  for (const rel of ['._photo.jpg', '__MACOSX/in/._photo.jpg']) fs.writeFileSync(path.join(photos, rel), extra)
+  k.s.backups.run()
+  await done()
+  assert.equal(k.s.backups.status().error, null)
+  const into = tmp('photos')
+  await openBackup(path.join(folder, backups().at(-1)!), key, into)
+  assert.deepEqual((fs.readdirSync(path.join(into, 'files/photos'), { recursive: true }) as string[]).sort(), ['__MACOSX', '__MACOSX/in', 'photo.jpg'])
+  fs.rmSync(photos, { recursive: true })
+})
+
 test('a disk that fills up: it says so, and leaves nothing behind', async () => {
   const before = backups()
   // the real thing up to what the system says once the disk is full
@@ -303,7 +362,7 @@ test('which there are to go back to', async () => {
 
 test('one notice when they keep failing, in a chat', async () => {
   const now = Date.now()
-  const notices = () => k.outbound.filter((o) => o.message.source === 'system').map((o) => o.message.parts.map((p) => (p.type === 'text' ? p.text : '')).join(''))
+  const notices = () => k.outbound.filter((o) => o.message.source === 'system').flatMap((o) => o.message.parts)
   const tick = async () => {
     kvSet('backups', { ...kvGet<object>('backups'), triedAt: 0, last: { at: new Date(now - 2 * DAY).toISOString(), sizeBytes: 1 } })
     await k.s.backups.check()
@@ -315,7 +374,10 @@ test('one notice when they keep failing, in a chat', async () => {
   await tick()
   await tick()
   assert.equal(notices().length, 1)
-  assert.match(notices()[0]!, /^No backup has worked since .*\. Can’t reach .*\/settings\/backups$/)
+  const card = notices()[0] as ActionPart
+  assert.equal(actionPath(card, 'x'), '/settings/backups')
+  assert.match(card.title, /^No complete backup since \w+day,? \d+ \w+$/)
+  assert.match(card.note!, /^Can’t reach/)
   fs.renameSync(`${folder}-away`, folder)
   await tick()
   assert.equal(k.s.backups.status().error, null)

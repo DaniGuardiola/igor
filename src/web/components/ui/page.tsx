@@ -2,7 +2,7 @@
 import { useRouterState } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useEffectEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
 import { cn } from '@client/format'
 import { useUnsaved } from '@web/lib/unsaved'
 import { Button } from './button'
@@ -86,6 +86,8 @@ interface SaveBarProps {
 /** The one way to save what was typed on a page. It's last on it. */
 export function SaveBar({ show, saving, disabled, onSave, onDiscard, onBoth }: SaveBarProps) {
   useUnsaved(show)
+  /** the field they were in: its buttons go, and the focus with them */
+  const from = useRef<HTMLElement | null>(null)
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return
     e.preventDefault()
@@ -97,7 +99,7 @@ export function SaveBar({ show, saving, disabled, onSave, onDiscard, onBoth }: S
     return () => removeEventListener('keydown', listen)
   }, [])
   return (
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={() => setTimeout(() => document.activeElement === document.body && !matchMedia('(pointer: coarse)').matches && from.current?.focus())}>
       {show ? (
         <motion.div
           initial={{ y: 16, opacity: 0 }}
@@ -106,7 +108,14 @@ export function SaveBar({ show, saving, disabled, onSave, onDiscard, onBoth }: S
           transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
           className="pointer-events-none sticky bottom-[max(16px,env(safe-area-inset-bottom))] z-10 mt-4 flex justify-center"
         >
-          <div role="group" aria-label="Unsaved changes" className="pointer-events-auto flex items-center gap-1.5 rounded-full border bg-popover p-1.5 shadow-pop">
+          <div
+            role="group"
+            aria-label="Unsaved changes"
+            onFocus={(e) => {
+              if (e.relatedTarget instanceof HTMLElement && !e.currentTarget.contains(e.relatedTarget)) from.current = e.relatedTarget
+            }}
+            className="pointer-events-auto flex items-center gap-1.5 rounded-full border bg-popover p-1.5 shadow-pop"
+          >
             <Button variant="ghost" size="sm" onClick={onDiscard} disabled={saving}>
               Discard
             </Button>

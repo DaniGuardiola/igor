@@ -1,5 +1,5 @@
-// Turning brain failures into one clear sentence for the owner. No fallback: the message says what broke
-// and how to fix it; the run stops.
+// Turning brain failures into words for the owner. No fallback: the first sentence says what broke, the next one
+// (if any) the way out; the run stops.
 import { localParts, shortDay } from '../scheduler/time'
 
 export type BrainErrorClass = 'auth' | 'account' | 'rate_limit' | 'quota' | 'model' | 'overloaded' | 'network' | 'context' | 'computer' | 'interrupted' | 'unknown'
@@ -64,80 +64,79 @@ export function classifyOpenai(f: { status: number; code: string | null; message
   return classifyText(`${code} ${f.message}`)
 }
 
-function resetPhrase(resetsAt: number | undefined, timezone: string): string {
+function until(resetsAt: number | undefined, timezone: string): string {
   if (!resetsAt) return ''
   const d = new Date(resetsAt)
   if (Number.isNaN(d.getTime())) return ''
   const p = localParts(d, timezone)
   const day = p.date === localParts(new Date(), timezone).date ? '' : ` on ${shortDay(d, timezone)}`
-  return ` It resets at ${p.time}${day}.`
+  return ` until ${p.time}${day}`
 }
 
-/** a brain's status while igor's computer isn't up */
-export const WAITING_DETAIL = 'igor’s computer isn’t up yet.'
+/** a brain's status while the computer isn't up */
+export const WAITING_DETAIL = 'The computer isn’t up yet.'
 
 /**
  * The computer under a brain isn't answering. `reason` is the computer service's own sentence (fit for
  * the owner); Docker's raw output stays in the log.
  */
-export function computerDownMessage(brain: string, reason?: string): string {
+export function computerDownMessage(reason?: string): string {
   const why = reason?.trim().replace(/\s+/g, ' ').slice(0, 240)
-  return why
-    ? `${brain} works on igor's computer, which isn't answering right now: ${/[.!?]$/.test(why) ? why : `${why}.`} See the Computer page.`
-    : `${brain} works on igor's computer, which isn't answering right now. It usually comes back by itself within a minute: try again then, or check the Computer page.`
+  return why ? `The computer isn’t answering: ${/[.!?]$/.test(why) ? why : `${why}.`}` : 'The computer isn’t answering.'
 }
+
+const unexpected = (name: string, detail?: string) => `${name} stopped with an error${detail ? `: ${detail.slice(0, 300)}` : '.'}`
 
 export function claudeErrorMessage(cls: BrainErrorClass, o: { timezone: string; resetsAt?: number; detail?: string; reason?: string; /** they use an API key, not a plan */ key?: boolean }): string {
   switch (cls) {
     case 'auth':
-      return o.key ? 'Your Claude API key doesn’t work. Change it in Settings, then try again.' : 'Claude is signed out. Sign in from Settings, then try again.'
+      return o.key ? 'Your Claude API key doesn’t work.' : 'Claude is signed out.'
     case 'account':
-      return `Claude doesn’t let your account work right now${o.detail ? `: ${o.detail.slice(0, 300)}` : '. See https://claude.ai.'}`
+      return `Claude doesn’t let your account work right now${o.detail ? `: ${o.detail.slice(0, 300)}` : '. See claude.ai.'}`
     case 'rate_limit':
-      return `Claude's usage limit is reached for now.${resetPhrase(o.resetsAt, o.timezone)}`
+      return `Claude’s limit is reached${until(o.resetsAt, o.timezone)}.`
     case 'quota':
-      if (o.key) return 'Your Claude API credit is used up. Add more at https://platform.claude.com/settings/billing.'
-      return "Your Claude plan is out of usage that waiting won't bring back (spend limit or credits). Check https://claude.ai/settings/usage."
+      return o.key ? 'Your Claude API credit is used up. Add more: platform.claude.com/settings/billing' : 'Your Claude plan has no usage left. See claude.ai/settings/usage'
     case 'model':
-      return `This Claude model isn't available ${o.key ? 'with your API key' : 'on your plan'}. Pick another model in the agent's settings.`
+      return `Your ${o.key ? 'API key' : 'plan'} doesn’t have this Claude model. Choose another in their settings.`
     case 'overloaded':
-      return "Claude's servers are busy or failing right now. Try again in a bit."
+      return 'Claude is busy right now.'
     case 'network':
-      return "igor can't reach Claude's servers. Check the Mac's internet connection."
+      return 'This Mac can’t reach Claude.'
     case 'context':
-      return 'This conversation got too long for Claude. Start a fresh one.'
+      return 'This is too long for Claude.'
     case 'computer':
-      return computerDownMessage('Claude', o.reason)
+      return computerDownMessage(o.reason)
     case 'interrupted':
       return 'Stopped.'
     default:
-      return `Claude stopped with an unexpected error${o.detail ? `: ${o.detail.slice(0, 300)}` : '.'}`
+      return unexpected('Claude', o.detail)
   }
 }
 
 export function chatgptErrorMessage(cls: BrainErrorClass, o: { detail?: string; reason?: string }): string {
   switch (cls) {
     case 'auth':
-      return 'ChatGPT is signed out. Sign in from Settings, then try again.'
+      return 'ChatGPT is signed out.'
     case 'rate_limit':
-      return "You've reached your ChatGPT plan's usage limit for now. See ChatGPT → Settings → Usage."
+      return 'Your ChatGPT limit is reached for now. See Usage in ChatGPT’s settings.'
     case 'quota':
-      return 'Your ChatGPT plan has no usage left for this. See ChatGPT → Settings → Usage.'
+      return 'Your ChatGPT plan has no usage left. See Usage in ChatGPT’s settings.'
     case 'model':
-      return "This ChatGPT model isn't available on your plan. Pick another model in the agent's settings."
+      return 'Your plan doesn’t have this ChatGPT model. Choose another in their settings.'
     case 'overloaded':
-      return "ChatGPT's servers are busy or failing right now. Try again in a bit."
+      return 'ChatGPT is busy right now.'
     case 'network':
-      return "igor can't reach ChatGPT. Check the Mac's internet connection."
+      return 'This Mac can’t reach ChatGPT.'
     case 'context':
-      return 'This conversation got too long for ChatGPT. Start a fresh one.'
+      return 'This is too long for ChatGPT.'
     case 'account':
       return 'This ChatGPT account can’t be used in other apps. Plus and Pro can.'
     case 'computer':
-      return computerDownMessage('ChatGPT', o.reason)
+      return computerDownMessage(o.reason)
     case 'interrupted':
       return 'Stopped.'
     default:
-      return `ChatGPT stopped with an unexpected error${o.detail ? `: ${o.detail.slice(0, 300)}` : '.'}`
+      return unexpected('ChatGPT', o.detail)
   }
 }

@@ -1,15 +1,14 @@
 // What an assistant's last session opened with: the system prompt, the tools, the index of their notes. For when you want to
 // know why they did something.
 import type { AgentDetail } from '@shared/api'
-import type { AgentSeenTool, ToolEffect } from '@shared/types'
+import type { AgentSeenTool } from '@shared/types'
 import { humanError } from '@client/api'
 import { formatRelative } from '@client/format'
+import { EFFECT } from '@client/plugins'
 import { useAgentSees, useBrains } from '@client/queries'
 import { Button, LoadError, Section, Skeleton, Text, View } from '@ui'
 import { Check, Copy } from '@ui/icons'
 import { useCopy } from '../use-copy'
-
-const EFFECT: Partial<Record<ToolEffect, string>> = { external: 'Writes to people', money: 'Spends', destructive: 'Deletes' }
 
 const QUIET = 'text-[13.5px] text-muted-foreground'
 
@@ -37,7 +36,7 @@ export function Sees({ detail: { agent } }: { detail: AgentDetail }) {
                         {t.label || t.name}
                         {t.label && t.label !== t.name ? <Text className="font-mono text-[12px] text-subtle-foreground">{`  ${t.name}`}</Text> : null}
                       </Text>
-                      {t.effect && EFFECT[t.effect] ? <Text className="shrink-0 text-[12.5px] text-warning-foreground">{EFFECT[t.effect]}</Text> : null}
+                      {t.effect && t.effect !== 'read' && t.effect !== 'write' ? <Text className="shrink-0 text-[12.5px] text-warning-foreground">{EFFECT[t.effect]}</Text> : null}
                     </View>
                   ))}
                 </View>

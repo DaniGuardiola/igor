@@ -6,7 +6,7 @@ import { announce, unannounce } from '../service/local'
 import { lockHome } from '../service/lock'
 import { keepDefinition } from '../service/service'
 import { turnOffComputer } from './computer/off'
-import { ensureHome, IS_APP, IS_DEV, IS_SERVICE, paths, rereadSettings, settings } from './config'
+import { ensureHome, IS_APP, IS_DEV, IS_SERVICE, paths, rereadSettings, settings, settingsProblem } from './config'
 import { NewerDataError, openDb } from './db'
 import { browser } from './open-browser'
 import { localAddress, signInLink } from './http/sign-in-link'
@@ -182,13 +182,17 @@ async function claim() {
   }
   await hold(lockHome, () => `igor is already running on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. "${COMMAND} open" opens it.`)
   if (finishRestore()) log.info(`restored a backup; what was here before is in ${paths.beforeRestore}`)
+  await hold(
+    () => !settingsProblem(),
+    () => settingsProblem() ?? '',
+  )
   const free = async () => {
     rereadSettings()
     if (IS_SERVICE) return settlePorts()
     await separatePorts()
     return !(await isTaken(settings().port))
   }
-  await hold(free, () => `Another program uses port ${settings().port}, which is igor's. Quit that program, or choose another "port" in ${paths.settings}.`)
+  await hold(free, () => `Another program uses port ${settings().port}, which is igor’s. Quit that program, or choose another "port" in ${paths.settings}.`)
 }
 
 ensureHome()

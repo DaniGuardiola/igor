@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { lockHome } from '../service/lock'
 import { paths } from './config'
 
 export type DB = DatabaseSync
@@ -253,6 +254,25 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   CREATE INDEX message_waits ON message(created_at) WHERE waits = 1;
   UPDATE message SET waits = 1 WHERE role = 'user' AND thread_id IN (SELECT id FROM thread WHERE kind = 'task' AND id NOT IN (SELECT thread_id FROM run));
   `,
+  /* 10 */ `
+  ALTER TABLE run DROP COLUMN mem_peak_bytes;
+  ALTER TABLE run DROP COLUMN mem_peak_delta_bytes;
+  `,
+  /* 11 */ `
+  ALTER TABLE run ADD COLUMN acted INTEGER NOT NULL DEFAULT 0;         -- a plugin changed something, or sent it
+  -- the names of files can be looked for, too
+  DELETE FROM message_fts;
+  INSERT INTO message_fts (text, message_id, thread_id)
+    SELECT m.text, m.id, m.thread_id FROM (
+      SELECT id, thread_id, rowid AS n, trim(coalesce(context || char(10), '') || coalesce((
+        SELECT group_concat(CASE p.value ->> '$.type' WHEN 'text' THEN p.value ->> '$.text' ELSE p.value ->> '$.name' END, char(10))
+          FROM json_each(parts) p WHERE p.value ->> '$.type' IN ('text', 'file')), ''), char(10) || ' ') AS text FROM message
+    ) m WHERE m.text <> '' ORDER BY m.n;
+  `,
+  /* 12 */ `
+  -- email watches had two names for the same thing
+  UPDATE watch SET match = replace(match, '"subjectContains":', '"subject":');
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */
@@ -300,6 +320,11 @@ export class NewerDataError extends Error {
   override message = 'A newer igor has been used here, and this older one could damage what it saved. Install the newest igor.'
 }
 
+/** The igor that runs now couldn't start again after this one changed its database. */
+export class DataInUseError extends Error {
+  override message = 'igor is running, and this is another version of it. Stop igor first.'
+}
+
 export function openDb(file = paths.db): DatabaseSync {
   if (db) return db
   db = new DatabaseSync(file)
@@ -309,6 +334,11 @@ export function openDb(file = paths.db): DatabaseSync {
     db.close()
     db = null
     throw new NewerDataError()
+  }
+  if (version > 0 && version < DATA_VERSION && file === paths.db && !lockHome()) {
+    db.close()
+    db = null
+    throw new DataInUseError()
   }
   for (let i = version; i < DATA_VERSION; i++) {
     db.exec('BEGIN')
@@ -331,18 +361,23 @@ export function getDb(): DatabaseSync {
   return db
 }
 
-export function tx<T>(fn: () => T): T {
-  const d = getDb()
+export function tx<T>(fn: () => T, d = getDb()): T {
   d.exec('BEGIN')
   try {
     const r = fn()
     d.exec('COMMIT')
     return r
   } catch (e) {
-    d.exec('ROLLBACK')
+    // on a full disk SQLite has done that itself, and what went wrong is `e`
+    if (d.isTransaction) d.exec('ROLLBACK')
     throw e
   }
 }
+
+/** something couldn't be written because the Mac has no room left */
+export const diskFull = (e: unknown): boolean => e instanceof Error && ((e as NodeJS.ErrnoException).code === 'ENOSPC' || /database or disk is full|no space left/i.test(e.message))
+
+export const DISK_FULL = 'This Mac’s disk is full.'
 
 export const now = () => new Date().toISOString()
 

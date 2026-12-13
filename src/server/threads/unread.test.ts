@@ -8,6 +8,8 @@ import { createTakeovers } from '../computer/takeover'
 import { computerTools } from '../computer/tools'
 import { getDb } from '../db'
 import { news } from '../http/news'
+import { ownerTimezone } from '../owner'
+import { schedulerStore } from '../scheduler/scheduler'
 import { plain } from './visible'
 
 type Kit = ReturnType<typeof makeServices>
@@ -95,6 +97,23 @@ test("a private turn isn't unread, what it sends is, and writing from anywhere r
   }
 })
 
+test('what goes wrong is unread unless it was their own turn', async () => {
+  const k = makeServices({ brain: { script: () => [{ error: 'Claude is signed out.' }] } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    for (const [source, unread] of [
+      ['web', 0],
+      ['agent', 1],
+    ] as const) {
+      await k.s.conversation.post(t, { text: 'psst', source })
+      await idle(k, t)
+      assert.equal(k.s.threads.get(t)!.unread, unread, source)
+    }
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('last: the newest thing either side said, in one line', async () => {
   const k = makeServices()
   try {
@@ -173,12 +192,7 @@ test('the news are what is unread and nobody asked for, the same after a restart
   let failing = false
   const k = makeServices({
     brain: {
-      script: (t) =>
-        failing
-          ? [{ error: 'Claude is signed out. Sign in from Settings, then try again.' }]
-          : /water/.test(t.input.text)
-            ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }]
-            : [{ text: 'Sure.' }],
+      script: (t) => (failing ? [{ error: 'Claude is signed out.' }] : /water/.test(t.input.text) ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }] : [{ text: 'Sure.' }]),
     },
   })
   getDb().exec("UPDATE thread SET read_at = '2999-01-01' WHERE kind = 'main'")
@@ -202,8 +216,10 @@ test('the news are what is unread and nobody asked for, the same after a restart
   const all = news(k.s)
   assert.deepEqual(
     all.map((n) => n.text),
-    ['Water the plants.', 'Claude is signed out, so “Mail” didn’t finish.'],
+    ['Water the plants.', '“Mail” didn’t finish: Claude is signed out.'],
   )
+  assert.equal(k.s.threads.get(t)!.unread, 5, 'and so is the chat: the answer, the plants and three that failed')
+  assert.equal(k.s.threads.get(t)!.last!.text, '“News” didn’t finish: Claude is signed out.')
   assert.deepEqual([all[0].from, all[0].path], ['Juniper', `/a/${agent.slug}?m=${all[0].id}`])
   await k.dispose()
 
@@ -269,6 +285,35 @@ test('a hand needed on the computer: one card, news until it had one, and not fr
     await idle(k, t)
   } finally {
     getDb().exec("DELETE FROM run WHERE id = 'r-hand'")
+    await k.dispose()
+  }
+})
+
+test('a todo whose time has come is news until it is done, and the main chat counts the tasks that go', async () => {
+  const k = makeServices({ brain: { script: () => [{ wait: 150 }, { text: 'Done.' }] } })
+  try {
+    const agent = await newAgent(k.s, 'Juniper')
+    k.s.threads.markRead(agent.mainThreadId, later())
+    const due = (ms: number) => new Date(Date.now() + ms).toLocaleString('sv', { timeZone: ownerTimezone() }).slice(0, 16).replace(' ', 'T')
+    const { id } = schedulerStore.addTodo(agent.id, { text: 'Parcel', due: due(-120_000) })
+    for (const [text, at] of [
+      ['Later', due(3600_000)],
+      ['Long ago', due(-3 * 86_400_000)],
+      ['Any time today', due(0).slice(0, 10)],
+    ])
+      schedulerStore.addTodo(agent.id, { text, due: at })
+    assert.deepEqual(
+      news(k.s).map((n) => [n.from, n.text, n.path]),
+      [['Juniper', 'Parcel', `/a/${agent.slug}?panel=todos`]],
+    )
+    schedulerStore.updateTodo(id, { done: true })
+    assert.deepEqual(news(k.s), [])
+
+    const task = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'x', from: { kind: 'schedule', id: 'f' } })
+    await waitFor(() => k.s.threads.get(agent.mainThreadId)!.working === 1)
+    await idle(k, task)
+    assert.equal(k.s.threads.get(agent.mainThreadId)!.working, 0)
+  } finally {
     await k.dispose()
   }
 })

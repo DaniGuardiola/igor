@@ -1,12 +1,16 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowDown, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { threadActivity } from '@shared/thread-reducer'
 import type { Agent } from '@shared/types'
 import { api } from '@client/api'
 import type { FileToSee } from '@client/files'
 import { wordsOf } from '@client/quote'
-import { isHello, isMine } from '@client/timeline'
+import { formatMoment } from '@client/format'
+import { useAgents } from '@client/queries'
+import type { PendingMessage } from '@client/chat'
+import { isHello, isMine, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import { Button } from '../ui/button'
@@ -16,6 +20,16 @@ import { Composer, type ComposerHandle } from './composer'
 import { ReplyTo, WebFrame } from './message-frame'
 import { useScroll } from './use-scroll'
 import { Viewer } from './viewer'
+
+/** what the chat waits for, by what goes on in it */
+export const NEEDS: Partial<Record<ReturnType<typeof threadActivity>, string>> = { approval: 'Needs your OK', hands: 'Needs your hands' }
+
+/** To the card that waits for them. */
+export function showCard(thread: ThreadController) {
+  const card = document.querySelector('[data-asks]')
+  if (card) card.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  else void thread.latest()
+}
 
 interface ThreadViewProps {
   thread: ThreadController
@@ -28,16 +42,22 @@ interface ThreadViewProps {
 }
 
 export function ThreadView({ thread, threadId, agent, empty, end, composerRef }: ThreadViewProps) {
-  const { state, pending, found, latest, markRead, loadOlder, loadNewer } = thread
+  const { state, pending, found, latest, markRead, loadOlder, loadNewer, readAt, place } = thread
   const items = useTimeline(thread, agent.id)
   const isEmpty = state.loaded && items.length === 0
   const localComposer = useRef<ComposerHandle>(null)
   const composer = composerRef ?? localComposer
 
-  const { scroller, content, look, toEnd, letGo, isFar, isNew } = useScroll({
+  const unread = (readAt && items.find((i) => i.kind === 'assistant' && (!i.message || i.at > readAt))?.key) || null
+  /** what came while they were away and is more than a screen starts here */
+  const [newFrom, setNewFrom] = useState<string | null>(null)
+  const { scroller, content, look, toEnd, letGo, onOpen, isFar, isNew } = useScroll({
     end: state.loaded && !isEmpty ? `${items.at(-1)!.key} ${state.live?.parts.length}` : null,
     hasNewer: state.hasNewer,
     found,
+    unread,
+    place,
+    onPark: (key) => items.some((i) => i.key === key && i.kind === 'assistant' && i.message) && setNewFrom(key),
     onEnd: () => document.visibilityState === 'visible' && markRead(),
   })
   // read: also what came while it was in view, or before the page came to the front
@@ -64,21 +84,39 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
   )
   const actions = useMemo(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }), [composer, agent.name])
   const last = useMemo(() => {
-    const mine = [...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].findLast(isMine)
+    const mine = state.messages.findLast(isMine)
     return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
-  }, [state.messages, state.live?.interjections, pending])
+  }, [state.messages, pending])
   const running = state.running && !isHello(state)
+  const needs = NEEDS[threadActivity(state)]
+
+  /** what had the focus goes; a phone's keyboard would cover the chat */
+  const toComposer = useCallback(() => void (matchMedia('(pointer: coarse)').matches || composer.current?.focus()), [composer])
+
+  // an answered question is gone, and the focus with it
+  const waits = state.approvals.filter((a) => a.status === 'pending').length
+  useEffect(() => () => void (waits && document.activeElement === document.body && toComposer()), [waits, toComposer])
+
+  /** from an empty message box the keys for it turn the chat's pages */
+  const onKeyDown = (e: KeyboardEvent) => {
+    if ((e.key !== 'PageUp' && e.key !== 'PageDown') || !(e.target instanceof HTMLTextAreaElement) || e.target.value) return
+    e.preventDefault()
+    const el = scroller.current!
+    if (e.key === 'PageUp') letGo()
+    el.scrollBy({ top: (e.key === 'PageUp' ? -0.9 : 0.9) * el.clientHeight })
+  }
 
   return (
     <Viewer files={files}>
       <FromAddress goTo={thread.goTo} />
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div onKeyDown={onKeyDown} className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scroller}
           onScroll={look}
-          // what's opened goes down from where it is; in a card its buttons stay in view
+          // in a card its buttons stay in view
           onClickCapture={(e) => {
-            if ((e.target as Element).closest('[aria-expanded]') && !(e.target as Element).closest('[role=group]')) letGo()
+            const opens = (e.target as Element).closest('[aria-expanded]')
+            if (opens && !opens.closest('[role=group]')) onOpen(opens)
           }}
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] scrollbar-thin"
         >
@@ -94,9 +132,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
               <ReplyTo value={actions}>
                 {state.hasMore ? <More loading={thread.loadingOlder} /> : null}
                 {items.map((item) => (
-                  <div key={item.key} data-id={'message' in item && item.message ? item.message.id : undefined}>
-                    <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} />
-                  </div>
+                  <One key={item.key} item={item} thread={thread} agent={agent} isNew={item.key === newFrom} onEdit={(m) => composer.current?.takeBack(m)} />
                 ))}
                 {end}
                 {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
@@ -116,20 +152,33 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
               className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
               style={{ bottom: 'calc(var(--composer-h, 120px) + 12px)' }}
             >
-              <Button
-                variant="outline"
-                size="icon-sm"
-                className="pointer-events-auto shadow-float"
-                aria-label={isNew ? 'Jump to latest, there’s something new' : 'Jump to latest'}
-                tooltip="Jump to latest"
-                onClick={() => {
-                  void latest()
-                  toEnd('smooth')
-                }}
-              >
-                <ArrowDown />
-                {isNew ? <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background bg-brand" /> : null}
-              </Button>
+              {needs ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="pointer-events-auto border-warning/35 bg-warning-soft text-warning-foreground shadow-float hover:bg-warning-soft"
+                  onClick={() => showCard(thread)}
+                >
+                  {needs}
+                  <ArrowDown />
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="pointer-events-auto shadow-float"
+                  aria-label={isNew ? 'Jump to latest, there’s something new' : 'Jump to latest'}
+                  tooltip="Jump to latest"
+                  onClick={() => {
+                    void latest()
+                    toEnd('smooth')
+                    toComposer()
+                  }}
+                >
+                  <ArrowDown />
+                  {isNew ? <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background bg-brand" /> : null}
+                </Button>
+              )}
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -165,6 +214,29 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
     </Viewer>
   )
 }
+
+/** One thing in the chat. A message is an article with its writer and time for a name, so a screen reader goes from one to the next. */
+const One = memo(
+  ({ item, thread, agent, isNew, onEdit }: { item: TimelineItem; thread: ThreadController; agent: Agent; isNew: boolean; onEdit: (m: PendingMessage) => void }) => {
+    const agents = useAgents().data
+    const isSaid = item.kind === 'user' || item.kind === 'assistant'
+    const who = item.kind === 'assistant' ? agent.name : item.kind === 'user' && !isMine(item.message) ? (agents?.find((a) => a.id === item.message.fromAgent)?.name ?? '') : 'You'
+    return (
+      <div
+        data-key={item.key}
+        data-asks={item.kind === 'takeover' || (item.kind === 'approval' && item.approval.status === 'pending') || undefined}
+        data-id={'message' in item && item.message ? item.message.id : undefined}
+        {...(isSaid ? { role: 'article', 'aria-label': `${who}, ${formatMoment(item.at)}` } : item.kind === 'pending' ? { role: 'article', 'aria-label': who } : {})}
+      >
+        {isNew ? (
+          <div className="flex items-center gap-3 pt-5 text-[11.5px] font-medium text-brand-text before:h-px before:flex-1 before:bg-brand/25 after:h-px after:flex-1 after:bg-brand/25">New</div>
+        ) : null}
+        <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} onEdit={onEdit} />
+      </div>
+    )
+  },
+  (a, b) => a.item === b.item && a.agent === b.agent && a.thread.id === b.thread.id && a.isNew === b.isNew,
+)
 
 /** `?m=` is a message to go to, once: a reload is at the end again. A component of its own: its effect is there before the chat starts to load, so it loads that part only. */
 function FromAddress({ goTo }: Pick<ThreadController, 'goTo'>) {

@@ -1,8 +1,8 @@
 // What igor did by itself: what came of it, in words, and what a task's page shows.
-import { normalizeToolName } from '@shared/tool-labels'
 import { asNotes, type ThreadState } from '@shared/thread-reducer'
 import type { ActionPart, Approval, BrainStatus, Message, MessagePart, Takeover, TaskRun, Thread } from '@shared/types'
 import { formatAgo } from './format'
+import { isShown } from './steps'
 
 /** "40 s", "3 min", "1 h 5 min" */
 export function lasted(ms: number): string {
@@ -56,7 +56,7 @@ export function outcomeOf(t: Thread, asks: Asks): Outcome {
       return { tone: 'problem', text: noStop(run.error ?? 'Ran into a problem') }
     case 'done':
       // a helper tells the assistant that started it
-      return { tone: 'quiet', text: run.sentToUser ? 'Wrote to you' : t.from?.kind === 'helper' ? 'Done' : 'Nothing to say' }
+      return { tone: 'quiet', text: run.sentToUser ? 'Wrote to you' : run.acted || t.from?.kind === 'helper' ? 'Done' : 'Nothing to say' }
     case undefined:
       return { tone: 'quiet', text: '' }
   }
@@ -106,31 +106,40 @@ export interface TaskStory {
   asked: string | null
 }
 
-type Told = Pick<ThreadState, 'messages' | 'live' | 'hasMore' | 'approvals'>
+type Told = Pick<ThreadState, 'messages' | 'live' | 'hasMore' | 'approvals' | 'outcomes'>
 
-/** what these send stands on top, not among the steps */
-const SENDS = new Set(['send_to_user', 'send_file'])
 const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
 
-/** What a task's page shows: its last run, when it was tried more than once. */
-export function taskStory({ messages, live, hasMore, approvals }: Told, sent: Message[], isHelper: boolean): TaskStory {
+/**
+ * Where the last try starts: after the brief, or after the one that failed or was stopped. A try can be more than one run:
+ * igor reminds it that nobody saw what it wrote, and it goes on after the owner's hands were needed.
+ */
+function lastTry({ messages, live, outcomes }: Told): Message[] {
+  const now = live?.runId ?? messages.findLast((m) => m.runId)?.runId
+  const isEnd = (m: Message) => !!m.runId && m.runId !== now && (m.role === 'system' || !!outcomes[m.runId])
+  const isBrief = (m: Message) => m.role === 'user' && m.source !== 'takeover'
+  return messages.slice(messages.findLastIndex((m) => isEnd(m) || isBrief(m)) + 1)
+}
+
+/** What a task's page shows: its last try. */
+export function taskStory(told: Told, sent: Message[], isHelper: boolean): TaskStory {
+  const { messages, live, hasMore, approvals } = told
   const first = messages[0]
   const asked = !hasMore && first?.role === 'user' ? textOf(first) : null
-  const runId = live?.runId ?? messages.findLast((m) => m.runId)?.runId
-  const from = messages.findIndex((m) => m.runId === runId)
-  const last = live && from < 0 ? [] : messages.slice(Math.max(0, from))
+  const last = lastTry(told)
+  const runs = new Set([live?.runId, ...last.map((m) => m.runId)].filter((id) => !!id))
   const did = [...last.filter((m) => m.role === 'assistant').flatMap((m) => m.parts), ...(live?.parts ?? [])]
   const fix = last.flatMap((m) => (m.role === 'system' ? m.parts : [])).findLast((p) => p.type === 'action') ?? null
 
   const result = sent
-    .filter((m) => m.runId === runId)
+    .filter((m) => runs.has(m.runId))
     .map((m) => ({ text: textOf(m), files: m.parts.filter((p) => p.type === 'file') }))
     .filter((r) => r.text || r.files.length)
-  const steps = did.filter((p) => !(p.type === 'tool' && p.status === 'done' && SENDS.has(normalizeToolName(p.name))))
+  const steps = did.filter(isShown)
   const report = steps.at(-1)
   if (isHelper && !live && !result.length && report?.type === 'text' && !report.private) {
     steps.pop()
     result.push({ text: report.text, files: [] })
   }
-  return { result, fix, steps: asNotes(steps), answered: approvals.filter((a) => a.status !== 'pending' && a.runId === runId), asked }
+  return { result, fix, steps: asNotes(steps), answered: approvals.filter((a) => a.status !== 'pending' && runs.has(a.runId)), asked }
 }

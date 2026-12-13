@@ -24,11 +24,18 @@ function kit(script: (line: string) => FakeStep[]) {
       inputSchema: { type: 'object', properties: {} },
       effect: 'external',
       run: async (args: { to: string }, ctx) =>
-        text((await k.s.approvals.request(ctx, { toolName: 'mail_send', title: `Email ${args.to}`, detail: '', effect: 'external' })) ? 'Sent' : 'Not approved'),
+        text((await k.s.approvals.request(ctx, { toolName: 'mail_send', title: `Email ${args.to}`, detail: '', effect: 'external' })) === 'approved' ? 'Sent' : 'Not approved'),
     },
   ])
   async function ask(threadId: string, question: string) {
-    const page: MessagesPage = { ...k.s.threads.messages(threadId, { limit: 1 }), approvals: [], outcomes: {}, running: k.s.conversation.isRunning(threadId), lastSeq: k.s.threads.lastSeq(threadId) }
+    const page: MessagesPage = {
+      ...k.s.threads.messages(threadId, { limit: 1 }),
+      approvals: [],
+      outcomes: {},
+      running: k.s.conversation.isRunning(threadId),
+      readAt: null,
+      lastSeq: k.s.threads.lastSeq(threadId),
+    }
     const printed: AskEvent[] = []
     const m = await k.s.conversation.post(threadId, { text: question, source: 'web' })
     const answer = new Answer(m.id, page, 'https://igor.example.org', 'ana', (e) => printed.push(e))
@@ -87,7 +94,7 @@ test('writing again in the middle of an answer prints nothing twice, and neither
     assert.equal(answer.text, 'One.\n\nTwo.')
     assert.deepEqual(
       printed.map((e) => (e.type === 'text' ? e.text.trim() : e.type === 'tool' ? e.name.replace('mcp__igor__', '') : e.type === 'link' ? e.title : e.type)),
-      ['One.', 'get_time', 'Needs your hands in its computer: Solve the captcha', 'computer_request_human', 'Two.'],
+      ['One.', 'get_time', 'Needs your hands on the computer: Solve the captcha', 'computer_request_human', 'Two.'],
     )
   } finally {
     await k.dispose()
@@ -95,7 +102,7 @@ test('writing again in the middle of an answer prints nothing twice, and neither
 })
 
 test('a turn that fails for the sign-in says so, and where that is', async () => {
-  const k = kit(() => [{ error: 'Claude is signed out. Sign in from Settings, then try again.' }])
+  const k = kit(() => [{ error: 'Claude is signed out.' }])
   try {
     const { mainThreadId: main } = await newAgent(k.s)
     const { answer, printed } = await k.ask(main, 'question')

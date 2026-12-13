@@ -1,14 +1,12 @@
 import { useState } from 'react'
-import type { Approval, ToolEffect } from '@shared/types'
+import type { Approval } from '@shared/types'
 import { cn } from '@client/format'
-import { useConnectors } from '@client/queries'
+import { EFFECT } from '@client/plugins'
 import { useNow } from '@client/use-now'
 import { Appear, Button, Icon, Link, Press, Scroll, Text, View } from '@ui'
 import { Check, ChevronDown, ShieldQuestion, X } from '@ui/icons'
 import { Done, Line } from './line'
 import { taskPath, useChatAgent, useTaskTitle } from './task-link'
-
-const EFFECT: Record<ToolEffect, string> = { read: 'Looks something up', write: 'Changes something of yours', external: 'Speaks for you', money: 'Spends money', destructive: 'Can’t be undone' }
 
 const VIA: Record<string, string> = { matrix: 'on Matrix' }
 
@@ -22,15 +20,17 @@ interface ApprovalCardProps {
   onResolve: (approved: boolean, always?: boolean) => Promise<void>
 }
 
+/** "… before sending an email" */
+const before = ({ words, title }: Approval) => `before ${words ? words.doing.charAt(0).toLowerCase() + words.doing.slice(1) : title}`
+
 /** Inline "may I?" card. Resolved approvals shrink to one quiet line. */
 export function ApprovalCard(props: ApprovalCardProps) {
   return props.approval.status === 'pending' ? <Question {...props} /> : <Answered {...props} />
 }
 
 function Answered({ approval }: ApprovalCardProps) {
-  const { always } = approval
+  const { always, words } = approval
   const ok = approval.status === 'approved'
-  const connector = useConnectors().data?.find((c) => approval.toolName.startsWith(`${c.id}_`))
   const line = (
     <Line
       icon={
@@ -43,16 +43,16 @@ function Answered({ approval }: ApprovalCardProps) {
         )
       }
     >
-      {approval.status === 'expired' ? 'No answer, so it didn’t' : always ? 'You said always' : ok ? 'You said yes' : 'You said no'}
+      {approval.status === 'expired' ? 'No answer, so they didn’t' : always ? `Never asks ${before(approval)}` : ok ? 'You said yes' : 'You said no'}
       <Text className="text-subtle-foreground">
         {' · '}
         {[approval.title, approval.resolvedVia && VIA[approval.resolvedVia]].filter(Boolean).join(' · ')}
       </Text>
     </Line>
   )
-  // where "always" is undone
-  return always && connector ? (
-    <Link href={`/plugins/${encodeURIComponent(connector.id)}`} className="max-w-full self-start">
+  // where that's undone
+  return always && words ? (
+    <Link href={`/plugins/${encodeURIComponent(words.from)}`} className="max-w-full self-start">
       {line}
     </Link>
   ) : (
@@ -101,19 +101,23 @@ function Question({ approval, threadId, onResolve }: ApprovalCardProps) {
           ) : null}
         </View>
       ) : null}
-      <View className="mt-3 flex-row items-center gap-2 border-t border-border/70 bg-muted/30 px-3 py-2.5">
-        <Text className="min-w-0 flex-1 truncate pl-1 text-[12.5px] text-muted-foreground tabular-nums">{left < 10 ? `${Math.max(1, left)} min left` : ''}</Text>
-        <Button variant="ghost" size="sm" onPress={answer('no')} loading={busy === 'no'} disabled={!!busy}>
-          Don’t
-        </Button>
-        {approval.canAlways ? (
-          <Button variant="ghost" size="sm" onPress={answer('always')} loading={busy === 'always'} disabled={!!busy}>
-            Always
+      <View className="mt-3 gap-x-2 gap-y-1 border-t border-border/70 bg-muted/30 px-3 py-2.5 sm:flex-row-reverse sm:items-center">
+        <View className="flex-row items-center justify-end gap-2">
+          {left < 10 ? <Text className="min-w-0 flex-1 truncate pl-1 text-[12.5px] text-muted-foreground tabular-nums">{`${Math.max(1, left)} min left`}</Text> : null}
+          <Button variant="ghost" size="sm" onPress={answer('no')} loading={busy === 'no'} disabled={!!busy}>
+            Don’t
           </Button>
+          <Button size="sm" icon={Check} onPress={answer('yes')} loading={busy === 'yes'} disabled={!!busy}>
+            Yes
+          </Button>
+        </View>
+        {approval.canAlways ? (
+          <View className="min-w-0 flex-row sm:mr-auto">
+            <Button variant="quiet" size="sm" onPress={answer('always')} loading={busy === 'always'} disabled={!!busy}>
+              {`Never ask ${before(approval)}`}
+            </Button>
+          </View>
         ) : null}
-        <Button size="sm" icon={Check} onPress={answer('yes')} loading={busy === 'yes'} disabled={!!busy}>
-          Yes
-        </Button>
       </View>
     </Appear>
   )

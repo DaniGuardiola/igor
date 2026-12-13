@@ -90,7 +90,10 @@
       "effect": "external",
       "said": ["Arranging issues", "Arranged issues"]
     },
-    "update_issue_status": "external",
+    "update_issue_status": {
+      "effect": "external",
+      "said": ["Changing an issue", "Changed an issue"]
+    },
     "add_issue_comment": {
       "effect": "external",
       "line": "Comment on {owner}/{repo} #{issue_number}: {body}",
@@ -105,8 +108,14 @@
       "line": "Pull request in {owner}/{repo}: {title}",
       "said": ["Opening a pull request", "Opened a pull request"]
     },
-    "update_pull_request": "external",
-    "update_pull_request_branch": "external",
+    "update_pull_request": {
+      "effect": "external",
+      "said": ["Changing a pull request", "Changed a pull request"]
+    },
+    "update_pull_request_branch": {
+      "effect": "external",
+      "said": ["Updating a branch", "Updated a branch"]
+    },
     "merge_pull_request": {
       "effect": "external",
       "line": "Merge {owner}/{repo} #{pullNumber}",

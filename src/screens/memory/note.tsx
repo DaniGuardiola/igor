@@ -11,6 +11,47 @@ import { Theirs } from '../theirs'
 
 const PLAIN = 'border-transparent bg-transparent px-0 shadow-none focus:border-transparent focus:ring-0'
 
+type Part = { value: string; onChange: (text: string) => void; autoFocus?: boolean }
+
+const Title = ({ placeholder = 'Title', ...part }: Part & { placeholder?: string }) => (
+  <Input label="Title" placeholder={placeholder} className={`${PLAIN} h-12 text-[22px] font-semibold tracking-tight sm:text-[22px]`} {...part} />
+)
+const Body = (part: Part) => <TextArea label="Note" className={`${PLAIN} min-h-64 py-1`} {...part} />
+
+/** It isn't there until it's saved. `onMade`: then it opens. */
+export function NewNote({ agentId, onMade }: { agentId: string; onMade: (path: string) => void }) {
+  const qc = useQueryClient()
+  const [title, setTitle] = useState('')
+  const [text, setText] = useState('')
+  const make = useMutation({
+    mutationFn: () => {
+      // without a title its first line is that, or how it begins
+      const [first = '', ...rest] = text.trim().replace(/^#+ +/, '').split('\n')
+      const note = title.trim() ? { title, text } : first.length > 80 ? { title: `${first.slice(0, 80)}…`, text } : { title: first, text: rest.join('\n').trim() }
+      return api.newMemoryFile({ ...note, scope: 'agent', agentId })
+    },
+    onSuccess: (note) => {
+      void qc.invalidateQueries({ queryKey: ['memory'] })
+      onMade(note.path)
+    },
+  })
+  return (
+    <View className="pt-2">
+      <Title value={title} onChange={setTitle} autoFocus />
+      <Body value={text} onChange={setText} />
+      <SaveBar
+        show={!!(title + text).trim()}
+        saving={make.isPending}
+        onSave={() => make.mutate()}
+        onDiscard={() => {
+          setTitle('')
+          setText('')
+        }}
+      />
+    </View>
+  )
+}
+
 /** `onGone`: it's deleted */
 export function Note({ path, onGone }: { path: string; onGone: () => void }) {
   const qc = useQueryClient()
@@ -47,15 +88,9 @@ export function Note({ path, onGone }: { path: string; onGone: () => void }) {
   const store = (next: string, over: string) => save.mutate({ text: next, was: over }, { onSuccess: () => (next === text ? typed.saved(next) : typed.drop()) })
   return (
     <View className="pt-2">
-      <Input
-        value={title ?? ''}
-        onChange={(t) => typed.set(joinNote(t, body))}
-        label="Title"
-        placeholder={path.split('/').pop()!.replace(/\.md$/, '')}
-        className={`${PLAIN} h-12 text-[22px] font-semibold tracking-tight sm:text-[22px]`}
-      />
+      <Title value={title ?? ''} onChange={(t) => typed.set(joinNote(t, body))} placeholder={path.split('/').pop()!.replace(/\.md$/, '')} />
       {theirs === null ? null : <Theirs text={theirs} />}
-      <TextArea value={body} onChange={(b) => typed.set(joinNote(title, b))} label="Note" autoFocus={!body.trim()} className={`${PLAIN} min-h-64 py-1`} />
+      <Body value={body} onChange={(b) => typed.set(joinNote(title, b))} autoFocus={!body.trim()} />
       <View className="mt-4 flex-row items-center gap-1 border-t border-border pt-3">
         <Link href={`/computer?tab=files&path=${encodeURIComponent(path)}&history=1`} className="h-8 flex-row items-center gap-2 rounded-full px-3 hover:bg-accent">
           <Icon of={History} className="size-4 text-muted-foreground" />

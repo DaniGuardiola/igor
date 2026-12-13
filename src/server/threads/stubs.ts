@@ -1,19 +1,7 @@
 // Stand-ins for the services core doesn't own, for tests and src/server/dev-core.ts.
 import { Hono } from 'hono'
 import type { Agent } from '@shared/types'
-import type {
-  ApprovalsService,
-  BrainsService,
-  ComputerPanels,
-  ComputerService,
-  ConnectorsService,
-  MatrixService,
-  Outbound,
-  SchedulerService,
-  Services,
-  ToolsService,
-  TranscriptionService,
-} from '../services'
+import type { ApprovalsService, BrainsService, ComputerPanels, ComputerService, ConnectorsService, MatrixService, Outbound, SchedulerService, ToolsService, TranscriptionService } from '../services'
 import type { Brain } from '../brains/types'
 import type { ToolDef } from '../tools/types'
 import { text } from '../tools/types'
@@ -41,35 +29,17 @@ export function stubTools(): ToolsService {
   }
 }
 
-/** The two igor tools the conversation rules depend on, minimal versions. */
-export function stubIgorTools(s: Services): ToolDef[] {
-  return [
-    {
-      name: 'send_to_user',
-      origin: 'igor',
-      description: 'Send the user a message (reaches their phone).',
-      inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
-      effect: 'read',
-      async run(args: { text?: string }, ctx) {
-        const t = String(args?.text ?? '').trim()
-        if (!t) return text('Nothing to send.')
-        s.conversation.deliver(ctx.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text: t }], source: ctx.trigger, runId: ctx.runId, push: true })
-        ctx.markSent()
-        return text('Sent.')
-      },
-    },
-    {
-      name: 'get_time',
-      origin: 'igor',
-      description: 'The current time.',
-      inputSchema: { type: 'object', properties: {} },
-      effect: 'read',
-      async run(_args, ctx) {
-        ctx.activity('Checking the clock')
-        return text(new Date().toISOString())
-      },
-    },
-  ]
+/** a tool without effects */
+export const getTime: ToolDef = {
+  name: 'get_time',
+  origin: 'igor',
+  description: 'The current time.',
+  inputSchema: { type: 'object', properties: {} },
+  effect: 'read',
+  async run(_args, ctx) {
+    ctx.activity('Checking the clock')
+    return text(new Date().toISOString())
+  },
 }
 
 export function stubBrains(brains: Partial<Record<'claude' | 'chatgpt', Brain>>): BrainsService {
@@ -91,7 +61,7 @@ export function stubBrains(brains: Partial<Record<'claude' | 'chatgpt', Brain>>)
 export function stubApprovals(): ApprovalsService {
   return {
     async request() {
-      return true
+      return 'approved'
     },
     get() {
       return null
@@ -187,6 +157,7 @@ export function stubConnectors(): ConnectorsService {
     },
     watching() {},
     watchingAgain() {},
+    lookedUntil: () => true,
     async readyIds() {
       return []
     },
@@ -254,7 +225,6 @@ export function stubPanels(): ComputerPanels {
     stopSession: none,
     stopProcess: none,
     clearCaches: none,
-    bake: none,
     files: createFiles({
       workspace: {
         exec: async () => ({ code: 1, stdout: '', stderr: 'no such container', timedOut: false, aborted: false }),

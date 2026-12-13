@@ -81,7 +81,7 @@ test('request timeout gives a human message and restarts a wedged server', async
   const c = conn({ requestTimeoutMs: 300 })
   const r = await c.callTool('slow', { ms: 5000 }, ctx())
   assert.equal(r.isError, true)
-  assert.match(textOf(r), /didn't answer within 1s/)
+  assert.match(textOf(r), /didn’t answer within 1s/)
   await sleep(50)
   assert.equal(c.running, false, 'stopped after the timeout')
   assert.equal(textOf(await c.callTool('echo', { text: 'ok' }, ctx())), 'echo: ok')
@@ -192,14 +192,14 @@ test('without an elicitation handler, requests are declined', async () => {
 test('a launch error surfaces as the call result', async () => {
   const c = conn({
     launch: () => {
-      throw new Error("Thing isn't installed.")
+      throw new Error('Thing isn’t installed.')
     },
   })
   const r = await c.callTool('echo', { text: 'x' }, ctx())
   assert.equal(r.isError, true)
-  assert.equal(textOf(r), "Thing isn't installed.")
+  assert.equal(textOf(r), 'Thing isn’t installed.')
   assert.equal(c.state, 'error')
-  await assert.rejects(c.listTools(), /isn't installed/)
+  await assert.rejects(c.listTools(), /isn’t installed/)
 })
 
 test('a server that stops instead of answering: its own words, or plain ones', async () => {
@@ -215,6 +215,38 @@ test('a server that stops instead of answering: its own words, or plain ones', a
     })
   await assert.rejects(dies().listTools(), { message: 'Fixture stopped right away. It said: Error: API_KEY is required' })
   await assert.rejects(dies((lines) => (lines[0] === 'loading' ? 'Say this.' : null)).listTools(), { message: 'Say this.' })
+})
+
+test('what igor gave a program is neither in the log nor in what an assistant reads', async () => {
+  const logged: string[] = []
+  const keep = (m: string, e?: unknown) => void logged.push(`${m} ${e ?? ''}`)
+  const given = { API_KEY: 'made-up-key-0123', PEM: 'first made-up line\nsecond made-up line' }
+  const c = conn({
+    launch: () => ({
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['-e', 'console.error(`Error: ${process.env.API_KEY} is invalid\\n${process.env.PEM}`); process.exit(1)'],
+      env: childEnv(given),
+      secrets: new Set(Object.values(given)),
+    }),
+    log: { debug: keep, info: keep, warn: keep, error: keep },
+  })
+  assert.equal(textOf(await c.callTool('echo', {}, ctx())), 'Fixture stopped right away. It said: Error: [redacted] is invalid')
+  assert.ok(logged.includes('fixture stderr: Error: [redacted] is invalid '), logged.join('\n'))
+  assert.doesNotMatch(logged.join('\n') + c.lastError, /made-up/)
+})
+
+test('a server that repeats the key it was asked with', async () => {
+  const answers = http.createServer((req, res) => res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: `No such key: ${req.headers['x-key']}` })))
+  await new Promise<void>((r) => answers.listen(0, '127.0.0.1', r))
+  try {
+    const c = conn({
+      launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(answers.address() as AddressInfo).port}/mcp`, headers: { 'X-Key': 'made-up-key-0123' }, secrets: new Set(['made-up-key-0123']) }),
+    })
+    assert.equal(textOf(await c.callTool('echo', {}, ctx())), 'No such key: [redacted]')
+  } finally {
+    answers.close()
+  }
 })
 
 test('dispose gives up a start still waiting out its crash backoff, and never starts again', async () => {
@@ -280,6 +312,7 @@ const plugin = (answer: (asked: unknown) => unknown = () => {}, over: Partial<Co
         data: path.join(tmp, 'tides'),
         hosts: ['api.example.com'],
         given: { id: 'tides', values: {}, owner: { name: 'Sam', timezone: 'Europe/Lisbon' } },
+        secrets: new Set(),
       }),
     setup: (client) =>
       client.setRequestHandler(z.object({ method: z.literal('igor/ask'), params: z.any() }) as never, (async (r: { params: unknown }) => ({ value: await answer(r.params) })) as never),
@@ -367,11 +400,11 @@ test('a server’s own words when it refuses, and plain ones for a page or nobod
   assert.equal(await says(`${at}/rpc`), 'Bad request')
   assert.equal(await says(`${at}/oauth`), 'Your admin switched it off')
   assert.equal(await says(`${at}/empty`), 'Fixture answered 500.')
-  assert.equal(await says(`${at}/page`), "Fixture isn't at that address.")
-  assert.equal(await says(`${at}/none`), "Fixture isn't at that address.")
+  assert.equal(await says(`${at}/page`), 'Fixture isn’t at that address.')
+  assert.equal(await says(`${at}/none`), 'Fixture isn’t at that address.')
   assert.equal(await says(`${at}/site`), 'Something else answered instead of Fixture.')
   assert.equal(await says(`${at}/moved`), 'Fixture is at https://home.example.com now.')
   server.close()
-  assert.equal(await says(`${at}/off`), "Couldn't reach Fixture. Is the app running?")
-  assert.equal(await says('http://nobody.invalid/mcp'), "Couldn't reach Fixture.")
+  assert.equal(await says(`${at}/off`), 'Couldn’t reach Fixture. Is the app running?')
+  assert.equal(await says('http://nobody.invalid/mcp'), 'Couldn’t reach Fixture.')
 })

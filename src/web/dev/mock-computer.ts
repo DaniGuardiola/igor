@@ -5,7 +5,6 @@ import type { IncomingMessage, Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { BakeResult } from '../../shared/api'
 import type {
   AgentSees,
   ComputerHealth,
@@ -90,12 +89,18 @@ const mimeOf = (name: string) =>
     json: 'application/json',
   })[name.split('.').pop()!.toLowerCase()] ?? (previewOf(name) === 'text' ? 'text/plain; charset=utf-8' : 'application/octet-stream')
 
+/** files of a chat: stored by an id and a plain name */
+const CHAT_FILES: Record<string, Pick<FileEntry, 'name' | 'chat'>> = {
+  'files/Qm3xT9vLk2pR7sYw-floor-plan.svg': { name: 'Floor plan (final).svg', chat: { agentId: 'a-juniper', messageId: null } },
+  'files/b7KdW1nZq8fHc4Ej-Northwind-M-terms.pdf': { name: 'Northwind M, terms.pdf', chat: { agentId: 'a-wren', messageId: 'm-contract' } },
+}
+
 function entry(path: string): FileEntry {
   const n = nodes.get(path)!
   const preview = n.kind === 'dir' ? 'none' : previewOf(nameOf(path))
   return {
     path,
-    name: nameOf(path),
+    ...(CHAT_FILES[path] ?? { name: nameOf(path) }),
     kind: n.kind,
     size: n.kind === 'dir' ? 0 : n.bytes.length,
     modifiedAt: n.modifiedAt,
@@ -196,7 +201,8 @@ export function resetComputerMock() {
   put('agents/.trash/old-note.md', '# Old note\n\nNothing important.\n', ago(60 * 40))
 
   put('files/downloads/Electricity 2026-11.pdf', TINY_PDF, ago(60 * 26))
-  put('files/received/floor-plan.svg', FLOOR_PLAN, ago(60 * 24))
+  put('files/Qm3xT9vLk2pR7sYw-floor-plan.svg', FLOOR_PLAN, ago(60 * 24))
+  put('files/b7KdW1nZq8fHc4Ej-Northwind-M-terms.pdf', TINY_PDF, ago(60 * 4))
   put('files/sent/porto-trip.md', '# Porto, 16–18 Jan\n\n1. Train 09:09 from Santa Apolónia (car 3, seat 41)\n2. Hotel near São Bento\n3. Back on the 18:52\n', ago(60 * 3))
   put('files/received/voice-note.webm', new Uint8Array(48_213), ago(60 * 2))
 
@@ -299,11 +305,11 @@ function resetHealth() {
     heldBack: null,
   }
   const extras: InstalledExtra[] = [
-    { kind: 'apt', name: 'tesseract-ocr', version: '5.3.0-2', date: '2026-11-28', shadows: null, bakeInto: 'apt', baked: false },
-    { kind: 'apt', name: 'gnumeric', version: '1.12.55-1', date: '2026-12-02', shadows: null, bakeInto: 'apt', baked: true },
-    { kind: 'uv', name: 'yt-dlp', version: '2026.11.20', date: '2026-11-30', shadows: null, bakeInto: 'uv', baked: false },
-    { kind: 'npm', name: 'svgo', version: '4.0.1', date: '2026-12-04', shadows: null, bakeInto: 'npm', baked: false },
-    { kind: 'bin', name: 'claude', version: '2.4.1', date: '2026-12-05', shadows: '/usr/local/bin/claude', bakeInto: null, baked: false },
+    { kind: 'apt', name: 'tesseract-ocr', version: '5.3.0-2', date: '2026-11-28', shadows: null },
+    { kind: 'apt', name: 'gnumeric', version: '1.12.55-1', date: '2026-12-02', shadows: null },
+    { kind: 'uv', name: 'yt-dlp', version: '2026.11.20', date: '2026-11-30', shadows: null },
+    { kind: 'npm', name: 'svgo', version: '4.0.1', date: '2026-12-04', shadows: null },
+    { kind: 'bin', name: 'claude', version: '2.4.1', date: '2026-12-05', shadows: '/usr/local/bin/claude' },
   ]
   health = {
     summary: '',
@@ -315,8 +321,8 @@ function resetHealth() {
     uptimeSeconds: 3 * 86400 + 4 * 3600,
     disks: [
       // like the real server: /config on the VM's own disk isn't listed twice
-      { id: 'vm', label: 'Linux VM disk', sizeBytes: 100 * GiB, usedBytes: 59 * GiB, freeBytes: 41 * GiB, warn: false },
-      { id: 'cache', label: 'Caches (safe to clear)', sizeBytes: 100 * GiB, usedBytes: 3.1 * GiB, freeBytes: 41 * GiB, warn: false },
+      { id: 'vm', label: 'Everything', sizeBytes: 100 * GiB, usedBytes: 59 * GiB, freeBytes: 41 * GiB, warn: false },
+      { id: 'cache', label: 'Caches', sizeBytes: 100 * GiB, usedBytes: 3.1 * GiB, freeBytes: 41 * GiB, warn: false },
     ],
     sessions: [
       {
@@ -347,15 +353,9 @@ function resetHealth() {
     ],
     image,
     canUpdateNow: false,
-    extras: { generatedAt: ago(12), items: extras, bakeable: true },
+    extras: { generatedAt: ago(12), items: extras },
     chores: {
       lastTidyAt: ago(60 * 24 * 3),
-      lastBackupAt: ago(60 * 24 * 3),
-      backups: [
-        { name: 'computer-2026-12-03.tar.zst', sizeBytes: 2.3 * GiB, createdAt: ago(60 * 24 * 3) },
-        { name: 'computer-2026-11-26.tar.zst', sizeBytes: 2.2 * GiB, createdAt: ago(60 * 24 * 10) },
-        { name: 'computer-2026-11-19.tar.zst', sizeBytes: 2.0 * GiB, createdAt: ago(60 * 24 * 17) },
-      ],
       lastError: null,
     },
   }
@@ -438,7 +438,7 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
   app.get('/api/computer/health', (c) => c.json(currentHealth()))
   app.post('/api/computer/update', (c) => {
     if (!image.updateReady) return c.json({ error: 'There is no update to apply.' }, 409)
-    if (health.sessions.length) return c.json({ error: 'Wait until the assistants are done: an assistant is working.' }, 409)
+    if (health.sessions.length) return c.json({ error: 'Not now: an assistant is working.' }, 409)
     Object.assign(image, { current: image.desired, updateReady: false, previous: true, waitingFor: null })
     onChange()
     return c.json({ state: 'running', detail: null, viewUrl: '/computer/', takeover: null, image })
@@ -460,18 +460,6 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
     cache.usedBytes = 0
     for (const d of health.disks) if (d.id !== 'vm') d.freeBytes += freed
     return c.json({ freedBytes: freed })
-  })
-  app.post('/api/computer/extras/bake', async (c) => {
-    const { kind, name } = (await c.req.json()) as { kind: InstalledExtra['kind']; name: string }
-    const x = health.extras.items.find((i) => i.kind === kind && i.name === name)
-    if (!x || !x.bakeInto) return c.json({ error: "A loose program can't be baked into the image." }, 400)
-    x.baked = true
-    const out: BakeResult = {
-      file: `computer/packages/${x.bakeInto}.txt`,
-      line: name,
-      note: `Added ${name} to computer/packages/${x.bakeInto}.txt. The image rebuilds on this Mac in the background and switches over when nothing is running.`,
-    }
-    return c.json(out)
   })
 
   app.get('/api/computer/files/roots', (c) => c.json(rootInfo()))

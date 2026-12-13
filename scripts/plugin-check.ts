@@ -53,6 +53,8 @@ function ofManifest(json: string): string[] {
     const name = toolName(m.id, tool)
     if (tools.has(name)) out.push(`The tools "${tools.get(name)}" and "${tool}" would both be ${name}.`)
     tools.set(name, tool)
+    const t = m.tools[tool]
+    if (effectIn(m, tool) !== 'read' && effectIn(m, tool) !== 'write' && (typeof t === 'string' || !(t.said || t.line))) out.push(`igor asks before "${tool}", so it needs "said" or "line".`)
   }
   return out
 }
@@ -167,7 +169,7 @@ export async function starts(p: Pack): Promise<string[]> {
   const client = new Client({ name: 'igor', version: '1' })
   let said = ''
   try {
-    const launch = await launchPlugin({ id, dir, data, hosts, given: { id, values: {}, owner: { name: 'Sam', timezone: 'Europe/Lisbon' } } })
+    const launch = await launchPlugin({ id, dir, data, hosts, given: { id, values: {}, owner: { name: 'Sam', timezone: 'Europe/Lisbon' } }, secrets: new Set() })
     if (launch.transport !== 'stdio') throw new Error('a plugin runs on this Mac')
     const { command, args, cwd } = launch
     const env = Object.fromEntries(Object.entries(launch.env).flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])))

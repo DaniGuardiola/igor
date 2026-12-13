@@ -102,9 +102,21 @@
       "effect": "destructive",
       "said": ["Deleting a task", "Deleted a task"]
     },
-    "delete_project_group": "destructive",
-    "delete_tag": "destructive",
-    "delete_comment": "destructive",
-    "delete_focus": "destructive"
+    "delete_project_group": {
+      "effect": "destructive",
+      "said": ["Deleting a folder", "Deleted a folder"]
+    },
+    "delete_tag": {
+      "effect": "destructive",
+      "said": ["Deleting a tag", "Deleted a tag"]
+    },
+    "delete_comment": {
+      "effect": "destructive",
+      "said": ["Deleting a comment", "Deleted a comment"]
+    },
+    "delete_focus": {
+      "effect": "destructive",
+      "said": ["Deleting focus time", "Deleted focus time"]
+    }
   }
 }

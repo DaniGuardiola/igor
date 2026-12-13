@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import http, { type Server } from 'node:http'
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
 import { bus, type AppEvent } from '../bus'
-import { getDb } from '../db'
+import { getDb, kvGet } from '../db'
 import { createScheduler } from '../scheduler/scheduler'
 import { settings, updateSettings } from '../config'
 import { createApp, startHttp } from './server'
@@ -26,6 +26,7 @@ let server: Server
 let base = ''
 let signToken: (aud?: string, who?: Record<string, string>) => Promise<string>
 let verifier: AccessVerifier
+let keys: ReturnType<typeof createLocalJWKSet>
 /** the local key (~/.igor/secrets/local-key in the test home): how local callers get in */
 const KEY = localKey()
 const K = { 'x-igor-key': KEY }
@@ -34,17 +35,17 @@ const VIEW = 'igor-computer.example.org'
 // deployment settings (empty by default): the public host and the live view's own host
 updateSettings({
   publicUrl: 'https://igor.example.org',
-  computer: { ...settings().computer, viewHost: VIEW, viewOrigin: `https://${VIEW}` },
+  computer: { ...settings().computer, viewOrigin: `https://${VIEW}` },
 })
 
 before(async () => {
   const { publicKey, privateKey } = await generateKeyPair('RS256')
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }
-  const jwks = createLocalJWKSet({ keys: [jwk] })
+  keys = createLocalJWKSet({ keys: [jwk] })
   signToken = (aud = AUD, who = { email: 'owner@example.com' }) =>
     new SignJWT(who).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(TEAM).setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(privateKey)
   k = makeServices({ brain: { chunkDelayMs: 2 } })
-  verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, jwks })
+  verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, jwks: keys })
   server = await startHttp(k.s, 0, { verifier })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
@@ -120,9 +121,9 @@ const listeners = (threadId: string) => (bus as any).ee.listenerCount(`thread:${
 const NOKEY = { 'x-igor-key': '' }
 
 /** Send a WebSocket upgrade; resolves with the HTTP status, or -1 when the socket is just closed. */
-const upgrade = (p: string, headers: Record<string, string> = {}) =>
+const upgrade = (p: string, headers: Record<string, string> = {}, at = base) =>
   new Promise<number>((resolve) => {
-    const req = http.request(base + p, {
+    const req = http.request(at + p, {
       headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers },
     })
     req.on('response', (res) => {
@@ -173,6 +174,32 @@ test('no answer of the API, and no picture, leads somewhere else: the phone woul
       await res.body?.cancel()
       assert.ok(res.status < 300 || res.status >= 400, `${path}: ${res.status}`)
     }
+})
+
+test('no route of the API answers without a sign-in, but for the ways back from somebody else’s page', async () => {
+  const back = ['GET /api/connect/back', 'GET /api/matrix/setup/back/:key']
+  const routes = createApp(k.s, { verifier }).routes.filter((r) => r.path.startsWith('/api/') && !r.path.includes('*'))
+  assert.ok(routes.length > 100)
+  for (const { method, path } of routes) {
+    const [open, at] = [back.includes(`${method} ${path}`), path.replace(/:\w+(\{.*?\})?/g, 'x')]
+    for (const host of ['localhost:7420', 'igor.example.org']) {
+      const { status } = await api(method === 'ALL' ? 'POST' : method, at, undefined, { host, ...NOKEY })
+      if (open) assert.notEqual(status, 401, `${method} ${path}`)
+      else assert.equal(status, 401, `${method} ${path}`)
+    }
+  }
+  for (const route of back)
+    assert.ok(
+      routes.some((r) => `${r.method} ${r.path}` === route),
+      route,
+    )
+})
+
+test('no request is kept in memory without end', async () => {
+  const picture = (bytes: number) => api('PATCH', '/api/agents/nope', { avatar: `data:image/png;base64,${'A'.repeat(bytes)}` })
+  assert.equal((await picture(7_000_000)).status, 404, 'a picture fits')
+  assert.equal((await picture(10_000_000)).status, 413)
+  assert.equal((await api('PUT', '/api/memory/file', { path: 'shared/x.md', content: '', was: 'x'.repeat(10_000_000) })).status, 413)
 })
 
 test('a service token is nobody: Access lets it through, igor doesn’t', async () => {
@@ -235,6 +262,20 @@ test('the live view host serves only the live view, behind Access', async () => 
   }
   assert.equal((await api('POST', '/api/agents', { name: 'X' }, signed)).status, 404)
   assert.equal((await api('POST', '/computer/x', {}, { ...signed, origin: 'https://evil.example' })).status, 403)
+  // its page says whether it can read the sign-in, for Settings (web-access.ts)
+  assert.equal((await api('POST', '/sign-in', { readable: true }, view)).status, 401)
+  assert.equal((await api('POST', '/sign-in', { readable: true }, signed)).status, 204)
+  assert.equal(kvGet('web-access.screen-reads'), true)
+})
+
+test('with an application of its own, each address takes only its own sign-in', async () => {
+  const other = 'view-aud'
+  const apart = createApp(k.s, { verifier: createAccessVerifier({ teamDomain: TEAM, aud: AUD, viewAud: other, jwks: keys }) })
+  const ask = async (host: string, path: string, aud: string) => (await apart.request(`http://${host}${path}`, { headers: { host, 'cf-access-jwt-assertion': await signToken(aud) } })).status
+  assert.equal(await ask('igor.example.org', '/api/agents', AUD), 200)
+  assert.equal(await ask('igor.example.org', '/api/agents', other), 401)
+  assert.equal(await ask(VIEW, '/computer/', other), 503, 'proxied to the (stub) computer')
+  assert.equal(await ask(VIEW, '/computer/', AUD), 401)
 })
 
 test('the live view is not served on igor’s host', async () => {
@@ -260,6 +301,13 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     assert.equal(await get('/computer/', { cookie: `igor_key=tossed; ${cookie}` }), 503)
     assert.equal(await get('/computer/', { cookie, 'cf-ray': 'x' }), 401, 'not through the tunnel')
     for (const p of ['/api/agents', '/nope/abc', '/settings']) assert.equal(await get(p, { cookie }), 404, p)
+    // the socket has the keyboard and the mouse
+    const socket = (headers: Record<string, string>) => upgrade('/computer/websockets', headers, `http://127.0.0.1:${port}`)
+    assert.equal(await socket({}), 401)
+    assert.equal(await socket({ cookie: 'igor_key=wrong' }), 401)
+    assert.equal(await socket({ cookie, 'cf-ray': 'x' }), 401)
+    assert.equal(await socket({ cookie, host: VIEW }), 401)
+    assert.equal(await socket({ cookie }), -1, 'handed to the computer (the stub closes it)')
 
     // the app embeds it from where the browser is
     const st = (host: string, extra = {}) => api('GET', '/api/computer', undefined, { host, ...extra }).then((r) => r.json.viewUrl)
@@ -306,6 +354,9 @@ test('pages of other origins get nothing with the owner’s cookies, and can’t
   for (const site of ['same-site', 'cross-site']) {
     assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': site, 'sec-fetch-mode': 'no-cors' })).status, 403)
     assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': site, 'sec-fetch-mode': 'navigate' })).status, 200, 'a link')
+    assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': site, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' })).status, 200)
+    for (const dest of ['iframe', 'embed', 'object'])
+      assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': site, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': dest })).status, 403, dest)
   }
   assert.equal((await api('GET', '/api/agents', undefined, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' })).status, 200)
 })
@@ -401,7 +452,7 @@ test('owner profile: unknown until saved, validated, and shown in setup', async 
   assert.deepEqual(renamed.json, { name: 'Sammy', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null })
 
   // the owner's Matrix ID: validated, saved, cleared with null
-  assert.match((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'a@b@c' })).json.error, /doesn't look like a Matrix ID/)
+  assert.match((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'a@b@c' })).json.error, /doesn’t look like a Matrix ID/)
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'sam' })).json.matrixUserId, '@sam:matrix.org', 'no server: matrix.org')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: '@sam:beeper.com' })).json.matrixUserId, '@sam:beeper.com')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy' })).json.matrixUserId, '@sam:beeper.com', 'absent keeps it')
@@ -672,20 +723,19 @@ test('a new assistant says hello, is edited and renamed; pictures and Matrix acc
   assert.equal(k.s.threads.messages(made.mainThreadId).messages[0].role, 'assistant')
 
   assert.equal((await api('PATCH', `/api/agents/${made.id}`, { name: '' })).status, 400)
-  const svg = `data:image/svg+xml;base64,${Buffer.from('<svg viewBox="0 0 4 4"><rect width="4" height="4" fill="teal"/><script>alert(1)</script></svg>').toString('base64')}`
-  const named = await api('PATCH', `/api/agents/${made.id}`, { name: 'Mo', avatar: svg, matrixBotId: null })
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const named = await api('PATCH', `/api/agents/${made.id}`, { name: 'Mo', avatar: png, matrixBotId: null })
   assert.equal(named.status, 200)
   assert.equal(named.json.agent.slug, 'mo')
   const pic = await fetch(base + named.json.agent.avatar, { headers: K })
   assert.equal(pic.status, 200)
-  assert.equal(pic.headers.get('content-type'), 'image/svg+xml')
+  assert.equal(pic.headers.get('content-type'), 'image/png')
   assert.equal(pic.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
   assert.equal(pic.headers.get('x-content-type-options'), 'nosniff')
-  assert.doesNotMatch(await pic.text(), /script/)
   const avatars = await api('GET', `/api/agents/${made.id}/avatars`)
   assert.deepEqual(
-    avatars.json.map((a: any) => [a.url, a.kind, a.current]),
-    [[named.json.agent.avatar, 'uploaded', true]],
+    avatars.json.map((a: any) => [a.url, a.current]),
+    [[named.json.agent.avatar, true]],
   )
   assert.equal((await api('GET', '/api/agents/nope/avatars')).status, 404)
 

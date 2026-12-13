@@ -39,9 +39,12 @@ export function memoryRoutes(api: Hono, s: Services) {
     return c.json(file)
   })
   api.post('/memory/file', async (c) => {
-    const body = await json(c.req, z.object({ title: z.string().trim().min(1, 'A note needs a title.').max(200), scope: z.enum(['shared', 'agent']), agentId: z.string().optional() }))
+    const body = await json(
+      c.req,
+      z.object({ title: z.string().trim().min(1, 'A note needs a title.').max(200), text: z.string().max(600_000).optional(), scope: z.enum(['shared', 'agent']), agentId: z.string().optional() }),
+    )
     if (body.scope === 'agent' && !body.agentId) throw new HttpError(400, 'Whose note is it?')
-    const file = createMemory(body.scope === 'agent' ? memoryDirs(agentOr404(s, body.agentId!)).agent : 'shared/memory', body.title)
+    const file = createMemory(body.scope === 'agent' ? memoryDirs(agentOr404(s, body.agentId!)).agent : 'shared/memory', body.title, body.text)
     changed(file.path)
     return c.json(file, 201)
   })

@@ -1,6 +1,6 @@
 // Health: what there is to do, then memory, disk and who is running. The rest is for whoever looks for it.
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Cpu, HardDrive, Layers, PackagePlus, Sparkles, Users, Wrench } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -9,9 +9,9 @@ import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button } from '@web/components/ui/button'
 import { Confirm } from '@web/components/ui/dialog'
 import { LoadError, Skeleton } from '@web/components/ui/misc'
-import { Dot, Pill } from '@web/components/ui/pill'
+import { Dot } from '@web/components/ui/pill'
 import { api, humanError } from '@client/api'
-import { keys, useAgents, useComputer, useComputerHealth, useMachine } from '@client/queries'
+import { keys, useAgents, useComputer, useComputerHealth } from '@client/queries'
 import { cn, formatRelative } from '@client/format'
 import { ComputerSetupCard } from './computer-setup'
 
@@ -35,17 +35,17 @@ export function HealthPanel() {
   const [more, setMore] = useState(false)
   const h = health.data
   const c = computer.data
-  if (health.isLoading) return <Skeleton className="mx-auto h-40 w-full max-w-[720px] rounded-2xl" />
+  if (health.isLoading) return <Skeleton className="mx-auto h-40 w-full max-w-[592px] rounded-2xl" />
   if (!h) return <LoadError text={humanError(health.error)} onRetry={() => void health.refetch()} loading={health.isFetching} className="h-full justify-center" />
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="mx-auto w-full max-w-[720px] space-y-6 pb-8">
+      <div className="mx-auto w-full max-w-[592px] space-y-6 pb-8">
         {c && c.state !== 'running' ? <ComputerSetupCard status={c} /> : null}
         {c?.state === 'running' && c.detail ? <Line tone="warning">{c.detail}</Line> : null}
         {h.state === 'running' ? <Update h={h} /> : null}
         {c?.state === 'running' && c.vm?.restartNeeded ? <NewSettings changes={c.vm.changes} /> : null}
         {h.memory ? (
-          <Block icon={<Cpu />} title="Memory">
+          <Block title="Memory">
             <Meter
               used={h.memory.currentBytes}
               total={h.memory.maxBytes}
@@ -57,7 +57,7 @@ export function HealthPanel() {
           </Block>
         ) : null}
         {h.disks.length ? (
-          <Block icon={<HardDrive />} title="Disk">
+          <Block title="Disk">
             <div className="space-y-3.5">
               {h.disks.map((d) => (
                 <DiskRow key={d.id} d={d} />
@@ -176,13 +176,10 @@ function Update({ h }: { h: ComputerHealth }) {
   return null
 }
 
-function Block({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <div className="mb-2 flex items-center gap-2 px-1">
-        <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
-        <h3 className="shrink-0 text-[14px] font-semibold tracking-tight whitespace-nowrap">{title}</h3>
-      </div>
+      <h3 className="mb-2 px-1 text-[14px] font-semibold tracking-tight">{title}</h3>
       <div className="rounded-2xl border bg-card px-4 py-3.5 shadow-soft">{children}</div>
     </section>
   )
@@ -280,7 +277,7 @@ function Sessions({ h }: { h: ComputerHealth }) {
     }
   }
   return (
-    <Block icon={<Users />} title="Assistants running">
+    <Block title="Assistants running">
       {h.sessions.length === 0 ? (
         <p className="text-[13.5px] text-muted-foreground">None right now</p>
       ) : (
@@ -289,7 +286,7 @@ function Sessions({ h }: { h: ComputerHealth }) {
             const agent = agents.data?.find((a) => a.id === s.agentId)
             return (
               <li key={s.session} className="flex items-center gap-3 py-2.5">
-                <AgentAvatar name={s.agentName ?? KIND[s.kind]} src={agent?.avatar} size={30} />
+                <AgentAvatar name={s.agentName ?? KIND[s.kind]} src={agent?.avatar} colorOf={agent?.folder} size={30} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] font-medium">
                     {s.agentName ?? KIND[s.kind]}
@@ -311,8 +308,8 @@ function Sessions({ h }: { h: ComputerHealth }) {
         open={!!asked}
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`Stop ${asked?.agentName ?? 'this session'}?`}
-        description={`If ${asked?.agentName ?? 'it'} is in the middle of something${asked?.threadTitle ? ` in ${asked.threadTitle}` : ''}, that stops too. It opens again by itself the next time it’s needed.`}
-        confirmLabel="Stop it"
+        description={`Whatever they’re doing${asked?.threadTitle ? ` in ${asked.threadTitle}` : ''} stops, too.`}
+        confirmLabel="Stop"
         destructive
         loading={!!asked && stopping === asked.session}
         onConfirm={() => asked && stop(asked.session)}
@@ -342,7 +339,7 @@ function LongLived({ h }: { h: ComputerHealth }) {
     }
   }
   return (
-    <Block icon={<Layers />} title="Running in the background">
+    <Block title="Running in the background">
       <ul className="-my-1.5 divide-y">
         {h.longLived.map((x) => (
           <li key={x.pid} className="flex items-center gap-3 py-2.5">
@@ -381,10 +378,10 @@ function Software({ h }: { h: ComputerHealth }) {
   const img = h.image
   if (!img) return null
   return (
-    <Block icon={<Sparkles />} title="Software">
+    <Block title="Software">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-medium">{img.phase !== 'idle' ? 'Getting an update' : img.updateReady ? 'An update is ready' : 'Up to date'}</p>
+          <p className="text-[14px] font-medium">{img.phase === 'idle' ? 'Current version' : 'Getting an update'}</p>
           <p className="text-[12.5px] break-words text-muted-foreground">
             {img.phase !== 'idle' && img.progress ? `${img.progress} · ` : null}
             <span className="font-mono">{img.current?.split(':').pop() ?? '–'}</span>
@@ -392,7 +389,7 @@ function Software({ h }: { h: ComputerHealth }) {
         </div>
         {img.previous ? (
           <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-            Go back
+            Previous version
           </Button>
         ) : null}
       </div>
@@ -413,67 +410,32 @@ function Software({ h }: { h: ComputerHealth }) {
 const EXTRA_KIND: Record<InstalledExtra['kind'], string> = { apt: 'System package', uv: 'Python tool', npm: 'Node tool', pipx: 'Python tool', bin: 'Program' }
 
 function Extras({ h }: { h: ComputerHealth }) {
-  const machine = useMachine()
-  const qc = useQueryClient()
-  const [asking, setAsking] = useState<InstalledExtra | null>(null)
-  const [baking, setBaking] = useState(false)
   const items = h.extras.items
-  const bake = async (x: InstalledExtra) => {
-    setBaking(true)
-    try {
-      const r = await api.bakeExtra(x.kind, x.name)
-      toast.success(r.note, { duration: 9000 })
-      setAsking(null)
-      void qc.invalidateQueries({ queryKey: keys.computerHealth })
-    } catch (e) {
-      toast.error(humanError(e))
-    } finally {
-      setBaking(false)
-    }
-  }
   return (
-    <Block icon={<PackagePlus />} title="Installed extras">
+    <Block title="Installed extras">
       {items.length === 0 ? (
         <p className="text-[13.5px] text-muted-foreground">None</p>
       ) : (
-        <>
-          <ul className="-my-1.5 divide-y">
-            {items.map((x) => {
-              const id = `${x.kind}:${x.name}`
-              return (
-                <li key={id} className="flex items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px]">
-                      <span className="font-mono text-[13px] font-medium">{x.name}</span>
-                      {x.version ? <span className="text-muted-foreground"> {x.version}</span> : null}
-                    </p>
-                    <p className="truncate text-[12.5px] text-muted-foreground">
-                      {EXTRA_KIND[x.kind]}
-                      {x.date ? ` · ${x.date}` : ''}
-                      {x.shadows ? <span className="text-warning-foreground"> · used instead of {x.shadows}</span> : null}
-                    </p>
-                  </div>
-                  {x.baked ? (
-                    <Pill tone="success">In the image</Pill>
-                  ) : h.extras.bakeable && x.bakeInto ? (
-                    <Button variant="outline" size="xs" onClick={() => setAsking(x)}>
-                      Bake into image
-                    </Button>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
-          <Confirm
-            open={!!asking}
-            onOpenChange={(o) => !o && setAsking(null)}
-            title={`Bake ${asking?.name ?? 'it'} into the image?`}
-            description={`It’s added to the package list in igor’s folder on ${machine}. From then on igor builds its own computer image there instead of using the prebuilt one.`}
-            confirmLabel="Bake"
-            loading={baking}
-            onConfirm={() => asking && void bake(asking)}
-          />
-        </>
+        <ul className="-my-1.5 divide-y">
+          {items.map((x) => {
+            const id = `${x.kind}:${x.name}`
+            return (
+              <li key={id} className="flex items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px]">
+                    <span className="font-mono text-[13px] font-medium">{x.name}</span>
+                    {x.version ? <span className="text-muted-foreground"> {x.version}</span> : null}
+                  </p>
+                  <p className="truncate text-[12.5px] text-muted-foreground">
+                    {EXTRA_KIND[x.kind]}
+                    {x.date ? ` · ${x.date}` : ''}
+                    {x.shadows ? <span className="text-warning-foreground"> · used instead of {x.shadows}</span> : null}
+                  </p>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       )}
     </Block>
   )
@@ -481,30 +443,9 @@ function Extras({ h }: { h: ComputerHealth }) {
 
 function Chores({ h }: { h: ComputerHealth }) {
   const c = h.chores
-  const newest = c.backups[0]
   return (
-    <Block icon={<Wrench />} title="Upkeep">
-      <dl className="grid gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-2">
-        <div>
-          <dt className="text-[12.5px] text-muted-foreground">Tidied</dt>
-          <dd>{c.lastTidyAt ? formatRelative(c.lastTidyAt) : 'Not yet'}</dd>
-        </div>
-        <div>
-          <dt className="text-[12.5px] text-muted-foreground">Backed up</dt>
-          <dd>
-            {newest ? (
-              <>
-                {formatRelative(newest.createdAt)}{' '}
-                <span className="text-muted-foreground">
-                  · {gb(newest.sizeBytes)} · {c.backups.length} kept
-                </span>
-              </>
-            ) : (
-              'Not yet'
-            )}
-          </dd>
-        </div>
-      </dl>
+    <Block title="Upkeep">
+      <p className="text-[13.5px]">{c.lastTidyAt ? `Tidied ${formatRelative(c.lastTidyAt)}` : 'Not tidied yet'}</p>
       {c.lastError ? <p className="mt-2 text-[12.5px] text-destructive">{c.lastError}</p> : null}
     </Block>
   )

@@ -145,7 +145,10 @@
       "effect": "external",
       "said": ["Reviewing code", "Reviewed code"]
     },
-    "update_diff": "external",
+    "update_diff": {
+      "effect": "external",
+      "said": ["Changing a diff", "Changed a diff"]
+    },
     "merge_diff": {
       "effect": "external",
       "said": ["Merging code", "Merged code"]
@@ -168,12 +171,33 @@
       "effect": "external",
       "said": ["Unsharing a document", "Unshared a document"]
     },
-    "delete_attachment": "destructive",
-    "delete_comment": "destructive",
-    "delete_diff_comment": "destructive",
-    "delete_status_update": "destructive",
-    "delete_customer": "destructive",
-    "delete_customer_need": "destructive",
-    "delete_home_resource": "destructive"
+    "delete_attachment": {
+      "effect": "destructive",
+      "said": ["Deleting an attachment", "Deleted an attachment"]
+    },
+    "delete_comment": {
+      "effect": "destructive",
+      "said": ["Deleting a comment", "Deleted a comment"]
+    },
+    "delete_diff_comment": {
+      "effect": "destructive",
+      "said": ["Deleting a comment", "Deleted a comment"]
+    },
+    "delete_status_update": {
+      "effect": "destructive",
+      "said": ["Deleting a status update", "Deleted a status update"]
+    },
+    "delete_customer": {
+      "effect": "destructive",
+      "said": ["Deleting a customer", "Deleted a customer"]
+    },
+    "delete_customer_need": {
+      "effect": "destructive",
+      "said": ["Deleting a customer’s request", "Deleted a customer’s request"]
+    },
+    "delete_home_resource": {
+      "effect": "destructive",
+      "said": ["Deleting a link on the home page", "Deleted a link on the home page"]
+    }
   }
 }

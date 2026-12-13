@@ -270,7 +270,7 @@ interface ChooseRowProps<T extends string> extends Pick<OneOf<T>, 'value' | 'onC
   about?: string
   /** what's chosen is worth a second look */
   warn?: boolean
-  /** what's chosen goes without saying */
+  /** the same as the bigger one above it */
   isQuiet?: boolean
   /** under a bigger one */
   small?: boolean
@@ -284,7 +284,7 @@ export function ChooseRow<T extends string>({ title, about, value, onChange, opt
     <>
       <Press onPress={() => setOpen(true)} label={`${title}, ${chosen}`} className={cn('-mt-px flex-row items-center gap-3 border-t border-border py-2 pr-3 pl-4', small ? 'min-h-12' : 'min-h-14')}>
         <Text className={cn('min-w-0 flex-1', !small && 'font-medium')}>{title}</Text>
-        {isQuiet ? null : <Text className={cn('shrink-0 text-[14px]', warn ? 'text-warning-foreground' : 'text-muted-foreground')}>{chosen}</Text>}
+        <Text className={cn('shrink-0 text-[14px]', warn ? 'text-warning-foreground' : isQuiet ? 'text-subtle-foreground' : 'text-muted-foreground')}>{chosen}</Text>
         <Icon of={ChevronDown} className="size-3.5 text-subtle-foreground" />
       </Press>
       <Choices open={open} onClose={() => setOpen(false)} title={title} about={about} value={value} onChange={onChange} options={options} />

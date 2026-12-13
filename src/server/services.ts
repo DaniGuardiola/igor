@@ -42,8 +42,6 @@ export interface UpdateOptions {
    * self-edit tools), 'system' (default: igor itself, e.g. a removed connector)
    */
   by?: 'owner' | 'agent' | 'system'
-  /** what a new picture is: drawn by the assistant or uploaded (default) */
-  avatarKind?: 'drawn' | 'uploaded'
 }
 
 export interface AgentsService {
@@ -54,6 +52,8 @@ export interface AgentsService {
   /** creates db row, main thread, agents/<folder>/AGENTS.md + memory/ */
   create(input: CreateAgentInput): Promise<Agent>
   update(id: string, patch: UpdateAgentInput, opts?: UpdateOptions): Promise<Agent>
+  /** the order they're listed in */
+  order(ids: string[]): Agent[]
   remove(id: string): Promise<void>
   readInstructions(id: string): string
   /** the agent's pictures, newest first (≤ 12) */
@@ -103,12 +103,14 @@ export interface ThreadsService {
   /** the oldest one that is still there (they go after two days); null: none */
   firstSeq(threadId: string): number | null
   lastSeq(threadId: string): number
+  /** until when the owner has seen a main thread */
+  readAt(id: string): string | null
   /** the owner has seen a main thread up to then (never goes back) */
   markRead(id: string, at: string): void
   /** what an agent's own past messages say about something, what only it read included */
   recall(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]
-  /** what the owner can see of every agent's main thread */
-  search(query: string): SearchHit[]
+  /** what the owner can see of every agent's main thread, newest first, a page at a time. `after`: the last message of the page before */
+  search(query: string, after?: string): SearchHit[]
 }
 
 export interface NewMessage extends Pick<Message, 'threadId' | 'role' | 'parts' | 'source' | 'runId'>, Partial<Pick<Message, 'id' | 'context' | 'fromAgent'>> {
@@ -154,7 +156,7 @@ export interface ConversationService {
   post(threadId: string, msg: IncomingMessage): Promise<Message>
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
   startTask(agentId: string, opts: { title: string; task: string; context?: string; from: NonNullable<Thread['from']>; parentThreadId?: string | null }): Promise<string>
-  /** A task that isn't running, once more from its first message. Throws when it is, or there's nothing to do again. */
+  /** What failed, once more: a task from its first message, a chat from what the owner wrote last. Throws when it runs, or there's nothing to do again. */
   retry(threadId: string): void
   /** It has work that hasn't started: `for` the provider ("Claude"), or null: only its turn. */
   waiting(threadId: string): { for: string | null } | null
@@ -192,9 +194,12 @@ export interface ToolsService {
   execute(tool: ToolDef, args: unknown, ctx: ToolContext): Promise<ToolResult>
 }
 
+/** expired: nobody answered in time, or the run was stopped */
+export type ApprovalAnswer = 'approved' | 'denied' | 'expired'
+
 export interface ApprovalsService {
-  /** blocks until answered (or timeout → false). Emits igor.approval events + outbound to Matrix. */
-  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<boolean>
+  /** blocks until answered. Emits igor.approval events + outbound to Matrix. */
+  request(ctx: ToolContext, a: { toolName: string; title: string; detail: string; effect: ToolEffect }): Promise<ApprovalAnswer>
   get(id: string): Approval | null
   /** `always`: the yes is for good (who asks sees to that) */
   resolve(id: string, approved: boolean, via: 'web' | 'matrix', always?: boolean): Approval | null
@@ -275,6 +280,8 @@ export interface ConnectorsService {
   watching(id: string): void
   /** a deleted watch is back: its connector goes on from where it was */
   watchingAgain(): void
+  /** What came there until then was seen. false: not yet (the Mac slept, igor was off, one look failed). Or why it can't be, and since when (null: it isn't connected). */
+  lookedUntil(id: string, at: string): boolean | { since: string | null; why: string }
   /** ids of connectors that are ready (default set for a new agent) */
   readyIds(): Promise<string[]>
   /** subscribe to connector event sources (new mail, new chat message) */
@@ -316,8 +323,6 @@ export interface ComputerService {
   applyVmConfig(): Promise<ComputerStatus>
   /** the Computer page's Terminal, Files and Health (the advanced layer) */
   panels: ComputerPanels
-  /** the container's cgroup memory (peak since it started, current); null when it isn't known to run */
-  memorySample?(): Promise<{ peak: number; current: number } | null>
   /** Hono handler for /computer/* (HTTP); WebSocket upgrades are handled by `handleUpgrade` */
   proxyRoutes(): Hono
   handleUpgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): boolean
@@ -333,7 +338,6 @@ export interface ComputerPanels {
   stopSession(session: string): Promise<void>
   stopProcess(pid: number): Promise<void>
   clearCaches(): Promise<{ freedBytes: number }>
-  bake(kind: import('@shared/types').InstalledExtra['kind'], name: string): Promise<import('@shared/api').BakeResult>
   files: import('./computer/files').FilesService
   history: import('./computer/history').History
   /** a terminal WebSocket (the HTTP server already checked the owner's auth and the origin) */

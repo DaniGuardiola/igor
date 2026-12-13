@@ -71,22 +71,20 @@ export interface ToolGroup {
   tools: ConnectorTool[]
 }
 
-const ACTS: [ToolEffect, string][] = [
-  ['external', 'sends'],
-  ['money', 'pays'],
-  ['destructive', 'deletes'],
-]
+/** What a tool does, in the same words wherever it's said. */
+export const EFFECT: Record<ToolEffect, string> = { read: 'Looks things up', write: 'Changes things', external: 'Sends', money: 'Pays', destructive: 'Deletes' }
+const ACTS = ['external', 'money', 'destructive'] as const
 
 /** What it can do, by what happens then: looks up; changes; sends, pays, deletes */
 export function toolGroups(tools: ConnectorTool[]): ToolGroup[] {
-  const of = (...effects: ToolEffect[]) => tools.filter((t) => effects.includes(t.effect))
-  const acts = ACTS.filter(([e]) => of(e).length).map(([, word]) => word)
+  const of = (effect: ToolEffect) => tools.filter((t) => t.effect === effect)
+  const acts = ACTS.filter((e) => of(e).length).map((e) => EFFECT[e].toLowerCase())
   const title = acts.join(', ').replace(/, (\w+)$/, ' and $1')
   const groups: ToolGroup[] = [
-    { id: 'read', title: 'Looks things up', tools: of('read') },
-    { id: 'write', title: 'Changes things', tools: of('write') },
+    { id: 'read', title: EFFECT.read, tools: of('read') },
+    { id: 'write', title: EFFECT.write, tools: of('write') },
     // in the order of the words
-    { id: 'act', title: title.charAt(0).toUpperCase() + title.slice(1), tools: ACTS.flatMap(([e]) => of(e)) },
+    { id: 'act', title: title.charAt(0).toUpperCase() + title.slice(1), tools: ACTS.flatMap(of) },
   ]
   return groups.filter((g) => g.tools.length)
 }

@@ -139,6 +139,7 @@ beforeEach(async () => {
       const p = JSON.parse(init.body as string) as { id: string; text: string; at?: string }
       if (u.pathname.endsWith('/read')) return Response.json({ ok: !!readTo.push(p.at!) })
       posts.push(p)
+      if (p.text.length > 100) return Response.json({ error: 'That’s too long for one message.' }, { status: 400 })
       let m = messages.find((x) => x.id === p.id)
       if (!m) m = write(p.id, 'user')
       if (answersGetLost) throw new TypeError('offline')
@@ -324,8 +325,8 @@ test('what igor doesn’t take waits for the person, and nothing waits for it', 
   chat.send('hello')
   await pass(100)
   assert.deepEqual(
-    chat.look().pending.map((p) => [p.text, p.status, p.error]),
-    [['too long', 'failed', 'That is too long.']],
+    chat.look().pending.map((p) => [p.text, p.status, p.refused, p.error]),
+    [['too long', 'failed', true, 'That is too long.']],
   )
   globalThis.fetch = ask
   chat.retry(chat.look().pending[0].id)

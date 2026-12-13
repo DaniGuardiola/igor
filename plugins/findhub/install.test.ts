@@ -61,7 +61,7 @@ test("the source-only fetch on first use doesn't build a venv", async () => {
 test('a failed package install leaves no half-made venv counted as installed', async () => {
   const l = fhLayout()
   const { run, download } = fakeRunner({ files: ['NovaApi/__init__.py'], fail: (c) => c.args.includes('pip') })
-  await assert.rejects(installFindHub(l, { run, download, python }), /Installing its Python packages didn't work/)
+  await assert.rejects(installFindHub(l, { run, download, python }), /Installing its Python packages didn’t work/)
   const rt = findHubRuntime(l)
   assert.equal(rt.python, null) // bin/python exists, but the venv was never marked finished
   assert.ok(rt.source) // the download that did finish is kept

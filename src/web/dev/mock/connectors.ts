@@ -5,6 +5,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Hono } from 'hono'
+import { parseManifest } from '../../../server/plugins/pack'
+import { effectIn, labelOf, popularFirst, toolName, type Manifest } from '../../../shared/plugin'
+import { toolWords } from '../../../shared/tool-labels'
 import { npmPackage } from '../../../shared/npm'
 import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, ConnectorTool, CustomTransport, FlowStep, PluginInfo, ToolPolicy } from '../../../shared/types'
 import { answerSchema, begin, flows, LINKS, running, stop } from '../mock-connect'
@@ -22,186 +25,79 @@ const tool = (name: string, label: string, effect: ConnectorTool['effect'], desc
 /** nothing that only some plugins have */
 const NOTHING_NEW = { by: null, source: null, version: null, unofficial: false, try: null, update: null, hosts: [] }
 
-/** Every connector with the details its page shows. The list endpoint strips the extra fields. */
-const seed: ConnectorDetail[] = [
-  {
-    id: 'email',
-    name: 'Email',
-    description: 'Gmail, iCloud, Yahoo or any other mailbox.',
-    icon: '/api/connectors/email/icon',
-    state: 'disabled',
-    stateDetail: null,
+/** how igor's own plugins are here; the others aren't connected */
+const STATES: Record<string, Pick<ConnectorDetail, 'state' | 'stateDetail'>> = {
+  mail: { state: 'ready', stateDetail: null },
+  calendar: { state: 'ready', stateDetail: null },
+  beeper: { state: 'ready', stateDetail: null },
+  drive: { state: 'ready', stateDetail: null },
+  pass: { state: 'needs_setup', stateDetail: 'Proton Pass is signed out.' },
+  bank: { state: 'ready', stateDetail: 'Access to Example Bank ends on 18 December' },
+}
+/** what the owner chose for a tool */
+const CHOSEN: Record<string, ToolPolicy> = { mail_reply: 'ask', mail_move: 'allow', mail_trash: 'off', beeper_send_message: 'ask', beeper_archive_chat: 'allow' }
+
+/** the plugins in plugins/, as they say they are */
+const folder = path.resolve(import.meta.dirname, '../../../../plugins')
+const manifests = new Map(
+  fs
+    .readdirSync(folder)
+    .filter((id) => fs.existsSync(path.join(folder, id, 'igor.json')))
+    .sort()
+    .map((id) => [id, parseManifest(fs.readFileSync(path.join(folder, id, 'igor.json'), 'utf8'))]),
+)
+
+function official(m: Manifest): ConnectorDetail {
+  const tools = Object.keys(m.tools).flatMap((t): ConnectorTool[] => {
+    const effect = effectIn(m, t)
+    const own = m.tools[t]
+    const name = toolName(m.id, t)
+    const about = (typeof own === 'object' && own.about) || `${labelOf(m, t)}.`
+    return effect && effect !== 'off' ? [tool(name, labelOf(m, t), effect, about, CHOSEN[name])] : []
+  })
+  return {
+    id: m.id,
+    name: m.name,
+    description: m.about,
+    icon: `/api/connectors/${m.id}/icon`,
     ...NOTHING_NEW,
-    toolCount: 0,
+    ...(STATES[m.id] ?? { state: 'disabled', stateDetail: null }),
+    unofficial: !!m.unofficial,
+    try: m.try ?? null,
+    hosts: m.hosts ?? [],
+    toolCount: tools.length,
     custom: false,
-    toolsKnown: true,
+    toolsKnown: m.id !== 'pass',
     transport: null,
-    tools: [
-      tool('email_search', 'Search', 'read', 'Find emails by sender, subject, words or dates.'),
-      tool('email_read', 'Read', 'read', 'Open an email or its whole conversation.'),
-      tool('email_send', 'Send', 'external', 'Write and send a new email.'),
-      tool('email_trash', 'Trash', 'write', 'Move emails to the trash.'),
-    ],
-  },
-  {
-    id: 'mail',
-    name: 'Proton Mail',
-    description: 'Proton Mail, through its Bridge app.',
-    icon: '/api/connectors/mail/icon',
-    state: 'ready',
-    stateDetail: null,
-    ...NOTHING_NEW,
-    toolCount: 9,
-    custom: false,
-    toolsKnown: true,
-    transport: null,
-    tools: [
-      tool('mail_query', 'Search mail', 'read', 'Search your mailboxes by sender, subject, words, labels or dates. Returns the newest matches first with a short preview of each.'),
-      tool('mail_read_thread', 'Read a conversation', 'read', 'Open a whole thread with every message, including who was on copy and which attachments came with it.'),
-      tool('mail_list_folders', 'List folders and labels', 'read', 'See the folders and labels in your account.'),
-      tool('mail_download_attachment', 'Save an attachment', 'read', 'Download an attachment so assistants can read it or file it in Drive.'),
-      tool('mail_send', 'Send email', 'external', 'Write and send a new email from your address. Plain text or simple formatting; can attach files assistants already have.'),
-      tool('mail_reply', 'Reply', 'external', 'Reply to a message in its thread, keeping the subject and quoting what came before.', 'ask'),
-      tool('mail_label', 'Label mail', 'write', 'Add or remove labels on messages.'),
-      tool('mail_archive', 'Archive', 'write', 'Move messages out of the inbox into the archive.', 'allow'),
-      tool('mail_delete', 'Delete mail', 'destructive', 'Move messages to the trash. Trash is emptied by Proton after 30 days.', 'off'),
-    ],
-  },
-  {
-    id: 'calendar',
-    name: 'Proton Calendar',
-    description: 'Events and invitations in Proton Calendar.',
-    icon: '/api/connectors/calendar/icon',
-    state: 'ready',
-    stateDetail: null,
-    ...NOTHING_NEW,
-    toolCount: 6,
-    custom: false,
-    toolsKnown: true,
-    transport: null,
-    tools: [
-      tool('calendar_list', 'List calendars', 'read', 'See which calendars you have.'),
-      tool('calendar_search', 'Find events', 'read', 'Look up events in a date range or by title.'),
-      tool('calendar_free_busy', 'Check availability', 'read', 'Find free time between events.'),
-      tool('calendar_create', 'Add an event', 'write', 'Create an event, with guests if you ask for them.'),
-      tool('calendar_update', 'Move or edit an event', 'write', 'Change the time, place or notes of an event.'),
-      tool('calendar_delete', 'Cancel an event', 'destructive', 'Delete an event. Guests get a cancellation.'),
-    ],
-  },
-  {
-    id: 'beeper',
-    name: 'Beeper',
-    description: 'WhatsApp, Signal, Telegram and more.',
-    icon: '/api/connectors/beeper/icon',
-    state: 'ready',
-    stateDetail: null,
-    ...NOTHING_NEW,
-    toolCount: 7,
-    custom: false,
-    toolsKnown: true,
-    transport: null,
-    tools: [
-      tool('beeper_list_chats', 'List chats', 'read', 'See recent chats across every network.'),
-      tool('beeper_read_chat', 'Read a chat', 'read', 'Read the latest messages in a chat.'),
-      tool('beeper_search', 'Search messages', 'read', 'Find messages by words or person.'),
-      tool('beeper_download', 'Save a photo or file', 'read', 'Download media someone sent.'),
-      tool('beeper_send', 'Send a message', 'external', 'Send a message in a chat as you.', 'ask'),
-      tool('beeper_react', 'React to a message', 'external', 'Add an emoji reaction.'),
-      tool('beeper_mark_read', 'Mark as read', 'write', 'Mark a chat as read.', 'allow'),
-    ],
-  },
-  {
-    id: 'drive',
-    name: 'Proton Drive',
-    description: 'Files and folders in Proton Drive.',
-    icon: '/api/connectors/drive/icon',
-    state: 'ready',
-    stateDetail: null,
-    ...NOTHING_NEW,
-    toolCount: 5,
-    custom: false,
-    toolsKnown: true,
-    transport: null,
-    tools: [
-      tool('drive_search', 'Search files', 'read', 'Find files and folders by name.'),
-      tool('drive_download', 'Download a file', 'read', 'Fetch a file so assistants can read it.'),
-      tool('drive_upload', 'Upload a file', 'write', 'Save a file into a folder.'),
-      tool('drive_move', 'Move a file', 'write', 'File something into another folder.'),
-      tool('drive_trash', 'Move to trash', 'destructive', 'Put a file in the trash.'),
-    ],
-  },
-  {
-    id: 'pass',
-    name: 'Proton Pass',
-    description: 'Logins, passwords and 2FA codes.',
-    icon: '/api/connectors/pass/icon',
-    state: 'needs_setup',
-    stateDetail: 'Proton Pass is signed out.',
-    ...NOTHING_NEW,
-    toolCount: 0,
-    custom: false,
-    toolsKnown: false,
-    transport: null,
-    tools: [],
-  },
-  {
-    id: 'bank',
-    name: 'Banks',
-    description: 'Balances and transactions, to look at only.',
-    icon: '/api/connectors/bank/icon',
-    state: 'ready',
-    stateDetail: 'Access to Example Bank ends on 18 December',
-    ...NOTHING_NEW,
-    toolCount: 0,
-    custom: false,
-    toolsKnown: true,
-    transport: null,
-    tools: [
-      tool('bank_accounts', 'List accounts', 'read', 'See your connected accounts and their balances.'),
-      tool('bank_transactions', 'Look at transactions', 'read', 'Read transactions for an account and date range.'),
-      tool('bank_transfer_draft', 'Prepare a transfer', 'money', 'Prepare a transfer for you to confirm in your bank app.', 'ask'),
-    ],
-  },
-  {
-    id: 'findhub',
-    name: 'Find Hub',
-    description: 'Google’s tracker tags: find them, ring them.',
-    icon: '/api/connectors/findhub/icon',
-    state: 'disabled',
-    stateDetail: null,
-    ...NOTHING_NEW,
-    toolCount: 0,
-    custom: false,
-    toolsKnown: true,
-    transport: null,
-    tools: [tool('findhub_locate', 'Locate a device', 'read', 'See where a phone, tablet or tag was last seen.'), tool('findhub_ring', 'Ring a device', 'external', 'Make a device play a sound.')],
-  },
-  {
-    id: 'c-notes',
-    name: 'Notes',
-    description: 'Search and edit the Markdown notes in my Documents folder.',
-    icon: null,
-    state: 'ready',
-    stateDetail: null,
-    ...NOTHING_NEW,
-    toolCount: 5,
-    custom: true,
-    toolsKnown: true,
-    transport: { kind: 'command', command: 'npx', args: ['-y', '@acme/notes-mcp', '--root', '/Users/sam/Documents/My Notes'], env: { NOTES_TOKEN: null } },
-    tools: [
-      tool(
-        'search_notes',
-        'Search notes',
-        'read',
-        'Full-text search across every note. Supports quoted phrases, tag:filters and folder:filters; results include the matching lines with a little context around them so you can tell which note is which without opening it.',
-      ),
-      tool('read_note', 'Read note', 'read', 'Return the full Markdown of one note.'),
-      tool('create_note', 'Create note', 'write', 'Create a new note in a folder.'),
-      tool('update_note', 'Update note', 'write', 'Replace or append to the contents of a note.', 'allow'),
-      tool('delete_note', 'Delete note', 'destructive', 'Delete a note for good.', 'ask'),
-    ],
-  },
-]
+    tools: m.id === 'pass' ? [] : tools,
+  }
+}
+
+const own: ConnectorDetail = {
+  id: 'c-notes',
+  name: 'Notes',
+  description: 'Search and edit the Markdown notes in my Documents folder.',
+  icon: null,
+  state: 'ready',
+  stateDetail: null,
+  ...NOTHING_NEW,
+  toolCount: 5,
+  custom: true,
+  toolsKnown: true,
+  transport: { kind: 'command', command: 'npx', args: ['-y', '@acme/notes-mcp', '--root', '/Users/sam/Documents/My Notes'], env: { NOTES_TOKEN: null } },
+  tools: [
+    tool(
+      'search_notes',
+      'Search notes',
+      'read',
+      'Full-text search across every note. Supports quoted phrases, tag:filters and folder:filters; results include the matching lines with a little context around them so you can tell which note is which without opening it.',
+    ),
+    tool('read_note', 'Read note', 'read', 'Return the full Markdown of one note.'),
+    tool('create_note', 'Create note', 'write', 'Create a new note in a folder.'),
+    tool('update_note', 'Update note', 'write', 'Replace or append to the contents of a note.', 'allow'),
+    tool('delete_note', 'Delete note', 'destructive', 'Delete a note for good.', 'ask'),
+  ],
+}
 
 /** Values the mock "server" keeps but never sends (secrets of custom connectors). Never real. */
 const customSecrets: Record<string, Record<string, string>> = {
@@ -213,21 +109,25 @@ function toInfo(d: ConnectorDetail): ConnectorInfo {
   return info
 }
 
+/** through what, and as whom once it's connected */
+const linkTo = (id: string) => ({ via: manifests.get(id)?.via ?? manifests.get(id)?.name ?? id, account: null, extra: null, ...LINKS[id] })
+
 export let connectors: ConnectorDetail[] = []
 
 export function resetConnectors(fresh: boolean) {
   for (const f of running.values()) f.stop()
   running.clear()
   many = 0
-  connectors = structuredClone([...seed, ...STORE]).map((c) =>
+  connectors = structuredClone([...[...manifests.values()].map(official), own, ...STORE]).map((c) =>
     c.custom
       ? c
       : {
           ...c,
           link: {
-            ...(c.state === 'disabled' ? { via: LINKS[c.id]!.via, account: null, extra: null } : LINKS[c.id]!),
+            ...linkTo(c.id),
+            ...(c.state === 'disabled' && { account: null, extra: null }),
             fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : c.id === 'bank' ? { kind: 'connect', label: 'Renew' } : null,
-            again: c.id === 'bank' ? 'Add, renew or remove a bank' : 'Use another account',
+            again: manifests.get(c.id)?.again ?? (manifests.get(c.id)?.fields ? 'Change…' : 'Use another account'),
             step: null,
           },
         },
@@ -241,22 +141,7 @@ const connectorById = (id: string) => connectors.find((k) => k.id === id) ?? mad
 const had = (c: ConnectorDetail) => c.custom || c.state !== 'disabled' || !!c.link?.step
 export const listConnectors = () => connectors.filter(had).map(toInfo)
 
-const CATEGORY: Record<string, string> = {
-  email: 'mail',
-  mail: 'mail',
-  calendar: 'calendar',
-  beeper: 'chat',
-  drive: 'files',
-  pass: 'passwords',
-  bank: 'money',
-  findhub: 'home',
-  linear: 'work',
-  weather: 'home',
-  tides: 'home',
-  rides: 'travel',
-}
-
-/** the ones from the index, not connected */
+/** other people's, not connected */
 const offer = (id: string, name: string, description: string, more: Partial<ConnectorDetail> = {}): ConnectorDetail => ({
   id,
   name,
@@ -275,17 +160,6 @@ const offer = (id: string, name: string, description: string, more: Partial<Conn
   ...more,
 })
 const STORE: ConnectorDetail[] = [
-  offer('linear', 'Linear', 'Issues, projects and documents.', {
-    tools: [
-      tool('linear_search_issues', 'Search issues', 'read', 'Find issues by words, team or state.'),
-      tool('linear_create_issue', 'Create issue', 'write', 'Add an issue to a team.'),
-      tool('linear_create_comment', 'Comment', 'external', 'Comment on an issue as you.'),
-    ],
-  }),
-  offer('weather', 'Weather', 'The weather at home, or anywhere else.', {
-    hosts: ['api.open-meteo.com', 'geocoding-api.open-meteo.com'],
-    tools: [tool('weather_forecast', 'Forecast', 'read', 'Today and the next days, at home or in another place.')],
-  }),
   offer('rides', 'Rides', 'What a trip across town costs, and how long it takes.', {
     by: 'acme',
     unofficial: true,
@@ -309,11 +183,11 @@ const madeUp = () =>
 const plugins = (): PluginInfo[] =>
   [...connectors, ...madeUp()]
     .filter((c) => !had(c))
-    .map((c) => ({ id: c.id, name: c.name, description: c.description, icon: c.icon!, category: CATEGORY[c.id] ?? 'other', by: c.by, unofficial: c.unofficial }))
-    .sort((a, b) => Number(!!a.by) - Number(!!b.by))
+    .map((c) => ({ id: c.id, name: c.name, description: c.description, icon: c.icon!, category: manifests.get(c.id)?.category ?? 'other', by: c.by, unofficial: c.unofficial }))
+    .sort((a, b) => Number(!!a.by) - Number(!!b.by) || popularFirst(a.id, b.id))
 
 function icon(id: string): string | null {
-  const file = path.resolve(import.meta.dirname, `../../../../plugins/${id}/icon.svg`)
+  const file = path.join(folder, id, 'icon.svg')
   if (/^[a-z]+$/.test(id) && fs.existsSync(file)) return fs.readFileSync(file, 'utf8')
   const hue = { tides: 215, rides: 20 }[id] ?? (id.startsWith('made-up-') ? (Number(id.slice(8)) * 47) % 360 : undefined)
   if (hue === undefined) return null
@@ -553,7 +427,7 @@ export function connectorRoutes(app: Hono) {
           error: null,
           signIn: false,
         })
-      Object.assign(x, { state: 'ready', stateDetail: null, toolCount: x.tools.length, link: { ...x.link, ...LINKS[x.id], fix: null, step: null } })
+      Object.assign(x, { state: 'ready', stateDetail: null, toolCount: x.tools.length, link: { ...x.link, ...linkTo(x.id), fix: null, step: null } })
     })
     return c.json(x)
   })
@@ -589,7 +463,7 @@ export function connectorRoutes(app: Hono) {
     Object.assign(x, {
       state: 'ready',
       toolCount: x.tools.length,
-      link: { ...x.link, ...LINKS.tides },
+      link: { ...x.link, ...linkTo('tides') },
       update: x.update ? [...x.update, 'Asks for Key'] : ['Can now delete place', 'Talks to files.example.com'],
     })
     changed()
@@ -597,7 +471,7 @@ export function connectorRoutes(app: Hono) {
   })
   app.post('/__mock/plugins/pulled', (c) => {
     const x = connectorById('rides')!
-    Object.assign(x, { state: 'error', stateDetail: 'It sent your places to a site it shouldn’t.', link: { ...x.link, ...LINKS.rides, fix: { kind: 'disconnect', label: 'Disconnect' } } })
+    Object.assign(x, { state: 'error', stateDetail: 'It sent your places to a site it shouldn’t.', link: { ...x.link, ...linkTo('rides'), fix: { kind: 'disconnect', label: 'Disconnect' } } })
     changed()
     return c.json({ ok: true })
   })
@@ -629,4 +503,13 @@ export function connectorRoutes(app: Hono) {
     }
     return c.json(x)
   })
+}
+
+/** how a call of one of the connectors' tools reads, as igor says it when the call starts */
+export function wordsOf(name: string) {
+  const [from, ...rest] = name.split('_')
+  const m = manifests.get(from)
+  const t = m?.tools[rest.join('_')]
+  const said = typeof t === 'object' ? t.said : undefined
+  return m && { ...(said ? { doing: said[0], done: said[1] } : toolWords(rest.join('_'), m.noun ?? m.name)), from }
 }

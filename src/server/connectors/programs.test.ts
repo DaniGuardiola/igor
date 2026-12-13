@@ -40,11 +40,11 @@ test('a download that was cut off goes on where it stopped, and is checked befor
     assert.equal(parts.at(-1), 1)
 
     // not what it should be: the one that's there stays
-    await assert.rejects(getProgram({ name: 'the tool', from: 'Example', url: s.url, sha: { ...sha, hash: 'ab'.repeat(32) } }, file), /isn't the tool/)
+    await assert.rejects(getProgram({ name: 'the tool', from: 'Example', url: s.url, sha: { ...sha, hash: 'ab'.repeat(32) } }, file), /isn’t the tool/)
     assert.ok(fs.readFileSync(file).equals(bytes))
     assert.deepEqual(fs.readdirSync(path.dirname(file)), ['tool'])
     // nobody signed it
-    await assert.rejects(getProgram({ name: 'the tool', from: 'Example', url: s.url, sha, signature: '=anchor apple generic' }, file), /isn't the tool/)
+    await assert.rejects(getProgram({ name: 'the tool', from: 'Example', url: s.url, sha, signature: '=anchor apple generic' }, file), /isn’t the tool/)
   } finally {
     await s.close()
     fs.rmSync(dir, { recursive: true, force: true })

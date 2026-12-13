@@ -6,7 +6,7 @@ import { Pressable, Text as RNText, View as RNView, type ViewInstance } from 're
 import { Path, Svg } from 'react-native-svg'
 import { useUniwind, withUniwind } from 'uniwind'
 import { whenBack } from '@client/connection'
-import { cn, formatDuration, hash, initials } from '@client/format'
+import { cn, formatDuration, hueOf, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
 import { Gallery, openPictures, ratios } from '../chat/viewer'
@@ -128,7 +128,7 @@ interface AvatarProps {
   name: string
   src?: string | null
   size?: number
-  /** the name its colour comes from, while that isn't this one: '' has none yet */
+  /** where its colour comes from, when that isn't the name: '' has none yet */
   colorOf?: string
   status?: 'idle' | keyof typeof STATUS | null
 }
@@ -136,7 +136,7 @@ interface AvatarProps {
 /** The assistant's picture, or its letter in a colour that comes from the name (a sparkle while it has none). */
 export function Avatar({ name, src, size = 32, colorOf = name, status }: AvatarProps) {
   const dark = useUniwind().theme === 'dark'
-  const h = hash(colorOf.toLowerCase()) % 360
+  const h = hueOf(colorOf)
   const color = (l: number, c: number) => formatHex({ mode: 'oklch', l, c, h })
   const colored = !!colorOf.trim()
   const round = { width: size, height: size, borderRadius: size }

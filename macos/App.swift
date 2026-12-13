@@ -24,9 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let browserMenuItem = NSMenuItem(title: "Open in browser", action: nil, keyEquivalent: "")
-    private let copyMenuItem = NSMenuItem(title: "Copy web address", action: nil, keyEquivalent: "")
-    private let loginMenuItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
+    private let browserMenuItem = NSMenuItem(title: "Open in Browser", action: nil, keyEquivalent: "")
+    private let copyMenuItem = NSMenuItem(title: "Copy Web Address", action: nil, keyEquivalent: "")
+    private let loginMenuItem = NSMenuItem(title: "Start at Login", action: nil, keyEquivalent: "")
     /// in the menu bar icon's menu and in the app's
     private let stopMenuItems = [NSMenuItem(title: "Stop igor…", action: nil, keyEquivalent: ""), NSMenuItem(title: "Stop igor…", action: nil, keyEquivalent: "")]
     private let commandMenuItem = NSMenuItem(title: "Use igor in the Terminal…", action: #selector(openCommandSettings), keyEquivalent: "")
@@ -296,18 +296,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if main.showsPage { return }
                 return cover("igor at \(name) lets nobody in yet", "Finish Web access in its Settings.", "", [button("Try again", #selector(startIgor)), button("Connect to another igor…", #selector(chooseAnother))])
             }
-            cover("igor at \(name) doesn't know this window", "Run \"igor open\" over SSH on the computer igor runs on, then enter the link it prints. It works once, within a minute.", "", [button("Enter the link…", #selector(chooseAnother))])
+            cover("igor at \(name) doesn’t know this window", "Run “igor open” over SSH on the Mac igor runs on, then enter the link it prints. It works once, within a minute.", "", [button("Enter the link…", #selector(chooseAnother))])
         case .unreachable:
             if main.showsPage { return }
-            cover("Can't reach igor at \(name)", igor.connection.flatMap { sshHelp($0.address) } ?? "The computer it runs on may be asleep or offline.", "", [button("Try again", #selector(startIgor)), button("Connect to another igor…", #selector(chooseAnother))])
+            cover("Can’t reach igor at \(name)", igor.connection.flatMap { sshHelp($0.address) } ?? "The Mac it runs on may be asleep or offline.", "", [button("Try again", #selector(startIgor)), button("Connect to another igor…", #selector(chooseAnother))])
         case .stopping:
             main.forgetPage()
             main.coverUp()
-            main.cover.wait("Stopping igor and turning its computer off…", after: 0)
+            main.cover.wait("Stopping igor and turning the assistants’ computer off…", after: 0)
         case .stopped:
-            cover("igor is stopped", "Your assistants aren't working, and their computer is off.", "", [button("Start igor", #selector(startIgor))])
+            cover("igor is stopped", "Your assistants aren’t working, and their computer is off.", "", [button("Start igor", #selector(startIgor))])
         case .failed(let detail, let log):
-            cover("igor can't start", detail, log, [button("Try again", #selector(startIgor)), button("Show logs", #selector(showLogs))])
+            cover("igor can’t start", detail, log, [button("Try again", #selector(startIgor)), button("Show logs", #selector(showLogs))])
         }
     }
 
@@ -371,12 +371,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let working = igor.status?.working == true
         let alert = NSAlert()
         alert.messageText = working ? "Stop igor while an assistant is working?" : "Stop igor?"
-        alert.informativeText = (working ? "Stopping interrupts it. " : "") + "Your assistants and their computer stop, and reminders don't arrive, until you start igor again\(igor.status?.startsAtLogin == true ? " or log in the next time" : ""). Just quitting the app leaves them working."
+        alert.informativeText = (working ? "Stopping interrupts it. " : "") + "Your assistants and their computer stop, and reminders don’t arrive, until you start igor again\(igor.status?.startsAtLogin == true ? " or log in the next time" : ""). Just quitting the app leaves them working."
         alert.addButton(withTitle: "Stop igor")
         alert.addButton(withTitle: "Cancel")
         show(alert, on: windowInUse) { [self] in
             guard $0 == .alertFirstButtonReturn else { return }
-            igor.stop { [self] problem in if let problem { tell("igor didn't stop properly", problem, on: windowInUse) } }
+            igor.stop { [self] problem in if let problem { tell("igor didn’t stop properly", problem, on: windowInUse) } }
         }
     }
 
@@ -388,11 +388,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         switch igor.state {
         case .starting: return igor.isHere ? "igor is starting…" : "Connecting to igor…"
         case .signedOut: return "Signed out"
-        case .refusing: return "igor doesn't let this app in"
-        case .unreachable: return "Can't reach igor at \(name)"
+        case .refusing: return "igor doesn’t let this app in"
+        case .unreachable: return "Can’t reach igor at \(name)"
         case .stopping: return "igor is stopping…"
         case .stopped: return "igor is stopped"
-        case .failed: return "igor can't start"
+        case .failed: return "igor can’t start"
         case .running:
             if let news = unread.first { return news.kind == .approval ? news.headline : "\(news.from) wrote to you" }
             return igor.status?.working == true ? "An assistant is working" : "igor is running"
@@ -434,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSMenuItem(title: "Open igor", action: #selector(openWindow), keyEquivalent: ""), browserMenuItem, copyMenuItem, stopSeparators[0],
             loginMenuItem, stopMenuItems[0], .separator(),
         ]
-        if updates != nil || Updates.isSetUp { menu.addItem(withTitle: "Check for updates…", action: #selector(checkForUpdates), keyEquivalent: "") }
+        if updates != nil || Updates.isSetUp { menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "") }
         menu.addItem(withTitle: "Quit igor", action: #selector(NSApplication.terminate), keyEquivalent: "")
         statusItem.menu = menu
         statusItem.isVisible = true
@@ -477,7 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !connection.isHere, !takesLinks(there) { NSWorkspace.shared.open(there); return }
         client.signInLink(connection) { [self] in
             if connection.isHere {
-                if let url = $0 { NSWorkspace.shared.open(url) } else { tell("Couldn't open igor in the browser", "igor didn't answer. Try again in a moment.", on: windowInUse) }
+                if let url = $0 { NSWorkspace.shared.open(url) } else { tell("Couldn’t open igor in the browser", "igor didn’t answer. Try again in a moment.", on: windowInUse) }
                 return
             }
             // SSH may lead to it from another port than the one it knows
@@ -495,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func toggleLogin() {
         igor?.setStartsAtLogin(igor?.status?.startsAtLogin != true) { [self] in
-            if !$0 { tell("That couldn't be changed", "igor didn't answer. Try again in a moment.", on: windowInUse) }
+            if !$0 { tell("That couldn’t be changed", "igor didn’t answer. Try again in a moment.", on: windowInUse) }
             updateMenu()
         }
     }

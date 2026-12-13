@@ -173,20 +173,20 @@ test("igor isn't running: said plainly, with the code scripts can tell it by", a
   for (const args of [['ask', 'hi'], ['assistants'], ['computer'], ['status']]) {
     const r = await start(args, { home })
     assert.equal(r.code, 3, args[0])
-    assert.match(r.out + r.err, /igor isn't running\. Start it with "bun igor start"\./)
+    assert.match(r.out + r.err, /igor isn’t running\. Start it with "bun igor start"\./)
   }
   const plain = await start([], { home })
   assert.equal(plain.code, 0)
-  assert.match(plain.out, /isn't running[^]*Usage: bun igor/)
+  assert.match(plain.out, /isn’t running[^]*Usage: bun igor/)
   assert.equal(JSON.parse((await start(['status', '--json'], { home })).out).state, 'stopped')
   assert.deepEqual(fs.readdirSync(home), [], 'asking leaves nothing behind')
 })
 
 test('what it does not know', async () => {
   for (const [args, why] of [
-    [['frobnicate'], /isn't a command/],
+    [['frobnicate'], /isn’t a command/],
     [['status', '--wat'], /Unknown option '--wat'/],
-    [['stop', 'it'], /doesn't take "it"/],
+    [['stop', 'it'], /doesn’t take "it"/],
     [['computer', 'explode'], /"status" and "shell"/],
     [['logs', '-n', 'x'], /number of lines/],
     [['computer', 'shell'], /needs a terminal/],
@@ -250,7 +250,7 @@ test('a backup, and back to it in another home', async () => {
   assert.ok(!fs.existsSync(path.join(home, 'igor.db')))
   const r = await start(['restore', disk, '--yes'], { home, input: key.toLowerCase() })
   assert.deepEqual([r.code, r.err], [0, ''])
-  assert.match(r.out, /^\S.*igor-[\d-]+-[0-9a-f]{6}\.tar\.gz\.age\n.*\d{4}.*MB\nIt's back\. Start igor with "bun igor start"\.\n$/)
+  assert.match(r.out, /^\S.*igor-[\d-]+-[0-9a-f]{6}\.tar\.gz\.age\n.*\d{4}.*MB\nIt’s back\. Start igor with "bun igor start"\.\n$/)
   assert.ok(fs.existsSync(path.join(home, 'igor.db')))
 })
 

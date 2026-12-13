@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
-import { Manifest } from '@shared/plugin'
+import { effectIn, Manifest } from '@shared/plugin'
 import { paths } from '../config'
 import { builtin, json, readLinked, ready, writeLinked, writeValues, type ConnectorDef, type NativeTool } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
@@ -38,6 +38,25 @@ for (const def of BUILTINS)
     const [, , w, h] = /viewBox="([^"]+)"/.exec(def.icon!)![1].split(' ')
     assert.equal(w, h, 'square')
   })
+
+test('both mail plugins say the same about the mailbox they share', () => {
+  const [mail, email] = ['mail', 'email'].map((id) => builtinById.get(id)!.manifest!)
+  assert.deepEqual([email.tools, email.watch], [mail.tools, mail.watch])
+})
+
+test('what speaks for the owner or is gone for good says so', () => {
+  const asks = {
+    mail: { send: 'external', reply: 'external', forward: 'external' },
+    email: { send: 'external', reply: 'external', forward: 'external' },
+    beeper: { send_message: 'external', edit_message: 'external', start_chat: 'external', react: 'external', delete_message: 'destructive' },
+    calendar: { delete_event: 'destructive', delete_calendar: 'off' },
+    drive: { share: 'external', share_link: 'external' },
+  }
+  for (const [id, tools] of Object.entries(asks)) {
+    const is = builtinById.get(id)!.manifest!
+    assert.deepEqual(Object.fromEntries(Object.keys(tools).map((name) => [name, effectIn(is, name)])), tools, id)
+  }
+})
 
 /** a built-in of the test's own, gone when it ends */
 function plugin(t: TestContext, id: string, code: Partial<ConnectorDef>, more: object = {}): ConnectorDef {
@@ -72,10 +91,18 @@ test('tools of a server and of igor stand side by side, as the manifest has them
     t,
     'fixture',
     {
-      native: { tools: () => [native('local'), native('unlisted')] },
+      native: { tools: () => [native('local'), native('unlisted'), native('wipe')] },
       mcp: { launch: () => ({ transport: 'stdio', command: process.execPath, args: [FIXTURE], env: childEnv() }) },
     },
-    { noun: 'fixtures', tools: { local: 'read', fail: { effect: 'write', about: 'Fail at it.', line: 'Fail: {what}', said: ['Failing', 'Failed'] }, ask: 'off' } },
+    {
+      noun: 'fixtures',
+      tools: {
+        local: 'read',
+        fail: { effect: 'write', about: 'Fail at it.', line: 'Fail: {what}', said: ['Failing', 'Failed'] },
+        ask: 'off',
+        wipe: { effect: 'destructive', said: ['Wiping a disk', 'Wiped a disk'] },
+      },
+    },
   )
   const c = manager(t)
   assert.deepEqual(
@@ -83,6 +110,7 @@ test('tools of a server and of igor stand side by side, as the manifest has them
     [
       ['local', 'read'],
       ['fail', 'write'],
+      ['wipe', 'destructive'],
     ],
     'before connecting, what the manifest promises',
   )
@@ -91,6 +119,10 @@ test('tools of a server and of igor stand side by side, as the manifest has them
   const of = (name: string) => tools.find((x) => x.name === `fixture_${name}`)
   assert.deepEqual([of('local')!.effect, of('unlisted')!.effect, of('echo')!.effect, of('crash')!.effect, of('ask')], ['read', 'destructive', 'read', 'destructive', undefined])
   assert.deepEqual([of('fail')!.effect, of('fail')!.description, of('fail')!.describe!({ what: 'now' })], ['write', 'Fail at it.', 'Fail: now'])
+  assert.deepEqual(
+    ['wipe', 'local'].map((name) => of(name)!.describe!({ name: 'Home' })),
+    ['Fixture: wiping a disk (Home)', 'Fixture: local (Home)'],
+  )
   const ctx = { agentId: 'a', threadId: 't', mainThreadId: 't', runId: 'r', trigger: 'web' as const, userInitiated: true, signal: new AbortController().signal, markSent() {}, activity() {} }
   assert.deepEqual((await of('local')!.run({}, ctx)).content, [{ type: 'text', text: '"here"' }])
   assert.deepEqual((await of('echo')!.run({ text: 'hi' }, ctx)).content, [{ type: 'text', text: 'echo: hi' }])

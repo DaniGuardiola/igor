@@ -8,7 +8,8 @@ import { paths } from '../../config'
 import { MAX_UPLOAD_BYTES, getFile, saveFile, toUploaded } from '../../files'
 import type { Services } from '../../services'
 import { fileResponse } from '../static'
-import { HttpError, json, notFound, uploadedFile, uploadLimit, withTimeout } from './common'
+import { withTimeout } from '../../timeout'
+import { HttpError, json, notFound, uploadedFile, uploadLimit } from './common'
 
 /** what a browser can show; the rest it only saves */
 const SHOWN = /^(image\/(png|jpe?g|gif|webp|heic)|application\/pdf|audio\/|video\/|text\/)/
@@ -46,7 +47,7 @@ export function fileRoutes(api: Hono, s: Services) {
     return c.json({ isSetUp: s.transcription.available() })
   })
   api.post('/transcribe', uploadLimit, async (c) => {
-    if (!s.transcription.available()) throw new HttpError(503, "Voice notes aren't set up yet: they need a key, in Settings under Voice notes.")
+    if (!s.transcription.available()) throw new HttpError(503, 'Voice notes aren’t set up yet: they need a key, in Settings under Voice notes.')
     const f = await uploadedFile(c)
     const ext = path.extname(f.name || '') || '.webm'
     const tmp = path.join(paths.files, `.transcribe-${nanoid(10)}${ext.replace(/[^.\w]/g, '')}`)

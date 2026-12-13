@@ -54,6 +54,12 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
 ])
 export const CATEGORIES = ['mail', 'calendar', 'chat', 'notes', 'files', 'work', 'home', 'money', 'health', 'travel', 'media', 'other'] as const
 
+/** what most people have, first where plugins are offered */
+const POPULAR = ['email', 'googlecalendar', 'beeper', 'notion', 'todoist', 'mail']
+const rank = (id: string) => (POPULAR.includes(id) ? POPULAR.indexOf(id) : POPULAR.length)
+/** for sorting; what it doesn't name stays as it is */
+export const popularFirst = (a: string, b: string) => rank(a) - rank(b)
+
 const Effect = z.enum(['read', 'write', 'external', 'money', 'destructive'])
 type Effect = z.infer<typeof Effect>
 
@@ -67,7 +73,7 @@ const Tool = z.union([
     label: line(40).optional(),
     /** replaces the server's description, for the model */
     about: text(1500).optional(),
-    /** the approval card: "Comment: {body}". {name} is an argument, and nothing is evaluated */
+    /** the approval card: "Comment: {body}". {name} is an argument, and nothing is evaluated; none: what `said` says */
     line: line(160).optional(),
     /** in the chat: ["Sending an email", "Sent an email"] */
     said: z.tuple([line(40), line(40)]).optional(),
@@ -106,7 +112,7 @@ export const Manifest = z
     via: line(60).optional(),
     /** "Searched {noun}"; none: the name */
     noun: line(30).optional(),
-    /** what connecting it once more is for: "Add or renew a bank"; none: "Use another account" */
+    /** what connecting it once more is for: "Add or renew a bank"; none: "Use another account", or "Change…" with `fields` */
     again: line(30).optional(),
     /** a first thing to ask */
     try: line(90).optional(),
@@ -197,8 +203,10 @@ export function more(old: Manifest, next: Manifest): string[] {
     const what = label.charAt(0).toLowerCase() + label.slice(1)
     if (is === was || is === 'off') continue
     if (is === null) {
-      // a tool its server has is offered unless the manifest says otherwise
-      if (was === 'off' && next.server) out.push(`Can now ${what}`)
+      // a tool its server has is offered unless the manifest says otherwise, and then does what its server says
+      if (!next.server) continue
+      if (was === 'off') out.push(`Can now ${what}`)
+      else if (was && ASKS[was] >= 3) out.push(`Asks you less often before it can ${what}`)
     } else if (ASKS[is] >= 3 && ASKS[is] >= ASKS[was ?? 'off']) out.push(`Can now ${what}`)
     else if (ASKS[was ?? 'off'] >= 3) out.push(`Asks you less often before it can ${what}`)
   }

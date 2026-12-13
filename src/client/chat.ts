@@ -21,6 +21,8 @@ export interface PendingMessage {
   /** 'waiting': igor couldn't be reached; it goes by itself as soon as it can. 'failed': igor doesn't take it */
   status: 'sending' | 'waiting' | 'failed' | 'sent'
   error?: string
+  /** igor doesn't take it like this: the same again won't do */
+  refused?: boolean
   createdAt: string
 }
 
@@ -33,6 +35,8 @@ export interface ChatView {
   loadError: string | null
   loadingOlder: boolean
   loadingNewer: boolean
+  /** until when the owner has seen it; null: never, or it isn't a main chat */
+  readAt: string | null
 }
 
 export interface ChatOptions {
@@ -42,7 +46,9 @@ export interface ChatOptions {
 }
 
 export class Chat {
-  private view: ChatView = { state: emptyThread, found: null, pending: [], loadError: null, loadingOlder: false, loadingNewer: false }
+  private view: ChatView = { state: emptyThread, found: null, pending: [], loadError: null, loadingOlder: false, loadingNewer: false, readAt: null }
+  /** where it was read when it was left, if that wasn't its end: the message at the top, and how far it was scrolled out */
+  readonly place: { current: { key: string; by: number } | null } = { current: null }
   private watchers = new Set<() => void>()
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
@@ -52,8 +58,6 @@ export class Chat {
   private leftAt = 0
   /** the message to open at */
   private target: string | null = null
-  /** what igor knows the owner has seen */
-  private readAt = ''
 
   /** what came and isn't shown yet */
   private queue: ThreadAction[] = []
@@ -99,7 +103,7 @@ export class Chat {
   private apply(actions: ThreadAction[], change: Partial<ChatView> = {}) {
     const state = actions.reduce(threadReducer, this.view.state)
     // what igor has isn't on its way any more
-    const here = new Set([...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].map((m) => m.id))
+    const here = new Set(state.messages.map((m) => m.id))
     this.set({ ...change, state })
     if (this.view.pending.some((p) => here.has(p.id))) this.setPending(this.view.pending.filter((p) => !here.has(p.id)))
   }
@@ -178,7 +182,7 @@ export class Chat {
       const page = await api.messages(this.id, target ? { around: target } : { limit: PAGE })
       if (visit !== this.visit) return
       this.isLoading = false
-      this.apply([{ type: 'reset', page }])
+      this.apply([{ type: 'reset', page }], { readAt: page.readAt })
       if (target) this.find(target)
       this.seq = page.lastSeq
       if (!page.hasNewer) this.follow()
@@ -218,6 +222,7 @@ export class Chat {
     const page = await api.messages(this.id, { limit: PAGE })
     if (visit !== this.visit) return
     this.queue = [{ type: 'reset', page }]
+    if (page.readAt && page.readAt > (this.view.readAt ?? '')) this.set({ readAt: page.readAt })
     this.seq = page.lastSeq
     this.isStale = false
     this.isCatchingUp = true
@@ -326,13 +331,13 @@ export class Chat {
 
   /** the owner looks at the end of it */
   markRead = () => {
-    const { messages, live, hasNewer } = this.view.state
-    const at = [...messages, ...(live?.interjections ?? []).map((i) => i.message)].findLast((m) => m.role !== 'user' && m.parts.length && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
-    if (!this.o.isMain || hasNewer || at <= this.readAt) return
-    const before = this.readAt
-    this.readAt = at
+    const { messages, hasNewer } = this.view.state
+    const at = messages.findLast((m) => m.role !== 'user' && m.parts.length && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
+    const { readAt } = this.view
+    if (!this.o.isMain || hasNewer || at <= (readAt ?? '')) return
+    this.set({ readAt: at })
     // not told: again with the next one
-    api.markRead(this.id, at).catch(() => (this.readAt = before))
+    api.markRead(this.id, at).catch(() => this.set({ readAt }))
   }
 
   private change(id: string, change: Partial<PendingMessage>) {
@@ -359,7 +364,7 @@ export class Chat {
           this.wait()
           break
         }
-        this.change(p.id, { status: 'failed', error: humanError(e) })
+        this.change(p.id, { status: 'failed', error: humanError(e), refused: e instanceof ApiError && (e.status === 400 || e.status === 413) })
       }
     }
     this.isDelivering = false
@@ -378,7 +383,7 @@ export class Chat {
   }
   /** the same message again: igor has it once, also when only its answer was lost */
   retry = (id: string) => {
-    this.change(id, { status: 'sending', error: undefined })
+    this.change(id, { status: 'sending', error: undefined, refused: undefined })
     void this.deliver()
   }
   discard = (id: string) => {

@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { getRequestListener } from '@hono/node-server'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
-import { paths } from '../config'
+import { paths, writeAtomic } from '../config'
 import { logger } from '../log'
 import type { BrainSignIn, SignInProgress } from './types'
 
@@ -503,18 +503,9 @@ export class ChatgptAuth implements BrainSignIn {
   /** all or nothing: half a file, or the token before this one, would mean signing in again */
   private save(next: Saved) {
     this.saved = next
-    const tmp = `${this.file}.new`
     try {
       fs.mkdirSync(paths.secrets, { recursive: true, mode: 0o700 })
-      fs.rmSync(tmp, { force: true })
-      const fd = fs.openSync(tmp, 'wx', 0o600)
-      try {
-        fs.writeFileSync(fd, JSON.stringify(next, null, 2))
-        fs.fsyncSync(fd)
-      } finally {
-        fs.closeSync(fd)
-      }
-      fs.renameSync(tmp, this.file)
+      writeAtomic(this.file, JSON.stringify(next, null, 2), 0o600)
     } catch (e) {
       // it works on until igor starts again
       log.error('could not save the ChatGPT sign-in', e)

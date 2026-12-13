@@ -4,7 +4,7 @@ import os from 'node:os'
 import type { Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES, type BakeResult } from '@shared/api'
+import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES } from '@shared/api'
 import type { AgentSees, ComputerStatus } from '@shared/types'
 import { settings } from '../config'
 import { kvGet } from '../db'
@@ -51,7 +51,6 @@ const renameSchema = z.object({ from: treePath, to: treePath })
 const restoreSchema = z.object({ path: treePath })
 const emptyTrashSchema = z.object({ root: z.enum(['agents', 'shared', 'files', 'workspace', 'home']) })
 const revertSchema = z.object({ path: treePath, commit: z.string().regex(/^[0-9a-f]{7,40}$/, 'Not a version.') })
-const bakeSchema = z.object({ kind: z.enum(['apt', 'uv', 'npm', 'pipx', 'bin']), name: z.string().min(1).max(200) })
 
 const uploadLimit = bodyLimit({
   // several files per request, 25 MB each; 100 MB per request at most
@@ -105,10 +104,6 @@ export function computerPanelRoutes(api: Hono, s: Services) {
     return c.json({ ok: true as const })
   })
   api.post('/computer/caches/clear', async (c) => c.json(await guard(() => panels().clearCaches())))
-  api.post('/computer/extras/bake', async (c) => {
-    const body = await json(c, bakeSchema)
-    return c.json((await guard(() => panels().bake(body.kind, body.name))) satisfies BakeResult)
-  })
 
   // ── files ──
   api.get('/computer/files/roots', async (c) => c.json(await guard(() => files().roots())))

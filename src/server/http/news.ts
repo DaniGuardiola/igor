@@ -1,14 +1,19 @@
 // What an app tells its person while they aren't looking at igor: an assistant waits for their OK, or wrote to them
-// by itself (a reminder, something it was watching for, a hand needed on the computer, a task that went wrong). It's
-// gone once it's answered or read, wherever that was. The phones are told the same (server/push.ts), and the answers too.
+// by itself (a reminder, something it was watching for, a hand needed on the computer, a task that went wrong), or the time
+// of a todo has come. It's gone once it's answered, read or done, wherever that was. The phones are told the same
+// (server/push.ts), and the answers too.
 import type { Agent, MessagePart, News } from '@shared/types'
 import { byToken } from '../computer/takeover'
 import { getDb } from '../db'
+import { ownerTimezone } from '../owner'
+import { schedulerStore } from '../scheduler/scheduler'
+import { parseLocalTime } from '../scheduler/time'
 import type { Services } from '../services'
 import { IS_VISIBLE, oneLine } from '../threads/visible'
 
 const KEEP = 20
 const LENGTH = 300
+const DAY = 86_400_000
 
 interface Row {
   id: string
@@ -51,6 +56,13 @@ interface WaitingMessage {
   parts: MessagePart[]
   at: string
 }
+interface WaitingTodo {
+  kind: 'todo'
+  id: string
+  agent: Agent
+  text: string
+  at: string
+}
 interface WaitingApproval {
   kind: 'approval'
   id: string
@@ -59,14 +71,24 @@ interface WaitingApproval {
   detail: string
   at: string
 }
+type Waiting = WaitingApproval | WaitingTodo | WaitingMessage
+
+/** The todos with a time that came in the last day. */
+const dueTodos = (agent: Agent, zone: string) =>
+  schedulerStore.listTodos(agent.id).flatMap((t): WaitingTodo[] => {
+    const at = t.due?.includes('T') ? parseLocalTime(t.due, zone)?.getTime() : undefined
+    return at && at <= Date.now() && at > Date.now() - DAY ? [{ kind: 'todo', id: `${t.id} ${t.due}`, agent, text: t.text, at: new Date(at).toISOString() }] : []
+  })
 
 /** All that waits for the owner, newest messages first. `answers`: also to their own turns. */
-export function waiting(s: Services, { answers }: { answers: boolean }): (WaitingApproval | WaitingMessage)[] {
+export function waiting(s: Services, { answers }: { answers: boolean }): Waiting[] {
   const agents = new Map(s.agents.list().map((a) => [a.id, a]))
   const approvals = s.approvals.pending().flatMap((a): WaitingApproval[] => {
     const agent = agents.get(a.agentId)
     return agent ? [{ kind: 'approval', id: a.id, agent, title: a.title, detail: a.detail, at: a.createdAt }] : []
   })
+  const zone = ownerTimezone()
+  const todos = [...agents.values()].flatMap((a) => dueTodos(a, zone))
   /** each assistant's problems by their cause: ten tasks that fail for one reason are one notice, the first */
   const causes = new Map<string, string>()
   const rows = unread(answers)
@@ -77,22 +99,23 @@ export function waiting(s: Services, { answers }: { answers: boolean }): (Waitin
     if (!agent || isOver(parts) || (r.role === 'system' && r.error && causes.get(`${r.agent_id} ${r.error}`) !== r.id)) return []
     return [{ kind: 'message', id: r.id, agent, parts, at: r.created_at }]
   })
-  return [...approvals, ...messages]
+  return [...approvals, ...todos, ...messages]
 }
 
-/** What waits for an OK and the newest messages nobody asked for, oldest first. */
+/** What waits for an OK, the todos whose time has come and the newest messages nobody asked for, oldest first. */
 export function news(s: Services): News[] {
   const all = waiting(s, { answers: false })
-  return [...all.filter((w) => w.kind === 'approval'), ...all.filter((w) => w.kind === 'message').slice(0, KEEP)]
+  return [...all.filter((w) => w.kind !== 'message'), ...all.filter((w) => w.kind === 'message').slice(0, KEEP)]
     .sort((a, b) => a.at.localeCompare(b.at))
     .map((w) => ({
       id: w.id,
-      kind: w.kind,
+      kind: w.kind === 'approval' ? 'approval' : 'message',
       from: w.agent.name,
-      text: w.kind === 'approval' ? w.title : oneLine(w.parts, LENGTH),
+      text: w.kind === 'approval' ? w.title : w.kind === 'todo' ? w.text : oneLine(w.parts, LENGTH),
       path: pathOf(w),
       at: w.at,
     }))
 }
 
-export const pathOf = (w: WaitingApproval | WaitingMessage) => `/a/${w.agent.slug}${w.kind === 'message' ? `?m=${w.id}` : ''}`
+const ASIDE = { approval: () => '', todo: () => '?panel=todos', message: (id: string) => `?m=${id}` }
+export const pathOf = (w: Waiting) => `/a/${w.agent.slug}${ASIDE[w.kind](w.id)}`

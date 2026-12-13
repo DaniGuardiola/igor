@@ -1,4 +1,5 @@
 // The built web app (dist/web): hashed assets cached forever, index.html for every client route.
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -35,9 +36,13 @@ export const PICTURE_HEADERS = {
 
 /**
  * Nobody frames igor: not even the live view, which is another port of the same host on this Mac. And no picture comes from
- * elsewhere: its address could carry away what an assistant was tricked into putting there.
+ * elsewhere: its address could carry away what an assistant was tricked into putting there. Scripts are igor's own files, and the
+ * one in the page that sets the theme.
  */
-const PAGE_POLICY = "frame-ancestors 'none'; img-src 'self' data: blob:"
+function pagePolicy(html: string) {
+  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+  return `frame-ancestors 'none'; img-src 'self' data: blob:; script-src 'self'${inline.join('')}; object-src 'none'; base-uri 'none'; form-action 'self'`
+}
 
 /** Stream a file from disk as a Response. `range`: the request's header; Safari plays nothing that can't be asked for in parts. */
 export function fileResponse(file: string, headers: Record<string, string> = {}, method = 'GET', range?: string): Response {
@@ -59,7 +64,7 @@ export function fileResponse(file: string, headers: Record<string, string> = {},
 const NOT_BUILT = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>igor</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#faf9f7;color:#333}
 @media(prefers-color-scheme:dark){body{background:#1c1b1a;color:#ddd}}main{max-width:28rem;padding:1rem}</style></head>
-<body><main><h1>igor is running</h1><p>The web app hasn't been built yet. Run <code>bun run build</code>, then reload.</p></main></body></html>`
+<body><main><h1>igor is running</h1><p>The web app hasn’t been built yet. Run <code>bun run build</code>, then reload.</p></main></body></html>`
 
 /** Serve a static file or the SPA shell for `urlPath`; null when it isn't ours to serve. */
 export function serveWeb(urlPath: string, method: string): Response | null {
@@ -89,5 +94,5 @@ export function serveWeb(urlPath: string, method: string): Response | null {
   if (rel.startsWith('/assets/') || /\.(js|css|map|png|svg|ico|woff2?)$/.test(rel)) return new Response('Not found', { status: 404 })
   const index = path.join(root, 'index.html')
   if (!fs.existsSync(index)) return new Response(NOT_BUILT, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } })
-  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': PAGE_POLICY }, method)
+  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': pagePolicy(fs.readFileSync(index, 'utf8')) }, method)
 }

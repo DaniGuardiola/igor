@@ -144,7 +144,7 @@ function Who({ c }: { c: ConnectorDetail }) {
     <Section title="Who can use it">
       <View className={BOX}>
         {agents.map((a) => (
-          <SwitchRow key={a.id} title={a.name} icon={<Avatar name={a.name} src={a.avatar} size={28} />} checked={a.connectors.includes(c.id)} onChange={(on) => give(a.id, on)} />
+          <SwitchRow key={a.id} title={a.name} icon={<Avatar name={a.name} src={a.avatar} colorOf={a.folder} size={28} />} checked={a.connectors.includes(c.id)} onChange={(on) => give(a.id, on)} />
         ))}
       </View>
     </Section>
@@ -160,7 +160,7 @@ function More({ c, onConnect }: PageProps) {
       <Menu
         label="More"
         items={[
-          !!c.link && { label: c.link.again, onPress: () => onConnect(true) },
+          !!c.link?.again && { label: c.link.again, onPress: () => onConnect(true) },
           c.custom ? { label: 'Turn off', onPress: () => toggle.mutate({ id: c.id, enabled: false }) } : { label: 'Disconnect', onPress: () => setLeaving(true), destructive: true },
         ]}
       />

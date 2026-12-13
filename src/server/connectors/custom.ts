@@ -113,7 +113,7 @@ function checkArgs(args: string[] = []): string[] {
   for (const a of args) {
     if (typeof a !== 'string') throw new ConnectorInputError('Each argument should be text.')
     if (a.length > LIMITS.arg) throw new ConnectorInputError(`Each argument can be up to ${LIMITS.arg} characters.`)
-    if (a.includes('\0')) throw new ConnectorInputError("An argument can't contain that character.")
+    if (a.includes('\0')) throw new ConnectorInputError('An argument can’t contain that character.')
   }
   return [...args]
 }
@@ -122,8 +122,8 @@ const checkEnv = (env: Record<string, string | null> | undefined, saved: SavedTr
   entries(env, saved && saved.kind !== 'url' ? saved.env : undefined, {
     plural: 'environment variables',
     keyRe: ENV_KEY,
-    badKey: (k) => `"${k}" can't be used as an environment variable name: use letters, digits and _, not starting with a digit.`,
-    badValue: (k, v) => (v.includes('\0') ? `The value of ${k} can't contain that character.` : null),
+    badKey: (k) => `"${k}" can’t be used as an environment variable name: use letters, digits and _, not starting with a digit.`,
+    badValue: (k, v) => (v.includes('\0') ? `The value of ${k} can’t contain that character.` : null),
   })
 
 /**
@@ -141,7 +141,7 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
     const command = typeof input.command === 'string' ? input.command.trim() : ''
     if (!command) throw new ConnectorInputError('Enter the command to run.')
     if (command.length > LIMITS.command) throw new ConnectorInputError(`The command can be up to ${LIMITS.command} characters.`)
-    if (command.includes('\0')) throw new ConnectorInputError("The command can't contain that character.")
+    if (command.includes('\0')) throw new ConnectorInputError('The command can’t contain that character.')
     return { kind: 'command', command, args: checkArgs(input.args), env: checkEnv(input.env, saved) }
   }
   if (input.kind === 'url') {
@@ -159,7 +159,7 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
     const headers = entries(input.headers, saved?.kind === 'url' ? saved.headers : undefined, {
       plural: 'headers',
       keyRe: HEADER_KEY,
-      badKey: (k) => `"${k}" can't be used as a header name: use letters, digits, - or _, and no spaces.`,
+      badKey: (k) => `"${k}" can’t be used as a header name: use letters, digits, - or _, and no spaces.`,
       badValue: (k, v) => (/[\r\n\0]/.test(v) ? `The value of ${k} has to be on one line.` : null),
     })
     return { kind: 'url', url, headers }
@@ -208,24 +208,44 @@ export const getRow = (id: string): CustomRow | null => (getDb().prepare('SELECT
 /** The program a command transport runs, or a human reason it can't be found. */
 export function resolveCommand(command: string): { bin: string } | { error: string } {
   const c = expandHome(command.trim())
-  if (c.includes('/') && !path.isAbsolute(c)) return { error: `Use the full path of the program (starting with /), or just its name: "${command}" isn't either.` }
+  if (c.includes('/') && !path.isAbsolute(c)) return { error: `Use the full path of the program (starting with /), or just its name: "${command}" isn’t either.` }
   const bin = resolveBin(c)
   if (bin) return { bin }
-  if (/\s/.test(c) && !path.isAbsolute(c)) return { error: `Can't find a program called "${command}". Put only the program in Command and the rest in Arguments.` }
-  return { error: `Can't find "${command}" on this Mac. Check it's installed, or use its full path.` }
+  if (/\s/.test(c) && !path.isAbsolute(c)) return { error: `Can’t find a program called "${command}". Put only the program in Command and the rest in Arguments.` }
+  return { error: `Can’t find "${command}" on this Mac. Check it’s installed, or use its full path.` }
 }
 
 /** programs that fetch the server they run */
 const DOWNLOADERS = new Set(['npx', 'npm', 'pnpx', 'pnpm', 'yarn', 'bunx', 'uvx', 'uv', 'pipx', 'deno', 'docker'])
 export const downloads = (t: SavedTransport) => t.kind === 'npm' || (t.kind === 'command' && DOWNLOADERS.has(path.basename(t.command)))
 
+/** Any setting may be a key. Not where something is: a path on this Mac, or the computer an address leads to. */
+function secretIn(value: string): string {
+  const top = /^\/([^/\n]+).*$/.exec(value)?.[1]
+  if (/^~\/.*$/.test(value) || (top && fs.existsSync(`/${top}`))) return ''
+  return value.replace(/^https?:\/\/[^\s/?#@]+(?=[/?#]|$)/i, '')
+}
+
 /** How McpConnection starts it; throws a human message when the program can't be found. */
 export function launchFor(t: SavedTransport): McpLaunch {
-  if (t.kind === 'url') return { transport: 'http', url: t.url, headers: { ...t.headers } }
+  if (t.kind === 'url') {
+    // the key often comes after a word
+    const secrets = Object.values(t.headers).flatMap((v) => [v, ...v.split(' ')])
+    return { transport: 'http', url: t.url, headers: { ...t.headers }, secrets: new Set(secrets.map(secretIn)) }
+  }
   const [command, args, pkg] = t.kind === 'npm' ? ['npx', ['-y', t.package, ...t.args], t.package] : [t.command, t.args]
   const r = resolveCommand(command)
   if ('error' in r) throw new Error(r.error)
-  return { transport: 'stdio', command: r.bin, args: [...args], env: childEnv(t.env), cwd: HOME, downloads: downloads(t), explain: (lines) => explainNpm(lines, pkg) }
+  return {
+    transport: 'stdio',
+    command: r.bin,
+    args: [...args],
+    env: childEnv(t.env),
+    secrets: new Set(Object.values(t.env).map(secretIn)),
+    cwd: HOME,
+    downloads: downloads(t),
+    explain: (lines) => explainNpm(lines, pkg),
+  }
 }
 
 /** Cheap readiness: the program exists / the address is usable. The connection itself is checked by starting it. */

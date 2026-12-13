@@ -47,7 +47,8 @@ test('every rule has somebody who breaks it', () => {
     [/name has spaces/, { name: ' Tides' }],
     [/a field twice/, {}, { 'igor.json': json.replace('"tools":{', '"tools":{"high_tide":"destructive",') }],
     [/written as codes/, {}, { 'igor.json': json.replace('Tides', '\\u0054ides') }],
-    [/"find-tides" and "find_tides" would both be tides_find_tides/, { tools: { 'find-tides': 'read', find_tides: 'destructive' } }],
+    [/"find-tides" and "find_tides" would both be tides_find_tides/, { tools: { 'find-tides': 'read', find_tides: 'write' } }],
+    [/igor asks before "drain", so it needs "said" or "line"/, { tools: { high_tide: 'read', drain: 'destructive' } }],
     [/square/, {}, svg('', '0 0 8 9')],
     [/square/, {}, { 'icon.svg': '<svg></svg>' }],
     [/bigger than 10 KB/, {}, svg(`<path d="${'M0 0'.repeat(3000)}"/>`)],
@@ -272,7 +273,7 @@ test('from their repository into the list, an update, the way back, and out', { 
 
   // an update that can do more
   folder(
-    { ...server, version: '1.1.0', about: 'Water, and places.', tools: { high_tide: 'read', add_place: 'external' } },
+    { ...server, version: '1.1.0', about: 'Water, and places.', tools: { high_tide: 'read', add_place: { effect: 'external', said: ['Adding a place', 'Added a place'] } } },
     { ...files, 'skills/swim/SKILL.md': '---\nname: swim\ndescription: When.\n---\n```\n## hi\n' },
     path.join(repos, 'next'),
   )
@@ -404,7 +405,7 @@ test('nothing a plugin says gets out of the summary’s text', { timeout: 60_000
   const pr = await pullRequest(root, () =>
     fs.writeFileSync(path.join(root, 'registry/tides.json'), JSON.stringify({ repo: 'acme/igor-tides', path: '', commit: bad, version: '1.0.0', sha256: 'a'.repeat(64) })),
   )
-  assert.match(pr.text, /package\.json can't be part of a plugin/)
+  assert.match(pr.text, /package\.json can’t be part of a plugin/)
   fs.rmSync(path.join(acme, 'package.json'))
   const good = commit(acme)
   pr.close()

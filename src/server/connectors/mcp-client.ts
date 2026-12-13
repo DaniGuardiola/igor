@@ -12,8 +12,7 @@ import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/s
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { ElicitRequestSchema, ErrorCode, McpError, ResultSchema, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { SIGNED_OUT } from '../../plugin/protocol'
-import type { Logger } from '../log'
-import type { DeadlineControl } from '../tools/registry'
+import { redact, type Logger } from '../log'
 import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/types'
 import { spawnGroup, stopChild } from './proc'
 
@@ -23,6 +22,8 @@ export type McpLaunch =
       command: string
       args: string[]
       env: NodeJS.ProcessEnv
+      /** what it got that isn't to be read in the log or in an error; there may be more while it runs */
+      secrets?: Set<string>
       cwd?: string
       /** the program is fetched before it runs (npx, uvx): the first start may take minutes */
       downloads?: boolean
@@ -33,6 +34,7 @@ export type McpLaunch =
       transport: 'http'
       url: string
       headers?: Record<string, string>
+      secrets?: Set<string>
       /** signed in on the service's page (plugins/oauth.ts), and what it's asked with then */
       authProvider?: OAuthClientProvider
       fetch?: typeof fetch
@@ -105,6 +107,7 @@ export class McpConnection {
   private lastFailureAt = 0
   private active: ActiveCall[] = []
   private requests = 0
+  private secrets = new Set<string>()
   lastError: string | null = null
   tools: McpTool[] | null = null
 
@@ -197,7 +200,7 @@ export class McpConnection {
           clearTimeout(timer)
           timer = null
         }
-        const resumeOuter = (ctx as ToolContext & DeadlineControl).pauseDeadline?.() ?? (() => {})
+        const resumeOuter = ctx.pauseDeadline?.() ?? (() => {})
         let resumed = false
         return () => {
           if (resumed) return
@@ -218,7 +221,9 @@ export class McpConnection {
       })
       this.failures = 0
       this.lastError = null
-      return convertResult(res as any)
+      const result = convertResult(res as any)
+      if (!result.isError) return result
+      return { ...result, content: result.content.map((c) => (c.type === 'text' ? { ...c, text: this.hide(c.text) } : c)) }
     } catch (e) {
       if (timedOut) {
         // a wedged server answers nothing; restart it on the next call unless others are mid-call
@@ -287,11 +292,12 @@ export class McpConnection {
       this.noteFailure((e as Error).message)
       throw e
     }
+    this.secrets = launch.secrets ?? new Set()
     const client = new Client({ name: 'igor', version: '0.1.0' }, { capabilities: { elicitation: {} } })
     client.setRequestHandler(ElicitRequestSchema, async (req) => this.elicit(req.params as ElicitParams))
     this.o.setup?.(client)
     const startTimeout = launch.transport === 'stdio' && launch.downloads ? DOWNLOAD_START_TIMEOUT : START_TIMEOUT
-    const stdio = launch.transport === 'stdio' ? new GroupStdioTransport(launch, this.o.log, this.o.id) : null
+    const stdio = launch.transport === 'stdio' ? new GroupStdioTransport(launch, this.o.log, this.o.id, (line) => this.hide(line)) : null
     const transport: Transport =
       launch.transport === 'stdio'
         ? stdio!
@@ -305,7 +311,7 @@ export class McpConnection {
       }
       this.o.onStateChange?.()
     }
-    client.onerror = (e) => this.o.log.debug(`${this.o.id}: transport error`, e.message)
+    client.onerror = (e) => this.o.log.debug(`${this.o.id}: transport error`, this.hide(e.message))
     try {
       await client.connect(transport, { timeout: startTimeout })
       this.client = client
@@ -320,7 +326,7 @@ export class McpConnection {
       const said = launch.transport === 'stdio' && e instanceof McpError && e.code === ErrorCode.ConnectionClosed && this.whyStopped(launch, stdio!.lastLines)
       const why = said ? new Error(said) : this.why(e, startTimeout)
       this.noteFailure(why.message)
-      this.o.log.warn(`${this.o.id}: failed to start: ${(e as Error).message}`)
+      this.o.log.warn(`${this.o.id}: failed to start: ${this.hide((e as Error).message)}`)
       throw why
     }
   }
@@ -349,7 +355,7 @@ export class McpConnection {
   private async elicit(params: ElicitParams): Promise<ElicitResult> {
     const entry = callForElicitation(this.active, params)
     if (!entry || !this.o.onElicit) {
-      this.o.log.warn(`${this.o.id}: ${this.active.length > 1 ? `elicitation can't be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`)
+      this.o.log.warn(`${this.o.id}: ${this.active.length > 1 ? `elicitation can’t be matched to one of ${this.active.length} calls in flight` : 'elicitation outside a tool call'}, declined`)
       return { action: 'decline' }
     }
     const resume = entry.pause()
@@ -371,6 +377,8 @@ export class McpConnection {
     const line = lines.find((l) => /\b(error|missing|required|invalid|cannot|can't|not found|failed)\b/i.test(l)) ?? lines.at(-1)
     return line ? `${this.name} stopped right away. It said: ${line.trim().slice(0, 200)}` : null
   }
+
+  private hide = (text: string) => redact(text, longestFirst(this.secrets))
 
   /** somebody stopped waiting for it, or waited long enough */
   private ended(signal: AbortSignal): Error {
@@ -400,21 +408,21 @@ export class McpConnection {
 
   private humanize(e: unknown, timeoutMs: number): string {
     if (e instanceof McpError) {
-      if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
+      if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn’t answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
-    const text = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '')
+    const text = this.hide(e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '')
     const msg = e instanceof StreamableHTTPError ? refusal(text, e.code) : text
     if (!msg) {
       const { code } = e as StreamableHTTPError
-      return code === 404 ? `${this.name} isn't at that address.` : `${this.name} answered ${code}.`
+      return code === 404 ? `${this.name} isn’t at that address.` : `${this.name} answered ${code}.`
     }
     if (msg.startsWith('Unexpected content type')) return `Something else answered instead of ${this.name}.`
     const elsewhere = /^Redirect to (\S+) not followed/.exec(msg)?.[1]
     if (elsewhere && URL.canParse(elsewhere)) return `${this.name} is at ${new URL(elsewhere).origin} now.`
-    if (/ECONNREFUSED/.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
-    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}.`
-    if (/ENOENT/.test(msg)) return `${this.name} isn't installed where igor expects it.`
+    if (/ECONNREFUSED/.test(msg)) return `Couldn’t reach ${this.name}. Is the app running?`
+    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(msg)) return `Couldn’t reach ${this.name}.`
+    if (/ENOENT/.test(msg)) return `${this.name} isn’t installed where igor expects it.`
     return msg.startsWith(this.name) || msg.length < 200 ? msg : `${this.name} failed: ${msg.slice(0, 300)}`
   }
 
@@ -458,6 +466,7 @@ class GroupStdioTransport implements Transport {
     private launch: Extract<McpLaunch, { transport: 'stdio' }>,
     private log: Logger,
     private id: string,
+    private hide: (line: string) => string,
   ) {}
 
   async start() {
@@ -501,9 +510,10 @@ class GroupStdioTransport implements Transport {
     })
   }
 
-  private stderr(line: string) {
-    if (!line.trim()) return
-    this.lastLines.push(line.slice(0, 500))
+  private stderr(said: string) {
+    if (!said.trim()) return
+    const line = this.hide(said).slice(0, 500)
+    this.lastLines.push(line)
     if (this.lastLines.length > 30) this.lastLines.shift()
     const now = Date.now()
     if (now - this.stderrWindow > 60_000) {
@@ -516,7 +526,7 @@ class GroupStdioTransport implements Transport {
       this.suppressed++
       return
     }
-    this.log.debug(`${this.id} stderr: ${line.slice(0, 500)}`)
+    this.log.debug(`${this.id} stderr: ${line}`)
   }
 
   async send(message: JSONRPCMessage) {
@@ -535,6 +545,9 @@ class GroupStdioTransport implements Transport {
     await stopChild(child, 3000)
   }
 }
+
+/** one may be a part of another, and one in a file has lines */
+const longestFirst = (secrets: Set<string>) => [...secrets].flatMap((v) => [v, ...v.split('\n').map((l) => l.trim())]).sort((a, b) => b.length - a.length)
 
 /** what a server says when it refuses, out of the JSON around it; a page for a browser and "404: Not Found" say nothing */
 function refusal(text: string, code = 0): string {

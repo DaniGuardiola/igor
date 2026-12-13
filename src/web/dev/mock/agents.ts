@@ -116,7 +116,7 @@ function setAvatar(a: Agent, value: string | null) {
   if (value && !avatarHistory.get(a.id)?.some((o) => o.url === value)) {
     // an upload (data: URL; the real server stores it under /avatars/): keep it in the history
     const list = avatarHistory.get(a.id) ?? []
-    const option: AgentAvatarOption = { url: value, kind: 'uploaded', current: true, createdAt: new Date().toISOString() }
+    const option: AgentAvatarOption = { url: value, current: true, createdAt: new Date().toISOString() }
     avatarHistory.set(a.id, [option, ...list].slice(0, 12))
   }
   a.avatar = value
@@ -170,6 +170,12 @@ export function agentRoutes(app: Hono) {
         await run(agent.mainThreadId, agent, null)
       })()
     return c.json(agent)
+  })
+  app.patch('/api/agents', async (c) => {
+    const { order } = (await c.req.json()) as { order: string[] }
+    agents = agents.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    appEvent({ type: 'agents.changed' })
+    return c.json(agents)
   })
   app.get('/api/agents/:id', (c) => {
     const a = agentById(c.req.param('id'))

@@ -23,6 +23,8 @@ export interface SandboxedPlugin {
   data: string
   hosts: string[]
   given: Given
+  /** McpLaunch's */
+  secrets: Set<string>
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec'
@@ -36,7 +38,7 @@ let bundled: Promise<string> | null = null
 async function bundle(): Promise<string> {
   const dir = path.join(paths.cache, 'plugin-host')
   const { code, stderr } = await run(process.execPath, ['build', 'src/plugin/host.ts', '--target=bun', `--outfile=${path.join(dir, 'host.mjs')}`], { cwd: paths.repo, timeoutMs: 60_000 })
-  if (code !== 0) throw new Error(`Couldn't build the host of plugins: ${stderr}`)
+  if (code !== 0) throw new Error(`Couldn’t build the host of plugins: ${stderr}`)
   return dir
 }
 
@@ -48,7 +50,7 @@ const hostDir = (): Promise<string> =>
 
 /** throws when there's no sandbox: without one it doesn't run */
 export async function launchPlugin(p: SandboxedPlugin, out = wayOut, sandbox = SANDBOX): Promise<McpLaunch> {
-  if (!fs.existsSync(sandbox)) throw new Error("This Mac has no sandbox for plugins, and igor doesn't run them without one.")
+  if (!fs.existsSync(sandbox)) throw new Error('This Mac has no sandbox for plugins, and igor doesn’t run them without one.')
   // the sandbox goes by real paths
   const [bun, host, plugin] = [process.execPath, IS_APP ? IN_APP : await hostDir(), p.dir].map((f) => fs.realpathSync(f))
   // only now: one that was disconnected meanwhile leaves nothing behind
@@ -72,6 +74,7 @@ export async function launchPlugin(p: SandboxedPlugin, out = wayOut, sandbox = S
       NODE_USE_ENV_PROXY: '1',
       IGOR_GIVEN: JSON.stringify(p.given),
     },
+    secrets: p.secrets,
     explain: (lines) => (lines.some((l) => l.startsWith('sandbox-exec:')) ? 'macOS didn’t start the sandbox for plugins, and igor doesn’t run them without one.' : null),
   }
 }

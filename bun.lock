@@ -16,7 +16,6 @@
         "@tanstack/ai-claude-code": "^1.1.0",
         "@tanstack/ai-codex": "^1.2.0",
         "@tanstack/ai-sandbox": "1.7.0",
-        "@tanstack/ai-sandbox-local-process": "1.0.1",
         "@tanstack/react-query": "^5.108.5",
         "@tanstack/react-router": "^1.171.0",
         "@xterm/addon-fit": "0.11.0",
@@ -363,8 +362,6 @@
     "@tanstack/ai-event-client": ["@tanstack/ai-event-client@1.2.0", "", { "dependencies": { "@tanstack/devtools-event-client": "0.4.4" } }, "sha512-TvGe2ph27AiDjqCbERQu7ots/Q1E747JO5oPigw/t3wG0H9BRGmobPQGVI7ti4hjx3dcHTzOKgBweeyzTxQqRg=="],
 
     "@tanstack/ai-sandbox": ["@tanstack/ai-sandbox@1.7.0", "", { "dependencies": { "@modelcontextprotocol/server": "2.4.0", "@tanstack/ai-skills": "1.0.5", "@tanstack/ai-utils": "1.1.0" }, "peerDependencies": { "@ngrok/ngrok": "^1.0.0", "@tanstack/ai": "^1.10.1", "@tanstack/ai-harness": "^0.6.1", "@tanstack/ai-persistence": "^1.2.0", "vitest": "^4.1.10" }, "optionalPeers": ["@ngrok/ngrok", "@tanstack/ai-harness", "@tanstack/ai-persistence", "vitest"] }, "sha512-As26udlptiHpahv4ck7xBiG+vJnOKbgVJLCIPDXwEzNlipE5v6s1eFsfi1X+63sohuMDqbD8MuocWc6cWxwl7g=="],
-
-    "@tanstack/ai-sandbox-local-process": ["@tanstack/ai-sandbox-local-process@1.0.1", "", { "dependencies": { "@tanstack/ai-utils": "1.1.0" }, "peerDependencies": { "@tanstack/ai-sandbox": "^1.7.0" } }, "sha512-yKQcZAWgZbWezKug3J9swVcvUKI2ck5/tvL2RugtWobMrRLBEkDC73DNgavsGwQ+Tu3DIGkSWw8o6IjtIdGdlA=="],
 
     "@tanstack/ai-skills": ["@tanstack/ai-skills@1.0.5", "", { "peerDependencies": { "@tanstack/ai": "^1.10.1", "@tanstack/ai-harness": "^0.6.1", "vitest": "^4.1.10", "zod": "^3.0.0 || ^4.0.0" }, "optionalPeers": ["@tanstack/ai-harness", "vitest"] }, "sha512-BlHDo+xVfOzGMOU5LdPmurykfGrbmXBnNuYxRF0KaU9AbeKKos0ksgmj6YhcaqfVMUJk3NGxA3rxfn6FURwW8Q=="],
 

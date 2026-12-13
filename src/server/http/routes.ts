@@ -1,5 +1,6 @@
 // The REST + SSE API (see src/shared/api.ts for the route table). Thin: every route delegates.
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { bus } from '../bus'
 import type { Services, SetupService } from '../services'
 import { computerPanelRoutes } from './computer-api'
@@ -39,8 +40,14 @@ const ROUTES = [
   memoryRoutes,
 ]
 
+/** these have a limit of their own */
+const UPLOADS = new Set(['/api/files', '/api/transcribe', '/api/computer/files/upload'])
+/** a little more than the largest there is: an assistant's picture */
+const limit = bodyLimit({ maxSize: 10_000_000, onError: (c) => c.json({ error: 'That’s too much at once.' }, 413) })
+
 export function apiRoutes(s: Services, setup: SetupService): Hono {
   const api = new Hono()
+  api.use('*', (c, next) => (UPLOADS.has(c.req.path) ? next() : limit(c, next)))
   api.get('/health', (c) => c.json({ ok: true }))
   api.get('/setup', async (c) => c.json(await setup.state()))
   api.get('/events', (c) =>

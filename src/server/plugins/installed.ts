@@ -63,7 +63,7 @@ export const installed = {
 
   /** the prepared one takes over */
   use(id: string): void {
-    if (!read(folder(id, '.new-'))) throw new Error(`There's no ${id} to use.`)
+    if (!read(folder(id, '.new-'))) throw new Error(`There’s no ${id} to use.`)
     putBack(id)
     gone(folder(id, '.old-'))
     if (fs.existsSync(folder(id))) fs.renameSync(folder(id), folder(id, '.old-'))

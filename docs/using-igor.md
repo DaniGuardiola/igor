@@ -6,24 +6,24 @@ they check with you first, and what to do when something's off.
 ## Talking
 
 Each assistant has one conversation. igor's window and your browser show all of it. If you
-[connected a Matrix app](phone.md#matrix), what you write there is part of it too, and its answers reach
-both, wherever you wrote from. Reminders, checks and questions it has for you reach your Matrix app as well.
-Work it does without you (a check, a helper's errand) only reaches you when it has something to tell you. Send text, photos, files or a
+[connected a Matrix app](phone.md#matrix), what you write there is part of it too, and their answers reach
+both, wherever you wrote from. Reminders, checks and questions they have for you reach your Matrix app as well.
+Work they do without you (a check, a helper's errand) only reaches you when they have something to tell you. Send text, photos, files or a
 voice note; voice notes become text before the assistant reads them (with a [Groq key](connectors.md#voice-notes)).
 
 - **Write like you'd text a person.** "remind me to call the dentist", "what's on tomorrow",
   "find the boiler warranty". No commands needed.
-- **Write again while it's working** and your message joins what it's doing.
+- **Write again while they're working** and your message joins what they're doing.
 - **A reaction is often the whole answer.** Say thanks and you'll get a 👍, not a paragraph.
-- **You see when it's busy.** A line shows what it's doing. It won't send "on it" messages.
+- **You see when they're busy.** A line shows what they're doing. They won't send "on it" messages.
 - **Answer one message** with *Reply*: it's under a message when the mouse is on it, next to *Copy*,
   and on a phone it's there when you hold one.
 - **Files open in igor**: pictures, PDFs, tables, video and sound. Drop yours anywhere on the page.
 - **Say it instead.** The round button sends what you said; the pencil puts the words in the box first.
-- **⌘K finds what was said.**
+- **⌘K finds what was said**, and everything with a name: todos, schedules, watches, errands, notes and files.
 
 With a keyboard, start typing and it goes to the message box. ↑ in an empty one brings back what you said
-last, and Esc stops what it's doing.
+last, and Esc stops what they're doing.
 
 You can also ask from a terminal, and pipe something in. It is the same conversation:
 
@@ -33,16 +33,16 @@ igor ask juniper "did the plumber answer?"     # an assistant by name; otherwise
 git diff | igor ask "anything odd here?"
 ```
 
-When it needs your OK, it asks right there. `--json` is for scripts, and `igor help` has the rest.
+When they need your OK, they ask right there. `--json` is for scripts, and `igor help` has the rest.
 
 ## Background work
 
 Reminders, watches and longer errands run on their own, out of the way. They only message you
 when there's something worth saying: something done, something changed, or a decision for you.
 A check that finds nothing says nothing. The button at the top of each conversation
-("Background, later & todos") lists them, with what came of each: "Wrote to you", "Nothing to say", "Stopped".
-It has a dot when one needs you. Open one to see what it wrote, how it got there and what it was asked; you can
-stop it there while it goes, or try it again when it failed.
+("Background, later & todos") lists them, with what came of each: "Wrote to you", "Done", "Nothing to say", "Stopped".
+It has a dot when one needs you. Open one to see what they wrote, how they got there and what they were asked; you can
+stop it there while it goes, or try it again when it failed. An answer in a chat that failed has **Try again**, too.
 
 It all goes on with igor's window closed, as long as your Mac is on and awake. While the app runs (its icon
 is in the menu bar), a notification tells you when an assistant needs your OK or writes to you by itself.
@@ -55,11 +55,13 @@ macOS asks whether it may show them the first time there is one.
   someone is your go-ahead to message them, in your voice, with what you asked to say.
 - **They ask first** before paying for anything, deleting things for good, and sending anything
   on your behalf from background work. The question comes as a card in the conversation: answer
-  with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
-  **Always** stops it from asking for that one thing, for all assistants; its plugin's page has it back.
+  with its buttons. A yes covers everything on the card. After 30 minutes without an answer it isn’t done,
+  and **Try again** has it ask once more.
+  **Never ask before …** stops that one question, for all assistants; you can turn it back on on the
+  plugin's page.
 
-You can change how careful each assistant is in its settings, under **Asks first**: when it matters
-(the above), always, or never.
+You can change how careful each assistant is in their settings, under **Asks first**: when it matters
+(the above), always, or never. Always means everything that changes something outside igor, whatever you said on a card.
 
 ## Reminders, watches and todos
 
@@ -73,13 +75,13 @@ Ask in plain words:
 >
 > whenever the school writes, add the dates to my calendar
 
-- A reminder at a time becomes a schedule; one without a time becomes a todo.
-- A reminder nudges you once, and once more if you haven't said it's done. Ask if you want it to
+- A reminder at a time becomes a schedule; one without a time becomes a todo. A todo with a time tells you when it's due.
+- A reminder nudges you once, and once more if you haven't said it's done. Ask if you want them to
   keep at it.
 - "Tell me what he says" sets a watch on the reply. You hear about replies that change something,
   not a bare "ok".
 - "Whenever…" sets a watch that goes on until you delete it.
-- Everything an assistant is keeping track of is in the same panel, or just ask it ("what are you watching?").
+- Everything an assistant is keeping track of is in the same panel, or just ask them ("what are you watching?").
   Open one under Later to pause it, run it now, delete it, or see what it did before. **Undo** brings a deleted one back.
 - Under Todos you can also add, change and tick them off yourself.
 
@@ -90,10 +92,10 @@ They don't keep diaries.
 
 - **What everyone knows about you** is in **Settings → You**: your name, timezone and "About you", which is
   `~/.igor/shared/USER.md`. There are shared notes, too, in `~/.igor/shared/memory/`, and each
-  assistant has its own. igor starts out knowing nothing about you: only what you tell it.
+  assistant has their own. igor starts out knowing nothing about you: only what you tell it.
 - **See and edit the notes** under **Memory** in an assistant's settings. Search looks inside them, too, and + makes a
   new one. Or just say "remember that…", "forget…", or "that's wrong, it's…".
-- **Nothing you or they write gets lost.** If an assistant changes a note, "About you" or its instructions while you're writing there, you see
+- **Nothing you or they write gets lost.** If an assistant changes a note, "About you" or their instructions while you're writing there, you see
   their text when you save, and choose **Keep both** or **Use mine**. **History** under a note has every earlier version.
 
 ## The computer
@@ -109,18 +111,24 @@ They use it for whatever no plugin covers: booking forms, shops, portals.
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
   files (with the history of every change) and its health, where its updates are.
 - The first start downloads 2.4 GB. If the computer couldn't start, the page says why, and **Try again** goes on from there.
-- They never buy, pay or send anything as you in the browser without your go-ahead for that
-  exact thing.
+- They're told never to buy, pay or send anything as you in the browser without your go-ahead for that
+  exact thing, and ask for it with a card in the chat, unless **Asks first** says never. igor can't hold them to it there, like it does with plugins: what you sign in to in
+  that browser, they can use.
 
 ## Assistants
 
-Press **New assistant** and give it a name. A picture and what it's for are optional. It says hello, and you
-take it from there: tell it how you'd like it to be, or ask it to draw its own picture.
+Press **New assistant** and give them a name. A picture and what they're for are optional. They say hello, and you
+take it from there: tell them how you'd like them to be, or ask them to draw their own picture.
 
-Its settings have its picture, name and what it's for on top, and a page each for the rest: its instructions (plain text
-you can edit whenever you like), which provider and model it thinks with, when it asks first, the plugins it can use, its
-[Matrix](phone.md#matrix) account, its memory, and what it sees: word for word what it was given the last time it answered. A
+Their settings have their picture, name and what they're for on top, and a page each for the rest: their instructions (plain text
+you can edit whenever you like), which provider and model they think with, when they ask first, the plugins they can use, their
+[Matrix](phone.md#matrix) account, their memory, and what they see: word for word what they were given the last time they answered. A
 choice counts at once. What you type waits for **Save**, or ⌘S.
+
+Instructions and notes are files in `~/.igor/agents` and `~/.igor/shared`. They can be links to each other, but not to files elsewhere on
+your Mac: igor leaves such a link alone, as the assistants' computer could have made it, and its log says so.
+
+Drag them into the order you like, or press Alt with ↑ or ↓ on one.
 
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.
@@ -128,7 +136,7 @@ tidy; they pass each other what's theirs, and what they find comes to you throug
 ## Claude and ChatGPT
 
 Each assistant thinks with one of them. Connect one or both in **Settings → Providers**, and choose in an assistant's settings which
-one it uses. Connecting is one button: it opens their page, you sign in there, and igor notices.
+one they use. Connecting is one button: it opens their page, you sign in there, and igor notices.
 
 On another device, with igor open at its [web address](phone.md#a-web-address), the page can't tell igor by itself. So you bring
 something back:
@@ -180,8 +188,8 @@ Without igor, [age](https://age-encryption.org) opens a backup with the recovery
 ## When something's off
 
 - **Claude or ChatGPT is signed out:** connect it again in **Settings → Providers**, then write to your assistant again.
-- **Its usage limit is reached:** the assistant works again when the limit resets. Until then nothing else answers for it, unless you
-  choose the other provider in its settings.
+- **Its usage limit is reached:** the assistant works again when the limit resets. Until then nothing else answers for them, unless you
+  choose the other provider in their settings.
 - **A plugin doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
   Beeper. What each one needs is in [Plugins](connectors.md).
 - **“Reconnecting…”:** igor can't be reached right now. What you see is from before, and it goes on by itself as soon as igor is back.

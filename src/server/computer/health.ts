@@ -2,8 +2,6 @@
 // 60 s by igor-status; /config/.igor/inventory.json, written daily by igor-inventory), read with
 // one exec each and turned into one calm summary line plus the details. Pure functions here; the
 // computer service does the reading and the actions.
-import fs from 'node:fs'
-import path from 'node:path'
 import type { ComputerHealth, ComputerImageStatus, ComputerStatus, HealthDisk, HealthProcess, HealthSession, InstalledExtra } from '@shared/types'
 
 export const STATUS_FILE = '/run/igor/status.json'
@@ -88,9 +86,9 @@ export function parseSessionList(out: string): Map<string, number> {
 }
 
 const DISK_LABELS: Record<string, { id: HealthDisk['id']; label: string }> = {
-  '/config': { id: 'config', label: 'Home (logins, workspaces, Chrome)' },
-  '/cache': { id: 'cache', label: 'Caches (safe to clear)' },
-  '/': { id: 'vm', label: 'Linux VM disk' },
+  '/config': { id: 'config', label: 'Files and sign-ins' },
+  '/cache': { id: 'cache', label: 'Caches' },
+  '/': { id: 'vm', label: 'Everything' },
 }
 
 export function disksOf(raw: RawStatus): HealthDisk[] {
@@ -157,48 +155,19 @@ export function sessionsOf(raw: RawStatus | null, live: Map<string, number>, loo
 export const longLivedOf = (raw: RawStatus | null): HealthProcess[] =>
   (raw?.longLived ?? []).map((p) => ({ pid: p.pid, user: p.user, name: p.name, command: p.command, ageSeconds: p.ageSeconds, rssBytes: p.rssBytes }))
 
-// ── inventory.json + baking ─────────────────────────────────────────────────
+// ── inventory.json ──────────────────────────────────────────────────────────
 
-export type BakeList = 'apt' | 'uv' | 'npm'
-export const bakeListOf = (kind: InstalledExtra['kind']): BakeList | null => (kind === 'apt' ? 'apt' : kind === 'uv' || kind === 'pipx' ? 'uv' : kind === 'npm' ? 'npm' : null)
-
-/** the line of computer/packages/<list>.txt for an extra */
-export function bakeLine(e: Pick<InstalledExtra, 'kind' | 'name' | 'version'>): string | null {
-  const list = bakeListOf(e.kind)
-  if (!list) return null
-  if (list === 'apt') return /^[a-z0-9][a-z0-9+.-]+$/.test(e.name) ? e.name : null
-  if (!/^(@[a-z0-9._-]+\/)?[A-Za-z0-9._-]+$/.test(e.name)) return null
-  const v = e.version && /^[A-Za-z0-9.+_-]+$/.test(e.version) ? e.version : null
-  if (list === 'npm') return v ? `${e.name}@${v}` : e.name
-  return v ? `${e.name}==${v}` : e.name
-}
-
-/** names already listed in a package list (comments and versions stripped) */
-export function listedNames(text: string, list: BakeList): Set<string> {
-  const out = new Set<string>()
-  for (const raw of text.split('\n')) {
-    const line = raw.replace(/#.*/, '').trim()
-    if (!line) continue
-    const name = list === 'npm' ? line.replace(/(?!^)@.*$/, '') : list === 'uv' ? line.split(/[=<>~![ ]/)[0] : line.split(/\s/)[0]
-    out.add(name.toLowerCase())
-  }
-  return out
-}
-
-export function parseInventory(text: string, lists: Partial<Record<BakeList, string>>): { generatedAt: string | null; items: InstalledExtra[] } {
+export function parseInventory(text: string): { generatedAt: string | null; items: InstalledExtra[] } {
   let j: any
   try {
     j = JSON.parse(text)
   } catch {
     return { generatedAt: null, items: [] }
   }
-  const names = Object.fromEntries((['apt', 'uv', 'npm'] as BakeList[]).map((l) => [l, listedNames(lists[l] ?? '', l)])) as Record<BakeList, Set<string>>
   const items: InstalledExtra[] = []
   const add = (kind: InstalledExtra['kind'], e: any, date: string | null, shadows: string | null = null) => {
     const name = str(e?.name)
-    if (!name) return
-    const bakeInto = bakeListOf(kind)
-    items.push({ kind, name, version: str(e?.version), date, shadows, bakeInto, baked: !!bakeInto && names[bakeInto].has(name.toLowerCase()) })
+    if (name) items.push({ kind, name, version: str(e?.version), date, shadows })
   }
   for (const e of arr(j.apt)) add('apt', e, str(e?.installedOn))
   for (const e of arr(j.uv)) add('uv', e, null)
@@ -206,36 +175,6 @@ export function parseInventory(text: string, lists: Partial<Record<BakeList, str
   for (const e of arr(j.pipx)) add('pipx', e, null)
   for (const e of arr(j.localBin)) add('bin', e, str(e?.modifiedOn), str(e?.shadows))
   return { generatedAt: str(j.generatedAt), items }
-}
-
-/** computer/packages of the igor checkout can be written (else "Bake into image" is hidden) */
-export function packagesWritable(dir: string): boolean {
-  try {
-    fs.accessSync(dir, fs.constants.W_OK)
-    for (const l of ['apt', 'uv', 'npm']) fs.accessSync(path.join(dir, `${l}.txt`), fs.constants.W_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * Adds the extra to computer/packages/<list>.txt (atomically, kept as is when already listed).
- * Returns the file (relative to the checkout), the line and whether it was added.
- */
-export function bakeInto(dir: string, e: Pick<InstalledExtra, 'kind' | 'name' | 'version'>): { file: string; line: string; added: boolean } {
-  const list = bakeListOf(e.kind)
-  const line = bakeLine(e)
-  if (!list || !line) throw new Error("This one can't be baked into the image (only apt, uv, pipx and npm installs can).")
-  const file = path.join(dir, `${list}.txt`)
-  const text = fs.readFileSync(file, 'utf8')
-  const rel = `computer/packages/${list}.txt`
-  if (listedNames(text, list).has(e.name.toLowerCase())) return { file: rel, line, added: false }
-  const next = `${text.replace(/\n*$/, '\n')}${line}\n`
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, next)
-  fs.renameSync(tmp, file)
-  return { file: rel, line, added: true }
 }
 
 // ── the summary line ────────────────────────────────────────────────────────

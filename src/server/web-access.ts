@@ -1,5 +1,5 @@
 // igor's address on the web (Settings → Web access): a Cloudflare Tunnel to this machine with Cloudflare Access
-// in front. igor checks every visitor's Access sign-in itself (http/auth.ts); this is the four values that takes,
+// in front. igor checks every visitor's Access sign-in itself (http/auth.ts); this is the values that takes,
 // and whether they work.
 import type { RemoteAccess, WebAccess, WebAccessCheck } from '@shared/types'
 import { savedSettings, updateSettings } from './config'
@@ -8,10 +8,11 @@ import { kvGet, kvSet } from './db'
 export class WebAccessError extends Error {}
 
 const VISIT = 'web-access.last-visit'
+const READABLE = 'web-access.screen-reads'
 
 export function remoteAccess(): RemoteAccess {
   const s = savedSettings()
-  return { publicUrl: s.publicUrl ?? '', teamDomain: s.access?.teamDomain ?? '', aud: s.access?.aud ?? '', viewUrl: s.computer?.viewOrigin ?? '' }
+  return { publicUrl: s.publicUrl ?? '', teamDomain: s.access?.teamDomain ?? '', aud: s.access?.aud ?? '', viewAud: s.access?.viewAud ?? '', viewUrl: s.computer?.viewOrigin ?? '' }
 }
 
 export const webAccess = (): WebAccess => ({ remote: remoteAccess(), lastVisitAt: kvGet<string>(VISIT) })
@@ -23,6 +24,9 @@ export function noteVisit(now = Date.now()) {
   noted = now
   kvSet(VISIT, new Date(now).toISOString())
 }
+
+/** The screen's page, which belongs to the assistants, says whether it can read the sign-in it was opened with. */
+export const noteScreenReads = (readable: boolean) => kvSet(READABLE, readable)
 
 const isLocalName = (host: string) => host === 'localhost' || /\.(local|localhost|internal)$/.test(host) || /^[\d.]+$/.test(host) || host.startsWith('[') || !host.includes('.')
 
@@ -61,12 +65,12 @@ function viewAddress(text: string, publicUrl: string): string {
 
 /** What somebody typed, as igor needs it. Throws with what to fix. */
 export function cleanRemoteAccess(input: RemoteAccess): RemoteAccess {
-  const [publicUrl, teamDomain, aud, viewUrl] = [input.publicUrl, input.teamDomain, input.aud, input.viewUrl].map((v) => v.trim())
-  if (!publicUrl && !teamDomain && !aud && !viewUrl) return { publicUrl, teamDomain, aud, viewUrl }
+  const [publicUrl, teamDomain, aud, viewAud, viewUrl] = [input.publicUrl, input.teamDomain, input.aud, input.viewAud, input.viewUrl].map((v) => v.trim())
+  if (!publicUrl && !teamDomain && !aud && !viewUrl) return { publicUrl, teamDomain, aud, viewAud: '', viewUrl }
   const missing = [!publicUrl && 'igor’s address', !teamDomain && 'the team domain', !aud && 'the audience tag'].filter(Boolean)
   if (missing.length) throw new WebAccessError(`Still missing: ${missing.join(' and ')}. Without Cloudflare Access igor lets nobody in from outside.`)
   const igor = address(publicUrl, 'igor’s address')
-  return { publicUrl: igor, teamDomain: team(teamDomain), aud: tag(aud), viewUrl: viewUrl && viewAddress(viewUrl, igor) }
+  return { publicUrl: igor, teamDomain: team(teamDomain), aud: tag(aud), viewAud: viewUrl && viewAud && tag(viewAud), viewUrl: viewUrl && viewAddress(viewUrl, igor) }
 }
 
 /** Counts at once: nothing has to be restarted. */
@@ -74,10 +78,11 @@ export function saveRemoteAccess(input: RemoteAccess): WebAccess {
   const r = cleanRemoteAccess(input)
   updateSettings({
     publicUrl: r.publicUrl,
-    access: { teamDomain: r.teamDomain, aud: r.aud },
-    computer: { viewOrigin: r.viewUrl, viewHost: r.viewUrl && new URL(r.viewUrl).hostname },
+    access: { teamDomain: r.teamDomain, aud: r.aud, viewAud: r.viewAud },
+    computer: { viewOrigin: r.viewUrl },
   })
   kvSet(VISIT, null)
+  kvSet(READABLE, null)
   noted = 0
   return webAccess()
 }
@@ -116,23 +121,30 @@ async function guarded(url: string, r: Pick<RemoteAccess, 'teamDomain' | 'aud'>,
 
 /**
  * igor's address is all it takes: the sign-in page in front of it names the team and the application. Gives all the values
- * as igor needs them (`aud` is empty when it has to be asked for). Throws with what to fix.
+ * as igor needs them (`aud` is empty when it has to be asked for). The screen's may have an application of its own. Throws with what to fix.
  */
-export async function lookAtRemoteAccess(input: Omit<RemoteAccess, 'teamDomain'>, get: Fetch = fetch): Promise<RemoteAccess> {
+export async function lookAtRemoteAccess(input: Omit<RemoteAccess, 'teamDomain' | 'viewAud'>, get: Fetch = fetch): Promise<RemoteAccess> {
   const publicUrl = address(input.publicUrl.trim(), 'igor’s address')
   const viewUrl = input.viewUrl.trim() && viewAddress(input.viewUrl.trim(), publicUrl)
   const aud = input.aud.trim() && tag(input.aud.trim())
   const at = await guarded(publicUrl, { teamDomain: '', aud }, get)
-  const r = { publicUrl, teamDomain: team(at.team), aud: aud || (at.aud && tag(at.aud)), viewUrl }
-  if (viewUrl) await guarded(viewUrl, r, get)
-  return r
+  const r = { publicUrl, teamDomain: team(at.team), aud: aud || (at.aud && tag(at.aud)), viewAud: '', viewUrl }
+  if (!viewUrl) return r
+  const view = await guarded(viewUrl, { teamDomain: r.teamDomain, aud: '' }, get)
+  return { ...r, viewAud: view.aud && view.aud !== r.aud ? tag(view.aud) : '' }
 }
+
+/** With one application for both addresses, the sign-in of the screen's opens igor, too. */
+const readable = (r: RemoteAccess): WebAccessCheck => ({
+  ok: false,
+  text: `What runs in the computer could read your Cloudflare sign-in from its screen, and open igor with it. Switch on HttpOnly in the cookie settings of your Access application, sign out at ${new URL(r.publicUrl).hostname}/cdn-cgi/access/logout, and open the screen again.`,
+})
 
 /** Does what's saved work? */
 export async function checkRemoteAccess(r: RemoteAccess = remoteAccess(), get: Fetch = fetch): Promise<WebAccessCheck[]> {
   if (!r.publicUrl) return [{ ok: false, text: 'igor has no address on the web yet.' }]
-  const check = (url: string, what: string) =>
-    guarded(url, r, get).then(
+  const check = (url: string, what: string, aud: string) =>
+    guarded(url, { ...r, aud }, get).then(
       ({ host }) => ({ ok: true, text: `${what} is at ${host}, behind your Cloudflare sign-in.` }),
       (e: Error) => ({ ok: false, text: e.message }),
     )
@@ -143,6 +155,6 @@ export async function checkRemoteAccess(r: RemoteAccess = remoteAccess(), get: F
     } catch {}
     return { ok: false, text: `Cloudflare doesn’t know the team ${new URL(r.teamDomain).hostname}, or igor can’t reach it now.` }
   }
-  const [known, igor, view] = await Promise.all([keys(), check(r.publicUrl, 'igor'), r.viewUrl ? check(r.viewUrl, 'The computer’s screen') : null])
-  return [known, igor, view].filter((c) => c !== null)
+  const [known, igor, view] = await Promise.all([keys(), check(r.publicUrl, 'igor', r.aud), r.viewUrl ? check(r.viewUrl, 'The computer’s screen', r.viewAud || r.aud) : null])
+  return [known, igor, view, r.viewUrl && !r.viewAud && kvGet<boolean>(READABLE) ? readable(r) : null].filter((c) => c !== null)
 }

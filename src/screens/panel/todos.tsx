@@ -252,7 +252,7 @@ function Day({ due, onChange }: { due: string | null; onChange: (due: string | n
         ['Today', today],
         ['Tomorrow', tomorrow],
       ].map(([label, day]) => (
-        <Button key={label} size="sm" variant={it?.day === day ? 'primary' : 'outline'} onPress={() => set(day)}>
+        <Button key={label} size="sm" pressed={it?.day === day} variant={it?.day === day ? 'primary' : 'outline'} onPress={() => set(day)}>
           {label}
         </Button>
       ))}

@@ -6,8 +6,9 @@ import path from 'node:path'
 import { npmName } from '@shared/npm'
 import { Manifest } from '@shared/plugin'
 import type { ConnectorLink, ConnectorState } from '@shared/types'
-import { HOME, paths } from '../config'
+import { HOME, paths, writeAtomic } from '../config'
 import type { ConnectorEvent } from '../services'
+import { sharedPath } from '../shared-folders'
 import type { JsonSchema, ToolContext, ToolResult } from '../tools/types'
 import type { ConnectFlow } from '../flow'
 import type { McpLaunch, McpTool } from './mcp-client'
@@ -48,7 +49,7 @@ export interface NativeTool {
   inputSchema: JsonSchema
   /** what it does, when the manifest can't say it */
   annotations?: McpTool['annotations']
-  describe?(args: any): string
+  describe?(args: any): string | Promise<string>
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** overall deadline for one call (default 240 s); the registry limit is set just above it */
   timeoutMs?: number
@@ -72,7 +73,7 @@ export interface McpSpec {
   /** rewrite an upstream tool's description (`about` in the manifest replaces it) */
   descriptions?: Record<string, (upstream: string) => string>
   /** one-line approval summaries per upstream tool, for what `line` in the manifest can't say */
-  describe?: Record<string, (args: any) => string>
+  describe?: Record<string, (args: any) => string | Promise<string>>
   /** rewrite a tool's result (e.g. copy a downloaded file into igor's files folder) */
   transform?: Record<string, (r: ToolResult) => ToolResult | Promise<ToolResult>>
 }
@@ -178,15 +179,7 @@ export function writePrivateJson(file: string, value: unknown) {
   const dir = path.dirname(file)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.chmodSync(dir, 0o700)
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
-    fs.chmodSync(tmp, 0o600)
-    fs.renameSync(tmp, file)
-  } catch (e) {
-    fs.rmSync(tmp, { force: true })
-    throw e
-  }
+  writeAtomic(file, JSON.stringify(value, null, 2) + '\n', 0o600)
 }
 
 /** "~/x" → "<home>/x" (paths typed in settings) */
@@ -212,6 +205,7 @@ export const fail = (msg: string): ToolResult => ({ content: [{ type: 'text', te
 /** A fresh private folder for files a connector downloads (~/.igor/files/<id>/<stamp>). */
 export function downloadDir(id: string): string {
   const dir = path.join(paths.files, 'connectors', id, `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`)
+  if (!sharedPath(dir)) throw new Error(`The folder for downloads (${path.join(paths.files, 'connectors', id)}) is a link to somewhere else.`)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
 }
@@ -233,7 +227,7 @@ export function checkLocalFile(p: unknown, maxBytes = 25_000_000): string {
     }
   })
   if (!roots.some((r) => real === r || real.startsWith(r + path.sep))) {
-    throw new Error(`Can only use files from igor's files folder (${paths.files}) or a temp folder; ${p} is outside them.`)
+    throw new Error(`Can only use files from igor’s files folder (${paths.files}) or a temp folder; ${p} is outside them.`)
   }
   const st = fs.statSync(real)
   if (!st.isFile()) throw new Error(`${p} is not a file.`)
@@ -258,9 +252,9 @@ export async function fetchWithTimeout(url: string | URL, init: RequestInit & { 
   try {
     return await fetch(url, { redirect: 'error', ...rest, signal })
   } catch (e) {
-    if ((e as Error).name === 'TimeoutError') throw new Error(`${what} didn't answer within ${Math.round(timeoutMs / 1000)}s.`)
+    if ((e as Error).name === 'TimeoutError') throw new Error(`${what} didn’t answer within ${Math.round(timeoutMs / 1000)}s.`)
     if ((e as Error).name === 'AbortError') throw new Error('Stopped.')
-    throw new Error(`Couldn't reach ${what}.`)
+    throw new Error(`Couldn’t reach ${what}.`)
   }
 }
 
@@ -268,10 +262,10 @@ export async function fetchWithTimeout(url: string | URL, init: RequestInit & { 
 export function explainNpm(lines: string[], pkg?: string): string | null {
   const text = lines.filter((l) => /^npm (error|err!)|^error: (GET http|\w+ downloading |No version matching|could not determine)/i.test(l)).join('\n')
   if (!text) return null
-  if (/\bE404\b|^error: GET .* 404$/m.test(text)) return pkg ? `There's no package called ${npmName(pkg)} on npm. Check its name.` : "npm doesn't have that package. Check its name."
-  if (/\bETARGET\b|No (matching )?version/i.test(text)) return pkg ? `${npmName(pkg)} has no version like that on npm: ${pkg}.` : "npm doesn't have that version of the package."
-  if (/could not determine executable/i.test(text)) return `${pkg ?? 'That package'} isn't something that can be run. Check its docs for the package of its MCP server.`
+  if (/\bE404\b|^error: GET .* 404$/m.test(text)) return pkg ? `There’s no package called ${npmName(pkg)} on npm. Check its name.` : 'npm doesn’t have that package. Check its name.'
+  if (/\bETARGET\b|No (matching )?version/i.test(text)) return pkg ? `${npmName(pkg)} has no version like that on npm: ${pkg}.` : 'npm doesn’t have that version of the package.'
+  if (/could not determine executable/i.test(text)) return `${pkg ?? 'That package'} isn’t something that can be run. Check its docs for the package of its MCP server.`
   if (/\b(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH)\b|^error: \w+ downloading /m.test(text))
-    return "npm couldn't be reached to download it. Check this Mac's internet connection."
+    return 'npm couldn’t be reached to download it. Check this Mac’s internet connection.'
   return null
 }

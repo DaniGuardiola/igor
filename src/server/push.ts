@@ -1,6 +1,6 @@
 // Notifications on the owner's phones: an assistant wrote, needs an OK or a hand on the computer, or something went wrong.
 // It waits a moment first, so what is read or answered right away never rings, and goes away on the phone once it is
-// read or answered anywhere. igor sends them itself, encrypted (Web Push, with a key of its own): the phone's push service
+// read, answered or done anywhere. igor sends them itself, encrypted (Web Push, with a key of its own): the phone's push service
 // sees when, and how big.
 import * as webpush from 'web-push'
 import type { PhoneNews, PhonePush } from '@shared/api'
@@ -15,6 +15,7 @@ import { APPROVAL_TIMEOUT_MS } from './tools/approvals'
 
 const log = logger('push')
 
+const MINUTE = 60_000
 const DAY = 86_400_000
 /** who sends it, for the push service */
 const SUBJECT = 'https://github.com/DaniGuardiola/igor'
@@ -116,21 +117,22 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
 
     for (let i = 0; i < gone.length; i += GONE_AT_ONCE) tell({ gone: gone.slice(i, i + GONE_AT_ONCE) }, { urgency: 'normal', until: now + DAY })
     for (const w of ripe.reverse()) {
-      const { name, avatar, mainThreadId } = w.agent
-      const base = { id: w.id, chat: mainThreadId, from: name, avatar, path: pathOf(w), at: w.at }
+      const { name, avatar, folder = name, mainThreadId } = w.agent
+      const base = { id: w.id, chat: mainThreadId, from: name, avatar, folder, path: pathOf(w), at: w.at }
       if (w.kind === 'approval') {
         const until = Date.parse(w.at) + APPROVAL_TIMEOUT_MS
         tell(
           { ...base, kind: 'approval', text: cut(w.title.replace(/[\p{L}\p{N})”]$/u, '$&?'), DETAIL / 2), detail: cut(w.detail, DETAIL), until: new Date(until).toISOString() },
           { urgency: 'high', until },
         )
-      } else {
+      } else if (w.kind === 'todo') tell({ ...base, kind: 'message', text: cut(w.text, TEXT) }, { urgency: 'high', until: now + DAY })
+      else {
         const hand = w.parts.some((p) => p.type === 'action' && p.action === 'take_over')
         tell({ ...base, kind: hand ? 'takeover' : 'message', text: summary(w.parts, TEXT) }, { urgency: 'high', until: now + DAY })
       }
     }
-    const next = Math.min(...fresh.filter((f) => f.at > now).map((f) => f.at))
-    if (next !== Infinity) soon(next - now)
+    // nothing happens in igor when the time of a todo comes
+    soon(Math.min(MINUTE, ...fresh.filter((f) => f.at > now).map((f) => f.at - now)))
   }
 
   /** the earliest wins */

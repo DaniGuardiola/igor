@@ -14,8 +14,7 @@ import type { FakeStep, FakeTurn } from '../threads/fake-brain'
 import { canonicalMemoryPath } from './folder'
 import { avatarFile } from './agents'
 
-const SVG = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#2a9d8f"/></svg>'
-const svgData = (svg = SVG) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 const idle = (k: ReturnType<typeof makeServices>, threadId: string) => waitFor(() => !k.s.conversation.isRunning(threadId), 3000, 'run end')
 
 /** services whose agents also get their self-edit tools */
@@ -68,7 +67,7 @@ test("the owner's edits reach the agent at its next turn; its own edits don't", 
     await k.s.agents.update(agent.id, { name: 'Ana' }, { by: 'agent' })
     assert.deepEqual(k.s.agents.takeNotes(agent.id), {})
 
-    await k.s.agents.update(agent.id, { name: 'Ada', description: 'Runs errands', avatar: svgData() }, { by: 'owner' })
+    await k.s.agents.update(agent.id, { name: 'Ada', description: 'Runs errands', avatar: `data:image/png;base64,${PNG}` }, { by: 'owner' })
     await k.s.agents.update(agent.id, { name: 'Adele', instructions: 'Be brief.', connectors: ['mail'] }, { by: 'owner' })
 
     await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'web' })
@@ -88,54 +87,40 @@ test("the owner's edits reach the agent at its next turn; its own edits don't", 
     await k.s.conversation.post(agent.mainThreadId, { text: 'again', source: 'web' })
     await idle(k, agent.mainThreadId)
     assert.doesNotMatch(k.brain.stats.inputs.at(-1)!.text, /changes the owner made/)
-    // untouched default instructions follow the name; written ones don't
-    const fresh = await k.s.agents.create({ name: 'Fresh', description: '', instructions: '', brain: 'claude' })
-    const defaults = k.s.agents.readInstructions(fresh.id)
-    await k.s.agents.update(fresh.id, { name: 'Fresher' })
-    assert.equal(k.s.agents.readInstructions(fresh.id), defaults.replace(/Fresh\b/g, 'Fresher'))
     assert.equal(k.s.agents.readInstructions(agent.id), 'Be brief.\n')
   } finally {
     await k.dispose()
   }
 })
 
-test('pictures: SVGs are sanitized, kept in a history, reusable, and only the agent’s own', async () => {
+test('pictures: kept in a history, reusable, and only the agent’s own', async () => {
   const k = services()
   try {
     const a = await k.s.agents.create({ name: 'Pic', description: '', instructions: '', brain: 'claude' })
     const b = await k.s.agents.create({ name: 'Other Pic', description: '', instructions: '', brain: 'claude' })
-    const drawn = await k.s.agents.update(
-      a.id,
-      { avatar: svgData('<svg viewBox="0 0 10 10"><script>x</script><rect width="9" height="9" onclick="x()"/></svg>') },
-      { by: 'agent', avatarKind: 'drawn' },
-    )
-    assert.match(drawn.avatar!, /^\/avatars\/pic\/d-[a-z0-9]+\.svg$/)
-    const file = avatarFile(drawn.avatar!.slice(9))!
-    assert.equal(file.mime, 'image/svg+xml')
-    const saved = fs.readFileSync(file.path, 'utf8')
-    assert.doesNotMatch(saved, /script|onclick/)
-    assert.match(saved, /<rect width="9" height="9"\/>/)
-
-    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    // one it drew, from when those were SVGs
+    const drawn = '/avatars/pic/d-1.svg'
+    fs.mkdirSync(path.join(k.s.agents.dir(a), 'avatars'))
+    fs.writeFileSync(path.join(k.s.agents.dir(a), 'avatars', 'd-1.svg'), '<svg viewBox="0 0 10 10"/>')
+    assert.equal(avatarFile(drawn.slice(9))!.mime, 'image/svg+xml')
     await new Promise((r) => setTimeout(r, 5))
+    const png = `data:image/png;base64,${PNG}`
     const up = await k.s.agents.update(a.id, { avatar: png }, { by: 'owner' })
     let opts = k.s.agents.avatars(a.id)
     assert.deepEqual(
-      opts.map((o) => [o.kind, o.current]),
+      opts.map((o) => [o.url, o.current]),
       [
-        ['uploaded', true],
-        ['drawn', false],
+        [up.avatar, true],
+        [drawn, false],
       ],
     )
-    assert.equal(opts[0].url, up.avatar)
     // pick the drawing again by its URL
-    const again = await k.s.agents.update(a.id, { avatar: drawn.avatar })
-    assert.equal(again.avatar, drawn.avatar)
-    await assert.rejects(k.s.agents.update(b.id, { avatar: drawn.avatar }), /isn't one of this assistant's/)
-    await assert.rejects(k.s.agents.update(a.id, { avatar: 'data:image/png;base64,AAAA' }), /isn't a PNG/)
-    await assert.rejects(k.s.agents.update(a.id, { avatar: svgData('<svg><foo/></svg>') }), /nothing to show/)
+    assert.equal((await k.s.agents.update(a.id, { avatar: drawn })).avatar, drawn)
+    await assert.rejects(k.s.agents.update(b.id, { avatar: drawn }), /isn’t one of this assistant’s/)
+    await assert.rejects(k.s.agents.update(a.id, { avatar: 'data:image/png;base64,AAAA' }), /isn’t a PNG/)
+    await assert.rejects(k.s.agents.update(a.id, { avatar: 'data:image/svg+xml,<svg/>' }), /must be a PNG, JPEG, GIF or WebP/)
     // no more than 12 kept, the current one always
-    for (let i = 0; i < 14; i++) await k.s.agents.update(a.id, { avatar: svgData(`<svg viewBox="0 0 10 10"><circle r="${i + 1}"/></svg>`) }, { by: 'agent', avatarKind: 'drawn' })
+    for (let i = 0; i < 14; i++) await k.s.agents.update(a.id, { avatar: png }, { by: 'agent' })
     opts = k.s.agents.avatars(a.id)
     assert.equal(opts.length, 12)
     assert.equal(opts.filter((o) => o.current).length, 1)
@@ -148,7 +133,7 @@ test('pictures: SVGs are sanitized, kept in a history, reusable, and only the ag
   }
 })
 
-test('self-edit tools: profile, picture, instructions, owner profile', async () => {
+test('self-edit tools: profile, picture, owner profile', async () => {
   resetOwner()
   const k = services()
   try {
@@ -161,36 +146,29 @@ test('self-edit tools: profile, picture, instructions, owner profile', async () 
 
     assert.equal((await run('update_profile', {})).isError, true)
     assert.equal((await run('update_profile', { name: ' ' })).isError, true)
-    let r = await run('update_profile', { name: 'Robin', description: 'Keeps the house running', avatar: { svg: SVG } })
+    let r = await run('update_profile', { name: 'Robin', description: 'Keeps the house running' })
     assert.equal(r.isError, undefined, txt(r))
     const a = k.s.agents.get(made.id)!
     assert.equal(a.name, 'Robin')
     assert.equal(a.slug, 'robin')
     assert.equal(a.description, 'Keeps the house running')
-    assert.match(a.avatar!, /\/d-[a-z0-9]+\.svg$/)
     assert.ok(changed > 0, 'agents.changed was published (Matrix and the web follow it)')
-    assert.match(txt(await run('update_profile', { avatar: { svg: '<svg><script/></svg>' } })), /nothing to show/)
     assert.equal((await run('update_profile', { avatar: { file: '/etc/hosts' } })).isError, true)
     const pic = path.join(testHome, 'files', 'pic.png')
     fs.mkdirSync(path.dirname(pic), { recursive: true })
-    fs.writeFileSync(pic, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+    fs.writeFileSync(pic, Buffer.from(PNG, 'base64'))
     r = await run('update_profile', { avatar: { file: pic } })
     assert.equal(r.isError, undefined, txt(r))
     assert.match(k.s.agents.get(made.id)!.avatar!, /\/u-[a-z0-9]+\.png$/)
     assert.equal((await run('update_profile', { avatar: null })).isError, undefined)
     assert.equal(k.s.agents.get(made.id)!.avatar, null)
 
-    assert.equal((await run('update_instructions', { instructions: 'x'.repeat(20_001) })).isError, true)
-    assert.equal((await run('update_instructions', { instructions: '# Robin\nCalm and tidy.' })).isError, undefined)
-    assert.equal(k.s.agents.readInstructions(made.id), '# Robin\nCalm and tidy.\n')
-
     assert.match(txt(await run('set_owner_profile', { timezone: 'Mars/Base' })), /not a known timezone/)
     assert.equal((await run('set_owner_profile', { timezone: 'Europe/Madrid' })).isError, undefined)
     assert.equal(settings().owner.name, '', 'a timezone alone saves no name')
-    assert.equal((await run('set_owner_profile', { name: 'Sam', about: 'Likes trains.' })).isError, undefined)
+    assert.equal((await run('set_owner_profile', { name: 'Sam' })).isError, undefined)
     assert.equal(settings().owner.name, 'Sam')
     assert.equal(settings().owner.timezone, 'Europe/Madrid')
-    assert.equal(fs.readFileSync(path.join(testHome, 'shared', 'USER.md'), 'utf8'), 'Likes trains.\n')
 
     assert.deepEqual(k.s.agents.takeNotes(made.id), {}, 'its own edits make no notes')
     off()
@@ -207,7 +185,7 @@ test('show_action: a checked card in the reply, an igor.action event, and a line
           { text: 'You could connect your calendar.' },
           { tool: 'show_action', args: { action: 'open_connector', target: 'nope', title: 'Calendar' } },
           { tool: 'show_action', args: { action: 'sign_in_brain', target: 'chatgpt', title: '  Sign in to ChatGPT ', note: 'It takes a minute.' } },
-          { tool: 'show_action', args: { action: 'add_connector', target: 'ignored', title: 'x'.repeat(61) } },
+          { tool: 'show_action', args: { action: 'add_connector', target: 'calendar', title: 'x'.repeat(61) } },
           { text: 'Tap it when you like.' },
         ]
       : [{ text: 'ok' }],
@@ -352,7 +330,7 @@ test("the owner's change notes survive a turn that fails", async () => {
   const k = services()
   try {
     const agent = await k.s.agents.create({ name: 'Nell', description: '', instructions: '', brain: 'claude' })
-    await k.s.agents.update(agent.id, { avatar: svgData() }, { by: 'owner' })
+    await k.s.agents.update(agent.id, { avatar: `data:image/png;base64,${PNG}` }, { by: 'owner' })
     k.brain.o.failOpen = 'Claude is signed out.'
     await k.s.conversation.post(agent.mainThreadId, { text: 'hi', source: 'web' })
     await idle(k, agent.mainThreadId)
@@ -390,15 +368,15 @@ test('show_action takes a connection by its name, and a miss gets what is close 
     const agent = await k.s.agents.create({ name: 'Cardy', description: '', instructions: '', brain: 'claude' })
     const show = selfTools(k.s, agent).find((t) => t.name === 'show_action')!
     const said = async (target: string) => {
-      const r = await show.run({ action: 'open_connector', target, title: 'Connect it' }, { userInitiated: true } as never)
+      const r = await show.run({ action: 'open_connector', target, title: 'Connect it' }, { trigger: 'web' } as never)
       return (r.content[0] as { text: string }).text
     }
     for (const it of ['calendar', 'Proton Calendar', 'proton calendar', 'Home Assistant', 'Café']) assert.match(await said(it), /is in your reply/, it)
     assert.equal((normalizeAction({ action: 'open_connector', target: 'Proton Calendar', title: 'x' }) as ActionPart).target, 'calendar', 'and that is where the card leads')
-    assert.equal(await said('日記'), 'No connection "日記".')
-    assert.equal(await said('Google Calendar'), 'No connection "Google Calendar". Close to it (id: name): calendar: Proton Calendar.')
+    assert.equal(await said('日記'), 'No plugin "日記".')
+    assert.equal(await said('Google Calendar'), 'No plugin "Google Calendar". Close to it (id: name): calendar: Proton Calendar.')
     assert.equal((await said('music')).split(': Plugin').length, 6, 'five at most')
-    assert.equal(await said('zzz'), 'No connection "zzz".')
+    assert.equal(await said('zzz'), 'No plugin "zzz".')
   } finally {
     await k.dispose()
   }

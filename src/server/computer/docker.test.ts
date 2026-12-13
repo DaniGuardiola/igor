@@ -69,7 +69,7 @@ test('runArgs: same-path binds of agents, shared and files; runtime read-only; n
     [paths.agents, paths.shared, paths.files, path.join(paths.repo, 'computer/runtime')],
   )
   const sources = bindsOut.map((m) => m.match(/source=([^,]+)/)![1])
-  const forbidden = [paths.secrets, paths.providers, paths.connectors, paths.channels, paths.logs, paths.db, paths.settings, paths.home, HOME]
+  const forbidden = [paths.secrets, paths.connectors, paths.channels, paths.logs, paths.db, paths.settings, paths.home, HOME]
   for (const src of sources) {
     for (const f of forbidden) {
       assert.notEqual(src, f, `${f} must never be mounted`)

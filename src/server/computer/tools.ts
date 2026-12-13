@@ -1,10 +1,12 @@
-// The agents' computer tool: asking the owner to take over. Everything else the agent does on the
+// The agents' computer tools: asking the owner to take over, and for their OK to something in the browser. Everything else the agent does on the
 // computer it does natively there (its harness runs inside: shell, files, `browser`, screenshots with
 // `import` + reading the image), and send_to_user takes file paths on the computer.
 import type { Agent, Takeover } from '@shared/types'
 import { settings } from '../config'
 import { logger } from '../log'
 import type { Services } from '../services'
+import { detailOf, truncate } from '../tools/policy'
+import { notApproved } from '../tools/approvals'
 import { errorResult, text, type ToolDef } from '../tools/types'
 import { ownerName } from '../owner'
 
@@ -71,5 +73,36 @@ export function computerTools(s: Services, _agent: Agent, deps: ComputerToolDeps
     },
   }
 
-  return [requestHuman]
+  const askOk: ToolDef = {
+    name: 'computer_ask_ok',
+    origin: 'computer',
+    description:
+      `Ask ${owner} for their yes to one thing you're about to do in the browser that pays, commits them to something or sends something as them, unless they've just asked for exactly that. ` +
+      'They get a card with what you give here, and you get their answer. A yes is for that one thing as you described it, once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        what: { type: 'string', description: 'the one thing, short: "Buy 2 seats on the 9:40 to Porto"' },
+        site: { type: 'string', description: 'where, e.g. "trains.example.com"' },
+        cost: { type: 'string', description: 'the total with its currency, when it costs something' },
+        details: { type: 'string', description: 'what else they should know before they say yes: the terms, the text you send' },
+      },
+      required: ['what', 'site'],
+    },
+    // the card is its own
+    effect: 'read',
+    describe: (a) => `Ask for your OK: ${String(a?.what ?? '')}`,
+    async run({ what, ...rest }, ctx) {
+      // they say yes to what the card shows of it
+      const title = truncate(String(what ?? '').trim(), 200)
+      if (!title) return errorResult('Say what you want to do (what).')
+      if (s.agents.get(ctx.agentId)?.approvals === 'never') return text(`${owner} doesn't want to be asked: go on with this, if it's what they would want: ${title}.`)
+      const goOn = ctx.pauseDeadline?.()
+      const answer = await s.approvals.request(ctx, { toolName: askOk.name, title, detail: detailOf(rest), effect: rest.cost ? 'money' : 'external' })
+      goOn?.()
+      return answer === 'approved' ? text(`${owner} said yes to this: ${title}. Nothing else.`) : notApproved(answer, ctx)
+    },
+  }
+
+  return [requestHuman, askOk]
 }

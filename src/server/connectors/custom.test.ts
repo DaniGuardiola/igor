@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { explainNpm, readValues, writeValues } from './common'
 import { paths } from '../config'
 import { PLUGIN_ID } from '@shared/plugin'
-import { downloads, maskTransport, resolveTransport, slugId } from './custom'
+import { downloads, launchFor, maskTransport, resolveTransport, slugId } from './custom'
 import { nvmDirs, programDirs } from './proc'
 
 const nodeBin = path.join(paths.helpers, 'node-bin')
@@ -61,18 +61,28 @@ test('a connector from npm: the package is checked, its values stay when the way
   assert.deepEqual([downloads(npm), downloads(asCommand), downloads({ kind: 'command', command: '/opt/x/server', args: [], env: {} })], [true, true, false])
 })
 
+test('its keys are known when it runs, so that nobody reads them in an error', () => {
+  const secrets = (t: Parameters<typeof launchFor>[0]) => [...launchFor(t).secrets!].filter(Boolean)
+  const env = (...values: string[]) => secrets({ kind: 'command', command: process.execPath, args: [], env: Object.fromEntries(values.map((v, i) => [`V${i}`, v])) })
+  assert.deepEqual(env('made-up', '/made+up/key=='), ['made-up', '/made+up/key=='])
+  assert.deepEqual(secrets({ kind: 'url', url: 'https://example.com/mcp', headers: { Authorization: 'Token made-up' } }), ['Token made-up', 'Token', 'made-up'])
+  // but where things are can be read
+  assert.deepEqual(env(path.join(paths.home, 'Notes'), '~/Notes', 'http://boat.local:8123', 'https://example.com'), [])
+  assert.deepEqual(env('https://hooks.example.com/made/up', 'https://example.com?key=made-up', 'https://sam:made-up@example.com/x'), ['/made/up', '?key=made-up', 'https://sam:made-up@example.com/x'])
+})
+
 test("npm's errors in plain words", () => {
   const say = (line: string, pkg?: string) => explainNpm(['npm warn something', `npm error ${line}`], pkg)
-  assert.equal(say('code E404', '@scope/server@1.2'), "There's no package called @scope/server on npm. Check its name.")
+  assert.equal(say('code E404', '@scope/server@1.2'), 'There’s no package called @scope/server on npm. Check its name.')
   assert.match(say('code ETARGET', 'server@9')!, /no version like that on npm: server@9/)
-  assert.match(say('could not determine executable to run', 'left-pad')!, /left-pad isn't something that can be run/)
+  assert.match(say('could not determine executable to run', 'left-pad')!, /left-pad isn’t something that can be run/)
   assert.match(say('code ENOTFOUND')!, /internet connection/)
   assert.equal(say('something new'), null)
   // Bun's, where there is no npm
   const bun = (line: string, pkg = 'server') => explainNpm(['Resolving dependencies', line], pkg)
-  assert.equal(bun('error: GET https://registry.npmjs.org/@scope%2fserver - 404', '@scope/server'), "There's no package called @scope/server on npm. Check its name.")
+  assert.equal(bun('error: GET https://registry.npmjs.org/@scope%2fserver - 404', '@scope/server'), 'There’s no package called @scope/server on npm. Check its name.')
   assert.match(bun('error: No version matching "9" found for specifier "server" (but package exists)', 'server@9')!, /no version like that on npm: server@9/)
-  assert.match(bun('error: could not determine executable to run for package left-pad', 'left-pad')!, /left-pad isn't something that can be run/)
+  assert.match(bun('error: could not determine executable to run for package left-pad', 'left-pad')!, /left-pad isn’t something that can be run/)
   assert.match(bun('error: ConnectionRefused downloading package manifest server')!, /internet connection/)
   // the server's own words aren't npm's
   assert.equal(explainNpm(['Error: 404 E404 from the API', 'error: API_KEY is missing']), null)

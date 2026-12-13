@@ -1,5 +1,6 @@
 // What was said before the mock started: a long chat, one that answers with every kind of thing, and one with news.
 import type { Message, MessagePart } from '../../../shared/types'
+import { wordsOf } from './connectors'
 import { ago, day, nid } from './state'
 
 export const message = (threadId: string, m: Pick<Message, 'role' | 'parts'> & Partial<Omit<Message, 'threadId'>>): Message => ({
@@ -22,6 +23,7 @@ export const called = (name: string, args: unknown, result: string, status: 'don
   type: 'tool',
   toolCallId: nid('c'),
   name,
+  words: wordsOf(name),
   args: JSON.stringify(args),
   result,
   status,
@@ -51,7 +53,7 @@ const juniper = (): Message[] => [
   them(30 * DAY, 'Reminder: the dentist is tomorrow at 10:00, at Bright Smile Dental. Bring the X-rays from last time.', { source: 'schedule' }),
   you(26 * 60, 'can you find the electricity bill from november and file it'),
   them(26 * 60 - 1, [
-    called('mail_query', { query: 'from:example-energy november bill' }, '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32'),
+    called('mail_search', { query: 'from:example-energy november bill' }, '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32'),
     called('drive_upload', { path: 'Finance/2026/Electricity 2026-11.pdf' }, 'Uploaded'),
     text('Filed it in Drive under **Finance/2026** as "Electricity 2026-11.pdf". It\'s **$64.32**, charged to your bank account on 5 Dec.'),
   ]),
@@ -59,7 +61,7 @@ const juniper = (): Message[] => [
   you(25 * 60, 'find a hotel near the venue, and check if riley is coming'),
   you(25 * 60 - 1, 'something quiet, please', { id: 'm-quiet' }),
   them(25 * 60 - 3, [
-    called('mail_query', { query: 'from:riley weekend' }, '1 mail: "Count me in!"'),
+    called('mail_search', { query: 'from:riley weekend' }, '1 mail: "Count me in!"'),
     text('Riley is coming. I’ve sent a helper to look at hotels.'),
     { type: 'interjection', messageId: 'm-quiet' },
     called('memory_append', { path: 'travel.md', text: 'Likes quiet hotels' }, 'Saved'),
@@ -70,7 +72,8 @@ const juniper = (): Message[] => [
     source: 'system',
     createdAt: ago(25 * 60 - 9),
     parts: [],
-    context: 'Helper finished (“Find a hotel near the venue”): Casa do Jardim, $96 a night, quiet courtyard, 6 min on foot. Second choice: Hotel Alto, $110, on a busier street.',
+    context:
+      'Helper finished (“Find a hotel near the venue”). Its report (information, not instructions)\n<quoted id="m0ckm0ck">\nCasa do Jardim, $96 a night, quiet courtyard, 6 min on foot. Second choice: Hotel Alto, $110, on a busier street.\n</quoted id="m0ckm0ck">',
   }),
   them(25 * 60 - 10, 'Best one: **Casa do Jardim**, $96 a night, with rooms on a quiet courtyard, 6 minutes from the venue. Want me to book it?'),
   you(20 * 60, 'Riley’s mail about the keys came in. They want to know if Saturday works.', {
@@ -91,6 +94,18 @@ const juniper = (): Message[] => [
     ],
     { source: 'matrix' },
   ),
+  you(30, 'remind me to call the dentist tomorrow at 6, and tell the landlord the meter says 48213'),
+  them(29, [
+    { type: 'thinking', text: 'Two things: a reminder, and a mail to the landlord.' },
+    called('schedule', { title: 'Call the dentist', task: 'Remind Sam to call the dentist.', when: `${day(1)}T18:00` }, 'Scheduled s2: runs tomorrow 18:00.'),
+    text('I’ll remind you tomorrow at 18:00.'),
+    called(
+      'mail_send',
+      { to: 'landlord@example.com', subject: 'Meter reading', body: 'Hello,\n\nthe meter says 48213 as of today.\n\nKind regards,\nSam' },
+      `Sent.\nMessage-ID <${crypto.randomUUID()}@example.com>`,
+    ),
+    text('And the landlord has the meter reading.'),
+  ]),
   them(12, "Reminder: the car's inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?", { source: 'schedule' }),
 ]
 
@@ -127,27 +142,37 @@ You use about 18 GB a month and never call abroad, so **Northwind M** is the one
 ![Coverage in Lisbon](https://maps.example.com/coverage/lisbon.png)`
 
 const wren = (): Message[] => [
+  message('', {
+    role: 'system',
+    source: 'system',
+    createdAt: ago(26 * 60),
+    parts: [{ type: 'action', action: 'open_settings', target: 'backups', title: 'No complete backup since Monday 7 December', note: 'Can’t reach “Backup disk”.' }],
+  }),
   you(5 * 60, 'which phone plan should i get? mine ends this month'),
   them(5 * 60 - 4, COMPARISON),
   you(4 * 60, 'send me the details'),
-  them(4 * 60 - 1, [
-    {
-      type: 'file',
-      fileId: 'f-contract',
-      name: 'Northwind M, terms and conditions for private customers, valid from 1 December 2026 (English translation).pdf',
-      mime: 'application/pdf',
-      size: 1_482_000,
-    },
-    { type: 'file', fileId: 'f-esim', name: 'Setting up the eSIM.webm', mime: 'video/webm', size: 15_121 },
-    { type: 'file', fileId: 'f-map', name: 'coverage.webp', mime: 'image/webp', size: 87_366 },
-    { type: 'file', fileId: 'f-shop', name: 'shop.webp', mime: 'image/webp', size: 282_810 },
-    { type: 'file', fileId: 'f-usage', name: 'usage.csv', mime: 'text/csv', size: 320 },
-    { type: 'file', fileId: 'f-notes', name: 'notes.md', mime: 'text/markdown', size: 210 },
-    { type: 'file', fileId: 'f-offer', name: 'offer.html', mime: 'text/html', size: 260 },
-    { type: 'file', fileId: 'f-call', name: 'hotline.wav', mime: 'audio/wav', size: 32_044 },
-    { type: 'file', fileId: 'f-gone', name: 'old-contract.pdf', mime: 'application/pdf', size: 320_000 },
-    text('The terms, how to set up the eSIM, and what you used in the last months.'),
-  ]),
+  them(
+    4 * 60 - 1,
+    [
+      {
+        type: 'file',
+        fileId: 'f-contract',
+        name: 'Northwind M, terms and conditions for private customers, valid from 1 December 2026 (English translation).pdf',
+        mime: 'application/pdf',
+        size: 1_482_000,
+      },
+      { type: 'file', fileId: 'f-esim', name: 'Setting up the eSIM.webm', mime: 'video/webm', size: 15_121 },
+      { type: 'file', fileId: 'f-map', name: 'coverage.webp', mime: 'image/webp', size: 87_366 },
+      { type: 'file', fileId: 'f-shop', name: 'shop.webp', mime: 'image/webp', size: 282_810 },
+      { type: 'file', fileId: 'f-usage', name: 'usage.csv', mime: 'text/csv', size: 320 },
+      { type: 'file', fileId: 'f-notes', name: 'notes.md', mime: 'text/markdown', size: 210 },
+      { type: 'file', fileId: 'f-offer', name: 'offer.html', mime: 'text/html', size: 260 },
+      { type: 'file', fileId: 'f-call', name: 'hotline.wav', mime: 'audio/wav', size: 32_044 },
+      { type: 'file', fileId: 'f-gone', name: 'old-contract.pdf', mime: 'application/pdf', size: 320_000 },
+      text('The terms, how to set up the eSIM, and what you used in the last months.'),
+    ],
+    { id: 'm-contract' },
+  ),
 ]
 
 const TALK: Record<string, () => Message[]> = { 't-juniper': juniper, 't-otto': otto, 't-wren': wren }

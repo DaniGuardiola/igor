@@ -24,7 +24,7 @@ export function useNotifications() {
 
   useEffect(() => {
     if (!agents) return
-    void Phone.shortcuts(agents.map((a) => ({ chat: a.mainThreadId, name: a.name, avatar: a.avatar, path: `/a/${a.slug}` })))
+    void Phone.shortcuts(agents.map((a) => ({ chat: a.mainThreadId, name: a.name, avatar: a.avatar, folder: a.folder ?? a.name, path: `/a/${a.slug}` })))
     const send = () => {
       // until then the notification says that it isn't sent
       if (!host.awake()) return

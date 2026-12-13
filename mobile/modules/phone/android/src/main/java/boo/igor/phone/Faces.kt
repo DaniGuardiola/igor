@@ -29,6 +29,7 @@ class Contact : Record {
   @Field val chat: String = ""
   @Field val name: String = ""
   @Field val avatar: String? = null
+  @Field val folder: String = ""
   @Field val path: String = ""
 }
 
@@ -37,8 +38,8 @@ internal object Faces {
   fun open(context: Context, path: String): Intent =
     Intent(Intent.ACTION_VIEW, Uri.parse("igor://$path")).setComponent(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.component)
 
-  fun person(context: Context, name: String, avatar: String?): Person =
-    Person.Builder().setName(name).setKey(name).setIcon(icon(context, name, avatar)).build()
+  fun person(context: Context, name: String, avatar: String?, folder: String): Person =
+    Person.Builder().setName(name).setKey(name).setIcon(icon(context, name, avatar, folder)).build()
 
   /** All of them, the first ones in the menu of the app's icon. */
   fun setShortcuts(context: Context, all: List<Contact>) {
@@ -46,7 +47,7 @@ internal object Faces {
     val gone = ShortcutManagerCompat.getShortcuts(context, ANY).map { it.id } - first.map { it.chat }.toSet()
     if (gone.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, gone)
     first.forEach { get(context, it.avatar) }
-    ShortcutManagerCompat.setDynamicShortcuts(context, first.mapIndexed { rank, it -> shortcut(context, it.chat, it.path, person(context, it.name, it.avatar), rank) })
+    ShortcutManagerCompat.setDynamicShortcuts(context, first.mapIndexed { rank, it -> shortcut(context, it.chat, it.path, person(context, it.name, it.avatar, it.folder), rank) })
   }
 
   /** Without one, Android doesn't take it for a conversation. */
@@ -73,12 +74,12 @@ internal object Faces {
       .setRank(rank)
       .build()
 
-  private fun icon(context: Context, name: String, avatar: String?): IconCompat {
+  private fun icon(context: Context, name: String, avatar: String?, folder: String): IconCompat {
     val size = (108 * context.resources.displayMetrics.density).toInt()
     val face = createBitmap(size, size)
     val canvas = Canvas(face)
     val picture = avatar?.let { picture(context, it, size) }
-    if (picture == null) letter(canvas, name, size)
+    if (picture == null) letter(canvas, name, folder, size)
     else {
       // Android cuts a circle out of the middle two thirds, and may show a bit of what's around it
       val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -113,9 +114,9 @@ internal object Faces {
     createBitmap(size, size).also { svg.renderToCanvas(Canvas(it)) }
   }.getOrNull()
 
-  /** Without a picture: the first letters, in a colour that comes from the name (Avatar in src/ui/media.tsx) */
-  private fun letter(canvas: Canvas, name: String, size: Int) {
-    val hue = (name.lowercase().fold(2166136261u) { h, c -> (h xor c.code.toUInt()) * 16777619u } % 360u).toDouble()
+  /** Without a picture: the first letters, in a colour that comes from the folder (hueOf in src/client/format.ts) */
+  private fun letter(canvas: Canvas, name: String, folder: String, size: Int) {
+    val hue = (folder.lowercase().replace(Regex("[^a-z0-9_]+"), "-").fold(2166136261u) { h, c -> (h xor c.code.toUInt()) * 16777619u } % 360u).toDouble()
     canvas.drawColor(oklch(0.9, 0.05, hue))
     val letters = name.trim().split(Regex("\\s+")).take(2).joinToString("") { it.take(1) }.uppercase()
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

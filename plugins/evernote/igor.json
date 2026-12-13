@@ -58,7 +58,10 @@
       "effect": "write",
       "said": ["Attaching a file", "Attached a file"]
     },
-    "move_notebook": "external",
+    "move_notebook": {
+      "effect": "external",
+      "said": ["Moving a notebook", "Moved a notebook"]
+    },
     "delete_task": {
       "effect": "destructive",
       "said": ["Deleting a task", "Deleted a task"]

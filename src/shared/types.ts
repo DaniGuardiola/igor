@@ -39,6 +39,8 @@ export interface Thread {
   status: ThreadStatus
   /** main: messages the owner hasn't seen (100: or more) */
   unread: number
+  /** main: how many of its background tasks are going */
+  working: number
   /** main: the last thing said, one line */
   last: { text: string; at: string; role: 'user' | 'assistant' } | null
   /** task: what started it; `id`: the schedule's or watch's */
@@ -57,6 +59,8 @@ export interface TaskRun {
   waitingFor: string | null
   error: string | null
   sentToUser: boolean
+  /** a plugin changed something, or sent it */
+  acted: boolean
   startedAt: string | null
   endedAt: string | null
 }
@@ -67,9 +71,9 @@ export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 
 export type MessagePart =
   /**
    * private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user).
-   * problem: something went wrong, said by igor
+   * problem: something went wrong, said by igor. retry: the thread (this one, or a task's) that can be tried again (POST …/retry)
    */
-  | { type: 'text'; text: string; private?: true; problem?: true }
+  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   /** an emoji the agent put on this (user) message */
@@ -88,7 +92,7 @@ export type MessagePart =
     }
   /** a card in a reply: one button that navigates inside the app */
   | ActionPart
-  /** this message came here, mid-turn (from the owner or another assistant). Maybe only the next turn took it. */
+  /** this message came here, mid-turn: from the owner or another assistant (maybe only the next turn took it), or sent by this one */
   | { type: 'interjection'; messageId: string }
 
 /** How a call of a connector's tool reads in the chat. */
@@ -110,7 +114,7 @@ export const TOOL_ACTION_KINDS = ACTION_KINDS.filter((k) => k !== 'take_over')
 export interface ActionPart {
   type: 'action'
   action: ActionKind
-  /** open_connector: a connector id; sign_in_brain: a BrainId; take_over: the takeover's token; otherwise absent. Validated by the server. */
+  /** open_connector: a connector id; sign_in_brain: a BrainId; open_settings: one of its pages (igor's own cards); take_over: the takeover's token; otherwise absent. Validated by the server. */
   target?: string
   /** the card's title, ≤ 60 chars ("Connect your calendar") */
   title: string
@@ -120,20 +124,20 @@ export interface ActionPart {
 
 /**
  * In-app path an action card opens (relative; Matrix prefixes settings.publicUrl). `agentSlug` is the
- * agent that posted the card. /plugins?add=1 asks for one of the owner's own.
+ * agent that posted the card.
  */
 export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlug: string): string {
   switch (part.action) {
     case 'open_connector':
       return part.target ? `/plugins/${encodeURIComponent(part.target)}` : '/plugins'
     case 'add_connector':
-      return '/plugins?add=1'
+      return part.target ? `/plugins?q=${encodeURIComponent(part.target)}` : '/plugins'
     case 'connect_matrix':
       return '/settings/matrix'
     case 'sign_in_brain':
       return '/settings/brains'
     case 'open_settings':
-      return '/settings'
+      return part.target ? `/settings/${part.target}` : '/settings'
     case 'open_assistant_settings':
       return `/a/${encodeURIComponent(agentSlug)}/settings`
     case 'open_computer':
@@ -172,10 +176,12 @@ export interface Approval {
   /** details shown when expanded (the full args, rendered readably) */
   detail: string
   effect: ToolEffect
-  /** "always" can be the answer */
+  /** "never ask again" can be the answer */
   canAlways: boolean
+  /** how a plugin's tool is said ("Sending an email"); null: one of igor's own */
+  words: ToolWords | null
   status: 'pending' | 'approved' | 'denied' | 'expired'
-  /** the answer was "always" */
+  /** the answer was "never ask again" */
   always: boolean
   createdAt: string
   resolvedAt: string | null
@@ -245,8 +251,8 @@ export interface ConnectorLink {
   extra: string | null
   /** connected, but not working: what puts it right (its button; disconnect: igor stopped it for good). null: nothing to do but try again */
   fix: { kind: 'connect' | 'open' | 'disconnect'; label: string } | null
-  /** what connecting it once more is for, as a button */
-  again: string
+  /** what connecting it once more is for, as a button; null: for nothing */
+  again: string | null
   /** where connecting it stands right now, or why the last try failed */
   step: FlowStep | null
 }
@@ -477,7 +483,22 @@ export interface MemoryFile {
   updatedAt: string
 }
 
-/** A message that was looked for (GET /api/search) */
+/** What was looked for (GET /api/search) */
+export interface SearchResult {
+  things: FoundThing[]
+  messages: SearchHit[]
+}
+
+/** Something an assistant keeps track of, by its name; `href`: where it is in igor */
+export interface FoundThing {
+  kind: 'todo' | 'schedule' | 'watch' | 'task' | 'note'
+  id: string
+  agentId: string
+  name: string
+  href: string
+}
+
+/** A message with what was looked for in it, or in the name of a file */
 export interface SearchHit {
   threadId: string
   agentId: string
@@ -552,7 +573,7 @@ export interface Phone {
 /** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */
 export interface News {
   id: string
-  /** an approval is gone once it is answered, a message once it is read */
+  /** an approval is gone once it is answered, a message once it is read (a todo whose time has come, once it's done) */
   kind: 'approval' | 'message'
   /** the assistant's name */
   from: string
@@ -618,6 +639,8 @@ export interface RemoteAccess {
   teamDomain: string
   /** the Access application's audience (AUD) tag */
   aud: string
+  /** the same of the screen's address, when that has an Access application of its own; '' = one covers both */
+  viewAud: string
   /** the address of the computer's screen, always another one than igor's; '' = not shown from outside */
   viewUrl: string
 }
@@ -667,7 +690,10 @@ export interface MatrixAccount {
 /** Names of igor CUSTOM AG-UI events */
 export const IgorEvent = {
   userMessage: 'igor.user_message',
+  /** a Message: what a turn came to (it takes the place of what was streamed), or one from outside of any */
   message: 'igor.message',
+  /** a Message the turn that goes on sent meanwhile (send_to_user): it stands where it was sent */
+  sent: 'igor.sent',
   approval: 'igor.approval',
   run: 'igor.run',
   activity: 'igor.activity',
@@ -754,7 +780,10 @@ export type FilePreview = 'markdown' | 'text' | 'image' | 'pdf' | 'none'
 export interface FileEntry {
   /** tree path ("shared/USER.md") */
   path: string
+  /** a file of a chat has the name it was sent by, not the one it's stored by */
   name: string
+  /** a file of a chat: whose, and the message it's in */
+  chat?: { agentId: string | null; messageId: string | null }
   kind: 'file' | 'dir'
   /** bytes (0 for folders) */
   size: number
@@ -849,10 +878,6 @@ export interface InstalledExtra {
   date: string | null
   /** a baked tool of the same name this one hides (bin), e.g. "/usr/local/bin/claude" */
   shadows: string | null
-  /** computer/packages/<list>.txt it can be baked into; null: can't be baked (a loose binary) */
-  bakeInto: 'apt' | 'uv' | 'npm' | null
-  /** already in that list (baked, or waiting for the next image) */
-  baked: boolean
 }
 
 export interface ComputerHealth {
@@ -877,14 +902,9 @@ export interface ComputerHealth {
   extras: {
     generatedAt: string | null
     items: InstalledExtra[]
-    /** the igor checkout's computer/packages is writable: show "Bake into image" */
-    bakeable: boolean
   }
   chores: {
     lastTidyAt: string | null
-    lastBackupAt: string | null
-    /** <igor home>/backups/computer-<date>.tar.zst, newest first (4 kept) */
-    backups: { name: string; sizeBytes: number; createdAt: string }[]
     /** the last chore that failed, in plain words */
     lastError: string | null
   }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bareTool, effectIn, labelOf, Manifest, more, toolLabel, toolName } from './plugin'
+import { bareTool, effectIn, labelOf, Manifest, more, popularFirst, toolLabel, toolName } from './plugin'
 
 type Input = Record<string, unknown>
 const server: Input = {
@@ -112,13 +112,22 @@ test('more: nothing for the same, for less, or for more reading and writing', ()
   same({})
   same({ about: 'Other words.', oauth: { scope: 'tasks.read' } })
   same({ tools: { ...tools, count: 'read', 'rename-tasks': 'write', 'delete-object': 'off', 'find-tasks': { effect: 'read', about: 'Finds them.' } } })
-  same({ tools: { 'find-tasks': 'read', feedback: 'off' } })
+  const { 'add-tasks': _, ...fewer } = tools
+  same({ tools: fewer })
 })
 
 test('more: a tool that was kept from assistants and no longer is', () => {
   const was = Manifest.parse(server)
   const { feedback: _, ...tools } = server.tools as Input
   assert.deepEqual(more(was, Manifest.parse({ ...server, tools })), ['Can now feedback'])
+})
+
+test('more: a tool that isn’t listed any more does what its server says, which may be less than igor asked about', () => {
+  const was = Manifest.parse(server)
+  const tools = { 'find-tasks': 'read', feedback: 'off' }
+  assert.deepEqual(more(was, Manifest.parse({ ...server, tools })), ['Asks you less often before it can share', 'Asks you less often before it can delete object'])
+  const own = { ...code, tools: { high_tide: 'read', pay_bill: 'money' } }
+  assert.deepEqual(more(Manifest.parse(own), Manifest.parse(code)), [], 'what its own code has and the manifest doesn’t say always asks')
 })
 
 test('tool names are short, prefixed and model-safe', () => {
@@ -152,4 +161,8 @@ test('a name that starts with its own plugin reads without it', () => {
   assert.equal(bareTool('homeassistant', 'homeassistant__GetLiveContext'), 'GetLiveContext')
   assert.equal(bareTool('homeassistant', 'intent__HassTurnOn'), 'TurnOn')
   assert.equal(bareTool('homeassistant', 'calendar__get_events'), 'get_events')
+})
+
+test('what most people have is offered first, the rest stays as it was', () => {
+  assert.deepEqual(['drive', 'mail', 'bank', 'email', 'beeper'].sort(popularFirst), ['email', 'beeper', 'mail', 'drive', 'bank'])
 })

@@ -54,7 +54,7 @@ function Shared() {
     >
       {all.map((a) => (
         <Press key={a.agent.id} onPress={() => choose(a)} className="-mx-2 min-h-14 flex-row items-center gap-3.5 rounded-2xl px-2 py-1.5 active:bg-accent active:opacity-100">
-          <Avatar name={a.agent.name} src={a.agent.avatar} size={40} />
+          <Avatar name={a.agent.name} src={a.agent.avatar} colorOf={a.agent.folder} size={40} />
           <View className="min-w-0 flex-1">
             <Text className="truncate text-[16px] font-medium">{a.agent.name}</Text>
             {a.agent.description ? <Text className="truncate text-[13px] text-muted-foreground">{a.agent.description}</Text> : null}

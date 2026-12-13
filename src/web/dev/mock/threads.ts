@@ -4,20 +4,23 @@
 //   anything else → thinking, two tool steps, streamed answer
 // What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
+import { SEARCH_PAGE } from '../../../shared/api'
 import type { MessagesPage, PostMessageInput, TurnOutcome } from '../../../shared/api'
-import { toolWords } from '../../../shared/tool-labels'
-import { excerpt, oneLine, searchWords, visibleText } from '../../../server/threads/visible'
-import type { Agent, Message, MessagePart, News, SearchHit, Thread, ThreadEvent } from '../../../shared/types'
+import { findThings } from '../../../server/things'
+import { excerpt, oneLine, searchText, searchWords } from '../../../server/threads/visible'
+import type { Agent, Message, MessagePart, News, SearchHit, SearchResult, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
 import { answeredIn, approvals, askFor } from './approvals'
 import { brainById } from './brains'
 import { CAPTCHA, requestTakeover } from './computer'
-import { connectors } from './connectors'
+import { wordsOf } from './connectors'
 import { files } from './files'
+import { notesOf } from './memory'
+import { plansOf } from './plans'
 import { profile } from './settings'
 import { appEvent, eventStream, nid, sleep } from './state'
 import { message, READ, said } from './talk'
-import { taskById, taskChanged, taskSent, taskTalk } from './tasks'
+import { taskById, taskChanged, tasks, taskSent, taskTalk } from './tasks'
 
 type Listener = (ev: ThreadEvent) => void
 interface ThreadLog {
@@ -26,7 +29,7 @@ interface ThreadLog {
   messages: Message[]
   outcomes: Record<string, TurnOutcome>
   /** the turn that's going, and what it has so far */
-  running: { abort(): void; parts: MessagePart[] } | null
+  running: { runId: string; abort(): void; parts: MessagePart[] } | null
 }
 
 export let threads = new Map<string, ThreadLog>()
@@ -46,7 +49,7 @@ function log(threadId: string): ThreadLog {
     const task = taskById(threadId)
     t = { events: [], listeners: new Set(), messages: task ? taskTalk(task) : said(threadId), outcomes: {}, running: null }
     // one that was going when the mock started: until it's stopped
-    if (task?.lastRun?.status === 'running') t.running = { parts: [], abort: () => stopped(task) }
+    if (task?.lastRun?.status === 'running') t.running = { runId: `r-${task.id}`, parts: [], abort: () => stopped(task) }
     threads.set(threadId, t)
   }
   return t
@@ -82,6 +85,7 @@ function main(agent: Agent): Thread {
     parentThreadId: null,
     status: t.running ? 'running' : 'idle',
     unread: unreadOf(id).length,
+    working: tasks.filter((t) => t.agentId === agent.id && t.status === 'running').length,
     last: last ? { text: oneLine(last.parts), at: last.createdAt, role: last.role === 'user' ? 'user' : 'assistant' } : null,
     from: null,
     lastRun: null,
@@ -92,8 +96,12 @@ function main(agent: Agent): Thread {
 
 /** Put a message in a chat, as it comes there. */
 export function say(threadId: string, m: Message) {
-  log(threadId).messages.push(m)
-  custom(threadId, m.runId, m.role === 'user' ? 'igor.user_message' : 'igor.message', m)
+  const { messages, running } = log(threadId)
+  messages.push(m)
+  // sent on the way by the turn that goes, as opposed to what that comes to
+  const isSent = m.role === 'assistant' && running?.runId === m.runId && running.parts !== m.parts
+  if (isSent) running.parts.push({ type: 'interjection', messageId: m.id })
+  custom(threadId, m.runId, m.role === 'user' ? 'igor.user_message' : isSent ? 'igor.sent' : 'igor.message', m)
   const agent = agentOf(threadId)
   if (agent) appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
 }
@@ -121,13 +129,6 @@ async function streamText(threadId: string, runId: string, text: string, parts: 
   }
   emit(threadId, runId, 'TEXT_MESSAGE_END', { messageId })
   parts.push({ type: 'text', text: acc })
-}
-
-/** how a call of one of the connectors' tools reads, as igor says it when the call starts */
-function wordsOf(name: string) {
-  const [from, ...rest] = name.split('_')
-  const c = connectors.find((c) => c.id === from)
-  return c && { ...toolWords(rest.join('_'), c.name), from }
 }
 
 async function tool(threadId: string, runId: string, name: string, args: unknown, result: string, parts: MessagePart[], signal: AbortSignal, ms = 700) {
@@ -173,20 +174,20 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   parts.push({ type: 'thinking', text: thought })
 
   custom(threadId, runId, 'igor.activity', 'Checking your mail')
-  await tool(threadId, runId, 'mail_query', { query: 'from:riley dinner friday' }, '2 mails from Riley, latest yesterday 21:14: "Is Friday still on?"', parts, signal, 1100)
+  await tool(threadId, runId, 'mail_search', { query: 'from:riley dinner friday' }, '2 mails from Riley, latest yesterday 21:14: "Is Friday still on?"', parts, signal, 1100)
   custom(threadId, runId, 'igor.activity', 'Looking at your calendar')
-  await tool(threadId, runId, 'calendar_search', { query: 'Friday evening' }, 'Free after 19:00. Tennis 18:00–19:00.', parts, signal, 900)
+  await tool(threadId, runId, 'calendar_list_events', { query: 'Friday evening' }, 'Free after 19:00. Tennis 18:00–19:00.', parts, signal, 900)
 
   if (lower.includes('email') || lower.includes('send')) {
     const toolCallId = nid('tc')
     const args = { to: 'riley@example.com', subject: 'Re: Friday', body: 'Sure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.' }
-    const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+    const words = wordsOf('mail_send')
     emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: 'mail_send', words })
     emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
     emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
     custom(threadId, runId, 'igor.activity', 'Waiting for your OK')
     const ok = await askFor(agent, threadId, { runId, signal })
-    const result = ok ? 'Sent' : 'Declined'
+    const result = ok ? `Sent.\nMessage-ID <${crypto.randomUUID()}@example.com>` : 'Declined'
     emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
     parts.push({ type: 'tool', toolCallId, name: 'mail_send', words, args: JSON.stringify(args), result, status: ok ? 'done' : 'denied' })
     custom(threadId, runId, 'igor.activity', null)
@@ -228,7 +229,7 @@ const LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 /** a task: a look around, and a message to the owner */
 async function errand({ threadId, runId, agent, parts, signal }: Script) {
   await tool(threadId, runId, 'calendar_list_events', { day: 'today' }, '2 events', parts, signal, 1500)
-  await tool(threadId, runId, 'mail_query', { query: 'is:unread newer_than:1d' }, '9 unread, 1 important', parts, signal, 1500)
+  await tool(threadId, runId, 'mail_search', { query: 'is:unread newer_than:1d' }, '9 unread, 1 important', parts, signal, 1500)
   const said = 'Two things today: the dentist at **10:00** and lunch with Riley at **13:30**.'
   await tool(threadId, runId, 'send_to_user', { text: said }, 'Sent', parts, signal, 300)
   const task = taskById(threadId)
@@ -249,7 +250,7 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
   const { signal } = ctrl
   const runId = nid('r')
   const parts: MessagePart[] = []
-  const turn = (t.running = { parts, abort: () => ctrl.abort() })
+  const turn = (t.running = { runId, parts, abort: () => ctrl.abort() })
   const came = (status: 'running' | 'done' | 'stopped') => {
     if (!task) return
     const now = new Date().toISOString()
@@ -257,7 +258,7 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
     Object.assign(task, {
       status: status === 'running' ? 'running' : 'idle',
       updatedAt: now,
-      lastRun: { status, waitingFor: null, error: null, sentToUser, startedAt, endedAt: status === 'running' ? null : now },
+      lastRun: { status, waitingFor: null, error: null, sentToUser, acted: false, startedAt, endedAt: status === 'running' ? null : now },
     })
   }
   const finish = (how: 'done' | 'interrupted') => {
@@ -284,17 +285,18 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
 }
 
 /** messages of the main chats with all these words in them; the last one may be the start of a word */
-function search(query: string): SearchHit[] {
+function search(query: string, after?: string): SearchHit[] {
   const words = searchWords(query)
-  return agents
+  const all = agents
     .flatMap((a) =>
       log(a.mainThreadId).messages.flatMap((m): SearchHit[] => {
-        const found = m.role === 'system' ? null : excerpt(visibleText(m.parts), words)
+        const found = m.role === 'system' ? null : excerpt(searchText(m.parts), words)
         return found ? [{ threadId: m.threadId, agentId: a.id, messageId: m.id, role: m.role as 'user' | 'assistant', at: m.createdAt, excerpt: found }] : []
       }),
     )
     .sort((a, b) => (a.at < b.at ? 1 : -1))
-    .slice(0, 30)
+  const from = all.findIndex((h) => h.messageId === after) + 1
+  return all.slice(from, from + SEARCH_PAGE)
 }
 
 function pageOf(list: Message[], o: { before?: string; after?: string; around?: string; limit: number }): Pick<MessagesPage, 'messages' | 'hasMore' | 'hasNewer'> {
@@ -343,7 +345,12 @@ export function threadRoutes(app: Hono) {
     })
     return c.json(news.sort((a, b) => (a.at < b.at ? -1 : 1)))
   })
-  app.get('/api/search', (c) => c.json((c.req.query('q') ?? '').trim().length < 2 ? [] : search(c.req.query('q')!.slice(0, 100))))
+  app.get('/api/search', (c) => {
+    const q = (c.req.query('q') ?? '').trim().slice(0, 100)
+    const after = c.req.query('after')
+    const has = agents.map((agent) => ({ agent, ...plansOf(agent.id), tasks: tasks.filter((t) => t.agentId === agent.id), notes: notesOf(agent.id, q) }))
+    return c.json((q.length < 2 ? { things: [], messages: [] } : { things: after ? [] : findThings(q, has), messages: search(q, after) }) satisfies SearchResult)
+  })
   app.get('/api/threads/:id', (c) => {
     const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
     const thread = agent ? main(agent) : taskById(c.req.param('id'))
@@ -361,6 +368,7 @@ export function threadRoutes(app: Hono) {
       outcomes: t.outcomes,
       running: !!t.running,
       lastSeq: runStart ? runStart.seq - 1 : seq,
+      readAt: readAt[c.req.param('id')] ?? null,
     }
     return c.json(page)
   })
@@ -396,6 +404,7 @@ export function threadRoutes(app: Hono) {
   app.post('/api/threads/:id/messages', async (c) => {
     const id = c.req.param('id')
     const { id: messageId, text, fileIds } = (await c.req.json()) as PostMessageInput
+    if (text.length > 100_000) return c.json({ error: 'That’s too long for one message.' }, 400)
     const t = log(id)
     const before = t.messages.find((m) => m.id === messageId)
     if (before) return c.json(before)
@@ -423,7 +432,7 @@ export function threadRoutes(app: Hono) {
         role: 'system',
         source: 'system',
         parts: [
-          { type: 'text', text: `${brain.name} is signed out.`, problem: true },
+          { type: 'text', text: `${brain.name} is signed out.`, problem: true, retry: id },
           { type: 'action', action: 'sign_in_brain', target: brain.id, title: `Sign in to ${brain.name}` },
         ],
       })

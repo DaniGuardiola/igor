@@ -7,8 +7,8 @@ import { buildTimeline, kept, type TimelineItem } from './timeline'
 export function useThread(threadId: string, { agentId, isMain }: ChatOptions = {}) {
   const chat = useMemo(() => chatFor(threadId, { agentId, isMain }), [threadId, agentId, isMain])
   const view = useSyncExternalStore(chat.watch, chat.look)
-  const { send, retry, discard, interrupt, resolveApproval, loadOlder, loadNewer, latest, goTo, markRead, reload } = chat
-  return { ...view, id: threadId, send, retry, discard, interrupt, resolveApproval, loadOlder, loadNewer, latest, goTo, markRead, reload }
+  const { send, retry, discard, interrupt, resolveApproval, loadOlder, loadNewer, latest, goTo, markRead, reload, place } = chat
+  return { ...view, id: threadId, send, retry, discard, interrupt, resolveApproval, loadOlder, loadNewer, latest, goTo, markRead, reload, place }
 }
 
 export type ThreadController = ReturnType<typeof useThread>

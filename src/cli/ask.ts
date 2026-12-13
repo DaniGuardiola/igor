@@ -19,6 +19,9 @@ export type AskEvent =
 
 export type Emit = (event: AskEvent) => void
 
+/** what the turn itself did, without where others' messages came into it */
+const own = (parts: MessagePart[]) => parts.filter((p) => p.type !== 'interjection')
+
 /** how many letters have to change to make one word of the other */
 function mistakes(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i)
@@ -39,7 +42,7 @@ export function pickAssistant(agents: Agent[], words: string[], piped: boolean):
   const name = (words[0] ?? '').toLowerCase()
   const quoted = words.length === 2 && !/\s/.test(name) && /\s/.test(words[1].trim())
   if (!named && words.length > 1 && (quoted || agents.some((a) => mistakes(name, a.name.toLowerCase()) <= (a.name.length > 5 ? 2 : 1))))
-    throw new CliError(`There's no assistant called ${words[0]}. You have: ${agents.map((a) => a.name).join(', ')}.\nNothing was sent. If that is part of the question, put all of it in quotes.`, 2)
+    throw new CliError(`There’s no assistant called ${words[0]}. You have: ${agents.map((a) => a.name).join(', ')}.\nNothing was sent. If that is part of the question, put all of it in quotes.`, 2)
   return {
     agent: named ?? agents[0],
     text: words
@@ -92,7 +95,7 @@ export class Answer {
       this.ended = null
       if (before.live?.status === 'running') {
         this.joined = this.run = before.live.runId
-        this.part = before.live.parts.length
+        this.part = own(before.live.parts).length
       }
       return
     }
@@ -101,11 +104,13 @@ export class Answer {
       this.run = live.runId
       this.part = this.chars = 0
     }
-    if (live) this.say(live.parts, live.status !== 'running')
-    if (custom?.name === IgorEvent.message) this.message(custom.value)
+    if (live) this.say(own(live.parts), live.status !== 'running')
+    // the whole turn, stored: what streamed is said already
+    if (custom?.name === IgorEvent.message && custom.value.role === 'assistant' && custom.value.runId === this.run) this.say(own(custom.value.parts), true)
+    else if (custom?.name === IgorEvent.message || custom?.name === IgorEvent.sent) this.message(custom.value)
     if (custom?.name === IgorEvent.approval) this.approval(custom.value)
     if (custom?.name === IgorEvent.takeover && custom.value?.status === 'requested')
-      this.emit({ type: 'link', title: `Needs your hands in its computer: ${custom.value.reason}`, url: this.web + custom.value.url })
+      this.emit({ type: 'link', title: `Needs your hands on the computer: ${custom.value.reason}`, url: this.web + custom.value.url })
     if (custom?.name === IgorEvent.run && custom.value?.status !== 'running') this.ended = { run: custom.value.runId, status: custom.value.status, joined: custom.value.runId === this.joined }
   }
 
@@ -151,13 +156,6 @@ export class Answer {
       return
     }
     if (m.role !== 'assistant') return
-    // the whole turn, stored: what streamed is said already. Otherwise a tool sent it while the turn goes on.
-    if (m.runId === this.run && m.parts.some((p) => p.type !== 'file') && (!this.state.live || this.text.endsWith(text)))
-      return this.say(
-        // where the owner wrote in between isn't one of the parts that streamed
-        m.parts.filter((p) => p.type !== 'interjection'),
-        true,
-      )
     if (text) this.write(text, true)
     for (const p of m.parts) if (p.type === 'file') this.emit({ type: 'file', id: p.fileId, name: p.name, mime: p.mime, size: p.size, url: `${this.web}/api/files/${p.fileId}` })
   }
@@ -204,7 +202,7 @@ export async function ask(c: Connection, agent: Agent, text: string, emit: Emit,
       if (!(e instanceof NotRunningError) && !(e instanceof TypeError)) throw e
     }
     // the connection was cut: igor restarts, or the network went away for a moment
-    if (++lost > 30) throw new NotRunningError("igor stopped answering. The assistant's answer will be in igor when it is back.")
+    if (++lost > 30) throw new NotRunningError('igor stopped answering. The assistant’s answer will be in igor when it is back.')
     await new Promise((r) => setTimeout(r, 1_000))
   }
 }
@@ -266,18 +264,18 @@ export class Printer {
       const open = this.waiting.get(e.id)
       this.waiting.delete(e.id)
       open?.abort()
-      if (open) this.aside(e.status === 'approved' ? 'Allowed.' : e.status === 'denied' ? 'Not allowed.' : 'Nobody answered in time, so it counts as a no.')
+      if (open) this.aside(e.status === 'approved' ? 'You said yes.' : e.status === 'denied' ? 'You said no.' : 'No answer, so it didn’t.')
       return
     }
     const closed = new AbortController()
     this.waiting.set(e.id, closed)
     const detail = plain(e.detail).trim()
-    this.aside(`\nIt wants your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
+    this.aside(`\nNeeds your OK: ${plain(e.title)}${detail ? `\n${detail.replace(/^/gm, '  ')}` : ''}`)
     if (!canAsk()) return this.aside('Answer it in igor, in the app or in a browser.')
     // one question at a time
     this.queue = this.queue.then(async () => {
       if (closed.signal.aborted) return
-      const yes = await askYesNo('Allow this?', closed.signal)
+      const yes = await askYesNo('OK?', closed.signal)
       if (yes === null || closed.signal.aborted) return
       await request(this.c, `/api/approvals/${encodeURIComponent(e.id)}`, { body: { approved: yes } }).catch((err) => this.aside(String(err.message)))
     })

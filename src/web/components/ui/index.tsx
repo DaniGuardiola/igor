@@ -23,6 +23,7 @@ export { Confirm, Row, SaveBar, Section, Sheet } from './page'
 export { pickAvatar } from './pick-avatar'
 export { Dot, Pill } from './pill'
 export { Segmented } from './segmented'
+export { Sound } from './sound'
 export { Spinner } from './spinner'
 export { Switch, SwitchRow } from './switch'
 export { Swipe } from './swipe'
@@ -145,11 +146,13 @@ interface ButtonProps extends ButtonLook {
   href?: string
   /** it's what goes on from here: Enter presses it where nothing else wants that key */
   leads?: boolean
+  /** one of several, and whether it's this one */
+  pressed?: boolean
   loading?: boolean
   disabled?: boolean
 }
 
-export function Button({ icon, children, label, onPress, href, leads, loading, disabled, ...look }: ButtonProps) {
+export function Button({ icon, children, label, onPress, href, leads, pressed, loading, disabled, ...look }: ButtonProps) {
   const next = leads ? '' : undefined
   const inside = (
     <>
@@ -162,7 +165,7 @@ export function Button({ icon, children, label, onPress, href, leads, loading, d
       {inside}
     </a>
   ) : (
-    <WebButton data-next={next} onClick={onPress} aria-label={label} loading={loading} disabled={disabled} className="max-w-full" {...look}>
+    <WebButton data-next={next} onClick={onPress} aria-label={label} aria-pressed={pressed} loading={loading} disabled={disabled} className="max-w-full" {...look}>
       {inside}
     </WebButton>
   )
@@ -259,10 +262,6 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
       />
     </button>
   )
-}
-
-export function Sound({ src, name }: { src: string; name: string }) {
-  return <audio controls aria-label={name} src={src} className="h-10 w-full max-w-sm" preload="none" />
 }
 
 /** What's longer is cut there, until the rest is asked for. */

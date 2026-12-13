@@ -2,7 +2,8 @@
 import { makeServices, newAgent, sleep, waitFor } from './testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { Message } from '@shared/types'
+import { emptyThread, threadReducer } from '@shared/thread-reducer'
+import { IgorEvent, type Message } from '@shared/types'
 import { getDb } from '../db'
 import type { BrainInput, BrainSession } from '../brains/types'
 import { lastUserLine, type FakeStep } from './fake-brain'
@@ -48,6 +49,21 @@ test('what the owner writes mid-turn is where they wrote it, and the text after 
       [[{ type: 'text', text: 'All done.' }]],
     )
     assert.equal(runs(t).length, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('what it sends on the way is where it sent it, live and stored', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'Looking.' }, { tool: 'send_to_user', args: { text: 'Here it is.' } }, { text: 'All done.' }] } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'send it', source: 'web' })
+    await idle(k, t)
+    assert.deepEqual(shape(k, list(k, t).at(-1)!), ['Looking.', '(send_to_user)', '→ Here it is.', 'All done.'])
+    const events = k.s.threads.eventsAfter(t, 0)
+    const live = threadReducer(emptyThread, { type: 'events', events: events.slice(0, -1).filter((e) => e.data.name !== IgorEvent.message) })
+    assert.deepEqual(live.live!.parts, list(k, t).at(-1)!.parts, 'the same parts, so nothing moves when it ends')
   } finally {
     await k.dispose()
   }

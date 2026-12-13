@@ -66,6 +66,7 @@ function viewHeaders(headers: Headers): Headers {
   headers.delete('x-frame-options')
   headers.delete('content-security-policy')
   headers.delete('content-security-policy-report-only')
+  headers.delete('clear-site-data') // it would take igor's cookies along: they know no ports, and this header no subdomains
   headers.set('content-security-policy', frameAncestors())
   headers.set('x-content-type-options', 'nosniff')
   return headers
@@ -99,7 +100,7 @@ export function isViewPath(url: string | undefined): boolean {
 
 const startingPage = (detail: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="5"><title>igor's computer</title>
+<meta http-equiv="refresh" content="5"><title>The computer</title>
 <style>
 :root{color-scheme:light dark;--bg:#faf9f7;--fg:#2b2a28;--muted:#8a867f}
 @media (prefers-color-scheme:dark){:root{--bg:#1c1b1a;--fg:#ecebe8;--muted:#9a968f}}
@@ -355,5 +356,3 @@ export function createProxy(opts: { stream: () => Stream | null; statusLine?: ()
     },
   }
 }
-
-export type ComputerProxy = ReturnType<typeof createProxy>

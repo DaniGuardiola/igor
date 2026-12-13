@@ -38,7 +38,6 @@ export const paths = {
   logs: path.join(IGOR_HOME, 'logs'),
   /** everything igor says, and in the background what crashes it */
   log: path.join(IGOR_HOME, 'logs', 'igor.log'),
-  providers: path.join(IGOR_HOME, 'providers'),
   /** Colima's and Lima's home: igor's VM, apart from the person's own Colima and gone with igor's home */
   vm: path.join(IGOR_HOME, 'vm'),
   /** the docker CLI's config (the context of igor's VM), so ~/.docker is never touched */
@@ -49,7 +48,7 @@ export const paths = {
   history: path.join(IGOR_HOME, 'history.git'),
   /** the app's copies of computer/runtime, one per version of it (computer/vm.ts) */
   runtime: path.join(IGOR_HOME, 'runtime'),
-  /** the computer's weekly copies of its home (computer/chores.ts), and where a backup of igor is put together */
+  /** where a backup of igor is put together */
   backups: path.join(IGOR_HOME, 'backups'),
   /** a backup being restored (backups/restore.ts), and what was here before the last ones were */
   restore: path.join(IGOR_HOME, 'restore'),
@@ -65,7 +64,8 @@ export interface Settings {
   /** igor runs in the background from the moment its person logs in (Settings → igor on this Mac) */
   startAtLogin: boolean
   publicUrl: string
-  access: { teamDomain: string; aud: string }
+  /** viewAud: the Access application of the screen's address, when it has one of its own; '' = the same as igor's */
+  access: { teamDomain: string; aud: string; viewAud: string }
   /** Claude Code runs inside the computer (the image's pinned CLI), and keeps its sign-in there */
   claude: { defaultModel: string }
   /** ChatGPT (Codex in the computer; its sign-in stays out of there, in secrets/) */
@@ -96,9 +96,7 @@ export interface Settings {
      * igor shows it to people on viewPort. igor takes another one by itself when something else has it.
      */
     streamPort: number
-    /** Host the live view is served on through the tunnel (its own origin, so container content never runs as igor's origin) */
-    viewHost: string
-    /** Origin of the live view (https://<viewHost>); the web app embeds `${viewOrigin}/computer/` */
+    /** The live view's address through the tunnel: an origin of its own, so container content never runs as igor's. The web app embeds `${viewOrigin}/computer/` */
     viewOrigin: string
   }
   /** where igor's own backups go (backups/backups.ts); empty = none are made */
@@ -112,13 +110,13 @@ export interface Settings {
   }
 }
 
-// Deployment-specific values (public URL, Cloudflare Access, the live view's host) are empty here and
+// Deployment-specific values (public URL, Cloudflare Access, the live view's address) are empty here and
 // set in settings.json; publicUrl falls back to igor on this Mac.
 const defaults: Settings = {
   port: 7420,
   startAtLogin: true,
   publicUrl: '',
-  access: { teamDomain: '', aud: '' },
+  access: { teamDomain: '', aud: '', viewAud: '' },
   claude: {
     defaultModel: 'claude-opus-5-5',
   },
@@ -135,7 +133,6 @@ const defaults: Settings = {
     vm: { cpus: 0, memoryGiB: 0, diskGiB: 0 },
     viewPort: 7430,
     streamPort: 7431,
-    viewHost: '',
     viewOrigin: '',
   },
   backups: { folder: '' },
@@ -151,8 +148,27 @@ function deepMerge<T>(base: T, over: any): T {
   return out
 }
 
+/** All of it or nothing: when the disk is full or the Mac goes off meanwhile, what was there stays. */
+export function writeAtomic(file: string, content: string, mode = 0o644) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  try {
+    const fd = fs.openSync(tmp, 'wx', mode)
+    try {
+      fs.writeFileSync(fd, content)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    fs.rmSync(tmp, { force: true })
+    throw e
+  }
+}
+
 export function ensureHome() {
-  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.plugins, paths.channels, paths.files, paths.logs, paths.providers]) {
+  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.plugins, paths.channels, paths.files, paths.logs]) {
     fs.mkdirSync(dir, { recursive: true })
   }
   fs.chmodSync(paths.home, 0o700)
@@ -173,6 +189,17 @@ export function savedSettings(file = paths.settings): DeepPartial<Settings> {
   }
 }
 
+/** Why settings.json can't be used, for who wrote in it; null: it can. igor doesn't run on the defaults instead. */
+export function settingsProblem(): string | null {
+  try {
+    const is = JSON.parse(fs.readFileSync(paths.settings, 'utf8'))
+    return is && typeof is === 'object' && !Array.isArray(is) ? null : `igor can’t read its settings. Correct ${paths.settings}, or delete it to start with new ones.`
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException
+    return code === 'ENOENT' ? null : `igor can’t read its settings (${message}). Correct ${paths.settings}, or delete it to start with new ones.`
+  }
+}
+
 let cached: Settings | null = null
 export function settings(): Settings {
   if (cached) return cached
@@ -187,11 +214,10 @@ type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unk
 
 /** Merge `patch` into settings.json (nested objects merge; only the given keys are written). */
 export function updateSettings(patch: DeepPartial<Settings>) {
-  const before = savedSettings()
-  // a file with a mistake in it is somebody's work: keep it beside the new one
-  if (!Object.keys(before).length && fs.existsSync(paths.settings) && fs.statSync(paths.settings).size > 2) fs.copyFileSync(paths.settings, `${paths.settings}.unreadable`)
-  const next = deepMerge(before, patch)
-  fs.writeFileSync(paths.settings, JSON.stringify(next, null, 2))
+  // a file with a mistake in it is somebody's work
+  const problem = settingsProblem()
+  if (problem) throw new Error(problem)
+  writeAtomic(paths.settings, JSON.stringify(deepMerge(savedSettings(), patch), null, 2))
   cached = null
 }
 
@@ -205,5 +231,5 @@ export function readSecret(name: string): string | null {
 
 export function writeSecret(name: string, value: string) {
   fs.mkdirSync(paths.secrets, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(path.join(paths.secrets, name), value, { mode: 0o600 })
+  writeAtomic(path.join(paths.secrets, name), value, 0o600)
 }

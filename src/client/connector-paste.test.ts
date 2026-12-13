@@ -17,7 +17,7 @@ test('a pasted command line: env assignments, program, arguments', () => {
   assert.equal(splitCommandLine('npx'), null, 'one word: nothing to move')
   assert.equal(splitCommandLine('  '), null)
   assert.deepEqual(splitCommandLine('A=1'), null, 'a lone assignment is left alone')
-  assert.deepEqual(splitCommandLine('npx "open'), { error: "A double quote isn't closed." })
+  assert.deepEqual(splitCommandLine('npx "open'), { error: 'A double quote isn’t closed.' })
   // flags with = after the program stay arguments
   assert.deepEqual(splitCommandLine('node server.js --port=3'), { env: [], program: 'node', args: ['server.js', '--port=3'] })
 })

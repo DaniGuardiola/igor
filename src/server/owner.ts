@@ -6,8 +6,9 @@ import path from 'node:path'
 import type { OwnerProfile } from '@shared/types'
 import type { OwnerProfileInput } from '@shared/api'
 import { asMatrixId, MATRIX_ID } from '@shared/matrix-id'
-import { paths, settings, updateSettings, type Settings } from './config'
+import { paths, settings, updateSettings, writeAtomic, type Settings } from './config'
 import { getDb } from './db'
+import { sharedPath } from './shared-folders'
 
 export const OWNER_NAME_MAX = 60
 /** matches what the prompt reads of shared/USER.md (agents' USER_PROFILE_CAP) */
@@ -53,7 +54,7 @@ export function ownerName(fallback = 'the user'): string {
 /** shared/USER.md, which the assistants write in, too */
 export function ownerAbout(): string {
   try {
-    return fs.readFileSync(userFile(), 'utf8').trim()
+    return fs.readFileSync(sharedPath(userFile()) ?? '', 'utf8').trim()
   } catch {
     return ''
   }
@@ -122,7 +123,7 @@ export function patchOwnerProfile(input: Partial<OwnerProfileInput>): void {
   if (input.matrixUserId !== undefined) {
     if (input.matrixUserId !== null && typeof input.matrixUserId !== 'string') throw new OwnerProfileError('The Matrix ID must be text like "@you:matrix.org".')
     matrixUserId = asMatrixId(input.matrixUserId ?? '')
-    if (matrixUserId && !MATRIX_ID.test(matrixUserId)) throw new OwnerProfileError(`"${matrixUserId}" doesn't look like a Matrix ID. It looks like @you:matrix.org.`)
+    if (matrixUserId && !MATRIX_ID.test(matrixUserId)) throw new OwnerProfileError(`"${matrixUserId}" doesn’t look like a Matrix ID. It looks like @you:matrix.org.`)
   }
 
   const current = settings().owner ?? { name: '', timezone: '' }
@@ -137,9 +138,6 @@ export function patchOwnerProfile(input: Partial<OwnerProfileInput>): void {
   updateSettings({ owner })
   if (about !== undefined) {
     fs.mkdirSync(paths.shared, { recursive: true })
-    const file = userFile()
-    const tmp = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, about ? about + '\n' : '')
-    fs.renameSync(tmp, file)
+    writeAtomic(userFile(), about ? about + '\n' : '')
   }
 }

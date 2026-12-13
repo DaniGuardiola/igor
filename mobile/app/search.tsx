@@ -8,9 +8,9 @@ import { COMPUTER, PANELS, useSettingsSections } from '@client/places'
 import { usePlugins } from '@client/plugins'
 import { useConnectors, useSearch } from '@client/queries'
 import { ConnectorIcon } from '@screens/icons'
-import type { SearchHit } from '@shared/types'
-import { Avatar, Empty, go, Icon, Input, Press, Text, View } from '@ui'
-import { CalendarClock, CheckSquare, Layers, Monitor, Plug, Plus, Settings, Settings2, SunMoon } from '@ui/icons'
+import type { FoundThing, SearchHit } from '@shared/types'
+import { Avatar, Button, Empty, go, Icon, Input, Press, Text, View } from '@ui'
+import { CalendarClock, CheckSquare, Eye, Layers, Monitor, NotebookPen, Plug, Plus, Settings, Settings2, SunMoon } from '@ui/icons'
 import { Body, Screen } from '@ui/page'
 
 interface Entry extends Findable {
@@ -34,7 +34,9 @@ export default function Search() {
 
   const asked = useSettled(typed, 150)
   const search = useSearch(asked)
-  const said = typed.length >= 2 ? (search.data ?? []) : []
+  const results = typed.length >= 2 ? (search.data?.pages ?? []) : []
+  const things = results[0]?.things ?? []
+  const said = results.flatMap((p) => p.messages)
   const isLooking = typed.length >= 2 && (asked !== typed || search.isFetching)
   return (
     <Screen
@@ -52,6 +54,9 @@ export default function Search() {
             {e.about ? <Text className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{e.about}</Text> : null}
           </Press>
         ))}
+        {things.map((t) => (
+          <Thing key={`${t.kind} ${t.id}`} of={t} />
+        ))}
         {said.length ? (
           <>
             <Text heading className="px-3 pt-4 pb-1 text-[12px] font-medium text-subtle-foreground">
@@ -60,9 +65,16 @@ export default function Search() {
             {said.map((hit) => (
               <Said key={hit.messageId} hit={hit} />
             ))}
+            {search.hasNextPage ? (
+              <Box className="items-center pt-2">
+                <Button variant="quiet" size="sm" loading={search.isFetchingNextPage} onPress={() => void search.fetchNextPage()}>
+                  More
+                </Button>
+              </Box>
+            ) : null}
           </>
         ) : null}
-        {typed && !found.length && !said.length && !isLooking ? <Empty title={search.error ? humanError(search.error) : 'Nothing found'} /> : null}
+        {typed && !found.length && !things.length && !said.length && !isLooking ? <Empty title={search.error ? humanError(search.error) : 'Nothing found'} /> : null}
       </Body>
     </Screen>
   )
@@ -70,12 +82,28 @@ export default function Search() {
 
 const ROW = 'min-h-12 flex-row items-center gap-3 rounded-2xl px-3 py-2 active:bg-accent active:opacity-100'
 
+const THING_ICON = { todo: CheckSquare, schedule: CalendarClock, watch: Eye, task: Layers, note: NotebookPen }
+
+function Thing({ of: t }: { of: FoundThing }) {
+  const agent = useAssistants().find((a) => a.agent.id === t.agentId)?.agent
+  const about = t.kind === 'note' && t.id.startsWith('shared/') ? 'Everybody' : agent?.name
+  return (
+    <Press onPress={() => open(t.href)} className={ROW}>
+      <Box className="w-7 items-center">
+        <Icon of={THING_ICON[t.kind]} className={ICON} />
+      </Box>
+      <Text className="shrink truncate text-[15px]">{t.name}</Text>
+      {about ? <Text className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{about}</Text> : null}
+    </Press>
+  )
+}
+
 function Said({ hit }: { hit: SearchHit }) {
   const agent = useAssistants().find((a) => a.agent.id === hit.agentId)?.agent
   if (!agent) return null
   return (
     <Press onPress={() => open(`/a/${encodeURIComponent(agent.slug)}?m=${encodeURIComponent(hit.messageId)}`)} className={`${ROW} items-start`}>
-      <Avatar name={agent.name} src={agent.avatar} size={28} />
+      <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={28} />
       <View className="min-w-0 flex-1">
         <Text className="line-clamp-2 text-[14.5px] leading-snug text-muted-foreground">
           {hit.excerpt.map((piece, i) =>
@@ -108,7 +136,7 @@ function useEntries(): Entry[] {
   const chat = (slug: string) => `/a/${encodeURIComponent(slug)}`
   const plugin = (id: string) => `/plugins/${encodeURIComponent(id)}`
   return [
-    ...people.map(({ agent: a }) => ({ path: chat(a.slug), name: a.name, about: a.description, icon: <Avatar name={a.name} src={a.avatar} size={28} /> })),
+    ...people.map(({ agent: a }) => ({ path: chat(a.slug), name: a.name, about: a.description, icon: <Avatar name={a.name} src={a.avatar} colorOf={a.folder} size={28} /> })),
     { path: '/new', name: 'New assistant', words: 'add create', icon: <Icon of={Plus} className={ICON} /> },
     { path: '/plugins', name: 'Plugins', words: 'connectors apps accounts connect', icon: <Icon of={Plug} className={ICON} /> },
     { path: '/computer', name: 'Computer', icon: <Icon of={Monitor} className={ICON} /> },

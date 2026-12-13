@@ -13,7 +13,7 @@ import { LIST } from '../look'
 import { useCopy } from '../use-copy'
 
 const GUIDE = 'https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md'
-const NONE: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
+const NONE: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewAud: '', viewUrl: '' }
 const onError = () => {}
 
 export function WebAccess() {

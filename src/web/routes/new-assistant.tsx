@@ -109,7 +109,7 @@ function Another({ brains }: { brains: BrainStatus[] }) {
           </Next>
         </motion.div>
       ) : (
-        <PickProvider brains={brains} onOpen={go} />
+        <PickProvider name="your assistants" brains={brains} onOpen={go} />
       )}
     </StepFrame>
   )

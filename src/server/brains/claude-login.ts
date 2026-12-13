@@ -95,7 +95,7 @@ function cameBack(text: string, links: { port: number; state: string }): string 
 
 /** Why Claude Code gave up, for the owner. `pasted`: they brought a code themselves. */
 function failure(said: string, pasted: boolean): string {
-  if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|ENETUNREACH|network|fetch failed/i.test(said)) return 'igor’s computer can’t reach Claude. Check the internet connection.'
+  if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|ENETUNREACH|network|fetch failed/i.test(said)) return 'The computer can’t reach Claude. Check your Mac’s internet connection.'
   if (pasted && /code (?:wasn|was not|is)|expired|\b40[0-4]\b/i.test(said)) return 'Claude didn’t take that code. Start again to get a new one.'
   return AGAIN
 }

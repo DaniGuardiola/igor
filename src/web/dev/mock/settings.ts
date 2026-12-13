@@ -40,7 +40,7 @@ const phonesSeed = (): Phone[] => [
 let phones: Phone[] = []
 export const isPhone = (id: string) => phones.some((p) => p.id === id)
 
-const OFF: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
+const OFF: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewAud: '', viewUrl: '' }
 let remote = OFF
 let startsAtLogin = true
 let command: CommandStatus = { path: null, target: '/opt/homebrew/bin/igor', pathHint: null }
@@ -103,7 +103,7 @@ export function settingsRoutes(app: Hono) {
   })
   /** An address with “nobody” in it doesn't answer, and one with “tag” doesn't say whose it is; a screen's with “slow” is looked at again and doesn't answer then. */
   app.post('/api/web-access/look', async (c) => {
-    const { publicUrl, aud, viewUrl } = (await c.req.json()) as Omit<RemoteAccess, 'teamDomain'>
+    const { publicUrl, aud, viewUrl } = (await c.req.json()) as Omit<RemoteAccess, 'teamDomain' | 'viewAud'>
     await new Promise((r) => setTimeout(r, 700 * SPEED))
     const whole = (text: string) => (text ? `https://${text.trim().replace(/^https?:\/\//, '')}` : '')
     for (const url of [publicUrl, viewUrl].filter(Boolean).map(whole)) {
@@ -116,6 +116,7 @@ export function settingsRoutes(app: Hono) {
       publicUrl: whole(publicUrl),
       teamDomain: 'https://sam.cloudflareaccess.com',
       aud: aud || (publicUrl.includes('tag') ? '' : 'ab'.repeat(32)),
+      viewAud: '',
       viewUrl: whole(viewUrl),
     } satisfies RemoteAccess)
   })

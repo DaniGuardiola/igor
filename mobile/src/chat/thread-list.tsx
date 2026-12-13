@@ -7,6 +7,7 @@ import { useWindowDimensions, View } from 'react-native'
 import { KeyboardController, KeyboardEvents, KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Reanimated, { FadeIn, FadeOut, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
+import type { PendingMessage } from '@client/chat'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
 import type { TimelineItem } from '@client/timeline'
@@ -40,9 +41,11 @@ interface ThreadListProps {
   keyboardOffset: number
   /** under the last message */
   end?: ReactElement | null
+  /** back to where it was written */
+  onEdit: (message: PendingMessage) => void
 }
 
-export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadListProps) {
+export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }: ThreadListProps) {
   const { state, pending, found, latest, markRead, loadOlder, loadNewer } = thread
   const items = useTimeline(thread, agent.id)
   const list = useRef<LegendListRef>(null)
@@ -175,6 +178,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
             turn={item}
             thread={thread}
             agent={agent}
+            onEdit={onEdit}
             height={item.key === top?.id && top.width === width ? top.height : 0}
             onReady={rise}
             onEmpty={(height) => empty.set(height)}
@@ -237,7 +241,7 @@ function inTurns(items: TimelineItem[]): Turn[] {
   return turns
 }
 
-interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent'> {
+interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent' | 'onEdit'> {
   turn: Turn
   /** at least */
   height: number
@@ -250,7 +254,7 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent'> {
 }
 
 const TurnRow = memo(
-  function TurnRow({ turn, thread, agent, height, onReady, onEmpty, found, onFound }: TurnRowProps) {
+  function TurnRow({ turn, thread, agent, onEdit, height, onReady, onEmpty, found, onFound }: TurnRowProps) {
     const [said, setSaid] = useState(0)
     const over = Math.max(0, said - height * SHOWN)
     const isUnderPill = useConnection() !== 'here' && !!height && turn.items.length === 1
@@ -285,7 +289,7 @@ const TurnRow = memo(
                 look()
               }}
             >
-              <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} />
+              <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} onEdit={onEdit} />
             </View>
           ))}
         </View>

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
-import type { Approval, ConnectorDetail, Message, SearchHit, TaskOrigin } from '@shared/types'
+import type { Approval, ConnectorDetail, Message, SearchResult, TaskOrigin } from '@shared/types'
 import type { MessagesPage } from '@shared/api'
 import { createConnectors } from '../connectors/connectors'
 import { createApprovals } from '../tools/approvals'
@@ -81,7 +81,7 @@ const inChat = (id: string) =>
 test('“always” lets the tool through now, in what still runs, and the next time', async () => {
   const t = await start('post_slow {"ms":1}')
   const a = await asked(t)
-  assert.deepEqual([a.toolName, a.effect, a.canAlways], ['post_slow', 'external', true])
+  assert.deepEqual([a.toolName, a.effect, a.canAlways, a.words?.from], ['post_slow', 'external', true, 'post'])
   assert.equal((await api('POST', `/approvals/${a.id}`, { approved: false, always: true })).status, 400)
   assert.deepEqual(inChat(a.id), ['pending'])
 
@@ -152,9 +152,9 @@ test('what was answered, and which turns were stopped, comes with the messages o
 
 test('search, the page around a hit, what was read, and the last runs of one schedule', async () => {
   const said = Array.from({ length: 40 }, (_, i) => k.s.threads.addMessage({ threadId: main, role: 'assistant', parts: [{ type: 'text', text: `walnut ${i}` }], source: 'schedule', runId: null }))
-  assert.deepEqual((await api('GET', '/search?q=w')).json, [])
-  assert.deepEqual((await api('GET', '/search')).json, [])
-  const [hit, ...more] = (await api<SearchHit[]>('GET', `/search?q=${encodeURIComponent('walnut 4')}`)).json
+  assert.deepEqual((await api('GET', '/search?q=w')).json, { things: [], messages: [] })
+  assert.deepEqual((await api('GET', '/search')).json, { things: [], messages: [] })
+  const [hit, ...more] = (await api<SearchResult>('GET', `/search?q=${encodeURIComponent('walnut 4')}`)).json.messages
   assert.deepEqual([hit.messageId, hit.agentId, more.length], [said[4].id, agentId, 0])
   const page = (await api<MessagesPage>('GET', `/threads/${main}/messages?around=${hit.messageId}`)).json
   assert.ok(page.messages.some((m) => m.id === hit.messageId) && page.hasNewer)

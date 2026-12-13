@@ -40,6 +40,7 @@ const HealthNews = ({ className, ...props }: ComponentProps<typeof Activity>) =>
   <span className={cn('relative', className)}>
     <Activity {...props} className="size-full" />
     <span className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-brand" />
+    <span className="sr-only">Update ready, </span>
   </span>
 )
 
@@ -92,7 +93,7 @@ export function ComputerPage() {
     // an open file has a phone's whole page: its own bar takes the place of what is above it
     <div className="group/page flex min-h-0 flex-1 flex-col">
       <PageHeader
-        className="max-md:group-has-data-file/page:hidden"
+        className="after:hidden max-md:group-has-data-file/page:hidden"
         actions={
           tab === 'screen' && viewUrl ? (
             <>
@@ -144,7 +145,7 @@ export function ComputerPage() {
           ) : null}
           {terminalOpened && running ? (
             <div className={cn('h-full', tab !== 'terminal' && 'hidden')}>
-              <TerminalPanel active={tab === 'terminal'} />
+              <TerminalPanel active={tab === 'terminal'} onLeave={() => document.getElementById(tabId(PANEL_ID, 'terminal'))?.focus()} />
             </div>
           ) : null}
           {tab === 'terminal' ? instead : null}
@@ -171,7 +172,7 @@ function TakeoverLine({ takeover: t, agent }: { takeover: Takeover; agent: Agent
   const name = agent?.name ?? 'An assistant'
   return (
     <div className="mx-3 mb-2.5 flex shrink-0 items-center gap-2.5 rounded-full bg-brand-soft py-1 pr-1 pl-1.5 max-md:group-has-data-file/page:hidden sm:mx-4">
-      <AgentAvatar name={name} src={agent?.avatar} size={26} />
+      <AgentAvatar name={name} src={agent?.avatar} colorOf={agent?.folder} size={26} />
       <p className="min-w-0 flex-1 truncate text-[13.5px]">
         <span className="font-medium">{name}:</span> {t.reason}
       </p>

@@ -54,24 +54,20 @@ test('error classification and messages', () => {
   assert.equal(classifyClaudeCode('rate_limit', 'spend limit reached'), 'quota')
   assert.equal(classifyClaudeCode('rate_limit', 'too many'), 'rate_limit')
   const o = { timezone: 'Europe/Paris' }
-  assert.equal(claudeErrorMessage('auth', o), 'Claude is signed out. Sign in from Settings, then try again.')
+  assert.equal(claudeErrorMessage('auth', o), 'Claude is signed out.')
   assert.match(claudeErrorMessage('auth', { ...o, key: true }), /API key doesn’t work/)
   assert.equal(classifyClaudeCode('account_on_hold'), 'account')
   assert.equal(classifyText('Failed to authenticate: this login reached its time limit and cannot be renewed.'), 'auth')
   assert.equal(classifyText('Error response from daemon: container 0123456789ab is not running'), 'computer')
   assert.equal(classifyText('Error response from daemon: No such container: igor-computer'), 'computer')
   // the computer service's reason is shown; Docker's raw text is not
-  assert.equal(
-    claudeErrorMessage('computer', { ...o, reason: 'Colima "igor" did not start.' }),
-    `Claude works on igor's computer, which isn't answering right now: Colima "igor" did not start. See the Computer page.`,
-  )
+  assert.equal(claudeErrorMessage('computer', { ...o, reason: 'Colima "igor" did not start.' }), 'The computer isn’t answering: Colima "igor" did not start.')
   const raw = claudeErrorMessage('computer', { ...o, detail: 'Error response from daemon: container 3f2a is not running' })
-  assert.doesNotMatch(raw, /daemon|3f2a|Settings/)
-  assert.match(raw, /Computer page/)
+  assert.equal(raw, 'The computer isn’t answering.')
   // a command that couldn't start isn't a stopped computer
   assert.equal(classifyText('OCI runtime exec failed: exec failed: unable to start container process: exec: "claude": executable file not found in $PATH'), 'unknown')
   const reset = Date.parse('2030-01-01T17:00:00Z')
-  assert.match(claudeErrorMessage('rate_limit', { ...o, resetsAt: reset }), /resets at 18:00 on Tue 1 Jan\.$/)
+  assert.match(claudeErrorMessage('rate_limit', { ...o, resetsAt: reset }), /limit is reached until 18:00 on Tue 1 Jan\.$/)
 })
 
 test("a steered message is labelled as the owner's only when they wrote it", () => {

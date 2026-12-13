@@ -21,8 +21,8 @@ declare class PhoneModule extends NativeModule<{
   register(key: string): Promise<void>
   /** the chat on the screen: its messages need no notification */
   looking(chat: string | null): void
-  /** the assistants, for the menu of the app's icon and as who writes; `path`: their chat */
-  shortcuts(all: { chat: string; name: string; avatar: string | null; path: string }[]): Promise<void>
+  /** the assistants, for the menu of the app's icon and as who writes; `folder`: what their colour comes from, `path`: their chat */
+  shortcuts(all: { chat: string; name: string; avatar: string | null; folder: string; path: string }[]): Promise<void>
   /** replies from a notification in these chats that igor didn't get; they are the app's from then on */
   unsent(chats: string[]): { id: string; chat: string; text: string }[]
 }

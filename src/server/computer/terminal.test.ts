@@ -184,7 +184,7 @@ test('a stopped computer is an error message, not a hang', async () => {
     exec: async () => ({ code: 0 }),
     kill: async () => {},
     ensureUp: async () => {
-      throw new Error("The computer isn't running.")
+      throw new Error('The computer isn’t running.')
     },
   })
   await withServer(terms, async (url) => {
@@ -192,7 +192,7 @@ test('a stopped computer is an error message, not a hang', async () => {
     const text: any[] = []
     ws.on('message', (d) => text.push(JSON.parse(d.toString())))
     await new Promise((r) => ws.once('close', r))
-    assert.deepEqual(text[0], { type: 'error', message: "The computer isn't running." })
+    assert.deepEqual(text[0], { type: 'error', message: 'The computer isn’t running.' })
   })
 })
 

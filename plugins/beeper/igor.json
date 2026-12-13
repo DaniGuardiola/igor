@@ -25,7 +25,10 @@
       "effect": "external",
       "said": ["Sending a message", "Sent a message"]
     },
-    "edit_message": "external",
+    "edit_message": {
+      "effect": "external",
+      "said": ["Changing a message", "Changed a message"]
+    },
     "start_chat": {
       "effect": "external",
       "said": ["Starting a chat", "Started a chat"]
@@ -38,7 +41,10 @@
     "archive_chat": "write",
     "set_chat_reminder": "write",
     "clear_chat_reminder": "write",
-    "delete_message": "destructive",
+    "delete_message": {
+      "effect": "destructive",
+      "said": ["Deleting a message", "Deleted a message"]
+    },
     "focus_app": "off",
     "search_docs": "off"
   },

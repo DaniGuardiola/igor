@@ -115,6 +115,7 @@ function Chat({ agent }: { agent: Agent }) {
               agent={agent}
               dock={dock}
               keyboardOffset={insets.bottom}
+              onEdit={(message) => composer.current?.takeBack(message)}
               end={
                 helloOnly ? (
                   <View className="items-start px-4 pt-6">
@@ -173,7 +174,7 @@ function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHel
     <View className="min-h-14 flex-row items-center gap-1 px-2 py-1">
       <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} />
       <View className="min-w-0 flex-1 flex-row items-center gap-3">
-        <Avatar name={agent.name} src={agent.avatar} size={34} status={activity === 'idle' ? null : activity} />
+        <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={34} status={activity === 'idle' ? null : activity} />
         <View className="min-w-0 flex-1">
           <Text heading className="truncate text-[16px] leading-tight font-semibold tracking-tight">
             {agent.name}

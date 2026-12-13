@@ -1,19 +1,20 @@
-// What igor says when something went wrong: one sentence, and a card with the way out when signing in is it.
+// What igor says when something went wrong: one sentence, and what puts it right when that's signing in or trying again.
 import type { MessagePart } from '@shared/types'
 
-const SIGNED_OUT = /^(?:(Claude|ChatGPT) is signed out\b|Your (Claude) API key doesn’t work\b)/
+const SIGNED_OUT = /(?:(Claude|ChatGPT) is signed out|[Yy]our (Claude) API key doesn’t work)\./
 
-/** A brain's error; the card says the rest when it's the sign-in. */
-export const shortError = (error: string): string => SIGNED_OUT.exec(error)?.[0].concat('.') ?? error
-
-/** "Claude is signed out, so “Morning briefing” is waiting."; a reason of several sentences stands by itself. */
-export function soThat(reason: string, what: string): string {
-  if (!/[.!?…]\s/.test(reason)) return `${reason.replace(/[.…]$/, '')}, so ${what}.`
-  return `${reason} ${what[0].toUpperCase()}${what.slice(1)}.`
+/** "“Morning briefing” didn’t finish: Claude is busy right now." `why`: the way out, if any, is left out; here it's another one. */
+export function because(what: string, why: string): string {
+  const cause = why.match(/^(?:“[^”]*”|.)*?[.!?…](?=\s|$)/)?.[0] ?? `${why}.`
+  return `${what}: ${cause.replace(/^(It|This|The|Your)\b/, (w) => w.toLowerCase())}`
 }
 
-export function problem(text: string): MessagePart[] {
+/** `retry`: the thread whose last run can be tried again */
+export function problem(text: string, retry?: string): MessagePart[] {
   const [, signedOut, badKey] = SIGNED_OUT.exec(text) ?? []
   const name = signedOut ?? badKey
-  return [{ type: 'text', text, problem: true }, ...(name ? [{ type: 'action', action: 'sign_in_brain', target: name.toLowerCase(), title: `Sign in to ${name}` } as const] : [])]
+  return [
+    { type: 'text', text, problem: true, ...(retry ? { retry } : {}) },
+    ...(name ? [{ type: 'action', action: 'sign_in_brain', target: name.toLowerCase(), title: `Sign in to ${name}` } as const] : []),
+  ]
 }

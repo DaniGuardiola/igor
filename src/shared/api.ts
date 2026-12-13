@@ -25,6 +25,9 @@ import type {
   Watch,
 } from './types'
 
+/** messages found at a time */
+export const SEARCH_PAGE = 30
+
 /** What this API is: an app made for another one says who has to be updated */
 export const API = 1
 
@@ -44,9 +47,10 @@ export type PhoneNews =
       kind: 'message' | 'approval' | 'takeover'
       /** the main chat it's in: where a reply goes */
       chat: string
-      /** the assistant's name and picture (a path at igor's) */
+      /** the assistant's name and picture (a path at igor's), and what their colour comes from without one */
       from: string
       avatar: string | null
+      folder: string
       text: string
       /** of an approval */
       detail?: string
@@ -72,7 +76,7 @@ export interface CreateAgentInput {
   /** attach a Matrix account (MatrixAccount.id) */
   matrixBotId?: string
   /**
-   * data: URL (png/jpeg/webp/gif, or image/svg+xml — sanitized server-side, ≤ 64 KB), a URL path from
+   * data: URL (png/jpeg/webp/gif), a URL path from
    * GET /api/agents/:id/avatars (reuse an earlier picture, e.g. one the assistant drew), or null (monogram)
    */
   avatar?: string | null
@@ -85,11 +89,10 @@ export interface UpdateAgentInput extends Partial<Omit<CreateAgentInput, 'matrix
   matrixBotId?: string | null
 }
 
-/** A picture this assistant has had (uploaded by the owner or drawn by the assistant as SVG) */
+/** A picture this assistant has had */
 export interface AgentAvatarOption {
   /** URL path under /avatars/ (pass it back as UpdateAgentInput.avatar to use it again) */
   url: string
-  kind: 'drawn' | 'uploaded'
   current: boolean
   createdAt: string
 }
@@ -122,6 +125,8 @@ export interface TodoPatch extends Partial<Omit<NewTodo, 'id'>> {
 /** A new note: igor finds it a file name from its title */
 export interface NewMemoryFile {
   title: string
+  /** what's under it */
+  text?: string
   scope: MemoryFile['scope']
   /** agent scope: whose */
   agentId?: string
@@ -154,6 +159,8 @@ export interface MessagesPage {
   running: boolean
   /** seq of the last event in the thread log; stream with ?after=lastSeq */
   lastSeq: number
+  /** until when the owner has seen it; null: never, or it isn't a main chat */
+  readAt: string | null
 }
 
 export interface PostMessageInput {
@@ -178,7 +185,7 @@ export interface UploadedFile {
  *
  * GET    /api/setup                         → SetupState
  * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
- * GET    /api/news                          → News[]           (what waits for the person's OK, and what assistants wrote to them by themselves; oldest first)
+ * GET    /api/news                          → News[]           (what waits for the person's OK, what assistants wrote to them by themselves, and the todos whose time has come; oldest first)
  * PATCH  /api/service          { startsAtLogin: boolean } → ServiceStatus
  * POST   /api/service/stop     { computer: boolean } → { ok: true }  (igor answers, then stops; `computer`: its VM too)
  * POST   /api/service/sign-in-link          → { url }          (opens igor signed in, in a browser on its own machine;
@@ -188,7 +195,7 @@ export interface UploadedFile {
  * POST   /api/service/command               → CommandStatus    (puts it where terminals look; 409 when something else is there)
  * GET    /api/web-access                    → WebAccess
  * PUT    /api/web-access       RemoteAccess → WebAccess        (all empty = off; 400 { error } in plain words)
- * POST   /api/web-access/look  Omit<RemoteAccess, 'teamDomain'> → RemoteAccess (asks that address who stands in front of it and saves nothing;
+ * POST   /api/web-access/look  Omit<RemoteAccess, 'teamDomain' | 'viewAud'> → RemoteAccess (asks that address who stands in front of it and saves nothing;
  *                                            `aud` is '' when it has to be asked for; 400 { error } says what to fix)
  * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
  * GET    /api/phones                        → Phone[]
@@ -208,13 +215,14 @@ export interface UploadedFile {
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile   (409 ChangedMeanwhile with `aboutWas`)
  * GET    /api/agents                        → Agent[]
  * POST   /api/agents             CreateAgentInput → Agent (201)
+ * PATCH  /api/agents             { order: string[] } → Agent[]   (their ids, as they're to be listed)
  * GET    /api/agents/:id                    → AgentDetail
  * PATCH  /api/agents/:id         UpdateAgentInput → AgentDetail
  *                                   (each manual change of name/description/avatar/instructions/brain/model/
  *                                    connectors/Matrix is told to the assistant at its next turn;
  *                                    `matrixBotId: null` detaches; an empty name is a 400)
  * DELETE /api/agents/:id                    → { ok: true }
- * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12; incl. SVGs it drew)
+ * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12)
  * GET    /api/agents/:id/tasks?of=<id>      → Thread[]            (background tasks, newest first; `of`: the last runs of that schedule or watch)
  * GET    /api/agents/:id/schedules          → Schedule[]          (enabled ones, as list_schedules sees them, and paused ones)
  * GET    /api/agents/:id/watches            → Watch[]             (active ones)
@@ -234,7 +242,7 @@ export interface UploadedFile {
  *                                   `around=<message id>`: that one, with some from before and after it)
  * GET    /api/threads/:id/sent              → Message[]           (what a task wrote to the owner in other chats)
  * POST   /api/threads/:id/read   { at: <iso> } → { ok: true }     (the owner has seen everything up to then; never goes back)
- * POST   /api/threads/:id/retry             → { ok: true }        (a task that failed or was stopped, again from its start; 409 while it runs)
+ * POST   /api/threads/:id/retry             → { ok: true }        (a task that failed or was stopped, again from its start; a chat: what got no answer; 409 while it runs)
  * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message), what's left
  *                                   of the log first. Other events: `ready` { lastSeq } (that was all until now), `ping`,
  *                                   and `reset` (what came after <seq> isn't all there: read the messages again)
@@ -251,7 +259,8 @@ export interface UploadedFile {
  * POST   /api/approvals/:id         { approved: boolean, always?: boolean } → Approval  (always: that tool never asks again; 400 unless
  *                                   it's a yes and `canAlways`)
  *
- * GET    /api/search?q=                     → SearchHit[]      (2 to 100 characters, in every assistant's main chat; newest first, ≤ 30)
+ * GET    /api/search?q=&after=              → SearchResult     (2 to 100 characters; messages: in every assistant's main chat, newest first, SEARCH_PAGE at a time; after: the
+ *                                   last one's messageId; things: todos, what's planned, errands and notes, ≤ 20, only without after)
  *
  * GET    /api/connectors                    → ConnectorInfo[] (what the owner has: connected, being connected, or their own)
  * GET    /api/plugins                       → PluginInfo[]    (the rest of what there is: built-ins, official ones by name, other people's by name)
@@ -314,8 +323,6 @@ export interface UploadedFile {
  * POST   /api/computer/sessions/:session/stop → { ok: true }    (stops a live assistant process; igor-run --kill)
  * POST   /api/computer/processes/:pid/stop  → { ok: true }      (TERM, then KILL after 5 s; 404 when gone)
  * POST   /api/computer/caches/clear         → { freedBytes: number }  (empties /cache; 409 while an assistant works)
- * POST   /api/computer/extras/bake  { kind: InstalledExtra['kind']; name: string } → BakeResult
- *                                             (403 when the checkout isn't writable; 400 for a loose binary)
  *
  * Files (tree paths "<root>/<rel>", see FileRoot; every path is confined to its root, symlinks included):
  * GET    /api/computer/files/roots          → FileRootInfo[]
@@ -346,7 +353,7 @@ export interface UploadedFile {
  * GET    /api/memory/file?path=<path>       → { path: string; content: string }
  * PUT    /api/memory/file           { path: string; content: string; was?: string } → MemoryFile  (`was`: the text it was opened with; 409
  *                                   ChangedMeanwhile when that isn't what's there any more)
- * POST   /api/memory/file           NewMemoryFile → MemoryFile (201; empty but for its title)
+ * POST   /api/memory/file           NewMemoryFile → MemoryFile (201)
  * DELETE /api/memory/file?path=<path>       → { ok: true }
  *
  * GET    /api/events                        → text/event-stream of AppEvent (global "something changed")
@@ -356,9 +363,8 @@ export interface UploadedFile {
  */
 /**
  * Assistant tools for changing itself (origin igor, effect 'write', no approval). Names for tool labels:
- *   update_profile      { name?, description?, avatar?: { svg } | { file } | null }
- *   update_instructions { instructions }                  (its full AGENTS.md, ≤ 20k chars)
- *   set_owner_profile   { name?, timezone?, about? }      (writes OwnerProfile; publishes profile.changed)
+ *   update_profile      { name?, description?, avatar?: { file } | null }
+ *   set_owner_profile   { name?, timezone? }              (writes OwnerProfile; publishes profile.changed)
  *   show_action         { action, target?, title, note? } (an ActionPart in the reply + igor.action event;
  *                                                          the web shows the card, not the tool step)
  * Changes made by these tools publish `agents.changed`.
@@ -386,16 +392,6 @@ export interface BrainLogin {
   error: string | null
   /** ISO time when it stops waiting */
   expiresAt: string
-}
-
-/** POST /api/computer/extras/bake */
-export interface BakeResult {
-  /** e.g. "computer/packages/apt.txt" */
-  file: string
-  /** the line added (or already there) */
-  line: string
-  /** plain words: what happens next ("The computer image will rebuild on this Mac with it…") */
-  note: string
 }
 
 export interface AgentDetail {

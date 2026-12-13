@@ -33,6 +33,7 @@ internal data class News(
   val chat: String,
   val from: String,
   val avatar: String?,
+  val folder: String,
   val text: String,
   val detail: String?,
   val path: String,
@@ -47,7 +48,7 @@ internal data class News(
   val tag get() = if (kind == "message" || kind == "mine") chat else id
 
   fun json(): JSONObject =
-    JSONObject().put("id", id).put("kind", kind).put("chat", chat).put("from", from).put("avatar", avatar).put("text", text).put("detail", detail)
+    JSONObject().put("id", id).put("kind", kind).put("chat", chat).put("from", from).put("avatar", avatar).put("folder", folder).put("text", text).put("detail", detail)
       .put("path", path).put("at", iso.format(at)).put("until", until?.let { iso.format(it) })
       .put("state", state.name).put("shown", shown)
 
@@ -58,7 +59,7 @@ internal data class News(
       val text = { key: String -> if (o.isNull(key)) null else o.getString(key) }
       return News(
         id = o.getString("id"), kind = o.getString("kind"), chat = o.getString("chat"), from = o.getString("from"), avatar = text("avatar"),
-        text = o.getString("text"), detail = text("detail"), path = o.getString("path"),
+        folder = o.getString("folder"), text = o.getString("text"), detail = text("detail"), path = o.getString("path"),
         at = iso.parse(o.getString("at"))!!.time, until = text("until")?.let { iso.parse(it)!!.time },
         state = text("state")?.let(State::valueOf) ?: State.WAITING, shown = o.optLong("shown", System.currentTimeMillis()),
       )
@@ -193,7 +194,7 @@ internal object Notifications {
     val android = NotificationManagerCompat.from(context)
     val here = all.filter { it.tag == tag }.takeLast(AT_ONCE)
     val last = here.lastOrNull { it.kind != "mine" } ?: here.lastOrNull() ?: return cancel(context, tag)
-    val person = Faces.person(context, last.from, last.avatar)
+    val person = Faces.person(context, last.from, last.avatar, last.folder)
     Faces.needShortcut(context, last, person)
     for ((id, name) in listOf(MESSAGES to "Messages", NEEDS_YOU to "Needs you")) {
       android.createNotificationChannel(NotificationChannelCompat.Builder(id, NotificationManagerCompat.IMPORTANCE_HIGH).setName(name).build())

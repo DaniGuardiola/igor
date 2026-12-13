@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { ToolWords } from '@shared/types'
 import { activityLine, describeTool, isOpaque, summarizeSteps, toolWords } from './tool-labels'
 
-const tool = (name: string, args = '', status: 'running' | 'done' = 'done', words?: ToolWords) => ({
+const tool = (name: string, args = '', status: 'running' | 'done' | 'error' = 'done', words?: ToolWords) => ({
   type: 'tool' as const,
   toolCallId: name,
   name,
@@ -53,6 +53,14 @@ test('a group of steps summarizes to one line', () => {
   assert.equal(summarizeSteps([{ type: 'thinking', text: 'hm' }]), 'Thought it through')
 })
 
+test('what failed says so, unless it worked when it was tried again', () => {
+  const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+  const failed = tool('mail_send', '', 'error', words)
+  assert.equal(describeTool(failed).label, 'Sending an email failed')
+  assert.equal(summarizeSteps([failed, tool('WebSearch')]), 'Sending an email failed · searched the web')
+  assert.equal(summarizeSteps([failed, tool('mail_send', '', 'done', words)]), 'Sent an email')
+})
+
 test('the main argument is never a raw ID', () => {
   const uri = 'pass://cHsTo9OsS5TI2cpZdv7TiNWuuzuaxQjeMqKGpcoEbIdsnjaJfnKZFH3KmsjqO9VX7e2E4g4'
   assert.equal(describeTool(tool('pass_view_item', JSON.stringify({ uri, name: uri }))).detail, null)
@@ -67,6 +75,7 @@ test('IDs are opaque, words and addresses are not', () => {
     'dCUfPoTU2/XJ0KF4xRgZ6EGrBYmhaxP04OwLyHv+TkzJ6YKkeUNjJpOk==',
     '6595e3b5-1234-4abc-8def-0123456789ab',
     '!aXbQrTfLmZpWkvJyHU:example.org',
+    '<6595e3b5-1234-4abc-8def-0123456789ab@example.com>',
   ]
   for (const id of ids) assert.ok(isOpaque(id), id)
   const words = [

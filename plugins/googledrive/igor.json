@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Google Drive",
-  "about": "Files, documents and shared drives.",
+  "about": "Files and documents. A few minutes to set up.",
   "category": "files",
   "try": "Find the spreadsheet with the budget.",
   "server": {
@@ -43,7 +43,10 @@
       "effect": "write",
       "said": ["Closing a comment", "Closed a comment"]
     },
-    "update_file": "external",
+    "update_file": {
+      "effect": "external",
+      "said": ["Changing a file", "Changed a file"]
+    },
     "share_file": {
       "effect": "external",
       "line": "Share a file with {emailAddress} as {role}",

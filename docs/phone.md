@@ -70,7 +70,10 @@ Try it with `cloudflared tunnel run igor`. To keep it running,
 
 In Cloudflare Zero Trust, add a self-hosted Access application for both names, with a policy that allows only your email
 address. Give it a **session duration** of a month, or you sign in again every day. Add **One-time PIN** as its login method, which sends a
-code to your email and works everywhere, and switch on **HttpOnly** in its cookie settings.
+code to your email and works everywhere.
+
+Then switch on **HttpOnly** in its cookie settings. Without it, whatever runs in the assistants' computer could read your sign-in from
+the computer's screen, and open igor with it. Was it off until now? Sign out at `https://igor.example.com/cdn-cgi/access/logout` once.
 
 ### 3. igor
 

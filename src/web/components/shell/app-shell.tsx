@@ -1,4 +1,4 @@
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useCanGoBack, useRouter, Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -14,6 +14,7 @@ import { OwnerPrompt } from '../owner-prompt'
 import { Sheet } from '../ui/dialog'
 import { LoadError } from '../ui/misc'
 import { Button } from '../ui/button'
+import { Announcer } from './announcer'
 import { focusTitle, ShellContext, useShell } from './context'
 import { MenuButton, NavContent } from './nav'
 import { Palette } from './palette'
@@ -41,7 +42,7 @@ export function AppShell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'k' || e.shiftKey || e.altKey || !(isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return
-      if ((e.target as Element).closest?.('.xterm')) return
+      if (!isMac && (e.target as Element).closest?.('.xterm')) return
       e.preventDefault()
       setPaletteOpen((o) => !o)
     }
@@ -68,8 +69,8 @@ export function AppShell() {
 
   return (
     <ShellContext.Provider value={{ toggleNav, sidebarHidden, openPalette }}>
-      <div className={cn('flex h-dvh overflow-hidden bg-background', sidebarHidden ? '[--sidebar-width:0px]' : '[--sidebar-width:272px]')}>
-        <aside data-sidebar={!sidebarHidden || undefined} className={cn('hidden w-[272px] shrink-0 flex-col border-r bg-sidebar', !sidebarHidden && 'lg:flex')}>
+      <div className="flex h-dvh overflow-hidden bg-background">
+        <aside data-sidebar={!sidebarHidden || undefined} className={cn('hidden w-68 shrink-0 flex-col border-r bg-sidebar', !sidebarHidden && 'lg:flex')}>
           <NavContent />
         </aside>
         <Sheet open={navOpen} onOpenChange={setNavOpen} side="left" title="Navigation">
@@ -91,6 +92,7 @@ export function AppShell() {
       <Reconnecting className={cn('fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30', !sidebarHidden && 'lg:hidden')} />
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <OwnerPrompt />
+      <Announcer />
     </ShellContext.Provider>
   )
 }
@@ -114,22 +116,31 @@ function useKnownAssistant(slug: string | null) {
   }, [unknown, nobody, slug, navigate])
 }
 
-/** Page header: menu button on phones (or Back, on a page that is inside another), title, actions. */
-export function PageHeader({ children, actions, onBack, className }: { children: ReactNode; actions?: ReactNode; onBack?: () => void; className?: string }) {
+/** Page header: menu button on phones (or Back, on a page that is inside another), title, actions. `back`: the page it's inside,
+    for when igor was opened right here; else Back is to where they came from. What scrolls goes away under it softly. */
+export function PageHeader({ children, actions, back, className }: { children: ReactNode; actions?: ReactNode; back?: string; className?: string }) {
+  const navigate = useNavigate()
+  const { history } = useRouter()
+  const canGoBack = useCanGoBack()
   const { sidebarHidden } = useShell()
   useEffect(() => {
     if (location.pathname === opened || document.activeElement?.matches('input, textarea, [contenteditable]')) return
     opened = null
     focusTitle()
   }, [])
-  const toHome = isPhoneApp && /^\/[^/]+\/?$/.test(location.pathname) ? () => location.assign('/') : undefined
-  const back = onBack ?? toHome
+  const toParent = () => (canGoBack ? history.back() : void navigate({ href: back, replace: true }))
+  const goBack = back ? toParent : isPhoneApp ? () => location.assign('/') : undefined
   return (
-    <header className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
+    <header
+      className={cn(
+        'relative z-10 flex shrink-0 flex-col bg-background pt-safe after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3.5 after:bg-gradient-to-b after:from-background',
+        className,
+      )}
+    >
       <div className="top-bar flex h-14 w-full items-center gap-2 px-2 sm:px-4">
-        {isPhoneApp ? null : <MenuButton className={cn(!sidebarHidden && 'lg:hidden', onBack && 'max-lg:hidden')} />}
-        {back ? (
-          <Button variant="quiet" size="icon" aria-label="Back" onClick={back}>
+        {isPhoneApp ? null : <MenuButton className={cn(!sidebarHidden && 'lg:hidden', back && 'max-lg:hidden')} />}
+        {goBack ? (
+          <Button variant="quiet" size="icon" aria-label="Back" onClick={goBack}>
             <ArrowLeft strokeWidth={1.75} />
           </Button>
         ) : null}

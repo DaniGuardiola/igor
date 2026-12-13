@@ -8,7 +8,7 @@ import { Plugins } from '@screens/agent-settings/plugins'
 import { Provider } from '@screens/agent-settings/provider'
 import { Sees } from '@screens/agent-settings/sees'
 import { Memory, type Looking } from '@screens/memory/list'
-import { Note } from '@screens/memory/note'
+import { NewNote, Note } from '@screens/memory/note'
 import type { AgentDetail } from '@shared/api'
 import { Avatar, back, go, Page } from '@ui'
 import { Detail } from '../../../../src/agent-detail'
@@ -31,20 +31,22 @@ export default function AgentSection() {
   const at = Object.hasOwn(SECTIONS, section) ? SECTIONS[section] : undefined
   if (!at) return <Redirect href={{ pathname: '/a/[slug]/settings', params: { slug } }} />
   return (
-    <Page title={note ? 'Note' : at.title} icon={agent ? <Avatar name={agent.name} src={agent.avatar} size={28} /> : null}>
-      {note ? <Note path={note} onGone={back} /> : (trouble ?? <Detail of={detail}>{(d) => at.body(d)}</Detail>)}
+    <Page title={note === NEW ? 'New note' : note ? 'Note' : at.title} icon={agent ? <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={28} /> : null}>
+      {note === NEW && agent ? (
+        <NewNote agentId={agent.id} onMade={(path) => router.setParams({ note: path })} />
+      ) : note ? (
+        <Note key={note} path={note} onGone={back} />
+      ) : (
+        (trouble ?? <Detail of={detail}>{(d) => at.body(d)}</Detail>)
+      )}
     </Page>
   )
 }
 
+/** ?note=new: the page of one that isn't there yet */
+const NEW = 'new'
+
 function MemoryPage({ detail: { agent } }: { detail: AgentDetail }) {
   const [looking, setLooking] = useState<Looking>({ query: '', whose: 'all' })
-  return (
-    <Memory
-      agent={agent}
-      looking={looking}
-      onLook={setLooking}
-      onNew={(path) => router.push({ pathname: '/a/[slug]/settings/[section]', params: { slug: agent.slug, section: 'memory', note: path } })}
-    />
-  )
+  return <Memory agent={agent} looking={looking} onLook={setLooking} onNew={() => go(`/a/${encodeURIComponent(agent.slug)}/settings/memory?note=${NEW}`)} />
 }

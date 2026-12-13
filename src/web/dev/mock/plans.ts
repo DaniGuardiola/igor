@@ -2,7 +2,8 @@
 import type { Hono } from 'hono'
 import type { NewTodo, TodoPatch } from '../../../shared/api'
 import type { Schedule, Todo, Watch } from '../../../shared/types'
-import { cleanDue, describeWhen, nextCronRun } from '../../../server/scheduler/time'
+import { cleanDue, nextCronRun } from '../../../server/scheduler/time'
+import { describeWhen } from '../../../shared/rhythm'
 import { agentById } from './agents'
 import { profile } from './settings'
 import { ago, ahead, appEvent, day, nid } from './state'
@@ -113,6 +114,11 @@ export function resetPlans() {
   schedules = scheduleSeed.map((s) => ({ ...s, nextRunAt: s.paused ? null : nextTime(s) }))
   watches = structuredClone(watchSeed)
   todos = todoSeed()
+}
+
+export const plansOf = (agentId: string) => {
+  const mine = <T extends { agentId: string }>(list: T[]) => list.filter((x) => x.agentId === agentId)
+  return { schedules: mine(schedules).filter((s) => s.enabled), watches: mine(watches).filter((w) => w.status === 'active'), todos: mine(todos).filter((t) => !t.done) }
 }
 
 const isDue = (due: unknown) => due === undefined || due === null || (typeof due === 'string' && cleanDue(due, zone()) !== null)

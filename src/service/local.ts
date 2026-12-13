@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Connection } from '@shared/client'
-import { paths } from '../server/config'
+import { paths, writeAtomic } from '../server/config'
 
 /** <home>/server.json, written by the server that runs */
 export interface RunningServer {
@@ -21,9 +21,7 @@ const FILE = path.join(paths.home, 'server.json')
 /** The server says where it is, or why it can't be anywhere yet. */
 export function announce(port: number, problem: string | null = null) {
   const me: RunningServer = { pid: process.pid, address: `http://localhost:${port}`, api: `http://127.0.0.1:${port}`, problem }
-  const tmp = `${FILE}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, `${JSON.stringify(me)}\n`, { mode: 0o600 })
-  fs.renameSync(tmp, FILE)
+  writeAtomic(FILE, `${JSON.stringify(me)}\n`, 0o600)
 }
 
 export function unannounce() {

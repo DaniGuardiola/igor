@@ -13,10 +13,11 @@ does the rest: tests, builds, signs, notarizes and publishes the app, and tells 
 
 ## Make a release
 
-1. In `package.json`, raise `version` (like `0.2.0`; there are no betas).
-2. In `CHANGELOG.md`, add a `## 0.2.0` section at the top: what changed for the people who use igor. It
+1. Run `bun run audit`: it fails when a package igor or the phone's app uses has a serious known problem.
+2. In `package.json`, raise `version` (like `0.2.0`; there are no betas).
+3. In `CHANGELOG.md`, add a `## 0.2.0` section at the top: what changed for the people who use igor. It
    becomes the release's notes and what the update window shows.
-3. Get both onto `main`. The [release workflow](../.github/workflows/release.yml) starts by itself and takes
+4. Get both onto `main`. The [release workflow](../.github/workflows/release.yml) starts by itself and takes
    about half an hour, mostly waiting for Apple.
 
 What counts is whether that version is out, not which push changed it: one that a failed run left behind goes out with

@@ -10,7 +10,6 @@ const MAIL: WatchSpec = {
     from: { in: ['fromAddress', 'fromName', 'from'], help: 'sender name or address part' },
     to: { in: ['to', 'cc'], help: 'recipient address part' },
     subject: { in: ['subject'], help: 'words in the subject' },
-    subjectContains: { in: ['subject'], help: 'same as subject' },
     thread: { in: ['references', 'inReplyTo'], exact: true, help: 'Message-ID of a sent email' },
   },
   example: { from: 'ana@' },
@@ -42,8 +41,8 @@ const invoice = mail({
 test('mail matchers: from, subject, thread', () => {
   assert.ok(matches(MAIL, { from: 'zoe@' }, invoice))
   assert.ok(matches(MAIL, { from: 'zoe muller' }, invoice), 'accent-insensitive names')
-  assert.ok(matches(MAIL, { from: 'zoe@', subjectContains: 'invoice' }, invoice))
-  assert.ok(!matches(MAIL, { from: 'zoe@', subjectContains: 'receipt' }, invoice), 'all keys must match')
+  assert.ok(matches(MAIL, { from: 'zoe@', subject: 'invoice' }, invoice))
+  assert.ok(!matches(MAIL, { from: 'zoe@', subject: 'receipt' }, invoice), 'all keys must match')
   assert.ok(matches(MAIL, { subject: ['receipt', 'INVOICE'] }, invoice), 'a list matches any')
   assert.ok(matches(MAIL, { thread: '<abc@mail.example>' }, invoice))
   assert.ok(!matches(MAIL, { thread: '<abc@mail' }, invoice), 'thread is exact')

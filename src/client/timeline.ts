@@ -2,9 +2,9 @@
 import type { TurnOutcome } from '@shared/api'
 import type { LiveTurn, ThreadState } from '@shared/thread-reducer'
 import { asNotes } from '@shared/thread-reducer'
-import { normalizeToolName } from '@shared/tool-labels'
 import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
 import type { PendingMessage } from './chat'
+import { isShown } from './steps'
 
 interface Said {
   key: string
@@ -21,7 +21,8 @@ export type TimelineItem =
   | (Said & { kind: 'user'; message: Message; reactions: string[]; seen: boolean })
   /** `message`: the stored one, of which this can be a part; null: it's being written */
   | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; isFirst: boolean; live: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
-  | { kind: 'note'; key: string; message: Message }
+  /** isNow: nothing came after it */
+  | { kind: 'note'; key: string; message: Message; isNow: boolean }
   | { kind: 'approval'; key: string; approval: Approval }
   | { kind: 'takeover'; key: string; takeover: Takeover }
   | { kind: 'helper'; key: string; task: Thread }
@@ -51,12 +52,9 @@ const isOpen = (t: Takeover) => t.status === 'requested' || t.status === 'active
 export const isMine = (m: Message) => m.role === 'user' && !m.fromAgent
 
 /** Nothing was ever said here, and the first turn goes: a new assistant introduces itself. */
-export const isHello = (s: ThreadState) => s.loaded && s.running && !s.messages.some((m) => m.parts.length) && !s.live?.interjections.length
+export const isHello = (s: ThreadState) => s.loaded && s.running && !s.messages.some((m) => m.parts.length)
 
 const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running'
-
-/** these send the owner a message of its own while the turn goes on */
-const DELIVERS = new Set(['send_to_user', 'send_file', 'computer_request_human'])
 
 interface Piece {
   parts: MessagePart[]
@@ -64,27 +62,18 @@ interface Piece {
   next: Message | null
 }
 
-/** A turn and what came into it meanwhile, cut where it came. The same for one that goes on and one that's stored, so nothing moves when it ends. */
-function cut(parts: MessagePart[], came: { at: number; message: Message }[]): Piece[] {
+/** A turn cut where messages came into it, which its parts say. The same for one that goes on and one that's stored, so nothing moves when it ends. */
+function cut(parts: MessagePart[], byId: Map<string, Message>): Piece[] {
   const pieces: Piece[] = []
   let from = 0
-  for (const { at, message } of came) {
-    pieces.push({ parts: parts.slice(from, at), next: message })
-    from = at
-  }
+  parts.forEach((p, i) => {
+    const next = p.type === 'interjection' && byId.get(p.messageId)
+    if (!next) return
+    pieces.push({ parts: parts.slice(from, i), next })
+    from = i + 1
+  })
   pieces.push({ parts: from ? parts.slice(from) : parts, next: null })
   return pieces
-}
-
-/** Where others came into a stored turn: the owner's messages say so themselves, a delivery follows the call that made it. */
-function cameInto(m: Message, byId: Map<string, Message>, deliveries: Message[]) {
-  const came: { at: number; message: Message }[] = []
-  const left = [...deliveries]
-  m.parts.forEach((p, i) => {
-    const message = p.type === 'interjection' ? byId.get(p.messageId) : p.type === 'tool' && p.status === 'done' && DELIVERS.has(normalizeToolName(p.name)) ? left.shift() : undefined
-    if (message) came.push({ at: i + 1, message })
-  })
-  return came
 }
 
 interface Around {
@@ -103,21 +92,14 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   const waits = s.approvals.filter((a) => a.status === 'pending')
   const liveRun = s.live?.runId ?? null
 
-  // A run can store several assistant messages (tool deliveries mid-run, then its final message):
+  // A run can store several assistant messages (what it sent meanwhile, then what it came to):
   // its approvals and outcome go with the last one, or with the live turn while it runs.
   const ofRun = new Map<string, Message[]>()
   for (const m of s.messages) if (m.role === 'assistant' && m.runId) ofRun.set(m.runId, [...(ofRun.get(m.runId) ?? []), m])
   const isLast = (m: Message) => !!m.runId && m.runId !== liveRun && ofRun.get(m.runId)?.at(-1) === m
 
   // what is shown inside a turn isn't shown on its own
-  const inside = new Set<string>()
-  const pieces = new Map<Message, Piece[]>()
-  for (const m of s.messages) {
-    if (m.role !== 'assistant' || !(isLast(m) || m.parts.some((p) => p.type === 'interjection'))) continue
-    const came = cameInto(m, byId, isLast(m) ? ofRun.get(m.runId!)!.slice(0, -1) : NONE)
-    for (const c of came) inside.add(c.message.id)
-    pieces.set(m, cut(m.parts, came))
-  }
+  const inside = new Set([...s.messages.flatMap((m) => m.parts), ...(s.live?.parts ?? [])].flatMap((p) => (p.type === 'interjection' ? [p.messageId] : [])))
 
   // A failed turn's error is stored as a message of its own: show it once, not again as the outcome.
   const told = new Set(s.messages.flatMap((m) => (m.role === 'system' && m.runId ? [m.runId] : [])))
@@ -163,7 +145,9 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   const pushAssistant = (item: Assistant) => {
     const isWaiting = (p: MessagePart) => p.type === 'action' && p.action === 'take_over' && open.some((t) => t.url.endsWith(`/${p.target}`))
     const parts = open.length && item.parts.some(isWaiting) ? item.parts.filter((p) => !isWaiting(p)) : item.parts
-    if (parts.some((p) => p.type !== 'interjection') || item.approvals.length || item.outcome) items.push({ ...item, parts, kind: 'assistant', isClose: false })
+    // a thought that came to nothing is only worth showing while it's thought
+    const isSeen = (p: MessagePart) => isShown(p) && (p.type !== 'thinking' || !item.message)
+    if (parts.some(isSeen) || item.approvals.length || item.outcome) items.push({ ...item, parts, kind: 'assistant', isClose: false })
   }
   /** a turn's pieces, and between them what came into it */
   const pushTurn = (list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
@@ -176,6 +160,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     })
   }
 
+  const newest = s.messages.findLast((m) => m.parts.length)
   for (const m of s.messages) {
     // only for the assistant to read (its `context`)
     if ((m.role === 'system' && !m.parts.length) || inside.has(m.id)) continue
@@ -184,12 +169,12 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     flushOutcomes(m.createdAt)
     pushDay(m.createdAt)
     if (m.role === 'user') pushUser(m)
-    else if (m.role === 'system') items.push({ kind: 'note', key: m.id, message: m })
+    else if (m.role === 'system') items.push({ kind: 'note', key: m.id, message: m, isNow: m === newest && !s.running && !s.hasNewer && !pending.length })
     else {
       const ends = isLast(m)
-      const list = pieces.get(m) ?? [{ parts: m.parts, next: null }]
+      const list = cut(m.parts, byId)
       // nothing may have come after what was written last
-      const saysWhen = list.findLastIndex((p) => p.parts.some((x) => x.type !== 'interjection'))
+      const saysWhen = list.findLastIndex((p) => p.parts.some(isShown))
       pushTurn(list, (parts, n, isEnd) => ({
         // the same as while it was live
         key: ends ? `run-${m.runId}-${n}` : `${m.id}-${n}`,
@@ -218,7 +203,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
     const parts = live.private ? asNotes(live.parts) : live.parts
     const runs = live.status === 'running'
-    const list = cut(parts, live.interjections)
+    const list = cut(parts, byId)
     pushTurn(
       list,
       (parts, n, isEnd) => ({

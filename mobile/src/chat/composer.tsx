@@ -18,6 +18,8 @@ export interface ComposerHandle {
   setText: (text: string) => void
   /** answer this one */
   reply: (to: Reply) => void
+  /** a message igor refused: before what's there by now */
+  takeBack: (message: { text: string; files: KeptFile[] }) => void
 }
 
 interface ComposerProps {
@@ -69,6 +71,10 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
       setDraft((d) => ({ ...d, reply }))
       // after the sheet it was asked for in has gone
       setTimeout(() => field.current?.focus(), 350)
+    },
+    takeBack: (m) => {
+      setDraft((d) => ({ ...d, text: [m.text, d.text].filter(Boolean).join('\n\n'), files: [...m.files, ...d.files] }))
+      field.current?.focus()
     },
   }))
 

@@ -35,6 +35,13 @@ export function trimLog(file = paths.log, max = MAX_LOG_BYTES) {
   } catch {}
 }
 
+/** Replace secret values (and any bearer) in text the owner or the logs may see. */
+export function redact(text: string, secrets: string[] = []): string {
+  let out = text
+  for (const s of secrets) if (s.length >= 8) out = out.split(s).join('[redacted]')
+  return out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
+}
+
 function safeJson(v: unknown) {
   try {
     return JSON.stringify(v)

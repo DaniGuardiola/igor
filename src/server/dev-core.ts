@@ -5,8 +5,8 @@
 //   bun plugins try                       # the same, and opens it
 //   IGOR_HOME=/tmp/x PORT=7500 bun src/server/dev-core.ts
 //
-// Talk to it: "hello" (echo), "use get_time", "use send_to_user hi there", "use weather_now {"place":"Lisbon"}",
-// "use delegate find flights" (starts a helper whose result comes back to the main thread).
+// Talk to it: "hello" (echo), "use recall dentist", "use send_to_user hi there", "use weather_now {"place":"Lisbon"}",
+// "use delegate {"title":"Flights","brief":"Find flights"}" (starts a helper whose result comes back to the main thread).
 import os from 'node:os'
 import path from 'node:path'
 
@@ -34,7 +34,7 @@ const { createConnectors } = await import('./connectors/connectors')
 const { createScheduler } = await import('./scheduler/scheduler')
 const stubs = await import('./threads/stubs')
 const { startHttp } = await import('./http/server')
-const { text } = await import('./tools/types')
+const { igorTools } = await import('./tools/igor-tools')
 const { announce } = await import('../service/local')
 const { signInLink } = await import('./http/sign-in-link')
 const { browser } = await import('./open-browser')
@@ -42,7 +42,6 @@ const { ownerProfile, ownerTimezone, saveOwnerProfile } = await import('./owner'
 const { createBackups } = await import('./backups/backups')
 const { startPush } = await import('./push')
 import type { Services } from './services'
-import type { ToolDef } from './tools/types'
 
 const log = logger('dev-core')
 
@@ -63,19 +62,7 @@ s.transcription = stubs.stubTranscription()
 s.backups = createBackups(s)
 s.stop = () => void stop('asked to')
 
-const delegate: ToolDef = {
-  name: 'delegate',
-  origin: 'igor',
-  description: 'Start a background helper with a complete brief; its result comes back to you.',
-  inputSchema: { type: 'object', properties: { brief: { type: 'string' } }, required: ['brief'] },
-  effect: 'write',
-  async run(args: { brief?: string }, ctx) {
-    const brief = String(args?.brief ?? '').trim() || 'do something useful'
-    await s.conversation.startTask(ctx.agentId, { title: brief.slice(0, 60), task: brief, from: { kind: 'helper', id: null }, parentThreadId: ctx.threadId })
-    return text('Helper started.')
-  },
-}
-s.tools.addProvider('igor', () => [...stubs.stubIgorTools(s), delegate])
+s.tools.addProvider('igor', (agent) => igorTools(s, agent))
 s.tools.addProvider('scheduler', (agent) => s.scheduler.tools(agent))
 s.tools.addProvider('connectors', (agent) => s.connectors.tools(agent.connectors))
 

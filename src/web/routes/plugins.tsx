@@ -10,8 +10,8 @@ import { Button } from '@web/components/ui/button'
 
 /** The list as it was left, by its place in the tab's history: Back finds it there. */
 const places = new Map<string, Place & { top: number }>()
-const placeOf = (key: string) => {
-  const place = places.get(key) ?? { query: '', yours: [], rest: [], top: 0 }
+const placeOf = (key: string, query: string) => {
+  const place = places.get(key) ?? { query, yours: [], rest: [], top: 0 }
   places.set(key, place)
   return place
 }
@@ -19,9 +19,9 @@ const placeOf = (key: string) => {
 export function PluginsPage() {
   const navigate = useNavigate()
   const key = useLocation({ select: (l) => l.state.__TSR_key ?? '' })
-  // /plugins?add=1 is where an assistant's card leads
-  const { add } = useSearch({ from: '/shell/plugins' })
-  const [own, setOwn] = useState(false)
+  // what an assistant's card is about
+  const { q = '', add } = useSearch({ from: '/shell/plugins' })
+  const [own, setOwn] = useState(!!add)
   const [app, setApp] = useState<ConnectorInfo | PluginInfo | null>(null)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -34,13 +34,13 @@ export function PluginsPage() {
       >
         <h1 className="text-[15px] font-semibold tracking-tight">Plugins</h1>
       </PageHeader>
-      <Body key={key} place={placeOf(key)} onConnect={setApp} onOwn={() => setOwn(true)} />
+      <Body key={key} place={placeOf(key, q)} onConnect={setApp} onOwn={() => setOwn(true)} />
       {app ? <ConnectAppDialog app={app} onClose={() => setApp(null)} /> : null}
-      {own || add ? (
+      {own ? (
         <AddOwnDialog
           onClose={() => {
             setOwn(false)
-            if (add) void navigate({ to: '/plugins', search: {}, replace: true })
+            if (add) void navigate({ to: '/plugins', replace: true })
           }}
           onDone={(id) => void navigate({ to: '/plugins/$id', params: { id }, replace: !!add })}
         />
@@ -56,7 +56,7 @@ function Body({ place, ...on }: { place: Place & { top: number }; onConnect: (ap
   }, [place])
   return (
     <div ref={ref} onScroll={(e) => (place.top = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-      <div className="mx-auto w-full max-w-[680px] px-4 pt-2 pb-16 sm:px-6 sm:pt-4">
+      <div className="mx-auto w-full max-w-[640px] px-4 pt-2 pb-16 sm:px-6 sm:pt-4">
         <PluginList place={place} {...on} />
       </div>
     </div>

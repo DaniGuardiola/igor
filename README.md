@@ -94,7 +94,7 @@ or click and type in it yourself.
   <img src="docs/images/computer-light.webp" alt="The assistants' desktop, live in igor's window">
 </picture>
 
-**Your browser.** Choose **Open in browser** from the menu bar icon. igor only answers on your Mac, and only browsers that
+**Your browser.** Choose **Open in Browser** from the menu bar icon. igor only answers on your Mac, and only browsers that
 were opened this way.
 
 **Your phone.** Give igor a web address of its own behind a Cloudflare sign-in, or chat with your assistants in a Matrix app
@@ -166,7 +166,7 @@ the rest. In a terminal that is `igor status`, `igor logs` and `igor restart`.
 **igor doesn't start at login.** Allow it in System Settings, under General, Login Items & Extensions, and check **Start at
 login** in igor's Settings.
 
-**A browser says "Open igor with its key".** It wasn't let in yet: choose **Open in browser** from the menu bar icon.
+**A browser says "Open igor with its key".** It wasn't let in yet: choose **Open in Browser** from the menu bar icon.
 
 **The assistants' computer is broken.** You can give them a new one. What they know stays; the programs, files and sign-ins
 on the old computer don't. Stop igor, move the folder `~/.igor/vm` to the Trash, and start igor again.

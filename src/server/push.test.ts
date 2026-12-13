@@ -9,6 +9,7 @@ import type { Approval, MessagePart } from '@shared/types'
 import { bus } from './bus'
 import { getDb, kvDelete, now } from './db'
 import { follow, pushKey, startPush } from './push'
+import { schedulerStore } from './scheduler/scheduler'
 
 const k = makeServices()
 after(() => k.dispose())
@@ -95,6 +96,7 @@ test('a message reaches every phone, encrypted and signed, and is gone once it i
       chat: a.mainThreadId,
       from: 'Juniper',
       avatar: null,
+      folder: 'juniper',
       text: 'Today\n• Dentist at 9\n• Call Ana',
       path: `/a/${a.slug}?m=${m.id}`,
       at: m.createdAt,
@@ -169,6 +171,7 @@ test('an approval: as long as it can be answered, later while its chat is open, 
         chat: a.mainThreadId,
         from: a.name,
         avatar: null,
+        folder: a.folder,
         text: 'Send an email to Ana?',
         detail: '',
         path: `/a/${a.slug}`,
@@ -239,5 +242,23 @@ test('igor starts again: what was told isn’t told twice, what came meanwhile i
     assert.ok(second.gone().includes(m.id))
   } finally {
     second.stop()
+  }
+})
+
+test('a todo whose time has come, and gone once it is done', async () => {
+  const a = await newAgent(k.s, 'Juniper')
+  const { fresh, gone, stop } = start([phone('one')])
+  try {
+    const due = new Date(Date.now() - 60_000).toISOString()
+    const todo = schedulerStore.addTodo(a.id, { text: 'Call the dentist', due })
+    bus.publish({ type: 'agents.changed' })
+    await waitFor(() => fresh().length === 1)
+    const { kind, from, chat, text, path } = fresh()[0]
+    assert.deepEqual({ kind, from, chat, text, path }, { kind: 'message', from: 'Juniper', chat: a.mainThreadId, text: 'Call the dentist', path: `/a/${a.slug}?panel=todos` })
+    schedulerStore.updateTodo(todo.id, { done: true })
+    bus.publish({ type: 'agents.changed' })
+    await waitFor(() => gone().length === 1)
+  } finally {
+    stop()
   }
 })

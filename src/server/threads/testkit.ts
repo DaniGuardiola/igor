@@ -18,6 +18,7 @@ const { createConversation } = await import('./conversation')
 const { FakeBrain } = await import('./fake-brain')
 const stubs = await import('./stubs')
 const { createBackups } = await import('../backups/backups')
+const { igorTools } = await import('../tools/igor-tools')
 
 import type { Services } from '../services'
 import type { Outbound } from '../services'
@@ -45,7 +46,7 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   s.transcription = stubs.stubTranscription()
   s.backups = createBackups(s)
   s.stop = () => {}
-  s.tools.addProvider('igor', () => stubs.stubIgorTools(s))
+  s.tools.addProvider('igor', (agent) => [...igorTools(s, agent), stubs.getTime])
   const outbound: Outbound[] = []
   s.conversation.onOutbound((x) => outbound.push(x))
   // as the Matrix service does: to the agent's account, and a reply only into a chat that exists
