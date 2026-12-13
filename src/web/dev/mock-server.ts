@@ -48,11 +48,13 @@ app.post('/__mock/scenario/:name', (c) => {
   for (const type of ['brains.changed', 'agents.changed', 'computer.changed', 'connectors.changed', 'profile.changed']) appEvent({ type })
   return c.json({ ok: true })
 })
+app.get('/api/health', (c) => c.json({ ok: true }))
 for (const routes of ROUTES) routes(app)
 registerBackupsMock(app, { speed: SPEED, changed: () => appEvent({ type: 'backups.changed' }), restored: () => reset('normal') })
 app.get('/api/events', (c) =>
   eventStream(c, (send) => {
     const l = (ev: unknown) => send({ event: 'message', data: JSON.stringify(ev) })
+    send({ event: 'ready', data: '{}' })
     appListeners.add(l)
     return () => appListeners.delete(l)
   }),
