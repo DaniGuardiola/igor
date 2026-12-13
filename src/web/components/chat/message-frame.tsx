@@ -99,7 +99,7 @@ export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions, o
               onKeyDown={onArrow}
               className={cn(
                 'absolute z-10 flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:not-focus-within:sr-only',
-                'max-sm:-bottom-4 max-sm:rounded-full max-sm:border max-sm:bg-popover max-sm:shadow-float',
+                'max-sm:-top-5 max-sm:rounded-full max-sm:border max-sm:bg-popover max-sm:shadow-float',
                 reactions.length ? 'sm:bottom-6' : 'sm:bottom-2',
                 mine ? 'flex-row-reverse max-sm:right-2 sm:left-0 sm:w-32 sm:pr-1.5' : 'max-sm:left-2 sm:right-0 sm:w-32 sm:pl-1.5',
               )}

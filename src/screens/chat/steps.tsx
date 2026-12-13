@@ -14,8 +14,9 @@ const useLogo = (from: string | null | undefined) => useConnectors().data?.find(
 
 /** text and icons of a line that can be pressed */
 const QUIET = 'text-muted-foreground group-hover:text-foreground'
-const LINE = 'group -mx-2 max-w-full flex-row items-center gap-2 self-start rounded-lg px-2 py-1'
-const ROW = 'group -mx-2 w-full flex-row items-center gap-2 rounded-md px-2 py-1'
+/** to the left by its padding: the icon stands where everything starts */
+const LINE = 'group relative -left-2 max-w-full flex-row items-center gap-2 self-start rounded-lg px-2 py-1'
+const ROW = 'group relative -left-2 w-full flex-row items-center gap-2 rounded-md px-2 py-1'
 const PRESSED = 'transition-colors hover:bg-accent/70'
 const DETAIL = 'mt-1 mb-1.5 rounded-lg bg-muted/70 p-2.5'
 
@@ -46,7 +47,7 @@ export function StepsBlock({ parts, live, failed }: { parts: StepPart[]; live: b
 
   const icon = tools.length ? Check : parts.some((p) => p.type === 'text') ? NotebookPen : Lightbulb
   return (
-    <View>
+    <View className="max-w-full">
       <Press onPress={() => setOpen((o) => !o)} expanded={open} className={cn(LINE, PRESSED)}>
         <View className="size-4 shrink-0 items-center justify-center">
           {doing ? (
@@ -124,7 +125,7 @@ function ToolStep({ part, alone = false }: { part: ToolPart; alone?: boolean }) 
       </Link>
     )
   return (
-    <View>
+    <View className="max-w-full">
       <Press disabled={!opens} onPress={() => setOpen((o) => !o)} expanded={opens ? open : undefined} className={look}>
         {line}
         {alone && opens ? <Chevron open={open} /> : null}
@@ -197,7 +198,7 @@ function clipArg(s: string, max = 600): string {
 function NoteStep({ text, note }: { text: string; note: boolean }) {
   const [open, setOpen] = useState(false)
   return (
-    <View>
+    <View className="max-w-full">
       <Press onPress={() => setOpen((o) => !o)} expanded={open} className={cn(ROW, 'hover:bg-accent/70')}>
         <Icon of={note ? NotebookPen : Lightbulb} className={cn('size-3.5 shrink-0', QUIET)} />
         <Text className={cn('shrink-0 text-[13px]', QUIET)}>{note ? 'Note' : 'Thought'}</Text>

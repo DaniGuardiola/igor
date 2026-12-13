@@ -165,9 +165,11 @@ export function useScroll({ end, hasNewer, found, place, ...o }: Scrolled) {
     first.current = null
     // its bubbles, pictures and cards, whatever shape they have
     const lit = message.querySelector('[data-message] > *') ?? message
-    const glow = (at: string) => ({ filter: `drop-shadow(0 0 1px ${at}) drop-shadow(0 0 7px ${at})` })
-    const on = glow('color-mix(in oklch, var(--brand) 60%, transparent)')
-    lit.animate([glow('transparent'), { ...on, offset: 0.15 }, { ...on, offset: 0.6 }, glow('transparent')], { duration: 2000, delay: isNear ? 200 : 0 })
+    const glow = (much: number, offset: number) => {
+      const light = `color-mix(in oklch, var(--brand) ${much}%, transparent)`
+      return { filter: `drop-shadow(0 0 1px ${light}) drop-shadow(0 0 7px ${light})`, offset }
+    }
+    lit.animate([glow(0, 0), glow(60, 0.15), glow(60, 0.6), glow(0, 1)], { duration: 2000, delay: isNear ? 200 : 0 })
   }, [isLoaded, found, place, toEnd, follow])
 
   useLayoutEffect(

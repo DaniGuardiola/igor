@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { Approval, Message, MessagePart, Takeover, Thread, ThreadEvent } from '@shared/types'
 import { emptyThread, threadReducer, type ThreadState } from '@shared/thread-reducer'
-import { buildTimeline, dayLabel, kept, nearest } from './timeline'
+import { buildTimeline, doing, dayLabel, kept, nearest } from './timeline'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, min)).toISOString()
 const msg = (id: string, role: Message['role'], min: number, runId: string | null = null): Message => ({
@@ -257,8 +257,8 @@ test('a helper is where it was started, only in the chat that did', () => {
 
 test('the first turn of a chat with nothing in it is a hello', () => {
   const kinds = (s: Partial<ThreadState>) => buildTimeline(state({ running: true, ...s }), { now }).map((i) => i.kind)
-  assert.deepEqual(kinds({}), ['hello'])
-  assert.deepEqual(kinds({ messages: [{ ...msg('n1', 'system', 0), parts: [], context: 'Say hello.' }] }), ['hello'])
+  assert.deepEqual(kinds({}), ['day', 'hello'])
+  assert.deepEqual(kinds({ messages: [{ ...msg('n1', 'system', 0), parts: [], context: 'Say hello.' }] }), ['day', 'hello'])
   assert.deepEqual(kinds({ messages: [msg('u1', 'user', 0)] }), ['day', 'user', 'working'])
 })
 
@@ -406,6 +406,35 @@ test('texting: a turn keeps its things when it ends', () => {
   const sent = said('d1', 'assistant', 2, 'r1', text('Here.'))
   assert.deepEqual(look(going(null, [tool('send_to_user'), came('d1')], { messages: [...messages, sent] })), ['> find a hotel', '> a quiet one', 'Here.', '…'])
   assert.deepEqual(look(state({ messages: [...messages, sent, said('a1', 'assistant', 3, 'r1', tool('send_to_user'), came('d1'))] })), ['> find a hotel', '> a quiet one', 'Here.'])
+})
+
+test('a group: close to each other, and the last one says when and points to who wrote it', () => {
+  const look = (s: ThreadState, o = {}) =>
+    texting(s, o).flatMap((i) =>
+      i.kind === 'user' || i.kind === 'assistant' || i.kind === 'pending' ? [[i.key, i.isClose ? 'close' : '', i.isLast ? 'last' : '', i.showsTime ? 'time' : ''].join(' ').trim()] : [],
+    )
+  const messages = [msg('u1', 'user', 0), msg('u2', 'user', 1), msg('a1', 'assistant', 2), msg('a2', 'assistant', 3), msg('a3', 'assistant', 30)].map((m) => ({ ...m, runId: null }))
+  assert.deepEqual(look(state({ messages })), ['u1', 'u2 close last time', 'a1-0', 'a2-0 close last time', 'a3-0  last time'])
+  // what's being sent is in it already, so nothing moves when it's there
+  const pending = [{ id: 'p1', text: 'and', files: [], reply: null, status: 'sending' as const, createdAt: at(2) }]
+  assert.deepEqual(look(state({ messages: messages.slice(0, 2) }), { pending }), ['u1', 'u2 close', 'p1 close last time'])
+})
+
+test('a turn that goes has the room for its time, and then says it', () => {
+  const time = (s: ThreadState, showsWork: boolean) => buildTimeline(s, { now, showsWork }).flatMap((i) => (i.kind === 'assistant' ? [i.showsTime] : []))
+  for (const showsWork of [false, true]) {
+    assert.deepEqual(time(going('text m', [tool('bash'), text('Boo')]), showsWork), [true])
+    assert.deepEqual(time(state({ messages: [msg('u1', 'user', 0), said('a1', 'assistant', 1, 'r1', tool('bash'), text('Boo'))] }), showsWork), [true])
+  }
+  // the line about what it does stands there
+  assert.deepEqual(time(going('text m', [text('Boo')], { activity: 'Looking' }), true), [false])
+})
+
+test('what it is doing, under its name', () => {
+  assert.deepEqual(
+    [doing({ activity: 'Reading…' }, true), doing({ activity: 'Reading' }, true), doing({ activity: null }, true), doing({ activity: 'Reading' }, false)],
+    ['Reading…', 'Reading…', 'Working…', 'Typing…'],
+  )
 })
 
 test('a turn a reaction started shows nothing until it says or does something', () => {

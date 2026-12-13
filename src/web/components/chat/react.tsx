@@ -1,6 +1,6 @@
 // The emoji to react with: a few, and a "+" that unfolds the rest.
 import { Popover } from '@base-ui/react/popover'
-import { Plus, SmilePlus } from 'lucide-react'
+import { Minus, Plus, SmilePlus } from 'lucide-react'
 import { useState, type KeyboardEvent } from 'react'
 import { cn } from '@client/format'
 import { MORE, QUICK, type Emoji } from '@client/reactions'
@@ -39,7 +39,7 @@ export function Emojis({ chosen, onReact }: ReactProps) {
       <div className={ROW}>
         {QUICK.map(cell)}
         <button type="button" tabIndex={-1} aria-label="More" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn(CELL, 'text-muted-foreground')}>
-          <Plus className={cn('size-5 transition-transform duration-200', open && 'rotate-45')} strokeWidth={1.75} />
+          {open ? <Minus className="size-5" strokeWidth={1.75} /> : <Plus className="size-5" strokeWidth={1.75} />}
         </button>
       </div>
       <Expand open={open}>
@@ -54,6 +54,8 @@ function onArrow(e: KeyboardEvent<HTMLElement>) {
   const way = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key]
   if (!way) return
   e.preventDefault()
+  // the buttons it came from listen, too
+  e.stopPropagation()
   const at = (el: Element) => {
     const { x, y, width } = el.getBoundingClientRect()
     return [x / width, y / width]

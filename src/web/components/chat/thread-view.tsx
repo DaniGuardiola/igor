@@ -114,10 +114,10 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
         <div
           ref={scroller}
           onScroll={look}
-          // in a card its buttons stay in view
+          // in a card its buttons stay in view, and a message's open nothing in the chat
           onClickCapture={(e) => {
             const opens = (e.target as Element).closest('[aria-expanded]')
-            if (opens && !opens.closest('[role=group]')) onOpen(opens)
+            if (opens && !opens.closest('[role=group], [role=toolbar]')) onOpen(opens)
           }}
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] scrollbar-thin"
         >
@@ -225,6 +225,7 @@ const One = memo(
     const who = item.kind === 'assistant' ? agent.name : item.kind === 'user' && !isMine(item.message) ? (agents?.find((a) => a.id === item.message.fromAgent)?.name ?? '') : 'You'
     return (
       <div
+        className="rounded-xl"
         data-key={item.key}
         data-asks={item.kind === 'takeover' || (item.kind === 'approval' && item.approval.status === 'pending') || undefined}
         data-id={'message' in item && item.message ? item.message.id : undefined}

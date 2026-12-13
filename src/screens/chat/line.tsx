@@ -5,7 +5,7 @@ import { Check } from '@ui/icons'
 /** Something that's over: one quiet line. */
 export function Line({ icon, children, after }: { icon: ReactNode; children: ReactNode; after?: ReactNode }) {
   return (
-    <View className="min-w-0 flex-row items-center gap-2">
+    <View className="max-w-full min-w-0 flex-row items-center gap-2">
       <View className="size-4 shrink-0 items-center justify-center">{icon}</View>
       <Text className="min-w-0 shrink truncate text-[13px] text-muted-foreground">{children}</Text>
       {after}

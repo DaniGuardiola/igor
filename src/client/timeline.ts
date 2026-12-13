@@ -239,8 +239,10 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   if (s.hasNewer) return grouped(items)
 
   flushOutcomes()
-  if (isHello(s) && !shownOf(s.live?.parts ?? NONE).length) items.push({ kind: 'hello', key: 'hello' })
-  else if (s.live) pushLive(s.live)
+  if (isHello(s) && !shownOf(s.live?.parts ?? NONE).length) {
+    time = s.live?.startedAt ?? now.toISOString()
+    push({ kind: 'hello', key: 'hello' })
+  } else if (s.live) pushLive(s.live)
   else if (s.running && showsWork) items.push({ kind: 'working', key: 'working', activity: s.activity })
   flush()
 
