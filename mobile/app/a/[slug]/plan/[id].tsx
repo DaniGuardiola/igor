@@ -14,6 +14,7 @@ export default function PlanPage() {
 function Plan({ agent }: { agent: Agent }) {
   const { id } = useLocalSearchParams<{ id: string }>()
   const plan = usePlan(agent.id, id)
-  const isKnown = !!useSchedules(agent.id).data && !!useWatches(agent.id).data
-  return <Page title={plan?.title}>{plan ? <PlanView agent={agent} plan={plan} onGone={back} /> : isKnown ? <Empty title="It isn’t planned any more" /> : null}</Page>
+  const schedules = useSchedules(agent.id).data
+  const watches = useWatches(agent.id).data
+  return <Page title={plan?.title}>{plan ? <PlanView agent={agent} plan={plan} onGone={back} /> : schedules && watches ? <Empty title="It isn’t planned any more" /> : null}</Page>
 }
