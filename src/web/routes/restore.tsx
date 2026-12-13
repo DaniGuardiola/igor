@@ -12,10 +12,9 @@ import { Skeleton } from '@web/components/ui/misc'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@client/api'
 import { useAgents } from '@client/queries'
-import { formatBytes } from '@client/format'
+import { formatBytes, formatClock } from '@client/format'
 
 const day = (at: string) => new Date(at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
-const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 export function RestorePage() {
   const navigate = useNavigate()
@@ -67,7 +66,7 @@ function Pick({ onPick }: { onPick: (b: FoundBackup) => void }) {
         ) : found.data?.length || field === null ? (
           <ConnectList>
             {found.data?.map((b) => (
-              <ConnectRow key={b.file} icon="file-text" name={day(b.at)} line={`${time(b.at)} · ${b.place} · ${formatBytes(b.sizeBytes)}`} ready={false} onOpen={() => onPick(b)} />
+              <ConnectRow key={b.file} icon="file-text" name={day(b.at)} line={`${formatClock(b.at)} · ${b.place} · ${formatBytes(b.sizeBytes)}`} ready={false} onOpen={() => onPick(b)} />
             ))}
             {field === null ? <ConnectRow icon="folder" name="Another folder" ready={false} onOpen={() => setTyped('')} /> : null}
           </ConnectList>
@@ -110,7 +109,7 @@ function Open({ backup: b, hasSome, busy, problem, onRestore }: { backup: FoundB
     <form onSubmit={submit}>
       <StepTitle>{b.needsKey ? 'Recovery key' : `Back to ${day(b.at)}?`}</StepTitle>
       <p className="mt-3 text-center text-[15px] text-muted-foreground">
-        {b.needsKey ? `${day(b.at)}, ${time(b.at)}` : time(b.at)} · {b.place}
+        {b.needsKey ? `${day(b.at)}, ${formatClock(b.at)}` : formatClock(b.at)} · {b.place}
       </p>
       {b.needsKey ? (
         <BigInput
