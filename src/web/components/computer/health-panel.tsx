@@ -127,7 +127,6 @@ function useRestarting(restart: () => Promise<ComputerStatus>) {
 /** Its settings were changed (settings.json), and it only takes them with a restart. */
 function NewSettings({ changes }: { changes: string[] }) {
   const { busy, start } = useRestarting(api.applyComputerVmConfig)
-  const words = changes.join(', ')
   return (
     <Line
       tone="brand"
@@ -138,7 +137,11 @@ function NewSettings({ changes }: { changes: string[] }) {
       }
     >
       New settings are ready
-      <span className="block text-[13px] text-muted-foreground">{words.charAt(0).toUpperCase() + words.slice(1)}</span>
+      {changes.map((c) => (
+        <span key={c} className="block text-[13px] text-muted-foreground first-letter:uppercase">
+          {c}
+        </span>
+      ))}
     </Line>
   )
 }
