@@ -113,8 +113,9 @@ test('back in front, or the network is back: at once, not after the pause', asyn
 })
 
 test('in front again after half a minute: connected anew, whatever the old one says', async () => {
+  const status: StreamStatus[] = []
   let missed = 0
-  stream = openStream({ path: () => '/s', onEvent() {}, onReconnect: () => missed++ })
+  stream = openStream({ path: () => '/s', onEvent() {}, onStatus: (s) => status.push(s), onReconnect: () => missed++ })
   await settle()
   awake(false)
   await pass(20_000)
@@ -130,6 +131,8 @@ test('in front again after half a minute: connected anew, whatever the old one s
   assert.equal(asked.length, 2)
   assert.equal(connections[0].gone, true)
   assert.equal(missed, 1)
+  // until it's there, nobody knows
+  assert.deepEqual(status, ['connecting', 'open', 'reconnecting', 'open'])
 })
 
 test('a connection that has gone quiet is dead', async () => {
