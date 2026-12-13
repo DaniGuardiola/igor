@@ -81,8 +81,8 @@ function useSave(quiet = false) {
   })
 }
 
-/** One at a time, and each is looked at before the next. */
-function Steps() {
+/** igor's address on the web: one question at a time, and each is looked at before the next. */
+export function Steps() {
   const save = useSave(true)
   const [address, setAddress] = useState('')
   const [tag, setTag] = useState<string | null>(null)
