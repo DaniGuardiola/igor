@@ -4,11 +4,12 @@
 // own process group and is killed with it.
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { ElicitRequestSchema, ErrorCode, McpError, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
+import { ElicitRequestSchema, ErrorCode, McpError, ResultSchema, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import type { Logger } from '../log'
 import type { DeadlineControl } from '../tools/registry'
 import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/types'
@@ -26,7 +27,14 @@ export type McpLaunch =
       /** plain words for a start that failed, from the last lines it printed; null = nothing better to say */
       explain?(lines: string[]): string | null
     }
-  | { transport: 'http'; url: string; headers?: Record<string, string> }
+  | {
+      transport: 'http'
+      url: string
+      headers?: Record<string, string>
+      /** signed in on the service's page (plugins/oauth.ts), and what it's asked with then */
+      authProvider?: OAuthClientProvider
+      fetch?: typeof fetch
+    }
 
 export interface McpTool {
   name: string
@@ -42,13 +50,17 @@ export interface McpConnectionOptions {
   /** human name used in error messages ("Proton Calendar"); a function when it can change (renaming a custom connector) */
   name: string | (() => string)
   /** build the launch spec; throw an Error with a human message when it can't start */
-  launch: () => McpLaunch
+  launch: () => McpLaunch | Promise<McpLaunch>
+  /** before it connects: answers to what the server may ask igor */
+  setup?: (client: Client) => void
   requestTimeoutMs: number
   idleMs?: number
   log: Logger
   /** handle a server's elicitation request in the context of the tool call that caused it */
   onElicit?: (ctx: ToolContext, params: ElicitParams) => Promise<ElicitResult>
   onStateChange?: () => void
+  /** it doesn't let igor in (any more) */
+  onSignedOut?: () => void
   /** the server's tool list was (re)fetched */
   onTools?: (tools: McpTool[]) => void
 }
@@ -61,6 +73,12 @@ const DOWNLOAD_START_TIMEOUT = 180_000
  * elicitation's `_meta` so the approval lands on the call that asked (pass-helper/pass.mjs does).
  */
 export const CALL_META_KEY = 'igor/call'
+
+/** The service wants the owner to sign in (again). */
+export class SignedOutError extends Error {}
+
+/** what the host of a plugin with code answers when the plugin threw SignedOut */
+const HOST_SIGNED_OUT = -32010
 
 type ActiveCall = { token: string; ctx: ToolContext; pause(): () => void }
 
@@ -87,6 +105,7 @@ export class McpConnection {
   private failures = 0
   private lastFailureAt = 0
   private active: ActiveCall[] = []
+  private requests = 0
   lastError: string | null = null
   tools: McpTool[] | null = null
 
@@ -107,6 +126,11 @@ export class McpConnection {
     return this.client !== null
   }
 
+  /** calls and requests going on */
+  get busy(): number {
+    return this.active.length + this.requests
+  }
+
   /** Tool list straight from the server (starts it if needed). */
   async listTools(signal?: AbortSignal): Promise<McpTool[]> {
     const client = await this.ensure(signal)
@@ -125,10 +149,28 @@ export class McpConnection {
         try {
           return await this.callOnce(name, args, ctx, timeoutMs)
         } catch (e2) {
-          return { content: [{ type: 'text', text: this.humanize(e2, timeoutMs) }], isError: true }
+          return this.failed(e2, timeoutMs)
         }
       }
-      return { content: [{ type: 'text', text: this.humanize(e, timeoutMs) }], isError: true }
+      return this.failed(e, timeoutMs)
+    }
+  }
+
+  /** igor's own requests to the host of a plugin ("igor/check"). They take as long as they take: `signal` ends them. */
+  async request(method: string, params: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>> {
+    this.requests++
+    this.touch()
+    try {
+      const client = await this.ensure(signal)
+      const answer = await client.request({ method, params } as never, ResultSchema, { signal, timeout: 24 * 3600_000 })
+      this.failures = 0
+      return answer
+    } catch (e) {
+      if (signal.aborted) throw new Error(signal.reason?.name === 'TimeoutError' ? `${this.name} took too long.` : 'Stopped.')
+      throw this.why(e)
+    } finally {
+      this.requests--
+      this.touch()
     }
   }
 
@@ -182,7 +224,7 @@ export class McpConnection {
     } catch (e) {
       if (timedOut) {
         // a wedged server answers nothing; restart it on the next call unless others are mid-call
-        if (this.active.length <= 1) void this.stop()
+        if (this.busy <= 1) void this.stop()
         throw new McpError(ErrorCode.RequestTimeout, 'timeout')
       }
       if (ctx.signal.aborted) throw new Error('Stopped.')
@@ -198,7 +240,7 @@ export class McpConnection {
 
   private touch() {
     if (this.idleTimer) clearTimeout(this.idleTimer)
-    if (this.active.length > 0 || !this.client) return
+    if (this.busy > 0 || !this.client) return
     this.idleTimer = setTimeout(
       () => {
         this.o.log.info(`${this.o.id}: idle, stopping`)
@@ -242,16 +284,20 @@ export class McpConnection {
     this.stopping = false
     let launch: McpLaunch
     try {
-      launch = this.o.launch()
+      launch = await this.o.launch()
     } catch (e) {
       this.noteFailure((e as Error).message)
       throw e
     }
     const client = new Client({ name: 'igor', version: '0.1.0' }, { capabilities: { elicitation: {} } })
     client.setRequestHandler(ElicitRequestSchema, async (req) => this.elicit(req.params as ElicitParams))
+    this.o.setup?.(client)
     const startTimeout = launch.transport === 'stdio' && launch.downloads ? DOWNLOAD_START_TIMEOUT : START_TIMEOUT
     const stdio = launch.transport === 'stdio' ? new GroupStdioTransport(launch, this.o.log, this.o.id) : null
-    const transport: Transport = launch.transport === 'stdio' ? stdio! : new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers ?? {} } })
+    const transport: Transport =
+      launch.transport === 'stdio'
+        ? stdio!
+        : new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers ?? {} }, authProvider: launch.authProvider, fetch: launch.fetch })
     client.onclose = () => {
       if (this.client !== client) return
       this.client = null
@@ -273,10 +319,11 @@ export class McpConnection {
       this.client = null
       this.stopping = true
       await client.close().catch(() => {})
-      const msg = (launch.transport === 'stdio' && e instanceof McpError && e.code === ErrorCode.ConnectionClosed && this.whyStopped(launch, stdio!.lastLines)) || this.humanize(e, startTimeout)
-      this.noteFailure(msg)
+      const said = launch.transport === 'stdio' && e instanceof McpError && e.code === ErrorCode.ConnectionClosed && this.whyStopped(launch, stdio!.lastLines)
+      const why = said ? new Error(said) : this.why(e, startTimeout)
+      this.noteFailure(why.message)
       this.o.log.warn(`${this.o.id}: failed to start: ${(e as Error).message}`)
-      throw new Error(msg)
+      throw why
     }
   }
 
@@ -331,6 +378,21 @@ export class McpConnection {
     this.failures++
     this.lastFailureAt = Date.now()
     this.lastError = msg
+  }
+
+  private why(e: unknown, timeoutMs = 0): Error {
+    if (e instanceof SignedOutError) return e // said by the start it waited for
+    const signedOut = e instanceof UnauthorizedError || (e instanceof StreamableHTTPError && e.code === 401) || (e instanceof McpError && e.code === HOST_SIGNED_OUT)
+    if (!signedOut) return new Error(this.humanize(e, timeoutMs))
+    // one that was replaced has nothing to say about the sign-in there is now
+    if (!this.disposed) this.o.onSignedOut?.()
+    return new SignedOutError(`${this.name} needs a sign-in.`)
+  }
+
+  /** a call that didn't work, for the assistant */
+  private failed(e: unknown, timeoutMs: number): ToolResult {
+    const why = this.why(e, timeoutMs)
+    return { content: [{ type: 'text', text: why instanceof SignedOutError ? `${why.message} Ask the owner to sign in again.` : why.message }], isError: true }
   }
 
   private humanize(e: unknown, timeoutMs: number): string {

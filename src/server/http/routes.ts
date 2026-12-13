@@ -21,9 +21,10 @@ import { deleteMemory, listMemory, readMemory, writeMemory } from './memory'
 import { OWNER_ABOUT_MAX, OWNER_NAME_MAX, OwnerProfileError, isValidTimezone, ownerProfile, saveOwnerProfile } from '../owner'
 import { ConnectorInputError, ConnectorNotFoundError } from '../connectors/common'
 import { MatrixAccountError } from '../channels/matrix/errors'
-import { backPage } from '../channels/matrix/setup'
+import { cameBack } from '../plugins/oauth'
 import { canonicalMemoryPath } from '../agents/folder'
 import { isLocalRequest } from './auth'
+import { backPage } from './back-page'
 import { computerPanelRoutes, withView } from './computer-api'
 import { serviceRoutes } from './service-api'
 
@@ -431,6 +432,8 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     return c.json(await connectorCall(s.connectors.actConnect(c.req.param('id'), n), 30_000, 'Doing that'))
   })
   api.delete('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.cancelConnect(c.req.param('id')), 20_000, 'Cancelling')))
+  // back from the page of a service: its random state says who waits for it
+  api.get('/connect/back', (c) => backPage(cameBack(new URL(c.req.url).searchParams)))
   api.post('/connectors/:id/open', async (c) => {
     await connectorCall(s.connectors.openApp(c.req.param('id')), 20_000, 'Opening the app')
     return c.json({ ok: true })

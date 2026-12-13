@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
+import { z } from 'zod'
 import type { Logger } from '../log'
 import type { ToolContext } from '../tools/types'
-import { callForElicitation, convertResult, McpConnection, type ElicitParams } from './mcp-client'
+import { callForElicitation, convertResult, McpConnection, SignedOutError, type ElicitParams } from './mcp-client'
 import { childEnv } from './proc'
 
 const FIXTURE = path.join(import.meta.dirname, 'test-fixtures/mcp-fixture.mjs')
@@ -257,4 +260,76 @@ test('convertResult keeps text and images, clips huge text, describes the rest',
   assert.equal(r.content[1].type, 'image')
   assert.deepEqual(convertResult({ content: [], structuredContent: { a: 1 } }).content, [{ type: 'text', text: '{"a":1}' }])
   assert.equal(convertResult({ content: [], isError: true }).isError, true)
+})
+
+// ── the host of a plugin with code ──
+const HOST = path.join(import.meta.dirname, 'test-fixtures/host-fixture.mjs')
+const host = (over: Partial<ConstructorParameters<typeof McpConnection>[0]> = {}) =>
+  conn({
+    name: 'Weather',
+    launch: async () => {
+      await sleep(1)
+      return { transport: 'stdio', command: process.execPath, args: [HOST], env: childEnv() }
+    },
+    ...over,
+  })
+
+test('igor’s own requests to a plugin, and what it asks back', async () => {
+  const asked: unknown[] = []
+  const c = host({
+    setup: (client) =>
+      client.setRequestHandler(
+        z.object({ method: z.literal('igor/ask'), params: z.any() }) as never,
+        (async (r: { params: unknown }) => {
+          asked.push(r.params, c.busy)
+          return { value: { city: 'Lisbon' } }
+        }) as never,
+      ),
+  })
+  assert.equal(c.busy, 0)
+  assert.deepEqual(await c.request('igor/connect', {}, new AbortController().signal), { value: { value: { city: 'Lisbon' } } })
+  assert.deepEqual(asked, [{ step: { title: 'Which city?' } }, 1])
+  assert.equal(c.busy, 0)
+  await c.stop()
+})
+
+test('a request ends with its signal, and says whether that was the time or somebody', async () => {
+  const c = host({ idleMs: 50 })
+  await c.listTools()
+  await assert.rejects(c.request('igor/watch', { since: null }, AbortSignal.timeout(150)), /Weather took too long/)
+  const ac = new AbortController()
+  setTimeout(() => ac.abort(), 20)
+  await assert.rejects(c.request('igor/watch', { since: null }, ac.signal), /Stopped/)
+  await c.stop()
+})
+
+test('a plugin that’s signed out says so, which isn’t a timeout', async () => {
+  let out = 0
+  const c = host({ onSignedOut: () => out++ })
+  await assert.rejects(c.request('igor/check', {}, new AbortController().signal), SignedOutError)
+  assert.equal(textOf(await c.callTool('now', {}, ctx())), 'Weather needs a sign-in. Ask the owner to sign in again.')
+  assert.equal(out, 2)
+})
+
+test('a server that wants a sign-in igor doesn’t have', async () => {
+  let onAsked = () => {}
+  const server = http.createServer((_q, r) => {
+    onAsked()
+    setTimeout(() => r.writeHead(401).end(), 20)
+  })
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+  let out = 0
+  const make = () => conn({ launch: () => ({ transport: 'http', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` }), onSignedOut: () => out++ })
+  const c = make()
+  await assert.rejects(c.listTools(), SignedOutError)
+  assert.equal(out, 1)
+  assert.equal(c.lastError, 'Fixture needs a sign-in.')
+
+  const replaced = make()
+  const asked = new Promise<void>((ok) => (onAsked = ok))
+  const late = assert.rejects(replaced.listTools(), SignedOutError)
+  await asked
+  await Promise.all([replaced.dispose(), late])
+  assert.equal(out, 1, 'one that was replaced says nothing')
+  server.close()
 })
