@@ -119,6 +119,8 @@ export function taskRoutes(app: Hono) {
     return c.json(mine.filter((t) => !t.from?.id || (!seen.has(t.from.id) && seen.add(t.from.id))))
   })
   app.post('/api/threads/:id/retry', (c) => {
+    const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
+    if (agent) return (void run(agent.mainThreadId, agent, 'Try again'), c.json({ ok: true }))
     const t = taskById(c.req.param('id'))
     if (!t) return c.json({ error: 'Thread not found.' }, 404)
     if (t.lastRun?.status !== 'error' && t.lastRun?.status !== 'stopped') return c.json({ error: 'It’s still going.' }, 409)

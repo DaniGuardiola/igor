@@ -118,7 +118,7 @@ function TaskActions({ agent, task }: { agent: Agent; task: Thread }) {
     )
   if (canRetry(task))
     return (
-      <Button variant="outline" size="sm" onClick={act(api.retryTask)} loading={busy}>
+      <Button variant="outline" size="sm" onClick={act(api.retry)} loading={busy}>
         <RotateCcw /> Try again
       </Button>
     )

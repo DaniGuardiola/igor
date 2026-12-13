@@ -196,7 +196,7 @@ export const api = {
   sent: (threadId: string) => request<Message[]>(`/api/threads/${enc(threadId)}/sent`),
   /** the owner has seen it up to then */
   markRead: (threadId: string, at: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/read`, { body: { at } }),
-  retryTask: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
+  retry: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
   search: (query: string, signal?: AbortSignal) => request<SearchHit[]>(`/api/search${q({ q: query })}`, { signal }),
   postMessage: (threadId: string, input: PostMessageInput) => request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
   interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),

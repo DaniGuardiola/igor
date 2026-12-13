@@ -1,11 +1,15 @@
 // A card the assistant put in its reply (show_action): a title, a short note and one button that
 // takes you somewhere in the app. Cards only navigate (or open a dialog); they never change anything.
 import type { ReactNode } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { actionPath, type ActionKind, type ActionPart } from '@shared/types'
+import { api, humanError } from '@client/api'
+import { host } from '@client/host'
+import { canRetry } from '@client/tasks'
 import { usePlugins } from '@client/plugins'
-import { useBrains, useConnectors } from '@client/queries'
-import { Appear, Icon, Link, Text, View, type IconType } from '@ui'
-import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, Plus, Settings, SlidersHorizontal } from '@ui/icons'
+import { useBrains, useConnectors, useTasks } from '@client/queries'
+import { Appear, Button, Icon, Link, Text, View, type IconType } from '@ui'
+import { AlertCircle, ArrowRight, Brain, Hand, MessageSquare, Monitor, Plug, Plus, RotateCcw, Settings, SlidersHorizontal } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 import { Done, Line, Quiet } from './line'
 import { useChatAgent } from './task-link'
@@ -86,14 +90,28 @@ export function ActionCard({ part }: { part: ActionPart }) {
   )
 }
 
-/** Something went wrong, and what puts it right. */
-export function ProblemCard({ text, action }: { text: string; action?: ActionPart }) {
-  return action ? <Fixable text={text} action={action} /> : <Problem text={text} />
+/** Something went wrong, and what puts it right. `again`: the thread to try again, which is this chat while that's the last of it (`isNow`), or a task. */
+export function ProblemCard({ text, action, again, isNow = false }: { text: string; action?: ActionPart; again?: string; isNow?: boolean }) {
+  const task = useTasks(useChatAgent().id).data?.find((t) => t.id === again)
+  const button = again && (task ? canRetry(task) : isNow) ? <TryAgain id={again} /> : null
+  return action ? <Fixable text={text} action={action} then={button} /> : <Problem text={text} button={button} />
 }
 
-function Fixable({ text, action }: { text: string; action: ActionPart }) {
+function Fixable({ text, action, then }: { text: string; action: ActionPart; then: ReactNode }) {
   const { href, isDone } = useAction(action)
-  return isDone ? <DoneLine href={href}>{text}</DoneLine> : <Problem text={text} button={<Go part={action} href={href} />} />
+  if (!isDone) return <Problem text={text} button={<Go part={action} href={href} />} />
+  return then ? <Problem text={text} button={then} /> : <DoneLine href={href}>{text}</DoneLine>
+}
+
+function TryAgain({ id }: { id: string }) {
+  const retry = useMutation({ mutationFn: () => api.retry(id), onError: (e) => host.error(humanError(e)) })
+  return (
+    <View className="ml-12 self-start sm:ml-0 sm:self-center">
+      <Button variant="outline" size="sm" icon={RotateCcw} loading={retry.isPending} onPress={() => retry.mutate()}>
+        Try again
+      </Button>
+    </View>
+  )
 }
 
 const Problem = ({ text, button }: { text: string; button?: ReactNode }) => (

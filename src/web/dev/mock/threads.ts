@@ -413,7 +413,7 @@ export function threadRoutes(app: Hono) {
         role: 'system',
         source: 'system',
         parts: [
-          { type: 'text', text: `${brain.name} is signed out.`, problem: true },
+          { type: 'text', text: `${brain.name} is signed out.`, problem: true, retry: id },
           { type: 'action', action: 'sign_in_brain', target: brain.id, title: `Sign in to ${brain.name}` },
         ],
       })

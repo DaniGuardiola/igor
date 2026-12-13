@@ -213,7 +213,7 @@ export interface UploadedFile {
  *                                   `around=<message id>`: that one, with some from before and after it)
  * GET    /api/threads/:id/sent              → Message[]           (what a task wrote to the owner in other chats)
  * POST   /api/threads/:id/read   { at: <iso> } → { ok: true }     (the owner has seen everything up to then; never goes back)
- * POST   /api/threads/:id/retry             → { ok: true }        (a task that failed or was stopped, again from its start; 409 while it runs)
+ * POST   /api/threads/:id/retry             → { ok: true }        (a task that failed or was stopped, again from its start; a chat: what got no answer; 409 while it runs)
  * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message), what's left
  *                                   of the log first. Other events: `ready` { lastSeq } (that was all until now), `ping`,
  *                                   and `reset` (what came after <seq> isn't all there: read the messages again)
