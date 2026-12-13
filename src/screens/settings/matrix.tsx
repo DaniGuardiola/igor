@@ -70,7 +70,7 @@ function Accounts({ onConnect }: { onConnect: (again?: string) => void }) {
                 detail={matrixTrouble(a) ?? a.userId}
                 icon={
                   agent ? (
-                    <Avatar name={agent.name} src={agent.avatar} size={32} />
+                    <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={32} />
                   ) : (
                     <View className="size-8 items-center justify-center rounded-full bg-muted">
                       <Icon of={MessageSquare} className="size-4 text-muted-foreground" />

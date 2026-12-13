@@ -68,7 +68,7 @@ function AtTheComputer({ takeover: t, token, name, agent, onAnswered }: { takeov
           onClick={() => setWhole(!whole)}
           className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left text-[13.5px] leading-snug outline-none focus-visible:ring-[3px] focus-visible:ring-ring pointer-coarse:min-h-11"
         >
-          <AgentAvatar name={name} src={agent?.avatar} size={28} />
+          <AgentAvatar name={name} src={agent?.avatar} colorOf={agent?.folder} size={28} />
           <span className={cn('min-w-0 flex-1', whole ? 'max-h-[30dvh] overflow-y-auto break-words' : 'truncate')}>{t.reason}</span>
         </button>
         <Button variant="ghost" onClick={() => void finish('cant')} loading={busy === 'cant'} disabled={!!busy} className="shrink-0 text-muted-foreground pointer-coarse:h-11">
@@ -129,7 +129,7 @@ function Answered({ how, name, agent }: { how: 'done' | 'cant'; name: string; ag
 function Ending({ title, agent, children }: { title?: string; agent?: Agent; children?: ReactNode }) {
   return (
     <div role="status" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
-      {children ?? (agent ? <AgentAvatar name={agent.name} src={agent.avatar} size={56} /> : null)}
+      {children ?? (agent ? <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={56} /> : null)}
       {title ? (
         <>
           <h1 className="text-[22px] font-semibold tracking-tight text-balance">{title}</h1>

@@ -172,7 +172,7 @@ function TakeoverLine({ takeover: t, agent }: { takeover: Takeover; agent: Agent
   const name = agent?.name ?? 'An assistant'
   return (
     <div className="mx-3 mb-2.5 flex shrink-0 items-center gap-2.5 rounded-full bg-brand-soft py-1 pr-1 pl-1.5 max-md:group-has-data-file/page:hidden sm:mx-4">
-      <AgentAvatar name={name} src={agent?.avatar} size={26} />
+      <AgentAvatar name={name} src={agent?.avatar} colorOf={agent?.folder} size={26} />
       <p className="min-w-0 flex-1 truncate text-[13.5px]">
         <span className="font-medium">{name}:</span> {t.reason}
       </p>

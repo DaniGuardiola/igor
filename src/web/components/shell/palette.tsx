@@ -160,7 +160,7 @@ function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>
             {said.map(({ hit, agent }) =>
               agent ? (
                 <Command.Item key={hit.messageId} value={hit.messageId} className={cn(ITEM, 'h-auto min-h-10 py-2 pointer-coarse:h-auto')} onSelect={() => openChat(agent.slug, hit.messageId)}>
-                  <AgentAvatar name={agent.name} src={agent.avatar} size={22} />
+                  <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={22} />
                   <span className="line-clamp-2 min-w-0 flex-1 leading-snug text-muted-foreground">
                     {hit.excerpt.map((piece, i) =>
                       piece.hit ? (
@@ -232,7 +232,7 @@ function useEntries(onGo: (leaves: boolean) => void) {
       { to: '/a/$slug', params: { slug }, search: message ? { m: message } : {} },
       matchMedia('(pointer: coarse)').matches ? focusTitle : () => document.querySelector<HTMLElement>('main textarea[aria-label="Message"]')?.focus(),
     )
-  const face = ({ agent }: (typeof people)[number]) => <AgentAvatar name={agent.name} src={agent.avatar} size={22} />
+  const face = ({ agent }: (typeof people)[number]) => <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={22} />
   // theirs, the one you're with first
   const mine = people.toSorted((a, b) => Number(b.agent.slug === here) - Number(a.agent.slug === here))
 

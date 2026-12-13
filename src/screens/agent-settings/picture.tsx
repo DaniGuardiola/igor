@@ -23,7 +23,7 @@ export function PictureButton({ agent }: { agent: Agent }) {
   return (
     <>
       <Press label="Change the picture" onPress={() => (hasSome ? setOpen(true) : void pick())} className="relative rounded-full">
-        <Avatar name={agent.name} src={agent.avatar} size={80} />
+        <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={80} />
         <View className="absolute -right-1 -bottom-1 size-7 items-center justify-center rounded-full border border-border bg-card shadow-soft">
           <Icon of={ImagePlus} className="size-3.5 text-muted-foreground" />
         </View>
@@ -46,7 +46,7 @@ export function PictureButton({ agent }: { agent: Agent }) {
         }
       >
         <View className="flex-row flex-wrap gap-3 py-1">
-          {agent.avatar ? <Avatar name={agent.name} src={agent.avatar} size={72} /> : null}
+          {agent.avatar ? <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={72} /> : null}
           {earlier.map((o) => (
             <Press key={o.url} label={o.kind === 'drawn' ? 'Use their drawing' : 'Use this earlier one'} onPress={() => use(o.url)} className="rounded-full opacity-70 hover:opacity-100">
               <Image src={o.url} className="size-[72px] rounded-full border border-border object-cover" />

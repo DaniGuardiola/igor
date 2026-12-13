@@ -7,7 +7,7 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /** Small, stable string hash (for avatar colors etc.) */
-export function hash(s: string): number {
+function hash(s: string): number {
   let h = 2166136261
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i)
@@ -15,6 +15,9 @@ export function hash(s: string): number {
   }
   return h >>> 0
 }
+
+/** An assistant's colour, from their name, or from their folder, which is the name they were made with. */
+export const hueOf = (name: string) => hash(name.toLowerCase().replace(/\W+/g, '-')) % 360
 
 export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean)

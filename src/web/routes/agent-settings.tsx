@@ -46,7 +46,7 @@ export function AgentSettingsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader back={note ? `${home}/settings/memory` : at ? `${home}/settings` : home}>
-        {agent && at ? <AgentAvatar name={agent.name} src={agent.avatar} size={24} /> : null}
+        {agent && at ? <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={24} /> : null}
         <h1 className="truncate text-[15px] font-semibold tracking-tight">{title ?? (agent ? `${agent.name}’s settings` : 'Settings')}</h1>
       </PageHeader>
       <Column of={note ?? section}>

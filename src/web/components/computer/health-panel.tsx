@@ -286,7 +286,7 @@ function Sessions({ h }: { h: ComputerHealth }) {
             const agent = agents.data?.find((a) => a.id === s.agentId)
             return (
               <li key={s.session} className="flex items-center gap-3 py-2.5">
-                <AgentAvatar name={s.agentName ?? KIND[s.kind]} src={agent?.avatar} size={30} />
+                <AgentAvatar name={s.agentName ?? KIND[s.kind]} src={agent?.avatar} colorOf={agent?.folder} size={30} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] font-medium">
                     {s.agentName ?? KIND[s.kind]}

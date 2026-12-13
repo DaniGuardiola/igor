@@ -111,7 +111,7 @@ function Chat({ agent }: { agent: Agent }) {
             </>
           }
         >
-          <AgentAvatar className="face" name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
+          <AgentAvatar className="face" name={agent.name} src={agent.avatar} colorOf={agent.folder} size={30} status={activity === 'idle' ? null : activity} />
           <div className="min-w-0 leading-tight">
             <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent.name}</h1>
             {NEEDS[activity] ? (
