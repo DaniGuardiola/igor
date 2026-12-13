@@ -4,12 +4,12 @@
 //   anything else → thinking, two tool steps, streamed answer
 // What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
-import type { MessagesPage, PostMessageInput } from '../../../shared/api'
+import type { MessagesPage, PostMessageInput, TurnOutcome } from '../../../shared/api'
 import { toolWords } from '../../../shared/tool-labels'
 import { excerpt, oneLine, searchWords, visibleText } from '../../../server/threads/visible'
 import type { Agent, Message, MessagePart, News, SearchHit, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
-import { approvals, askFor } from './approvals'
+import { answeredIn, approvals, askFor } from './approvals'
 import { brainById } from './brains'
 import { CAPTCHA, requestTakeover } from './computer'
 import { connectors } from './connectors'
@@ -17,13 +17,14 @@ import { files } from './files'
 import { profile } from './settings'
 import { appEvent, eventStream, nid, sleep } from './state'
 import { message, READ, said } from './talk'
-import { taskById, taskChanged, taskTalk } from './tasks'
+import { taskById, taskChanged, taskSent, taskTalk } from './tasks'
 
 type Listener = (ev: ThreadEvent) => void
 interface ThreadLog {
   events: ThreadEvent[]
   listeners: Set<Listener>
   messages: Message[]
+  outcomes: Record<string, TurnOutcome>
   /** the turn that's going, and what it has so far */
   running: { abort(): void; parts: MessagePart[] } | null
 }
@@ -43,7 +44,7 @@ function log(threadId: string): ThreadLog {
   let t = threads.get(threadId)
   if (!t) {
     const task = taskById(threadId)
-    t = { events: [], listeners: new Set(), messages: task ? taskTalk(task) : said(threadId), running: null }
+    t = { events: [], listeners: new Set(), messages: task ? taskTalk(task) : said(threadId), outcomes: {}, running: null }
     // one that was going when the mock started: until it's stopped
     if (task?.lastRun?.status === 'running') t.running = { parts: [], abort: () => stopped(task) }
     threads.set(threadId, t)
@@ -51,10 +52,16 @@ function log(threadId: string): ThreadLog {
   return t
 }
 
+function interrupted(threadId: string, runId: string) {
+  const at = new Date().toISOString()
+  log(threadId).outcomes[runId] = { status: 'interrupted', error: null, at }
+  custom(threadId, runId, 'igor.run', { runId, status: 'interrupted', at })
+}
+
 function stopped(task: Thread) {
   log(task.id).running = null
   Object.assign(task, { status: 'idle', lastRun: { ...task.lastRun, status: 'stopped', waitingFor: null, endedAt: new Date().toISOString() } })
-  custom(task.id, `r-${task.id}`, 'igor.run', { runId: `r-${task.id}`, status: 'interrupted' })
+  interrupted(task.id, `r-${task.id}`)
   taskChanged(task)
 }
 
@@ -246,7 +253,8 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
   const finish = (how: 'done' | 'interrupted') => {
     if (parts.length) say(threadId, message(threadId, { role: 'assistant', parts, source: task?.from?.kind === 'schedule' ? 'schedule' : 'web', runId }))
     emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: how === 'done' ? 'success' : 'cancelled' } })
-    custom(threadId, runId, 'igor.run', { runId, status: how })
+    if (how === 'done') custom(threadId, runId, 'igor.run', { runId, status: how })
+    else interrupted(threadId, runId)
     came(how === 'done' ? 'done' : 'stopped')
   }
   came('running')
@@ -337,8 +345,20 @@ export function threadRoutes(app: Hono) {
     if (around && !t.messages.some((m) => m.id === around)) return c.json({ error: 'That message is gone.' }, 404)
     // While a run is going, lastSeq points just before it so the client can replay the live turn.
     const runStart = t.running ? t.events.findLast((e) => e.type === 'RUN_STARTED') : undefined
-    const page: MessagesPage = { ...pageOf(t.messages, { before, after, around, limit: Number(limit ?? 40) }), running: !!t.running, lastSeq: runStart ? runStart.seq - 1 : seq }
+    const page: MessagesPage = {
+      ...pageOf(t.messages, { before, after, around, limit: Number(limit ?? 40) }),
+      approvals: answeredIn(c.req.param('id')),
+      outcomes: t.outcomes,
+      running: !!t.running,
+      lastSeq: runStart ? runStart.seq - 1 : seq,
+    }
     return c.json(page)
+  })
+  app.get('/api/threads/:id/sent', (c) => {
+    const task = taskById(c.req.param('id'))
+    if (!task) return c.json([])
+    const sent = log(agentOf(task.id)!.mainThreadId).messages.filter((m) => m.taskId === task.id)
+    return c.json(sent.length ? sent : taskSent(task))
   })
   app.post('/api/threads/:id/read', async (c) => {
     const id = c.req.param('id')

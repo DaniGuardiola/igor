@@ -34,7 +34,8 @@ test('an assistant that was being set up in its chat: finished if it has a name,
   old.exec(`
     CREATE TABLE agent (id TEXT PRIMARY KEY, name TEXT, folder TEXT, setup INTEGER, setup_ready INTEGER, self_edited_at TEXT);
     CREATE TABLE thread (id TEXT PRIMARY KEY, agent_id TEXT REFERENCES agent(id) ON DELETE CASCADE, kind TEXT, parent_thread_id TEXT, created_at TEXT);
-    CREATE TABLE message (id TEXT PRIMARY KEY);
+    CREATE TABLE message (id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, created_at TEXT);
+    CREATE TABLE approval (id TEXT PRIMARY KEY, agent_id TEXT, created_at TEXT);
     CREATE TABLE schedule (id TEXT PRIMARY KEY, task TEXT);
     CREATE TABLE watch (id TEXT PRIMARY KEY);
     CREATE TABLE message_fts (thread_id TEXT);
@@ -45,6 +46,8 @@ test('an assistant that was being set up in its chat: finished if it has a name,
     INSERT INTO message_fts SELECT id FROM thread;
     INSERT INTO event SELECT id FROM thread;
     INSERT INTO run SELECT id FROM thread;
+    INSERT INTO thread VALUES ('later', 'done', 'task', NULL, '2026-12-01T08:00:00.000Z');
+    INSERT INTO message VALUES ('asked', 't-done', 'user', ''), ('never begun', 'later', 'user', '');
     INSERT INTO schedule VALUES ('s-1', 'Remind Sam to water the plants');
     PRAGMA user_version = 5;
   `)
@@ -60,7 +63,7 @@ test('an assistant that was being set up in its chat: finished if it has a name,
       { id: 'named', name: 'Bo', folder: 'assistant-1' },
     ],
   )
-  for (const of of ['id FROM thread', 'thread_id FROM message_fts', 'thread_id FROM event', 'thread_id FROM run'])
+  for (const of of ["id FROM thread WHERE kind = 'main'", 'thread_id FROM message_fts', 'thread_id FROM event', 'thread_id FROM run'])
     assert.deepEqual(
       db
         .prepare(`SELECT ${of}`)
@@ -71,11 +74,12 @@ test('an assistant that was being set up in its chat: finished if it has a name,
     )
   assert.deepEqual(fs.readdirSync(paths.agents).sort(), ['ada', 'assistant-1'])
   // what igor didn't keep before: what's there counts as read, and has no title
-  for (const t of db.prepare('SELECT read_at, source FROM thread').all()) {
+  for (const t of db.prepare("SELECT read_at, source FROM thread WHERE kind = 'main'").all()) {
     assert.ok(Math.abs(Date.now() - Date.parse(String(t.read_at))) < 60_000)
     assert.equal(t.source, null)
   }
   assert.deepEqual({ ...db.prepare('SELECT title, paused FROM schedule').get() }, { title: '', paused: 0 })
   db.prepare('SELECT context, from_agent FROM message').all()
+  assert.deepEqual({ ...db.prepare('SELECT id FROM message WHERE waits = 1').get() }, { id: 'never begun' })
   db.prepare('SELECT repeat, last_fired_at FROM watch').all()
 })

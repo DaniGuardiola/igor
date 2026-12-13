@@ -85,8 +85,19 @@ export function taskTalk(t: Thread): Message[] {
   if (t.from!.kind === 'helper')
     return [brief, answer([...looked.slice(1), text('**Casa do Jardim**, $96 a night, quiet courtyard, 6 min on foot. Second choice: Hotel Alto, $110, on a busier street.')])]
   if (!r.sentToUser) return [brief, answer([...looked, note('Nothing that needs Sam today, so no message.')])]
-  const sent = t.from!.kind === 'watch' ? 'The school wrote: no classes on the 22nd. It’s in your calendar.' : BRIEFING
-  return [brief, answer([...looked, called('send_to_user', { text: sent }, 'Sent'), note('Sent.')])]
+  return [brief, answer([...looked, called('send_to_user', {}, 'Sent'), note('Sent.')])]
+}
+
+/** what one that is over sent */
+export function taskSent(t: Thread): Message[] {
+  const r = t.lastRun!
+  if (!r.sentToUser || !r.endedAt) return []
+  const school = [
+    text('The school wrote: no classes on the 22nd. It’s in your calendar.'),
+    { type: 'file', fileId: 'f-contract', name: 'School calendar.pdf', mime: 'application/pdf', size: 1_240 },
+    { type: 'file', fileId: 'f-map', name: 'map.webp', mime: 'image/webp', size: 87_366 },
+  ] satisfies Message['parts']
+  return [message('t-juniper', { id: `${t.id}-sent`, role: 'assistant', runId: `r-${t.id}`, taskId: t.id, createdAt: r.endedAt, parts: t.from!.kind === 'watch' ? school : [text(BRIEFING)] })]
 }
 
 /** a new one, and what it does (threads.ts) */

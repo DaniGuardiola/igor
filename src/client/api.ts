@@ -190,6 +190,7 @@ export const api = {
   /** the newest ones; or before or after a time, or around a message */
   messages: (threadId: string, opts: { before?: string; after?: string; around?: string; limit?: number } = {}) => request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q(opts)}`),
   /** the owner has seen it up to then */
+  sent: (threadId: string) => request<Message[]>(`/api/threads/${enc(threadId)}/sent`),
   markRead: (threadId: string, at: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/read`, { body: { at } }),
   retryTask: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
   search: (query: string, signal?: AbortSignal) => request<SearchHit[]>(`/api/search${q({ q: query })}`, { signal }),

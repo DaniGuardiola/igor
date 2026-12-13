@@ -29,6 +29,6 @@ export function approvalRoutes(api: Hono, s: Services) {
       if (!approved || !a.canAlways) throw new HttpError(400, 'This one is asked every time.')
       if (a.status === 'pending') await allow(s, a)
     }
-    return c.json(s.approvals.resolve(a.id, approved, 'web'))
+    return c.json(s.approvals.resolve(a.id, approved, 'web', always))
   })
 }

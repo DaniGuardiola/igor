@@ -1,7 +1,7 @@
 // What igor did by itself: what came of it, in words, and what a task's page shows.
-import { parseArgs, normalizeToolName } from '@shared/tool-labels'
+import { normalizeToolName } from '@shared/tool-labels'
 import { asNotes, type ThreadState } from '@shared/thread-reducer'
-import type { ActionPart, Approval, BrainStatus, MessagePart, Takeover, TaskRun, Thread } from '@shared/types'
+import type { ActionPart, Approval, BrainStatus, Message, MessagePart, Takeover, TaskRun, Thread } from '@shared/types'
 import { formatAgo } from './format'
 
 /** "40 s", "3 min", "1 h 5 min" */
@@ -92,40 +92,45 @@ export function groupTasks(tasks: Thread[], asks: Asks): Groups {
   return groups
 }
 
+type FilePart = Extract<MessagePart, { type: 'file' }>
+
 export interface TaskStory {
-  /** what it wrote to the owner, or a helper's report */
-  result: string[]
+  /** what it sent the owner, or a helper's report */
+  result: { text: string; files: FilePart[] }[]
   /** what puts a problem right */
   fix: ActionPart | null
   /** what it did, and its notes */
   steps: MessagePart[]
+  /** the OKs it asked for and doesn't wait for any more */
+  answered: Approval[]
   asked: string | null
 }
 
-type Told = Pick<ThreadState, 'messages' | 'live' | 'hasMore'>
+type Told = Pick<ThreadState, 'messages' | 'live' | 'hasMore' | 'approvals'>
+
+/** what these send stands on top, not among the steps */
+const SENDS = new Set(['send_to_user', 'send_file'])
+const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
 
 /** What a task's page shows: its last run, when it was tried more than once. */
-export function taskStory({ messages, live, hasMore }: Told, isHelper: boolean): TaskStory {
+export function taskStory({ messages, live, hasMore, approvals }: Told, sent: Message[], isHelper: boolean): TaskStory {
   const first = messages[0]
-  const asked = !hasMore && first?.role === 'user' ? first.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n') : null
+  const asked = !hasMore && first?.role === 'user' ? textOf(first) : null
   const runId = live?.runId ?? messages.findLast((m) => m.runId)?.runId
   const from = messages.findIndex((m) => m.runId === runId)
   const last = live && from < 0 ? [] : messages.slice(Math.max(0, from))
   const did = [...last.filter((m) => m.role === 'assistant').flatMap((m) => m.parts), ...(live?.parts ?? [])]
   const fix = last.flatMap((m) => (m.role === 'system' ? m.parts : [])).findLast((p) => p.type === 'action') ?? null
 
-  const result: string[] = []
-  const steps: MessagePart[] = []
-  for (const p of did) {
-    const sent = p.type === 'tool' && p.status === 'done' && normalizeToolName(p.name) === 'send_to_user' ? parseArgs(p.args) : null
-    if (typeof sent?.text === 'string' && sent.text.trim()) result.push(sent.text)
-    // what files it sent is in the step
-    if (!sent || Array.isArray(sent.files)) steps.push(p)
-  }
+  const result = sent
+    .filter((m) => m.runId === runId)
+    .map((m) => ({ text: textOf(m), files: m.parts.filter((p) => p.type === 'file') }))
+    .filter((r) => r.text || r.files.length)
+  const steps = did.filter((p) => !(p.type === 'tool' && p.status === 'done' && SENDS.has(normalizeToolName(p.name))))
   const report = steps.at(-1)
   if (isHelper && !live && !result.length && report?.type === 'text' && !report.private) {
     steps.pop()
-    result.push(report.text)
+    result.push({ text: report.text, files: [] })
   }
-  return { result, fix, steps: asNotes(steps), asked }
+  return { result, fix, steps: asNotes(steps), answered: approvals.filter((a) => a.status !== 'pending' && a.runId === runId), asked }
 }

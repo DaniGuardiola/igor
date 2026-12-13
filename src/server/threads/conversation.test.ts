@@ -273,6 +273,28 @@ test('a task that calls send_to_user is not nudged', async () => {
   }
 })
 
+test('what a task sent is told with the task, and when', async () => {
+  const k = makeServices({ brain: { script: () => [{ tool: 'send_to_user', args: { text: 'Call mum.' } }, { wait: 150 }, { text: 'sent it' }] } })
+  const agent = await newAgent(k.s)
+  const told: string[] = []
+  const off = bus.on((e) => {
+    if (e.type === 'thread.changed') told.push(e.threadId)
+  })
+  try {
+    const t = await k.s.conversation.startTask(agent.id, { title: 'Reminder', task: 'remind sam', from: { kind: 'schedule', id: null } })
+    await waitFor(() => k.s.threads.sent(t).length === 1)
+    const before = told.filter((id) => id === t).length
+    assert.equal(textOf(k.s.threads.sent(t)[0]), 'Call mum.')
+    assert.equal(k.s.threads.sent(t)[0].threadId, agent.mainThreadId)
+    await sleep(50)
+    assert.ok(before > 0 && told.lastIndexOf(t) > told.lastIndexOf(agent.mainThreadId))
+    assert.deepEqual(k.s.threads.sent(agent.mainThreadId), [])
+  } finally {
+    off()
+    await k.dispose()
+  }
+})
+
 test('a helper reports back to its parent thread; that turn is private, so only send_to_user reaches the owner', async () => {
   const k = makeServices({
     brain: {
@@ -919,11 +941,64 @@ test('a scheduled task cut off by a restart is not run again; Sam is told once w
     )
     // a chat that was open all along sees the turn end, too
     const last = k2.s.threads.eventsAfter(cut[0], 0).at(-1)!
-    assert.deepEqual((last.data as { value: unknown }).value, { runId: `stale-${cut[0]}`, status: 'interrupted' })
+    assert.partialDeepStrictEqual((last.data as { value: unknown }).value, { runId: `stale-${cut[0]}`, status: 'interrupted' })
   } finally {
     await k2.dispose()
   }
 })
+
+test('what waited when igor stopped goes on: what the owner wrote, and a helper that hadn’t begun', async () => {
+  const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: () => [{ wait: 5000 }] } })
+  const agent = await newAgent(k.s)
+  const main = agent.mainThreadId
+  await k.s.conversation.startTask(agent.id, { title: 'Busy', task: 'busy', from: { kind: 'schedule', id: null } })
+  await waitFor(() => k.brain.stats.active === 1)
+  const helper = await k.s.conversation.startTask(agent.id, { title: 'Look it up', task: 'look', from: { kind: 'helper', id: null }, parentThreadId: main })
+  await k.s.conversation.post(main, { text: 'are you there?', source: 'web' })
+  await k.dispose()
+  assert.equal(runs(main).length + runs(helper).length, 0)
+
+  const k2 = makeServices({ brain: { script: (t) => [{ text: t.opts.threadId === helper ? 'Found it.' : 'Yes.' }] } })
+  try {
+    await waitFor(() => k2.brain.stats.inputs.some((i) => i.text.includes('Helper finished (“Look it up”): Found it.')), 3000, 'the report')
+    await waitFor(() => !k2.s.conversation.anyRunning())
+    assert.equal(k2.brain.stats.inputs.filter((i) => i.text.includes('are you there?')).length, 1)
+    assert.equal(runs(helper).length, 1)
+  } finally {
+    await k2.dispose()
+  }
+  // it was all taken: another restart has nothing to do
+  const k3 = makeServices()
+  await sleep(50)
+  assert.equal(k3.brain.stats.inputs.length, 0)
+  await k3.dispose()
+})
+
+for (const how of ['stops', 'is killed'] as const)
+  test(`a helper cut off when igor ${how}: whoever started it hears that, once`, async () => {
+    const k = makeServices({ brain: { script: () => [{ wait: 5000 }] } })
+    const agent = await newAgent(k.s)
+    const main = agent.mainThreadId
+    const start = (title: string) => k.s.conversation.startTask(agent.id, { title, task: 'look', from: { kind: 'helper', id: null }, parentThreadId: main })
+    if (how === 'stops') {
+      await start('Find flights')
+      await waitFor(() => k.brain.stats.active === 1)
+    } else {
+      const { id } = k.s.threads.createTask(agent.id, 'Find flights', main, { kind: 'helper', id: null })
+      getDb().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES ('cut', ?, 'agent', 'running', ?)`).run(id, new Date().toISOString())
+    }
+    await k.dispose()
+
+    const k2 = makeServices()
+    try {
+      const told = () => k2.brain.stats.inputs.filter((i) => i.text.includes('Helper was stopped (“Find flights”): igor restarted')).length
+      await waitFor(() => told() > 0, 3000, 'the report')
+      await sleep(50)
+      assert.equal(told(), 1)
+    } finally {
+      await k2.dispose()
+    }
+  })
 
 test("background work doesn't wait for a computer that isn't up: the run starts it", async () => {
   const k = makeServices()

@@ -28,6 +28,7 @@ const approval = (id: string, runId: string | null, min: number): Approval => ({
   effect: 'external',
   canAlways: false,
   status: 'approved',
+  always: false,
   createdAt: at(min),
   resolvedAt: at(min + 1),
   resolvedVia: 'web',
@@ -69,7 +70,7 @@ test('a run with a mid-run delivery and a final message carries its approvals on
     state({
       messages: [msg('u1', 'user', 0), msg('d1', 'assistant', 2, 'r1'), msg('a1', 'assistant', 5, 'r1')],
       approvals: [approval('ap1', 'r1', 1)],
-      outcomes: { r1: { status: 'error', error: 'x' } },
+      outcomes: { r1: { status: 'error', error: 'x', at: at(5) } },
     }),
     { now },
   )
@@ -92,9 +93,35 @@ test('user items carry their reactions', () => {
 
 test("a failed turn's error shows once: the stored note, not the outcome too", () => {
   const note: Message = { ...msg('n1', 'system', 1, 'r1'), parts: [{ type: 'text', text: 'Claude is signed out.' }] }
-  const kinds = (error: string) => buildTimeline(state({ messages: [msg('u1', 'user', 0), note], outcomes: { r1: { status: 'error', error } } }), { now }).map((i) => i.kind)
-  assert.deepEqual(kinds('Claude is signed out.'), ['day', 'user', 'note'])
-  assert.deepEqual(kinds('Something else.'), ['day', 'user', 'note', 'outcome'])
+  const items = buildTimeline(state({ messages: [msg('u1', 'user', 0), note], outcomes: { r1: { status: 'error', error: 'signed out', at: at(1) } } }), { now })
+  assert.deepEqual(
+    items.map((i) => i.kind),
+    ['day', 'user', 'note'],
+  )
+})
+
+test('a turn that was stopped before it said anything keeps its place, and so does each other one', () => {
+  const stopped = (min: number) => ({ status: 'interrupted' as const, error: null, at: at(min) })
+  const s = state({
+    messages: [msg('u1', 'user', 0), msg('u2', 'user', 2), msg('a2', 'assistant', 6, 'r3')],
+    outcomes: { r1: stopped(1), r2: stopped(3) },
+  })
+  const keys = (s: ThreadState) =>
+    buildTimeline(s, { now })
+      .slice(1)
+      .map((i) => i.key)
+  assert.deepEqual(keys(s), ['u1', 'oc-r1', 'u2', 'oc-r2', 'run-r3-0'])
+  assert.deepEqual(keys({ ...s, messages: s.messages.slice(1), hasMore: true }), ['u2', 'oc-r2', 'run-r3-0'], 'not before what is shown')
+})
+
+test('a message the turn didn’t take any more stands under it, and the turn still says when it ended', () => {
+  const stored: Message = { ...msg('a1', 'assistant', 3, 'r1'), parts: [text('Done.'), { type: 'interjection', messageId: 'u2' }] }
+  const s = state({ messages: [msg('u1', 'user', 0), msg('u2', 'user', 1), stored, msg('a2', 'assistant', 5, 'r2')] })
+  assert.deepEqual(order(s), ['> u1', 'Done.', '> u2', 'a2'])
+  assert.deepEqual(
+    buildTimeline(s, { now }).flatMap((i) => (i.kind === 'user' || i.kind === 'assistant' ? [i.showsTime] : [])),
+    [true, true, true, true],
+  )
 })
 
 test('a note only the assistant reads is not in the chat', () => {

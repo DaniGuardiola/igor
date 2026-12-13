@@ -121,6 +121,35 @@ test('not for what can’t be undone, and not once it’s answered', async () =>
   assert.equal((await api('POST', '/approvals/nope', { approved: true, always: true })).status, 404)
 })
 
+test('what was answered, and which turns were stopped, comes with the messages of that time', async () => {
+  const page = async (threadId: string, query = '') => (await api<MessagesPage>('GET', `/threads/${threadId}/messages${query}`)).json
+  const t = await start('post_fail {}')
+  const a = await asked(t)
+  assert.deepEqual((await page(t)).approvals, [], 'it still waits')
+  assert.equal((await api('POST', `/threads/${t}/interrupt`)).status, 200)
+  await waitFor(() => !k.s.conversation.isRunning(t))
+
+  const task = await page(t)
+  assert.deepEqual(
+    task.approvals.map((x) => [x.id, x.status, x.always]),
+    [[a.id, 'expired', false]],
+  )
+  assert.partialDeepStrictEqual(task.outcomes, { [a.runId!]: { status: 'interrupted', error: null } })
+
+  // the main chat has those of its background tasks, the good ones too, but not their turns
+  const { approvals, outcomes, messages } = await page(main)
+  assert.equal(approvals.at(-1)!.id, a.id)
+  assert.deepEqual(
+    approvals.filter((x) => x.always).map((x) => [x.toolName, x.status]),
+    [['post_slow', 'approved']],
+  )
+  assert.deepEqual([outcomes, messages], [{}, []])
+  // each is on one page
+  const mark = k.s.threads.addMessage({ threadId: main, role: 'user', parts: [{ type: 'text', text: 'ok' }], source: 'web', runId: null })
+  assert.equal((await page(main, `?before=${mark.createdAt}`)).approvals.length, approvals.length)
+  assert.deepEqual((await page(main, `?after=${mark.createdAt}`)).approvals, [])
+})
+
 test('search, the page around a hit, what was read, and the last runs of one schedule', async () => {
   const said = Array.from({ length: 40 }, (_, i) => k.s.threads.addMessage({ threadId: main, role: 'assistant', parts: [{ type: 'text', text: `walnut ${i}` }], source: 'schedule', runId: null }))
   assert.deepEqual((await api('GET', '/search?q=w')).json, [])

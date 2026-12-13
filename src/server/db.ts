@@ -235,6 +235,13 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   -- the phones with igor's app on them; push: where their notifications go (PhonePush), once the phone says so
   CREATE TABLE phone (id TEXT PRIMARY KEY, name TEXT NOT NULL, push TEXT, created_at TEXT NOT NULL, seen_at TEXT NOT NULL);
   `,
+  /* 9 */ `
+  ALTER TABLE approval ADD COLUMN always INTEGER NOT NULL DEFAULT 0;   -- the yes was for good
+  CREATE INDEX approval_agent ON approval(agent_id, created_at);
+  ALTER TABLE message ADD COLUMN waits INTEGER NOT NULL DEFAULT 0;     -- no turn has taken it yet
+  CREATE INDEX message_waits ON message(created_at) WHERE waits = 1;
+  UPDATE message SET waits = 1 WHERE role = 'user' AND thread_id IN (SELECT id FROM thread WHERE kind = 'task' AND id NOT IN (SELECT thread_id FROM run));
+  `,
 ]
 
 /** what this igor writes; the database says which one it is in `user_version` */

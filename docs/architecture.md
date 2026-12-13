@@ -153,9 +153,11 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   - `context` is what only the model reads, before the text: what started a task, which agent wrote, a helper's report, how a
     takeover ended. One without parts is nothing but that, and no app shows it.
   - `taskId` is the task whose run sent it into the chat (not stored: the run knows its thread).
-  - What the owner writes while a turn streams goes into that turn (`steer`), one message at a time, and leaves an
-    `interjection` part where it came. One that is refused, or taken by a turn that then fails, waits for the next turn, in
-    the order it was written, and leaves none.
+  - What the owner or another assistant writes while a turn streams leaves an `interjection` part where it came, and goes
+    into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
+    next turn, in the order it was written.
+  - `waits`: no turn has taken it yet. After a restart those go on, for three days. A turn a restart cut off doesn't: its chat
+    says so, and whoever started it hears it (the owner for a schedule or a watch, the parent for a helper).
   - What went wrong is a system message with `problem` (`threads/problem.ts`): one sentence, and a card for signing in when
     that's the way out.
 - **event**: threadId, seq, runId, type, data (JSON). Append-only AG-UI event log of runs, used to
@@ -163,6 +165,9 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   older than 2 days are deleted (messages remain).
 - **run**: id, threadId, trigger, status (`running`|`done`|`error`|`interrupted`), startedAt, endedAt,
   error.
+
+A page of messages (`MessagesPage`) also has the approvals of that time that don't wait any more, and how its turns ended when
+they failed or were stopped, so a chat reads the same on every device and after a reload.
 
 ## Streaming (AG-UI)
 
@@ -183,7 +188,7 @@ Besides brain events, igor emits `CUSTOM` events:
 | `igor.user_message` | a stored user message (so Matrix/scheduled input appears live on the web); not one with nothing to show |
 | `igor.message` | a stored assistant/system message (final, folded) |
 | `igor.approval` | `Approval` (requested / resolved); a task's is in the agent's main thread, too |
-| `igor.run` | `{ runId, status }` run lifecycle (running, done, error, interrupted) |
+| `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted) |
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
 

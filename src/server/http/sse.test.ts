@@ -23,7 +23,7 @@ test('igor ask doesn’t mind the pings', async () => {
   const custom = (seq: number, name: string, value: object) => event(seq, 'CUSTOM', { name, value })
   const app = new Hono()
   app.get('/api/service', (c) => c.json({ publicUrl: null, address: '' }))
-  app.get('/api/threads/t/messages', (c) => c.json({ messages: [], hasMore: false, lastSeq: 0, running: false }))
+  app.get('/api/threads/t/messages', (c) => c.json({ messages: [], approvals: [], outcomes: {}, hasMore: false, hasNewer: false, lastSeq: 0, running: false }))
   app.post('/api/threads/t/messages', (c) => c.json({ id: 'm' }))
   app.get('/api/threads/t/stream', (c) =>
     sseResponse(

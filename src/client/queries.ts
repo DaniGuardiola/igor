@@ -38,6 +38,7 @@ export const keys = {
   watches: (agentId: string) => ['watches', agentId] as const,
   todos: (agentId: string) => ['todos', agentId] as const,
   thread: (id: string) => ['thread', id] as const,
+  sent: (id: string) => ['thread', id, 'sent'] as const,
   approvals: (agentId: string) => ['approvals', agentId] as const,
   search: (query: string) => ['search', query] as const,
   connectors: ['connectors'] as const,
@@ -139,6 +140,9 @@ export const useApprovals = (agentId: string | undefined) => useQuery({ ...appro
 /** Messages with these words; nothing under two characters. What was found stays while the next words are looked for. */
 export const useSearch = (query: string) =>
   useQuery({ queryKey: keys.search(query), queryFn: ({ signal }) => api.search(query, signal), enabled: query.length >= 2, placeholderData: keepPreviousData })
+
+/** what a task wrote to the owner */
+export const useSent = (taskId: string) => useQuery({ queryKey: keys.sent(taskId), queryFn: () => api.sent(taskId) })
 
 export const useConnectors = () => useQuery({ queryKey: keys.connectors, queryFn: api.connectors })
 /**

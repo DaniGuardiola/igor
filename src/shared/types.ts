@@ -88,7 +88,7 @@ export type MessagePart =
     }
   /** a card in a reply: one button that navigates inside the app */
   | ActionPart
-  /** the owner wrote this message here, mid-turn */
+  /** this message came here, mid-turn (from the owner or another assistant). Maybe only the next turn took it. */
   | { type: 'interjection'; messageId: string }
 
 /** How a call of a connector's tool reads in the chat. */
@@ -175,6 +175,8 @@ export interface Approval {
   /** "always" can be the answer */
   canAlways: boolean
   status: 'pending' | 'approved' | 'denied' | 'expired'
+  /** the answer was "always" */
+  always: boolean
   createdAt: string
   resolvedAt: string | null
   resolvedVia: 'web' | 'matrix' | 'timeout' | null

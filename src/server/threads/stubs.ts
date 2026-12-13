@@ -102,6 +102,9 @@ export function stubApprovals(): ApprovalsService {
     pending() {
       return []
     },
+    over() {
+      return []
+    },
     latestPending() {
       return null
     },

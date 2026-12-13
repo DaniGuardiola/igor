@@ -1,11 +1,10 @@
 // What a chat shows, in order: days, messages, the turn that's going, and cards. Last comes what waits for the person.
+import type { TurnOutcome } from '@shared/api'
 import type { LiveTurn, ThreadState } from '@shared/thread-reducer'
 import { asNotes } from '@shared/thread-reducer'
 import { normalizeToolName } from '@shared/tool-labels'
 import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
 import type { PendingMessage } from './chat'
-
-type Outcome = ThreadState['outcomes'][string]
 
 interface Said {
   key: string
@@ -21,12 +20,12 @@ export type TimelineItem =
   /** seen: they wrote it into a turn that's going, and the assistant has it */
   | (Said & { kind: 'user'; message: Message; reactions: string[]; seen: boolean })
   /** `message`: the stored one, of which this can be a part; null: it's being written */
-  | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; isFirst: boolean; live: boolean; approvals: Approval[]; outcome: Outcome | null })
+  | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; isFirst: boolean; live: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
   | { kind: 'note'; key: string; message: Message }
   | { kind: 'approval'; key: string; approval: Approval }
   | { kind: 'takeover'; key: string; takeover: Takeover }
   | { kind: 'helper'; key: string; task: Thread }
-  | { kind: 'outcome'; key: string; outcome: Outcome }
+  | { kind: 'outcome'; key: string; outcome: TurnOutcome }
   | { kind: 'working'; key: string; activity: string | null }
   /** a new assistant is about to say its first words */
   | { kind: 'hello'; key: string }
@@ -47,7 +46,6 @@ export function dayLabel(iso: string, now = new Date()): string {
 const GROUP = 5 * 60_000
 const NONE: never[] = []
 
-const textOf = (m: Message) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
 const isOpen = (t: Takeover) => t.status === 'requested' || t.status === 'active'
 /** what the owner wrote; another assistant's is on the other side */
 export const isMine = (m: Message) => m.role === 'user' && !m.fromAgent
@@ -122,11 +120,8 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   }
 
   // A failed turn's error is stored as a message of its own: show it once, not again as the outcome.
-  const told = new Set(s.messages.flatMap((m) => (m.role === 'system' && m.runId ? [`${m.runId} ${textOf(m)}`] : [])))
-  const outcomeOf = (runId: string | null | undefined) => {
-    const o = runId ? s.outcomes[runId] : undefined
-    return o && !(o.error && told.has(`${runId} ${o.error}`)) ? o : null
-  }
+  const told = new Set(s.messages.flatMap((m) => (m.role === 'system' && m.runId ? [m.runId] : [])))
+  const outcomeOf = (runId: string | null | undefined) => (runId && !told.has(runId) && s.outcomes[runId]) || null
 
   // Answered OKs stand in their turn. The rest, and helpers, have their place by time.
   const answered = (runId: string | null) => {
@@ -134,16 +129,24 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     return list.length ? list : NONE
   }
   const [first, last] = [s.messages[0]?.createdAt ?? '', s.messages.at(-1)?.createdAt ?? '']
-  const timed: { at: string; item: TimelineItem }[] = [
+  /** pushes the ones up to a time that weren't yet */
+  const byTime = (all: { at: string; item: TimelineItem }[]) => {
+    const list = all.filter(({ at }) => (!s.hasMore || at >= first) && (!s.hasNewer || at <= last)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    return (until = '9999') => {
+      while (list.length && list[0].at <= until) items.push(list.shift()!.item)
+    }
+  }
+  const flush = byTime([
     ...answered(null).map((a) => ({ at: a.createdAt, item: { kind: 'approval' as const, key: `ap-${a.id}`, approval: a } })),
     ...tasks.filter((t) => t.from?.kind === 'helper' && t.parentThreadId === threadId).map((task) => ({ at: task.createdAt, item: { kind: 'helper' as const, key: `he-${task.id}`, task } })),
-  ]
-    .filter(({ at }) => (!s.hasMore || at >= first) && (!s.hasNewer || at <= last))
-    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
-  let ti = 0
-  const flush = (until: string) => {
-    while (ti < timed.length && timed[ti].at <= until) items.push(timed[ti++].item)
-  }
+  ])
+  // the turns that failed or were stopped before they said anything
+  const flushOutcomes = byTime(
+    Object.keys(s.outcomes).flatMap((runId) => {
+      const outcome = ofRun.has(runId) || runId === liveRun ? null : outcomeOf(runId)
+      return outcome ? [{ at: outcome.at, item: { kind: 'outcome' as const, key: `oc-${runId}`, outcome } }] : []
+    }),
+  )
 
   let lastDay = ''
   const pushDay = (iso: string) => {
@@ -178,16 +181,20 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     if ((m.role === 'system' && !m.parts.length) || inside.has(m.id)) continue
     // What happened in a turn is older than its message, which is stored at its end: it comes after that, and before anything else.
     if (m.role !== 'assistant') flush(m.createdAt)
+    flushOutcomes(m.createdAt)
     pushDay(m.createdAt)
     if (m.role === 'user') pushUser(m)
     else if (m.role === 'system') items.push({ kind: 'note', key: m.id, message: m })
     else {
       const ends = isLast(m)
-      pushTurn(pieces.get(m) ?? [{ parts: m.parts, next: null }], (parts, n, isEnd) => ({
+      const list = pieces.get(m) ?? [{ parts: m.parts, next: null }]
+      // nothing may have come after what was written last
+      const saysWhen = list.findLastIndex((p) => p.parts.some((x) => x.type !== 'interjection'))
+      pushTurn(list, (parts, n, isEnd) => ({
         // the same as while it was live
         key: ends ? `run-${m.runId}-${n}` : `${m.id}-${n}`,
         at: m.createdAt,
-        showsTime: isEnd,
+        showsTime: n === saysWhen,
         message: m,
         parts,
         isFirst: n === 0,
@@ -200,16 +207,11 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   }
   if (s.hasNewer) return grouped(items)
 
-  // An error or stop for a run that produced no message and isn't live: show the latest one.
-  const orphan = Object.entries(s.outcomes)
-    .filter(([runId]) => !ofRun.has(runId) && runId !== liveRun && outcomeOf(runId))
-    .pop()
-  if (orphan && !s.running) items.push({ kind: 'outcome', key: `oc-${orphan[0]}`, outcome: orphan[1] })
-
+  flushOutcomes()
   if (isHello(s) && !s.live?.parts.length) items.push({ kind: 'hello', key: 'hello' })
   else if (s.live) pushLive(s.live)
   else if (s.running) items.push({ kind: 'working', key: 'working', activity: s.activity })
-  while (ti < timed.length) items.push(timed[ti++].item)
+  flush()
 
   function pushLive(live: LiveTurn) {
     pushDay(live.startedAt)

@@ -28,7 +28,7 @@ function kit(script: (line: string) => FakeStep[]) {
     },
   ])
   async function ask(threadId: string, question: string) {
-    const page: MessagesPage = { ...k.s.threads.messages(threadId, { limit: 1 }), running: k.s.conversation.isRunning(threadId), lastSeq: k.s.threads.lastSeq(threadId) }
+    const page: MessagesPage = { ...k.s.threads.messages(threadId, { limit: 1 }), approvals: [], outcomes: {}, running: k.s.conversation.isRunning(threadId), lastSeq: k.s.threads.lastSeq(threadId) }
     const printed: AskEvent[] = []
     const m = await k.s.conversation.post(threadId, { text: question, source: 'web' })
     const answer = new Answer(m.id, page, 'https://igor.example.org', 'ana', (e) => printed.push(e))
