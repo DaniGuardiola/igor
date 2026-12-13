@@ -8,9 +8,9 @@ import { api } from '@client/api'
 import { cn } from '@client/format'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
-import { useTasks } from '@client/queries'
+import { useShowsWork, useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
-import { isAtWork, isHello } from '@client/timeline'
+import { doing, isAtWork, isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
 import { isPicture } from '@screens/chat/file-part'
 import { useAsks } from '@screens/panel/parts'
@@ -162,6 +162,7 @@ const DOCK = 66
 
 function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHello>[0] }) {
   const { needs, working } = groupTasks(useTasks(agent.id).data ?? [], useAsks(agent.id))
+  const { showsWork } = useShowsWork()
   const activity = isHello(state) ? 'idle' : threadActivity(state)
   const status =
     activity === 'approval'
@@ -169,7 +170,7 @@ function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHel
       : activity === 'hands'
         ? { text: 'Needs your hands', look: 'text-warning-foreground' }
         : activity === 'working'
-          ? { text: state.activity ? `${state.activity}…`.replace(/……$/, '…') : 'Working…', look: 'text-brand-text' }
+          ? { text: doing(state, showsWork), look: 'text-brand-text' }
           : { text: agent.description, look: 'text-muted-foreground' }
   return (
     <View className="min-h-14 flex-row items-center gap-1 px-2 py-1">

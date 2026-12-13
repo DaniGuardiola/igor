@@ -1,5 +1,5 @@
 import { code } from '@streamdown/code'
-import { memo, useRef, type ComponentProps } from 'react'
+import { memo, useRef, useState, type ComponentProps } from 'react'
 import { extractTableDataFromElement, Streamdown, tableDataToMarkdown, type Components } from 'streamdown'
 import { cn } from '@client/format'
 import { withoutHalfTable } from '@client/markdown'
@@ -48,9 +48,11 @@ const linkSafety = { enabled: false }
 const controls = { code: { download: false } }
 
 export const Markdown = memo(function Markdown({ text, streaming = false, className }: { text: string; streaming?: boolean; className?: string }) {
+  // the other way would draw all of it again when it ends
+  const [mode] = useState<'streaming' | 'static'>(streaming ? 'streaming' : 'static')
   return (
     <Streamdown
-      mode={streaming ? 'streaming' : 'static'}
+      mode={mode}
       isAnimating={streaming}
       animated={streaming}
       plugins={plugins}

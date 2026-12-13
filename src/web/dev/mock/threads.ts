@@ -2,6 +2,7 @@
 //   contains "email" or "send" → tool steps, then an approval card that waits for an answer
 //   contains "captcha" or "book" → asks for your hands (takeover)
 //   contains "thanks" → a reaction to it, and no words
+//   contains "weekend" → a few short messages, with work between them
 //   anything else → thinking, two tool steps, streamed answer
 // 👍 (or another yes or no) on the last thing it said starts a turn too.
 // What was said before is in talk.ts; background tasks are in tasks.ts.
@@ -188,6 +189,14 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
     const theirs = log(threadId).messages.findLast((m) => m.role === 'user')
     if (theirs) react(threadId, theirs.id, '❤️', true)
     return tool(threadId, runId, 'react', { emoji: '❤️' }, 'Done', parts, signal, 300)
+  }
+  if (lower.includes('weekend')) {
+    await streamText(threadId, runId, 'Let me look.', parts, signal)
+    await tool(threadId, runId, 'calendar_list_events', { query: 'the weekend' }, '1 event: tennis, Sunday 10:00', parts, signal, 1500)
+    await streamText(threadId, runId, 'Saturday is free!', parts, signal)
+    await streamText(threadId, runId, 'On Sunday there’s only tennis at **10:00**.', parts, signal)
+    await tool(threadId, runId, 'web_search', { query: 'weather this weekend' }, 'Sunny, 17°', parts, signal, 1500)
+    return streamText(threadId, runId, 'And it’s going to be sunny, 17°.', parts, signal)
   }
   const thinkId = nid('th')
   emit(threadId, runId, 'REASONING_MESSAGE_START', { messageId: thinkId, role: 'reasoning' })

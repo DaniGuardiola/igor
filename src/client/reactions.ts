@@ -14,10 +14,12 @@ const named = (line: string): Emoji[] =>
 /** the first ones */
 export const QUICK = named('👍 Thumbs up, ❤️ Heart, 😂 Laughing, 😮 Surprised, 😢 Sad, 🙏 Thank you')
 
-/** … and the rest, a group a row */
+/** … and the rest, seven in a row: under the first ones and what asks for these */
 export const MORE = [
-  named('👌 OK, 👎 Thumbs down, ✅ Yes, ❌ No, 👏 Applause, 🙌 Hands up, 👋 Wave, 🤝 Handshake, 💪 Strong, 🤞 Fingers crossed'),
-  named('😊 Smiling, 😍 In love, 😘 Kiss, 😉 Wink, 😅 Phew, 🤣 Rolling with laughter, 😎 Cool, 🥳 Party, 🤗 Hug, 🤩 Starstruck'),
-  named('🤔 Thinking, 👀 Looking, 🙄 Eye roll, 😬 Awkward, 😴 Sleeping, 🤯 Mind blown, 😭 Crying, 😡 Angry, 🤦 Facepalm, 🤷 No idea'),
-  named('🎉 Hooray, 🔥 Fire, 💯 Hundred, ⭐ Star, ✨ Sparkles, 🚀 Rocket, ☕ Coffee, 🍀 Good luck, 💔 Broken heart, ❤️‍🔥 Heart on fire'),
+  named('👎 Thumbs down, 👌 OK, ✅ Yes, ❌ No, 👀 Looking, 🤔 Thinking, 🤷 No idea'),
+  named('👏 Applause, 🙌 Hands up, 👋 Wave, 🤝 Deal, 💪 Strong, 🤞 Fingers crossed, 🫶 Heart hands'),
+  named('😊 Smiling, 😍 In love, 😘 Kiss, 😉 Wink, 🤣 Rolling with laughter, 😎 Cool, 🥳 Party'),
+  named('🤗 Hug, 🤩 Starstruck, 😅 Phew, 🙄 Eye roll, 😬 Awkward, 🤯 Mind blown, 😴 Sleeping'),
+  named('🥺 Please, 😭 Crying, 😱 Shocked, 😡 Angry, 🤦 Facepalm, 🤒 Ill, 💔 Broken heart'),
+  named('🎉 Hooray, 🔥 Fire, 💯 Hundred, ⭐ Star, ✨ Sparkles, 🚀 Rocket, 🍀 Good luck'),
 ]

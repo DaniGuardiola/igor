@@ -284,11 +284,11 @@ export function Fold({ height, children }: { height: number; children: ReactNode
   )
 }
 
-/** Somebody is about to say something. */
+/** Somebody is about to say something: as high as a line of what they write. */
 export function Typing() {
   const at = useLoop(1200)
   return (
-    <RNView className="h-9 flex-row items-center gap-1 rounded-full bg-muted px-3.5" importantForAccessibility="no-hide-descendants">
+    <RNView className="h-[26px] flex-row items-center gap-1" importantForAccessibility="no-hide-descendants">
       {[0.1, 0.25, 0.4].map((from) => (
         <Animated.View
           key={from}

@@ -133,9 +133,12 @@ export function useScroll({ end, hasNewer, found, place, ...o }: Scrolled) {
 
   // where it opens
   const isLoaded = end !== null
+  const isOpen = useRef(false)
   useLayoutEffect(() => {
     if (!isLoaded) return
-    const message = found && content.current!.querySelector(`[data-id="${CSS.escape(now.current.nearest(found.id))}"]`)
+    const wasOpen = isOpen.current
+    isOpen.current = true
+    const message = found && content.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(now.current.nearest(found.id))}"]`)
     const left = place.current
     const was = left && find(content.current!, left.key)
     place.current = null
@@ -147,13 +150,24 @@ export function useScroll({ end, hasNewer, found, place, ...o }: Scrolled) {
     }
     if (!message) return now.current.hasNewer ? toEnd() : follow()
     stuck.current = false
-    message.scrollIntoView({ block: 'center' })
-    top.current = scroller.current!.scrollTop
+    const el = scroller.current!
+    const page = el.clientHeight
+    // not far from what they read, the way there is shown, unless what's before it would come in meanwhile
+    const isNear = wasOpen && Math.abs(message.offsetTop - el.scrollTop) < 3 * page && message.offsetTop > 2 * page && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    // from an answer to it: the keyboard goes there, too
+    if (content.current!.contains(document.activeElement)) {
+      message.tabIndex = -1
+      message.focus({ preventScroll: true })
+    }
+    message.scrollIntoView({ block: 'center', behavior: isNear ? 'smooth' : 'instant' })
+    top.current = el.scrollTop
     // where the first message was doesn't count any more
     first.current = null
-    const lit = message.querySelector('[data-message]') ?? message
-    const glow = { backgroundColor: 'var(--brand-soft)', boxShadow: '0 0 0 8px var(--brand-soft)', borderRadius: '4px' }
-    lit.animate([glow, { ...glow, offset: 0.6 }, { backgroundColor: 'transparent', boxShadow: '0 0 0 8px transparent', borderRadius: '4px' }], 1800)
+    // its bubbles, pictures and cards, whatever shape they have
+    const lit = message.querySelector('[data-message] > *') ?? message
+    const glow = (at: string) => ({ filter: `drop-shadow(0 0 1px ${at}) drop-shadow(0 0 7px ${at})` })
+    const on = glow('color-mix(in oklch, var(--brand) 60%, transparent)')
+    lit.animate([glow('transparent'), { ...on, offset: 0.15 }, { ...on, offset: 0.6 }, glow('transparent')], { duration: 2000, delay: isNear ? 200 : 0 })
   }, [isLoaded, found, place, toEnd, follow])
 
   useLayoutEffect(

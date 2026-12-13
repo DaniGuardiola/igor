@@ -297,11 +297,11 @@ export function Fold({ height, children }: { height: number; children: ReactNode
   )
 }
 
-/** Somebody is about to say something. */
+/** Somebody is about to say something: as high as a line of what they write. */
 export const Typing = () => (
-  <div className="flex h-9 items-center gap-1 rounded-full bg-muted px-3.5" aria-hidden="true">
+  <div className="prose-igor flex h-[1lh] items-center gap-1" aria-hidden="true">
     {[0, 160, 320].map((ms) => (
-      <span key={ms} className="size-1.5 animate-typing rounded-full bg-muted-foreground" style={{ animationDelay: `${ms}ms` }} />
+      <span key={ms} className="m-0! size-1.5 animate-typing rounded-full bg-muted-foreground" style={{ animationDelay: `${ms}ms` }} />
     ))}
   </div>
 )

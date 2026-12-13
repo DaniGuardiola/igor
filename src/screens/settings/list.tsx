@@ -1,9 +1,9 @@
 // Settings: what there is, and how each is now. One thing a screen; the ids are in older links, too.
 import type { ReactNode } from 'react'
 import { isConnected } from '@client/brains'
-import { useBrains, useMatrixAccounts, usePhones, useProfile, useService, useVoiceNotes } from '@client/queries'
-import { BrainLogo, Row, Text, View } from '@ui'
-import { Globe, MessageSquare, Mic, Smartphone, Sparkles, User } from '@ui/icons'
+import { useBrains, useMatrixAccounts, usePhones, useProfile, useService, useShowsWork, useVoiceNotes } from '@client/queries'
+import { BrainLogo, Row, SwitchRow, Text, View } from '@ui'
+import { Globe, MessageSquare, Mic, Smartphone, Sparkles, User, Wrench } from '@ui/icons'
 import { LIST } from '../look'
 import { RowIcon } from '../row-icon'
 
@@ -17,6 +17,7 @@ export function SettingsList({ children }: { children?: ReactNode }) {
   const matrix = useMatrixAccounts().data?.length
   const phones = usePhones().data
   const service = useService().data
+  const { showsWork, setShowsWork } = useShowsWork()
   return (
     <View className={LIST}>
       <Row href="/settings/you" icon={<RowIcon of={User} />} title="You">
@@ -36,6 +37,7 @@ export function SettingsList({ children }: { children?: ReactNode }) {
       <Row href="/settings/voice" icon={<RowIcon of={Mic} />} title="Voice notes">
         {voice && (voice.isSetUp ? 'On' : 'Off')}
       </Row>
+      <SwitchRow icon={<RowIcon of={Wrench} />} title="Show the work" checked={showsWork} onChange={setShowsWork} disabled={!profile} />
       <Row href="/settings/matrix" icon={<RowIcon of={MessageSquare} />} title="Matrix">
         {matrix === undefined ? null : matrix === 0 ? 'Off' : `${matrix} account${matrix > 1 ? 's' : ''}`}
       </Row>

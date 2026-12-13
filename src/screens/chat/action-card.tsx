@@ -67,7 +67,7 @@ function Go({ part }: { part: ActionPart }) {
   )
 }
 
-const CARD = 'w-full max-w-md gap-2.5 rounded-2xl border bg-card p-3 shadow-soft sm:flex-row sm:items-center sm:gap-3'
+const CARD = 'w-[448px] max-w-full gap-2.5 rounded-2xl border bg-card p-3 shadow-soft sm:flex-row sm:items-center sm:gap-3'
 
 export function ActionCard({ part }: { part: ActionPart }) {
   const { href, logo, done } = useAction(part)

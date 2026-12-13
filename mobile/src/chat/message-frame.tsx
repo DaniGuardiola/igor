@@ -39,14 +39,14 @@ export const PhoneFrame: MessageFrame = ({ id, parts, mine, at, foot, children }
   }
   return (
     <>
-      <Pressable accessible={false} disabled={!words} delayLongPress={350} onLongPress={() => hold(null)} className={mine ? 'min-w-0 items-end' : 'min-w-0'}>
+      <Pressable accessible={false} disabled={!id || !words} delayLongPress={350} onLongPress={() => hold(null)} className={mine ? 'min-w-0 items-end' : 'min-w-0'}>
         <Hold value={hold}>{children}</Hold>
       </Pressable>
       {foot ? <View className={mine ? 'items-end' : undefined}>{foot}</View> : null}
       {wasOpen ? (
         <>
-          <Sheet open={open === 'actions'} onClose={close} title={formatMoment(at)}>
-            <Pick label="Reply" icon={ReplyIcon} onPress={then(() => reply(replyTo(id, mine, parts)))} />
+          <Sheet open={open === 'actions'} onClose={close} title={formatMoment(at!)}>
+            <Pick label="Reply" icon={ReplyIcon} onPress={then(() => reply(replyTo(id!, mine, parts)))} />
             {file ? (
               <>
                 <Pick label="Save" icon={Download} onPress={then(() => void saveFile(file))} />

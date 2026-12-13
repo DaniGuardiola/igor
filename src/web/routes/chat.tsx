@@ -5,7 +5,7 @@ import type { Agent } from '@shared/types'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import type { ComposerHandle } from '@web/components/chat/composer'
 import { EmptyChat, Suggestions } from '@web/components/chat/empty-chat'
-import { NEEDS, showCard, ThreadView } from '@web/components/chat/thread-view'
+import { LoadingSkeleton, NEEDS, showCard, ThreadView } from '@web/components/chat/thread-view'
 import { Panel } from '@web/components/panel/panel'
 import { usePanel } from '@web/components/panel/use-panel'
 import { PageHeader } from '@web/components/shell/app-shell'
@@ -14,9 +14,9 @@ import { Button, buttonVariants } from '@web/components/ui/button'
 import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
 import { Tooltip } from '@web/components/ui/tooltip'
 import { humanError } from '@client/api'
-import { useAgentBySlug, useAgents, useProfile, useTasks, useTodos } from '@client/queries'
+import { useAgentBySlug, useAgents, useProfile, useShowsWork, useTasks, useTodos } from '@client/queries'
 import { groupTasks } from '@client/tasks'
-import { isHello } from '@client/timeline'
+import { doing, isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
 import { useNow } from '@client/use-now'
 import { browserTimezone, cn } from '@client/format'
@@ -48,10 +48,8 @@ export function ChatPage() {
           ) : null}
         </PageHeader>
         {isLoading ? (
-          <div className="mx-auto w-full max-w-[740px] flex-1 space-y-6 px-6 pt-12">
-            <Skeleton className="ml-auto h-10 w-52 rounded-[20px]" />
-            <Skeleton className="h-4 w-10/12" />
-            <Skeleton className="h-4 w-8/12" />
+          <div className="mx-auto w-full max-w-[740px] flex-1 px-4 sm:px-6">
+            <LoadingSkeleton />
           </div>
         ) : error ? (
           <LoadError text={humanError(error)} onRetry={refetch} loading={isFetching} className="pt-24" />
@@ -83,7 +81,8 @@ function Chat({ agent }: { agent: Agent }) {
   // nobody has answered their hello yet
   const helloOnly = messages.length > 0 && !hasMore && !running && !thread.pending.length && messages.every((m) => m.role === 'assistant')
 
-  const status = activity === 'working' ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' } : null
+  const { showsWork } = useShowsWork()
+  const status = activity === 'working' ? { text: doing(thread.state, showsWork), className: 'text-brand-text' } : null
 
   return (
     <div className="relative flex min-h-0 flex-1">

@@ -1,4 +1,4 @@
-// What can be done with a message: its buttons at the foot for a mouse and the keyboard, a sheet after a long press for a finger.
+// What can be done with a message: its buttons beside it for a mouse and the keyboard, a sheet after a long press for a finger.
 import { Check, Copy, Download, Reply as ReplyIcon, type LucideIcon } from 'lucide-react'
 import { createContext, useContext, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import type { MessageFrame } from '@screens/chat/messages'
 import { Button, buttonVariants } from '../ui/button'
 import { Dialog } from '../ui/dialog'
 import { Tooltip } from '../ui/tooltip'
+import { Emojis, ReactButton } from './react'
 
 /** Answers a message. */
 export const ReplyTo = createContext<(to: ReplyPart) => void>(() => {})
@@ -54,22 +55,16 @@ function useLongPress(onLong: () => void) {
   }
 }
 
-export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, children }) => {
+export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, reactions, onReact, children }) => {
   const reply = useContext(ReplyTo)
   /** null: it never was, and most of a long chat's never are */
   const [open, setOpen] = useState<boolean | null>(null)
   const [copied, setCopied] = useState(false)
   const press = useLongPress(() => setOpen(true))
   const words = wordsOf(parts)
-  const files = parts.filter((p) => p.type === 'file')
   // steps alone: there is nothing in it to answer
-  if (!words)
-    return (
-      <div>
-        {children}
-        {foot}
-      </div>
-    )
+  const isSaid = !!id && !!words
+  const files = parts.filter((p) => p.type === 'file')
   const hasText = parts.some((p) => p.type === 'text' && !p.private && p.text.trim())
 
   const copy = () =>
@@ -81,7 +76,7 @@ export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, children }) 
       () => toast.error('Couldn’t copy that.'),
     )
   const actions: Action[] = [
-    { label: 'Reply', icon: ReplyIcon, run: () => reply(replyTo(id, mine, parts)) },
+    { label: 'Reply', icon: ReplyIcon, run: () => reply(replyTo(id!, mine, parts)) },
     ...(hasText ? [{ label: 'Copy', icon: copied ? Check : Copy, run: () => void copy() }] : []),
     ...(files.length === 1 ? [{ label: 'Save', icon: Download, href: api.fileUrl(files[0].fileId), name: files[0].name }] : []),
   ]
@@ -89,27 +84,48 @@ export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, children }) 
   // the sheet stands beside it: a finger held there is no long press on the message
   return (
     <>
-      <div data-message="" className="group/message relative min-w-0 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] [&_a]:[-webkit-touch-callout:default]" {...press}>
-        {children}
-        <div className={cn('flex items-center gap-1.5', mine && 'flex-row-reverse')}>
-          {foot}
-          <div
-            role="toolbar"
-            aria-label="This message"
-            onKeyDown={onArrow}
-            className={cn(
-              'flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:not-focus-within:sr-only',
-              foot ? 'mt-1 h-5 items-center' : cn('absolute -bottom-6 z-10 rounded-lg bg-background', mine ? 'right-1' : '-left-1.5'),
-            )}
-          >
-            {actions.map((a, i) => (
-              <Act key={a.label} {...a} small tabIndex={i ? -1 : 0} />
-            ))}
-          </div>
+      <div
+        data-message=""
+        className={cn('group/message flex flex-col pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] [&_a]:[-webkit-touch-callout:default]', mine ? 'items-end' : 'items-start')}
+        {...(isSaid && press)}
+      >
+        <div className="relative max-w-full min-w-0">
+          {children}
+          {isSaid ? (
+            // in the room beside it (messages.tsx); in a narrow window there is none, and it floats
+            <div
+              role="toolbar"
+              aria-label="This message"
+              onKeyDown={onArrow}
+              className={cn(
+                'absolute z-10 flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:not-focus-within:sr-only',
+                'max-sm:-bottom-4 max-sm:rounded-full max-sm:border max-sm:bg-popover max-sm:shadow-float',
+                reactions.length ? 'sm:bottom-6' : 'sm:bottom-2',
+                mine ? 'flex-row-reverse max-sm:right-2 sm:left-0 sm:w-32 sm:pr-1.5' : 'max-sm:left-2 sm:right-0 sm:w-32 sm:pl-1.5',
+              )}
+            >
+              {onReact ? <ReactButton chosen={reactions} onReact={onReact} tabIndex={0} /> : null}
+              {actions.map((a, i) => (
+                <Act key={a.label} {...a} small tabIndex={i || onReact ? -1 : 0} />
+              ))}
+            </div>
+          ) : null}
         </div>
+        {foot}
       </div>
       {open === null ? null : (
-        <Dialog open={open} onOpenChange={setOpen} title={<span className="text-[14px] font-medium tracking-normal text-muted-foreground">{formatMoment(at)}</span>}>
+        <Dialog open={open} onOpenChange={setOpen} title={<span className="text-[14px] font-medium tracking-normal text-muted-foreground">{formatMoment(at!)}</span>}>
+          {onReact ? (
+            <div className="-mx-2 pb-4">
+              <Emojis
+                chosen={reactions}
+                onReact={(emoji) => {
+                  setOpen(false)
+                  onReact(emoji)
+                }}
+              />
+            </div>
+          ) : null}
           <p className="max-h-[40dvh] overflow-y-auto overscroll-contain pb-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap select-text">{words}</p>
           <div className="-mx-2 flex flex-col">
             {actions.map(({ run, ...a }) => (

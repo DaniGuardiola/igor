@@ -6,13 +6,19 @@ import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/t
 import type { PendingMessage } from './chat'
 import { isShown } from './steps'
 
-interface Said {
+/** Messages of one side, minutes apart. */
+interface InGroup {
   key: string
   at: string
-  /** it's all said, and the last one of its group: it says when */
+  /** the last one of its group: it says when, or has the room for it while it's being written */
   showsTime: boolean
-  /** close to the one before: the same side, minutes later */
+  /** right under the one before */
   isClose: boolean
+  /** nothing is right under it */
+  isLast: boolean
+}
+
+interface Said extends InGroup {
   /** it says where it comes from, when that isn't this chat */
   showsSource: boolean
   /** the other side's */
@@ -37,9 +43,9 @@ export type TimelineItem =
   | { kind: 'working'; key: string; activity: string | null }
   /** a new assistant is about to say its first words */
   | { kind: 'hello'; key: string }
-  | { kind: 'pending'; key: string; pending: PendingMessage }
+  | (InGroup & { kind: 'pending'; pending: PendingMessage })
 
-export type SaidItem = Extract<TimelineItem, Said>
+type Grouped = Extract<TimelineItem, InGroup>
 
 export function dayLabel(iso: string, now = new Date()): string {
   const d = new Date(iso)
@@ -53,6 +59,8 @@ export function dayLabel(iso: string, now = new Date()): string {
 
 const GROUP = 5 * 60_000
 const NONE: never[] = []
+/** until it's grouped */
+const ALONE = { isClose: false, isLast: true }
 
 const isOpen = (t: Takeover) => t.status === 'requested' || t.status === 'active'
 /** what the owner wrote; another assistant's is on the other side */
@@ -63,6 +71,9 @@ export const isHello = (s: ThreadState) => s.loaded && s.running && !s.messages.
 
 /** A turn goes that they know of: it can be stopped, and what they write goes into it. */
 export const isAtWork = (s: ThreadState) => s.running && !isHello(s) && !isQuiet(s)
+
+/** What it's doing, in words for under its name. */
+export const doing = (s: Pick<ThreadState, 'activity'>, showsWork: boolean) => (!showsWork ? 'Typing…' : s.activity ? `${s.activity}…`.replace(/……$/, '…') : 'Working…')
 
 const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running'
 /** what there is of a message when it looks like texting: not how it got there */
@@ -159,15 +170,15 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   }
 
   const pushUser = (m: Message, seen = false) =>
-    push({ kind: 'user', showsTime: true, isClose: false, showsSource: showsWork, key: m.id, at: m.createdAt, message: m, reactions: reactionsOf(m.parts), seen })
-  type Assistant = Omit<Extract<TimelineItem, { kind: 'assistant' }>, 'kind' | 'isClose'>
+    push({ kind: 'user', showsTime: true, ...ALONE, showsSource: showsWork, key: m.id, at: m.createdAt, message: m, reactions: reactionsOf(m.parts), seen })
+  type Assistant = Omit<Extract<TimelineItem, { kind: 'assistant' }>, 'kind' | keyof typeof ALONE>
   /** nothing of it can be seen (a takeover that's open has its card at the end): not an item */
   const pushAssistant = (item: Assistant) => {
     const isWaiting = (p: MessagePart) => p.type === 'action' && p.action === 'take_over' && open.some((t) => t.url.endsWith(`/${p.target}`))
     const parts = open.length && item.parts.some(isWaiting) ? item.parts.filter((p) => !isWaiting(p)) : item.parts
     // a thought that came to nothing is only worth showing while it's thought
     const isSeen = (p: MessagePart) => isShown(p) && (p.type !== 'thinking' || !item.message)
-    if (parts.some(isSeen) || item.typing || item.approvals.length || item.outcome) push({ ...item, parts, kind: 'assistant', isClose: false })
+    if (parts.some(isSeen) || item.typing || item.approvals.length || item.outcome) push({ ...item, parts, kind: 'assistant', ...ALONE })
   }
   /** a turn's pieces, and between them what came into it */
   const pushTurn = (list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
@@ -243,13 +254,16 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     const end = list.length - 1
     // of texting: the piece with the words that come in now, if they do
     const writes = live.open?.startsWith('text ') ? list.findLastIndex((p) => p.parts.some((x) => x.type === 'text')) : -1
+    const tail = list[end]!.parts.at(-1)
+    /** a line about what it does stands under it */
+    const isWorking = runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && !!s.activity))
     const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)
     pushTurn(
       list,
       (parts, n, isEnd) => ({
         key: `run-${live.runId}-${n}`,
         at: live.startedAt,
-        showsTime: false,
+        showsTime: isEnd && !isWorking,
         showsSource: showsWork && !n,
         message: null,
         parts,
@@ -262,26 +276,26 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
       }),
       runs,
     )
-    const tail = list.at(-1)!.parts.at(-1)
-    if (runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && s.activity))) items.push({ kind: 'working', key: 'working', activity: s.activity })
+    if (isWorking) items.push({ kind: 'working', key: 'working', activity: s.activity })
   }
 
-  for (const p of pending) items.push({ kind: 'pending', key: p.id, pending: p })
+  for (const p of pending) items.push({ kind: 'pending', key: p.id, at: p.createdAt, showsTime: true, ...ALONE, pending: p })
   for (const t of open) items.push({ kind: 'takeover', key: `to-${t.id}`, takeover: t })
   for (const a of waits) items.push({ kind: 'approval', key: `ap-${a.id}`, approval: a })
   return grouped(items)
 }
 
-const sideOf = (i: SaidItem) => (i.kind === 'user' && isMine(i.message) ? 'mine' : 'theirs')
+const sideOf = (i: Grouped) => (i.kind === 'pending' || (i.kind === 'user' && isMine(i.message)) ? 'mine' : 'theirs')
 
 /** Messages of one side within minutes are a group: they stand close, and only the last one says when. */
 function grouped(items: TimelineItem[]): TimelineItem[] {
-  let before: SaidItem | null = null
+  let before: Grouped | null = null
   items.forEach((item, i) => {
     if (item.kind === 'day') before = null
-    if (item.kind !== 'user' && item.kind !== 'assistant') return
+    if (item.kind !== 'user' && item.kind !== 'assistant' && item.kind !== 'pending') return
     if (before && sideOf(before) === sideOf(item) && Date.parse(item.at) - Date.parse(before.at) < GROUP) {
       item.isClose = items[i - 1] === before
+      before.isLast = !item.isClose
       if (item.showsTime) before.showsTime = false
     }
     before = item

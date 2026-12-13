@@ -330,24 +330,15 @@ function ComposerDock({ children }: { children: ReactNode }) {
   )
 }
 
-function LoadingSkeleton() {
+/** A few messages of nobody. */
+export function LoadingSkeleton() {
   return (
-    <div className="space-y-8 pt-8" aria-busy="true" aria-label="Loading messages">
-      <div className="flex justify-end">
-        <Skeleton className="h-10 w-56 rounded-[20px]" />
-      </div>
-      <div className="space-y-2.5">
-        <Skeleton className="h-4 w-11/12" />
-        <Skeleton className="h-4 w-9/12" />
-        <Skeleton className="h-4 w-10/12" />
-      </div>
-      <div className="flex justify-end">
-        <Skeleton className="h-10 w-40 rounded-[20px]" />
-      </div>
-      <div className="space-y-2.5">
-        <Skeleton className="h-4 w-8/12" />
-        <Skeleton className="h-4 w-6/12" />
-      </div>
+    <div className="flex flex-col items-start gap-1 pt-8 *:rounded-[20px]" aria-busy="true" aria-label="Loading messages">
+      <Skeleton className="h-[42px] w-56 self-end" />
+      <Skeleton className="mt-8 h-24 w-4/5" />
+      <Skeleton className="h-[42px] w-44" />
+      <Skeleton className="mt-8 h-[42px] w-40 self-end" />
+      <Skeleton className="mt-8 h-[68px] w-3/5" />
     </div>
   )
 }

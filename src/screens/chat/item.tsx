@@ -5,7 +5,7 @@ import type { TimelineItem } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
 import { View } from '@ui'
 import { ApprovalCard } from './approval-card'
-import { AssistantMessage, DayMarker, Hello, Note, OutcomeMarker, PendingBubble, UserMessage, WorkingIndicator, type MessageFrame } from './messages'
+import { AssistantMessage, DayMarker, Foot, Hello, Note, OutcomeMarker, PendingBubble, UserMessage, WorkingIndicator, type MessageFrame } from './messages'
 import { TakeoverCard } from './takeover-card'
 import { ChatAgent, HelperRow } from './task-link'
 
@@ -32,7 +32,7 @@ export const ChatItem = memo(
 
 /** a line belongs to what's above it */
 function gap(item: TimelineItem): string {
-  if ((item.kind === 'user' || item.kind === 'assistant') && item.isClose) return 'pt-2.5'
+  if ((item.kind === 'user' || item.kind === 'assistant' || item.kind === 'pending') && item.isClose) return 'pt-1'
   if (item.kind === 'helper' || item.kind === 'outcome' || (item.kind === 'approval' && item.approval.status !== 'pending')) return 'pt-3'
   return 'pt-6'
 }
@@ -43,7 +43,18 @@ function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
     case 'day':
       return <DayMarker label={item.label} />
     case 'user':
-      return <UserMessage message={item.message} reactions={item.reactions} showsTime={item.showsTime} showsSource={item.showsSource} seen={item.seen} Frame={Frame} />
+      return (
+        <UserMessage
+          message={item.message}
+          reactions={item.reactions}
+          showsTime={item.showsTime}
+          showsSource={item.showsSource}
+          isLast={item.isLast}
+          seen={item.seen}
+          goTo={thread.goTo}
+          Frame={Frame}
+        />
+      )
     case 'assistant':
       return (
         <AssistantMessage
@@ -54,9 +65,12 @@ function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
           typing={item.typing}
           showsTime={item.showsTime}
           showsSource={item.showsSource}
+          isLast={item.isLast}
           failed={item.outcome?.status === 'error'}
           answers={item.approvals.length ? item.approvals.map(card) : null}
           outcome={item.outcome ? <OutcomeMarker {...item.outcome} /> : null}
+          goTo={thread.goTo}
+          onReact={thread.react}
           Frame={Frame}
         />
       )
@@ -71,13 +85,21 @@ function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
     case 'outcome':
       return <OutcomeMarker {...item.outcome} />
     case 'working':
-      return <WorkingIndicator activity={item.activity} />
+      return (
+        <>
+          <WorkingIndicator activity={item.activity} />
+          <Foot at={null} />
+        </>
+      )
     case 'hello':
-      return <Hello agent={agent} />
+      return <Hello />
     case 'pending':
       return (
         <PendingBubble
           p={item.pending}
+          showsTime={item.showsTime}
+          isLast={item.isLast}
+          goTo={thread.goTo}
           onRetry={() => thread.retry(item.pending.id)}
           onEdit={
             onEdit &&

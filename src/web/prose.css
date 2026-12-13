@@ -1,3 +1,16 @@
+/* In a bubble what's set apart is the page's colour, and lines are a little stronger. */
+:is(.bg-bubble, .bg-bubble-theirs) > * {
+  --muted: var(--background);
+  --border: var(--border-strong);
+  --subtle-foreground: var(--muted-foreground);
+}
+.bg-bubble > * {
+  --under: var(--bubble);
+}
+.bg-bubble-theirs > * {
+  --under: var(--bubble-theirs);
+}
+
 /* What assistants write. Outside the layers, so it wins over the classes Streamdown brings. */
 .prose-igor {
   font-size: 15.5px;
@@ -154,9 +167,9 @@
       position: absolute;
       top: 0;
       right: 0;
-      background: var(--background);
+      background: var(--under, var(--background));
       /* the header goes on under it */
-      box-shadow: -10px 0 8px var(--background);
+      box-shadow: -10px 0 8px var(--under, var(--background));
       @media (hover: hover) {
         opacity: 0;
         &:focus-visible {
