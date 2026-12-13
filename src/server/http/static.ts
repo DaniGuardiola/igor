@@ -33,13 +33,27 @@ export const PICTURE_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
 }
 
-/** Stream a file from disk as a Response. */
-export function fileResponse(file: string, headers: Record<string, string> = {}, method = 'GET'): Response {
-  const st = fs.statSync(file)
-  const h = new Headers({ 'Content-Length': String(st.size), 'X-Content-Type-Options': 'nosniff', ...headers })
+/**
+ * Nobody frames igor: not even the live view, which is another port of the same host on this Mac. And no picture comes from
+ * elsewhere: its address could carry away what an assistant was tricked into putting there.
+ */
+const PAGE_POLICY = "frame-ancestors 'none'; img-src 'self' data: blob:"
+
+/** Stream a file from disk as a Response. `range`: the request's header; Safari plays nothing that can't be asked for in parts. */
+export function fileResponse(file: string, headers: Record<string, string> = {}, method = 'GET', range?: string): Response {
+  const { size } = fs.statSync(file)
+  const h = new Headers({ 'Content-Length': String(size), 'X-Content-Type-Options': 'nosniff', ...headers })
   if (method === 'HEAD') return new Response(null, { headers: h })
-  const body = Readable.toWeb(fs.createReadStream(file)) as unknown as ReadableStream
-  return new Response(body, { headers: h })
+  const [, from = '', to = ''] = /^bytes=(\d*)-(\d*)$/.exec(range ?? '') ?? []
+  const start = from ? Number(from) : to ? Math.max(0, size - Number(to)) : 0
+  const end = from && to ? Math.min(Number(to), size - 1) : size - 1
+  const isPart = !!(from || to) && start <= end
+  if (isPart) {
+    h.set('Content-Range', `bytes ${start}-${end}/${size}`)
+    h.set('Content-Length', String(end - start + 1))
+  }
+  const body = Readable.toWeb(fs.createReadStream(file, isPart ? { start, end } : {})) as unknown as ReadableStream
+  return new Response(body, { status: isPart ? 206 : 200, headers: h })
 }
 
 const NOT_BUILT = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>igor</title>
@@ -75,6 +89,5 @@ export function serveWeb(urlPath: string, method: string): Response | null {
   if (rel.startsWith('/assets/') || /\.(js|css|map|png|svg|ico|woff2?)$/.test(rel)) return new Response('Not found', { status: 404 })
   const index = path.join(root, 'index.html')
   if (!fs.existsSync(index)) return new Response(NOT_BUILT, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } })
-  // nobody frames igor: not even the live view, which is another port of the same host on this Mac
-  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "frame-ancestors 'none'" }, method)
+  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': PAGE_POLICY }, method)
 }

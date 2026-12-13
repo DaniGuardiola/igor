@@ -72,6 +72,13 @@ export function formatClock(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : clock(d)
 }
 
+/** "Saturday 12 December, 14:02" */
+export function formatMoment(iso: string): string {
+  const d = new Date(iso)
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+  return `${d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year })}, ${clock(d)}`
+}
+
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`

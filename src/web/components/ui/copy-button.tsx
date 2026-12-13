@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from './button'
 
 /** `what` it copies, for screen readers: "code", "address" */
-export function CopyButton({ text, what }: { text: string; what: string }) {
+export function CopyButton({ text, what }: { text: string | (() => string); what: string }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -13,7 +13,7 @@ export function CopyButton({ text, what }: { text: string; what: string }) {
   }, [copied])
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text)
+      await navigator.clipboard.writeText(typeof text === 'string' ? text : text())
       setCopied(true)
     } catch {
       toast.error(`Couldn't copy. Press and hold the ${what} to select it.`)

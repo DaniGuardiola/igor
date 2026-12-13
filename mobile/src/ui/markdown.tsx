@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown'
 import remend from 'remend'
 import { useCSSVariable, useUniwind } from 'uniwind'
+import { withoutHalfTable, withoutPictures } from '@client/markdown'
 import { follow } from './actions'
 
 const COLORS = ['--color-foreground', '--color-muted', '--color-muted-foreground', '--color-brand', '--color-border', '--color-border-strong']
@@ -37,6 +38,7 @@ const CODE = {
 /** What an assistant writes. While it is still writing, what is half written is drawn as if it were finished. */
 export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const [fg, muted, quiet, brand, border, strong] = useCSSVariable(COLORS) as string[]
+  const words = withoutPictures(text)
   const code = { operator: fg, punctuation: fg, variable: fg, embedded: fg, ...(useUniwind().theme === 'dark' ? CODE.dark : CODE.light) }
   // the numbers of .prose-igor
   const body = { color: fg, fontFamily: 'Inter', fontSize: 16, lineHeight: 26, marginTop: 0, marginBottom: 12 }
@@ -45,7 +47,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false }: { te
   return (
     <EnrichedMarkdownText
       flavor="github"
-      markdown={streaming ? remend(text) : text}
+      markdown={streaming ? remend(withoutHalfTable(words)) : words}
       streamingAnimation={streaming}
       enableTaskListItemToggle={false}
       onLinkPress={({ url }) => follow(url)}

@@ -1,9 +1,9 @@
 // A chat as this device has it. It outlives the page that shows it, so going back to one shows it at once; only while it
 // is shown does it follow igor. useThread is how a component gets one.
 import type { UploadedFile } from '@shared/api'
-import { emptyThread, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
+import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
 import type { ThreadEvent } from '@shared/types'
-import { api, humanError } from './api'
+import { api, ApiError, humanError } from './api'
 import { host } from './host'
 import { openStream, type Stream, type StreamStatus } from './stream'
 
@@ -24,11 +24,16 @@ export interface PendingMessage {
 
 export interface ChatView {
   state: ThreadState
+  /** the message that was looked for and is here now; a new object every time */
+  found: { id: string } | null
+  /** OKs answered with "always" since the app was opened */
+  always: string[]
   /** on its way to igor, or not back from it yet */
   pending: PendingMessage[]
   streamStatus: StreamStatus
   loadError: string | null
   loadingOlder: boolean
+  loadingNewer: boolean
 }
 
 export interface ChatOptions {
@@ -38,12 +43,18 @@ export interface ChatOptions {
 }
 
 export class Chat {
-  private view: ChatView = { state: emptyThread, pending: [], streamStatus: 'connecting', loadError: null, loadingOlder: false }
+  private view: ChatView = { state: emptyThread, found: null, always: [], pending: [], streamStatus: 'connecting', loadError: null, loadingOlder: false, loadingNewer: false }
   private watchers = new Set<() => void>()
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
   private visit = {}
+  /** the messages are being read anew: more of the ones that are here has no use */
+  private isLoading = false
   private leftAt = 0
+  /** the message to open at */
+  private target: string | null = null
+  /** what igor knows the owner has seen */
+  private readAt = ''
 
   /** what came and isn't shown yet */
   private queue: ThreadAction[] = []
@@ -59,7 +70,9 @@ export class Chat {
   constructor(
     readonly id: string,
     private o: ChatOptions,
-  ) {}
+  ) {
+    this.view.pending = this.unsent()
+  }
 
   look = () => this.view
 
@@ -84,15 +97,38 @@ export class Chat {
     const state = actions.reduce(threadReducer, this.view.state)
     // what igor has isn't on its way any more
     const here = new Set([...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].map((m) => m.id))
-    const pending = this.view.pending.some((p) => here.has(p.id)) ? this.view.pending.filter((p) => !here.has(p.id)) : this.view.pending
-    this.set({ ...change, state, pending })
+    this.set({ ...change, state })
+    if (this.view.pending.some((p) => here.has(p.id))) this.setPending(this.view.pending.filter((p) => !here.has(p.id)))
+  }
+
+  // ---- what isn't sent yet: this device keeps it until it is, or is thrown away --------------------
+
+  private get unsentKey() {
+    return `igor.unsent.${this.id}`
+  }
+  private unsent(): PendingMessage[] {
+    try {
+      const kept = JSON.parse(host.store.get(this.unsentKey) ?? '[]') as PendingMessage[]
+      return kept.map((p) => ({ ...p, status: 'failed' }))
+    } catch {
+      return []
+    }
+  }
+  private setPending(pending: PendingMessage[]) {
+    this.set({ pending })
+    const unsent = pending.filter((p) => p.status !== 'sent')
+    host.store.set(this.unsentKey, unsent.length ? JSON.stringify(unsent) : null)
   }
 
   // ---- following igor -----------------------------------------------------------------------------
 
   private enter() {
     this.visit = {}
-    if (!this.view.state.loaded) return void this.load()
+    const { state } = this.view
+    if (this.target && this.has(this.target)) this.find(this.target)
+    // what was open last time was long ago in the chat
+    else if (this.target || !state.loaded || state.hasNewer) return void this.load()
+    if (state.hasNewer) return
     this.isStale ||= Date.now() - this.leftAt > AWAY
     this.seq = this.view.state.lastSeq
     this.follow()
@@ -109,24 +145,58 @@ export class Chat {
     this.show()
     this.leftAt = Date.now()
     this.visit = {}
+    this.isLoading = false
+    // it opens at its end the next time
+    this.view = { ...this.view, found: null }
   }
 
-  /** the first time */
-  private load = async () => {
-    const visit = this.visit
+  /** the newest messages, or the ones around the target */
+  private load = async (): Promise<void> => {
+    const visit = (this.visit = {})
+    const target = this.target
+    this.stream?.close()
+    this.stream = null
+    this.queue = []
+    this.isLoading = true
     this.set({ loadError: null })
     void this.askWaiting()
     try {
-      const page = await api.messages(this.id, { limit: PAGE })
+      const page = await api.messages(this.id, target ? { around: target } : { limit: PAGE })
       if (visit !== this.visit) return
+      this.isLoading = false
       this.apply([{ type: 'reset', page }])
+      if (target) this.find(target)
       this.seq = page.lastSeq
-      this.follow()
+      if (!page.hasNewer) this.follow()
     } catch (e) {
-      if (visit === this.visit) this.set({ loadError: humanError(e) })
+      if (visit !== this.visit) return
+      this.isLoading = false
+      if (target && e instanceof ApiError && e.status === 404) {
+        this.target = null
+        host.error('That message is gone.')
+        return this.load()
+      }
+      this.set({ loadError: humanError(e) })
     }
   }
   reload = () => void this.load()
+
+  private has = (id: string) => this.view.state.messages.some((m) => m.id === id)
+  private find(id: string) {
+    this.target = null
+    this.set({ found: { id } })
+  }
+  /** Shows a message, however long ago it was. Before the chat is shown: that's where it opens. */
+  goTo = (id: string) => {
+    this.target = id
+    if (!this.isShown) return
+    if (this.has(id)) this.find(id)
+    else void this.load()
+  }
+  /** back to now, from an earlier part */
+  latest = async () => {
+    if (this.view.state.hasNewer) await this.load()
+  }
 
   private async readAgain() {
     const visit = this.visit
@@ -188,8 +258,8 @@ export class Chat {
       void api
         .approvals(agentId)
         .then((all) => {
-          // a background task's, too: its assistant's chat is where they look
-          const open = all.filter((a) => isMain || a.threadId === this.id)
+          // the main chat also has the ones its background tasks wait for
+          const open = isMain ? all : all.filter((a) => a.threadId === this.id)
           const ids = state.approvals.map((a) => a.id).filter((id) => !open.some((a) => a.id === id))
           this.apply([{ type: 'answered', ids }, ...open.map((approval) => ({ type: 'upsertApproval' as const, approval }))])
         })
@@ -209,10 +279,12 @@ export class Chat {
 
   loadOlder = async () => {
     const { state, loadingOlder } = this.view
-    if (loadingOlder || !state.hasMore || !state.messages.length) return
+    if (this.isLoading || loadingOlder || !state.hasMore || !state.messages.length) return
+    const visit = this.visit
     this.set({ loadingOlder: true })
     try {
       const page = await api.messages(this.id, { before: state.messages[0].createdAt, limit: PAGE })
+      if (visit !== this.visit) return this.set({ loadingOlder: false })
       this.apply([{ type: 'prepend', messages: page.messages, hasMore: page.hasMore }], { loadingOlder: false })
     } catch (e) {
       this.set({ loadingOlder: false })
@@ -220,8 +292,37 @@ export class Chat {
     }
   }
 
+  loadNewer = async () => {
+    const { state, loadingNewer } = this.view
+    if (this.isLoading || loadingNewer || !state.hasNewer) return
+    const visit = this.visit
+    this.set({ loadingNewer: true })
+    try {
+      const page = await api.messages(this.id, { after: state.messages.at(-1)!.createdAt, limit: PAGE })
+      if (visit !== this.visit) return this.set({ loadingNewer: false })
+      this.apply([{ type: 'append', page }], { loadingNewer: false })
+      this.seq = page.lastSeq
+      // that was all of it: from here it goes on as always
+      if (!page.hasNewer) this.follow()
+    } catch (e) {
+      this.set({ loadingNewer: false })
+      host.error(humanError(e))
+    }
+  }
+
+  /** the owner looks at the end of it */
+  markRead = () => {
+    const { messages, live, hasNewer } = this.view.state
+    const at = [...messages, ...(live?.interjections ?? []).map((i) => i.message)].findLast((m) => m.role === 'assistant' && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
+    if (!this.o.isMain || hasNewer || at <= this.readAt) return
+    const before = this.readAt
+    this.readAt = at
+    // not told: again with the next one
+    api.markRead(this.id, at).catch(() => (this.readAt = before))
+  }
+
   private change(id: string, change: Partial<PendingMessage>) {
-    this.set({ pending: this.view.pending.map((p) => (p.id === id ? { ...p, ...change } : p)) })
+    this.setPending(this.view.pending.map((p) => (p.id === id ? { ...p, ...change } : p)))
   }
 
   private async deliver(p: PendingMessage) {
@@ -229,8 +330,8 @@ export class Chat {
     try {
       const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
       this.change(p.id, { status: 'sent' })
-      // While a turn is live, wait for the stream so the message lands where the agent took it.
-      if (this.view.state.live?.status !== 'running') this.apply([{ type: 'upsertMessage', message }])
+      // While a turn is live, wait for the stream so the message lands where the agent took it. An earlier part isn't where it goes.
+      if (this.view.state.live?.status !== 'running' && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
     } catch (e) {
       this.change(p.id, { status: 'failed', error: humanError(e) })
     }
@@ -238,7 +339,8 @@ export class Chat {
 
   send = (text: string, files: UploadedFile[] = []) => {
     const p: PendingMessage = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, text, files, status: 'sending', createdAt: new Date().toISOString() }
-    this.set({ pending: [...this.view.pending, p] })
+    this.setPending([...this.view.pending, p])
+    void this.latest()
     void this.deliver(p)
   }
   /** the same message again: igor has it once, also when only its answer was lost */
@@ -246,7 +348,7 @@ export class Chat {
     const p = this.view.pending.find((x) => x.id === id)
     if (p) void this.deliver(p)
   }
-  discard = (id: string) => this.set({ pending: this.view.pending.filter((p) => p.id !== id) })
+  discard = (id: string) => this.setPending(this.view.pending.filter((p) => p.id !== id))
 
   interrupt = async () => {
     try {
@@ -256,9 +358,10 @@ export class Chat {
     }
   }
 
-  resolveApproval = async (id: string, approved: boolean) => {
+  resolveApproval = async (id: string, approved: boolean, always = false) => {
     try {
-      this.apply([{ type: 'upsertApproval', approval: await api.resolveApproval(id, approved) }])
+      const approval = await api.resolveApproval(id, approved, always)
+      this.apply([{ type: 'upsertApproval', approval }], always ? { always: [...this.view.always, id] } : {})
     } catch (e) {
       host.error(humanError(e))
     }

@@ -16,6 +16,14 @@ voice note; voice notes become text before the assistant reads them (with a [Gro
 - **Write again while it's working** and your message joins what it's doing.
 - **A reaction is often the whole answer.** Say thanks and you'll get a 👍, not a paragraph.
 - **You see when it's busy.** A line shows what it's doing. It won't send "on it" messages.
+- **Answer one message** with *Reply*: it's under a message when the mouse is on it, next to *Copy*,
+  and on a phone it's there when you hold one.
+- **Files open in igor**: pictures, PDFs, tables, video and sound. Drop yours anywhere on the page.
+- **Say it instead.** The round button sends what you said; the pencil puts the words in the box first.
+- **⌘K finds what was said.**
+
+With a keyboard, start typing and it goes to the message box. ↑ in an empty one brings back what you said
+last, and Esc stops what it's doing.
 
 You can also ask from a terminal, and pipe something in. It is the same conversation:
 
@@ -46,6 +54,7 @@ macOS asks whether it may show them the first time there is one.
 - **They ask first** before paying for anything, deleting things for good, and sending anything
   on your behalf from background work. The question comes as a card in the conversation: answer
   with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
+  **Always** stops it from asking for that one thing, for all assistants; its connector's page has it back.
 
 You can change how careful each assistant is in its settings, under "Asking before acting": ask when
 it matters (the above), always ask first, or never ask.

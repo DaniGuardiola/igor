@@ -1,14 +1,16 @@
 // The parts shared screens (src/screens) are made of, in a browser. The phone's are in mobile/src/ui: same names, same props.
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { createContext, useContext, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react'
+import { ImageOff } from 'lucide-react'
 import { cn } from '@client/format'
 import type { ButtonLook } from '@screens/look'
+import { useViewer } from '../chat/viewer'
 import { Button as WebButton } from './button'
-import { Dialog } from './dialog'
 import { Tooltip } from './tooltip'
 
 export { Markdown } from '../chat/markdown'
+export { AgentAvatar as Avatar } from './avatar'
 export { Empty, LoadError } from './misc'
 export { Segmented } from './segmented'
 export { Spinner } from './spinner'
@@ -58,16 +60,18 @@ export function Press({ className, children, label, onPress, disabled, expanded 
   return label ? <Tooltip label={label}>{button}</Tooltip> : button
 }
 
-/** Goes to a place in igor, or saves a file under the name in `download`. */
+/** Goes to a place in igor, or shows a file; one that can't be shown is saved under the name in `download`. */
 export function Link({ className, children, label, href, download }: Box & { href: string; download?: string }) {
   const navigate = useNavigate()
+  const view = useViewer()
   const go = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    if (!download) void navigate({ href })
+    else if (!view(href)) return
     e.preventDefault()
-    void navigate({ href })
   }
   return (
-    <a href={href} aria-label={label} className={cn(COLUMN, RING, className)} {...(download ? { download, target: '_blank', rel: 'noopener' } : { onClick: go })}>
+    <a href={href} aria-label={label} className={cn(COLUMN, RING, className)} download={download} onClick={go}>
       {children}
     </a>
   )
@@ -132,21 +136,78 @@ export function Expand({ open, children }: { open: boolean; children: ReactNode 
   )
 }
 
-/** A picture in a chat: small, and the whole of it when pressed. */
-export function Picture({ src, name }: { src: string; name: string }) {
-  const [open, setOpen] = useState(false)
+/** A picture in a chat: small, and the whole of it when pressed. One that's gone is its name. `inRow`: next to others, all as high. */
+export function Picture({ src, name, inRow }: { src: string; name: string; inRow?: boolean }) {
+  const [state, setState] = useState<'loading' | 'here' | 'gone'>('loading')
+  const view = useViewer()
+  const height = inRow ? 'h-40' : 'h-60'
+  if (state === 'gone')
+    return (
+      <div className={cn('flex max-w-full items-center gap-2 rounded-xl bg-muted px-4 text-[13px] text-muted-foreground', inRow ? height : 'h-14')}>
+        <ImageOff className="size-4 shrink-0" strokeWidth={1.75} />
+        <span className="max-w-48 truncate">{name}</span>
+      </div>
+    )
   return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} className="block overflow-hidden rounded-xl border bg-muted transition-opacity hover:opacity-90" aria-label={`Open ${name}`}>
-        <img src={src} alt={name} loading="lazy" className="max-h-72 max-w-full object-cover sm:max-w-sm" />
-      </button>
-      <Dialog open={open} onOpenChange={setOpen} title={name} className="sm:w-[min(960px,calc(100vw-2rem))]">
-        <img src={src} alt={name} className="mx-auto max-h-[75dvh] rounded-lg object-contain" />
-      </Dialog>
-    </>
+    <button
+      type="button"
+      onClick={() => view(src)}
+      aria-label={`Open ${name}`}
+      className={cn('max-w-full overflow-hidden rounded-xl bg-muted ring-1 ring-border transition-opacity hover:opacity-90', height, state === 'loading' && 'aspect-[4/3] animate-pulse')}
+    >
+      <img
+        src={src}
+        alt={name}
+        onLoad={() => setState('here')}
+        onError={() => setState('gone')}
+        className={cn('h-full max-w-full object-cover transition-opacity duration-200', inRow && 'max-w-72', state === 'loading' && 'opacity-0')}
+      />
+    </button>
   )
 }
 
 export function Sound({ src }: { src: string }) {
   return <audio controls src={src} className="h-10 w-full max-w-sm" preload="none" />
 }
+
+/** What's longer is cut there, until the rest is asked for. */
+export function Fold({ height, children }: { height: number; children: ReactNode }) {
+  const inside = useRef<HTMLDivElement>(null)
+  const [isLong, setIsLong] = useState(false)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => {
+    // a line more isn't worth a button
+    const measure = () => setIsLong(inside.current!.offsetHeight > height + 30)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(inside.current!)
+    return () => ro.disconnect()
+  }, [height])
+  const cut = isLong && !open
+  return (
+    <>
+      <div style={cut ? { maxHeight: height } : undefined} className={cn(cut && 'overflow-hidden mask-b-from-[calc(100%-3rem)]')}>
+        <div ref={inside}>{children}</div>
+      </div>
+      {isLong ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className={cn('mt-1.5 block self-start text-[13px] font-medium text-muted-foreground hover:text-foreground', RING)}
+        >
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
+/** Somebody is about to say something. */
+export const Typing = () => (
+  <div className="flex h-9 items-center gap-1 rounded-full bg-muted px-3.5" aria-hidden="true">
+    {[0, 160, 320].map((ms) => (
+      <span key={ms} className="size-1.5 animate-typing rounded-full bg-muted-foreground" style={{ animationDelay: `${ms}ms` }} />
+    ))}
+  </div>
+)

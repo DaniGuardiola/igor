@@ -129,9 +129,12 @@ async function tool(threadId: string, runId: string, name: string, args: unknown
   emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: name, words })
   emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
   emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
+  // it's there from its start, as the real one stores it: what the owner writes meanwhile comes after it
+  const part: MessagePart = { type: 'tool', toolCallId, name, words, args: JSON.stringify(args), result: 'Stopped', status: 'error' }
+  parts.push(part)
   await sleep(ms, signal)
   emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
-  parts.push({ type: 'tool', toolCallId, name, words, args: JSON.stringify(args), result, status: 'done' })
+  Object.assign(part, { result, status: 'done' })
 }
 
 interface Script {

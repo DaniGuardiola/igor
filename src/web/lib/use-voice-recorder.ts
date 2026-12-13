@@ -1,10 +1,13 @@
-// Records a voice note with MediaRecorder. Owns the mic stream, the recorder, the audio context used
-// for the level meter, and its timers; all are released on stop, cancel and unmount.
+// Records a voice note with MediaRecorder. Owns the mic stream, the recorder, the audio context that hears how loud it is,
+// and its timers; all are released on stop, cancel and unmount.
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type RecorderState = 'idle' | 'starting' | 'recording'
 
 const MAX_MS = 5 * 60_000
+/** how often it listens how loud it is */
+const STEP_MS = 80
+const LEVELS = 120
 
 function pickMime(): string | undefined {
   if (typeof MediaRecorder === 'undefined') return undefined
@@ -16,26 +19,36 @@ function pickMime(): string | undefined {
 
 export class MicrophoneBlocked extends Error {}
 
+/** How loud it is now. Only for the eye: without it the recording is the same. */
+function meter(stream: MediaStream, r: { ctx?: AudioContext }): () => number {
+  try {
+    const ctx = (r.ctx = new AudioContext())
+    const analyser = ctx.createAnalyser()
+    ctx.createMediaStreamSource(stream).connect(analyser)
+    const data = new Uint8Array(analyser.fftSize)
+    return () => {
+      analyser.getByteTimeDomainData(data)
+      return Math.min(1, data.reduce((peak, v) => Math.max(peak, Math.abs(v - 128)), 0) / 64)
+    }
+  } catch {
+    return () => 0
+  }
+}
+
 /** `onRecorded`: it ended, by `stop` or because it got too long. Not after `cancel`. */
 export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
   const [state, setState] = useState<RecorderState>('idle')
   const [elapsed, setElapsed] = useState(0)
-  const [level, setLevel] = useState(0)
-  const res = useRef<{
-    stream?: MediaStream
-    recorder?: MediaRecorder
-    ctx?: AudioContext
-    frame?: number
-    tick?: ReturnType<typeof setInterval>
-    limit?: ReturnType<typeof setTimeout>
-    chunks: Blob[]
-  }>({ chunks: [] })
+  /** how loud it was, 0 to 1, newest last */
+  const [levels, setLevels] = useState<number[]>([])
+  const res = useRef<{ stream?: MediaStream; recorder?: MediaRecorder; ctx?: AudioContext; tick?: ReturnType<typeof setInterval>; limit?: ReturnType<typeof setTimeout>; chunks: Blob[] }>({
+    chunks: [],
+  })
   const recorded = useRef(onRecorded)
   useEffect(() => void (recorded.current = onRecorded), [onRecorded])
 
   const release = useCallback(() => {
     const r = res.current
-    if (r.frame) cancelAnimationFrame(r.frame)
     if (r.tick) clearInterval(r.tick)
     if (r.limit) clearTimeout(r.limit)
     r.stream?.getTracks().forEach((t) => t.stop())
@@ -43,7 +56,7 @@ export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
     res.current = { chunks: [] }
     setState('idle')
     setElapsed(0)
-    setLevel(0)
+    setLevels([])
   }, [])
 
   useEffect(() => release, [release])
@@ -53,6 +66,7 @@ export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
   const start = useCallback(async () => {
     if (state !== 'idle') return
     setState('starting')
+    const r = res.current
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
@@ -60,9 +74,10 @@ export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
       release()
       throw e instanceof DOMException && e.name === 'NotAllowedError' ? new MicrophoneBlocked() : new Error("Couldn't start the microphone.")
     }
+    // cancelled, or the page is gone, while the browser asked
+    if (res.current !== r) return stream.getTracks().forEach((t) => t.stop())
     const mimeType = pickMime()
     const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
-    const r = res.current
     r.stream = stream
     r.recorder = recorder
     r.chunks = []
@@ -75,29 +90,13 @@ export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
       if (chunks.length) recorded.current(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }))
     }
     recorder.start(250)
+    const loudness = meter(stream, r)
     const startedAt = Date.now()
-    r.tick = setInterval(() => setElapsed(Date.now() - startedAt), 200)
+    r.tick = setInterval(() => {
+      setElapsed(Date.now() - startedAt)
+      setLevels((l) => [...l.slice(1 - LEVELS), loudness()])
+    }, STEP_MS)
     r.limit = setTimeout(() => recorder.state !== 'inactive' && recorder.stop(), MAX_MS)
-
-    // Level meter
-    try {
-      const ctx = new AudioContext()
-      r.ctx = ctx
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 256
-      ctx.createMediaStreamSource(stream).connect(analyser)
-      const data = new Uint8Array(analyser.frequencyBinCount)
-      const loop = () => {
-        analyser.getByteTimeDomainData(data)
-        let peak = 0
-        for (const v of data) peak = Math.max(peak, Math.abs(v - 128))
-        setLevel(Math.min(1, peak / 64))
-        r.frame = requestAnimationFrame(loop)
-      }
-      loop()
-    } catch {
-      // meter is cosmetic
-    }
     setState('recording')
   }, [state, release])
 
@@ -116,5 +115,5 @@ export function useVoiceRecorder(onRecorded: (recording: Blob) => void) {
     release()
   }, [release])
 
-  return { state, elapsed, level, supported, start, stop, cancel }
+  return { state, elapsed, levels, supported, start, stop, cancel }
 }

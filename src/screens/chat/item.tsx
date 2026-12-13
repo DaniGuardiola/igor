@@ -1,117 +1,75 @@
-import { asNotes } from '@shared/thread-reducer'
+import { memo } from 'react'
 import type { Agent, Approval } from '@shared/types'
 import type { TimelineItem } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
 import { View } from '@ui'
-import { AgentSlug } from './action-card'
 import { ApprovalCard } from './approval-card'
-import { AssistantParts, DayMarker, OutcomeMarker, SystemMarker, UserMessage, WorkingIndicator, type SentAt } from './messages'
+import { AssistantMessage, DayMarker, Hello, Note, OutcomeMarker, PendingBubble, UserMessage, WorkingIndicator, type MessageFrame } from './messages'
 import { TakeoverCard } from './takeover-card'
+import { ChatAgent, HelperRow } from './task-link'
 
 interface ItemProps {
   item: TimelineItem
   thread: ThreadController
   agent: Agent
-  SentAt?: SentAt
+  Frame?: MessageFrame
 }
 
-/** One thing in a chat, whatever list it is in. */
-export function ChatItem(props: ItemProps) {
-  return (
-    <AgentSlug value={props.agent.slug}>
-      <Item {...props} />
-    </AgentSlug>
-  )
+/** One thing in a chat, whatever list it is in, with the space before it. What can be done in the chat (`thread`) is the same as long as the chat is. */
+export const ChatItem = memo(
+  (props: ItemProps) => (
+    <ChatAgent value={props.agent}>
+      <View className={gap(props.item)}>
+        <Item {...props} />
+      </View>
+    </ChatAgent>
+  ),
+  (a, b) => a.item === b.item && a.agent === b.agent && a.thread.id === b.thread.id && a.thread.always === b.thread.always,
+)
+
+/** a line belongs to what's above it */
+function gap(item: TimelineItem): string {
+  if ((item.kind === 'user' || item.kind === 'assistant') && item.isClose) return 'pt-2.5'
+  if (item.kind === 'helper' || item.kind === 'working' || item.kind === 'outcome' || (item.kind === 'approval' && item.approval.status !== 'pending')) return 'pt-3'
+  return 'pt-6'
 }
 
-function Item({ item, thread, agent, SentAt }: ItemProps) {
+function Item({ item, thread, agent, Frame }: ItemProps) {
+  const card = (a: Approval) => <ApprovalCard key={a.id} approval={a} threadId={thread.id} always={thread.always.includes(a.id)} onResolve={(ok, always) => thread.resolveApproval(a.id, ok, always)} />
   switch (item.kind) {
     case 'day':
       return <DayMarker label={item.label} />
     case 'user':
-      return <UserMessage message={item.message} reactions={item.reactions} SentAt={SentAt} />
-    case 'system':
-      return <SystemMarker message={item.message} />
+      return <UserMessage message={item.message} reactions={item.reactions} showsTime={item.showsTime} seen={item.seen} Frame={Frame} />
     case 'assistant':
       return (
-        <AssistantParts
-          parts={item.message.parts}
-          source={item.message.source}
-          after={
-            item.approvals.length || item.outcome ? (
-              <>
-                {item.approvals.map((a) => (
-                  <View key={a.id} className={pending(a) ? 'mt-3' : 'mt-1.5'}>
-                    <Answer approval={a} thread={thread} />
-                  </View>
-                ))}
-                {item.outcome ? <OutcomeMarker {...item.outcome} /> : null}
-              </>
-            ) : null
-          }
+        <AssistantMessage
+          message={item.message}
+          parts={item.parts}
+          isFirst={item.isFirst}
+          live={item.live}
+          showsTime={item.showsTime}
+          failed={item.outcome?.status === 'error'}
+          answers={item.approvals.length ? item.approvals.map(card) : null}
+          outcome={item.outcome ? <OutcomeMarker {...item.outcome} /> : null}
+          Frame={Frame}
         />
       )
+    case 'note':
+      return <Note message={item.message} />
     case 'approval':
-      return (
-        <View className={pending(item.approval) ? 'my-3' : 'my-1.5'}>
-          <Answer approval={item.approval} thread={thread} />
-        </View>
-      )
+      return card(item.approval)
     case 'takeover':
       return <TakeoverCard takeover={item.takeover} agentName={agent.name} />
+    case 'helper':
+      return <HelperRow task={item.task} />
     case 'outcome':
       return <OutcomeMarker {...item.outcome} />
-    case 'live':
-      return <LiveTurnView item={item} thread={thread} SentAt={SentAt} />
+    case 'working':
+      return <WorkingIndicator activity={item.activity} />
+    case 'hello':
+      return <Hello name={agent.name} src={agent.avatar} />
+    case 'pending':
+      return <PendingBubble p={item.pending} onRetry={() => thread.retry(item.pending.id)} onDiscard={() => thread.discard(item.pending.id)} />
   }
-}
-
-const pending = (a: Approval) => a.status === 'pending'
-
-const Answer = ({ approval, thread }: { approval: Approval; thread: ThreadController }) => <ApprovalCard approval={approval} onResolve={(ok) => thread.resolveApproval(approval.id, ok)} />
-
-function LiveTurnView({ item, thread, SentAt }: { item: Extract<TimelineItem, { kind: 'live' }>; thread: ThreadController; SentAt?: SentAt }) {
-  const { approvals, outcome } = item
-  // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
-  const live = item.live.private ? { ...item.live, parts: asNotes(item.live.parts) } : item.live
-  const running = live.status === 'running'
-  // Split the live parts where messages arrived mid-run, so they show where the agent took them.
-  const segments: { parts: typeof live.parts; after?: (typeof live.interjections)[number] }[] = []
-  let from = 0
-  for (const i of live.interjections) {
-    segments.push({ parts: live.parts.slice(from, i.at), after: i })
-    from = i.at
-  }
-  segments.push({ parts: live.parts.slice(from) })
-  const last = segments.length - 1
-  const tail = live.parts[live.parts.length - 1]
-  const showWorking = running && (live.parts.length === 0 || (tail?.type === 'text' && !!thread.state.activity))
-
-  return (
-    <View className="gap-6">
-      {segments.map(({ parts, after }, i) =>
-        parts.length > 0 || after ? (
-          <View key={i} className="gap-6">
-            {parts.length > 0 ? <AssistantParts parts={parts} live={running && i === last} streaming={running && i === last} /> : null}
-            {after ? (
-              after.message.role === 'user' ? (
-                <UserMessage message={after.message} reactions={thread.state.reactions[after.message.id]} SentAt={SentAt} />
-              ) : (
-                <AssistantParts parts={after.message.parts} source={after.message.source} />
-              )
-            ) : null}
-          </View>
-        ) : null,
-      )}
-      {approvals.length > 0 || outcome || showWorking ? (
-        <View className="gap-3">
-          {approvals.map((a) => (
-            <Answer key={a.id} approval={a} thread={thread} />
-          ))}
-          {showWorking ? <WorkingIndicator activity={thread.state.activity} /> : null}
-          {outcome && !running ? <OutcomeMarker {...outcome} /> : null}
-        </View>
-      ) : null}
-    </View>
-  )
 }
