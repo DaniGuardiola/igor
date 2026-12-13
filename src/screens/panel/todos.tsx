@@ -24,7 +24,8 @@ export function Todos({ agent }: { agent: Agent }) {
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const saving = useRef<Promise<unknown>>(Promise.resolve())
 
-  const mark = (id: string, how?: 'done' | 'folding' | 'back') => setPressed((p) => ({ ...p, [id]: how }))
+  const mark = (id: string, how: 'done' | 'folding' | 'back') => setPressed((p) => ({ ...p, [id]: how }))
+  const settle = (id: string, how: 'folding' | 'back') => setPressed((p) => (p[id] === how ? { ...p, [id]: undefined } : p))
   const isDone = (t: Todo) => (pressed[t.id] ? pressed[t.id] !== 'back' : t.done)
   const save = (t: Todo, done: boolean) => (saving.current = saving.current.then(() => plans.changeTodo(t, { done })))
   const tick = (t: Todo) => {
@@ -32,15 +33,15 @@ export function Todos({ agent }: { agent: Agent }) {
     clearTimeout(timers.current.get(t.id))
     if (isDone(t)) {
       mark(t.id, 'back')
-      void save(t, false).then(() => mark(t.id))
+      void save(t, false).then(() => settle(t.id, 'back'))
       return
     }
     mark(t.id, 'done')
-    void save(t, true)
+    const saved = save(t, true)
     const later = (ms: number, fn: () => void) => timers.current.set(t.id, setTimeout(fn, ms))
     later(STAYS, () => {
       mark(t.id, 'folding')
-      later(FOLDS, () => mark(t.id))
+      later(FOLDS, () => void saved.then(() => settle(t.id, 'folding')))
     })
   }
 
