@@ -108,10 +108,10 @@ const PLACE = pack(
   async check({ values, dir }) {
     if (values.key !== 'right') throw new SignedOut()
     if (fs.existsSync(dir + '/out')) throw new SignedOut()
-    return { account: \`\${values.place} (\${values.coast})\` }
+    return { account: \`\${values.place} (\${values.coast})\`, values: { pass: String(Number(values.pass ?? 0) + 1) } }
   },
   async disconnect({ dir }) { fs.writeFileSync(dir + '/../../../bye', '') },
-  tools: { ${HIGH}, leave: tool({ about: 'Signs out.', input: {}, run: async (_, { dir }) => { fs.writeFileSync(dir + '/out', ''); throw new SignedOut() } }) },`),
+  tools: { ${HIGH}, pass: tool({ about: 'Which one it has.', input: {}, run: async (_, { values }) => values.pass }), leave: tool({ about: 'Signs out.', input: {}, run: async (_, { dir }) => { fs.writeFileSync(dir + '/out', ''); throw new SignedOut() } }) },`),
   },
 )
 
@@ -154,7 +154,9 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
   assert.ok(steps.some((s) => s.title === 'Looking'))
   const is = (await c.detail('tides'))!
   assert.deepEqual([is.state, is.link!.account, is.version, is.update], ['ready', 'Brest (s)', '1.0.0', null])
-  assert.deepEqual(readValues('tides'), { place: 'Brest', key: 'right', coast: 's' })
+  assert.deepEqual(readValues('tides'), { place: 'Brest', key: 'right', coast: 's', pass: '2' })
+  await c.check('tides')
+  assert.deepEqual([await run(await tool(igor, 'tides_pass')), readValues('tides')!.pass], ['3', '3'], 'what a check found is what it goes on with')
   assert.equal(
     (await c.plugins()).some((p) => p.id === 'tides'),
     false,
@@ -173,7 +175,8 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
   fs.rmSync(path.join(connectorDir('tides'), 'data', 'out'))
   assert.equal((await c.check('tides')).state, 'ready')
 
-  const gone = await c.disconnect('tides')
+  const [gone] = await Promise.all([c.disconnect('tides'), c.disconnect('tides')])
+  await c.disconnect('tides')
   assert.deepEqual([gone.state, gone.link!.account], ['disabled', null])
   assert.deepEqual([fs.existsSync(connectorDir('tides')), installed.get('tides'), kvGet('connector.tools.tides')], [false, null, null])
   assert.match(await run(held), /isn't connected any more/)
@@ -197,6 +200,13 @@ test('when it doesn’t work out, or is cancelled, nothing of it stays', async (
   await igor.c.cancelConnect('asks')
   await waitFor(() => !fs.existsSync(path.join(paths.plugins, '.new-asks')), 3_000, 'it to be gone')
   nothing('asks')
+})
+
+test('one that never gets ready', async (t) => {
+  const igor = await setup(t, pack({}, { 'index.ts': `await new Promise((r) => setTimeout(r, 60_000))\n` }))
+  const real = AbortSignal.timeout
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => real.call(AbortSignal, Math.min(ms, 500)))
+  assert.equal((await connect(igor, 'tides')).at(-1)!.title, 'Tides took too long.')
 })
 
 test('what a plugin says has to have the right shape', async (t) => {
@@ -338,6 +348,22 @@ test('one that can do more waits for a yes; one that doesn’t start isn’t tak
   assert.deepEqual(fs.readdirSync(paths.plugins), ['tides'])
 })
 
+test('when not even the one in use starts, a new version gets another try', async (t) => {
+  const igor = await setup(t, v('1.0.0'))
+  await connect(igor, 'tides')
+  const code = path.join(paths.plugins, 'tides/index.ts')
+  const good = fs.readFileSync(code)
+  fs.writeFileSync(code, `throw new Error('not now')\n`)
+  const next = v('1.1.0', {}, `throws: (() => { throw new Error('not now') })(),`)
+  await igor.publish([next])
+  await assert.rejects(igor.c.takeUpdate('tides'), /Tides 1\.1\.0 doesn’t start/)
+  assert.equal(installed.get('tides')!.skipped, undefined)
+  fs.writeFileSync(code, good)
+  await assert.rejects(igor.c.takeUpdate('tides'), /Tides 1\.1\.0 doesn’t start/)
+  assert.equal(installed.get('tides')!.skipped, next.sha256)
+  await assert.rejects(igor.c.takeUpdate('tides'), /nothing new/)
+})
+
 test('not while it is being used', async (t) => {
   const slow = `tools: { high_tide: tool({ about: 'When.', input: {}, run: async () => { await new Promise((r) => setTimeout(r, 1500)); return 'At last.' } }) },`
   const igor = await setup(t, v('1.0.0', {}, slow))
@@ -388,7 +414,8 @@ test('news: only while somebody waits for it, from then on, and nothing twice', 
   watch: async (since, { dir }) => {
     const n = Number(fs.existsSync(dir + '/n') ? fs.readFileSync(dir + '/n', 'utf8') : 0) + 1
     fs.writeFileSync(dir + '/n', String(n))
-    return { since: n, events: [{ summary: \`High water \${since} to \${n}\`, data: { place: 'Brest' } }] }
+    const many = n === 3 ? Array(150).fill({ summary: '', data: {} }) : []
+    return { since: n, events: [...many, { summary: \`High water \${since} to \${n}\`, data: { place: 'Brest' } }] }
   },
   tools: { ${HIGH} },`
   const igor = await setup(t, v('1.0.0', { watch }, body))
@@ -408,15 +435,13 @@ test('news: only while somebody waits for it, from then on, and nothing twice', 
     .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, expires_at, status, created_at) VALUES ('w1', ?, 'tides', 'd', '{}', 't', ?, 'active', ?)")
     .run((await newAgent(igor.k.s)).id, new Date(Date.now() + 1e7).toISOString(), now())
   c.watching('tides')
-  await waitFor(() => heard.length >= 2, 10_000, 'news')
-  assert.deepEqual(
-    heard.slice(0, 2).map((e) => [e.source, e.summary, e.data]),
-    [
-      ['tides', 'High water 1 to 2', { place: 'Brest' }],
-      ['tides', 'High water 2 to 3', { place: 'Brest' }],
-    ],
-    'the first look only says where to begin',
+  await waitFor(() => heard.some((e) => e.summary === 'High water 2 to 3'), 10_000, 'news')
+  assert.deepEqual([heard[0].source, heard[0].summary, heard[0].data], ['tides', 'High water 1 to 2', { place: 'Brest' }], 'the first look only says where to begin')
+  const many = heard.slice(
+    1,
+    heard.findIndex((e) => e.summary === 'High water 2 to 3'),
   )
+  assert.deepEqual([many.length, many[0].summary], [99, 'high water'], 'of very many the last ones, and one that says nothing is what it is')
   schedulerStore.cancelWatch('w1')
   await new Promise((r) => real(r, 150))
   const then = looks()

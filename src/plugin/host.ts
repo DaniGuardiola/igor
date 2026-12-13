@@ -90,7 +90,12 @@ on('igor/connect', (_, signal) =>
     },
   }),
 )
-on('igor/check', (_, signal) => plugin.check?.(igor(signal)))
+on('igor/check', async (_, signal) => {
+  const is = await plugin.check?.(igor(signal))
+  // igor keeps them, and this process goes on
+  Object.assign(given.values, is?.values)
+  return is
+})
 on('igor/disconnect', (_, signal) => plugin.disconnect?.(igor(signal)))
 on('igor/watch', ({ since }, signal) => plugin.watch?.(since ?? null, igor(signal)))
 

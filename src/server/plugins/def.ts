@@ -53,6 +53,7 @@ export interface PluginHooks {
 const START_LIMIT = 20_000
 const CHECK_LIMIT = 20_000
 const WATCH_EVERY = 300
+/** of one look; of more than that only the last ones are news */
 const MAX_EVENTS = 100
 
 // ── what its code says ──
@@ -63,7 +64,7 @@ const Account = z
     values: z.record(z.string(), z.string().max(20_000)).optional(),
   })
   .nullish()
-const News = z.object({ since: z.unknown(), events: z.array(z.object({ summary: z.string().min(1), data: z.record(z.string(), z.unknown()) })).max(MAX_EVENTS) }).nullish()
+const News = z.object({ since: z.unknown(), events: z.array(z.object({ summary: z.string(), data: z.record(z.string(), z.unknown()) })) }).nullish()
 const Asking: z.ZodType<Step> = z.object({
   title: z.string().min(1).max(200),
   detail: z.string().max(1000).optional(),
@@ -331,7 +332,7 @@ function eventsOf(id: string, name: string, watch: NonNullable<Manifest['watch']
       const news = read(name, News, (await hooks.ask('igor/watch', { since }, signal)).value)
       if (!news || signal.aborted) return
       // the first time it only says where to begin
-      if (since !== null) for (const e of news.events) emit({ source: id, kind: 'news', summary: e.summary.slice(0, 300), data: e.data })
+      if (since !== null) for (const e of news.events.slice(-MAX_EVENTS)) emit({ source: id, kind: 'news', summary: e.summary.slice(0, 300) || watch.what, data: e.data })
       // only now: what wasn't delivered comes again
       kvSet(key, news.since ?? null)
     },

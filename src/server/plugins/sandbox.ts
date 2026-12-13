@@ -49,9 +49,11 @@ const hostDir = (): Promise<string> =>
 /** throws when there's no sandbox: without one it doesn't run */
 export async function launchPlugin(p: SandboxedPlugin, out = wayOut, sandbox = SANDBOX): Promise<McpLaunch> {
   if (!fs.existsSync(sandbox)) throw new Error("This Mac has no sandbox for plugins, and igor doesn't run them without one.")
-  fs.mkdirSync(p.data, { recursive: true, mode: 0o700 })
   // the sandbox goes by real paths
-  const [bun, host, plugin, data] = [process.execPath, IS_APP ? IN_APP : await hostDir(), p.dir, p.data].map((f) => fs.realpathSync(f))
+  const [bun, host, plugin] = [process.execPath, IS_APP ? IN_APP : await hostDir(), p.dir].map((f) => fs.realpathSync(f))
+  // only now: one that was disconnected meanwhile leaves nothing behind
+  fs.mkdirSync(p.data, { recursive: true, mode: 0o700 })
+  const data = fs.realpathSync(p.data)
   const proxy = await out(p.id, p.hosts)
   const params = { BUN: bun, HOST: host, PLUGIN: plugin, DATA: data, PROXY: proxy.port }
   return {

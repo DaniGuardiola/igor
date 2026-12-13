@@ -71,9 +71,14 @@ export function createFollow(o: FollowOptions): Follow {
     try {
       await tryVersion(p)
     } catch (e) {
+      // when nothing starts right now (a busy Mac, no sandbox), that isn't because of this version
+      const itsFault = await tryVersion(is).then(
+        () => true,
+        () => false,
+      )
       if (!still()) return true
       installed.discard(id)
-      installed.skip(id, entry.sha256)
+      if (itsFault) installed.skip(id, entry.sha256)
       throw new ConnectorInputError(`${is.manifest.name} ${version} doesn’t start, so ${is.manifest.version} stays. ${errMsg(e)}`)
     }
     if (!still()) return true

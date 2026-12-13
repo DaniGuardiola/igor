@@ -1,8 +1,8 @@
 // Connector manager: the built-ins (plugins/builtin.ts), the plugins from the index (plugins/def.ts; follow.ts keeps them
-// at its version) and the owner's own MCP servers (custom.ts), enabled flags and per-tool policies (connector_setting), what each tool does (effectOf), connecting (flow.ts), live state +
-// health, tool defs for agents (MCP servers started lazily, one shared process per connector),
-// elicitation → igor approvals, and the no-model event sources (new mail, new chat messages) that
-// feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
+// at its version) and the owner's own MCP servers (custom.ts), enabled flags and per-tool policies (connector_setting), what
+// each tool does (effectOf), connecting (flow.ts), live state + health, tool defs for agents (MCP servers started lazily, one
+// shared process per connector), elicitation → igor approvals, and the no-model event sources (new mail, new chat messages)
+// that feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import type { ConnectorDetail, ConnectorInfo, ConnectorLink, ConnectorTestResult, ConnectorTool, PluginInfo, ToolEffect, ToolPolicy, ToolWords } from '@shared/types'
@@ -945,8 +945,9 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       try {
         await def.disconnect?.()
       } finally {
-        writeLinked(id, null)
-        if (plugins.delete(id)) {
+        if (builtinById.has(id)) writeLinked(id, null)
+        else {
+          plugins.delete(id)
           fs.rmSync(connectorDir(id), { recursive: true, force: true })
           installed.remove(id)
           for (const key of [`connector.tools.${id}`, `connector.${id}.since`, `connector.${id}.pulled`]) kvDelete(key)

@@ -164,8 +164,7 @@ export class McpConnection {
       this.failures = 0
       return answer
     } catch (e) {
-      if (signal.aborted) throw new Error(signal.reason?.name === 'TimeoutError' ? `${this.name} took too long.` : 'Stopped.')
-      throw this.why(e)
+      throw signal.aborted ? this.ended(signal) : this.why(e)
     } finally {
       this.requests--
       this.touch()
@@ -261,12 +260,12 @@ export class McpConnection {
       this.o.onStateChange?.()
     }
     if (!signal) return this.starting
-    if (signal.aborted) throw new Error('Stopped.')
+    if (signal.aborted) throw this.ended(signal)
     let onAbort: (() => void) | undefined
     return Promise.race([
       this.starting,
       new Promise<never>((_, reject) => {
-        onAbort = () => reject(new Error('Stopped.'))
+        onAbort = () => reject(this.ended(signal))
         signal.addEventListener('abort', onAbort, { once: true })
       }),
     ]).finally(() => signal.removeEventListener('abort', onAbort!))
@@ -370,6 +369,11 @@ export class McpConnection {
     // the line that says it, rather than the stack or the help after it
     const line = lines.find((l) => /\b(error|missing|required|invalid|cannot|can't|not found|failed)\b/i.test(l)) ?? lines.at(-1)
     return line ? `${this.name} stopped right away. It said: ${line.trim().slice(0, 200)}` : null
+  }
+
+  /** somebody stopped waiting for it, or waited long enough */
+  private ended(signal: AbortSignal): Error {
+    return new Error(signal.reason?.name === 'TimeoutError' ? `${this.name} took too long.` : 'Stopped.')
   }
 
   private noteFailure(msg: string) {
