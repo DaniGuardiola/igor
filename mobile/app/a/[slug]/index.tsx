@@ -10,12 +10,12 @@ import { useConnection } from '@client/connection'
 import { host } from '@client/host'
 import { useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
-import { isHello } from '@client/timeline'
+import { isAtWork, isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
 import { isPicture } from '@screens/chat/file-part'
 import { useAsks } from '@screens/panel/parts'
 import { threadActivity } from '@shared/thread-reducer'
-import type { Agent } from '@shared/types'
+import type { Agent, ReplyPart } from '@shared/types'
 import { Avatar, back, Button, go, LoadError, Spinner, Text } from '@ui'
 import { ArrowLeft, Layers, Settings2 } from '@ui/icons'
 import { Composer, type ComposerHandle } from '../../../src/chat/composer'
@@ -88,11 +88,11 @@ function Chat({ agent }: { agent: Agent }) {
     }, [dock]),
   )
   const ask = { agent, onSend: send, onType: (text: string) => composer.current?.setText(text) }
-  const running = state.running && !isHello(state)
+  const running = isAtWork(state)
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
   // nobody has answered their hello yet
   const helloOnly = state.messages.length > 0 && !state.hasMore && !state.running && !thread.pending.length && state.messages.every((x) => x.role === 'assistant')
-  const [replyTo] = useState(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }))
+  const [replyTo] = useState(() => (to: ReplyPart) => composer.current?.reply(to))
 
   const messages = useRef(state.messages)
   useEffect(() => void (messages.current = state.messages), [state.messages])
@@ -141,6 +141,7 @@ function Chat({ agent }: { agent: Agent }) {
                 <Composer
                   ref={composer}
                   threadId={agent.mainThreadId}
+                  agentName={agent.name}
                   running={running}
                   placeholder={running ? 'Add something…' : `Message ${agent.name}`}
                   onSend={send}

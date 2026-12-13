@@ -3,8 +3,9 @@ import { createContext, useContext, useState } from 'react'
 import { Pressable, Share } from 'react-native'
 import { api } from '@client/api'
 import { formatMoment } from '@client/format'
-import { wordsOf, type Reply } from '@client/quote'
+import { replyTo, wordsOf } from '@client/reply'
 import type { MessageFrame } from '@screens/chat/messages'
+import type { ReplyPart } from '@shared/types'
 import { copy, haptic, Markdown, Sheet, View } from '@ui'
 import { Copy, Download, Reply as ReplyIcon, Share2, TextCursor } from '@ui/icons'
 import { Selectable } from '@ui/markdown'
@@ -12,10 +13,10 @@ import { Pick } from '@ui/sheet'
 import { Hold, saveFile, shareFile, type ChatFile } from '../files'
 
 /** Answers a message. */
-export const ReplyTo = createContext<{ reply: (to: Reply) => void; agentName: string }>({ reply: () => {}, agentName: '' })
+export const ReplyTo = createContext<(to: ReplyPart) => void>(() => {})
 
-export const PhoneFrame: MessageFrame = ({ parts, mine, from, at, foot, children }) => {
-  const { reply, agentName } = useContext(ReplyTo)
+export const PhoneFrame: MessageFrame = ({ id, parts, mine, at, foot, children }) => {
+  const reply = useContext(ReplyTo)
   const [open, setOpen] = useState<'actions' | 'text' | null>(null)
   /** most of a long chat's never are */
   const [wasOpen, setWasOpen] = useState(false)
@@ -45,7 +46,7 @@ export const PhoneFrame: MessageFrame = ({ parts, mine, from, at, foot, children
       {wasOpen ? (
         <>
           <Sheet open={open === 'actions'} onClose={close} title={formatMoment(at)}>
-            <Pick label="Reply" icon={ReplyIcon} onPress={then(() => reply({ who: mine ? 'You' : (from ?? agentName), text: words }))} />
+            <Pick label="Reply" icon={ReplyIcon} onPress={then(() => reply(replyTo(id, mine, parts)))} />
             {file ? (
               <>
                 <Pick label="Save" icon={Download} onPress={then(() => void saveFile(file))} />

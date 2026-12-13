@@ -3,7 +3,7 @@
 import type { UploadedFile } from '@shared/api'
 import { api, ApiError } from './api'
 import { host } from './host'
-import { joinWords } from './quote'
+import { joinWords } from './reply'
 
 export interface KeptFile extends UploadedFile {
   /** where this device has it. igor doesn't yet, and `id` is only for here. */

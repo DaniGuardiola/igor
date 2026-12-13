@@ -12,7 +12,7 @@ const TOLD = new Set(['send_to_user', 'react', 'delegate', 'computer_request_hum
 
 /** What was said no to isn't a step: the answer says so. */
 export function isShown(p: MessagePart): boolean {
-  if (p.type === 'interjection' || p.type === 'reaction') return false
+  if (p.type === 'interjection' || p.type === 'reaction' || p.type === 'reply') return false
   if (p.type === 'text' || p.type === 'thinking') return !!p.text.trim()
   if (p.type !== 'tool') return true
   return !isHiddenTool(p.name) && p.status !== 'denied' && !(p.status === 'done' && TOLD.has(normalizeToolName(p.name)))

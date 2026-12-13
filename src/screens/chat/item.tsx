@@ -43,15 +43,17 @@ function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
     case 'day':
       return <DayMarker label={item.label} />
     case 'user':
-      return <UserMessage message={item.message} reactions={item.reactions} showsTime={item.showsTime} seen={item.seen} Frame={Frame} />
+      return <UserMessage message={item.message} reactions={item.reactions} showsTime={item.showsTime} showsSource={item.showsSource} seen={item.seen} Frame={Frame} />
     case 'assistant':
       return (
         <AssistantMessage
           message={item.message}
           parts={item.parts}
-          isFirst={item.isFirst}
+          reactions={item.reactions}
           live={item.live}
+          typing={item.typing}
           showsTime={item.showsTime}
+          showsSource={item.showsSource}
           failed={item.outcome?.status === 'error'}
           answers={item.approvals.length ? item.approvals.map(card) : null}
           outcome={item.outcome ? <OutcomeMarker {...item.outcome} /> : null}

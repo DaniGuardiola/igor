@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid'
 import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
 import { SEARCH_PAGE, type TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
+import { reactionsOf, withReactions } from '@shared/reactions'
 import type { AguiEvent } from '../brains/types'
 import { ReactionError, type Services, type ThreadsService } from '../services'
 import { bus } from '../bus'
@@ -403,11 +404,11 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     },
 
     react(message, emoji, on) {
-      const emojis = message.parts.flatMap((p) => (p.type === 'reaction' ? [p.emoji] : []))
+      const emojis = reactionsOf(message.parts)
       if (emojis.includes(emoji) === on) return message
       if (on && emojis.length >= MAX_REACTIONS) throw new ReactionError('That’s enough reactions.')
       const after = on ? [...emojis, emoji] : emojis.filter((e) => e !== emoji)
-      const parts: MessagePart[] = [...message.parts.filter((p) => p.type !== 'reaction'), ...after.map((e) => ({ type: 'reaction' as const, emoji: e }))]
+      const { parts } = withReactions(message, after)
       db().prepare('UPDATE message SET parts = ? WHERE id = ?').run(JSON.stringify(parts), message.id)
       this.appendEvent(message.threadId, null, { type: 'CUSTOM', name: IgorEvent.reaction, value: { messageId: message.id, emojis: after } })
       return { ...message, parts }

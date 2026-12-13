@@ -1,4 +1,4 @@
-// What an assistant's message shows, in order: steps folded together, text, files, cards.
+// What an assistant's message shows, in order: steps folded together, each text on its own, files, cards.
 import type { ActionPart, MessagePart } from '@shared/types'
 import { isShown } from './steps'
 
@@ -27,8 +27,7 @@ export function toBlocks(parts: MessagePart[]): Block[] {
       if (last?.kind === 'steps') last.parts.push(step)
       else blocks.push({ kind: 'steps', parts: [step], key: `s${i}` })
     } else if (p.type === 'text') {
-      if (last?.kind === 'text') last.text += `\n\n${p.text}`
-      else blocks.push({ kind: 'text', text: p.text, key: `t${i}` })
+      blocks.push({ kind: 'text', text: p.text, key: `t${i}` })
     } else if (p.type === 'file') {
       if (last?.kind === 'files') last.parts.push(p)
       else blocks.push({ kind: 'files', parts: [p], key: `f${i}` })

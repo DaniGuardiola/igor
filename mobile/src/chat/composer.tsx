@@ -6,7 +6,8 @@ import { useConnection } from '@client/connection'
 import { readDraft, writeDraft, type Draft } from '@client/draft'
 import { letGo, withResult, type KeptFile } from '@client/kept'
 import { useVoiceNotes } from '@client/queries'
-import { joinWords, oneLine, withQuote, type Reply } from '@client/quote'
+import { joinWords, oneLine } from '@client/reply'
+import type { ReplyPart } from '@shared/types'
 import { Button, Confirm, go, haptic, Text } from '@ui'
 import { ArrowUp, Mic, Square, X } from '@ui/icons'
 import { Files } from '../../modules/phone'
@@ -17,16 +18,17 @@ import { mayRecord, Recording } from './recorder'
 export interface ComposerHandle {
   setText: (text: string) => void
   /** answer this one */
-  reply: (to: Reply) => void
+  reply: (to: ReplyPart) => void
   /** a message igor refused: before what's there by now */
-  takeBack: (message: { text: string; files: KeptFile[] }) => void
+  takeBack: (message: { text: string; files: KeptFile[]; reply: ReplyPart | null }) => void
 }
 
 interface ComposerProps {
   threadId: string
+  agentName: string
   running: boolean
   placeholder: string
-  onSend: (text: string, files: KeptFile[]) => void
+  onSend: (text: string, files: KeptFile[], reply: ReplyPart | null) => void
   onStop: () => void
   ref?: Ref<ComposerHandle>
 }
@@ -47,7 +49,7 @@ const Moving = withUniwind(Reanimated.View)
 const Stop = ({ color }: { color?: string }) => <Square size={14} color={color} fill={color} />
 
 /** Where the owner writes. What's in it stays on this phone until it's sent. */
-export function Composer({ threadId, running, placeholder, onSend, onStop, ref }: ComposerProps) {
+export function Composer({ threadId, agentName, running, placeholder, onSend, onStop, ref }: ComposerProps) {
   const [draft, setDraft] = useState(() => readDraft(threadId))
   const { text, files, reply } = draft
   const [stopping, setStopping] = useState(false)
@@ -73,7 +75,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
       setTimeout(() => field.current?.focus(), 350)
     },
     takeBack: (m) => {
-      setDraft((d) => ({ ...d, text: [m.text, d.text].filter(Boolean).join('\n\n'), files: [...m.files, ...d.files] }))
+      setDraft((d) => ({ text: [m.text, d.text].filter(Boolean).join('\n\n'), files: [...m.files, ...d.files], reply: m.reply }))
       field.current?.focus()
     },
   }))
@@ -125,7 +127,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
 
   const canSend = !!text.trim() || files.length > 0
   const sendWith = (more: KeptFile[]) => {
-    onSend(withQuote(reply, text.trim()), [...files, ...more])
+    onSend(text.trim(), [...files, ...more], reply)
     const empty = { text: '', files: [], reply: null }
     setDraft(empty)
     writeDraft(threadId, empty)
@@ -144,7 +146,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
       {reply ? (
         <Moving entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} className="flex-row items-center gap-2 pt-2.5 pr-2 pl-4">
           <View className="min-w-0 flex-1 border-l-2 border-border-strong pl-2.5">
-            <Text className="truncate text-[12.5px] leading-snug font-medium">{reply.who}</Text>
+            <Text className="truncate text-[12.5px] leading-snug font-medium">{reply.mine ? 'You' : agentName}</Text>
             <Text className="truncate text-[13px] leading-snug text-muted-foreground">{oneLine(reply.text)}</Text>
           </View>
           <Button variant="quiet" size="icon-sm" icon={X} label="Don’t reply to this" onPress={() => setDraft({ ...draft, reply: null })} />

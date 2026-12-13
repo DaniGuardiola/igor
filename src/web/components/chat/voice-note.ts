@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api, humanError } from '@client/api'
 import { readDraft, writeDraft } from '@client/draft'
-import { joinWords } from '@client/quote'
+import { joinWords } from '@client/reply'
 
 type Take = (said: string, isToSend: boolean) => void
 

@@ -3,14 +3,14 @@ import { ArrowDown, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { threadActivity } from '@shared/thread-reducer'
-import type { Agent } from '@shared/types'
+import type { Agent, ReplyPart } from '@shared/types'
 import { api } from '@client/api'
 import type { FileToSee } from '@client/files'
-import { wordsOf } from '@client/quote'
+import { wordsOf } from '@client/reply'
 import { formatMoment } from '@client/format'
 import { useAgents } from '@client/queries'
 import type { PendingMessage } from '@client/chat'
-import { isHello, isMine, type TimelineItem } from '@client/timeline'
+import { isAtWork, isMine, nearest, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import { Button } from '../ui/button'
@@ -44,17 +44,18 @@ interface ThreadViewProps {
 export function ThreadView({ thread, threadId, agent, empty, end, composerRef }: ThreadViewProps) {
   const { state, pending, found, latest, markRead, loadOlder, loadNewer, readAt, place } = thread
   const items = useTimeline(thread, agent.id)
-  const isEmpty = state.loaded && items.length === 0
+  const isEmpty = state.loaded && items.length === 0 && !state.hasMore
   const localComposer = useRef<ComposerHandle>(null)
   const composer = composerRef ?? localComposer
 
-  const unread = (readAt && items.find((i) => i.kind === 'assistant' && (!i.message || i.at > readAt))?.key) || null
+  const unread = (readAt && items.find((i) => i.kind === 'assistant' && (i.message ? i.at > readAt : i.parts.length))?.key) || null
   /** what came while they were away and is more than a screen starts here */
   const [newFrom, setNewFrom] = useState<string | null>(null)
   const { scroller, content, look, toEnd, letGo, onOpen, isFar, isNew } = useScroll({
-    end: state.loaded && !isEmpty ? `${items.at(-1)!.key} ${state.live?.parts.length}` : null,
+    end: state.loaded && items.length ? `${items.at(-1)!.key} ${state.live?.parts.length}` : null,
     hasNewer: state.hasNewer,
     found,
+    nearest: (id) => nearest(items, state.messages, id),
     unread,
     place,
     onPark: (key) => items.some((i) => i.key === key && i.kind === 'assistant' && i.message) && setNewFrom(key),
@@ -82,12 +83,12 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
     () => [...state.messages.flatMap((m) => m.parts), ...(state.live?.parts ?? [])].flatMap((p) => (p.type === 'file' ? [{ url: api.fileUrl(p.fileId), name: p.name, mime: p.mime }] : [])),
     [state.messages, state.live?.parts],
   )
-  const actions = useMemo(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }), [composer, agent.name])
+  const reply = useCallback((to: ReplyPart) => composer.current?.reply(to), [composer])
   const last = useMemo(() => {
     const mine = state.messages.findLast(isMine)
     return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
   }, [state.messages, pending])
-  const running = state.running && !isHello(state)
+  const running = isAtWork(state)
   const needs = NEEDS[threadActivity(state)]
 
   /** what had the focus goes; a phone's keyboard would cover the chat */
@@ -129,7 +130,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
             ) : isEmpty ? (
               empty
             ) : (
-              <ReplyTo value={actions}>
+              <ReplyTo value={reply}>
                 {state.hasMore ? <More loading={thread.loadingOlder} /> : null}
                 {items.map((item) => (
                   <One key={item.key} item={item} thread={thread} agent={agent} isNew={item.key === newFrom} onEdit={(m) => composer.current?.takeBack(m)} />
@@ -188,6 +189,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
             key={threadId}
             ref={composer}
             threadId={threadId}
+            agentName={agent.name}
             running={running}
             placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
             last={last}

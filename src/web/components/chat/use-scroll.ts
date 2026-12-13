@@ -10,6 +10,8 @@ interface Scrolled {
   hasNewer: boolean
   /** goes there once, instead of to the end */
   found: { id: string } | null
+  /** what to go to for a message, which may not be shown */
+  nearest: (id: string) => string
   /** the key of the first thing that wasn't seen yet */
   unread: string | null
   /** the end is in view */
@@ -133,7 +135,7 @@ export function useScroll({ end, hasNewer, found, place, ...o }: Scrolled) {
   const isLoaded = end !== null
   useLayoutEffect(() => {
     if (!isLoaded) return
-    const message = found && content.current!.querySelector(`[data-id="${CSS.escape(found.id)}"]`)
+    const message = found && content.current!.querySelector(`[data-id="${CSS.escape(now.current.nearest(found.id))}"]`)
     const left = place.current
     const was = left && find(content.current!, left.key)
     place.current = null

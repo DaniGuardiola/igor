@@ -1,7 +1,7 @@
 // What a chat shows, in order: days, messages, the turn that's going, and cards. Last comes what waits for the person.
 import type { TurnOutcome } from '@shared/api'
-import type { LiveTurn, ThreadState } from '@shared/thread-reducer'
-import { asNotes } from '@shared/thread-reducer'
+import { reactionsOf } from '@shared/reactions'
+import { asNotes, isQuiet, type LiveTurn, type ThreadState } from '@shared/thread-reducer'
 import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
 import type { PendingMessage } from './chat'
 import { isShown } from './steps'
@@ -13,14 +13,21 @@ interface Said {
   showsTime: boolean
   /** close to the one before: the same side, minutes later */
   isClose: boolean
+  /** it says where it comes from, when that isn't this chat */
+  showsSource: boolean
+  /** the other side's */
+  reactions: string[]
 }
 
 export type TimelineItem =
   | { kind: 'day'; key: string; label: string }
   /** seen: they wrote it into a turn that's going, and the assistant has it */
-  | (Said & { kind: 'user'; message: Message; reactions: string[]; seen: boolean })
-  /** `message`: the stored one, of which this can be a part; null: it's being written */
-  | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; isFirst: boolean; live: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
+  | (Said & { kind: 'user'; message: Message; seen: boolean })
+  /**
+   * `message`: the stored one, of which this can be a part; null: it's being written. `typing`: what it says next goes
+   * here, under what it said already (`parts` can be empty)
+   */
+  | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; live: boolean; typing: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
   /** isNow: nothing came after it */
   | { kind: 'note'; key: string; message: Message; isNow: boolean }
   | { kind: 'approval'; key: string; approval: Approval }
@@ -54,7 +61,12 @@ export const isMine = (m: Message) => m.role === 'user' && !m.fromAgent
 /** Nothing was ever said here, and the first turn goes: a new assistant introduces itself. */
 export const isHello = (s: ThreadState) => s.loaded && s.running && !s.messages.some((m) => m.parts.length)
 
+/** A turn goes that they know of: it can be stopped, and what they write goes into it. */
+export const isAtWork = (s: ThreadState) => s.running && !isHello(s) && !isQuiet(s)
+
 const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running'
+/** what there is of a message when it looks like texting: not how it got there */
+const isSaid = (p: MessagePart) => p.type !== 'tool' && p.type !== 'thinking' && !(p.type === 'text' && p.private)
 
 interface Piece {
   parts: MessagePart[]
@@ -82,12 +94,16 @@ interface Around {
   /** the assistant's background tasks: the helpers this chat started show here */
   tasks?: Thread[]
   threadId?: string
+  /** false: it looks like texting. Only what's said, and what they have to know or answer */
+  showsWork?: boolean
   now?: Date
 }
 
-export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, threadId, now = new Date() }: Around = {}): TimelineItem[] {
+export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, threadId, showsWork = true, now = new Date() }: Around = {}): TimelineItem[] {
   const items: TimelineItem[] = []
-  const byId = new Map(s.messages.map((m) => [m.id, m]))
+  const messages = showsWork ? s.messages : s.messages.filter((m) => !m.fromAgent)
+  const shownOf = (parts: MessagePart[]) => (showsWork || parts.every(isSaid) ? parts : parts.filter(isSaid))
+  const byId = new Map(messages.map((m) => [m.id, m]))
   const open = s.takeovers.filter(isOpen)
   const waits = s.approvals.filter((a) => a.status === 'pending')
   const liveRun = s.live?.runId ?? null
@@ -120,7 +136,9 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   }
   const flush = byTime([
     ...answered(null).map((a) => ({ at: a.createdAt, item: { kind: 'approval' as const, key: `ap-${a.id}`, approval: a } })),
-    ...tasks.filter((t) => t.from?.kind === 'helper' && t.parentThreadId === threadId).map((task) => ({ at: task.createdAt, item: { kind: 'helper' as const, key: `he-${task.id}`, task } })),
+    ...tasks
+      .filter((t) => showsWork && t.from?.kind === 'helper' && t.parentThreadId === threadId)
+      .map((task) => ({ at: task.createdAt, item: { kind: 'helper' as const, key: `he-${task.id}`, task } })),
   ])
   // the turns that failed or were stopped before they said anything
   const flushOutcomes = byTime(
@@ -130,16 +148,18 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     }),
   )
 
+  /** when what's pushed now was */
+  let time = ''
   let lastDay = ''
-  const pushDay = (iso: string) => {
-    const day = new Date(iso).toDateString()
-    if (day !== lastDay) {
-      lastDay = day
-      items.push({ kind: 'day', key: `day-${day}`, label: dayLabel(iso, now) })
-    }
+  const push = (item: TimelineItem) => {
+    const day = new Date(time).toDateString()
+    if (day !== lastDay) items.push({ kind: 'day', key: `day-${day}`, label: dayLabel(time, now) })
+    lastDay = day
+    items.push(item)
   }
 
-  const pushUser = (m: Message, seen = false) => items.push({ kind: 'user', showsTime: true, isClose: false, key: m.id, at: m.createdAt, message: m, reactions: s.reactions[m.id] ?? NONE, seen })
+  const pushUser = (m: Message, seen = false) =>
+    push({ kind: 'user', showsTime: true, isClose: false, showsSource: showsWork, key: m.id, at: m.createdAt, message: m, reactions: reactionsOf(m.parts), seen })
   type Assistant = Omit<Extract<TimelineItem, { kind: 'assistant' }>, 'kind' | 'isClose'>
   /** nothing of it can be seen (a takeover that's open has its card at the end): not an item */
   const pushAssistant = (item: Assistant) => {
@@ -147,7 +167,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     const parts = open.length && item.parts.some(isWaiting) ? item.parts.filter((p) => !isWaiting(p)) : item.parts
     // a thought that came to nothing is only worth showing while it's thought
     const isSeen = (p: MessagePart) => isShown(p) && (p.type !== 'thinking' || !item.message)
-    if (parts.some(isSeen) || item.approvals.length || item.outcome) items.push({ ...item, parts, kind: 'assistant', isClose: false })
+    if (parts.some(isSeen) || item.typing || item.approvals.length || item.outcome) push({ ...item, parts, kind: 'assistant', isClose: false })
   }
   /** a turn's pieces, and between them what came into it */
   const pushTurn = (list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
@@ -156,23 +176,36 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
       pushAssistant(of(piece.parts, n, n === list.length - 1))
       const m = piece.next
       if (m?.role === 'user') pushUser(m, live && n === lastMine)
-      else if (m) pushAssistant({ key: m.id, at: m.createdAt, showsTime: true, message: m, parts: m.parts, isFirst: true, live: false, approvals: NONE, outcome: null })
+      else if (m)
+        pushAssistant({
+          key: m.id,
+          at: m.createdAt,
+          showsTime: true,
+          showsSource: showsWork,
+          message: m,
+          parts: shownOf(m.parts),
+          reactions: reactionsOf(m.parts),
+          live: false,
+          typing: false,
+          approvals: NONE,
+          outcome: null,
+        })
     })
   }
 
   const newest = s.messages.findLast((m) => m.parts.length)
-  for (const m of s.messages) {
+  for (const m of messages) {
     // only for the assistant to read (its `context`)
     if ((m.role === 'system' && !m.parts.length) || inside.has(m.id)) continue
     // What happened in a turn is older than its message, which is stored at its end: it comes after that, and before anything else.
     if (m.role !== 'assistant') flush(m.createdAt)
     flushOutcomes(m.createdAt)
-    pushDay(m.createdAt)
+    time = m.createdAt
     if (m.role === 'user') pushUser(m)
-    else if (m.role === 'system') items.push({ kind: 'note', key: m.id, message: m, isNow: m === newest && !s.running && !s.hasNewer && !pending.length })
+    else if (m.role === 'system') push({ kind: 'note', key: m.id, message: m, isNow: m === newest && !s.running && !s.hasNewer && !pending.length })
     else {
       const ends = isLast(m)
-      const list = cut(m.parts, byId)
+      const list = cut(shownOf(m.parts), byId)
       // nothing may have come after what was written last
       const saysWhen = list.findLastIndex((p) => p.parts.some(isShown))
       pushTurn(list, (parts, n, isEnd) => ({
@@ -180,10 +213,12 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         key: ends ? `run-${m.runId}-${n}` : `${m.id}-${n}`,
         at: m.createdAt,
         showsTime: n === saysWhen,
+        showsSource: showsWork && !n,
         message: m,
         parts,
-        isFirst: n === 0,
+        reactions: n === saysWhen ? reactionsOf(m.parts) : NONE,
         live: false,
+        typing: false,
         approvals: isEnd && ends ? answered(m.runId) : NONE,
         outcome: isEnd && ends ? outcomeOf(m.runId) : null,
       }))
@@ -193,35 +228,42 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   if (s.hasNewer) return grouped(items)
 
   flushOutcomes()
-  if (isHello(s) && !s.live?.parts.length) items.push({ kind: 'hello', key: 'hello' })
+  if (isHello(s) && !shownOf(s.live?.parts ?? NONE).length) items.push({ kind: 'hello', key: 'hello' })
   else if (s.live) pushLive(s.live)
-  else if (s.running) items.push({ kind: 'working', key: 'working', activity: s.activity })
+  else if (s.running && showsWork) items.push({ kind: 'working', key: 'working', activity: s.activity })
   flush()
 
   function pushLive(live: LiveTurn) {
-    pushDay(live.startedAt)
+    time = live.startedAt
     // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
-    const parts = live.private ? asNotes(live.parts) : live.parts
-    const runs = live.status === 'running'
-    const list = cut(parts, byId)
+    const parts = shownOf(live.private ? asNotes(live.parts) : live.parts)
+    const quiet = isQuiet(s)
+    const runs = live.status === 'running' && !quiet
+    const list = cut(quiet ? parts.filter((p) => p.type !== 'thinking') : parts, byId)
+    const end = list.length - 1
+    // of texting: the piece with the words that come in now, if they do
+    const writes = live.open?.startsWith('text ') ? list.findLastIndex((p) => p.parts.some((x) => x.type === 'text')) : -1
+    const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)
     pushTurn(
       list,
       (parts, n, isEnd) => ({
         key: `run-${live.runId}-${n}`,
         at: live.startedAt,
         showsTime: false,
+        showsSource: showsWork && !n,
         message: null,
         parts,
-        isFirst: n === 0,
+        reactions: NONE,
         // a call goes on while what was written meanwhile stands below it
-        live: runs && (isEnd || parts.some(isRunning)),
+        live: runs && (showsWork ? isEnd || parts.some(isRunning) : n === writes),
+        typing: runs && !showsWork && isEnd && writes !== end && !live.private && !waitsForThem,
         approvals: isEnd ? answered(live.runId) : NONE,
         outcome: isEnd && !runs ? outcomeOf(live.runId) : null,
       }),
       runs,
     )
     const tail = list.at(-1)!.parts.at(-1)
-    if (runs && !waits.length && (!tail || (tail.type === 'text' && s.activity))) items.push({ kind: 'working', key: 'working', activity: s.activity })
+    if (runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && s.activity))) items.push({ kind: 'working', key: 'working', activity: s.activity })
   }
 
   for (const p of pending) items.push({ kind: 'pending', key: p.id, pending: p })
@@ -252,6 +294,15 @@ export function kept(before: TimelineItem[], now: TimelineItem[]): TimelineItem[
   const old = new Map(before.map((i) => [i.key, i]))
   return now.map((item) => {
     const was = old.get(item.key)
-    return was && Object.entries(item).every(([k, v]) => was[k as keyof TimelineItem] === v) ? was : item
+    return was && Object.entries(item).every(([k, v]) => isSame(was[k as keyof TimelineItem], v)) ? was : item
   })
+}
+const isSame = (a: unknown, b: unknown) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]))
+
+/** The message to go to for one that's looked for: itself, or what's next to it when it isn't shown. */
+export function nearest(items: TimelineItem[], messages: Message[], id: string): string {
+  const shown = new Set(items.flatMap((i) => ('message' in i && i.message ? [i.message.id] : [])))
+  const at = messages.findIndex((m) => m.id === id)
+  if (shown.has(id) || at < 0) return id
+  return (messages.slice(at).find((m) => shown.has(m.id)) ?? messages.slice(0, at).findLast((m) => shown.has(m.id)))?.id ?? id
 }

@@ -1,11 +1,11 @@
 import { memo, useState, type ComponentType, type ReactNode } from 'react'
-import type { Agent, Message, MessagePart } from '@shared/types'
+import type { Agent, Message, MessagePart, ReplyPart } from '@shared/types'
 import { toBlocks } from '@client/blocks'
 import type { PendingMessage } from '@client/chat'
 import { useConnection } from '@client/connection'
 import { cn, formatClock } from '@client/format'
 import { asTyped } from '@client/markdown'
-import { oneLine } from '@client/quote'
+import { oneLine } from '@client/reply'
 import { isMine } from '@client/timeline'
 import { useAgents } from '@client/queries'
 import { Appear, Avatar, Expand, Fold, Icon, Markdown, Press, Spinner, Text, Typing, View, Working } from '@ui'
@@ -14,13 +14,13 @@ import { ActionCard, ProblemCard } from './action-card'
 import { FilePart, isPicture } from './file-part'
 import { Line, Quiet } from './line'
 import { StepsBlock } from './steps'
-import { Label, TaskLabel } from './task-link'
+import { Label, TaskLabel, useChatAgent } from './task-link'
 
 /**
  * What an app puts around a message: copying it and answering it work differently with a mouse and on a phone.
  * `foot`: the line under it (when it was sent), if it has one.
  */
-export type MessageFrame = ComponentType<{ parts: MessagePart[]; mine: boolean; from: string | null; at: string; foot: ReactNode; children: ReactNode }>
+export type MessageFrame = ComponentType<{ id: string; parts: MessagePart[]; mine: boolean; from: string | null; at: string; foot: ReactNode; children: ReactNode }>
 
 const Plain: MessageFrame = ({ mine, foot, children }) => (
   <View className={cn('min-w-0', mine && 'items-end')}>
@@ -60,31 +60,57 @@ function Bubble({ text, className }: { text: string; className?: string }) {
   ) : null
 }
 
+/** What a message answers. */
+const Answered = ({ to, className }: { to: ReplyPart; className?: string }) => {
+  const { name } = useChatAgent()
+  return (
+    <View className={cn('max-w-full min-w-0 border-l-2 border-border-strong pl-2.5', className)}>
+      <Text className="truncate text-[12.5px] font-medium">{to.mine ? 'You' : name}</Text>
+      <Text className="truncate text-[13px] text-muted-foreground">{oneLine(to.text)}</Text>
+    </View>
+  )
+}
+const answered = (parts: MessagePart[]) => {
+  const to = parts.find((p) => p.type === 'reply')
+  return to ? <Answered to={to} /> : null
+}
+
+const Reactions = ({ of, className }: { of: string[]; className?: string }) =>
+  of.length > 0 ? (
+    <View className={cn('flex-row gap-1', className)} label={`Reacted with ${of.join(' ')}`}>
+      {of.map((emoji) => (
+        <View key={emoji} className="h-6 min-w-6 items-center justify-center rounded-full border border-border bg-card px-1.5 shadow-soft">
+          <Text className="text-[13px] leading-none">{emoji}</Text>
+        </View>
+      ))}
+    </View>
+  ) : null
+
 /** beside it there is room for what can be done with it */
 const MINE = 'max-w-full items-end gap-1.5 pl-10 sm:pl-16'
 
 export const UserMessage = memo(function UserMessage({
   message,
-  reactions: live,
+  reactions,
   showsTime,
+  showsSource,
   seen,
   Frame = Plain,
 }: {
   message: Message
   reactions: string[]
   showsTime: boolean
+  showsSource: boolean
   seen: boolean
   Frame?: MessageFrame
 }) {
-  // stored reactions (parts) survive a reload; live ones arrive as igor.reaction events
-  const reactions = [...new Set([...message.parts.flatMap((p) => (p.type === 'reaction' ? [p.emoji] : [])), ...live])]
   const files = message.parts.filter((p) => p.type === 'file')
   const text = textOf(message, '\n\n')
   const agents = useAgents().data
   if (!isMine(message)) {
     const from = agents?.find((a) => a.id === message.fromAgent)
     return (
-      <Frame parts={message.parts} mine={false} from={from?.name ?? null} at={message.createdAt} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
+      <Frame id={message.id} parts={message.parts} mine={false} from={from?.name ?? null} at={message.createdAt} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
         <View className="gap-1.5">
           <Label source="agent" text={from && `from ${from.name}`} href={from && `/a/${encodeURIComponent(from.slug)}`} />
           <Files files={files} />
@@ -96,24 +122,17 @@ export const UserMessage = memo(function UserMessage({
   const foot =
     showsTime || seen ? (
       <View className={cn(FOOT, 'mt-1 pr-1')}>
-        {message.source === 'web' ? null : <Label source={message.source} />}
+        {!showsSource || message.source === 'web' ? null : <Label source={message.source} />}
         {seen ? <Text className="text-[11.5px] text-subtle-foreground">Seen</Text> : <SentAt at={message.createdAt} />}
       </View>
     ) : null
   return (
-    <Frame parts={message.parts} mine from={null} at={message.createdAt} foot={foot}>
+    <Frame id={message.id} parts={message.parts} mine from={null} at={message.createdAt} foot={foot}>
       <View className={MINE}>
+        {answered(message.parts)}
         <Files files={files} className="justify-end" />
         <Bubble text={text} />
-        {reactions.length > 0 ? (
-          <View className="-mt-3 mr-2 flex-row gap-1" label={`Reacted with ${reactions.join(' ')}`}>
-            {reactions.map((emoji) => (
-              <View key={emoji} className="h-6 min-w-6 items-center justify-center rounded-full border border-border bg-card px-1.5 shadow-soft">
-                <Text className="text-[13px] leading-none">{emoji}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
+        <Reactions of={reactions} className="-mt-3 mr-2" />
       </View>
     </Frame>
   )
@@ -138,6 +157,7 @@ export function PendingBubble({ p, onRetry, onEdit, onDiscard }: { p: PendingMes
   return (
     <Appear className="items-end">
       <View className={cn(MINE, isOnItsWay && 'opacity-70')}>
+        {p.reply ? <Answered to={p.reply} /> : null}
         <Files files={p.files.map(({ id, name, mime, size, uri, isVoice }) => ({ fileId: id, name: isVoice ? 'Voice note' : name, mime, size, uri }))} className="justify-end" />
         <Bubble text={p.text} className={cn(p.status === 'failed' && 'ring-1 ring-destructive/40')} />
       </View>
@@ -169,10 +189,13 @@ interface AssistantMessageProps {
   /** null: it's being written */
   message: Message | null
   parts: MessagePart[]
-  isFirst: boolean
+  reactions?: string[]
   live: boolean
+  /** what it says next comes here */
+  typing?: boolean
   failed: boolean
   showsTime: boolean
+  showsSource: boolean
   /** answers the person gave in this turn: they stand before what came of them */
   answers?: ReactNode
   outcome?: ReactNode
@@ -180,14 +203,15 @@ interface AssistantMessageProps {
 }
 
 /** Assistant output: no bubble, reading column. While it's live the last words come in softly. */
-export function AssistantMessage({ message, parts, isFirst, live, failed, showsTime, answers, outcome, Frame = Plain }: AssistantMessageProps) {
+export function AssistantMessage({ message, parts, reactions = [], live, typing, failed, showsTime, showsSource, answers, outcome, Frame = Plain }: AssistantMessageProps) {
   const blocks = toBlocks(parts)
   // the run's flow; cards sit after it
   const flow = blocks.filter((b) => b.kind !== 'action')
   const answersAt = flow.at(-1)?.kind === 'text' ? flow.length - 1 : flow.length
   const content = (
     <View className="min-w-0 gap-2">
-      {isFirst && message ? message.taskId ? <TaskLabel id={message.taskId} source={message.source} /> : PROACTIVE.has(message.source) ? <Label source={message.source} /> : null : null}
+      {showsSource && message ? message.taskId ? <TaskLabel id={message.taskId} source={message.source} /> : PROACTIVE.has(message.source) ? <Label source={message.source} /> : null : null}
+      {answered(parts)}
       {flow.map((b, i) => (
         <View key={b.key} className="min-w-0 gap-2">
           {i === answersAt ? answers : null}
@@ -203,10 +227,16 @@ export function AssistantMessage({ message, parts, isFirst, live, failed, showsT
       {answersAt === flow.length ? answers : null}
       {blocks.map((b) => (b.kind === 'action' ? <ActionCard key={b.key} part={b.part} /> : null))}
       {outcome}
+      {typing ? (
+        <View role="status" label="Writing" className="self-start">
+          <Typing />
+        </View>
+      ) : null}
+      <Reactions of={reactions} />
     </View>
   )
   return message ? (
-    <Frame parts={parts} mine={false} from={null} at={message.createdAt} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
+    <Frame id={message.id} parts={parts} mine={false} from={null} at={message.createdAt} foot={showsTime ? <Foot at={message.createdAt} /> : null}>
       {content}
     </Frame>
   ) : (

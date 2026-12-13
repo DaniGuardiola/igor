@@ -56,10 +56,10 @@ export function TaskStory({ agent, task, thread }: { agent: Agent; task: Thread;
               <AssistantMessage
                 message={null}
                 parts={steps}
-                isFirst={false}
                 live={working}
                 failed={task.lastRun?.status === 'error'}
                 showsTime={false}
+                showsSource={false}
                 answers={answered.length ? answered.map(card) : null}
               />
             ) : null}

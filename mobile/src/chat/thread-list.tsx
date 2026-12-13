@@ -10,7 +10,7 @@ import { withUniwind } from 'uniwind'
 import type { PendingMessage } from '@client/chat'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
-import type { TimelineItem } from '@client/timeline'
+import { nearest, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import type { Agent } from '@shared/types'
@@ -68,6 +68,8 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
     return covered.get() - Math.min(empty.get(), Math.max(0, up - keyboardBefore.get()))
   })
   const turns = useMemo(() => inTurns(items), [items])
+  /** it may be one that isn't shown */
+  const target = found && nearest(items, state.messages, found.id)
   const indexOf = (id: string) => turns.findIndex((t) => t.items.some((i) => is(i, id)))
 
   // ---- at the end, or not ----
@@ -147,7 +149,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   if (isLoaded && !isSeeking && !isOpen) setOpen(true)
   const inTurn = useRef<{ in: typeof found; y: number }>(null)
   const seek = useEffectEvent((stops: number[]) => {
-    const index = indexOf(found!.id)
+    const index = indexOf(target!)
     const y = inTurn.current?.in === found ? inTurn.current.y : null
     if (y !== null) stops.push(list.current!.getState().scroll)
     const last = stops.slice(-3)
@@ -182,7 +184,8 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
             height={item.key === top?.id && top.width === width ? top.height : 0}
             onReady={rise}
             onEmpty={(height) => empty.set(height)}
-            found={found && item.items.some((i) => is(i, found.id)) ? found : null}
+            found={target && item.items.some((i) => is(i, target)) ? found : null}
+            target={target}
             onFound={(y) => (inTurn.current = { in: found, y })}
           />
         )}
@@ -249,12 +252,13 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent' | 'onEdi
   /** how much of it there's nothing in */
   onEmpty: (height: number) => void
   /** it's in this turn */
-  found: { id: string } | null
+  found: object | null
+  target: string | null
   onFound: (y: number) => void
 }
 
 const TurnRow = memo(
-  function TurnRow({ turn, thread, agent, onEdit, height, onReady, onEmpty, found, onFound }: TurnRowProps) {
+  function TurnRow({ turn, thread, agent, onEdit, height, onReady, onEmpty, found, target, onFound }: TurnRowProps) {
     const [said, setSaid] = useState(0)
     const over = Math.max(0, said - height * SHOWN)
     const isUnderPill = useConnection() !== 'here' && !!height && turn.items.length === 1
@@ -263,7 +267,7 @@ const TurnRow = memo(
     const shown = useRef<typeof found>(null)
     const look = () => {
       if (!found || found === shown.current) return
-      const y = ys.current.get(turn.items.find((i) => is(i, found.id))!.key)
+      const y = ys.current.get(turn.items.find((i) => is(i, target!))!.key)
       if (y === undefined) return
       shown.current = found
       onFound(y)

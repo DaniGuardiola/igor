@@ -1,12 +1,12 @@
 // What is being written in a chat. This device remembers it, files included.
 import { host } from './host'
 import type { KeptFile } from './kept'
-import type { Reply } from './quote'
+import type { ReplyPart } from '@shared/types'
 
 export interface Draft {
   text: string
   files: KeptFile[]
-  reply: Reply | null
+  reply: ReplyPart | null
 }
 
 const key = (threadId: string) => `igor.draft.${threadId}`
@@ -16,7 +16,8 @@ export function readDraft(threadId: string): Draft {
   const kept = host.store.get(key(threadId)) ?? ''
   try {
     const draft = JSON.parse(kept) as Partial<Draft> | null
-    if (typeof draft?.text === 'string') return { ...empty, ...draft }
+    // a reply from before it said which message it answers is no use
+    if (typeof draft?.text === 'string') return { ...empty, ...draft, reply: draft.reply?.messageId ? draft.reply : null }
   } catch {}
   // before there were files and replies, only the text was kept
   return { ...empty, text: kept }

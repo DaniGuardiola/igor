@@ -4,14 +4,15 @@ import { createContext, useContext, useRef, useState, type KeyboardEvent, type P
 import { toast } from 'sonner'
 import { api } from '@client/api'
 import { cn, formatMoment } from '@client/format'
-import { wordsOf, type Reply } from '@client/quote'
+import { replyTo, wordsOf } from '@client/reply'
+import type { ReplyPart } from '@shared/types'
 import type { MessageFrame } from '@screens/chat/messages'
 import { Button, buttonVariants } from '../ui/button'
 import { Dialog } from '../ui/dialog'
 import { Tooltip } from '../ui/tooltip'
 
 /** Answers a message. */
-export const ReplyTo = createContext<{ reply: (to: Reply) => void; agentName: string }>({ reply: () => {}, agentName: '' })
+export const ReplyTo = createContext<(to: ReplyPart) => void>(() => {})
 
 const LONG = 450
 
@@ -53,8 +54,8 @@ function useLongPress(onLong: () => void) {
   }
 }
 
-export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }) => {
-  const { reply, agentName } = useContext(ReplyTo)
+export const WebFrame: MessageFrame = ({ id, parts, mine, at, foot, children }) => {
+  const reply = useContext(ReplyTo)
   /** null: it never was, and most of a long chat's never are */
   const [open, setOpen] = useState<boolean | null>(null)
   const [copied, setCopied] = useState(false)
@@ -80,7 +81,7 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
       () => toast.error('Couldn’t copy that.'),
     )
   const actions: Action[] = [
-    { label: 'Reply', icon: ReplyIcon, run: () => reply({ who: mine ? 'You' : (from ?? agentName), text: words }) },
+    { label: 'Reply', icon: ReplyIcon, run: () => reply(replyTo(id, mine, parts)) },
     ...(hasText ? [{ label: 'Copy', icon: copied ? Check : Copy, run: () => void copy() }] : []),
     ...(files.length === 1 ? [{ label: 'Save', icon: Download, href: api.fileUrl(files[0].fileId), name: files[0].name }] : []),
   ]

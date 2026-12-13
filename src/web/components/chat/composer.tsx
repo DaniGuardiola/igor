@@ -4,11 +4,12 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { toast } from 'sonner'
 import type { UploadedFile } from '@shared/api'
+import type { ReplyPart } from '@shared/types'
 import { api, humanError } from '@client/api'
 import { readDraft, writeDraft } from '@client/draft'
 import { cn, formatBytes, formatDuration } from '@client/format'
 import { useVoiceNotes } from '@client/queries'
-import { joinWords, oneLine, withQuote, type Reply } from '@client/quote'
+import { joinWords, oneLine } from '@client/reply'
 import { microphoneHelp } from '@web/lib/desktop'
 import { MicrophoneBlocked, useVoiceRecorder } from '@web/lib/use-voice-recorder'
 import { Button } from '../ui/button'
@@ -22,19 +23,20 @@ export interface ComposerHandle {
   addFiles: (files: File[]) => void
   setText: (text: string) => void
   /** a message that didn't go: before what's there by now */
-  takeBack: (message: { text: string; files: UploadedFile[] }) => void
+  takeBack: (message: { text: string; files: UploadedFile[]; reply: ReplyPart | null }) => void
   /** answer this one */
-  reply: (to: Reply) => void
+  reply: (to: ReplyPart) => void
   focus: () => void
 }
 
 interface ComposerProps {
   threadId: string
+  agentName: string
   running: boolean
   placeholder: string
   /** what the owner said last: ↑ brings it back */
   last: string
-  onSend: (text: string, files: UploadedFile[]) => void
+  onSend: (text: string, files: UploadedFile[], reply: ReplyPart | null) => void
   onStop: () => void
   ref?: Ref<ComposerHandle>
 }
@@ -60,7 +62,7 @@ function useStay(on: boolean) {
   }, [on])
 }
 
-export function Composer({ threadId, running, placeholder, last, onSend, onStop, ref }: ComposerProps) {
+export function Composer({ threadId, agentName, running, placeholder, last, onSend, onStop, ref }: ComposerProps) {
   const [draft] = useState(() => readDraft(threadId))
   const [text, setText] = useState(draft.text)
   const [reply, setReply] = useState(draft.reply)
@@ -129,8 +131,9 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
     takeBack: (m) => {
       put([m.text, text].filter(Boolean).join('\n\n'))
       restore(m.files)
+      setReply(m.reply)
     },
-    reply: (to: Reply) => {
+    reply: (to) => {
       setReply(to)
       focusSoon()
     },
@@ -140,7 +143,7 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   const canSend = (text.trim().length > 0 || files.length > 0) && settled
 
   const send = (words: string) => {
-    onSend(withQuote(reply, words.trim()), ready)
+    onSend(words.trim(), ready, reply)
     setText('')
     setReply(null)
     clear()
@@ -189,7 +192,7 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   const note = useVoiceNote(threadId, (said, isToSend) => (isToSend && settled ? send(joinWords(text, said)) : put(joinWords(text, said))))
   const isWriting = note.state === 'writing'
   useStay(isWriting)
-  const voice = useVoiceRecorder((blob) => note.write(blob, sends.current, (words) => onSend(words, [])))
+  const voice = useVoiceRecorder((blob) => note.write(blob, sends.current, (words) => onSend(words, [], null)))
 
   const startVoice = async () => {
     if (voiceNotes.data && !voiceNotes.data.isSetUp) return setAskSetUp(true)
@@ -219,7 +222,7 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   return (
     <Viewer files={seen}>
       <div className="relative rounded-[26px] border border-border-strong/70 bg-card shadow-float transition-shadow focus-within:border-border-strong focus-within:shadow-pop">
-        <Unfold open={!!reply}>{reply ? <ReplyChip to={reply} onRemove={() => setReply(null)} /> : null}</Unfold>
+        <Unfold open={!!reply}>{reply ? <ReplyChip to={reply} who={reply.mine ? 'You' : agentName} onRemove={() => setReply(null)} /> : null}</Unfold>
         <Unfold open={files.length > 0}>
           <div className="flex gap-2 overflow-x-auto px-3 pt-3 scrollbar-thin">
             {files.map((f) => (
@@ -332,10 +335,10 @@ const Unfold = ({ open, children }: { open: boolean; children: ReactNode }) => (
   </AnimatePresence>
 )
 
-const ReplyChip = ({ to, onRemove }: { to: Reply; onRemove: () => void }) => (
+const ReplyChip = ({ to, who, onRemove }: { to: ReplyPart; who: string; onRemove: () => void }) => (
   <div className="flex items-center gap-2 pt-2.5 pr-2 pl-4">
     <div className="min-w-0 flex-1 border-l-2 border-border-strong pl-2.5 leading-snug">
-      <p className="truncate text-[12.5px] font-medium">{to.who}</p>
+      <p className="truncate text-[12.5px] font-medium">{who}</p>
       <p className="truncate text-[13px] text-muted-foreground">{oneLine(to.text)}</p>
     </div>
     <Button variant="quiet" size="icon-sm" aria-label="Don’t reply to this" onClick={onRemove}>

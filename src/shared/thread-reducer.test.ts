@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { MessagesPage } from '@shared/api'
 import type { Approval, Message, MessagePart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
-import { emptyThread, isHiddenTool, LIVE_PREFIX, threadActivity, threadReducer, type ThreadState } from './thread-reducer'
+import { reactionsOf } from './reactions'
+import { emptyThread, isHiddenTool, isQuiet, LIVE_PREFIX, threadActivity, threadReducer, type ThreadState } from './thread-reducer'
 
 let seq = 0
 const ev = (type: string, data: Record<string, unknown> = {}, runId: string | null = 'r1'): ThreadEvent => ({
@@ -305,24 +306,33 @@ test('text uses TEXT_MESSAGE_CONTENT deltas only, never accumulated content', ()
 
 // --- reactions ---------------------------------------------------------------------------------
 
-test('igor.reaction puts an emoji on the referenced message, once per emoji', () => {
+test('igor.reaction says all that a message has now, on its parts', () => {
   const u1 = msg({ id: 'u1', createdAt: '2026-12-06T08:00:00.000Z' })
-  const u2 = msg({ id: 'u2', createdAt: '2026-12-06T09:00:00.000Z' })
-  let s = loaded([u1, u2])
-  s = apply(
-    s,
-    custom('igor.reaction', { messageId: 'u1', emoji: '👍' }),
-    custom('igor.reaction', { messageId: 'u1', emoji: '👍' }),
-    custom('igor.reaction', { messageId: 'u1', emoji: '🎉' }),
-    custom('igor.reaction', { messageId: 'u1', emoji: '' }),
-  )
-  assert.deepEqual(s.reactions, { u1: ['👍', '🎉'] })
-  // without a messageId (older server): the latest user message
-  s = apply(s, custom('igor.reaction', { emoji: '👀', runId: 'r1' }))
-  assert.deepEqual(s.reactions.u2, ['👀'])
-  // kept across a reset (the page has no reactions)
-  s = threadReducer(s, { type: 'reset', page: page([u1, u2], { lastSeq: 500 }) })
-  assert.deepEqual(s.reactions.u1, ['👍', '🎉'])
+  const a1 = msg({ id: 'a1', role: 'assistant', createdAt: '2026-12-06T09:00:00.000Z' })
+  const react = (messageId: string, emojis?: string[]) => custom('igor.reaction', { messageId, emojis })
+  const of = (s: ThreadState) => s.messages.map((m) => reactionsOf(m.parts))
+  let s = apply(loaded([u1, a1]), react('a1', ['👍']), react('a1', ['👍', '🎉']), react('a1', ['👍', '🎉']), react('gone', ['👍']))
+  assert.deepEqual(of(s), [[], ['👍', '🎉']])
+  assert.equal(s.messages[0], u1, 'the others are the same')
+  s = apply(s, react('a1', ['🎉']), react('u1', ['❤️']), custom('igor.reaction', { messageId: 'a1', emoji: '👀', runId: 'r1' }))
+  assert.deepEqual(of(s), [['❤️'], ['🎉']])
+  s = threadReducer(s, { type: 'react', messageId: 'a1', emojis: [] })
+  assert.deepEqual(s.messages[1].parts, a1.parts)
+})
+
+test('a turn a reaction started is quiet until it says or does something, or they write', () => {
+  const start = apply(loaded(), custom('igor.run', { runId: 'r1', status: 'running', quiet: true }), ev('RUN_STARTED', { runId: 'r1' }))
+  assert.deepEqual([start.running, isQuiet(start), threadActivity(start)], [true, true, 'idle'])
+  const thinks = apply(start, ev('REASONING_MESSAGE_CONTENT', { messageId: 't', delta: 'Hm' }))
+  assert.equal(isQuiet(thinks), true)
+  for (const e of [
+    ev('TEXT_MESSAGE_CONTENT', { messageId: 'm', delta: 'Booked' }),
+    ev('TOOL_CALL_START', { toolCallId: 'c', toolCallName: 'mail_search' }),
+    custom('igor.run', { runId: 'r1', status: 'running', private: false }),
+  ])
+    assert.equal(threadActivity(apply(start, e)), 'working')
+  const ended = apply(start, custom('igor.run', { runId: 'r1', status: 'done' }))
+  assert.deepEqual([ended.running, ended.live], [false, null])
 })
 
 test('an action card streams into the live turn once, then the stored message replaces it', () => {

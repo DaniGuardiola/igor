@@ -1,7 +1,8 @@
 // A chat as this device has it. It outlives the page that shows it, so going back to one shows it at once; only while it
 // is shown does it follow igor. useThread is how a component gets one.
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
-import type { Agent, ThreadEvent } from '@shared/types'
+import { reactionsOf } from '@shared/reactions'
+import type { Agent, ReplyPart, ThreadEvent } from '@shared/types'
 import { api, ApiError, humanError, isUnreachable, newId } from './api'
 import { tryAgain, whenBack } from './connection'
 import { host } from './host'
@@ -18,6 +19,7 @@ export interface PendingMessage {
   id: string
   text: string
   files: KeptFile[]
+  reply: ReplyPart | null
   /** 'waiting': igor couldn't be reached; it goes by itself as soon as it can. 'failed': igor doesn't take it */
   status: 'sending' | 'waiting' | 'failed' | 'sent'
   error?: string
@@ -355,7 +357,8 @@ export class Chat {
           this.change(p.id, withResult(p, kept, await bring(kept)))
           continue
         }
-        const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
+        const replyTo = p.reply ? { id: p.reply.messageId, text: p.reply.text } : undefined
+        const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id), replyTo })
         this.change(p.id, { status: 'sent' })
         // While a turn is live, wait for the stream so the message lands where it was written. An earlier part isn't where it goes.
         if (!this.view.state.live && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
@@ -375,8 +378,8 @@ export class Chat {
   }
 
   /** `id`: when it has one already, from a notification it couldn't be sent from */
-  send = (text: string, files: KeptFile[] = [], id = newId()) => {
-    const p: PendingMessage = { id, text, files, status: 'sending', createdAt: new Date().toISOString() }
+  send = (text: string, files: KeptFile[] = [], reply: ReplyPart | null = null, id = newId()) => {
+    const p: PendingMessage = { id, text, files, reply, status: 'sending', createdAt: new Date().toISOString() }
     this.setPending([...this.view.pending, p])
     void this.latest()
     void this.deliver()
@@ -389,6 +392,34 @@ export class Chat {
   discard = (id: string) => {
     this.view.pending.find((p) => p.id === id)?.files.forEach(letGo)
     this.setPending(this.view.pending.filter((p) => p.id !== id))
+  }
+
+  /** one after the other, as they were pressed */
+  private reacting = Promise.resolve()
+  /** Puts an emoji on something the assistant said, or takes it off. */
+  react = (messageId: string, emoji: string) => {
+    // it has no name yet
+    if (messageId.startsWith(LIVE_PREFIX)) return
+    const on = this.toggle(messageId, emoji)
+    if (on === null) return
+    this.reacting = this.reacting
+      .then(() => api.react(this.id, messageId, { emoji, on }))
+      .then(
+        () => {},
+        (e) => {
+          this.toggle(messageId, emoji, !on)
+          host.error(humanError(e))
+        },
+      )
+  }
+  /** whether it's there now; null: the message isn't here */
+  private toggle(messageId: string, emoji: string, on?: boolean): boolean | null {
+    const message = this.view.state.messages.find((m) => m.id === messageId)
+    if (!message) return null
+    const others = reactionsOf(message.parts).filter((e) => e !== emoji)
+    const isOn = on ?? others.length === reactionsOf(message.parts).length
+    this.apply([{ type: 'react', messageId, emojis: isOn ? [...others, emoji] : others }])
+    return isOn
   }
 
   interrupt = async () => {
@@ -417,7 +448,7 @@ const unsentKey = (threadId: string) => `igor.unsent.${threadId}`
 function readUnsent(threadId: string): PendingMessage[] {
   try {
     const kept = JSON.parse(host.store.get(unsentKey(threadId)) ?? '[]') as PendingMessage[]
-    return kept.map((p) => (p.status === 'failed' ? p : { ...p, status: 'waiting' }))
+    return kept.map((p) => ({ ...p, reply: p.reply ?? null, status: p.status === 'failed' ? p.status : 'waiting' }))
   } catch {
     return []
   }

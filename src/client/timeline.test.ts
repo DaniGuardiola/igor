@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { Approval, Message, MessagePart, Takeover, Thread, ThreadEvent } from '@shared/types'
 import { emptyThread, threadReducer, type ThreadState } from '@shared/thread-reducer'
-import { buildTimeline, dayLabel, kept } from './timeline'
+import { buildTimeline, dayLabel, kept, nearest } from './timeline'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, min)).toISOString()
 const msg = (id: string, role: Message['role'], min: number, runId: string | null = null): Message => ({
@@ -86,7 +86,7 @@ test('a run with a mid-run delivery and a final message carries its approvals on
 })
 
 test('user items carry their reactions', () => {
-  const items = buildTimeline(state({ messages: [msg('u1', 'user', 0)], reactions: { u1: ['👍'] } }), { now })
+  const items = buildTimeline(state({ messages: [{ ...msg('u1', 'user', 0), parts: [text('u1'), { type: 'reaction', emoji: '👍' }] }] }), { now })
   const user = items.find((i) => i.kind === 'user')
   assert.ok(user?.kind === 'user')
   assert.deepEqual(user.reactions, ['👍'])
@@ -270,5 +270,179 @@ test('what hasn’t changed is the same object', () => {
     two.map((i) => one.includes(i)),
     [true, true, true, false],
   )
-  assert.notEqual(kept(one, buildTimeline({ ...s, reactions: { u1: ['👍'] } }, { now }))[1], one[1])
+  const reacted = threadReducer(s, { type: 'react', messageId: 'a1', emojis: ['👍'] })
+  assert.deepEqual(
+    kept(one, buildTimeline(reacted, { now })).map((i) => one.includes(i)),
+    [true, true, false],
+  )
+})
+
+// ---- like texting: what's said, not how it got there -------------------------------------------------
+
+const tool = (name: string, status: 'running' | 'done' = 'done'): MessagePart => ({ type: 'tool', toolCallId: name, name, args: '', status })
+const thought: MessagePart = { type: 'thinking', text: 'Hm.' }
+const came = (messageId: string): MessagePart => ({ type: 'interjection', messageId })
+const said = (id: string, role: Message['role'], min: number, runId: string | null, ...parts: MessagePart[]): Message => ({ ...msg(id, role, min, runId), parts })
+const texting = (s: ThreadState, over: Parameters<typeof buildTimeline>[1] = {}) => buildTimeline(s, { now, showsWork: false, ...over })
+/** top to bottom: words, and … for the dots */
+const look = (s: ThreadState, over?: Parameters<typeof buildTimeline>[1]) =>
+  texting(s, over).flatMap((i) => {
+    if (i.kind === 'day') return []
+    if (i.kind !== 'user' && i.kind !== 'assistant') return [`[${i.kind}]`]
+    const words = (i.kind === 'user' ? i.message.parts : i.parts).filter((p) => p.type !== 'interjection').map((p) => (p.type === 'text' ? p.text : `(${p.type})`))
+    if (i.kind === 'user') return [`> ${words.join(' ')}`]
+    return [...words, ...i.approvals.map(() => '(ok)'), ...(i.outcome ? ['(stopped)'] : []), ...(i.typing ? ['…'] : [])]
+  })
+
+test('texting: steps, thoughts, notes to itself, helpers and other assistants aren’t there', () => {
+  const note: MessagePart = { type: 'text', text: 'Nothing for Sam.', private: true }
+  const file: MessagePart = { type: 'file', fileId: 'f', name: 'a.pdf', mime: 'application/pdf', size: 1 }
+  const messages = [
+    said('u1', 'user', 0, null, text('find a hotel')),
+    said('a1', 'assistant', 1, 'r1', thought, tool('web_search'), text('This one.'), tool('mail_search'), text('Or that.')),
+    { ...said('o1', 'user', 2, null, text('Is Friday free?')), fromAgent: 'otto' },
+    said('p1', 'assistant', 3, 'r2', tool('ask_agent'), note),
+    said('d1', 'assistant', 4, 'r3', text('Your parcel is here.'), file),
+    { ...said('p2', 'assistant', 5, 'r3', tool('send_to_user'), came('d1'), note), source: 'schedule' as const },
+  ]
+  const helper = { id: 'h1', parentThreadId: 't1', createdAt: at(1), from: { kind: 'helper' } } as Thread
+  const items = texting(state({ messages }), { tasks: [helper], threadId: 't1' })
+  assert.deepEqual(look(state({ messages }), { tasks: [helper], threadId: 't1' }), ['> find a hotel', 'This one.', 'Or that.', 'Your parcel is here.', '(file)'])
+  assert.deepEqual(
+    items.flatMap((i) => (i.kind === 'user' || i.kind === 'assistant' ? [[i.key, i.showsTime, i.isClose, i.showsSource]] : [])),
+    [
+      ['u1', true, false, false],
+      ['run-r1-0', false, false, false],
+      ['d1', true, true, false],
+    ],
+    'what’s hidden leaves no gap and no time of its own',
+  )
+})
+
+test('texting: a day with nothing to see in it isn’t there', () => {
+  const yesterday = { ...said('p1', 'assistant', 0, 'r1', tool('bash')), createdAt: new Date(Date.UTC(2026, 11, 5, 10)).toISOString() }
+  const s = state({ messages: [yesterday, msg('u1', 'user', 0)] })
+  assert.deepEqual(
+    texting(s).map((i) => i.kind),
+    ['day', 'user'],
+  )
+  assert.deepEqual(
+    buildTimeline(s, { now }).map((i) => i.kind),
+    ['day', 'assistant', 'day', 'user'],
+  )
+  assert.deepEqual(texting(state({ messages: [yesterday] })), [])
+})
+
+test('texting: what they have to know or answer stays', () => {
+  const card: MessagePart = { type: 'action', action: 'open_connector', title: 'Connect your calendar' }
+  const s = state({
+    messages: [
+      msg('u1', 'user', 0),
+      said('a1', 'assistant', 1, 'r1', tool('mail_send')),
+      said('a2', 'assistant', 2, 'r2', tool('show_action'), card),
+      said('a3', 'assistant', 3, 'r3', tool('bash')),
+      said('n1', 'system', 4, 'r4', { type: 'text', text: 'Claude is signed out.', problem: true }),
+    ],
+    approvals: [approval('ap1', 'r1', 1), { ...approval('ap2', 'bg', 5), status: 'pending' }],
+    outcomes: { r3: { status: 'interrupted', error: null, at: at(3) } },
+    takeovers: [takeover('active')],
+  })
+  assert.deepEqual(look(s), ['> u1', '(ok)', '(action)', '(stopped)', '[note]', '[takeover]', '[approval]'])
+})
+
+/** a turn of the owner's that goes, after "find a hotel" */
+const going = (open: string | null, parts: MessagePart[], over: Partial<ThreadState> = {}, live: Partial<NonNullable<ThreadState['live']>> = {}) =>
+  state({ messages: [said('u1', 'user', 0, null, text('find a hotel'))], running: true, live: { runId: 'r1', status: 'running', startedAt: at(1), parts, open, ...live }, ...over })
+
+test('texting: the dots are where the next message comes, unless it’s coming in', () => {
+  assert.deepEqual(look(going(null, [])), ['> find a hotel', '…'])
+  assert.deepEqual(look(going('thinking t', [thought])), ['> find a hotel', '…'])
+  assert.deepEqual(look(going(null, [thought, tool('web_search', 'running')])), ['> find a hotel', '…'])
+  assert.deepEqual(look(going('text m', [tool('web_search'), text('I fou')])), ['> find a hotel', 'I fou'])
+  assert.deepEqual(look(going(null, [tool('web_search'), text('I found two.'), tool('bash', 'running')])), ['> find a hotel', 'I found two.', '…'])
+  const only = (s: ThreadState) => texting(s).filter((i) => i.kind === 'assistant')
+  assert.deepEqual(
+    [going(null, []), going('text m', [text('I fou')]), going(null, [text('I found two.'), tool('bash', 'running')])].flatMap(only).map((i) => [i.key, i.live, i.typing]),
+    [
+      ['run-r1-0', false, true],
+      ['run-r1-0', true, false],
+      ['run-r1-0', false, true],
+    ],
+    'one and the same thing, so the dots become the words',
+  )
+})
+
+test('texting: what’s written into a turn has the dots under it', () => {
+  const into = { messages: [said('u1', 'user', 0, null, text('find a hotel')), said('u2', 'user', 1, null, text('a quiet one'))] }
+  assert.deepEqual(look(going('text m', [text('Loo'), came('u2')], into)), ['> find a hotel', 'Loo', '> a quiet one', '…'])
+  const then = going('text n', [text('Looking.'), tool('bash'), came('u2'), text('Quiet it')], into)
+  assert.deepEqual(look(then), ['> find a hotel', 'Looking.', '> a quiet one', 'Quiet it'])
+  assert.deepEqual(
+    texting(then).flatMap((i) => (i.kind === 'assistant' ? [i.live] : [])),
+    [false, true],
+  )
+  // another assistant's isn't there, and cuts nothing
+  const others = { messages: [into.messages[0], { ...into.messages[1], fromAgent: 'otto' }] }
+  assert.deepEqual(look(going(null, [text('Looking.'), came('u2')], others)), ['> find a hotel', 'Looking.', '…'])
+})
+
+test('texting: no dots while it waits for them, or in a turn that isn’t theirs', () => {
+  const asks = { ...approval('ap1', 'r1', 1), status: 'pending' as const }
+  assert.deepEqual(look(going(null, [tool('mail_send', 'running')], { approvals: [asks] })), ['> find a hotel', '[approval]'])
+  assert.deepEqual(look(going(null, [tool('mail_send', 'running')], { approvals: [{ ...asks, runId: 'bg' }] })), ['> find a hotel', '…', '[approval]'], 'that’s of other work')
+  assert.deepEqual(look(going(null, [tool('computer_request_human', 'running')], { takeovers: [takeover('requested')] })), ['> find a hotel', '[takeover]'])
+  assert.deepEqual(look(going('text m', [tool('bash'), text('Nothing new.')], {}, { private: true })), ['> find a hotel'])
+  assert.deepEqual(look(going(null, [], {}, { status: 'done' })), ['> find a hotel'])
+})
+
+test('texting: a turn keeps its things when it ends', () => {
+  const parts = [thought, tool('web_search'), text('Looking.'), came('u2'), tool('bash'), text('Quiet it is.')]
+  const messages = [said('u1', 'user', 0, null, text('find a hotel')), said('u2', 'user', 1, null, text('a quiet one'))]
+  const live = texting(going('text n', parts, { messages }))
+  const stored = texting(state({ messages: [...messages, said('a1', 'assistant', 3, 'r1', ...parts)] }))
+  const keys = (items: typeof live) => items.map((i) => [i.key, i.kind === 'assistant' && i.parts])
+  assert.deepEqual(keys(stored), keys(live))
+  // what it sends and then says nothing: its step is hidden, and so is the turn
+  const sent = said('d1', 'assistant', 2, 'r1', text('Here.'))
+  assert.deepEqual(look(going(null, [tool('send_to_user'), came('d1')], { messages: [...messages, sent] })), ['> find a hotel', '> a quiet one', 'Here.', '…'])
+  assert.deepEqual(look(state({ messages: [...messages, sent, said('a1', 'assistant', 3, 'r1', tool('send_to_user'), came('d1'))] })), ['> find a hotel', '> a quiet one', 'Here.'])
+})
+
+test('a turn a reaction started shows nothing until it says or does something', () => {
+  for (const showsWork of [false, true]) {
+    const kinds = (s: ThreadState) => buildTimeline(s, { now, showsWork }).map((i) => i.kind)
+    assert.deepEqual(kinds(going(null, [], {}, { quiet: true })), ['day', 'user'])
+    assert.deepEqual(kinds(going('thinking t', [thought], {}, { quiet: true })), ['day', 'user'])
+    assert.deepEqual(kinds(going(null, [thought, tool('bash', 'running')], {}, { quiet: true })), ['day', 'user', 'assistant'])
+    assert.deepEqual(kinds(going('text m', [text('Boo')], {}, { quiet: true })), ['day', 'user', 'assistant'])
+  }
+})
+
+test('texting: the first turn is a hello until there are words', () => {
+  const first = (open: string | null, ...parts: MessagePart[]) => look(going(open, parts, { messages: [] }))
+  assert.deepEqual(first(null), ['[hello]'])
+  assert.deepEqual(first(null, thought, tool('recall', 'running')), ['[hello]'])
+  assert.deepEqual(first('text m', thought, text('Hi')), ['Hi'])
+})
+
+test('texting: while it’s read, only pages that are there', () => {
+  const s = state({ messages: [said('p1', 'assistant', 0, 'r1', tool('bash')), msg('u1', 'user', 1)], hasMore: true, hasNewer: true })
+  assert.deepEqual(look(s), ['> u1'])
+})
+
+test('reactions stand on the message: the last piece of a turn that says something', () => {
+  const reaction: MessagePart = { type: 'reaction', emoji: '👍' }
+  const messages = [msg('u1', 'user', 0), msg('u2', 'user', 1), said('a1', 'assistant', 3, 'r1', text('Looking.'), came('u2'), text('Done.'), tool('bash'), came('u3'), reaction), msg('u3', 'user', 2)]
+  for (const showsWork of [false, true])
+    assert.deepEqual(
+      buildTimeline(state({ messages }), { now, showsWork }).flatMap((i) => (i.kind === 'assistant' ? [i.reactions] : [])),
+      [[], ['👍']],
+    )
+})
+
+test('what is looked for and isn’t shown: what’s next to it', () => {
+  const s = state({ messages: [msg('u1', 'user', 0), { ...msg('o1', 'user', 1), fromAgent: 'otto' }, msg('a1', 'assistant', 2, 'r1'), said('p1', 'assistant', 3, 'r2', tool('bash'))] })
+  const to = (id: string, showsWork = false) => nearest(buildTimeline(s, { now, showsWork }), s.messages, id)
+  assert.deepEqual([to('u1'), to('o1'), to('p1'), to('gone')], ['u1', 'a1', 'a1', 'gone'])
+  assert.equal(to('o1', true), 'o1')
 })

@@ -3,6 +3,7 @@
 // to the fold and dropped, so memory stays bounded by what is on screen.
 import type { MessagesPage, TurnOutcome } from '@shared/api'
 import { add, closed, emptyTurn, fold, interject, type Turn } from '@shared/fold'
+import { withReactions } from '@shared/reactions'
 import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type Takeover, type ThreadEvent } from '@shared/types'
 
 export type RunOutcome = 'running' | 'done' | 'error' | 'interrupted'
@@ -12,6 +13,8 @@ export interface LiveTurn extends Turn {
   runId: string | null
   /** a turn the owner didn't start: its text is the assistant's own note, not a reply */
   private?: boolean
+  /** a reaction of the owner's started it */
+  quiet?: boolean
   status: RunOutcome
   startedAt: string
 }
@@ -27,8 +30,6 @@ export interface ThreadState {
   takeovers: Takeover[]
   /** runs that ended badly, keyed by runId, shown as a quiet marker after the turn */
   outcomes: Record<string, TurnOutcome>
-  /** emoji reactions the agent put on messages (igor.reaction), keyed by message id */
-  reactions: Record<string, string[]>
   lastSeq: number
   hasMore: boolean
   /** an earlier part of the chat: what came after it isn't here, nor what happens now */
@@ -42,14 +43,14 @@ export type ThreadAction =
   | { type: 'append'; page: MessagesPage }
   | { type: 'events'; events: ThreadEvent[] }
   | { type: 'upsertMessage'; message: Message }
+  /** all that a message has now */
+  | { type: 'react'; messageId: string; emojis: string[] }
   | { type: 'upsertApproval'; approval: Approval }
   | { type: 'upsertTakeover'; takeover: Takeover }
   /** these don't wait for an answer any more, whatever it was */
   | { type: 'answered'; ids: string[] }
 
 export const LIVE_PREFIX = 'live:'
-/** CUSTOM event: the agent reacted to a message, value { messageId, emoji } */
-export const REACTION_EVENT = IgorEvent.reaction
 
 export const emptyThread: ThreadState = {
   messages: [],
@@ -59,7 +60,6 @@ export const emptyThread: ThreadState = {
   approvals: [],
   takeovers: [],
   outcomes: {},
-  reactions: {},
   lastSeq: 0,
   hasMore: false,
   hasNewer: false,
@@ -78,7 +78,6 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
         // keep what isn't in the page but known already (what waits for the person is loaded separately)
         ...withTurns(state, action.page),
         takeovers: state.takeovers,
-        reactions: state.reactions,
         messages,
         running: action.page.running && !action.page.hasNewer,
         lastSeq: action.page.lastSeq,
@@ -116,6 +115,8 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     }
     case 'upsertMessage':
       return upsertMessage(state, action.message)
+    case 'react':
+      return { ...state, messages: state.messages.map((m) => (m.id === action.messageId ? withReactions(m, action.emojis) : m)) }
     case 'upsertApproval':
       return { ...state, approvals: upsertApproval(state.approvals, action.approval) }
     case 'upsertTakeover':
@@ -193,12 +194,14 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       return { ...s, activity: text && text.trim() ? text.trim() : null }
     }
     case IgorEvent.run: {
-      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; at?: string; private?: boolean }
+      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; at?: string; private?: boolean; quiet?: boolean }
       const id = v.runId ?? runId
       if (v.status === 'running') {
         const next = startRun(s, id)
-        // private: a turn the owner didn't start; false again once they write into it (then it's theirs)
-        return next.live && next.live.runId === id && !!next.live.private !== !!v.private ? { ...next, live: { ...next.live, private: !!v.private } } : next
+        const { live } = next
+        // private: a turn the owner didn't start; false again once they write into it (then it's theirs), and so is quiet
+        if (live?.runId !== id || (!!live.private === !!v.private && !!live.quiet === !!v.quiet)) return next
+        return { ...next, live: { ...live, private: !!v.private, quiet: !!v.quiet } }
       }
       if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null, v.at)
       return s
@@ -211,15 +214,10 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       const live = liveOf(s, str((value as { runId?: unknown }).runId) ?? runId)
       return live.parts.some((p) => p.type === 'action' && sameAction(p, part)) ? s : withLive(s, { ...live, ...add(live, part) })
     }
-    case REACTION_EVENT: {
-      const v = (value ?? {}) as { messageId?: unknown; emoji?: unknown }
-      const emoji = str(v.emoji)?.trim()
-      if (!emoji) return s
-      const target = str(v.messageId) ?? latestUserMessageId(s)
-      if (!target) return s
-      const list = s.reactions[target] ?? []
-      if (list.includes(emoji)) return s
-      return { ...s, reactions: { ...s.reactions, [target]: [...list, emoji] } }
+    case IgorEvent.reaction: {
+      const { messageId, emojis } = value as { messageId: string; emojis?: string[] }
+      // an igor from before told of one at a time
+      return emojis ? threadReducer(s, { type: 'react', messageId, emojis }) : s
     }
     default:
       return s
@@ -264,8 +262,6 @@ const liveOf = (s: ThreadState, runId: string | null): LiveTurn => (s.live && is
 
 const withLive = (s: ThreadState, live: LiveTurn): ThreadState => (s.live && isOf(s.live, live.runId) ? { ...s, live } : { ...retireLive(s), running: true, live })
 
-const latestUserMessageId = (s: ThreadState): string | null => s.messages.findLast((m) => m.role === 'user')?.id ?? null
-
 function startRun(s: ThreadState, runId: string | null): ThreadState {
   if (s.live && (s.live.runId === runId || (runId === null && s.live.status === 'running'))) {
     return s.running && s.live.status === 'running' ? s : { ...s, running: true, live: { ...s.live, status: 'running' } }
@@ -285,6 +281,9 @@ function endRun(s: ThreadState, runId: string | null, status: Exclude<RunOutcome
 }
 
 const hasDone = (parts: MessagePart[]) => parts.some((p) => p.type !== 'interjection')
+
+/** A reaction started this turn, and it hasn't said or done anything: there may be nothing to see of it. */
+export const isQuiet = (s: ThreadState) => !!s.live?.quiet && !s.live.parts.some((p) => p.type !== 'interjection' && p.type !== 'thinking')
 
 /** Move a live turn into the message list as a temporary message (until its stored version arrives). */
 function retireLive(s: ThreadState): ThreadState {
@@ -368,6 +367,6 @@ export type AgentActivity = 'idle' | 'working' | 'approval' | 'hands'
 export function threadActivity(s: ThreadState): AgentActivity {
   if (s.approvals.some((a) => a.status === 'pending')) return 'approval'
   if (s.takeovers.some(isOpen)) return 'hands'
-  if (s.running) return 'working'
+  if (s.running && !isQuiet(s)) return 'working'
   return 'idle'
 }
