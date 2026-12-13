@@ -189,7 +189,7 @@ export function more(old: Manifest, next: Manifest): string[] {
   for (const tool of new Set([...Object.keys(old.tools), ...Object.keys(next.tools)])) {
     const was = effectIn(old, tool)
     const is = effectIn(next, tool)
-    const label = toolLabel(tool)
+    const label = toolLabel(bareTool(next.id, tool))
     const what = label.charAt(0).toLowerCase() + label.slice(1)
     if (is === was || is === 'off') continue
     if (is === null) {
@@ -228,6 +228,11 @@ export function toolName(id: string, tool: string): string {
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/_+/g, '_')
     .slice(0, 64)
+}
+
+/** Some servers start every name with their own: "notion-search" → "search". For people; assistants have it by its whole name. */
+export function bareTool(id: string, tool: string): string {
+  return tool.replace(new RegExp(`^${id}[-_]+(?=.)`, 'i'), '')
 }
 
 /** "list_calendars" → "List calendars", "searchChats" → "Search chats" */
