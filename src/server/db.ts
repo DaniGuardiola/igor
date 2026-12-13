@@ -205,8 +205,7 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
     // assistants are made in one go now. One still being set up in its chat is done if it has a name, and gone if it hasn't.
     const nameless = `SELECT id FROM agent WHERE setup = 1 AND trim(name) = ''`
     const threads = `SELECT id FROM thread WHERE agent_id IN (${nameless})`
-    for (const { folder } of db.prepare(`SELECT folder FROM agent WHERE id IN (${nameless})`).all() as { folder: string }[])
-      fs.rmSync(path.join(paths.agents, folder), { recursive: true, force: true })
+    const folders = db.prepare(`SELECT folder FROM agent WHERE id IN (${nameless})`).all() as { folder: string }[]
     db.exec(`
       DELETE FROM message_fts WHERE thread_id IN (${threads});
       DELETE FROM event WHERE thread_id IN (${threads});
@@ -216,6 +215,7 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
       ALTER TABLE agent DROP COLUMN setup_ready;
       ALTER TABLE agent DROP COLUMN self_edited_at;
     `)
+    for (const { folder } of folders) fs.rmSync(path.join(paths.agents, folder), { recursive: true, force: true })
   },
 ]
 

@@ -486,7 +486,7 @@ export interface WebAccessCheck {
 }
 
 export interface SetupState {
-  /** true once there is an assistant; false sends the index to /welcome */
+  /** true once there is an assistant */
   hasAgents: boolean
   /** the owner's profile, or null until onboarding saved a name */
   owner: OwnerProfile | null

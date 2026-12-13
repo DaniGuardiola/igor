@@ -210,12 +210,9 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     return c.json(profile)
   })
 
-  // the owner's zone alone: on first run it can change before they have a name (PUT /profile needs one)
   // ── agents ──
   api.get('/agents', (c) => c.json(s.agents.list()))
-  api.post('/agents', async (c) => {
-    return c.json(await s.agents.create(await json(c.req, createAgentSchema)), 201)
-  })
+  api.post('/agents', async (c) => c.json(await s.agents.create(await json(c.req, createAgentSchema)), 201))
   api.get('/agents/:id', (c) => c.json(detail(c.req.param('id'))))
   api.patch('/agents/:id', async (c) => {
     agentOr404(c.req.param('id'))

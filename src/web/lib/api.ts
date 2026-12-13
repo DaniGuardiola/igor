@@ -141,7 +141,6 @@ export const api = {
   setup: () => request<SetupState>('/api/setup'),
   getProfile: () => request<OwnerProfile | null>('/api/profile'),
   putProfile: (input: OwnerProfileInput) => request<OwnerProfile>('/api/profile', { method: 'PUT', body: input }),
-  /** just the zone: works before the owner has a name (first run) */
 
   agents: () => request<Agent[]>('/api/agents'),
   agent: (id: string) => request<AgentDetail>(`/api/agents/${enc(id)}`),

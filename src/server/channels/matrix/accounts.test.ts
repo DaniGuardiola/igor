@@ -345,7 +345,7 @@ test('failed or cancelled, it is signed out again and nothing is left behind', a
   }
 })
 
-test('an account: attached to a draft (not started), follows the owner ID, detached, removed', async () => {
+test('an account: attached to an assistant, follows the owner ID, detached, removed', async () => {
   const { k, hs, matrix, add } = setup()
   const global = globalThis.fetch
   const requests: string[] = []

@@ -339,11 +339,17 @@ const slugify = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'assistant'
 
+/** Two can have the same name: the second one's slug gets a number. */
+function freeSlug(name: string, id?: string) {
+  let slug = slugify(name)
+  for (let i = 2; agents.some((x) => x.id !== id && x.slug === slug); i++) slug = `${slugify(name)}-${i}`
+  return slug
+}
+
 /** The slug follows the name; the old one keeps working (previousSlugs). */
 function rename(a: Agent, name: string) {
   a.name = name
-  let slug = slugify(name)
-  for (let i = 2; agents.some((x) => x.id !== a.id && x.slug === slug); i++) slug = `${slugify(name)}-${i}`
+  const slug = freeSlug(name, a.id)
   if (slug !== a.slug) {
     if (!a.previousSlugs.includes(a.slug)) a.previousSlugs = [...a.previousSlugs, a.slug]
     a.slug = slug
@@ -463,11 +469,9 @@ app.get('/api/agents', (c) => c.json(agents))
 app.post('/api/agents', async (c) => {
   const input = (await c.req.json()) as CreateAgentInput
   if (!input.name?.trim()) return c.json({ error: 'Give them a name.' }, 400)
-  const slug = slugify(input.name)
-  if (agents.some((a) => a.slug === slug)) return c.json({ error: `There's already an assistant called ${input.name}.` }, 409)
   const agent: Agent = {
     id: nid('a-'),
-    slug,
+    slug: freeSlug(input.name),
     name: input.name.trim(),
     avatar: input.avatar ?? null,
     description: input.description,
