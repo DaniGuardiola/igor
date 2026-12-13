@@ -1157,7 +1157,12 @@ export function createConversation(
         SELECT id FROM said WHERE n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
           SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL)))
         ORDER BY created_at, n`
-      const rows = last?.status === 'done' ? [] : (db().prepare(thread?.kind === 'task' ? first : unanswered).all({ id: threadId }) as { id: string }[])
+      const rows =
+        last?.status === 'done'
+          ? []
+          : (db()
+              .prepare(thread?.kind === 'task' ? first : unanswered)
+              .all({ id: threadId }) as { id: string }[])
       const again = rows.map((r) => inputOf(s.threads.findMessage(r.id)!))
       if (!again.length) throw new Error('There’s nothing to try again.')
       const a = actorFor(threadId)

@@ -91,7 +91,8 @@ agents/<slug>/memory/*.md   the agent's own notes
 connectors/<id>/            who is connected, its sign-in, and igor's copy of the program it uses (0600/0700)
 plugins/<id>/               a plugin from the index, as it was published; what it keeps is in connectors/
 channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
-files/<id>-<name>           what was sent in chats, in and out; the `file` table has each one's own name and chat
+files/<id>-<name>           what was sent in chats, in and out; the `file` table has each one's own name and chat, and follows
+                            it when the owner renames or trashes it
 history.git/                every version of the files in agents/ and shared/
 vm/                         Colima's and Lima's home with the computer's VM and its disk
 docker/                     the docker CLI's config (the context of that VM)
