@@ -115,3 +115,21 @@ export function SwitchRow({
     </Pressable>
   )
 }
+
+export const Empty = ({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) => (
+  <View className="items-center gap-1 px-6 py-10">
+    {icon}
+    <Text className="text-center text-[15px] font-medium">{title}</Text>
+    {typeof children === 'string' ? <Text className="text-center text-[14px] text-muted-foreground">{children}</Text> : children}
+  </View>
+)
+
+/** What should be here didn’t come. */
+export const LoadError = ({ text, onRetry, loading }: { text: string; onRetry: () => void; loading?: boolean }) => (
+  <View className="items-center gap-3 px-6 py-10">
+    <Text className="text-center text-[14px] text-muted-foreground">{text}</Text>
+    <Button variant="outline" size="sm" onPress={onRetry} loading={loading}>
+      Try again
+    </Button>
+  </View>
+)

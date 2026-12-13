@@ -2,7 +2,7 @@
 export { Appear, Button, Dot, Expand, Icon, Pill, Press, Scroll, Skeleton, Spinner, Text, View, Working, type IconType } from './base'
 export { Avatar, Image, Picture, Sound } from './media'
 export { Choose, DatePick, Input, Segmented, Switch, TextArea } from './fields'
-export { Page, Row, Section, SwitchRow } from './page'
+export { Empty, LoadError, Page, Row, Section, SwitchRow } from './page'
 export { Confirm, Menu, Sheet, type MenuItem } from './sheet'
 export { Markdown } from './markdown'
 export { back, copy, go, haptic, Link, openWeb, pickImage } from './actions'

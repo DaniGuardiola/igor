@@ -86,7 +86,7 @@ function AtLogin({ on }: { on: boolean }) {
   })
   const shown = save.isPending ? save.variables : on
   return (
-    <Row title="Start at login" action={<Switch aria-label="Start at login" checked={shown} disabled={save.isPending} onCheckedChange={(v) => save.mutate(v)} />}>
+    <Row title="Start at login" action={<Switch label="Start at login" checked={shown} disabled={save.isPending} onChange={(v) => save.mutate(v)} />}>
       {shown ? 'igor starts by itself when you log in.' : 'After a restart, igor waits until you open it.'}
     </Row>
   )

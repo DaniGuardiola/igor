@@ -112,8 +112,8 @@ function ConnectorCard({ connector: c }: { connector: ConnectorInfo }) {
             className="relative z-10"
             checked={enabled}
             disabled={toggle.isPending}
-            onCheckedChange={(v) => toggle.mutate({ id: c.id, enabled: v })}
-            aria-label={enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`}
+            onChange={(v) => toggle.mutate({ id: c.id, enabled: v })}
+            label={enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`}
           />
         ) : fix ? (
           <FixButton c={c} label={fix} className="relative z-10" onConnect={() => setOpen(true)} />

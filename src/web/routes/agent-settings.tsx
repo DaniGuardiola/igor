@@ -270,7 +270,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
               </div>
               <div>
                 <Label>Effort</Label>
-                <Segmented aria-label="Effort" value={draft.effort} onChange={(v) => set('effort', v)} options={EFFORTS} className="h-11 w-full items-center sm:w-auto" />
+                <Segmented label="Effort" value={draft.effort} onChange={(v) => set('effort', v)} options={EFFORTS} className="h-11 w-full items-center sm:w-auto" />
               </div>
             </div>
           </Section>
@@ -324,11 +324,7 @@ function SettingsForm({ detail }: { detail: AgentDetail }) {
                           <span className="block text-[14px] font-medium">{c.name}</span>
                           {c.state !== 'ready' ? <span className="block text-[12.5px] text-muted-foreground">{c.stateDetail ?? st.label}</span> : null}
                         </span>
-                        <Switch
-                          checked={on}
-                          onCheckedChange={(v) => set('connectors', v ? [...draft.connectors, c.id].sort() : draft.connectors.filter((x) => x !== c.id))}
-                          aria-label={`Use ${c.name}`}
-                        />
+                        <Switch checked={on} onChange={(v) => set('connectors', v ? [...draft.connectors, c.id].sort() : draft.connectors.filter((x) => x !== c.id))} label={`Use ${c.name}`} />
                       </li>
                     )
                   })}

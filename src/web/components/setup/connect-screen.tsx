@@ -221,7 +221,7 @@ export function ConnectDialog({ what, title, children, onClose }: { what: string
   return (
     <Dialog
       open
-      filled
+      steady
       hideTitle
       title={title}
       onOpenChange={(o) => {

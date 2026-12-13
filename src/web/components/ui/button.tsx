@@ -14,6 +14,9 @@ const ICON: Record<NonNullable<ButtonLook['size']>, string> = {
   'icon-xs': '[&_svg]:size-3.5',
 }
 
+/** An icon alone takes a finger's width, however small it looks. */
+const TOUCH = 'relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-11 pointer-coarse:after:-translate-1/2'
+
 /** A button's whole look: here text and icons take it from their box. */
 export const buttonVariants = ({ variant, size, className }: ButtonLook & { className?: string }) =>
   cn(
@@ -21,6 +24,7 @@ export const buttonVariants = ({ variant, size, className }: ButtonLook & { clas
     buttonBox({ variant, size }),
     buttonText({ variant, size }),
     ICON[size ?? 'md'],
+    size?.startsWith('icon') && TOUCH,
     className,
   )
 

@@ -9,7 +9,10 @@ import { Dialog } from './dialog'
 import { Tooltip } from './tooltip'
 
 export { Markdown } from '../chat/markdown'
+export { Empty, LoadError } from './misc'
+export { Segmented } from './segmented'
 export { Spinner } from './spinner'
+export { Switch, SwitchRow } from './switch'
 
 interface Box {
   className?: string

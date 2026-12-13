@@ -76,10 +76,10 @@ export function NewAssistantForm({ first = false, brains, value, onChange }: For
       {brains.length > 1 ? (
         <div className="mt-4 flex justify-center">
           <Segmented
-            aria-label="Provider"
+            label="Provider"
             value={brain.id}
             onChange={(id) => onChange({ ...value, brain: id })}
-            options={brains.map((b) => ({ value: b.id, label: b.name, icon: <BrainLogo id={b.id} className="size-4" /> }))}
+            options={brains.map((b) => ({ value: b.id, label: b.name, icon: (look) => <BrainLogo id={b.id} {...look} /> }))}
           />
         </div>
       ) : null}

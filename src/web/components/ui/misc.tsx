@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@client/format'
+import { Button } from './button'
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded-lg bg-muted', className)} />
@@ -48,6 +49,16 @@ export function Empty({ icon, title, children, className }: { icon?: ReactNode; 
     </div>
   )
 }
+
+/** What should be here didn’t come. */
+export const LoadError = ({ text, onRetry, loading, className }: { text: string; onRetry: () => void; loading?: boolean; className?: string }) => (
+  <div role="alert" className={cn('flex flex-col items-center gap-3 px-6 py-10 text-center', className)}>
+    <p className="text-[14px] text-muted-foreground">{text}</p>
+    <Button variant="outline" size="sm" onClick={onRetry} loading={loading}>
+      Try again
+    </Button>
+  </div>
+)
 
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border bg-muted px-1 font-sans text-[11px] font-medium text-muted-foreground">{children}</kbd>

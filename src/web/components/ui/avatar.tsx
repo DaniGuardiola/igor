@@ -7,7 +7,13 @@ interface AgentAvatarProps {
   size?: number
   className?: string
   /** small status dot in the corner */
-  status?: 'idle' | 'working' | 'approval' | 'hands' | null
+  status?: 'idle' | keyof typeof DOT | null
+}
+
+const DOT = {
+  working: { label: 'Working', look: 'animate-pulse-dot bg-brand' },
+  approval: { label: 'Needs your OK', look: 'bg-warning' },
+  hands: { label: 'Needs your hands', look: 'bg-warning' },
 }
 
 /** The agent's picture, or a soft monogram whose color comes from the name (a sparkle while it has none). */
@@ -38,15 +44,7 @@ export function AgentAvatar({ name, src, size = 32, className, status }: AgentAv
         </span>
       )}
       {status && status !== 'idle' ? (
-        <span
-          className={cn(
-            'absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-background',
-            size >= 40 ? 'size-3' : 'size-2.5',
-            status === 'working' && 'animate-pulse-dot bg-brand',
-            status === 'approval' && 'bg-warning',
-            status === 'hands' && 'bg-warning',
-          )}
-        />
+        <span role="img" aria-label={DOT[status].label} className={cn('absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-background', size >= 40 ? 'size-3' : 'size-2.5', DOT[status].look)} />
       ) : null}
     </span>
   )

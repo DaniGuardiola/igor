@@ -11,6 +11,7 @@ import type { ConnectorTestResult, CustomTransport } from '@shared/types'
 import { Button } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
 import { Hint, Input, Label, Textarea } from '@web/components/ui/input'
+import type { IconType } from '@web/components/ui'
 import { Segmented } from '@web/components/ui/segmented'
 import { api, humanError, type ConnectorTestInput } from '@client/api'
 import { looksLikeJson, parseSetupJson, splitCommandLine, type PastedSetup } from '@client/connector-paste'
@@ -179,10 +180,10 @@ export function transportFromDraft(input: TransportDraft): { transport: CustomTr
   return { transport: { kind: 'url', url, headers: headers.record }, error: null }
 }
 
-const KINDS: { value: CustomTransport['kind']; label: string; icon: React.ReactNode }[] = [
-  { value: 'npm', label: 'From npm', icon: <Package /> },
-  { value: 'command', label: 'Command', icon: <SquareTerminal /> },
-  { value: 'url', label: 'Web address', icon: <Globe /> },
+const KINDS: { value: CustomTransport['kind']; label: string; icon: IconType }[] = [
+  { value: 'npm', label: 'From npm', icon: Package },
+  { value: 'command', label: 'Command', icon: SquareTerminal },
+  { value: 'url', label: 'Web address', icon: Globe },
 ]
 
 export function TransportEditor({
@@ -224,7 +225,7 @@ export function TransportEditor({
     <div className="space-y-4">
       <div>
         <p className="mb-1.5 text-[13px] font-medium">How it runs</p>
-        <Segmented aria-label="How it runs" value={value.kind} onChange={(v) => set('kind', v)} options={KINDS} className="flex w-full max-sm:[&_button]:px-2" />
+        <Segmented label="How it runs" value={value.kind} onChange={(v) => set('kind', v)} options={KINDS} className="flex w-full max-sm:[&_button]:px-2" />
         <Hint>
           {value.kind === 'npm' ? (
             <>

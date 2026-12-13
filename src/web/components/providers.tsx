@@ -71,7 +71,7 @@ export function ProvidersSection() {
         </ul>
       )}
       {open && brain ? (
-        <Dialog open filled hideTitle title={brain.name} onOpenChange={(o) => !o && close()}>
+        <Dialog open steady hideTitle title={brain.name} onOpenChange={(o) => !o && close()}>
           <div className="pt-8 pb-4">
             <ConnectProvider brain={brain} again={open.again} onDone={close} />
           </div>

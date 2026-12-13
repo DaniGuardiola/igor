@@ -87,8 +87,8 @@ function ConnectorView({ c }: { c: ConnectorDetail }) {
               <Switch
                 checked={enabled}
                 disabled={toggle.isPending}
-                onCheckedChange={(v) => toggle.mutate({ id: c.id, enabled: v })}
-                aria-label={enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`}
+                onChange={(v) => toggle.mutate({ id: c.id, enabled: v })}
+                label={enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`}
                 className="mt-1"
               />
             ) : null}
@@ -334,7 +334,7 @@ function AccessSection({ c }: { c: ConnectorDetail }) {
                   <span className="block truncate text-[14px] font-medium">{a.name}</span>
                   {a.description ? <span className="block truncate text-[12.5px] text-muted-foreground">{a.description}</span> : null}
                 </span>
-                <Switch checked={on} disabled={busy === a.id} onCheckedChange={(v) => void set(a, v)} aria-label={`Let ${a.name} use ${c.name}`} />
+                <Switch checked={on} disabled={busy === a.id} onChange={(v) => void set(a, v)} label={`Let ${a.name} use ${c.name}`} />
               </li>
             )
           })}

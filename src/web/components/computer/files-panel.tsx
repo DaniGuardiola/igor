@@ -613,7 +613,7 @@ function FileView({ path, roots, onOpen, guard, startEditing }: { path: string; 
           <div className="flex items-center gap-1">
             {entry.preview === 'markdown' && content.data && !trashItem ? (
               <Segmented
-                aria-label="Show as"
+                label="Show as"
                 value={md}
                 onChange={(v) => {
                   setMd(v)

@@ -22,14 +22,14 @@ export function AgentPanel({ agent, initialTab = 'background' }: { agent: Agent;
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="px-4 pt-3 pb-2">
         <Segmented
-          aria-label="Panel"
+          label="Panel"
           value={tab}
           onChange={setTab}
           className="w-full"
           options={[
-            { value: 'background', label: 'Background', icon: <Layers /> },
-            { value: 'later', label: 'Later', icon: <CalendarClock /> },
-            { value: 'todos', label: 'Todos', icon: <ListTodo /> },
+            { value: 'background', label: 'Background', icon: Layers },
+            { value: 'later', label: 'Later', icon: CalendarClock },
+            { value: 'todos', label: 'Todos', icon: ListTodo },
           ]}
         />
       </div>

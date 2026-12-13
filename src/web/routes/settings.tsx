@@ -46,13 +46,13 @@ export function SettingsPage() {
           <MachineSection />
           <Section title="Appearance">
             <Segmented
-              aria-label="Theme"
+              label="Theme"
               value={theme}
               onChange={setThemePref}
               options={[
-                { value: 'system', label: 'System', icon: <SunMoon /> },
-                { value: 'light', label: 'Light', icon: <Sun /> },
-                { value: 'dark', label: 'Dark', icon: <Moon /> },
+                { value: 'system', label: 'System', icon: SunMoon },
+                { value: 'light', label: 'Light', icon: Sun },
+                { value: 'dark', label: 'Dark', icon: Moon },
               ]}
             />
           </Section>
