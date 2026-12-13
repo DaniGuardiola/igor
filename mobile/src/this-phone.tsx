@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { LIST } from '@screens/look'
-import { Button, Confirm, Section, Segmented, SwitchRow, View } from '@ui'
+import { Button, Confirm, Row, Section, Segmented, SwitchRow, View } from '@ui'
 import { Moon, Sun, SunMoon } from '@ui/icons'
 import { Phone } from '../modules/phone'
 import { disconnect } from './connect'
 import { changeNotifications, useMayNotify } from './notifications'
 import { setTheme, useThemePref, type ThemePref } from './theme'
+import { update, useNewerVersion, VERSION } from './version'
 
 const THEMES: { value: ThemePref; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'System', icon: SunMoon },
@@ -21,6 +22,7 @@ export function ThisPhone() {
       <Section title="Theme">
         <Segmented label="Theme" value={useThemePref()} onChange={setTheme} options={THEMES} />
       </Section>
+      <Version />
       <Disconnect />
     </>
   )
@@ -42,6 +44,17 @@ function Notifications() {
           }}
         />
       ) : null}
+    </View>
+  )
+}
+
+function Version() {
+  const newer = useNewerVersion()
+  return (
+    <View className={`mt-6 ${LIST}`}>
+      <Row title={newer ? 'Update' : 'Version'} onPress={newer ? update : undefined}>
+        {newer ?? VERSION}
+      </Row>
     </View>
   )
 }

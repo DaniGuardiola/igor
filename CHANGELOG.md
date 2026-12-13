@@ -17,6 +17,8 @@ here: it becomes the release's notes and what the update window shows. See
 - **Files open in igor**: pictures, PDFs, tables, video and sound. Each one leads back to the message it came with.
 - **Questions you can trust.** When something needs your OK, the card says exactly what happens, to whom, and what you'd allow for good.
 - **Background work tells you how it ended**, also when it couldn't finish, and it never keeps you waiting.
+- **An app for Android phones.** Your chats open at once, an assistant can reach you and you answer from the notification, and you can send
+  photos, files and voice notes, also without a network. [How to get it](https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md).
 - **The assistants' computer fits your phone**: zoom with two fingers, type, and paste.
 - **Easier on the eyes and hands**: put your assistants in your own order, make the text as big as you like, and use it all with the keyboard.
 

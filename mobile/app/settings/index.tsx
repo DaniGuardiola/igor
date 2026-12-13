@@ -3,6 +3,7 @@ import { RowIcon } from '@screens/row-icon'
 import { SettingsList } from '@screens/settings/list'
 import { Page, Row } from '@ui'
 import { SunMoon } from '@ui/icons'
+import { useNewerVersion } from '../../src/version'
 
 /** igor's settings, and this phone's */
 export default function Settings() {
@@ -12,7 +13,9 @@ export default function Settings() {
   return (
     <Page title="Settings">
       <SettingsList>
-        <Row href="/settings/phone" icon={<RowIcon of={SunMoon} />} title="This phone" />
+        <Row href="/settings/phone" icon={<RowIcon of={SunMoon} />} title="This phone">
+          {useNewerVersion() && 'Update'}
+        </Row>
       </SettingsList>
     </Page>
   )

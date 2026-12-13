@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publishes build/release/ (from release-package.sh, plus appcast.xml from `release.ts feed`).
+# Publishes build/release/ (from release-package.sh, plus igor.apk from the job sign-phone and appcast.xml from `release.ts feed`).
 #
 # In an order where stopping anywhere is harmless, and running the workflow again finishes the job:
 #   1. a draft release with every file: nobody sees it, and a leftover one is replaced
@@ -30,12 +30,13 @@ else
     if [[ -n $id ]]; then gh api --method DELETE "repos/$repo/releases/$id"; fi
   done <<<"$releases"
   bun scripts/app/release.ts notes > build/release-notes.md
+  (cd "$out" && shasum -a 256 "$dmg" igor.dmg igor.apk > SHA256SUMS)
   gh release create "$tag" --repo "$repo" --draft --target "$commit" --title "igor $version" --notes-file build/release-notes.md \
-    "$out/$dmg" "$out/igor.dmg" "$out/SHA256SUMS"
+    "$out/$dmg" "$out/igor.dmg" "$out/igor.apk" "$out/SHA256SUMS"
   # every file arrived, whole, before anyone can see it
   id=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")
   uploaded=$(gh api "repos/$repo/releases/$id" --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort)
-  expected=$(cd "$out" && shasum -a 256 "$dmg" igor.dmg SHA256SUMS | sort)
+  expected=$(cd "$out" && shasum -a 256 "$dmg" igor.dmg igor.apk SHA256SUMS | sort)
   if [[ $uploaded != "$expected" ]]; then
     printf 'GitHub has different files than were uploaded. Run the workflow again.\n%s\n' "$uploaded" >&2
     exit 1

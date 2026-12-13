@@ -4,8 +4,8 @@ igor only answers on your Mac until you decide otherwise. There are two ways to 
 you can have both:
 
 - **[Matrix](#matrix)**: chat with them in an app like Element or Beeper. Quick to set up.
-- **[A web address](#a-web-address)**: all of igor in your phone's browser, with the assistants' computer. You need a domain
-  on Cloudflare, and about fifteen minutes.
+- **[A web address](#a-web-address)**: all of igor, in [its app for Android](#4-the-app) or your phone's browser, with the assistants'
+  computer. You need a domain on Cloudflare, and about fifteen minutes.
 
 Either way your Mac has to be on and awake.
 
@@ -80,12 +80,28 @@ the computer's screen, and open igor with it. Was it off until now? Sign out at 
 In **Settings → Web access**, enter `igor.example.com` and press **Continue**. igor looks at the sign-in in front of it, and says
 what's missing. Should it ask for the audience tag, that is the **Application Audience (AUD) Tag** of the application from step 2.
 
-Then open **Settings → Phones** and point your phone's camera at the code. Added to the home screen, igor looks like an app.
 
 For the screen of the assistants' computer, press **More** and enter `igor-computer.example.com`.
 
 The igor app on another Mac can open this address as well:
 [an igor that runs somewhere else](using-igor.md#an-igor-that-runs-somewhere-else).
+
+### 4. The app
+
+On a phone with Android 10 or newer:
+
+1. Download [igor.apk](https://github.com/DaniGuardiola/igor/releases/latest/download/igor.apk) on the phone and open it. Android asks
+   whether your browser may install apps: allow it, this once.
+2. In igor on your Mac, open **Settings → Phones**. In the app, press the symbol beside the address and point the phone at the code, or type
+   the address.
+3. Sign in on Cloudflare's page, with the code it sends to your email.
+
+When you write your first message, the app asks to send you notifications. You can answer from them, and say yes or no to what needs your OK.
+What they say comes from your Mac, encrypted for your phone. **Settings → This phone** can hide it.
+
+For a newer version, download the app again and open it: you stay signed in. **Settings → This phone** says when there is one.
+
+On an iPhone, or without the app, point the camera at the same code: igor opens in the browser. Added to the home screen, it looks like an app.
 
 ### A phone you lost
 

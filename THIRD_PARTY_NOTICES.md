@@ -71,4 +71,6 @@ the installed package by `bun install`.
 ## The Android app
 
 Besides npm packages it includes [UnifiedPush's](https://codeberg.org/UnifiedPush) connector and embedded FCM distributor (Apache-2.0) and
-[AndroidSVG](https://github.com/BigBadaboom/androidsvg) (Apache-2.0).
+[AndroidSVG](https://github.com/BigBadaboom/androidsvg) (Apache-2.0), and the Inter and Geist Mono fonts (OFL-1.1). The APK's
+`assets/THIRD-PARTY-NOTICES` has the licence of each package and library in it. Google's library for its code scanner is under
+[its own terms](https://developers.google.com/ml-kit/terms).

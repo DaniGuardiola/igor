@@ -60,6 +60,7 @@ function setup(t: TestContext, releases: State['releases'] = []) {
   write('CHANGELOG.md', '## 0.2.0\n\n- News\n')
   write('build/release/igor-0.2.0-arm64.dmg', 'dmg')
   write('build/release/igor.dmg', 'dmg')
+  write('build/release/igor.apk', 'apk')
   write('build/release/appcast.xml', '<feed/>')
   spawnSync('sh', ['-c', 'shasum -a 256 *.dmg > SHA256SUMS'], { cwd: path.join(dir, 'build/release') })
   write('bin/gh', GH, 0o755)
@@ -97,7 +98,7 @@ test('publishes the release whole, then the feed; a second run changes nothing p
   const { assets, notes, target } = first.state.releases[1]!
   assert.deepEqual(
     assets!.map((a) => a.name),
-    ['igor-0.2.0-arm64.dmg', 'igor.dmg', 'SHA256SUMS'],
+    ['igor-0.2.0-arm64.dmg', 'igor.dmg', 'igor.apk', 'SHA256SUMS'],
   )
   assert.equal(notes!.trim(), '- News')
   assert.equal(target, 'abc')

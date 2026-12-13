@@ -12,6 +12,7 @@ PATH=${PATH#*/bun-node-*:} # `bun run` puts itself in Node's place (bunfig.toml)
 
 bun install --cwd mobile --frozen-lockfile
 (cd mobile && bunx expo prebuild --platform android --clean --no-install)
+bun mobile/scripts/licences.ts
 (cd mobile/android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g")
 
 mkdir -p build
@@ -21,9 +22,5 @@ if [ -z "${IGOR_ANDROID_KEYSTORE:-}" ]; then
   echo "Built $apk, signed with Android's test key."
   exit
 fi
-# the newest: the build has just installed or used it
-tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
-"$tools/apksigner" sign --ks "$IGOR_ANDROID_KEYSTORE" --ks-key-alias igor --ks-pass env:IGOR_ANDROID_KEY_PASSWORD --out "$apk" "$unsigned"
-rm -f "$apk.idsig"
-"$tools/apksigner" verify --print-certs "$apk"
+mobile/scripts/sign.sh "$unsigned" "$apk"
 echo "Built $apk."

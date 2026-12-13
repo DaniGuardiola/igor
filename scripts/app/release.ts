@@ -130,6 +130,8 @@ export const SECRETS = [
   'APPLE_API_ISSUER',
   'APPLE_API_KEY',
   'SPARKLE_PRIVATE_KEY',
+  'ANDROID_KEYSTORE',
+  'ANDROID_KEY_PASSWORD',
 ] as const
 
 /**

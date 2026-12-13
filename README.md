@@ -4,6 +4,7 @@
   <p><strong>Personal assistants that live on your Mac, with a computer of their own.</strong></p>
   <p>
     <a href="https://github.com/DaniGuardiola/igor/releases/latest/download/igor.dmg"><strong>Download for Mac</strong></a>
+    &nbsp;·&nbsp; <a href="docs/phone.md">On your phone</a>
     &nbsp;·&nbsp; <a href="docs/using-igor.md">Guide</a>
     &nbsp;·&nbsp; <a href="CHANGELOG.md">What's new</a>
   </p>
@@ -97,8 +98,9 @@ or click and type in it yourself.
 **Your browser.** Choose **Open in Browser** from the menu bar icon. igor only answers on your Mac, and only browsers that
 were opened this way.
 
-**Your phone.** Give igor a web address of its own behind a Cloudflare sign-in, or chat with your assistants in a Matrix app
-like Element or Beeper: [docs/phone.md](docs/phone.md).
+**Your phone.** There's an app for Android: your chats, notifications you can answer, photos and voice notes. On any phone, there's igor in the
+browser. Both need a web address for igor, behind a Cloudflare sign-in. Or chat with your assistants in a Matrix app like Element or
+Beeper, which needs none: [docs/phone.md](docs/phone.md).
 
 **The terminal.** The `igor` command comes with Homebrew's igor. If you downloaded the app, add it in **Settings → This Mac**.
 

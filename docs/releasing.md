@@ -1,7 +1,8 @@
-# Releasing igor for Mac
+# Releasing igor
 
 A release is a new version in `package.json` on `main`, with its notes in `CHANGELOG.md`. GitHub Actions
-does the rest: tests, builds, signs, notarizes and publishes the app, and tells installed ones to update.
+does the rest: tests, builds, signs, notarizes and publishes the app for Mac, tells installed ones to update, and puts the
+phone's app next to it.
 
 - [Make a release](#make-a-release)
 - [If it fails](#if-it-fails)
@@ -17,7 +18,10 @@ does the rest: tests, builds, signs, notarizes and publishes the app, and tells 
 2. In `package.json`, raise `version` (like `0.2.0`; there are no betas).
 3. In `CHANGELOG.md`, add a `## 0.2.0` section at the top: what changed for the people who use igor. It
    becomes the release's notes and what the update window shows.
-4. Get both onto `main`. The [release workflow](../.github/workflows/release.yml) starts by itself and takes
+4. If the phone's app changed, try it on a real phone: `bun run mobile:apk` builds it
+   ([how](development.md#the-phones-app)). Signing in, a notification in the morning, a long answer, the keyboard, sharing a photo, a
+   voice note, dark and light.
+5. Get both onto `main`. The [release workflow](../.github/workflows/release.yml) starts by itself and takes
    about half an hour, mostly waiting for Apple.
 
 What counts is whether that version is out, not which push changed it: one that a failed run left behind goes out with
@@ -41,8 +45,8 @@ doesn't take it out of the update feed.
 
 ## One-time setup
 
-Needed once, by the owner of the repository. Steps 1 to 3 were done in December 2026. Until the first release is made by hand
-(step 5), a push to `main` releases nothing.
+Needed once, by the owner of the repository. Steps 1 to 3 and 5 were done in December 2026. Until the first release is made by hand
+(step 6), a push to `main` releases nothing.
 
 **1. Make a place for the secrets** that only `main` can use:
 
@@ -84,7 +88,19 @@ gh secret set SPARKLE_PRIVATE_KEY --env release < igor-update-key.txt
 Save what's in `igor-update-key.txt` in your password manager, then delete the file.
 **Without this key, installed apps can never update again**, and GitHub won't show it to you.
 
-**4. Publish the update feed's branch** with GitHub Pages:
+**4. Make the key that signs the phone's app.** Android only installs an update signed with the key of the first one. Make it once, with a
+long password, outside the repository (`keytool` comes with a JDK and asks for the password):
+
+```sh
+keytool -genkeypair -alias igor -keyalg RSA -keysize 4096 -validity 10000 -dname CN=igor -keystore igor-android.jks
+base64 -i igor-android.jks | gh secret set ANDROID_KEYSTORE --env release
+gh secret set ANDROID_KEY_PASSWORD --env release
+```
+
+Keep the file and its password in your password manager.
+**Without this key, nobody can update the app**: everybody would have to remove it and install it anew.
+
+**5. Publish the update feed's branch** with GitHub Pages:
 
 ```sh
 git hash-object -w /dev/null
@@ -92,9 +108,9 @@ printf '100644 blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\t.nojekyll\n' | git
 gh api -X POST repos/DaniGuardiola/igor/pages -f "source[branch]=updates" -f "source[path]=/"
 ```
 
-**5. Release**: `gh workflow run release.yml`. It starts by checking all of the above, and names what's missing.
+**6. Release**: `gh workflow run release.yml`. It starts by checking all of the above, and names what's missing.
 
-**6. Then add igor to Homebrew**: [packaging/homebrew](../packaging/homebrew/README.md).
+**7. Then add igor to Homebrew**: [packaging/homebrew](../packaging/homebrew/README.md).
 
 After the second release, check on a Mac with the first one that the update arrives by itself.
 
@@ -108,29 +124,32 @@ above), and change the date here. The update key stays: it has nothing to do wit
 
 ## How it works
 
-`.github/workflows/release.yml` runs these, in this order, in four jobs:
+`.github/workflows/release.yml` runs these, in this order, in six jobs (those of the phone's app go on next to `build`):
 
 | Job | Step | Where | What |
 |---|---|---|---|
 | `plan` | Is there something to release? | `scripts/app/release.ts plan` | Is this version out already, is it higher than what is, does it have notes |
 | `setup` | Is everything set up? | `release.ts setup` | Every secret, Pages, and that the key is the one the published feed is signed with |
 | `build` | Test and build | `build-server.ts`, `build-app.sh` | `build/igor.app`, signed ad hoc, and its programs are tried |
+| `build-phone` | Build the phone's app | `mobile/scripts/apk.sh` | `igor-<version>.apk`, signed with Android's test key |
+| `sign-phone` | Sign the phone's app | `mobile/scripts/sign.sh` | `igor.apk`, signed with yours |
 | `release` | Sign, notarize, package | `release-package.sh` (`sign.ts`, `make-dmg.sh`) | Every program inside, from the inside out, with the hardened runtime and its entitlements from `macos/*.entitlements`; then the DMG. Apple's ticket is attached to both |
 | | Sign the update feed | `release.ts feed` | `appcast.xml`: the published one, plus this version |
 | | Publish | `release-publish.sh` | A draft, then public, then the feed |
 
-Only `build` runs other people's code (dependencies, tests), and it has no secrets and can't write anything. `release`
-gets the app from it on a fresh machine, installs no dependencies, and doesn't start anything that was built.
+Only `build` and `build-phone` run other people's code (dependencies, tests), and they have no secrets and can't write anything.
+`release` and `sign-phone` get the apps from them on fresh machines, install no dependencies, and don't start anything that was built.
 
 A release has `igor-<version>-arm64.dmg`, `igor.dmg` (the same file, for the link that always gets the newest:
-`https://github.com/DaniGuardiola/igor/releases/latest/download/igor.dmg`) and `SHA256SUMS`.
+`https://github.com/DaniGuardiola/igor/releases/latest/download/igor.dmg`), `igor.apk` for phones and `SHA256SUMS`.
 
 The feed is `https://daniguardiola.github.io/igor/appcast.xml`, the one file on the `updates` branch. It is
 signed, so igor ignores it if anyone else edits it, and so does the next release. Never change by hand:
 the feed, its address, or the update key. Installed apps only know the ones they came with.
 
 igor decides what's newer by its build number (`CFBundleVersion`): the number of commits on `main`, which must
-go up with every release. The workflow refuses one that doesn't, so never rewrite `main`'s history once igor is out.
+go up with every release. The workflow refuses one that doesn't, so never rewrite `main`'s history once igor is out. The phone's app
+has the same number (`versionCode`), and Android refuses a lower one, too.
 
 ## Try it without releasing
 

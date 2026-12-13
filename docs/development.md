@@ -102,6 +102,32 @@ in it as the person's. It never touches your login items or /Applications.
 To look at the window without a real igor, give a test build a `server.json` with the address of `bun dev:web` on the mock API,
 and a `bin/igor` that prints `{"state":"running"}`.
 
+## The phone's app
+
+It is React Native with Expo, in `mobile`, around the same screens as the web app. You need Node, JDK 17 and Android's SDK, with `JAVA_HOME`
+and `ANDROID_HOME` set.
+
+```sh
+bun install --cwd mobile
+bun run mobile:check   # its types
+bun run mobile:apk     # build/igor-<version>.apk
+adb install -r build/igor-*.apk
+```
+
+That APK is signed with Android's test key. For one that installs over the published app, set `IGOR_ANDROID_KEYSTORE` and
+`IGOR_ANDROID_KEY_PASSWORD` ([the key](releasing.md#one-time-setup)). Publish only what the release workflow built: in an APK from your Mac
+are the paths of your folders.
+
+To work on it, build the debug app once, then `bun run mobile` serves it what you change:
+
+```sh
+cd mobile
+bunx expo prebuild --platform android --clean
+cd android && ./gradlew :app:installDebug
+```
+
+It is another app to Android ("igor dev"), and may talk to an igor without HTTPS. From an emulator, your Mac is `10.0.2.2`.
+
 ## Try it next to your own igor
 
 `IGOR_HOME` alone only changes the data folder. For an igor in the background that never meets yours, give it all of its own:

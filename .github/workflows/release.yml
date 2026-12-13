@@ -1,4 +1,4 @@
-# Releases igor for Mac when main has a version in package.json that isn't out yet. How to release, and the
+# Releases igor for Mac and for Android when main has a version in package.json that isn't out yet. How to release, and the
 # one-time setup: docs/releasing.md.
 #
 # Any other push that touches package.json stops after the first job. Without the secrets of the
@@ -80,6 +80,8 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   build:
     name: Test and build
@@ -114,10 +116,72 @@ jobs:
           retention-days: 3
           overwrite: true
 
+  build-phone:
+    name: Build the phone's app
+    needs: [plan, setup]
+    if: needs.setup.outputs.ready == 'true' && needs.plan.outputs.action == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # its version code counts commits
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "platforms;android-36" \
+            "build-tools;37.0.0" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1" > /dev/null
+      - run: bun run mobile:apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone
+          path: build/igor-${{ needs.plan.outputs.version }}.apk
+          retention-days: 3
+          overwrite: true
+
+  sign-phone:
+    name: Sign the phone's app
+    needs: [plan, build-phone]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phone
+          path: build
+      - run: |
+          IGOR_ANDROID_KEYSTORE=$(mktemp)
+          export IGOR_ANDROID_KEYSTORE
+          base64 --decode <<<"$ANDROID_KEYSTORE" > "$IGOR_ANDROID_KEYSTORE"
+          mobile/scripts/sign.sh "build/igor-$VERSION.apk" build/igor.apk
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          IGOR_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-phone
+          path: build/igor.apk
+          retention-days: 3
+          overwrite: true
+
   release:
     name: Sign and publish
-    needs: [plan, setup, build]
-    if: ${{ !cancelled() && needs.setup.outputs.ready == 'true' && (needs.build.result == 'success' || needs.plan.outputs.action == 'feed') }}
+    needs: [plan, setup, build, sign-phone]
+    if: ${{ !cancelled() && needs.setup.outputs.ready == 'true' && ((needs.build.result == 'success' && needs.sign-phone.result == 'success') || needs.plan.outputs.action == 'feed') }}
     runs-on: macos-26
     timeout-minutes: 120
     environment: release
@@ -164,6 +228,12 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
+      - name: Fetch the phone's app
+        if: needs.plan.outputs.action == 'build'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-phone
+          path: build/release
       - name: Fetch the published files
         if: needs.plan.outputs.action == 'feed'
         run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir build/release
