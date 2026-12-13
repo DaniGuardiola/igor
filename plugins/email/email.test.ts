@@ -223,12 +223,12 @@ test('odd encodings and attachments', async () => {
   assert.equal(fs.readFileSync(file, 'utf8'), '%PDF-')
   assert.match((await call('get_attachment', { id: 'INBOX:1', index: 5 })).text, /0: счёт\.pdf, 1: attachment-1/)
 
-  const mine = path.join(downloadDir('email'), 'list.txt')
+  const mine = path.join(downloadDir('email'), 'milk, eggs.txt')
   fs.writeFileSync(mine, 'milk')
   assert.match((await call('forward', { id: 'INBOX:1', to: ['otto@example.org'], attachments: [mine] })).text, /^Sent\./)
   const { raw: sent } = server.sent[0]
   assert.equal(of(sent, 'Subject'), '=?UTF-8?B?RndkOiDQn9GA0LjQstC10YI=?=')
-  for (const part of ['JVBERi0=', 'UEsDBA==', 'filename=list.txt']) assert.ok(sent.includes(part), part)
+  for (const part of ['JVBERi0=', 'UEsDBA==', 'filename="milk, eggs.txt"']) assert.ok(sent.includes(part), part)
 })
 
 test('an answer goes to the right people, belongs to the conversation, and is in Sent', async () => {
@@ -240,17 +240,34 @@ test('an answer goes to the right people, belongs to the conversation, and is in
   assert.deepEqual([of(first.raw, 'To'), of(first.raw, 'Subject'), of(first.raw, 'In-Reply-To')], ['wren@work.example.org', 'Re: Dinner', '<Dinner@x>'])
   assert.equal(of(first.raw, 'References'), '<a@x> <b@x> <Dinner@x>')
   assert.deepEqual(server.subjects('Sent'), ['Re: Dinner'])
+  assert.deepEqual([...server.folders.get('Sent')!.mails[0].flags], ['\\Seen'])
   assert.deepEqual([...server.folders.get('INBOX')!.mails[0].flags], ['\\Answered'])
   // more to say to them
   await call('reply', { id: 'Sent:1', body: 'At eight' })
   assert.deepEqual(server.sent[1].to, ['wren@work.example.org'])
   assert.deepEqual((await ids({ thread: 'INBOX:1' })).sort(), ['INBOX:1', 'Sent:1', 'Sent:2'])
 
+  await call('send', { to: ['"Juniper, Otto" <otto@example.org>'], cc: 'wren@example.org, fern@example.org', subject: 'Dinner', body: 'At eight' })
+  assert.deepEqual(server.sent.pop()!.to, ['otto@example.org', 'wren@example.org', 'fern@example.org'])
+
   await call('draft', { replyToId: 'INBOX:1', body: 'Maybe' })
   const draft = server.folders.get('Drafts')!.mails[0]
   assert.equal(of(draft.raw.toString(), 'In-Reply-To'), '<Dinner@x>')
   assert.deepEqual([...draft.flags], ['\\Draft', '\\Seen'])
   assert.equal(server.sent.length, 2)
+})
+
+test('what the owner is asked says whom an answer goes to', async () => {
+  await connect()
+  const asks = (name: string, args: unknown) => email.native!.tools().find((t) => t.name === name)!.describe!(args)
+  server.add(mail('Dinner', { 'Reply-To': 'wren@work.example.org' }))
+  assert.equal(asks('reply', { id: 'INBOX:1', body: 'Yes' }), 'Reply to an email: Yes')
+  await ids()
+  assert.equal(asks('reply', { id: 'INBOX:1', body: 'Yes' }), 'Reply to wren@work.example.org: Yes')
+  server.add(mail('Lunch'))
+  await call('read', { id: 'INBOX:2' })
+  assert.equal(asks('reply', { id: 'INBOX:2', body: 'Yes', replyAll: true }), 'Reply to wren@example.org and everybody else: Yes')
+  assert.equal(asks('forward', { id: 'INBOX:1', to: ['otto@example.org'] }), 'Forward “Dinner” to otto@example.org')
 })
 
 test('it says who didn’t get it, and keeps one copy', async () => {
@@ -276,6 +293,9 @@ test('moving: also on a server that can only copy, and never away without a copy
   assert.match((await call('trash', { ids: ['Trips:1'] })).text, /^Moved 1 message to Trash/)
   assert.ok((await call('move', { ids: ['Trash:1'], folder: 'nope' })).error)
   assert.deepEqual(server.subjects('Trash'), ['Flight'])
+  // it was INBOX:1 until it was moved
+  assert.match((await call('trash', { ids: ['INBOX:1'] })).text, /^Moved 0 messages to Trash\. 1 is not there any more/)
+  assert.match((await call('mark', { ids: ['Trash:1', 'Trash:9'], read: true })).text, /^Updated 1 message\. 1 is not/)
 })
 
 test('Gmail: from All Mail a folder is a label, and the inbox is one, too', async () => {
@@ -291,6 +311,20 @@ test('Gmail: from All Mail a folder is a label, and the inbox is one, too', asyn
   assert.equal(stores.length, 2)
   assert.match(stores[0], /^UID STORE 1 \+X-GM-LABELS\S* \(?"?Trips/)
   assert.match(stores[1], /^UID STORE 1 -X-GM-LABELS\S* \(?"?\\\\?Inbox/)
+  // it's there already
+  assert.match((await call('move', { ids: ['INBOX:1'], folder: 'inbox' })).text, /^Moved 0/)
+  assert.deepEqual(server.subjects('INBOX'), ['Flight'])
+  // what they write from another address of theirs isn't news
+  const news: ConnectorEvent[] = []
+  const look = () => email.events!.poll((e) => news.push(e), new AbortController().signal)
+  await look()
+  server.add(mail('Mine', { From: 'sam@work.example.com' }), { folder: 'All', labels: ['\\Sent'] })
+  server.add(mail('Hotel'), { folder: 'All', labels: ['\\Inbox'] })
+  await look()
+  assert.deepEqual(
+    news.map((e) => e.data.subject),
+    ['Hotel'],
+  )
   // it keeps what's sent itself
   await call('send', { to: ['wren@example.org'], subject: 'A', body: 'a' })
   assert.deepEqual(server.subjects('Sent'), [])

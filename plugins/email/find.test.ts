@@ -20,7 +20,7 @@ test('the well-known ones are known by their domain, without asking anybody', as
     imap: { host: 'imap.gmail.com', port: 993, ssl: true },
     smtp: { host: 'smtp.gmail.com', port: 465, ssl: true },
     page: 'https://myaccount.google.com/apppasswords',
-    needs: 'Your Google account needs 2-Step Verification for it.',
+    help: 'One made just for igor. It needs 2-Step Verification.',
     login: undefined,
   })
   const name = async (address: string) => {
@@ -46,6 +46,8 @@ test('a domain of one’s own is where its mail goes', async () => {
   assert.equal(((await goesTo('mx01.mail.icloud.com')) as any).login, 'iCloud address')
   assert.match(String(await goesTo('example-com.mail.protection.outlook.com')), /Microsoft/)
   assert.match(String(await goesTo('mail.protonmail.ch')), /Proton/)
+  assert.equal(((await goesTo('mx-biz.mail.am0.yahoodns.net')) as any).name, 'Yahoo Mail')
+  assert.equal(((await goesTo('mx-aol.mail.gm0.yahoodns.net')) as any).name, 'AOL')
   assert.deepEqual(asked, [])
 })
 
@@ -71,6 +73,9 @@ test('the domain’s own word, then Thunderbird’s list, also for who runs its 
   assert.equal(((await findService('sam@example.test')) as any).imap.host, 'imap.host.test')
   net4mail.text = async (url) => (url === 'https://autoconfig.thunderbird.net/v1.1/host.test' ? listing('outlook.office365.com') : null)
   assert.match(String(await findService('sam@example.test')), /Microsoft/)
+  // a well-known one after all
+  net4mail.text = async (url) => (url === 'https://autoconfig.thunderbird.net/v1.1/host.test' ? listing('imap.mail.yahoo.com') : null)
+  assert.match(((await findService('sam@example.test')) as any).page, /yahoo/)
 })
 
 test('a server that wouldn’t hide the password is none', async () => {
@@ -90,6 +95,8 @@ test('what the domain’s DNS says', async () => {
     imap: { host: 'in.example.test', port: 993, ssl: true },
     smtp: { host: 'out.example.test', port: 587, ssl: false },
   })
+  says['_submission._tcp.example.test'].port = 465
+  assert.equal(((await findService('sam@example.test')) as any).smtp.ssl, true)
 })
 
 test('a server is one when a mail server answers there, with a certificate that’s right', async () => {

@@ -4,7 +4,7 @@ import { broken, builtin, errMsg, portOpen, readValues, ready, signedOut, type H
 import type { ConnectFlow } from '@server/flow'
 import { logger } from '@server/log'
 import { hangUp, imapClient, isRefusal, mailbox, smtpClient, Trouble, type Account, type Door, type Login, type Place } from '../mail/box'
-import { closedHost, findService, net4mail, openDoor, type Service } from './find'
+import { closedHost, findService, knownHost, net4mail, openDoor, type Service } from './find'
 import icon from './icon.svg' with { type: 'text' }
 import manifest from './igor.json'
 
@@ -58,7 +58,7 @@ async function health(): Promise<Health> {
   if (!now) return signedOut('Signed out.')
   if (box.refused()) return box.check()
   const { host, port } = now.service.imap
-  return (await portOpen(host, port)) ? ready : unreachable(now.service.name)
+  return (await portOpen(host, port, 2_500)) ? ready : unreachable(now.service.name)
 }
 
 // ── connecting it ──────────────────────────────────────────────────────────────────────────────
@@ -86,7 +86,10 @@ async function tryIt(at: Service, a: Login, address: string): Promise<{ name: st
       log.warn(`connecting: ${where}: ${errMsg(e)}`)
       return { wrong: /certificate|self.signed/i.test(errMsg(e)) ? `${where} has a certificate igor can’t trust.` : `Can’t reach ${where} right now.` }
     }
-    return { wrong: at.page ? `${at.name} didn’t accept that. It has to be an app password, not your usual one.` : `${where} didn’t accept that.`, refused: true as const }
+    return {
+      wrong: at.page ? `${at.name} didn’t accept that. It has to be an app password, not your usual one.` : `${where} didn’t accept that. Some services want an app password.`,
+      refused: true as const,
+    }
   }
 }
 
@@ -139,7 +142,9 @@ async function askServers(flow: ConnectFlow, address: string, now?: Service): Pr
       choices: [OTHER],
     })
     if (v.choice) return null
-    ;({ imap, smtp } = v)
+    ;[imap, smtp] = [v.imap.toLowerCase(), v.smtp.toLowerCase()]
+    const known = knownHost(imap)
+    if (known) return known
     const closed = closedHost(imap)
     const [i, s] = closed ? [] : await Promise.all([openDoor([imap], 'imap'), openDoor([smtp], 'smtp')])
     if (i && s) return { name: i.host, imap: i, smtp: s }
@@ -153,24 +158,24 @@ async function connect(flow: ConnectFlow) {
   // only its password stopped working
   let service = before && box.refused() ? before.service : null
   let error: string | undefined
-  /** the login may be another one than the address */
-  let asksLogin = false
+  /** maybe the login isn't the address */
+  let doubt = false
   for (;;) {
     if (!service) {
       ;({ address, service } = await askAddress(flow, address))
       user = service.login ? '' : (service.user ?? address)
-      asksLogin = !!service.login
+      doubt = false
       error = undefined
     }
-    const { page } = service
+    const { page, login } = service
+    const asksLogin = doubt || !!login
     const v = await flow.ask({
       title: `Sign in to ${service.name}`,
-      detail: service.needs,
       action: page ? { label: 'Get one', url: page } : undefined,
       error,
       fields: [
-        ...(asksLogin ? [{ key: 'user', label: service.login ?? 'Username', kind: 'text' as const, value: user }] : []),
-        { key: 'password', label: page ? 'App password' : 'Password', kind: 'secret', help: page && 'One made just for igor, not your usual password.' },
+        ...(asksLogin ? [{ key: 'user', label: login ?? 'Username', kind: 'text' as const, value: user }] : []),
+        { key: 'password', label: page ? 'App password' : 'Password', kind: 'secret', help: page && (service.help ?? 'One made just for igor, not your usual password.') },
       ],
       choices: [OTHER, ...(page ? [] : [{ id: 'servers', label: 'Other servers' }])],
     })
@@ -189,7 +194,7 @@ async function connect(flow: ConnectFlow) {
     const is = await tryIt(service, { user, password }, address)
     if ('wrong' in is) {
       error = is.wrong
-      asksLogin ||= !!is.refused && !page
+      doubt ||= !!is.refused && !page
       continue
     }
     // another mailbox: new mail counts from now

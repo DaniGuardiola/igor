@@ -11,8 +11,8 @@ export interface Service extends Place {
   name: string
   /** its page for app passwords; none: it takes the usual password */
   page?: string
-  /** what one needs to get one there */
-  needs?: string
+  /** what's good to know about that, beside the field */
+  help?: string
   /** what the login is called, when it isn't the address */
   login?: string
   /** what it signs in with, when that isn't the whole address */
@@ -38,7 +38,7 @@ const KNOWN: { domain: RegExp; mx?: RegExp; is: Service }[] = [
   {
     domain: /^(gmail|googlemail)\.com$/,
     mx: /\.(google|googlemail)\.com$/,
-    is: service('Gmail', 'imap.gmail.com', 'smtp.gmail.com', 465, { page: 'https://myaccount.google.com/apppasswords', needs: 'Your Google account needs 2-Step Verification for it.' }),
+    is: service('Gmail', 'imap.gmail.com', 'smtp.gmail.com', 465, { page: 'https://myaccount.google.com/apppasswords', help: 'One made just for igor. It needs 2-Step Verification.' }),
   },
   {
     domain: /^(icloud|me|mac)\.com$/,
@@ -46,13 +46,15 @@ const KNOWN: { domain: RegExp; mx?: RegExp; is: Service }[] = [
     is: service('iCloud Mail', 'imap.mail.me.com', 'smtp.mail.me.com', 587, { page: 'https://account.apple.com/account/manage/section/security', login: 'iCloud address' }),
   },
   {
-    domain: /^(aol|aim)\.(com|co\.uk|de|fr)$/,
+    domain: /^((aol|aim)\.(com|co\.uk|de|fr)|verizon\.net)$/,
+    mx: /^mx-aol\./,
     is: service('AOL', 'imap.aol.com', 'smtp.aol.com', 465, { page: 'https://login.aol.com/myaccount/security/app-password' }),
   },
   {
     // Yahoo Japan is another company
     domain: /^(yahoo\.(?!co\.jp$)[a-z.]+|ymail\.com|rocketmail\.com|myyahoo\.com)$/,
-    mx: /\.yahoodns\.net$/,
+    // the rest of yahoodns.net are providers with servers of their own
+    mx: /^mx-biz\..*\.yahoodns\.net$/,
     is: service('Yahoo Mail', 'imap.mail.yahoo.com', 'smtp.mail.yahoo.com', 465, { page: 'https://login.yahoo.com/myaccount/security/app-password' }),
   },
   {
@@ -74,6 +76,8 @@ const CLOSED: { domain: RegExp; mx: RegExp; why: string }[] = [
 ]
 /** also when the owner types the servers */
 export const closedHost = (host: string) => (/(^|\.)(outlook|office365)\.com$/.test(host) ? CLOSED[0].why : null)
+
+export const knownHost = (host: string) => KNOWN.find((k) => k.is.imap.host === host)?.is
 
 const quiet = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
 
@@ -102,7 +106,7 @@ export async function findService(address: string): Promise<Service | string | n
     ...[domain, ...bases].map((d) => quiet(listed(`https://autoconfig.thunderbird.net/v1.1/${d}`, address))),
   ])
   const found = said.find((s) => s) ?? (await usual(domain, hosts[0]))
-  return found && (closedHost(found.imap.host) ?? found)
+  return found && (closedHost(found.imap.host) ?? knownHost(found.imap.host) ?? found)
 }
 
 /** Thunderbird's format, which many also have for their own domain */
@@ -121,14 +125,15 @@ async function listed(url: string, address: string): Promise<Service | null> {
   const smtp = door('outgoingServer', 'smtp')
   if (!imap || !smtp) return null
   const name = /<displayShortName>\s*([^<]{1,30}?)\s*</.exec(xml!)?.[1]
-  return { name: name && !name.includes('%') ? name : imap.door.host, imap: imap.door, smtp: smtp.door, user: imap.user || undefined }
+  return { name: name && !name.includes('%') ? name.replace('&amp;', '&') : imap.door.host, imap: imap.door, smtp: smtp.door, user: imap.user || undefined }
 }
 
 /** RFC 6186 and 8314: the domain's own DNS names its servers */
 async function announced(domain: string): Promise<Service | null> {
   const ask = async (name: string, ssl: boolean): Promise<Door | null> => {
     const [r] = (await quiet(net4mail.srv(`${name}._tcp.${domain}`))) ?? []
-    return r?.name && r.name !== '.' ? { host: r.name.toLowerCase(), port: r.port, ssl } : null
+    // some name 465 under _submission, and there it's TLS all the same
+    return r?.name && r.name !== '.' ? { host: r.name.toLowerCase(), port: r.port, ssl: ssl || at('', r.port).ssl } : null
   }
   const [imaps, imap, submissions, submission] = await Promise.all([ask('_imaps', true), ask('_imap', false), ask('_submissions', true), ask('_submission', false)])
   const [i, s] = [imaps ?? imap, submissions ?? submission]

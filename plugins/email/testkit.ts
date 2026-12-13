@@ -60,7 +60,7 @@ const envelope = (m: Mail) =>
   `(${[
     quote(header(m, 'Date')),
     quote(header(m, 'Subject')),
-    ...['From', 'From', 'From', 'To', 'Cc', 'Bcc'].map((h) => addresses(header(m, h))),
+    ...['From', 'From', 'Reply-To', 'To', 'Cc', 'Bcc'].map((h) => addresses(header(m, h) || (h === 'Reply-To' ? header(m, 'From') : ''))),
     quote(header(m, 'In-Reply-To')),
     quote(header(m, 'Message-ID')),
   ].join(' ')})`
@@ -146,9 +146,9 @@ export async function mailServer(capabilities = 'MOVE UIDPLUS SPECIAL-USE LIST-S
     folder(name: string, use = '') {
       folders.set(name, { use, validity: folders.size + 1, next: 1, mails: [] })
     },
-    add(raw: string | Buffer, { folder = 'INBOX', flags = [] as string[], at = new Date() } = {}) {
+    add(raw: string | Buffer, { folder = 'INBOX', flags = [] as string[], labels = [] as string[], at = new Date() } = {}) {
       const f = folders.get(folder)!
-      const mail: Mail = { uid: f.next++, flags: new Set(flags), labels: new Set(), at, raw: Buffer.from(raw) }
+      const mail: Mail = { uid: f.next++, flags: new Set(flags), labels: new Set(labels), at, raw: Buffer.from(raw) }
       f.mails.push(mail)
       return mail
     },
@@ -237,6 +237,8 @@ export async function mailServer(capabilities = 'MOVE UIDPLUS SPECIAL-USE LIST-S
           say(`* ${open.told} EXISTS`)
           say(`* OK [UIDVALIDITY ${folder.validity}] ok`)
           say(`* OK [UIDNEXT ${folder.next}] ok`)
+          say(`* OK [PERMANENTFLAGS (${command === 'SELECT' ? '\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*' : ''})] ok`)
+          done = command === 'SELECT' ? '[READ-WRITE] done' : '[READ-ONLY] done'
           return null
         }
         case 'APPEND':
@@ -266,6 +268,8 @@ export async function mailServer(capabilities = 'MOVE UIDPLUS SPECIAL-USE LIST-S
               const part = (text: Buffer) => `${what.replace('.PEEK', '')} {${text.length}}\r\n${text.toString('latin1')}`
               if (what === 'UID') return `UID ${m.uid}`
               if (what === 'FLAGS') return `FLAGS (${[...m.flags].join(' ')})`
+              if (what === 'X-GM-MSGID') return `X-GM-MSGID ${m.uid}`
+              if (what === 'X-GM-LABELS') return `X-GM-LABELS (${[...m.labels].map(quote).join(' ')})`
               if (what === 'INTERNALDATE') return `INTERNALDATE "${internalDate(m.at)}"`
               if (what === 'ENVELOPE') return `ENVELOPE ${envelope(m)}`
               const fields = /HEADER\.FIELDS \(([^)]*)\)/i.exec(what)?.[1].split(' ')

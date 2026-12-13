@@ -172,18 +172,21 @@ const plainAddrs = (a: AddressObject | AddressObject[] | undefined) =>
 
 function dayStart(s: unknown, name: string): Date | undefined {
   if (s === undefined || s === null || s === '') return undefined
-  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error(`${name} must be a date like 2026-12-01.`)
-  return new Date(`${s}T00:00:00Z`)
+  const day = new Date(`${String(s)}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s)) || Number.isNaN(day.getTime())) throw new Error(`${name} must be a date like 2026-12-01.`)
+  return day
 }
 
-function asList(v: unknown): string[] {
-  if (v === undefined || v === null || v === '') return []
-  return (Array.isArray(v) ? v : [v])
-    .map(String)
-    .flatMap((s) => s.split(','))
-    .map((s) => s.trim())
+/** not cut at commas: names of people and files have some, and nodemailer knows which are between two addresses */
+const asList = (v: unknown): string[] =>
+  [v ?? []]
+    .flat()
+    .map((s) => String(s).trim())
     .filter(Boolean)
-}
+
+/** the addresses in it */
+type Whom = Record<'from' | 'replyTo' | 'to' | 'cc', string[]>
+const whom = (p: ParsedMail): Whom => ({ from: plainAddrs(p.from), replyTo: plainAddrs(p.replyTo), to: plainAddrs(p.to), cc: plainAddrs(p.cc) })
 
 const unnamed = (index: number) => `attachment-${index}`
 
@@ -231,6 +234,9 @@ async function inFolder<T>(c: ImapFlow, folder: string, readOnly: boolean, fn: (
     lock.release()
   }
 }
+
+/** with that folder open: in one that's only open for reading imapflow leaves out the flags */
+const put = (c: ImapFlow, folder: string, raw: Buffer, flags: string[]) => inFolder(c, folder, false, () => c.append(folder, raw, flags))
 
 async function find(c: ImapFlow, q: SearchObject): Promise<number[]> {
   const uids = await c.search(q, { uid: true })
@@ -395,6 +401,17 @@ export function mailbox(way: Way) {
     if (c) await hangUp(c)
   }
 
+  /** whom an answer to an email goes to and what it's about, of those an assistant saw: what the owner is asked says it */
+  const shown = new Map<string, { to: string; subject: string }>()
+  function show(id: string, to: string[], subject = '') {
+    if (shown.size > 5000) shown.clear()
+    shown.set(id, { to: to.join(', '), subject })
+  }
+  function showListed(id: string, e: Seen['envelope']) {
+    const by = (list: MessageAddressObject[] = []) => list.flatMap((x) => x.address ?? [])
+    show(id, answerTo({ from: by(e?.from), replyTo: by(e?.replyTo), to: by(e?.to), cc: [] }, false).to, e?.subject)
+  }
+
   // ── reading ──────────────────────────────────────────────────────────────────────────────────
   /** Where to look when nobody says where: the folder with everything in it, or each that has something, but spam and trash. */
   async function everywhere(c: ImapFlow): Promise<string[]> {
@@ -455,7 +472,8 @@ export function mailbox(way: Way) {
       for (const folder of new Set(page.map((m) => m.folder))) {
         const uids = page.filter((m) => m.folder === folder).map((m) => m.uid)
         await inFolder(c, folder, true, async () => {
-          for await (const m of c.fetch(uids, { uid: true, envelope: true, flags: true, internalDate: true }, { uid: true }))
+          for await (const m of c.fetch(uids, { uid: true, envelope: true, flags: true, internalDate: true }, { uid: true })) {
+            showListed(`${folder}:${m.uid}`, m.envelope)
             items.set(`${folder}:${m.uid}`, {
               id: `${folder}:${m.uid}`,
               date: m.internalDate ? new Date(m.internalDate).toISOString() : null,
@@ -466,6 +484,7 @@ export function mailbox(way: Way) {
               ...(m.flags?.has('\\Flagged') ? { flagged: true } : {}),
               messageId: m.envelope?.messageId,
             })
+          }
         })
       }
       return {
@@ -485,6 +504,7 @@ export function mailbox(way: Way) {
     const parsed = await simpleParser(m.source)
     // mailparser only turns HTML into text when there's nothing beside it, not when it comes with an attachment or a picture
     if (parsed.html && !parsed.text?.trim()) parsed.text = (await simpleParser(`Content-Type: text/html; charset=utf-8\r\n\r\n${parsed.html}`)).text
+    show(String(id), answerTo(whom(parsed), false).to, parsed.subject)
     return { parsed, unread: !m.flags?.has('\\Seen'), came: m.internalDate }
   }
 
@@ -588,7 +608,7 @@ export function mailbox(way: Way) {
         const sent = await folderFor(c, '\\Sent', 'Sent')
         // some do it themselves
         const there = await inFolder(c, sent, true, () => c.search({ header: { 'message-id': String(msg.messageId) } }, { uid: true }))
-        if (!there || !there.length) await c.append(sent, raw, ['\\Seen'])
+        if (!there || !there.length) await put(c, sent, raw, ['\\Seen'])
       })
       return ''
     } catch (e) {
@@ -612,16 +632,15 @@ export function mailbox(way: Way) {
   }
 
   /** whom an answer goes to; one to an email of one's own goes to the same people again */
-  function answerTo(p: ParsedMail, all: boolean) {
+  function answerTo(p: Whom, all: boolean) {
     const me = way.account()!.address.toLowerCase()
     const others = (list: string[], not: string[] = []) => list.filter((x, i) => ![me, ...not].includes(x.toLowerCase()) && list.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i)
-    const from = plainAddrs(p.from)
-    const mine = from.some((x) => x.toLowerCase() === me)
-    const first = mine ? plainAddrs(p.to) : plainAddrs(p.replyTo).length ? plainAddrs(p.replyTo) : from
+    const mine = p.from.some((x) => x.toLowerCase() === me)
+    const first = mine ? p.to : p.replyTo.length ? p.replyTo : p.from
     const to = others(first).length ? others(first) : first
     const cc = all
       ? others(
-          [...plainAddrs(p.to), ...plainAddrs(p.cc)],
+          [...p.to, ...p.cc],
           to.map((x) => x.toLowerCase()),
         )
       : []
@@ -631,7 +650,7 @@ export function mailbox(way: Way) {
   async function reply(a: any) {
     const { parsed } = await fetchParsed(a.id)
     const said = await sendMail({
-      ...answerTo(parsed, !!a.replyAll),
+      ...answerTo(whom(parsed), !!a.replyAll),
       ...answers(parsed),
       subject: answerSubject(parsed),
       text: String(a.body ?? ''),
@@ -668,7 +687,7 @@ export function mailbox(way: Way) {
     const p = a.replyToId ? (await fetchParsed(a.replyToId)).parsed : null
     const raw = await written({
       from: own(),
-      ...(p ? { ...answerTo(p, false), ...answers(p) } : {}),
+      ...(p ? { ...answerTo(whom(p), false), ...answers(p) } : {}),
       ...(a.to || !p ? { to: asList(a.to) } : {}),
       cc: asList(a.cc),
       subject: a.subject || !p ? String(a.subject ?? '') : answerSubject(p),
@@ -677,10 +696,14 @@ export function mailbox(way: Way) {
     })
     return withImap(async (c) => {
       const drafts = await folderFor(c, '\\Drafts', 'Drafts')
-      const res = await c.append(drafts, raw, ['\\Draft', '\\Seen'])
+      const res = await put(c, drafts, raw, ['\\Draft', '\\Seen'])
       return `Draft saved in ${drafts}${res && res.uid ? ` (id ${drafts}:${res.uid})` : ''}. ${ownerName()} can review and send it from ${way.name()}.`
     })
   }
+
+  /** an email's id is another one in another folder, and servers say OK to those that are gone */
+  const stillThere = (c: ImapFlow, uids: number[]) => find(c, { uid: uids.join(',') })
+  const missing = (n: number) => (n ? ` ${n} ${n === 1 ? 'is' : 'are'} not there any more: moved emails have new ids, so search again.` : '')
 
   // ── filing ───────────────────────────────────────────────────────────────────────────────────
   async function move(a: any) {
@@ -690,10 +713,14 @@ export function mailbox(way: Way) {
 
   async function moveTo(c: ImapFlow, ids: unknown, target: { path: string; specialUse?: string }) {
     let moved = 0
-    for (const [folder, uids] of groupIds(ids)) {
-      if (folder === target.path && !isGmail(c)) continue
+    let gone = 0
+    for (const [folder, asked] of groupIds(ids)) {
       const here = withUse(isGmail(c) ? await c.list() : [], '\\All')?.path === folder
+      if (folder === target.path && !here) continue
+      let uids = asked
       const ok = await inFolder(c, folder, false, async () => {
+        uids = await stillThere(c, asked)
+        if (!uids.length) return true
         // in Gmail's "All Mail" folders are labels, and being in the inbox is one, too
         if (here && !['\\Trash', '\\Junk'].includes(target.specialUse ?? '')) {
           const labels = (how: 'messageFlagsAdd' | 'messageFlagsRemove', label: string) => c[how](uids, [label], { uid: true, useLabels: true })
@@ -704,32 +731,37 @@ export function mailbox(way: Way) {
         // imapflow would do the second also after the first failed
         return (await c.messageCopy(uids, target.path, { uid: true })) && c.messageDelete(uids, { uid: true })
       })
-      if (!ok) throw new Error(`${moved ? `${moved} moved, but ` : ''}${way.name()} didn't move ${uids.length === 1 ? 'that' : 'those'} from ${folder} to ${target.path}.`)
+      if (!ok) throw new Error(`${moved ? `${moved} moved, but ` : ''}${way.name()} didn't move ${asked.length === 1 ? 'that' : 'those'} from ${folder} to ${target.path}.`)
       moved += uids.length
+      gone += asked.length - uids.length
     }
-    return `Moved ${moved} message${moved === 1 ? '' : 's'} to ${target.path}.`
+    return `Moved ${moved} message${moved === 1 ? '' : 's'} to ${target.path}.${missing(gone)}`
   }
 
   const trash = (a: any) =>
     withImap(async (c) => {
       const target = await folderFor(c, '\\Trash', 'Trash')
-      return `${await moveTo(c, a.ids, { path: target, specialUse: '\\Trash' })} They can be moved back from there.`
+      return moveTo(c, a.ids, { path: target, specialUse: '\\Trash' })
     })
 
   async function mark(a: any) {
     if (a.read === undefined && a.flagged === undefined) throw new Error('Pass read and/or flagged.')
     return withImap(async (c) => {
       let n = 0
-      for (const [folder, uids] of groupIds(a.ids)) {
+      let gone = 0
+      for (const [folder, asked] of groupIds(a.ids)) {
         await inFolder(c, folder, false, async () => {
+          const uids = await stillThere(c, asked)
+          n += uids.length
+          gone += asked.length - uids.length
+          if (!uids.length) return
           if (a.read === true) await c.messageFlagsAdd(uids, ['\\Seen'], { uid: true })
           if (a.read === false) await c.messageFlagsRemove(uids, ['\\Seen'], { uid: true })
           if (a.flagged === true) await c.messageFlagsAdd(uids, ['\\Flagged'], { uid: true })
           if (a.flagged === false) await c.messageFlagsRemove(uids, ['\\Flagged'], { uid: true })
         })
-        n += uids.length
       }
-      return `Updated ${n} message${n === 1 ? '' : 's'}.`
+      return `Updated ${n} message${n === 1 ? '' : 's'}.${missing(gone)}`
     })
   }
 
@@ -753,7 +785,8 @@ export function mailbox(way: Way) {
           if (r && typeof r === 'object' && 'content' in (r as object)) return r as any
           return json(r)
         } catch (e) {
-          return fail(errMsg(e))
+          // what the server said; imapflow only says that a command failed
+          return fail((e as { responseText?: string }).responseText || errMsg(e))
         }
       },
     }
@@ -817,7 +850,7 @@ export function mailbox(way: Way) {
       { id: { type: 'string' }, body: { type: 'string' }, replyAll: { type: 'boolean' }, attachments: attachSchema },
       ['id', 'body'],
       reply,
-      (a) => `Reply${a.replyAll ? ' to all' : ''} to email ${a.id}: ${String(a.body ?? '').slice(0, 80)}`,
+      (a) => `Reply to ${shown.get(a.id)?.to || 'an email'}${a.replyAll ? ' and everybody else' : ''}: ${String(a.body ?? '').slice(0, 80)}`,
     ),
     tool(
       'forward',
@@ -832,7 +865,7 @@ export function mailbox(way: Way) {
       },
       ['id', 'to'],
       forward,
-      (a) => `Forward email ${a.id} to ${asList(a.to).join(', ')}`,
+      (a) => `Forward ${shown.get(a.id)?.subject ? `“${shown.get(a.id)!.subject}”` : 'an email'} to ${asList(a.to).join(', ')}`,
     ),
     tool(
       'draft',
@@ -885,10 +918,12 @@ export function mailbox(way: Way) {
         if (from >= now[1]) continue
         signal.throwIfAborted()
         await inFolder(c, path, true, async () => {
-          for await (const m of c.fetch(`${from}:${now[1] - 1}`, { uid: true, flags: true, envelope: true, internalDate: true, headers: ['references', 'in-reply-to'] }, { uid: true })) {
-            if (m.flags?.has('\\Draft')) continue
+          for await (const m of c.fetch(`${from}:${now[1] - 1}`, { uid: true, flags: true, labels: true, envelope: true, internalDate: true, headers: ['references', 'in-reply-to'] }, { uid: true })) {
+            // Gmail has what was sent in the same folder, maybe from another address of theirs
+            if (m.flags?.has('\\Draft') || m.labels?.has('\\Sent')) continue
             // filed there from elsewhere, it's as old as it was
             if (!(known && all.length === 1) && m.internalDate && new Date(m.internalDate).getTime() < last.at - SLACK) continue
+            showListed(`${path}:${m.uid}`, m.envelope)
             const e = mailEvent(ID, m, path, me.address)
             if (e && !last.seen.includes(String(e.data.messageId))) events.push(e)
           }
@@ -932,6 +967,7 @@ export function mailbox(way: Way) {
       life++
       refused = null
       opening = null
+      shown.clear()
       return closeSession()
     },
   }
