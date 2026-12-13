@@ -59,53 +59,41 @@ func typed(_ text: String) -> String {
         return a.url.absoluteString + (a.code.map { " code \($0)" } ?? "")
     } catch { return (error as! Complaint).text }
 }
-for (text, want) in [
-    ("igor.example.com", "https://igor.example.com"), ("  IGOR.Example.com/settings?x=1#y \n", "https://igor.example.com"), ("https://igor.example.com:443/", "https://igor.example.com"),
-    ("igor.example.com:8443", "https://igor.example.com:8443"), ("http://igor.example.com", "https://igor.example.com"), ("http://igor.example.com:80/a", "https://igor.example.com"),
-    ("localhost:7421", "http://localhost:7421"), ("127.0.0.1:7421", "http://127.0.0.1:7421"), ("http://[::1]:7421", "http://[::1]:7421"), ("HTTP://LOCALHOST:7420/?code=aB_-9", "http://localhost:7420 code aB_-9"),
-    ("http://localhost:7420/?code=a%2Fb", "http://localhost:7420"), ("http://192.168.1.4:7420", "http://192.168.1.4:7420"), ("http://studio.local", "http://studio.local"), ("studio.local", "https://studio.local"),
-    ("bücher.example", "https://xn--bcher-kva.example"),
-] { same(typed(text), want, text) }
-for text in ["", " ", "my igor", "https://", "ftp://igor.example.com", "file:///etc/passwd", "javascript:alert(1)", "igor-app://choose", "igor..com", ".com", "http://1.2.3", "http://0x7f000001", "http://2130706433", "igor.example.com:99999", "http://[::g]", "a'b.com"] {
-    same(typed(text), "That isn’t a web address. igor’s address looks like igor.example.com.", text)
-}
-same(typed("https://me:secret@igor.example.com"), "Leave the name and password out of the address. igor’s address looks like igor.example.com.")
-same(typed("http://igor.example.com:8080"), "Outside your own network, igor’s address has to start with https://.")
-same(typed("http://8.8.8.8:8080"), "Outside your own network, igor’s address has to start with https://.")
+/// what igor's other apps are tried on, too (src/shared/address.json)
+let list = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [String: Any]
+let words = list["words"] as! [String: String]
+for c in list["typed"] as! [[String: String]] { same(typed(c["typed"]!), words[c["is"]!] ?? c["is"]!, c["typed"]!) }
+same(typed("HTTP://LOCALHOST:7420/?code=aB_-9"), "http://localhost:7420 code aB_-9", "the link that igor open prints")
+same(typed("http://localhost:7420/?code=a%2Fb"), "http://localhost:7420")
 for host in ["localhost", "127.1.2.3", "::1", "[::1]", "10.0.0.1", "172.31.0.1", "192.168.0.1", "169.254.1.1", "100.100.1.1", "fe80::1", "fd00::1", "nas", "nas.local"] { same(isPrivate(host), true, host) }
 for host in ["example.com", "a.localhost", "172.32.0.1", "100.128.0.1", "1.1.1.1", "2606:4700::1", "localhost.example.com", "local.example"] { same(isPrivate(host), false, host) }
 
 // what an address says
-let asked = URL(string: "https://igor.example.com/api/service")!, nothing = Data()
-let service = Data(#"{"version":"1","background":true,"startsAtLogin":true,"address":"http://localhost:7420","publicUrl":null,"viewUrl":null,"working":false,"busy":null}"#.utf8)
-func says(_ code: Int, _ location: String? = nil, _ body: Data = nothing, from url: URL = asked) -> Answer { Answer(code, location: location, body, from: url) }
-if case .igor(let status) = says(200, nil, service) { same(status.background, true) } else { same("no igor", "igor") }
-same(says(200, nil, Data("<html>".utf8)), .other)
-same(says(200, nil, Data(#"{"ok":true}"#.utf8)), .other)
-same(says(404), .other)
-same(says(302, "https://team.cloudflareaccess.com/cdn-cgi/access/login/igor.example.com?kid=1&redirect_url=%2Fapi%2Fservice"), .signIn)
-same(says(403, nil, Data("<html>".utf8)), .signIn)
-same(says(401, nil, Data(#"{"error":"This browser doesn't have igor's key."}"#.utf8)), .noKey)
-same(says(302, "/login"), .other, "igor has no page like that")
-same(says(302, "http://login.example.com/"), .other, "no sign-in that everybody can read")
-same(says(302, nil), .other)
-same(says(301, "https://www.igor.example.com/api/service"), .moved(URL(string: "https://www.igor.example.com")!))
-same(says(301, "https://studio.local/api/service", from: URL(string: "http://studio.local/api/service")!), .moved(URL(string: "https://studio.local")!))
-same(says(301, "https://studio.local/", from: URL(string: "http://studio.local/api/service")!), .moved(URL(string: "https://studio.local")!))
-same(says(301, "http://igor.example.com/api/service"), .other, "not back to http")
-for code in [502, 530] { same(says(code), .nobody, "the way is there, igor isn't") }
+let asked = URL(string: "https://igor.example.com/api/service")!
+var said: [String: Answer] = [:]
+for c in list["answers"] as! [[String: Any]] {
+    let what = c["what"] as! String
+    let response = HTTPURLResponse(url: (c["asked"] as? String).map { URL(string: $0)! } ?? asked, statusCode: c["status"] as! Int, httpVersion: nil, headerFields: c["headers"] as? [String: String])!
+    let answer = Answer(response, try (c["body"] as? String).map { Data($0.utf8) } ?? JSONSerialization.data(withJSONObject: c["body"] ?? [:]))
+    same(String(describing: answer).components(separatedBy: "(")[0], c["is"] as! String, what)
+    if case .moved(let to) = answer { same(to.absoluteString, c["to"] as! String, what) }
+    said[c["is"] as! String] = answer
+}
 same(Answer(URLError(.timedOut)), .nobody)
 same(Answer(URLError(.serverCertificateUntrusted)), .unsafe)
 same(Answer(URLError(.notConnectedToInternet)), .offline)
-same([says(200, nil, service), .signIn, .noKey, .nobody, .other, .offline].map(\.state), [.running, .signedOut, .refusing, .unreachable, .unreachable, .unreachable])
-let far = try! Address(typed: "igor.example.com"), overSsh = try! Address(typed: "localhost:7420"), link = try! Address(typed: "http://localhost:7420/?code=abc")
+let far = try! Address(typed: "igor.example.com:8443"), overSsh = try! Address(typed: "localhost:7420"), link = try! Address(typed: "http://localhost:7420/?code=abc")
+for (answer, word) in [(Answer.closed, "closed"), (.other, "other"), (.moved(asked), "other"), (.nobody, "nobody"), (.offline, "offline"), (.unsafe, "unsafe")] {
+    same(answer.complaint(at: far)?.text, words[word]!.replacingOccurrences(of: "{name}", with: "igor.example.com:8443"), word)
+}
+same(said["igor"]!.complaint(at: far), nil)
 same(Answer.signIn.complaint(at: far), nil)
-same(Answer.noKey.complaint(at: link), nil, "the link signs the window in")
-same(Answer.noKey.complaint(at: overSsh)?.text.contains("igor open"), true)
+same(Answer.closed.complaint(at: link), nil, "the link signs the window in")
+same(Answer.closed.complaint(at: overSsh)?.text.contains("igor open"), true)
 same(Answer.nobody.complaint(at: overSsh)?.text.contains("SSH connection forwards port 7420"), true)
 same(sshHelp(far.url), nil)
-same(Answer.noKey.complaint(at: far)?.text.contains("Web access"), true, "no link works there")
-for answer in [Answer.noKey, .other, .nobody, .unsafe] { same(answer.complaint(at: far)?.text.contains("igor.example.com"), true) }
+same([said["igor"]!, .signIn, .closed, .nobody, .other, .offline].map { $0.state(at: far.url) }, [.running, .signedOut, .unreachable, .unreachable, .unreachable, .unreachable])
+same(Answer.closed.state(at: overSsh.url), .refusing)
 
 // what lets the app in there
 func cookie(_ name: String, _ domain: String, _ value: String = "v", path: String = "/", secure: Bool = false, for seconds: Double = 60) -> HTTPCookie {

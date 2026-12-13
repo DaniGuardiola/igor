@@ -2,8 +2,8 @@
 // Later the same page changes which igor the window shows.
 import { ArrowRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@web/components/ui/button'
-import { Hint, Input, Label } from '@web/components/ui/input'
+import { Button, buttonVariants } from '@web/components/ui/button'
+import { Input } from '@web/components/ui/input'
 import { useSystemThemeSync } from '@web/lib/theme'
 import { Frame, Hello, LEAVE, Part, Screen, useKey } from './frame'
 import { shell, type ShellState } from './shell'
@@ -86,7 +86,7 @@ export function Welcome({ known, state }: { known: ShellState | null; state: Pro
   )
 }
 
-function Elsewhere({ state: { current, machine, hereExists }, error, onHere, onBack }: { state: ShellState; error: string; onHere: () => void; onBack: () => void }) {
+function Elsewhere({ state: { current, hereExists }, error, onHere, onBack }: { state: ShellState; error: string; onHere: () => void; onBack: () => void }) {
   const [address, setAddress] = useState('')
   const [problem, setProblem] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -111,21 +111,11 @@ function Elsewhere({ state: { current, machine, hereExists }, error, onHere, onB
       }}
     >
       <Part>
-        <h1 className="text-[28px] leading-[1.2] font-semibold tracking-[-0.025em] sm:text-[32px]">{current ? 'Connect to an igor' : 'Connect to your igor'}</h1>
-        <p className="mx-auto mt-2.5 max-w-[23rem] text-[15.5px] leading-relaxed text-balance text-muted-foreground">
-          {!current ? 'This app becomes its window.' : current.kind === 'here' ? `This window shows igor on ${machine}.` : `This window is for igor at ${new URL(current.address).host}.`}
-          {current?.kind === 'elsewhere' ? null : (
-            <>
-              <br />
-              {current ? 'That one keeps running.' : 'Nothing gets installed on this Mac.'}
-            </>
-          )}
-        </p>
+        <h1 className="text-[28px] leading-[1.2] font-semibold tracking-[-0.025em] sm:text-[32px]">Connect to your igor</h1>
       </Part>
       <Part className="mt-[clamp(1rem,4dvh,2rem)] text-left">
-        <Label htmlFor="address">Address or link</Label>
         <Input
-          id="address"
+          aria-label="Address"
           ref={field}
           autoFocus
           value={address}
@@ -141,24 +131,21 @@ function Elsewhere({ state: { current, machine, hereExists }, error, onHere, onB
           autoCorrect="off"
           spellCheck={false}
           aria-invalid={!!problem}
-          aria-describedby="address-hint"
         />
         <Problem>{problem}</Problem>
-        <Hint id="address-hint" className="leading-relaxed">
-          In that igor’s Settings, under Web access.{' '}
-          <a className="text-foreground underline underline-offset-2" href={GUIDE} target="_blank" rel="noreferrer">
-            How to get one
-          </a>
-          <br />A link from <code className="text-[12px] text-foreground">igor open</code> works, too.
-        </Hint>
       </Part>
-      <Part className="mt-[clamp(1rem,4dvh,1.75rem)] flex gap-2">
+      <Part className="mt-4 flex gap-2">
         <Button variant="quiet" size="lg" onClick={onBack}>
           Back
         </Button>
         <Button type="submit" size="lg" className="flex-1" loading={connecting} disabled={!address.trim()}>
           Connect
         </Button>
+      </Part>
+      <Part className="mt-4">
+        <a className={buttonVariants({ variant: 'ghost' })} href={GUIDE} target="_blank" rel="noreferrer">
+          Get an address
+        </a>
       </Part>
       {current?.kind === 'elsewhere' ? (
         <Part className="mt-[clamp(1rem,4dvh,1.5rem)] border-t pt-[clamp(1rem,4dvh,1.5rem)]">

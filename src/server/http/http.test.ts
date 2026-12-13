@@ -10,7 +10,7 @@ import { bus, type AppEvent } from '../bus'
 import { getDb } from '../db'
 import { createScheduler } from '../scheduler/scheduler'
 import { settings, updateSettings } from '../config'
-import { startHttp } from './server'
+import { createApp, startHttp } from './server'
 import { startLocalView, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
 import { noKeyError, unauthorizedPage } from './unauthorized'
@@ -154,12 +154,24 @@ test('local requests need the local key; remote ones a valid Access token', asyn
   const r1 = await api('GET', '/api/agents', undefined, remote)
   assert.equal(r1.status, 401)
   assert.match(r1.json.error, /Cloudflare Access/)
+  assert.equal(r1.json.code, 'sign-in', 'how an app knows that it is igor who says no')
   assert.equal((await api('GET', '/api/agents', undefined, { ...remote, 'cf-access-jwt-assertion': await signToken() })).status, 200)
   assert.equal((await api('GET', '/api/agents', undefined, { ...remote, cookie: `a=b; CF_Authorization=${await signToken()}` })).status, 200)
   assert.equal((await api('GET', '/api/agents', undefined, { ...remote, 'cf-access-jwt-assertion': await signToken('other') })).status, 401)
   assert.equal((await api('GET', '/api/agents', undefined, { ...remote, 'cf-access-jwt-assertion': 'garbage' })).status, 401)
   assert.equal((await api('GET', '/api/agents', undefined, { 'cf-ray': 'abc', ...NOKEY })).status, 401)
   assert.equal((await api('GET', '/', undefined, remote)).status, 401)
+})
+
+test('no answer of the API, and no picture, leads somewhere else: the phone would take its sign-in along', async () => {
+  const paths = createApp(k.s, { verifier }).routes.filter((r) => r.method === 'GET' && r.path.startsWith('/api/') && !r.path.includes('*'))
+  assert.ok(paths.length > 40)
+  for (const headers of [K, {}])
+    for (const path of [...paths.map((r) => r.path.replace(/:\w+(\{.*?\})?/g, 'x')), '/avatars/x/y.svg', '/avatars/']) {
+      const res = await fetch(base + path, { headers, redirect: 'manual' })
+      await res.body?.cancel()
+      assert.ok(res.status < 300 || res.status >= 400, `${path}: ${res.status}`)
+    }
 })
 
 test('a service token is nobody: Access lets it through, igor doesn’t', async () => {

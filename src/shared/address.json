@@ -1,0 +1,106 @@
+{
+  "words": {
+    "notAnAddress": "That isn’t an address. It looks like igor.example.com.",
+    "hasPassword": "Leave the name and password out.",
+    "notHttps": "igor’s address has to start with https://.",
+    "closed": "igor is at {name}, but lets nobody in yet. Finish Web access in its Settings.",
+    "nobody": "Nobody answers at {name}. Is the address right, and is the computer igor runs on awake?",
+    "other": "Something answers at {name}, but it isn’t igor.",
+    "offline": "You’re offline.",
+    "unsafe": "There’s no safe connection to {name}: its certificate isn’t right."
+  },
+  "typed": [
+    { "typed": "igor.example.com", "is": "https://igor.example.com" },
+    { "typed": "  IGOR.Example.com/settings?x=1#y \n", "is": "https://igor.example.com" },
+    { "typed": "https://igor.example.com:443/", "is": "https://igor.example.com" },
+    { "typed": "igor.example.com:8443", "is": "https://igor.example.com:8443" },
+    { "typed": "http://igor.example.com", "is": "https://igor.example.com" },
+    { "typed": "http://igor.example.com:80/a", "is": "https://igor.example.com" },
+    { "typed": "studio.local", "is": "https://studio.local" },
+    { "typed": "bücher.example", "is": "https://xn--bcher-kva.example" },
+    { "typed": "аpple.example", "is": "https://xn--pple-43d.example" },
+    { "typed": "igor.example.com。example.org", "is": "https://igor.example.com.example.org" },
+    { "typed": "8.8.8.8:8443", "is": "https://8.8.8.8:8443" },
+    { "typed": "localhost:7421", "is": "http://localhost:7421", "phone": "notHttps" },
+    { "typed": "127.0.0.1:7421", "is": "http://127.0.0.1:7421", "phone": "notHttps" },
+    { "typed": "http://[::1]:7421", "is": "http://[::1]:7421", "phone": "notHttps" },
+    { "typed": "http://192.168.1.4:7420", "is": "http://192.168.1.4:7420", "phone": "notHttps" },
+    { "typed": "http://studio.local", "is": "http://studio.local", "phone": "https://studio.local" },
+    { "typed": "http://igor.example.com:8080", "is": "notHttps" },
+    { "typed": "http://8.8.8.8:8080", "is": "notHttps" },
+    { "typed": "https://sam:secret@igor.example.com", "is": "hasPassword" },
+    { "typed": "igor.example.com@example.org", "is": "hasPassword" },
+    { "typed": "", "is": "notAnAddress" },
+    { "typed": " ", "is": "notAnAddress" },
+    { "typed": "my igor", "is": "notAnAddress" },
+    { "typed": "igor..com", "is": "notAnAddress" },
+    { "typed": ".com", "is": "notAnAddress" },
+    { "typed": "a'b.com", "is": "notAnAddress" },
+    { "typed": "igor.example.com\\@example.org", "is": "notAnAddress" },
+    { "typed": "igor.example.com:99999", "is": "notAnAddress" },
+    { "typed": "1.1", "is": "notAnAddress" },
+    { "typed": "http://1.2.3", "is": "notAnAddress" },
+    { "typed": "http://0x7f000001", "is": "notAnAddress" },
+    { "typed": "http://2130706433", "is": "notAnAddress" },
+    { "typed": "http://[::g]", "is": "notAnAddress" },
+    { "typed": "https://", "is": "notAnAddress" },
+    { "typed": "ftp://igor.example.com", "is": "notAnAddress" },
+    { "typed": "file:///etc/passwd", "is": "notAnAddress" },
+    { "typed": "javascript:alert(1)", "is": "notAnAddress" },
+    { "typed": "igor-app://choose", "is": "notAnAddress" }
+  ],
+  "answers": [
+    {
+      "what": "igor",
+      "status": 200,
+      "body": { "version": "1", "api": 1, "background": true, "startsAtLogin": true, "address": "http://localhost:7420", "publicUrl": null, "viewUrl": null, "working": false, "busy": null },
+      "is": "igor"
+    },
+    {
+      "what": "Access, recorded",
+      "status": 401,
+      "headers": { "WWW-Authenticate": "Cloudflare-Access resource_metadata=\"https://igor.example.com/.well-known/cloudflare-access-protected-resource/api/service\"" },
+      "body": "<html>\r\n<head><title>401 Unauthorized</title></head>",
+      "is": "signIn"
+    },
+    {
+      "what": "Access with Managed OAuth, recorded",
+      "status": 401,
+      "headers": {
+        "WWW-Authenticate": "Bearer realm=\"OAuth\", error=\"invalid_token\", error_description=\"Missing or invalid access token\", resource_metadata=\"https://igor.example.com/.well-known/cloudflare-access-protected-resource/api/service\""
+      },
+      "body": {
+        "error": "invalid_token",
+        "error_description": "Missing or invalid access token",
+        "resource_metadata": "https://igor.example.com/.well-known/cloudflare-access-protected-resource/api/service"
+      },
+      "is": "signIn"
+    },
+    {
+      "what": "Access to a browser, recorded",
+      "status": 302,
+      "headers": {
+        "Location": "https://my-team.cloudflareaccess.com/cdn-cgi/access/login/igor.example.com?kid=1&redirect_url=%2Fapi%2Fservice",
+        "WWW-Authenticate": "Cloudflare-Access resource_metadata=\"https://igor.example.com/.well-known/cloudflare-access-protected-resource/api/service\""
+      },
+      "is": "signIn"
+    },
+    { "what": "Access that only leads away", "status": 302, "headers": { "Location": "https://my-team.cloudflareaccess.com/cdn-cgi/access/login/igor.example.com" }, "is": "signIn" },
+    { "what": "igor, which Access isn’t set up for", "status": 401, "body": { "error": "Sign in through Cloudflare Access.", "code": "sign-in" }, "is": "closed" },
+    { "what": "another site’s 401", "status": 401, "body": { "error": "Unauthorized", "code": "UNAUTHORIZED" }, "is": "other" },
+    { "what": "a site with a password", "status": 401, "headers": { "WWW-Authenticate": "Basic realm=\"x\"" }, "is": "other" },
+    { "what": "a 403", "status": 403, "body": "<html>", "is": "other" },
+    { "what": "another site", "status": 200, "body": "<html>", "is": "other" },
+    { "what": "another site’s JSON", "status": 200, "body": { "ok": true }, "is": "other" },
+    { "what": "nothing at that path", "status": 404, "is": "other" },
+    { "what": "a seller of addresses", "status": 302, "headers": { "Location": "https://parked.example.net/buy?d=igor.example.com" }, "is": "other" },
+    { "what": "a sign-in of another kind", "status": 302, "headers": { "Location": "/login" }, "is": "other" },
+    { "what": "a redirect to nowhere", "status": 302, "is": "other" },
+    { "what": "another name", "status": 301, "headers": { "Location": "https://www.igor.example.com/api/service" }, "is": "moved", "to": "https://www.igor.example.com" },
+    { "what": "another port", "status": 301, "headers": { "Location": "https://igor.example.com:8443/" }, "is": "moved", "to": "https://igor.example.com:8443" },
+    { "what": "https now", "asked": "http://studio.local/api/service", "status": 301, "headers": { "Location": "https://studio.local/" }, "is": "moved", "to": "https://studio.local" },
+    { "what": "back to http", "status": 301, "headers": { "Location": "http://igor.example.com/api/service" }, "is": "other" },
+    { "what": "a tunnel without igor", "status": 502, "body": "<html>", "is": "nobody" },
+    { "what": "no tunnel", "status": 530, "body": "error code: 1033", "is": "nobody" }
+  ]
+}

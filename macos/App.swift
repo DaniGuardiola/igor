@@ -1,7 +1,6 @@
 // The app: a window onto igor, and an icon in the menu bar. igor itself runs in the background, with or without
 // this: closing the window or quitting the app changes nothing for the assistants; "Stop igor" does.
 import AppKit
-import SystemConfiguration
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let home = Home.current
@@ -221,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .state:
             var current: Any = NSNull()
             if let igor { current = igor.isHere ? ["kind": "here"] : ["kind": "elsewhere", "address": igor.choice.saved] }
-            let state: [String: Any] = ["machine": SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "this Mac", "current": current, "hereExists": home.hasIgor]
+            let state: [String: Any] = ["current": current, "hereExists": home.hasIgor]
             main.showChooser(first: igor == nil) { reply(.success(state)) }
         case .here:
             reply(.success(true))
@@ -285,11 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .refusing:
             // the link's turn, under the cover until it is clear whether it still works (pageLoaded)
             if wanted?.hasPrefix(Self.link) == true { return showWanted() }
-            if let address = igor.connection?.address, takesLinks(address) {
-                cover("igor at \(name) doesn't know this window", "Run \"igor open\" over SSH on the computer igor runs on, then enter the link it prints. It works once, within a minute.", "", [button("Enter the link…", #selector(chooseAnother))])
-            } else {
-                cover("igor at \(name) doesn't let this window in", "It needs a sign-in in front of it. See Web access in its settings.", "", [button("Try again", #selector(startIgor)), button("Connect to another igor…", #selector(chooseAnother))])
-            }
+            cover("igor at \(name) doesn't know this window", "Run \"igor open\" over SSH on the computer igor runs on, then enter the link it prints. It works once, within a minute.", "", [button("Enter the link…", #selector(chooseAnother))])
         case .unreachable:
             if main.showsPage { return }
             cover("Can't reach igor at \(name)", igor.connection.flatMap { sshHelp($0.address) } ?? "The computer it runs on may be asleep or offline.", "", [button("Try again", #selector(startIgor)), button("Connect to another igor…", #selector(chooseAnother))])
@@ -376,7 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let igor else { return "" }
         switch igor.state {
         case .starting: return igor.isHere ? "igor is starting…" : "Connecting to igor…"
-        case .signedOut: return "igor wants you to sign in"
+        case .signedOut: return "Signed out"
         case .refusing: return "igor doesn't let this app in"
         case .unreachable: return "Can't reach igor at \(name)"
         case .stopping: return "igor is stopping…"

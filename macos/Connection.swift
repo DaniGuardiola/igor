@@ -18,7 +18,8 @@ final class Client: NSObject, URLSessionTaskDelegate {
     private lazy var elsewhere = session {
         $0.timeoutIntervalForRequest = 10
         $0.timeoutIntervalForResource = 15
-        $0.httpAdditionalHeaders = ["User-Agent": userAgent]
+        // with the second one Access says that it wants a sign-in, instead of leading to its page
+        $0.httpAdditionalHeaders = ["User-Agent": userAgent, "X-Requested-With": "XMLHttpRequest"]
     }
     private func session(_ set: (URLSessionConfiguration) -> Void) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -32,7 +33,7 @@ final class Client: NSObject, URLSessionTaskDelegate {
     func look(_ c: Connection, _ done: @escaping (Answer) -> Void) {
         send(c, "GET", "/api/service", nil) { data, response, error in
             guard let response, let data else { return done(Answer(error)) }
-            done(Answer(response.statusCode, location: response.value(forHTTPHeaderField: "Location"), data, from: c.api.appendingPathComponent("/api/service")))
+            done(Answer(response, data))
         }
     }
 

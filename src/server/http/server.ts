@@ -80,7 +80,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     // back from a service's sign-in page: the browser doesn't bring the cookie along, and what's random in the address works once
     const back = c.req.method === 'GET' && (c.req.path === BACK_PATH || c.req.path.startsWith(`${MATRIX_BACK_PATH}/`))
     if (!how && !back) {
-      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.' }, 401)
+      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.', code: 'sign-in' }, 401)
       if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
       // the cookie is for localhost; 127.0.0.1 is another host to the browser
       const url = new URL(c.req.url)
