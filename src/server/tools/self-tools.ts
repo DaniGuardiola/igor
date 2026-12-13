@@ -15,7 +15,7 @@ import { errorResult, text, type ToolDef } from './types'
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** Up to five connections with a word of `wanted` in their name, or in what they are. */
+/** Up to five plugins with a word of `wanted` in their name, or in what they are. */
 export function similar<C extends { id: string; name: string; description: string }>(wanted: string, all: C[]): C[] {
   const words = wanted
     .toLowerCase()

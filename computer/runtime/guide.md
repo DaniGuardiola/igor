@@ -52,8 +52,6 @@ browser or Playwright's Chromium: use this one.
 | `/run/igor`, `/tmp` | session bookkeeping, temp files | `/run/igor` empties on restart; clear `/tmp` yourself |
 | everything else (`/usr`, `/opt`, `/etc`) | the image | **replaced on every upgrade** (apt packages excepted, see below) |
 
-Files the owner should see or receive go in igor's `files` folder, not in `/config`.
-
 ## Installing things
 
 Most things are already here: check with `command -v` first.

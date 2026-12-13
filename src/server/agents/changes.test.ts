@@ -87,11 +87,6 @@ test("the owner's edits reach the agent at its next turn; its own edits don't", 
     await k.s.conversation.post(agent.mainThreadId, { text: 'again', source: 'web' })
     await idle(k, agent.mainThreadId)
     assert.doesNotMatch(k.brain.stats.inputs.at(-1)!.text, /changes the owner made/)
-    // untouched default instructions follow the name; written ones don't
-    const fresh = await k.s.agents.create({ name: 'Fresh', description: '', instructions: '', brain: 'claude' })
-    const defaults = k.s.agents.readInstructions(fresh.id)
-    await k.s.agents.update(fresh.id, { name: 'Fresher' })
-    assert.equal(k.s.agents.readInstructions(fresh.id), defaults.replace(/Fresh\b/g, 'Fresher'))
     assert.equal(k.s.agents.readInstructions(agent.id), 'Be brief.\n')
   } finally {
     await k.dispose()

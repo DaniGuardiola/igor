@@ -18,12 +18,11 @@ replaced as-is (no escaping); an empty slot becomes an empty string.
 | Placeholder | Filled with |
 |---|---|
 | `{{agent_name}}` | the agent's name |
-| `{{agent_description}}` | its one-line description |
+| `{{agent_description}}` | its one-line description, when it has one |
 | `{{owner_name}}` | the owner's name from their profile, or "the user" before onboarding (also usable in the thread rules); never start a sentence with it |
 | `{{workspace}}` | the agent's working folder in the computer, `/config/workspace/<slug>` |
 | `{{agent_dir}}` | the agent's folder (`agents/<slug>`, same path on the Mac and in the computer) |
 | `{{igor_home}}` | igor's home (memory index paths are relative to it) |
-| `{{files_dir}}` | igor's files folder: what the owner should see or receive |
 | `{{thread_rules}}` | `main-thread.md` or `task-thread.md` |
 | `{{agent_instructions}}` | `agents/<slug>/AGENTS.md` |
 | `{{user_profile}}` | the owner's name plus `shared/USER.md` ("No profile yet." before onboarding) |
