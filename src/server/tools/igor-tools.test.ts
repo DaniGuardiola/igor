@@ -149,12 +149,11 @@ test('delegate starts a task thread with the brief and returns at once', async (
   assert.deepEqual(tasks.at(-1), { agentId: agent.id, title: 'Find flights', task: 'Find MAD→LHR flights on 12 Dec', from: { kind: 'helper', id: null }, parentThreadId: 'task-thread-x' })
 })
 
-test("ask_agent posts into the other agent's main thread with a sender header", async () => {
+test("ask_agent posts into the other agent's main thread as its own words, and says who it is beside them", async () => {
   const r = await call('ask_agent', { agent: 'otto', message: 'Any mail from the clinic?' })
   assert.match(txt(r), /Delivered to Otto/)
   assert.equal(posted.at(-1)!.threadId, 'thread-otto')
-  assert.equal(posted.at(-1)!.msg.source, 'agent')
-  assert.match(posted.at(-1)!.msg.text, /^\[message from Smoke, another of the user's agents\]\nAny mail from the clinic\?$/)
+  assert.deepEqual(posted.at(-1)!.msg, { text: 'Any mail from the clinic?', context: "[message from Smoke, another of the user's agents]", fromAgent: agent.id, source: 'agent' })
   const bad = await call('ask_agent', { agent: 'smoke', message: 'me?' })
   assert.equal(bad.isError, true)
   assert.match(txt(bad), /Otto \(otto\)/)

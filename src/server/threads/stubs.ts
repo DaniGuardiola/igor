@@ -93,6 +93,9 @@ export function stubApprovals(): ApprovalsService {
     async request() {
       return true
     },
+    get() {
+      return null
+    },
     resolve() {
       return null
     },
