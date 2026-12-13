@@ -39,7 +39,10 @@ async function find(place: string, signal: AbortSignal) {
   const [name, ...where] = place.split(',').map((s) => s.trim())
   const { results = [] } = await get('https://geocoding-api.open-meteo.com/v1/search', { name, count: '20' }, signal)
   const is = results.find((r: Record<string, unknown>) => where.every((w) => [r.admin1, r.country, r.country_code].some((x) => String(x).toLowerCase() === w.toLowerCase())))
-  if (!is) throw new Error(`There’s no “${place}” on the map.`)
+  if (!is) {
+    const others = results.slice(0, 5).map((r: Record<string, unknown>) => [r.name, r.admin1, r.country].filter(Boolean).join(', '))
+    throw new Error(`There’s no “${place}” on the map${others.length ? `, only ${others.join('; ')}` : ''}.`)
+  }
   return { name: [is.name, is.country].filter(Boolean).join(', '), latitude: String(is.latitude), longitude: String(is.longitude) }
 }
 
@@ -78,18 +81,17 @@ export default definePlugin({
       async run({ days, ...a }, { values, signal }) {
         const daily = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset'
         const { place, daily: is, daily_units: in_ } = await weather(a, values, { daily, forecast_days: String(days) }, signal)
-        return {
-          place,
-          days: is.time.map((day: string, i: number) => ({
-            day,
-            sky: sky(is.weather_code[i]),
-            high: is.temperature_2m_max[i] + in_.temperature_2m_max,
-            low: is.temperature_2m_min[i] + in_.temperature_2m_min,
-            rain: `${is.precipitation_sum[i]} ${in_.precipitation_sum}, ${is.precipitation_probability_max[i] ?? 0}% likely`,
-            wind: `up to ${is.wind_speed_10m_max[i]} ${in_.wind_speed_10m_max}`,
-            sun: `${is.sunrise[i].slice(11)} to ${is.sunset[i].slice(11)}`,
-          })),
-        }
+        const line = (day: string, i: number) => ({
+          day,
+          sky: sky(is.weather_code[i]),
+          high: is.temperature_2m_max[i] + in_.temperature_2m_max,
+          low: is.temperature_2m_min[i] + in_.temperature_2m_min,
+          rain: `${is.precipitation_sum[i]} ${in_.precipitation_sum}, ${is.precipitation_probability_max[i] ?? 0}% likely`,
+          wind: `up to ${is.wind_speed_10m_max[i]} ${in_.wind_speed_10m_max}`,
+          sun: `${is.sunrise[i].slice(11)} to ${is.sunset[i].slice(11)}`,
+        })
+        // the last one may not be known yet
+        return { place, days: is.time.map(line).filter((_: unknown, i: number) => is.weather_code[i] !== null) }
       },
     }),
   },
