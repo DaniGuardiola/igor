@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { findNodeHandle, TextInput, View, type TextInputInstance } from 'react-native'
-import Reanimated, { FadeIn, FadeOut, LinearTransition, ZoomIn } from 'react-native-reanimated'
+import Reanimated, { LinearTransition, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
 import { readDraft, writeDraft, type Draft } from '@client/draft'
@@ -8,7 +8,7 @@ import { letGo, withResult, type KeptFile } from '@client/kept'
 import { useVoiceNotes } from '@client/queries'
 import { joinWords, oneLine } from '@client/reply'
 import type { ReplyPart } from '@shared/types'
-import { Button, Confirm, go, haptic, Text } from '@ui'
+import { Appear, Button, Confirm, go, haptic, Text } from '@ui'
 import { ArrowUp, Mic, Square, X } from '@ui/icons'
 import { Files } from '../../modules/phone'
 import { asKept, leftPhoto } from '../files'
@@ -148,18 +148,18 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
   return (
     <Moving layout={LinearTransition.duration(180)} className="rounded-[26px] border border-border-strong/70 bg-card shadow-float">
       {reply ? (
-        <Moving entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} className="flex-row items-center gap-2 pt-2.5 pr-2 pl-4">
+        <Appear className="flex-row items-center gap-2 pt-2.5 pr-2 pl-4">
           <View className="min-w-0 flex-1 border-l-2 border-border-strong pl-2.5">
             <Text className="truncate text-[12.5px] leading-snug font-medium">{reply.mine ? 'You' : agentName}</Text>
             <Text className="truncate text-[13px] leading-snug text-muted-foreground">{oneLine(reply.text)}</Text>
           </View>
           <Button variant="quiet" size="icon-sm" icon={X} label="Don’t reply to this" onPress={() => setDraft({ ...draft, reply: null })} />
-        </Moving>
+        </Appear>
       ) : null}
       {shown.length ? (
-        <Moving entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
+        <Appear>
           <Strip files={shown} problems={problems} isAway={isAway} onRetry={retry} onRemove={remove} />
-        </Moving>
+        </Appear>
       ) : null}
       <View className="flex-row items-end">
         <View className="py-[7px] pl-[7px]">
