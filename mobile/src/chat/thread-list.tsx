@@ -271,6 +271,13 @@ const Moving = withUniwind(Reanimated.View)
 
 /** the way to the end, over the composer */
 function Jump({ isNew, onPress, dock, keyboardOffset }: { isNew: boolean; onPress: () => void; dock: number; keyboardOffset: number }) {
+  // while the keyboard goes, the list is off its end for a moment
+  const [isSure, setSure] = useState(false)
+  useEffect(() => {
+    const soon = setTimeout(() => setSure(true), 400)
+    return () => clearTimeout(soon)
+  }, [])
+  if (!isSure) return null
   return (
     <KeyboardStickyView offset={{ opened: keyboardOffset }} pointerEvents="box-none" style={{ position: 'absolute', bottom: 0, alignSelf: 'center' }}>
       <Moving entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={{ paddingBottom: dock + 8 }} pointerEvents="box-none">
