@@ -10,23 +10,23 @@ import { send } from '@client/send'
 import { Files } from '../modules/phone'
 import { say } from './toast'
 
-type Copied = Awaited<ReturnType<typeof Files.keep>>
-
-export function asKept(copies: Copied[]): KeptFile[] {
-  const tooBig = copies.filter((c) => !c.uri)
-  if (tooBig.length) say(tooBig.length === 1 ? `${tooBig[0].name} is over 25 MB.` : `${tooBig.length} files are over 25 MB.`)
-  return copies.flatMap(({ uri, name, mime, size }) => (uri ? [{ id: newId(), uri, name, mime, size }] : []))
-}
+/** null: it couldn’t be read */
+type Copied = Awaited<ReturnType<typeof Files.keep>> | null
 
 /** Copies of what's there, the app's own until igor has them. */
-export async function keep(given: { uri: string; name?: string }[]): Promise<KeptFile[]> {
+export async function copy(given: { uri: string; name?: string }[]): Promise<Copied[]> {
   const copies: Copied[] = []
-  for (const { uri, name } of given)
-    await Files.keep(uri, name).then(
-      (c) => copies.push(c),
-      () => say('Couldn’t get that file.'),
-    )
-  return asKept(copies)
+  for (const { uri, name } of given) copies.push(await Files.keep(uri, name).catch(() => null))
+  return copies
+}
+
+/** The ones that can go to igor. What's wrong with the others is said. */
+export function asKept(copies: Copied[]): KeptFile[] {
+  const got = copies.filter((c) => c !== null)
+  const tooBig = got.filter((c) => !c.uri)
+  if (got.length < copies.length) say('Couldn’t get that file.')
+  if (tooBig.length) say(tooBig.length === 1 ? `${tooBig[0].name} is over 25 MB.` : `${tooBig.length} files are over 25 MB.`)
+  return got.flatMap(({ uri, name, mime, size }) => (uri ? [{ id: newId(), uri, name, mime, size }] : []))
 }
 
 const FROM = {
@@ -41,7 +41,7 @@ const FROM = {
 
 /** What the person picks or takes a photo of. */
 export async function pick(from: keyof typeof FROM): Promise<KeptFile[]> {
-  return keep((await FROM[from]().catch((e: unknown) => say(humanError(e)))) ?? [])
+  return asKept(await copy((await FROM[from]().catch((e: unknown) => say(humanError(e)))) ?? []))
 }
 
 // ---- a file in a chat -----------------------------------------------------------------------------

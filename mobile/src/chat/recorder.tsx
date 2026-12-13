@@ -12,7 +12,7 @@ import type { KeptFile } from '@client/kept'
 import { Button, Dot, haptic, Text } from '@ui'
 import { ArrowUp, Pencil, X } from '@ui/icons'
 import { Voice } from '../../modules/phone'
-import { keep } from '../files'
+import { asKept, copy } from '../files'
 import { say } from '../toast'
 
 const MAX_MS = 5 * 60_000
@@ -42,7 +42,7 @@ export function Recording({ onEnd }: { onEnd: (note: KeptFile | null, isToSend: 
     isOver.current = true
     const isNote = how !== 'drop' && Date.now() - startedAt.current > MIN_MS
     const uri = await Voice.stop()
-    const [note] = isNote && uri ? await keep([{ uri, name: 'Voice note.m4a' }]) : []
+    const [note] = isNote && uri ? asKept(await copy([{ uri, name: 'Voice note.m4a' }])) : []
     onEnd(note ? { ...note, isVoice: true } : null, how === 'send')
   })
 

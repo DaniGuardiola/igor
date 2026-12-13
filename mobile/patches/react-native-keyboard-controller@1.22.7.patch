@@ -1,0 +1,14 @@
+diff --git a/src/components/KeyboardChatScrollView/useChatKeyboard/index.ts b/src/components/KeyboardChatScrollView/useChatKeyboard/index.ts
+index 9a40a85ec86e0e36b05218077d510f73daae8a48..cb69df33f1f1921159770b5cae1c057009b8ad52 100644
+--- a/src/components/KeyboardChatScrollView/useChatKeyboard/index.ts
++++ b/src/components/KeyboardChatScrollView/useChatKeyboard/index.ts
+@@ -356,6 +356,9 @@ function useChatKeyboard(
+         // Record actual scroll displacement so close can be symmetric
+         if (effective > 0 && offsetBeforeScroll.value !== -1) {
+           actualOpenShift.value = scroll.value - offsetBeforeScroll.value;
++        } else if (effective === 0) {
++          // a dialog says again that the keyboard is closed: nothing is left to take off
++          actualOpenShift.value = 0;
+         }
+       },
+     },

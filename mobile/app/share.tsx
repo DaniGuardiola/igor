@@ -6,7 +6,7 @@ import { useAgents } from '@client/queries'
 import { Avatar, Press, Sheet, Text, View } from '@ui'
 import { Files } from '../modules/phone'
 import { put } from '../src/chat/composer'
-import { keep } from '../src/files'
+import { asKept, copy } from '../src/files'
 
 /** Something from another app: whose chat it goes to. There it waits in the composer. */
 export default function Share() {
@@ -19,7 +19,7 @@ const lastAt = (a: AssistantNow) => a.thread?.last?.at ?? ''
 function Shared() {
   const [given] = useState(() => {
     const it = Files.shared()
-    return it && { text: it.text ?? '', files: keep(it.uris.map((uri) => ({ uri }))) }
+    return it && { text: it.text ?? '', copies: copy(it.uris.map((uri) => ({ uri }))) }
   })
   const agents = useAgents().data
   const all = [...useAssistants()].sort((a, b) => lastAt(b).localeCompare(lastAt(a)))
@@ -29,7 +29,7 @@ function Shared() {
     if (!given) return
     setOpen(false)
     put(agent.mainThreadId, given.text, [])
-    void given.files.then((files) => put(agent.mainThreadId, '', files))
+    void given.copies.then((copies) => put(agent.mainThreadId, '', asKept(copies)))
     router.dismissTo(`/a/${encodeURIComponent(agent.slug)}`)
   }
   const isOver = !given || agents?.length === 0

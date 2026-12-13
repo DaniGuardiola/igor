@@ -71,5 +71,8 @@
       "typescript",
       "python"
     ]
+  },
+  "patchedDependencies": {
+    "react-native-keyboard-controller@1.22.7": "patches/react-native-keyboard-controller@1.22.7.patch"
   }
 }
