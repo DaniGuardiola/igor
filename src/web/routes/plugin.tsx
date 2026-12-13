@@ -15,7 +15,9 @@ import { useTitle } from '@web/lib/title'
 export function PluginPage() {
   const { id } = useParams({ from: '/shell/plugins/$id' })
   const q = useConnector(id)
-  const c = q.data
+  const isGone = q.error instanceof ApiError && q.error.status === 404
+  // one of your own stays in sight while its page closes after removing it
+  const c = isGone && !q.data?.custom ? undefined : q.data
   useTitle(c?.name)
   const [open, setOpen] = useState<'connect' | 'again' | 'edit' | null>(null)
   return (
@@ -31,14 +33,13 @@ export function PluginPage() {
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         <div className="mx-auto w-full max-w-[640px] px-4 pt-2 pb-16 sm:px-6 sm:pt-6">
           {c ? (
-            // what's there stays when a look in the background fails (right after removing it, say)
             <PluginView key={c.id} c={c} onConnect={(again) => setOpen(again ? 'again' : 'connect')} onEdit={() => setOpen('edit')} />
           ) : q.isLoading ? (
             <div className="space-y-6">
               <Skeleton className="size-16 rounded-[20px]" />
               <Skeleton className="h-48 rounded-2xl" />
             </div>
-          ) : q.error instanceof ApiError && q.error.status === 404 ? (
+          ) : isGone ? (
             <Empty title="This plugin isn’t here any more">
               <Link to="/plugins" className="underline underline-offset-2">
                 Plugins
