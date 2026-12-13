@@ -89,15 +89,6 @@ export function nativeTimeouts(t: { timeoutMs?: number }) {
 }
 
 // ── pure helpers (tested) ──────────────────────────────────────────────────────────────────────
-/** "Proton Pass: view item", plus its main argument when that reads as words. The approval card lists every argument below it. */
-function callLine(connector: string, tool: string, args: unknown): string {
-  const what = mainArg(args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null)
-  return `${connector}: ${tool
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[-_]+/g, ' ')
-    .toLowerCase()}${what ? ` (${what})` : ''}`
-}
-
 /**
  * What a tool does: what the manifest says, else what the server says about it. What says nothing in the owner's own connector
  * counts as speaking for them; in a plugin it's a tool nobody looked at, so it asks, as MCP has it. 'off': not for assistants.
@@ -114,6 +105,16 @@ export function effectOf(def: Pick<ConnectorDef, 'manifest'>, t: Pick<McpTool, '
 function saidOf(def: ConnectorDef, tool: string): { about?: string; line?: string; said?: [string, string] } {
   const t = def.manifest && Object.hasOwn(def.manifest.tools, tool) ? def.manifest.tools[tool] : null
   return t && typeof t === 'object' ? t : {}
+}
+
+const labelIn = (def: ConnectorDef, tool: string) => (def.manifest ? labelOf(def.manifest, tool) : toolLabel(tool))
+
+/** "Todoist: moving a project (Home)": as the chat says it, with its main argument when that reads as words. The approval card lists every argument below it. */
+function callLine(def: ConnectorDef, tool: string, args: unknown): string {
+  const what = mainArg(args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null)
+  const says = saidOf(def, tool).said?.[0] ?? labelIn(def, tool)
+  const isNamed = says.toLowerCase().includes(def.name.toLowerCase())
+  return `${isNamed ? says : `${def.name}: ${says.charAt(0).toLowerCase()}${says.slice(1)}`}${what ? ` (${what})` : ''}`
 }
 
 /** one the owner added themselves may have several tools of the same name behind different starts */
@@ -696,7 +697,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const promised = promisedTools(def)
     const tools: ConnectorTool[] = (list ?? promised).map((t) => ({
       name: t.name,
-      label: def.manifest ? labelOf(def.manifest, t.name) : toolLabel(t.name),
+      label: labelIn(def, t.name),
       description: trimDescription(t.description, UI_DESCRIPTION),
       effect: t.effect,
       policy: pol[t.name] ?? 'default',
@@ -763,7 +764,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
         description: trimDescription(about ?? code.description),
         effect,
         words: wordsOf(def, t.name),
-        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, shortName(def, t.name), args))),
+        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def, t.name, args))),
       }
       const d = withPolicy(def, t.name, tool, pol[t.name])
       return d ? [d] : []

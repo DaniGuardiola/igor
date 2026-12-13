@@ -53,6 +53,8 @@ function ofManifest(json: string): string[] {
     const name = toolName(m.id, tool)
     if (tools.has(name)) out.push(`The tools "${tools.get(name)}" and "${tool}" would both be ${name}.`)
     tools.set(name, tool)
+    const t = m.tools[tool]
+    if (effectIn(m, tool) !== 'read' && effectIn(m, tool) !== 'write' && (typeof t === 'string' || !(t.said || t.line))) out.push(`igor asks before "${tool}", so it needs "said" or "line".`)
   }
   return out
 }

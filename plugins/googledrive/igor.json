@@ -43,7 +43,10 @@
       "effect": "write",
       "said": ["Closing a comment", "Closed a comment"]
     },
-    "update_file": "external",
+    "update_file": {
+      "effect": "external",
+      "said": ["Changing a file", "Changed a file"]
+    },
     "share_file": {
       "effect": "external",
       "line": "Share a file with {emailAddress} as {role}",

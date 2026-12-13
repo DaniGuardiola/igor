@@ -67,7 +67,7 @@ const Tool = z.union([
     label: line(40).optional(),
     /** replaces the server's description, for the model */
     about: text(1500).optional(),
-    /** the approval card: "Comment: {body}". {name} is an argument, and nothing is evaluated */
+    /** the approval card: "Comment: {body}". {name} is an argument, and nothing is evaluated; none: what `said` says */
     line: line(160).optional(),
     /** in the chat: ["Sending an email", "Sent an email"] */
     said: z.tuple([line(40), line(40)]).optional(),

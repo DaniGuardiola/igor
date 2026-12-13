@@ -149,9 +149,18 @@
       "effect": "external",
       "said": ["Writing to an agent", "Wrote to an agent"]
     },
-    "notion-delete-pages": "destructive",
-    "notion-delete-databases": "destructive",
-    "notion-delete-comment": "destructive",
+    "notion-delete-pages": {
+      "effect": "destructive",
+      "said": ["Deleting pages", "Deleted pages"]
+    },
+    "notion-delete-databases": {
+      "effect": "destructive",
+      "said": ["Deleting databases", "Deleted databases"]
+    },
+    "notion-delete-comment": {
+      "effect": "destructive",
+      "said": ["Deleting a comment", "Deleted a comment"]
+    },
     "notion-restore-version": {
       "effect": "destructive",
       "said": ["Going back to an older version", "Went back to an older version"]
