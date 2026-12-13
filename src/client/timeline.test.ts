@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { Approval, Message, MessagePart, Takeover, Thread, ThreadEvent } from '@shared/types'
 import { emptyThread, threadReducer, type ThreadState } from '@shared/thread-reducer'
-import { buildTimeline, dayLabel } from './timeline'
+import { buildTimeline, dayLabel, kept } from './timeline'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, min)).toISOString()
 const msg = (id: string, role: Message['role'], min: number, runId: string | null = null): Message => ({
@@ -213,4 +213,15 @@ test('the first turn of a chat with nothing in it is a hello', () => {
   assert.deepEqual(kinds({}), ['hello'])
   assert.deepEqual(kinds({ messages: [{ ...msg('n1', 'system', 0), parts: [], context: 'Say hello.' }] }), ['hello'])
   assert.deepEqual(kinds({ messages: [msg('u1', 'user', 0)] }), ['day', 'user', 'working'])
+})
+
+test('what hasn’t changed is the same object', () => {
+  const s = state({ messages: [msg('u1', 'user', 0), msg('a1', 'assistant', 2, 'r1')] })
+  const one = buildTimeline(s, { now })
+  const two = kept(one, buildTimeline({ ...s, messages: [...s.messages, msg('u2', 'user', 4)] }, { now }))
+  assert.deepEqual(
+    two.map((i) => one.includes(i)),
+    [true, true, true, false],
+  )
+  assert.notEqual(kept(one, buildTimeline({ ...s, reactions: { u1: ['👍'] } }, { now }))[1], one[1])
 })

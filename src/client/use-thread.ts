@@ -1,7 +1,7 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { chatFor, type ChatOptions } from './chat'
 import { useTasks } from './queries'
-import { buildTimeline } from './timeline'
+import { buildTimeline, kept, type TimelineItem } from './timeline'
 
 /** An open chat: its messages, what goes on in it, and what can be done there. It follows igor while it's mounted. */
 export function useThread(threadId: string, { agentId, isMain }: ChatOptions = {}) {
@@ -16,5 +16,6 @@ export type ThreadController = ReturnType<typeof useThread>
 /** What the chat shows, in order. */
 export function useTimeline({ id, state, pending }: ThreadController, agentId: string) {
   const tasks = useTasks(agentId).data
-  return useMemo(() => buildTimeline(state, { pending, tasks, threadId: id }), [state, pending, tasks, id])
+  const before = useRef<TimelineItem[]>([])
+  return useMemo(() => (before.current = kept(before.current, buildTimeline(state, { pending, tasks, threadId: id }))), [state, pending, tasks, id])
 }

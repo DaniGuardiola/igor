@@ -62,7 +62,13 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
   const words = wordsOf(parts)
   const files = parts.filter((p) => p.type === 'file')
   // steps alone: there is nothing in it to answer
-  if (!words) return <div>{children}</div>
+  if (!words)
+    return (
+      <div>
+        {children}
+        {foot}
+      </div>
+    )
   const hasText = parts.some((p) => p.type === 'text' && !p.private && p.text.trim())
 
   const copy = () =>

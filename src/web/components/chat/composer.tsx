@@ -43,7 +43,7 @@ const join = (a: string, b: string) => [a.trimEnd(), b].filter(Boolean).join(' '
 
 /** What's typed while nothing that takes words has the focus goes to the composer. */
 const isForUs = (e: KeyboardEvent) =>
-  e.key.length === 1 &&
+  (e.key.length === 1 || e.key === 'Dead') &&
   e.key !== ' ' &&
   !(e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) &&
   !document.activeElement?.closest('input, textarea, select, iframe, [contenteditable]') &&

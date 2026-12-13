@@ -256,3 +256,12 @@ function grouped(items: TimelineItem[]): TimelineItem[] {
   })
   return items
 }
+
+/** The same objects for what hasn't changed, so only what has is drawn again: a long chat has hundreds, and an answer comes word by word. */
+export function kept(before: TimelineItem[], now: TimelineItem[]): TimelineItem[] {
+  const old = new Map(before.map((i) => [i.key, i]))
+  return now.map((item) => {
+    const was = old.get(item.key)
+    return was && Object.entries(item).every(([k, v]) => was[k as keyof TimelineItem] === v) ? was : item
+  })
+}

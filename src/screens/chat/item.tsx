@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { Agent, Approval } from '@shared/types'
 import type { TimelineItem } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
@@ -14,16 +15,17 @@ interface ItemProps {
   Frame?: MessageFrame
 }
 
-/** One thing in a chat, whatever list it is in, with the space before it. */
-export function ChatItem(props: ItemProps) {
-  return (
+/** One thing in a chat, whatever list it is in, with the space before it. What can be done in the chat (`thread`) is the same as long as the chat is. */
+export const ChatItem = memo(
+  (props: ItemProps) => (
     <ChatAgent value={props.agent}>
       <View className={gap(props.item)}>
         <Item {...props} />
       </View>
     </ChatAgent>
-  )
-}
+  ),
+  (a, b) => a.item === b.item && a.agent === b.agent && a.thread.id === b.thread.id && a.thread.always === b.thread.always,
+)
 
 /** a line belongs to what's above it */
 function gap(item: TimelineItem): string {

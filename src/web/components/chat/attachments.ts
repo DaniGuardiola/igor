@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import type { UploadedFile } from '@shared/api'
 import { api, humanError } from '@client/api'
-import { readDraft } from '@client/draft'
+import { readDraft, writeDraft } from '@client/draft'
 
 const MAX_FILE = 25 * 1024 * 1024
 
@@ -26,7 +26,7 @@ class Attachments {
   private watchers = new Set<() => void>()
   private count = 0
 
-  constructor(threadId: string) {
+  constructor(private threadId: string) {
     this.list = readDraft(threadId).files.map((f) => ({
       key: f.id,
       name: f.name,
@@ -72,6 +72,8 @@ class Attachments {
     this.change(key, { error: null })
     try {
       this.change(key, { uploaded: await api.uploadFile(file, file.name || 'pasted file', ctrl.signal) })
+      // nobody there to keep it with the draft
+      if (!this.watchers.size) writeDraft(this.threadId, { ...readDraft(this.threadId), files: this.list.flatMap((a) => a.uploaded ?? []) })
     } catch (e) {
       if (!ctrl.signal.aborted) this.change(key, { error: humanError(e) })
     }
