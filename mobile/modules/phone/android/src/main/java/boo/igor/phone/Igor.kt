@@ -6,6 +6,9 @@ import androidx.core.content.edit
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * The igor this phone is connected to, and what lets the phone in there: the cookies that the sign-in left in the web view.
@@ -47,7 +50,7 @@ object Igor {
 
   /**
    * Asks igor, or tells it something, without the app. null: it didn't get there. Only igor's own answer counts: in front of it
-   * may be a page to sign in on, or something else that says yes to everything. Short: Android gives a notification's button ten seconds.
+   * may be a page to sign in on, or something else that says yes to everything.
    */
   fun ask(context: Context, method: String, path: String, body: JSONObject? = null): JSONObject? =
     fetch(context, path, "application/json") {
@@ -57,13 +60,13 @@ object Igor {
         setRequestProperty("content-type", "application/json")
         outputStream.use { it.write(body.toString().toByteArray()) }
       }
-    }?.let { JSONObject(String(it)) }
+    }?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
 
   fun picture(context: Context, path: String): ByteArray? = fetch(context, path, "image/")
 
   private fun fetch(context: Context, path: String, type: String, start: HttpURLConnection.() -> Unit = {}): ByteArray? {
     val address = address(context) ?: return null
-    return runCatching {
+    val answer = FutureTask {
       val http = URL(address + path).openConnection() as HttpURLConnection
       try {
         http.instanceFollowRedirects = false
@@ -75,7 +78,10 @@ object Igor {
       } finally {
         http.disconnect()
       }
-    }.getOrNull()
+    }
+    thread { answer.run() }
+    // Android gives a notification's button ten seconds, and the timeouts above are for each address the name has
+    return runCatching { answer.get(8, TimeUnit.SECONDS) }.getOrNull()
   }
 
   /** This address's cookies; without one, all there are. Android can only write over them, name by name. */

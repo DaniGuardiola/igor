@@ -48,7 +48,10 @@ class PushReceiver : MessagingReceiver() {
     val said = JSONObject(String(message.content))
     val gone = said.optJSONArray("gone")
     if (gone != null) Notifications.gone(context, List(gone.length(), gone::getString))
-    else Notifications.arrive(context, News.from(said))
+    else News.from(said).let {
+      Faces.get(context, it.avatar)
+      Notifications.arrive(context, it)
+    }
   }
 
   override fun onRegistrationFailed(context: Context, reason: FailedReason, instance: String) = Unit

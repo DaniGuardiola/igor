@@ -45,6 +45,7 @@ internal object Faces {
     val first = all.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context))
     val gone = ShortcutManagerCompat.getShortcuts(context, ANY).map { it.id } - first.map { it.chat }.toSet()
     if (gone.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, gone)
+    first.forEach { get(context, it.avatar) }
     ShortcutManagerCompat.setDynamicShortcuts(context, first.mapIndexed { rank, it -> shortcut(context, it.chat, it.path, person(context, it.name, it.avatar), rank) })
   }
 
@@ -90,14 +91,21 @@ internal object Faces {
     return IconCompat.createWithAdaptiveBitmap(face)
   }
 
-  /** As the app shows it, from what was kept of it the last time. */
+  private fun kept(context: Context, path: String) = File(context.cacheDir, "faces/${path.replace(Regex("[^A-Za-z0-9.-]"), "_")}")
+
+  /** Gets an assistant's picture from igor, once. Another picture has another path. */
+  fun get(context: Context, path: String?) {
+    val kept = kept(context, path ?: return)
+    if (kept.exists()) return
+    val bytes = Igor.picture(context, path) ?: return
+    kept.parentFile!!.mkdirs()
+    kept.writeBytes(bytes)
+  }
+
+  /** As the app shows it, if it's here. */
   private fun picture(context: Context, path: String, size: Int): Bitmap? = runCatching {
-    val kept = File(context.cacheDir, "faces/${path.replace(Regex("[^A-Za-z0-9.-]"), "_")}")
-    if (!kept.exists()) {
-      val bytes = Igor.picture(context, path) ?: return null
-      kept.parentFile!!.mkdirs()
-      kept.writeBytes(bytes)
-    }
+    val kept = kept(context, path)
+    if (!kept.exists()) return null
     if (!path.substringBefore('?').endsWith(".svg")) return BitmapFactory.decodeFile(kept.path)
     val svg = kept.inputStream().use(SVG::getFromInputStream)
     svg.setDocumentWidth("100%")
