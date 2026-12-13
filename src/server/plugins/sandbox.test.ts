@@ -165,7 +165,7 @@ test('no sandbox, no plugin', async () => {
   await assert.rejects(launch('tides', {}, undefined, path.join(tmp, 'sandbox-exec')), /no sandbox/)
   const l = (await launch('tides')) as Extract<McpLaunch, { transport: 'stdio' }>
   const c = connection({ ...l, args: ['-f', path.join(tmp, 'profile.sb'), ...l.args.slice(2)] })
-  await assert.rejects(c.listTools(), /didn't start the sandbox/)
+  await assert.rejects(c.listTools(), /didn’t start the sandbox/)
 })
 
 test('the sandbox: files', async () => {
