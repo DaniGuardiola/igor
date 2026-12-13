@@ -81,11 +81,12 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     const opened = KeyboardEvents.addListener('keyboardDidShow', () => keepEnd())
     return () => opened.remove()
   }, [])
-  // now and then it misses that the composer is a line higher
+  // now and then it misses that the composer is a line higher, or how tall an answer became while the app was closed
+  const [tall, setTall] = useState(0)
   useEffect(() => {
     const soon = setTimeout(() => keepEnd(), 200)
     return () => clearTimeout(soon)
-  }, [dock])
+  }, [dock, tall])
 
   const toEnd = async () => {
     await latest()
@@ -155,6 +156,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
         contentInsetEndAdjustment={inset}
         keyboardOffset={keyboardOffset}
         onLoad={() => setLoaded(true)}
+        onContentSizeChange={(_, height) => setTall(height)}
         onStartReached={() => void loadOlder()}
         onStartReachedThreshold={2}
         onEndReached={() => void loadNewer()}
