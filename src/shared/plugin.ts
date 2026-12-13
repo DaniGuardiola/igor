@@ -203,8 +203,10 @@ export function more(old: Manifest, next: Manifest): string[] {
     const what = label.charAt(0).toLowerCase() + label.slice(1)
     if (is === was || is === 'off') continue
     if (is === null) {
-      // a tool its server has is offered unless the manifest says otherwise
-      if (was === 'off' && next.server) out.push(`Can now ${what}`)
+      // a tool its server has is offered unless the manifest says otherwise, and then does what its server says
+      if (!next.server) continue
+      if (was === 'off') out.push(`Can now ${what}`)
+      else if (was && ASKS[was] >= 3) out.push(`Asks you less often before it can ${what}`)
     } else if (ASKS[is] >= 3 && ASKS[is] >= ASKS[was ?? 'off']) out.push(`Can now ${what}`)
     else if (ASKS[was ?? 'off'] >= 3) out.push(`Asks you less often before it can ${what}`)
   }
