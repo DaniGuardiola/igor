@@ -75,7 +75,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'send_to_user',
       origin: 'igor',
       effect: 'external',
-      description: `Send ${owner} a message and/or files. Files can be sent in any turn, including ones they started. Text is the only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message, so send just the files. With reply_to it answers one message of the chat: for several at once, or an older one; then end with no text.`,
+      description: `Send ${owner} a message and/or files. Files can be sent in any turn, including ones they started. Text is the only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message, so send just the files.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -85,7 +85,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
             items: { type: 'string' },
             description: "igor file ids or paths on your computer (igor's files, agents and shared folders, /config/…, /tmp/…; relative = your workspace). Max 100 MB each.",
           },
-          reply_to: { type: 'string', description: 'A message\'s id, like "#k3J9xa". Only when it isn\'t clear what you answer.' },
+          reply_to: { type: 'string', description: 'The id of the message it answers, like "#k3J9xa". For something they asked a while ago.' },
         },
         additionalProperties: false,
       },
@@ -115,7 +115,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
         }
         const msg = deliverToOwner(ctx, parts)
-        return text(`Sent to ${owner} (${called(msg.id)}).`)
+        return text(`Sent to ${owner} (${called(msg.id)}).${body && " Don't say it again: end with no text."}`)
       },
     },
     {
@@ -127,9 +127,9 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         type: 'object',
         properties: {
           emoji: { type: 'string', description: 'A single emoji.' },
-          message: { type: 'string', description: 'The message\'s id, like "#k3J9xa"; default: the latest.' },
+          message: { type: 'string', description: 'The message\'s id, like "#k3J9xa".' },
         },
-        required: ['emoji'],
+        required: ['emoji', 'message'],
         additionalProperties: false,
       },
       async run(args, ctx) {
