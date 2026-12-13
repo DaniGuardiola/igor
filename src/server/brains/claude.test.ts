@@ -365,6 +365,23 @@ test('a turn fails for its sign-in: only called signed out when it is, or when i
   await session.close()
 })
 
+test('a conversation that got too long goes on in a new one that knows its end', async () => {
+  signedInAs('sam@example.com')
+  fs.writeFileSync(at('refuses'), 'full')
+  process.env.FAKE_PORT = String(await freePort())
+  const { s } = services()
+  const said = (role: string, text: string) => ({ role, context: null, parts: [{ type: 'text', text }] })
+  s.threads = { messages: () => ({ messages: [said('user', 'The dentist?'), said('assistant', `Tuesday at 10. ${'x'.repeat(9000)}`), said('user', 'hi')] }) } as never
+  const session = await createClaudeBrain(s).open({ ...openOpts, resumeSessionId: '22222222-2222-4222-8222-222222222222' })
+  const events: AguiEvent[] = []
+  for await (const ev of session.send({ text: 'hi' }, { runId: 'r1', ctx: ctxOf(new AbortController().signal) })) events.push(ev)
+  assert.equal(events.at(-1)!.type, 'RUN_FINISHED')
+  const told = events.map((e) => (e.type === 'TEXT_MESSAGE_CONTENT' ? String(e.delta) : '')).join('')
+  assert.match(told, /Them: The dentist\?\n\nYou: Tuesday at 10\. x+…\n.*\nhi$/)
+  assert.ok(told.length < 5000)
+  await session.close()
+})
+
 test('a message right after another account came in: what stops is the old process, not the one that answers it', async () => {
   signedInAs('sam@example.com')
   fs.writeFileSync(at('refuses'), '')

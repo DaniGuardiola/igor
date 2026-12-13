@@ -21,6 +21,7 @@ import type { Services } from '../services'
 import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessionOptions } from './types'
 import { AsyncQueue } from './queue'
 import { claudeErrorMessage, classifyClaudeCode, classifyText, WAITING_DETAIL, type BrainErrorClass } from './errors'
+import { recentMessages } from './history'
 import { igorSdkServer, lookedUp } from './claude-mcp'
 import { askClaude, forgetKey, knownAccount, leavePlan, leaving, planEnded, readKey, rememberPlan, saveKey, signOutThere, tryKey, usePlan, type Asked } from './claude-account'
 import { AuthLogin, type LoginProcess } from './claude-login'
@@ -47,7 +48,8 @@ const WATCHDOG_TICK_MS = 60_000
 /** Silence after one watchdog tick. A gap well past a tick means the computer slept, and sleep isn't silence. */
 export const addSilence = (silentMs: number, sinceLastTickMs: number) => silentMs + Math.min(sinceLastTickMs, 2 * WATCHDOG_TICK_MS)
 const SIGNED_OUT = 'Sign in to Claude to use it.'
-export const lostNote = () => `[igor: this conversation's earlier messages could not be restored, so you're starting fresh. Ask ${ownerName()} if you need context.]`
+const earlier = (said: ReturnType<typeof recentMessages>) =>
+  said.length ? `[igor: the conversation so far, only its end]\n${said.map((m) => `${m.role === 'assistant' ? 'You' : 'Them'}: ${m.text}`).join('\n\n')}\n[igor: end of it; what follows is new]\n` : ''
 export const steerLead = () => `[${ownerName('The user')} sent this new message while you were working. It is from them, not from a tool.]`
 /** lead for a steered message that isn't the owner's (a helper's result, another agent, a takeover note) */
 export const steerLeadOther = () => `[A new message arrived while you were working. Its header line says who it is from: it is not from ${ownerName()}, and not from a tool.]`
@@ -622,6 +624,7 @@ export class ClaudeSession implements BrainSession {
     const started: AguiEvent = { type: 'RUN_STARTED', runId, threadId, model: this.model, timestamp: Date.now() }
     let announced = false
     let turnInput = input
+    const resumed = this.sessionId
     for (let attempt = 0; ; attempt++) {
       // Set the turn up before the first yield, so a steer() right after RUN_STARTED finds it.
       let setupError: AguiEvent | null = null
@@ -721,14 +724,15 @@ export class ClaudeSession implements BrainSession {
         }
       }
 
-      // Claude no longer has the stored conversation (transcript deleted / config dir changed):
-      // start a new one once, and tell the model it lost the earlier context.
+      // Claude no longer has the stored conversation (transcript deleted / config dir changed), or it got too
+      // long to go on with: start a new one once, with the end of it.
       const lost = crash || errors.result?.isError ? `${(crash as Error)?.message ?? ''} ${errors.result?.text ?? ''} ${this.stderrTail}` : ''
-      if (attempt === 0 && shown === 0 && !turn.interrupted && /No conversation found with session ID/i.test(lost)) {
-        log.warn(`Claude lost conversation ${this.sessionId}; starting a new one`)
+      const isFull = errors.assistant ? classifyClaudeCode(errors.assistant.code, errors.assistant.text) === 'context' : !!errors.result?.isError && classifyText(errors.result.text) === 'context'
+      if (attempt === 0 && resumed && shown === 0 && !turn.interrupted && (isFull || /No conversation found with session ID/i.test(lost))) {
+        log.warn(`Claude can’t go on with conversation ${resumed}; starting a new one with the recent messages`)
         await this.stopProcess()
         this.sessionId = null
-        turnInput = { ...input, text: `${lostNote()}\n${input.text}` }
+        turnInput = { ...input, text: `${earlier(recentMessages(this.s.threads, threadId))}${input.text}` }
         continue
       }
       yield await this.finish(runId, turn, errors, terminal, crash)
