@@ -326,7 +326,7 @@ paste button to its page on touch screens (`computer/view-extras.ts`), and zoom:
 Selkies' (`computer/view-zoom.ts`). That scales Selkies' container with a CSS transform, which works because its client
 reads where the picture is on the page for every touch.
 
-A start that failed is `ComputerStatus.failed` with the reason in `detail`, until the next try gets going. The reasons are
+A start that failed is `ComputerStatus.failed` with the reason in `detail`, until the owner or a later try gets further. The reasons are
 igor's own words; what Docker, Colima or a test said is in the log.
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper

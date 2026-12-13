@@ -363,7 +363,7 @@ export function createImageManager(d: ImageDeps) {
     )
     if (r.code === 0) return null
     d.log.warn(`${tag} failed its tests: ${testFailure(r.stdout, r.stderr)}`)
-    return 'The new one didn’t pass its check.'
+    return 'It didn’t pass its check.'
   }
 
   async function prune(keep: string[]) {

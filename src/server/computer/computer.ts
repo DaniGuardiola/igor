@@ -196,7 +196,7 @@ export function createComputer(s: Services): ComputerService {
   let phase = ''
   /** the part of the start/update in progress that `phase` belongs to */
   let step: ComputerSetupStep = 'vm'
-  /** why the last start or update failed, until the next try gets going */
+  /** why the last start or update failed: until the next one downloads something or has it running, or the owner asks again */
   let lastError: string | null = null
   let cdpOk = false
   let cdpFailures = 0
@@ -261,11 +261,10 @@ export function createComputer(s: Services): ComputerService {
     return { step: SETUP_STEPS[phase], fraction, progress, secondsLeft }
   }
 
-  /** the next part of a start or update; what went wrong the last time doesn't matter anymore */
+  /** the next part of a start or update */
   const enter = (next: ComputerSetupStep, what: string) => {
     step = next
     phase = what
-    lastError = null
     changed()
   }
 
@@ -590,7 +589,6 @@ export function createComputer(s: Services): ComputerService {
   }
 
   async function doEnsure(retryImage = false) {
-    if (retryImage) lastError = null
     phase = 'Connecting to Docker'
     ensureMountDirs()
     installRuntime()
@@ -634,6 +632,7 @@ export function createComputer(s: Services): ComputerService {
         const first = !upReached
         upReached = true
         upSeenAt = Date.now()
+        lastError = null
         r()
         if (!first) return
         // the brains' sign-ins can be read (and done) now
@@ -710,6 +709,10 @@ export function createComputer(s: Services): ComputerService {
 
   /** start the computer if needed; `retryImage` (the owner's Start) retries a failed image now */
   function ensureRunning(opts: { retryImage?: boolean } = {}): Promise<void> {
+    if (opts.retryImage) {
+      lastError = null
+      changed()
+    }
     return exclusive(() => doEnsure(!!opts.retryImage))
   }
 
@@ -1145,8 +1148,8 @@ export function createComputer(s: Services): ComputerService {
       if (!st.image?.updateReady) throw new ComputerError('There is no update waiting.')
       const busy = ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : openTakeover() ? 'a takeover is open' : workReason()
       if (busy) throw new ComputerError(`Not now: ${busy}. It updates by itself once the computer is idle.`)
-      const applied = await applyPendingUpdate(true)
-      if (!applied) throw new ComputerError(lastError ?? 'The update couldn’t be applied right now.')
+      // why it failed is in the status
+      if (!(await applyPendingUpdate(true)) && !lastError) throw new ComputerError('The update couldn’t be applied right now.')
       return service.status()
     },
 
@@ -1238,14 +1241,14 @@ export function createComputer(s: Services): ComputerService {
           vm: { restartNeeded: changes.length > 0, changes },
         }
       }
-      // a try that hasn't got further than the one that failed (the health tick's, once a minute) doesn't count yet
+      // one that tries again by itself after a failure (the health tick, every minute) may end like the last one: that stays until it gets further
       if (ensuring && !lastError) return { state: 'starting', setup: setup(), ...base, ...(await extra(null)) }
       if (statusCache && Date.now() - statusCache.at < 5_000) return { ...statusCache.value, takeover: base.takeover }
       let value: ComputerStatus
       const info = await inspectContainer()
       if (info && info !== 'docker-down' && info.status === 'running' && cdpOk) value = { ...base, state: 'running', detail: screenProblem }
       else if (info === 'docker-down' && toolsMissing()) value = { ...base, state: 'unavailable', failed: true, detail: TOOLS_MISSING }
-      else value = { ...base, state: info && info !== 'docker-down' && info.status === 'running' ? 'starting' : 'stopped', failed: !!lastError, detail: lastError }
+      else value = { ...base, state: info && info !== 'docker-down' && info.status === 'running' && !lastError ? 'starting' : 'stopped', failed: !!lastError, detail: lastError }
       if (info !== 'docker-down') Object.assign(value, await extra(info))
       statusCache = { at: Date.now(), value }
       return value
