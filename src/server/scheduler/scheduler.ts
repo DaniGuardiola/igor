@@ -301,10 +301,12 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       for (const w of expired) {
         if (stopped) break
         if (pending.has(w.id)) continue
+        const looked = s.connectors.lookedUntil(w.source, w.expiresAt!)
+        if (!looked) continue
         if (Number(db.prepare("UPDATE watch SET status = 'expired' WHERE id = ? AND status = 'active'").run(w.id).changes) === 0) continue
         log.info(`watch ${w.id} expired${w.onTimeout ? ', running its timeout task' : ''}`)
         if (w.onTimeout) {
-          const blind = s.connectors.cantLook(w.source)
+          const blind = looked === true ? null : looked
           const by = formatLocal(new Date(w.expiresAt!), tz())
           const came = blind
             ? `igor couldn't look at ${w.source}${blind.since ? ` from ${formatLocal(new Date(blind.since), tz())} on` : ''} (${blind.why}), so "${w.description}" may have arrived by ${by} without anybody noticing.`
@@ -337,7 +339,6 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
     }
     if (!spec) return
     for (const w of rows.map(toWatch)) {
-      if (w.expiresAt && Date.parse(w.expiresAt) <= Date.now()) continue
       // the owner may have taken the connector away from it since
       if (!s.agents.get(w.agentId)?.connectors.includes(e.source)) continue
       if (!matches(spec, w.match, e)) continue

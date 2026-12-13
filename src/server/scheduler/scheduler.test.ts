@@ -22,8 +22,8 @@ const WATCH: Record<string, ReturnType<Services['connectors']['watchable']>[numb
 /** connectors whose first watch was set */
 const watched: string[] = []
 let listener: ((e: ConnectorEvent) => void) | null = null
-/** why a connector can't be looked at, and since when */
-let blind: { since: string | null; why: string } | null = null
+/** whether a connector was looked at since a watch's time was up, or why it can't be */
+let looked: ReturnType<Services['connectors']['lookedUntil']> = true
 const s = {
   conversation: {
     startTask: async (agentId: string, o: TaskOptions) => {
@@ -40,7 +40,7 @@ const s = {
   connectors: {
     watchable: (ids: string[]) => ids.filter((id) => WATCH[id]).map((id) => ({ id, watch: WATCH[id] })),
     // what there is of it is in the database by now
-    cantLook: () => blind,
+    lookedUntil: () => looked,
     watching: (id: string) => watched.push(schedulerStore.isWatched(id) ? id : `${id} too early`),
     onEvent: (fn: (e: ConnectorEvent) => void) => {
       listener = fn
@@ -230,8 +230,8 @@ test('expired watch runs its timeout task; without one it just expires', async (
 })
 
 test('an expired watch on something that couldn’t be looked at doesn’t say that nothing arrived', async (t) => {
-  t.after(() => (blind = null))
-  blind = { since: '2026-12-01T10:00:00.000Z', why: 'The service says 500' }
+  t.after(() => (looked = true))
+  looked = { since: '2026-12-01T10:00:00.000Z', why: 'The service says 500' }
   await call('watch', { source: 'mail', description: 'Invoice from Ana', match: { from: 'ana@' }, task: 'File the invoice from Ana.', on_timeout: 'Tell Sam that Ana has not sent the invoice yet.' })
   getDb()
     .prepare('UPDATE watch SET expires_at = ?')
@@ -241,6 +241,22 @@ test('an expired watch on something that couldn’t be looked at doesn’t say t
   assert.match(started[0].reads, /igor couldn't look at mail from .+ on \(The service says 500\), so "Invoice from Ana" may have arrived/)
   assert.doesNotMatch(started[0].reads, /Nothing matching/)
   assert.equal(started[0].title, 'Couldn’t look: Invoice from Ana')
+})
+
+test('a watch whose time was up while nobody looked waits for the next look, and what that finds counts', async (t) => {
+  t.after(() => (looked = true))
+  looked = false
+  await call('watch', { source: 'mail', description: 'Invoice from Ana', match: { from: 'ana@' }, task: 'File the invoice from Ana.', on_timeout: 'Tell Sam that Ana has not sent the invoice yet.' })
+  getDb()
+    .prepare('UPDATE watch SET expires_at = ?')
+    .run(new Date(Date.now() - 1000).toISOString())
+  await sched.tick()
+  assert.equal(schedulerStore.listWatches('ag1').length, 1)
+  listener!({ source: 'mail', kind: 'email-received', summary: 'Email from Ana', data: { fromAddress: 'ana@x.com' } })
+  looked = true
+  await sched.tick()
+  await runs(1)
+  assert.match(started[0].reads, /File the invoice from Ana/)
 })
 
 test('watch validation and cancel', async () => {

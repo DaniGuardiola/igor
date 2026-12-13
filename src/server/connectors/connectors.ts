@@ -246,6 +246,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   /** connectors that are looked at for news, each with the next look */
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
+  /** when the last look that ended began */
+  const lookedAt = new Map<string, number>()
   /** the owner's plugins from the index */
   const plugins = new Map<string, ConnectorDef>()
   /** said that the owner isn't signed in, and nothing changed since */
@@ -692,7 +694,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     if (c?.state === 'starting') return { ...base, ...link(), state: 'starting', stateDetail: null }
     if (c?.state === 'error') return { ...base, ...link(), state: 'error', stateDetail: c.lastError }
     const blind = polled(def) ? kvGet<Blind>(blindKey(def.id)) : null
-    if (blind && isLong(def.events!, blind)) return { ...base, ...link(), state: 'error', stateDetail: `igor can’t look for ${def.manifest?.watch?.what ?? 'news'}: ${blind.why}` }
+    if (blind && isLong(def.events!, blind)) return { ...base, ...link(), state: 'error', stateDetail: `igor can’t look for anything new: ${blind.why}` }
     return { ...base, ...link(), state: 'ready', stateDetail: null, ...ends }
   }
 
@@ -842,19 +844,26 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   async function pollOnce(def: ConnectorDef) {
     const src = def.events!
-    const h = await healthOf(def)
-    if (h.state !== 'ready') return couldNotLook(def, src, h.detail ?? 'It isn’t working right now.')
+    const began = Date.now()
     const ac = new AbortController()
     pollAborts.set(def.id, ac)
+    // it was disconnected, or is looked at afresh
+    const isOver = () => stopped || pollAborts.get(def.id) !== ac
     const deadline = setTimeout(() => ac.abort(), Math.min(src.intervalMs * 2, 120_000))
     try {
+      const h = await healthOf(def)
+      if (isOver()) return
+      if (h.state !== 'ready') throw new Error(h.detail ?? 'It isn’t working right now.')
       await src.poll(emit, ac.signal)
-      if (pollAborts.get(def.id) !== ac || !kvGet(blindKey(def.id))) return
+      if (isOver()) return
+      lookedAt.set(def.id, began)
+      if (!kvGet(blindKey(def.id))) return
       log.info(`${def.id} events: working again`)
       kvDelete(blindKey(def.id))
       changed()
     } catch (e) {
-      if (stopped || pollAborts.get(def.id) !== ac) return // what it looked at is over
+      if (isOver()) return
+      lookedAt.set(def.id, began)
       couldNotLook(def, src, ac.signal.aborted ? `${def.name} didn’t answer in time.` : errMsg(e))
     } finally {
       clearTimeout(deadline)
@@ -916,6 +925,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const defs = allDefs().filter(polled)
     for (const [id, t] of pollTimers) {
       if (defs.some((d) => d.id === id)) continue
+      pollAborts.get(id)?.abort()
+      pollAborts.delete(id)
       clearTimeout(t)
       pollTimers.delete(id)
     }
@@ -1228,9 +1239,12 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     },
     watchingAgain: syncPolls,
 
-    cantLook(id) {
-      if (!defById(id) || !enabled(id)) return { since: null, why: 'It isn’t connected.' }
-      return kvGet<Blind>(blindKey(id))
+    lookedUntil(id, at) {
+      const def = defById(id)
+      if (!polled(def)) return { since: null, why: 'It isn’t connected.' }
+      if ((lookedAt.get(id) ?? 0) < Date.parse(at)) return false
+      const blind = kvGet<Blind>(blindKey(id))
+      return blind ? isLong(def.events, blind) && blind : true
     },
 
     async readyIds() {

@@ -538,23 +538,27 @@ test('a service that can’t be looked at: its page says so, and a chat that wai
   getDb()
     .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, repeat, status, created_at) VALUES ('w2', ?, 'tides', 'high water in Brest', '{}', 't', 1, 'active', ?)")
     .run(who.id, now())
-  assert.equal(c.cantLook('tides'), null)
+  const start = now()
+  const why = () => (c.lookedUntil('tides', start) as { why?: string }).why
+  assert.equal(c.lookedUntil('tides', start), false)
   c.watching('tides')
   await waitFor(() => looks > 0, 3_000, 'the first look')
-  assert.equal(c.cantLook('tides')!.why, 'The service says 500.')
-  assert.equal((await c.get('tides'))!.state, 'ready', 'one that fails is nothing yet')
+  assert.equal(c.lookedUntil('tides', start), false, 'one that fails is nothing yet')
+  assert.equal((await c.get('tides'))!.state, 'ready')
   await waitFor(() => looks > 4, 3_000, 'more of them')
-  assert.deepEqual(state(await c.detail('tides')), ['error', 'igor can’t look for high water: The service says 500.', undefined])
+  assert.equal(why(), 'The service says 500.')
+  assert.deepEqual(state(await c.detail('tides')), ['error', 'igor can’t look for anything new: The service says 500.', undefined])
   assert.deepEqual(
     k.outbound.map((o) => [o.agentId, (o.message.parts[0] as { text: string }).text]),
     [[who.id, 'igor can’t look at Tides, so it isn’t watching for “high water in Brest”. http://localhost:7420/plugins/tides']],
   )
 
   fs.writeFileSync(path.join(connectorDir('tides'), 'data/well'), '')
-  await waitFor(() => c.cantLook('tides') === null, 3_000, 'a look that works')
+  await waitFor(() => c.lookedUntil('tides', start) === true, 3_000, 'a look that works')
+  assert.equal(c.lookedUntil('tides', new Date(Date.now() + 60_000).toISOString()), false, 'nobody looked that late')
   assert.equal((await c.get('tides'))!.state, 'ready')
   await c.disconnect('tides')
-  assert.equal(c.cantLook('tides')!.why, 'It isn’t connected.')
+  assert.equal(why(), 'It isn’t connected.')
   schedulerStore.cancelWatch('w2')
 })
 
