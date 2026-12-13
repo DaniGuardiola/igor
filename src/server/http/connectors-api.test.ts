@@ -95,6 +95,23 @@ test('plugins: nothing besides the built-ins yet, and no logo or update to have'
   assert.equal((await api('POST', '/api/connectors/nope/update')).status, 404)
 })
 
+test('a logo opened on its own runs nothing', async () => {
+  k.s.connectors = { ...connectors, icon: () => '<svg xmlns="http://www.w3.org/2000/svg"/>' }
+  const res = await fetch(`${base}/api/connectors/mail/icon?12345678`, { headers: { 'x-igor-key': KEY } })
+  k.s.connectors = connectors
+  assert.equal(await res.text(), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+  assert.equal(res.headers.get('content-type'), 'image/svg+xml')
+  assert.match(res.headers.get('content-security-policy')!, /default-src 'none'.*sandbox/)
+})
+
+test('connecting starts from the address the owner has igor open at', async () => {
+  const homes: string[] = []
+  k.s.connectors = { ...connectors, connect: async (id, home) => (homes.push(home), (await connectors.detail(id))!) }
+  await api('POST', '/api/connectors/mail/connect')
+  k.s.connectors = connectors
+  assert.deepEqual(homes, [base])
+})
+
 test('connecting says whose account it is; disconnecting forgets it', async () => {
   events.length = 0
   await connectBank()
