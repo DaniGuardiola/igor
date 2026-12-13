@@ -47,10 +47,7 @@ function TaskView({ agent, task }: { agent: Agent; task: Thread }) {
   useTitle(title)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader
-        onBack={() => (history.canGoBack() ? history.back() : void navigate({ to: '/a/$slug', params: { slug: agent.slug }, search: { panel: 'background' }, replace: true }))}
-        actions={<TaskActions agent={agent} task={task} />}
-      >
+      <PageHeader back={`/a/${encodeURIComponent(agent.slug)}?panel=background`} actions={<TaskActions agent={agent} task={task} />}>
         <div className="min-w-0 leading-tight">
           <TaskTitle agent={agent} task={task} title={title} />
           <When task={task} />

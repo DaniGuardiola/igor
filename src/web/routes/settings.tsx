@@ -3,7 +3,7 @@ import { Navigate, useParams, useRouterState } from '@tanstack/react-router'
 import { HardDrive, Laptop, Moon, Sun, SunMoon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { formatRelative } from '@client/format'
-import { useBackups, useMachine, useService } from '@client/queries'
+import { useBackups, useService } from '@client/queries'
 import { RowIcon } from '@screens/row-icon'
 import { SettingsList } from '@screens/settings/list'
 import { Matrix } from '@screens/settings/matrix'
@@ -14,25 +14,26 @@ import { WebAccess } from '@screens/settings/web-access'
 import { You } from '@screens/settings/you'
 import { Backups } from '@web/components/settings/backups'
 import { useMatrixDialog, useProviderDialog } from '@web/components/settings/connect'
-import { BackButton, Column } from '@web/components/settings/frame'
+import { Column } from '@web/components/settings/frame'
 import { Machine } from '@web/components/settings/machine'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { Row } from '@web/components/ui/index'
 import { QrCode } from '@web/components/ui/qr'
 import { Segmented } from '@web/components/ui/segmented'
 import { useMedia } from '@web/lib/media'
+import { useSettingsSections, type SettingsId } from '@web/lib/places'
 import { setThemePref, useThemePref, type ThemePref } from '@web/lib/theme'
 
-const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
-  you: { title: 'You', body: () => <You /> },
-  brains: { title: 'Providers', body: () => <ProvidersPage /> },
-  voice: { title: 'Voice notes', body: () => <VoiceNotes /> },
-  matrix: { title: 'Matrix', body: () => <MatrixPage /> },
-  phones: { title: 'Phones', body: () => <Phones qr={(text) => <QrCode text={text} />} /> },
-  web: { title: 'Web access', body: () => <WebAccess /> },
-  machine: { title: 'This Mac', body: () => <Machine /> },
-  backups: { title: 'Backups', body: () => <Backups /> },
-  appearance: { title: 'Appearance', body: () => <Appearance /> },
+const BODIES: Record<SettingsId, () => ReactNode> = {
+  you: () => <You />,
+  brains: () => <ProvidersPage />,
+  voice: () => <VoiceNotes />,
+  matrix: () => <MatrixPage />,
+  phones: () => <Phones qr={(text) => <QrCode text={text} />} />,
+  web: () => <WebAccess />,
+  machine: () => <Machine />,
+  backups: () => <Backups />,
+  appearance: () => <Appearance />,
 }
 
 export function SettingsPage() {
@@ -40,19 +41,17 @@ export function SettingsPage() {
   // links in old messages and older Mac apps: /settings#brains
   const hash = useRouterState({ select: (s) => s.location.hash })
   const hasRoom = useMedia('(width >= 64rem)')
-  const machine = useMachineName()
-  const at = SECTIONS[section]
-  const title = section === 'machine' ? machine : at?.title
+  const sections = useSettingsSections()
+  const at = sections.find((s) => s.id === section)
 
-  if (!section && hash in SECTIONS) return <Navigate to="/settings/$section" params={{ section: hash }} replace />
+  if (!section && sections.some((s) => s.id === hash)) return <Navigate to="/settings/$section" params={{ section: hash }} replace />
   if (section && !at) return <Navigate to="/settings" replace />
   if (!section && hasRoom) return <Navigate to="/settings/$section" params={{ section: 'you' }} replace />
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader>
-        {at && !hasRoom ? <BackButton to="/settings" /> : null}
-        <h1 className="truncate text-[15px] font-semibold tracking-tight">{hasRoom ? 'Settings' : (title ?? 'Settings')}</h1>
+      <PageHeader back={at && !hasRoom ? '/settings' : undefined}>
+        <h1 className="truncate text-[15px] font-semibold tracking-tight">{hasRoom ? 'Settings' : (at?.name ?? 'Settings')}</h1>
       </PageHeader>
       <div className="flex min-h-0 flex-1">
         {hasRoom ? (
@@ -61,9 +60,9 @@ export function SettingsPage() {
           </nav>
         ) : null}
         <Column of={section}>
-          {at && hasRoom ? <h2 className="pt-1 pb-1 text-[20px] font-semibold tracking-tight">{title}</h2> : null}
+          {at && hasRoom ? <h2 className="pt-1 pb-1 text-[20px] font-semibold tracking-tight">{at.name}</h2> : null}
           {at ? (
-            at.body()
+            BODIES[at.id]()
           ) : (
             <div className="pt-2">
               <List />
@@ -81,19 +80,14 @@ const THEMES: { value: ThemePref; label: string; icon: typeof Sun }[] = [
   { value: 'dark', label: 'Dark', icon: Moon },
 ]
 
-/** "This Mac", or its name from somewhere else */
-function useMachineName() {
-  const name = useMachine()
-  return name[0]!.toUpperCase() + name.slice(1)
-}
-
 function List() {
   const theme = useThemePref()
   const version = useService().data?.version
   const b = useBackups().data
+  const machine = useSettingsSections().find((s) => s.id === 'machine')!.name
   return (
     <SettingsList>
-      <Row href="/settings/machine" icon={<RowIcon of={Laptop} />} title={useMachineName()}>
+      <Row href="/settings/machine" icon={<RowIcon of={Laptop} />} title={machine}>
         {version}
       </Row>
       <Row href="/settings/backups" icon={<RowIcon of={HardDrive} />} title="Backups">

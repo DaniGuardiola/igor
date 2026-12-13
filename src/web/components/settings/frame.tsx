@@ -1,20 +1,6 @@
-// What the pages of settings have in common: the way back, and where a page was when somebody comes back to it.
-import { useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
+// What the pages of settings have in common: where a page was when somebody comes back to it.
+import { useRouter } from '@tanstack/react-router'
 import { useCallback, type ReactNode } from 'react'
-import { Button } from '@web/components/ui/button'
-
-/** To where they came from; `to` when igor was opened right here. */
-export function BackButton({ to }: { to: string }) {
-  const navigate = useNavigate()
-  const { history } = useRouter()
-  const canGoBack = useCanGoBack()
-  return (
-    <Button variant="quiet" size="icon-sm" aria-label="Back" onClick={() => (canGoBack ? history.back() : void navigate({ href: to, replace: true }))}>
-      <ArrowLeft />
-    </Button>
-  )
-}
 
 const kept = new Map<string, number>()
 

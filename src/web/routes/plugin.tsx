@@ -1,14 +1,12 @@
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PluginView } from '@screens/plugins/page'
 import { EditOwnDialog } from '@web/components/own-plugin'
 import { ConnectAppDialog } from '@web/components/setup/connect-screen'
 import { PageHeader } from '@web/components/shell/app-shell'
-import { buttonVariants } from '@web/components/ui/button'
 import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
-import { Tooltip } from '@web/components/ui/tooltip'
 import { ApiError, humanError } from '@client/api'
+import { cn } from '@client/format'
 import { useConnector } from '@client/queries'
 import { useTitle } from '@web/lib/title'
 
@@ -24,18 +22,15 @@ export function PluginPage() {
     if (left) void navigate({ to: '/plugins', replace: true })
   }, [left, navigate])
   useTitle(c && `${c.name} · Plugins`)
+  /** the big one has gone under the bar */
+  const [isNamePast, setIsNamePast] = useState(false)
   const [open, setOpen] = useState<'connect' | 'again' | 'edit' | null>(null)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader>
-        <Tooltip label="Plugins">
-          <Link to="/plugins" aria-label="Plugins" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
-            <ArrowLeft />
-          </Link>
-        </Tooltip>
-        <h1 className="sr-only">{c?.name ?? 'Plugin'}</h1>
+      <PageHeader back="/plugins">
+        <h1 className={cn('truncate text-[15px] font-semibold tracking-tight transition-opacity duration-150', !isNamePast && 'opacity-0')}>{c?.name ?? 'Plugin'}</h1>
       </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+      <div onScroll={(e) => setIsNamePast(e.currentTarget.scrollTop > 64)} className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         <div className="mx-auto w-full max-w-[640px] px-4 pt-2 pb-16 sm:px-6 sm:pt-6">
           {c ? (
             <PluginView key={c.id} c={c} onConnect={(again) => setOpen(again ? 'again' : 'connect')} onEdit={() => setOpen('edit')} />

@@ -16,7 +16,7 @@ import { Memory, type Looking } from '@screens/memory/list'
 import { Note } from '@screens/memory/note'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import { useMatrixDialog, useProviderDialog } from '@web/components/settings/connect'
-import { BackButton, Column } from '@web/components/settings/frame'
+import { Column } from '@web/components/settings/frame'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
@@ -45,8 +45,7 @@ export function AgentSettingsPage() {
   const home = `/a/${encodeURIComponent(slug)}`
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader>
-        <BackButton to={note ? `${home}/settings/memory` : at ? `${home}/settings` : home} />
+      <PageHeader back={note ? `${home}/settings/memory` : at ? `${home}/settings` : home}>
         {agent && at ? <AgentAvatar name={agent.name} src={agent.avatar} size={24} /> : null}
         <h1 className="truncate text-[15px] font-semibold tracking-tight">{title ?? (agent ? `${agent.name}’s settings` : 'Settings')}</h1>
       </PageHeader>

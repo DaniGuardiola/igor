@@ -1,4 +1,4 @@
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useCanGoBack, useRouter, Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -113,8 +113,12 @@ function useKnownAssistant(slug: string | null) {
   }, [unknown, nobody, slug, navigate])
 }
 
-/** Page header: menu button on phones (or Back, on a page that is inside another), title, actions. */
-export function PageHeader({ children, actions, onBack, className }: { children: ReactNode; actions?: ReactNode; onBack?: () => void; className?: string }) {
+/** Page header: menu button on phones (or Back, on a page that is inside another), title, actions. `back`: the page it's inside,
+    for when igor was opened right here; else Back is to where they came from. What scrolls goes away under it softly. */
+export function PageHeader({ children, actions, back, className }: { children: ReactNode; actions?: ReactNode; back?: string; className?: string }) {
+  const navigate = useNavigate()
+  const { history } = useRouter()
+  const canGoBack = useCanGoBack()
   const { sidebarHidden } = useShell()
   useEffect(() => {
     if (location.pathname === opened || document.activeElement?.matches('input, textarea, [contenteditable]')) return
@@ -122,11 +126,16 @@ export function PageHeader({ children, actions, onBack, className }: { children:
     focusTitle()
   }, [])
   return (
-    <header className={cn('z-10 flex shrink-0 flex-col bg-background/85 pt-safe backdrop-blur-md', className)}>
+    <header
+      className={cn(
+        'relative z-10 flex shrink-0 flex-col bg-background pt-safe after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3.5 after:bg-gradient-to-b after:from-background',
+        className,
+      )}
+    >
       <div className="top-bar flex h-14 w-full items-center gap-2 px-2 sm:px-4">
-        <MenuButton className={cn(!sidebarHidden && 'lg:hidden', onBack && 'max-lg:hidden')} />
-        {onBack ? (
-          <Button variant="quiet" size="icon" aria-label="Back" onClick={onBack}>
+        <MenuButton className={cn(!sidebarHidden && 'lg:hidden', back && 'max-lg:hidden')} />
+        {back ? (
+          <Button variant="quiet" size="icon" aria-label="Back" onClick={() => (canGoBack ? history.back() : void navigate({ href: back, replace: true }))}>
             <ArrowLeft strokeWidth={1.75} />
           </Button>
         ) : null}

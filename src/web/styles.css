@@ -320,17 +320,14 @@
       padding-left: max(1rem, calc(var(--lights) + 0.625rem + 100% - 100vw));
     }
   }
-  /* what scrolls goes away under the bar softly (one with a line under it has that) */
-  header:is(.top-bar, :has(> .top-bar)):not(.border-b)::after {
+  /* what scrolls goes away under the bar softly (PageHeader does so everywhere) */
+  header.top-bar::after {
     content: '';
     position: absolute;
     inset: 100% 0 auto;
     height: 0.875rem;
     pointer-events: none;
     background: linear-gradient(var(--background), transparent);
-  }
-  header:has(> .top-bar) {
-    position: relative;
   }
   /* a page without a top bar, with something under the window's buttons that isn't the app's own */
   .below-lights {
