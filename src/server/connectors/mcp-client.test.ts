@@ -348,6 +348,7 @@ test('a server’s own words when it refuses, and plain ones for a page or nobod
     '/oauth': [403, '{"error":"access_denied","error_description":"Your admin switched it off"}'],
     '/empty': [500, '{}'],
     '/page': [404, '<html>Not here</html>'],
+    '/none': [404, '404: Not Found'],
     '/site': [200, '<html>Hello</html>', { 'content-type': 'text/html' }],
     '/moved': [301, '', { location: 'https://home.example.com/moved' }],
   }
@@ -366,7 +367,8 @@ test('a server’s own words when it refuses, and plain ones for a page or nobod
   assert.equal(await says(`${at}/rpc`), 'Bad request')
   assert.equal(await says(`${at}/oauth`), 'Your admin switched it off')
   assert.equal(await says(`${at}/empty`), 'Fixture answered 500.')
-  assert.equal(await says(`${at}/page`), 'Fixture answered 404.')
+  assert.equal(await says(`${at}/page`), "Fixture isn't at that address.")
+  assert.equal(await says(`${at}/none`), "Fixture isn't at that address.")
   assert.equal(await says(`${at}/site`), 'Something else answered instead of Fixture.')
   assert.equal(await says(`${at}/moved`), 'Fixture is at https://home.example.com now.')
   server.close()

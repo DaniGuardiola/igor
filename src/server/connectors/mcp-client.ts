@@ -4,6 +4,7 @@
 // own process group and is killed with it.
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { STATUS_CODES } from 'node:http'
 import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -403,8 +404,11 @@ export class McpConnection {
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
     const text = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '')
-    const msg = e instanceof StreamableHTTPError ? refusal(text) : text
-    if (!msg) return `${this.name} answered ${(e as StreamableHTTPError).code}.`
+    const msg = e instanceof StreamableHTTPError ? refusal(text, e.code) : text
+    if (!msg) {
+      const { code } = e as StreamableHTTPError
+      return code === 404 ? `${this.name} isn't at that address.` : `${this.name} answered ${code}.`
+    }
     if (/^Unexpected content type/.test(msg)) return `Something else answered instead of ${this.name}.`
     const elsewhere = /^Redirect to (\S+) not followed/.exec(msg)?.[1]
     if (elsewhere && URL.canParse(elsewhere)) return `${this.name} is at ${new URL(elsewhere).origin} now.`
@@ -532,9 +536,9 @@ class GroupStdioTransport implements Transport {
   }
 }
 
-/** what a server says when it refuses, out of the JSON around it; a page for a browser says nothing */
-function refusal(text: string): string {
-  if (/^\s*</.test(text)) return ''
+/** what a server says when it refuses, out of the JSON around it; a page for a browser and "404: Not Found" say nothing */
+function refusal(text: string, code = 0): string {
+  if (/^\s*</.test(text) || text.replace(/^\d+:? */, '').trim() === STATUS_CODES[code]) return ''
   try {
     const { error_description, error, message } = JSON.parse(text) ?? {}
     return [error_description, error?.message, message, error].find((s) => typeof s === 'string') ?? ''
