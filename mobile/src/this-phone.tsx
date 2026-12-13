@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { Confirm, Button, Section, Segmented, View } from '@ui'
+import { LIST } from '@screens/look'
+import { Button, Confirm, Section, Segmented, SwitchRow, View } from '@ui'
 import { Moon, Sun, SunMoon } from '@ui/icons'
+import { Phone } from '../modules/phone'
 import { disconnect } from './connect'
+import { changeNotifications, useMayNotify } from './notifications'
 import { setTheme, useThemePref, type ThemePref } from './theme'
 
 const THEMES: { value: ThemePref; label: string; icon: typeof Sun }[] = [
@@ -14,11 +17,32 @@ const THEMES: { value: ThemePref; label: string; icon: typeof Sun }[] = [
 export function ThisPhone() {
   return (
     <>
+      <Notifications />
       <Section title="Theme">
         <Segmented label="Theme" value={useThemePref()} onChange={setTheme} options={THEMES} />
       </Section>
       <Disconnect />
     </>
+  )
+}
+
+function Notifications() {
+  const isOn = useMayNotify()
+  const [hides, setHides] = useState(Phone.hidesText)
+  return (
+    <View className={LIST}>
+      <SwitchRow title="Notifications" checked={isOn} onChange={() => void changeNotifications()} />
+      {isOn ? (
+        <SwitchRow
+          title="Show what they say"
+          checked={!hides}
+          onChange={(shows) => {
+            setHides(!shows)
+            void Phone.hideText(!shows)
+          }}
+        />
+      ) : null}
+    </View>
   )
 }
 

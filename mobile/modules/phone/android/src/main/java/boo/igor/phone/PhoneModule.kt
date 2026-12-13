@@ -1,5 +1,7 @@
 package boo.igor.phone
 
+import android.app.UiModeManager
+import android.os.Build
 import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.core.app.NotificationManagerCompat
@@ -22,6 +24,13 @@ class Connection : Record {
 
 class PhoneModule : Module() {
   private val context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
+  /** Also for what Android draws before the app is there. */
+  private fun setTheme(name: String) {
+    if (Build.VERSION.SDK_INT < 31) return
+    val mode = mapOf("light" to UiModeManager.MODE_NIGHT_NO, "dark" to UiModeManager.MODE_NIGHT_YES)[name] ?: UiModeManager.MODE_NIGHT_AUTO
+    context.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
+  }
 
   override fun definition() = ModuleDefinition {
     Name("Phone")
@@ -49,6 +58,7 @@ class PhoneModule : Module() {
       Notifications.forget(context)
       Faces.dropShortcuts(context)
       Igor.disconnect(context)
+      setTheme("system")
       // what igor's own pages kept, and the pictures, files and answers that came along
       WebStorage.getInstance().deleteAllData()
       WebView(context).run {
@@ -59,6 +69,8 @@ class PhoneModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     Function("mayNotify") { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    Function("hidesText") { Notifications.hides(context) }
+    AsyncFunction("hideText") { on: Boolean -> Notifications.setHides(context, on) }
     AsyncFunction("register") { key: String -> Push.register(context, key) }
     Function("looking") { chat: String? ->
       Notifications.looking = chat
@@ -66,6 +78,8 @@ class PhoneModule : Module() {
     }
     AsyncFunction("shortcuts") { all: List<Contact> -> Faces.setShortcuts(context, all) }
     Function("unsent") { chats: List<String> -> Notifications.takeUnsent(context, chats).map { mapOf("id" to it.id, "chat" to it.chat, "text" to it.text) } }
+
+    Function("theme", ::setTheme)
 
     AsyncFunction("scan") { promise: Promise ->
       val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()

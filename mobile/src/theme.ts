@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import { Uniwind } from 'uniwind'
 import { host } from '@client/host'
+import { Phone } from '../modules/phone'
 
 export type ThemePref = 'system' | 'light' | 'dark'
 const KEY = 'theme'
@@ -16,6 +17,7 @@ export function setTheme(next: ThemePref) {
   pref = next
   host.store.set(KEY, next === 'system' ? null : next)
   Uniwind.setTheme(next)
+  Phone.theme(next)
   for (const fn of watchers) fn()
 }
 export const useThemePref = () =>

@@ -1,12 +1,13 @@
 // Notifications on this phone. igor sends them and Android shows them, whether the app runs or not (modules/phone); this is the
 // app's part: signing up for them, who the assistants are, the chat that needs none now, and the replies that didn't get out.
-import { useEffect } from 'react'
-import { Keyboard, PermissionsAndroid } from 'react-native'
+import Constants from 'expo-constants'
+import { useEffect, useSyncExternalStore } from 'react'
+import { Keyboard, Linking, PermissionsAndroid } from 'react-native'
 import { chatFor } from '@client/chat'
 import { host } from '@client/host'
 import { useAgents, useService } from '@client/queries'
 import { Phone } from '../modules/phone'
-import { useIgor } from './host'
+import { useIgor, wake } from './host'
 
 const ASKED = 'asked-to-notify'
 
@@ -39,6 +40,19 @@ export function useNotifications() {
       unsent.remove()
     }
   }, [agents])
+}
+
+/** Whether they're on, as it is when the app is back from Android's settings. */
+export const useMayNotify = () =>
+  useSyncExternalStore(
+    (fn) => host.onAwake(fn),
+    () => Phone.mayNotify(),
+  )
+
+/** Where they're turned on and off: Android asks once, later only its settings can do it. */
+export async function changeNotifications() {
+  if (!Phone.mayNotify() && (await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS')) === 'granted') return wake()
+  await Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [{ key: 'android.provider.extra.APP_PACKAGE', value: Constants.expoConfig!.android!.package! }])
 }
 
 /** Once, when they wrote for the first time and will want to hear the answer. */

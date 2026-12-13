@@ -74,6 +74,7 @@ internal object Notifications {
   private const val MESSAGES = "messages"
   private const val NEEDS_YOU = "needs-you"
   private const val AT_ONCE = 8
+  private val HIDDEN = mapOf("approval" to "Needs your OK", "takeover" to "Needs your hands", "mine" to "Your answer")
   /** Android takes a moment to have what it was given */
   private const val MOMENT = 5_000L
 
@@ -187,11 +188,22 @@ internal object Notifications {
     kept(context).edit(commit = true) { clear() }
   }
 
+  /** Only who it is from: somebody else may look at this phone. */
+  fun hides(context: Context) = kept(context).getBoolean("hides", false)
+
+  @Synchronized
+  fun setHides(context: Context, on: Boolean) {
+    kept(context).edit(commit = true) { putBoolean("hides", on) }
+    val all = stillShown(context)
+    all.map { it.tag }.distinct().forEach { draw(context, it, all) }
+  }
+
   // ── how it looks ──────────────────────────────────────────────────────────
 
   @SuppressLint("MissingPermission")
   private fun draw(context: Context, tag: String, all: List<News>, rings: Boolean = false) {
     val android = NotificationManagerCompat.from(context)
+    val hides = hides(context)
     val here = all.filter { it.tag == tag }.takeLast(AT_ONCE)
     val last = here.lastOrNull { it.kind != "mine" } ?: here.lastOrNull() ?: return cancel(context, tag)
     val person = Faces.person(context, last.from, last.avatar, last.folder)
@@ -203,8 +215,8 @@ internal object Notifications {
     val talk = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
     for (news in here) {
       // the question comes last: closed, only that is seen, and open it stands above its buttons
-      if (!news.detail.isNullOrEmpty()) talk.addMessage("${news.detail}\n", news.at, person)
-      talk.addMessage(words(news), news.at, if (news.kind == "mine") null else person)
+      if (!hides && !news.detail.isNullOrEmpty()) talk.addMessage("${news.detail}\n", news.at, person)
+      talk.addMessage(words(if (hides) news.copy(text = HIDDEN[news.kind] ?: "New message") else news), news.at, if (news.kind == "mine") null else person)
     }
     val builder = NotificationCompat.Builder(context, if (last.kind == "message" || last.kind == "mine") MESSAGES else NEEDS_YOU)
       .setSmallIcon(R.drawable.igor_mark)
@@ -222,8 +234,8 @@ internal object Notifications {
     if (last.until != null) builder.setTimeoutAfter(maxOf(1, last.until - System.currentTimeMillis()))
     when (last.kind) {
       "message", "mine" -> builder.addAction(reply(context, last.chat))
-      // before Android 12 anybody could press them on a locked phone
-      "approval" -> if (Build.VERSION.SDK_INT >= 31 && last.state in listOf(News.State.WAITING, News.State.NOT_SENT)) {
+      // before Android 12 anybody could press them on a locked phone; and nobody says yes to what they can't see
+      "approval" -> if (!hides && Build.VERSION.SDK_INT >= 31 && last.state in listOf(News.State.WAITING, News.State.NOT_SENT)) {
         builder.addAction(decide(context, last.id, "Don’t", false)).addAction(decide(context, last.id, "Yes", true))
       }
     }

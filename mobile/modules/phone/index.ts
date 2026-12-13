@@ -13,10 +13,15 @@ declare class PhoneModule extends NativeModule<{
   headers(address: string): Record<string, string>
   /** forgets that address's cookies; without one, all of them */
   dropCookies(address?: string): void
+  /** the app's own light or dark, also for what Android draws while it starts */
+  theme(name: 'system' | 'light' | 'dark'): void
   /** the text in a QR code; null when they go back */
   scan(): Promise<string | null>
   /** notifications aren't turned off */
   mayNotify(): boolean
+  /** notifications only say who wrote */
+  hidesText(): boolean
+  hideText(on: boolean): Promise<void>
   /** igor's news may come; `key`: ServiceStatus.pushKey */
   register(key: string): Promise<void>
   /** the chat on the screen: its messages need no notification */
