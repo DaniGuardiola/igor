@@ -1,0 +1,172 @@
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
+import { KeyboardStickyView } from 'react-native-keyboard-controller'
+import { useSharedValue } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { humanError } from '@client/api'
+import { cn } from '@client/format'
+import { host } from '@client/host'
+import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
+import { groupTasks } from '@client/tasks'
+import { isHello } from '@client/timeline'
+import { useThread } from '@client/use-thread'
+import { useAsks } from '@screens/panel/parts'
+import { threadActivity } from '@shared/thread-reducer'
+import type { Agent } from '@shared/types'
+import { Avatar, back, Button, go, LoadError, Text } from '@ui'
+import { ArrowLeft, Layers, Settings2 } from '@ui/icons'
+import { Composer, type ComposerHandle } from '../../../src/chat/composer'
+import { EmptyChat, Suggestions } from '../../../src/chat/empty-chat'
+import { ReplyTo } from '../../../src/chat/message-frame'
+import { ThreadList } from '../../../src/chat/thread-list'
+import { LAST_CHAT } from '../../../src/host'
+import { Reconnecting } from '../../../src/reconnecting'
+
+export default function ChatPage() {
+  const { slug } = useLocalSearchParams<{ slug: string }>()
+  const agents = useAgents()
+  const { agent, moved } = useAgentBySlug(slug)
+  const insets = useSafeAreaInsets()
+  const isNobody = !!agents.data && !agent && !moved && !agents.isFetching
+  useEffect(() => {
+    if (moved) router.setParams({ slug: moved })
+    else if (isNobody) back()
+  }, [moved, isNobody])
+  useFocusEffect(
+    useCallback(() => {
+      if (agent) host.store.set(LAST_CHAT, agent.slug)
+    }, [agent]),
+  )
+  return (
+    <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+      {agent ? (
+        <Chat key={agent.mainThreadId} agent={agent} />
+      ) : (
+        <>
+          <View className="h-14 justify-center pl-2">
+            <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} />
+          </View>
+          {agents.error && !agents.data ? <LoadError text={humanError(agents.error)} onRetry={() => void agents.refetch()} loading={agents.isFetching} /> : null}
+        </>
+      )}
+    </View>
+  )
+}
+
+function Chat({ agent }: { agent: Agent }) {
+  const { m, panel } = useLocalSearchParams<{ m?: string; panel?: string }>()
+  const thread = useThread(agent.mainThreadId, { agentId: agent.id, isMain: true })
+  const { state, goTo } = thread
+  // a message to go to, once
+  useEffect(() => {
+    if (!m) return
+    goTo(m)
+    router.setParams({ m: undefined })
+  }, [m, goTo])
+  useEffect(() => {
+    if (!panel) return
+    router.setParams({ panel: undefined })
+    openPanel(agent, panel)
+  }, [panel, agent])
+
+  const insets = useSafeAreaInsets()
+  const composer = useRef<ComposerHandle>(null)
+  const dock = useSharedValue(DOCK + insets.bottom)
+  const ask = { agent, onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
+  const running = state.running && !isHello(state)
+  const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
+  // nobody has answered their hello yet
+  const helloOnly = state.messages.length > 0 && !state.hasMore && !state.running && !thread.pending.length && state.messages.every((x) => x.role === 'assistant')
+  const [replyTo] = useState(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }))
+
+  return (
+    <ReplyTo value={replyTo}>
+      <Header agent={agent} state={state} />
+      <View className="flex-1">
+        {isEmpty ? (
+          <View className="flex-1" style={{ paddingBottom: DOCK + insets.bottom }}>
+            <EmptyChat {...ask} />
+          </View>
+        ) : state.loaded ? (
+          <ThreadList
+            thread={thread}
+            agent={agent}
+            inset={dock}
+            keyboardOffset={insets.bottom}
+            end={
+              helloOnly ? (
+                <View className="items-start px-4 pt-6">
+                  <Suggestions {...ask} />
+                </View>
+              ) : null
+            }
+          />
+        ) : thread.loadError ? (
+          <LoadError text={thread.loadError} onRetry={thread.reload} />
+        ) : null}
+        <KeyboardStickyView offset={{ opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+          <View onLayout={(e) => dock.set(e.nativeEvent.layout.height)} style={{ paddingBottom: insets.bottom + 8 }} className="bg-background px-3 pt-1">
+            <View className="w-full max-w-[640px] self-center">
+              <Composer
+                ref={composer}
+                threadId={agent.mainThreadId}
+                running={running}
+                placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
+                onSend={thread.send}
+                onStop={() => void thread.interrupt()}
+              />
+            </View>
+          </View>
+        </KeyboardStickyView>
+        <Reconnecting />
+      </View>
+    </ReplyTo>
+  )
+}
+
+/** the composer with one line in it */
+const DOCK = 66
+
+/** the assistant's background work, plans and todos, as igor's own page */
+const openPanel = (agent: Agent, tab: string) => go(`/web?path=${encodeURIComponent(`/a/${agent.slug}?panel=${tab}`)}`)
+
+function Header({ agent, state }: { agent: Agent; state: Parameters<typeof isHello>[0] }) {
+  const { needs, working } = groupTasks(useTasks(agent.id).data ?? [], useAsks(agent.id))
+  const activity = isHello(state) ? 'idle' : threadActivity(state)
+  const status =
+    activity === 'approval'
+      ? { text: 'Needs your OK', look: 'text-warning-foreground' }
+      : activity === 'hands'
+        ? { text: 'Needs your hands', look: 'text-warning-foreground' }
+        : activity === 'working'
+          ? { text: state.activity ? `${state.activity}…`.replace(/……$/, '…') : 'Working…', look: 'text-brand-text' }
+          : { text: agent.description, look: 'text-muted-foreground' }
+  return (
+    <View className="h-14 flex-row items-center gap-1 px-2">
+      <Button variant="quiet" size="icon" icon={ArrowLeft} label="Back" onPress={back} />
+      <View className="min-w-0 flex-1 flex-row items-center gap-3">
+        <Avatar name={agent.name} src={agent.avatar} size={34} status={activity === 'idle' ? null : activity} />
+        <View className="min-w-0 flex-1">
+          <Text heading className="truncate text-[16px] leading-tight font-semibold tracking-tight">
+            {agent.name}
+          </Text>
+          {status.text ? <Text className={cn('truncate text-[12.5px] leading-tight', status.look)}>{status.text}</Text> : null}
+        </View>
+      </View>
+      <View>
+        <Button
+          variant="quiet"
+          size="icon"
+          icon={Layers}
+          label={`Background, later and todos${needs.length ? ' (needs you)' : working.length ? ' (working)' : ''}`}
+          onPress={() => openPanel(agent, 'background')}
+        />
+        {needs.length || working.length ? (
+          <View pointerEvents="none" className={cn('absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-background', needs.length ? 'bg-warning' : 'bg-brand')} />
+        ) : null}
+      </View>
+      <Button variant="quiet" size="icon" icon={Settings2} label={`${agent.name}’s settings`} onPress={() => go(`/a/${encodeURIComponent(agent.slug)}/settings`)} />
+    </View>
+  )
+}
