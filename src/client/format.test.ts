@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatClock, formatDue, formatRelative } from './format'
+import { formatAgo, formatClock, formatDue, formatRelative, formatWhen } from './format'
 
 // Sunday, on this computer's clock
 const now = new Date(2026, 11, 13, 15, 30).getTime()
@@ -14,6 +14,19 @@ test('how long ago, and until when', () => {
   assert.deepEqual(said, ['just now', '25 min ago', 'in 20 min', clock, `yesterday ${clock}`, `tomorrow ${clock}`, `Friday ${clock}`, `Tuesday ${clock}`])
   for (const iso of [at(20, 9), at(6, 9)]) assert.doesNotMatch(formatRelative(iso, now), /Sunday|:/)
   assert.equal(formatRelative('soon', now), '')
+  assert.deepEqual(
+    [at(13, 15, 50), at(13, 15, 5), null].map((iso) => formatAgo(iso, now)),
+    ['just now', '25 min ago', ''],
+  )
+})
+
+test('when something was said, in a word', () => {
+  assert.deepEqual(
+    [at(13, 9), at(12, 23), at(8, 9)].map((iso) => formatWhen(iso, now)),
+    [formatClock(at(13, 9)), 'Yesterday', 'Tue'],
+  )
+  assert.doesNotMatch(formatWhen(at(6, 9), now), /Sun|:/)
+  assert.equal(formatWhen('soon', now), '')
 })
 
 test('when a todo is due', () => {

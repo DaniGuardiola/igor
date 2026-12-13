@@ -44,7 +44,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
         <Row href={`${base}/asks`} icon={<RowIcon of={ShieldQuestion} />} title="Asks first">
           {ASKS[agent.approvals]}
         </Row>
-        <Row href={`${base}/connectors`} icon={<RowIcon of={Plug} />} title="Connectors">
+        <Row href={`${base}/plugins`} icon={<RowIcon of={Plug} />} title="Plugins">
           {connectors?.length ? (
             <View className="flex-row items-center gap-2">
               {connectors.slice(0, 5).map((c) => (

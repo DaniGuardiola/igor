@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Animated, Pressable, ScrollView, Text as RNText, View as RNView, type Role } from 'react-native'
-import Reanimated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, useReducedMotion } from 'react-native-reanimated'
+import Reanimated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, useReducedMotion, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
+import { openWeb } from './actions'
 
 export interface Box {
   className?: string
@@ -15,7 +16,7 @@ export interface Box {
 /** A border has igor's colour unless it says another, as in the browser. */
 export const box = (className?: string) => (className?.includes('border') ? cn('border-border', className) : className)
 
-export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status'> }) => (
+export const View = ({ className, children, label, role }: Box & { role?: Extract<Role, 'list' | 'listitem' | 'group' | 'status' | 'alert'> }) => (
   <RNView className={box(className)} aria-label={label} role={role}>
     {children}
   </RNView>
@@ -150,20 +151,26 @@ interface ButtonProps extends ButtonLook {
   children?: string
   /** what it does, when it's only an icon */
   label?: string
-  onPress: () => void
+  onPress?: () => void
+  /** a page on the web that it opens */
+  href?: string
   loading?: boolean
   disabled?: boolean
 }
 
-export function Button({ variant, size, icon, children, label, onPress, loading, disabled }: ButtonProps) {
+export function Button({ variant, size, icon, children, label, onPress, href, loading, disabled }: ButtonProps) {
   const text = buttonText({ variant, size })
   const off = disabled || loading
+  const press = () => {
+    if (href) void openWeb(href)
+    onPress?.()
+  }
   return (
     <Pressable
-      onPress={onPress}
+      onPress={press}
       disabled={off}
       hitSlop={8}
-      accessibilityRole="button"
+      accessibilityRole={href ? 'link' : 'button'}
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy: loading }}
       className={cn(buttonBox({ variant, size }), 'active:opacity-80', off && 'opacity-45')}
@@ -202,6 +209,36 @@ export const Appear = ({ className, children, label, role }: Parameters<typeof V
   </Moving>
 )
 
+/** A step comes in where the last one was. */
+export const Fading = ({ id, children }: { id: string | number; children: ReactNode }) => <Appear key={id}>{children}</Appear>
+
+/** Lands where it is; the `order`th of several, after the ones before it. */
+export const Pop = ({ order = 0, className, children }: { order?: number; className?: string; children: ReactNode }) => (
+  <Moving
+    entering={ZoomIn.springify()
+      .damping(18)
+      .delay(order * 50)}
+    className={className}
+  >
+    {children}
+  </Moving>
+)
+
+/** The same picture in two places. Here the new one is just there. */
+export const Glide = ({ children }: { id: string; children: ReactNode }) => <RNView className="self-start">{children}</RNView>
+
+/** How far along it is, from 0 to 1. */
+export const Progress = ({ value, label }: { value: number; label: string }) => (
+  <RNView
+    accessibilityRole="progressbar"
+    accessibilityLabel={label}
+    accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
+    className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+  >
+    <RNView className="h-full rounded-full bg-brand" style={{ width: `${value * 100}%` }} />
+  </RNView>
+)
+
 /** Opens and closes at its own height. */
 export const Expand = ({ open, children }: { open: boolean; children: ReactNode }) => (
   <Reanimated.View layout={LinearTransition.duration(200).easing(SOFT)} style={{ overflow: 'hidden' }}>
@@ -212,3 +249,46 @@ export const Expand = ({ open, children }: { open: boolean; children: ReactNode 
     ) : null}
   </Reanimated.View>
 )
+
+/** What's longer is cut there, until the rest is asked for. */
+export function Fold({ height, children }: { height: number; children: ReactNode }) {
+  const [whole, setWhole] = useState(0)
+  const [open, setOpen] = useState(false)
+  // a line more isn't worth a button
+  const isLong = whole > height + 30
+  return (
+    <>
+      <RNView className="overflow-hidden" style={isLong && !open ? { height } : undefined}>
+        {/* what's inside is as high as it is, however much of it shows */}
+        <RNView className={isLong && !open ? 'absolute inset-x-0 top-0' : undefined} onLayout={(e) => setWhole(e.nativeEvent.layout.height)}>
+          {children}
+        </RNView>
+      </RNView>
+      {isLong ? (
+        <Press onPress={() => setOpen((o) => !o)} expanded={open} className="mt-1.5 self-start">
+          <Text className="text-[13px] font-medium text-muted-foreground">{open ? 'Show less' : 'Show all'}</Text>
+        </Press>
+      ) : null}
+    </>
+  )
+}
+
+/** Somebody is about to say something. */
+export function Typing() {
+  const at = useLoop(1200)
+  return (
+    <RNView className="h-9 flex-row items-center gap-1 rounded-full bg-muted px-3.5" importantForAccessibility="no-hide-descendants">
+      {[0.1, 0.25, 0.4].map((from) => (
+        <Animated.View
+          key={from}
+          style={{
+            opacity: at.interpolate({ inputRange: [from - 0.1, from + 0.1, from + 0.3], outputRange: [0.35, 1, 0.35], extrapolate: 'clamp' }),
+            transform: [{ translateY: at.interpolate({ inputRange: [from - 0.1, from + 0.1, from + 0.3], outputRange: [0, -3, 0], extrapolate: 'clamp' }) }],
+          }}
+        >
+          <RNView className="size-1.5 rounded-full bg-muted-foreground" />
+        </Animated.View>
+      ))}
+    </RNView>
+  )
+}

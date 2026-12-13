@@ -1,46 +1,66 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { Layers, Settings2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Agent } from '@shared/types'
-import { AgentPanel } from '@web/components/chat/agent-panel'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import type { ComposerHandle } from '@web/components/chat/composer'
 import { EmptyChat } from '@web/components/chat/empty-chat'
 import { ThreadView } from '@web/components/chat/thread-view'
+import { Panel } from '@web/components/panel/panel'
+import { usePanel } from '@web/components/panel/use-panel'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { Sheet } from '@web/components/ui/dialog'
-import { Empty, Skeleton } from '@web/components/ui/misc'
+import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
 import { Tooltip } from '@web/components/ui/tooltip'
-import { useAgentBySlug, useTasks } from '@client/queries'
-import { threadActivity } from '@shared/thread-reducer'
+import { humanError } from '@client/api'
+import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
+import { groupTasks } from '@client/tasks'
 import { useThread } from '@client/use-thread'
 import { cn } from '@client/format'
+import { useAsks } from '@screens/panel/parts'
+import { threadActivity } from '@shared/thread-reducer'
 import { writeLocal } from '@web/lib/storage'
+import { useTitle } from '@web/lib/title'
 import { LAST_AGENT_KEY } from './index-redirect'
 
 export function ChatPage() {
   const { slug } = useParams({ from: '/shell/a/$slug' })
-  const { agent, moved, isLoading } = useAgentBySlug(slug)
+  const { agent, moved, isLoading, error } = useAgentBySlug(slug)
+  const { refetch, isFetching } = useAgents()
+  useTitle(agent?.name)
 
   useEffect(() => {
     if (agent) writeLocal(LAST_AGENT_KEY, agent.slug)
   }, [agent])
 
-  if (isLoading) return <ChatSkeleton />
   if (moved) return <MovedRedirect slug={moved} />
   if (!agent)
     return (
       <>
         <PageHeader>
-          <span />
+          {isLoading ? (
+            <>
+              <Skeleton className="size-[30px] rounded-full" />
+              <Skeleton className="h-4 w-24" />
+            </>
+          ) : null}
         </PageHeader>
-        <Empty title="No assistant by that name" className="pt-24">
-          <Link to="/" className="text-brand-text underline underline-offset-2">
-            Go back home
-          </Link>
-        </Empty>
+        {isLoading ? (
+          <div className="mx-auto w-full max-w-[740px] flex-1 space-y-6 px-6 pt-12">
+            <Skeleton className="ml-auto h-10 w-52 rounded-[20px]" />
+            <Skeleton className="h-4 w-10/12" />
+            <Skeleton className="h-4 w-8/12" />
+          </div>
+        ) : error ? (
+          <LoadError text={humanError(error)} onRetry={refetch} loading={isFetching} className="pt-24" />
+        ) : (
+          <Empty title="No assistant by that name" className="pt-24">
+            <Link to="/" className="text-brand-text underline underline-offset-2">
+              Go back home
+            </Link>
+          </Empty>
+        )}
       </>
     )
   return <Chat key={agent.mainThreadId} agent={agent} />
@@ -48,12 +68,11 @@ export function ChatPage() {
 
 function Chat({ agent }: { agent: Agent }) {
   const thread = useThread(agent.mainThreadId, { agentId: agent.id, isMain: true })
-  const [panelOpen, setPanelOpen] = useState(false)
+  const place = usePanel(agent.slug)
   const composer = useRef<ComposerHandle>(null)
   const tasks = useTasks(agent.id)
-  const runningTasks = tasks.data?.filter((t) => t.status === 'running').length ?? 0
+  const { needs, working } = groupTasks(tasks.data ?? [], useAsks(agent.id))
   const activity = threadActivity(thread.state)
-  const reconnecting = thread.streamStatus === 'reconnecting'
 
   const status =
     activity === 'approval'
@@ -62,59 +81,44 @@ function Chat({ agent }: { agent: Agent }) {
         ? { text: 'Needs your hands', className: 'text-warning-foreground' }
         : activity === 'working'
           ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' }
-          : reconnecting
-            ? { text: 'Reconnecting…', className: 'text-muted-foreground' }
-            : null
+          : null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader
-        actions={
-          <>
-            <Button variant="quiet" size="icon" aria-label="Background, later and todos" tooltip="Background, later & todos" onClick={() => setPanelOpen(true)} className="relative">
-              <Layers strokeWidth={1.75} />
-              {runningTasks > 0 ? (
-                <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-brand-foreground tabular-nums">
-                  {runningTasks}
-                </span>
-              ) : null}
-            </Button>
-            <Tooltip label={`${agent.name}'s settings`}>
-              <Link to="/a/$slug/settings" params={{ slug: agent.slug }} aria-label={`${agent.name}'s settings`} className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
-                <Settings2 strokeWidth={1.75} />
-              </Link>
-            </Tooltip>
-          </>
-        }
-      >
-        <AgentAvatar className="face" name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
-        <div className="min-w-0 leading-tight">
-          <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent.name}</h1>
-          <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>{status?.text ?? agent.description}</p>
-        </div>
-      </PageHeader>
+    <div className="relative flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col" inert={!!place.tab && place.look === 'page'}>
+        <PageHeader
+          actions={
+            <>
+              <Button
+                variant="quiet"
+                size="icon"
+                aria-label={`Background, later and todos${needs.length ? ' (needs you)' : working.length ? ' (working)' : ''}`}
+                tooltip="Background, later & todos"
+                aria-expanded={!!place.tab}
+                onClick={() => (place.tab ? place.close() : place.show(needs.length ? 'background' : undefined))}
+                className={cn('relative', place.tab && 'bg-accent text-foreground')}
+              >
+                <Layers strokeWidth={1.75} className={cn(working.length > 0 && 'text-brand-text motion-safe:animate-pulse')} />
+                {needs.length ? <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warning ring-2 ring-background" /> : null}
+              </Button>
+              <Tooltip label={`${agent.name}'s settings`}>
+                <Link to="/a/$slug/settings" params={{ slug: agent.slug }} aria-label={`${agent.name}'s settings`} className={buttonVariants({ variant: 'quiet', size: 'icon' })}>
+                  <Settings2 strokeWidth={1.75} />
+                </Link>
+              </Tooltip>
+            </>
+          }
+        >
+          <AgentAvatar className="face" name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
+          <div className="min-w-0 leading-tight">
+            <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent.name}</h1>
+            <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>{status?.text ?? agent.description}</p>
+          </div>
+        </PageHeader>
 
-      <ThreadView thread={thread} threadId={agent.mainThreadId} agent={agent} composerRef={composer} empty={<EmptyChat agent={agent} onPick={(t) => composer.current?.setText(t)} />} />
-
-      <Sheet open={panelOpen} onOpenChange={setPanelOpen} side="right" title={agent.name} showTitle>
-        <AgentPanel agent={agent} />
-      </Sheet>
-    </div>
-  )
-}
-
-function ChatSkeleton() {
-  return (
-    <div className="flex flex-1 flex-col">
-      <PageHeader>
-        <Skeleton className="size-[30px] rounded-full" />
-        <Skeleton className="h-4 w-24" />
-      </PageHeader>
-      <div className="mx-auto w-full max-w-[740px] flex-1 space-y-6 px-6 pt-12">
-        <Skeleton className="ml-auto h-10 w-52 rounded-[20px]" />
-        <Skeleton className="h-4 w-10/12" />
-        <Skeleton className="h-4 w-8/12" />
+        <ThreadView thread={thread} threadId={agent.mainThreadId} agent={agent} composerRef={composer} empty={<EmptyChat agent={agent} onPick={(t) => composer.current?.setText(t)} />} />
       </div>
+      <Panel agent={agent} place={place} />
     </div>
   )
 }

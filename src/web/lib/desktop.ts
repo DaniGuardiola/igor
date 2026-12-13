@@ -5,6 +5,10 @@ import { useEffect, useEffectEvent } from 'react'
 
 export const isDesktopApp = () => document.documentElement.hasAttribute('data-desktop')
 
+export const isMac = /Mac|iP(hone|ad|od)/.test(navigator.platform)
+/** what opens the list of everything (shell/palette.tsx), as keys are written here */
+export const SHORTCUT = isMac ? '⌘K' : 'Ctrl+K'
+
 /** The Mac app's own page for choosing which igor its window shows (src/web/welcome) */
 export const CHOOSE_IGOR = 'igor-app://choose'
 

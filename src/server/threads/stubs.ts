@@ -93,6 +93,9 @@ export function stubApprovals(): ApprovalsService {
     async request() {
       return true
     },
+    get() {
+      return null
+    },
     resolve() {
       return null
     },
@@ -162,7 +165,7 @@ export function stubConnectors(): ConnectorsService {
       throw new Error('Connectors are not available here.')
     },
     async test() {
-      return { ok: false, tools: [], error: 'Connectors are not available here.' }
+      return { ok: false, tools: [], error: 'Connectors are not available here.', signIn: false }
     },
     async remove(id) {
       throw new Error(`Unknown connector ${id}`)
@@ -180,6 +183,7 @@ export function stubConnectors(): ConnectorsService {
       return []
     },
     watching() {},
+    watchingAgain() {},
     async readyIds() {
       return []
     },

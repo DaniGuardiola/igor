@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import type { BrainStatus } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
-import { ConnectList, ConnectRow, fixLabel, linkLine } from '@web/components/setup/connect-list'
+import { AppsToConnect, ConnectList, ConnectRow } from '@web/components/setup/connect-list'
 import { ConnectProvider, stopSignIn } from '@web/components/setup/connect-provider'
 import { isConnected } from '@client/brains'
 import { ConnectApp, ConnectMatrix, stopConnecting } from '@web/components/setup/connect-screen'
@@ -13,9 +13,8 @@ import { BLANK, NewAssistantForm } from '@web/components/setup/new-assistant-for
 import { PickProvider } from '@web/components/setup/pick-provider'
 import { BigInput, Next, StepFrame, StepTitle } from '@web/components/setup/step-frame'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { Skeleton } from '@web/components/ui/misc'
-import { humanError } from '@client/api'
 import { STEPS, type Step } from '@client/first-run'
+import { isYours, usePlugins } from '@client/plugins'
 import { useConnectors, useMatrixAccounts, useProfile, useSaveProfile } from '@client/queries'
 import { browserTimezone } from '@client/format'
 
@@ -23,6 +22,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   const navigate = useNavigate()
   const search = useSearch({ from: '/new' })
   const connectors = useConnectors()
+  const plugins = usePlugins()
   const computer = useComputerSetup()
   const connected = brains.filter(isConnected)
   // nothing after it works without one
@@ -38,7 +38,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
 
   const at = STEPS.indexOf(step)
   const provider = step === 'providers' ? brains.find((b) => b.id === open) : undefined
-  const app = step === 'connections' ? connectors.data?.find((c) => c.id === open) : undefined
+  const app = step === 'connections' ? (connectors.data?.find((c) => c.id === open) ?? plugins.data?.find((p) => p.id === open)) : undefined
   const matrix = step === 'channels' && open === 'matrix'
   const back = () => {
     if (provider) stopSignIn(provider.id)
@@ -92,26 +92,15 @@ const Continue = ({ any = true, onClick }: { any?: boolean; onClick: () => void 
 )
 
 function Connections({ onOpen, onNext }: { onOpen: (id: string) => void; onNext: () => void }) {
-  const { data, error } = useConnectors()
-  const apps = data?.filter((c) => c.link)
+  const { data } = useConnectors()
   return (
     <>
       <StepTitle>Connect your apps</StepTitle>
       <div className="mt-8">
-        {apps ? (
-          <ConnectList>
-            {apps.map((c) => (
-              <ConnectRow key={c.id} icon={c.icon} name={c.name} line={linkLine(c)} ready={c.state === 'ready'} action={fixLabel(c)} onOpen={() => onOpen(c.id)} />
-            ))}
-          </ConnectList>
-        ) : error ? (
-          <p className="text-center text-[14.5px] text-muted-foreground">{humanError(error)}</p>
-        ) : (
-          <Skeleton className="h-80 rounded-3xl" />
-        )}
+        <AppsToConnect onOpen={onOpen} />
       </div>
       <Next>
-        <Continue any={!!apps?.some((c) => c.state !== 'disabled')} onClick={onNext} />
+        <Continue any={!!data?.some(isYours)} onClick={onNext} />
       </Next>
     </>
   )
@@ -127,7 +116,7 @@ function Channels({ onOpen, onNext }: { onOpen: () => void; onNext: () => void }
         <ConnectList>
           <ConnectRow icon="monitor" name="igor" line="Right here" ready />
           <ConnectRow
-            icon="message-circle"
+            icon="/matrix.svg"
             name="Matrix"
             line={mine ? mine.userId : 'Element, Beeper and others'}
             ready={!!mine}

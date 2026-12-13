@@ -6,12 +6,13 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { FILE_TEXT_MAX_BYTES, FILE_UPLOAD_MAX_BYTES, type BakeResult } from '@shared/api'
 import type { AgentSees, ComputerStatus } from '@shared/types'
+import { settings } from '../config'
 import { kvGet } from '../db'
 import { seenTools, seesKey, type StoredSees } from '../agents/sees'
 import type { Services } from '../services'
 import { FileOpError, looksLikeText, parseTreePath } from '../computer/files'
 import { HttpError } from './routes/common'
-import { viewUrlFor } from './view'
+import { viewFor } from './view'
 
 /** a panel failure → an HTTP error (FileOpError and errors with a `status` keep theirs; others are 409) */
 function asHttp(e: unknown, fallback: 400 | 404 | 409 | 503 = 409): never {
@@ -72,8 +73,12 @@ const historyRel = (raw: string) => {
   return t.path
 }
 
-/** the computer's status, with the live view's address for the browser that asks */
-export const withView = (c: Context, st: ComputerStatus): ComputerStatus => ({ ...st, viewUrl: viewUrlFor((n) => c.req.header(n)) })
+/** the computer's status, with the live view's address for the browser that asks, or why there's none */
+export function withView(c: Context, st: ComputerStatus): ComputerStatus {
+  const view = viewFor((n) => c.req.header(n))
+  const detail = st.detail ?? (view.noView === 'port' && st.state === 'running' ? `Port ${settings().computer.viewPort} is in use` : null)
+  return { ...st, ...view, detail }
+}
 
 export function computerPanelRoutes(api: Hono, s: Services) {
   const panels = () => s.computer.panels
@@ -123,7 +128,7 @@ export function computerPanelRoutes(api: Hono, s: Services) {
     const headers: Record<string, string> = { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
     const entry = await guard(() => files().stat(raw), 400)
     if (entry.kind === 'dir') {
-      if (!download) throw new HttpError(400, "That's a folder.")
+      if (!download) throw new HttpError(400, 'That’s a folder.')
       const t = await guard(() => files().openTar(raw), 400)
       return new Response(t.body, { headers: { ...headers, 'Content-Type': 'application/gzip', 'Content-Disposition': disposition('attachment', t.name) } })
     }

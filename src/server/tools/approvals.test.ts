@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { makeCtx, prepareHome, stubServices, testAgent } from '../brains/smoke-harness'
+import type { Approval } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
 
 const { home } = await prepareHome()
@@ -42,6 +43,56 @@ test('deny resolves false', async () => {
   assert.equal(await p, false)
 })
 
+test("a background task's shows in the chat, too, opens and closes there, and is asked for once", async () => {
+  const approvals = createApprovals(s)
+  const asked: string[] = []
+  approvals.onRequested((a) => asked.push(a.id))
+  const changes: string[] = []
+  const off = bus.on((e) => e.type === 'approvals.changed' && changes.push(e.agentId))
+  const before = events.length
+  const p = approvals.request({ ...makeCtx(agent, 'run-task', new AbortController().signal), threadId: 'task-1', trigger: 'schedule', userInitiated: false }, req)
+  const [open] = approvals.pending(agent.id)
+  approvals.resolve(open.id, true, 'matrix')
+  assert.equal(await p, true)
+  off()
+  assert.deepEqual(
+    events.slice(before).map((e) => [e.threadId, (e.ev.value as Approval).status, (e.ev.value as Approval).threadId]),
+    [
+      ['task-1', 'pending', 'task-1'],
+      [agent.mainThreadId, 'pending', 'task-1'],
+      ['task-1', 'approved', 'task-1'],
+      [agent.mainThreadId, 'approved', 'task-1'],
+    ],
+  )
+  // Matrix goes by these two
+  assert.deepEqual(asked, [open.id])
+  assert.equal(changes.length, 2)
+})
+
+test('two answers at once: the first one counts, and the tool goes on once', async () => {
+  const approvals = createApprovals(s)
+  const before = events.length
+  const p = approvals.request(makeCtx(agent, 'run-race', new AbortController().signal), req)
+  const { id } = approvals.latestPending(agent.id)!
+  const [web, matrix] = [approvals.resolve(id, false, 'web'), approvals.resolve(id, true, 'matrix')]
+  assert.equal(await p, false)
+  assert.deepEqual([web?.status, web?.resolvedVia, matrix?.status, matrix?.resolvedVia], ['denied', 'web', 'denied', 'web'])
+  assert.equal(events.length - before, 2)
+})
+
+test('only what a connected thing does, and neither money nor destruction, can be let through for good', () => {
+  const approvals = createApprovals({ ...s, connectors: { words: (name: string) => (name.startsWith('mail_') ? { doing: '', done: '', from: 'mail' } : null) } } as any)
+  const can = (toolName: string, effect: 'external' | 'write' | 'money' | 'destructive') => {
+    const stop = new AbortController()
+    void approvals.request(makeCtx(agent, `run-${toolName}-${effect}`, stop.signal), { ...req, toolName, effect })
+    const a = approvals.latestPending(agent.id)!
+    stop.abort()
+    return a.canAlways
+  }
+  assert.deepEqual([can('mail_send', 'external'), can('mail_move', 'write')], [true, true])
+  assert.deepEqual([can('mail_pay', 'money'), can('mail_delete', 'destructive'), can('ask_agent', 'external'), can('react', 'external')], [false, false, false, false])
+})
+
 test('timeout expires the approval as a no', async () => {
   const approvals = createApprovals(s, { timeoutMs: 50 })
   const ok = await approvals.request(makeCtx(agent, 'run-3', new AbortController().signal), req)
@@ -71,11 +122,13 @@ test('pending rows from a previous process are expired', async () => {
   })
   assert.equal(approvals.pending(agent.id).length, 0)
   off()
-  // announced, so Matrix and the web close the card instead of inviting an answer
-  const ev = events.slice(before).map((e) => e.ev.value as { id: string; status: string })
+  // announced where its card is, so Matrix and the web close it instead of inviting an answer
   assert.deepEqual(
-    ev.map((v) => [v.id, v.status]),
-    [['old', 'expired']],
+    events.slice(before).map((e) => [e.threadId, (e.ev.value as Approval).id, (e.ev.value as Approval).status]),
+    [
+      ['t', 'old', 'expired'],
+      [agent.mainThreadId, 'old', 'expired'],
+    ],
   )
   assert.deepEqual(changed, [agent.id])
   assert.equal(approvals.resolve('old', true, 'web')?.status, 'expired')

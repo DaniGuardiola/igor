@@ -14,8 +14,8 @@ import { source } from './source'
 export const go = (path: string) => router.push(path as Href)
 export const back = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
-/** Goes to a place in igor, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
-export const Link = ({ href, download, ...rest }: Box & { href: string; download?: string }) => <Press onPress={() => (download ? void hand(href, download) : go(href))} {...rest} />
+/** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
+export const Link = ({ href, download, ...rest }: Box & { href: string; download?: string }) => <Press onPress={() => (download ? void hand(href, download) : follow(href))} {...rest} />
 
 async function hand(href: string, name: string) {
   try {
@@ -50,6 +50,12 @@ export const copy = async (text: string) => void (await setStringAsync(text))
 
 const FEEL = { tap: AndroidHaptics.Context_Click, yes: AndroidHaptics.Confirm, no: AndroidHaptics.Reject }
 export const haptic = (kind: keyof typeof FEEL = 'tap') => void performAndroidHapticsAsync(FEEL[kind])
+
+/** A text file they pick; null when they don't. */
+export async function pickText(): Promise<{ name: string; text: string } | null> {
+  const picked = await File.pickFileAsync({})
+  return picked.canceled ? null : { name: picked.result.name, text: await picked.result.text() }
+}
 
 /** A picture the person picks; null when they don't. */
 export async function pickImage(): Promise<Blob | null> {

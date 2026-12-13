@@ -48,13 +48,14 @@ import {
   readTransport,
   removeFiles,
   resolveTransport,
+  signsIn,
   slugId,
   transportHealth,
   writeTransport,
   type SavedTransport,
 } from './custom'
 import { Flow, FlowStopped } from '../flow'
-import { McpConnection, type ElicitParams, type McpTool } from './mcp-client'
+import { McpConnection, SignedOutError, type ElicitParams, type McpTool } from './mcp-client'
 import { endLeftovers } from './proc'
 
 const log = logger('connectors')
@@ -671,7 +672,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       policy: pol[t.name] ?? 'default',
     }))
     const transport = isCustom(def) ? readTransport(def.id) : null
-    return { ...base, tools, toolsKnown: list !== null || promised.length > 0, transport: transport ? maskTransport(transport) : null }
+    return { ...base, tools, toolsKnown: list !== null || promised.length > 0, hosts: def.manifest?.hosts ?? [], transport: transport ? maskTransport(transport) : null }
   }
 
   // ── tools for agents ──
@@ -743,7 +744,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   // ── throwaway test connection ──
   async function testTransport(name: string, t: SavedTransport): Promise<ConnectorTestResult> {
     const h = transportHealth(t)
-    if (h.state !== 'ready') return { ok: false, tools: [], error: h.detail }
+    if (h.state !== 'ready') return { ok: false, tools: [], error: h.detail, signIn: false }
     const total = downloads(t) ? DOWNLOAD_TEST_LIMIT : TEST_LIMIT
     const c = new McpConnection({
       id: `test-${randomUUID().slice(0, 8)}`,
@@ -758,12 +759,14 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const timer = setTimeout(() => ac.abort(), limit)
     try {
       const tools = await c.listTools(ac.signal)
-      return { ok: true, tools: tools.map((x) => ({ name: x.name, description: trimDescription(x.description, UI_DESCRIPTION) })), error: null }
+      return { ok: true, tools: tools.map((x) => ({ name: x.name, description: trimDescription(x.description, UI_DESCRIPTION) })), error: null, signIn: false }
     } catch (e) {
       return {
         ok: false,
         tools: [],
         error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
+        // with a key in its headers it's the key that's wrong
+        signIn: e instanceof SignedOutError && signsIn(t),
       }
     } finally {
       clearTimeout(timer)
@@ -994,22 +997,24 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       return detailOf(defOrThrow(id))
     },
 
-    async takeUpdate(id) {
+    async takeUpdate(id, lines) {
       defOrThrow(id)
-      await follow.take(id)
+      await follow.take(id, lines)
       return detailOf(defOrThrow(id))
     },
 
     icon: (id) => defById(id)?.icon ?? null,
 
-    async setToolPolicy(id, tool, policy) {
+    async setToolPolicy(id, tools, policy) {
       const def = defOrThrow(id)
       const list = knownTools(def)
-      if (list && !list.some((t) => t.name === tool)) throw new ConnectorNotFoundError(`${def.name} has no tool called "${tool}".`)
-      if (!tool || tool.length > 200) throw new ConnectorInputError('Unknown tool.')
+      const nope = list && tools.find((name) => !list.some((t) => t.name === name))
+      if (nope) throw new ConnectorNotFoundError(`${def.name} has no tool called "${nope}".`)
       const map = policies(id)
-      if (policy === 'default') delete map[tool]
-      else map[tool] = policy
+      for (const tool of tools) {
+        if (policy === 'default') delete map[tool]
+        else map[tool] = policy
+      }
       writePolicies(id, map)
       bump(id)
       changed()
@@ -1115,6 +1120,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       clearTimeout(pollTimers.get(id))
       if (!stopped) schedulePoll(id, 0)
     },
+    watchingAgain: syncPolls,
 
     async readyIds() {
       return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)

@@ -73,6 +73,10 @@ export class ApiError extends Error {
   }
 }
 
+const unreachable = () => new ApiError('Can’t reach igor', 0)
+/** it isn't that igor said no: it said nothing, or not in time */
+export const isUnreachable = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 408)
+
 /** where a path of igor's is, for pictures, files and links */
 export const apiUrl = (path: string) => host.address + path
 
@@ -95,11 +99,12 @@ async function errorFrom(res: Response): Promise<ApiError> {
   } catch {
     // ignore
   }
+  // whatever stands before igor answers for it: igor's own errors are always JSON
+  if (res.status >= 502 && body === undefined) return unreachable()
   if (!detail) {
     if (res.status === 401 || res.status === 403) detail = 'You are signed out. Reload the page to sign in again.'
     else if (res.status === 404) detail = "That doesn't exist anymore."
     else if (res.status === 413) detail = 'That file is too big.'
-    else if (res.status === 502 || res.status === 503 || res.status === 504) detail = "igor isn't answering right now. Is it running?"
     else detail = `Something went wrong (${res.status}).`
   }
   return new ApiError(detail, res.status, body)
@@ -129,8 +134,8 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     })
   } catch (e) {
     if (opts.signal?.aborted) throw e
-    if (ctrl.signal.aborted) throw new ApiError('igor took too long to answer. Try again in a moment.', 0)
-    throw new ApiError("Can't reach igor. Check your connection.", 0)
+    if (ctrl.signal.aborted) throw new ApiError('igor took too long to answer. Try again in a moment.', 408)
+    throw unreachable()
   } finally {
     clearTimeout(timeout)
     opts.signal?.removeEventListener('abort', onAbort)
@@ -222,8 +227,9 @@ export const api = {
   checkConnector: (id: string) => request<ConnectorInfo>(`/api/connectors/${enc(id)}/check`, { method: 'POST', timeout: 45_000 }),
   connector: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`),
   updateConnector: (id: string, patch: ConnectorPatch) => request<ConnectorDetail>(`/api/connectors/${enc(id)}`, { method: 'PATCH', body: patch, timeout: 45_000 }),
-  updatePlugin: (id: string) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/update`, { method: 'POST', timeout: 75_000 }),
-  setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools/${enc(tool)}`, { method: 'PUT', body: { policy } }),
+  /** `update`: what it can do more, as the owner saw it */
+  updatePlugin: (id: string, update: string[]) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/update`, { body: { update }, timeout: 75_000 }),
+  setToolPolicy: (id: string, tools: string[], policy: ToolPolicy) => request<ConnectorDetail>(`/api/connectors/${enc(id)}/tools`, { method: 'PUT', body: { tools, policy } }),
   createConnector: (body: NewConnector) => request<ConnectorDetail>('/api/connectors', { body, timeout: 45_000 }),
   /** a throwaway connection; the server gives up after 30 s, or 90 when it has to download it first */
   testConnector: (body: ConnectorTestInput) => request<ConnectorTestResult>('/api/connectors/test', { body, timeout: 100_000 }),

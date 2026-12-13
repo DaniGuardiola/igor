@@ -17,6 +17,10 @@ export const LINKS: Record<string, Pick<ConnectorLink, 'via' | 'account' | 'extr
   pass: { via: 'Proton’s Pass CLI', account: ME, extra: null },
   bank: { via: 'Enable Banking', account: 'Example Bank', extra: null },
   findhub: { via: 'GoogleFindMyTools (unofficial)', account: 'sam@example.com', extra: null },
+  linear: { via: 'Linear', account: null, extra: null },
+  weather: { via: 'Open-Meteo', account: 'Lisbon, Portugal', extra: null },
+  tides: { via: 'Tides', account: 'Porto', extra: null },
+  rides: { via: 'Rides', account: 'sam@example.com', extra: null },
 }
 
 function makeFlows(speed: number) {
@@ -106,6 +110,40 @@ function makeFlows(speed: number) {
     },
   }
 
+  Object.assign(apps, {
+    async weather(f) {
+      let error: string | undefined
+      for (;;) {
+        const { place } = await f.ask({ title: 'Where’s home?', fields: [{ key: 'place', label: 'City', kind: 'text', placeholder: 'Lisbon' }], error })
+        await pause(500, f.signal)
+        if (place === 'wrong') {
+          error = 'No place is called that.'
+          continue
+        }
+        const { choice } = await f.ask({
+          title: `Which ${place}?`,
+          choices: [...['Portugal', 'Ohio, United States', 'Maine, United States'].map((at) => ({ id: at, label: `${place}, ${at}` })), { id: 'again', label: 'Another place' }],
+        })
+        if (choice !== 'again') return
+        error = undefined
+      }
+    },
+    async tides(f) {
+      // a file, and more to choose from than fits
+      await f.ask({
+        title: 'Your key file',
+        detail: 'From your account, under API keys.',
+        fields: [{ key: 'key', label: 'Key', kind: 'file' }],
+        action: { label: 'Open Tides', url: 'https://example.com/keys' },
+      })
+      await pause(600, f.signal)
+      await f.ask({ title: 'Which coast?', choices: Array.from({ length: 40 }, (_, i) => ({ id: String(i), label: `${['North', 'South', 'East', 'West'][i % 4]} coast ${i + 1}` })) })
+    },
+  } satisfies typeof apps)
+
+  /** on the service's own page */
+  const signIn = (f: ConnectFlow) => page(f, 'Sign in to go on', 'Open the sign-in page', 'https://example.com/')
+
   /** the new account's ID */
   async function matrix(f: ConnectFlow, owner: string | null, saveOwner: (id: string) => void): Promise<string> {
     let error: string | undefined
@@ -174,7 +212,7 @@ function makeFlows(speed: number) {
     await page(f, 'Sign in as your assistant', 'Open matrix.org', 'https://account.matrix.org/login')
   }
 
-  return { apps, matrix, matrixAgain }
+  return { apps, signIn, matrix, matrixAgain }
 }
 
 export const ACCOUNTS: Record<BrainId, BrainAccount> = {

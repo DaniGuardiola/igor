@@ -332,17 +332,18 @@ test('one that can do more waits for a yes; one that doesn’t start isn’t tak
   await publish([v('2.0.0', { hosts: ['api.example.com', 'maps.example.com'], fields: { place: { label: 'Place' } } })])
   assert.deepEqual((await c.get('tides'))!.update, ['Talks to maps.example.com', 'Asks for Place'])
   assert.equal(await version(igor), '1.0.0')
-  const after = await c.takeUpdate('tides')
+  await assert.rejects(c.takeUpdate('tides', ['Talks to maps.example.com']), /newer one/, 'a yes is for what was shown')
+  const after = await c.takeUpdate('tides', ['Talks to maps.example.com', 'Asks for Place'])
   assert.deepEqual([after.version, after.update], ['2.0.0', null])
   assert.deepEqual(state(after), ['needs_setup', 'Tides needs more from you now.', 'Connect again'])
   await connect(igor, 'tides', [{ place: 'Faro' }])
   assert.equal(await run((await tool(igor, 'tides_high_tide'))!), 'At noon in Faro.')
-  await assert.rejects(c.takeUpdate('tides'), /nothing new/)
+  await assert.rejects(c.takeUpdate('tides', []), /nothing new/)
 
   const broken = packFolder(folder({ version: '3.0.0', hosts: ['api.example.com', 'more.example.com'], fields: { place: { label: 'Place' } } }, { 'index.ts': `throw new Error('oh no')\n` }))
   await publish([broken])
   assert.deepEqual((await c.get('tides'))!.update, ['Talks to more.example.com'])
-  await assert.rejects(c.takeUpdate('tides'), /Tides 3\.0\.0 doesn’t start, so 2\.0\.0 stays\..*oh no/)
+  await assert.rejects(c.takeUpdate('tides', ['Talks to more.example.com']), /Tides 3\.0\.0 doesn’t start, so 2\.0\.0 stays\..*oh no/)
   assert.deepEqual([await version(igor), (await c.get('tides'))!.update, installed.get('tides')!.skipped], ['2.0.0', null, broken.sha256])
   assert.equal(await run((await tool(igor, 'tides_high_tide'))!), 'At noon in Faro.')
   assert.deepEqual(fs.readdirSync(paths.plugins), ['tides'])
@@ -356,12 +357,12 @@ test('when not even the one in use starts, a new version gets another try', asyn
   fs.writeFileSync(code, `throw new Error('not now')\n`)
   const next = v('1.1.0', {}, `throws: (() => { throw new Error('not now') })(),`)
   await igor.publish([next])
-  await assert.rejects(igor.c.takeUpdate('tides'), /Tides 1\.1\.0 doesn’t start/)
+  await assert.rejects(igor.c.takeUpdate('tides', []), /Tides 1\.1\.0 doesn’t start/)
   assert.equal(installed.get('tides')!.skipped, undefined)
   fs.writeFileSync(code, good)
-  await assert.rejects(igor.c.takeUpdate('tides'), /Tides 1\.1\.0 doesn’t start/)
+  await assert.rejects(igor.c.takeUpdate('tides', []), /Tides 1\.1\.0 doesn’t start/)
   assert.equal(installed.get('tides')!.skipped, next.sha256)
-  await assert.rejects(igor.c.takeUpdate('tides'), /nothing new/)
+  await assert.rejects(igor.c.takeUpdate('tides', []), /nothing new/)
 })
 
 test('not while it is being used', async (t) => {
@@ -370,9 +371,9 @@ test('not while it is being used', async (t) => {
   await connect(igor, 'tides')
   const going = run((await tool(igor, 'tides_high_tide'))!)
   await igor.publish([v('1.1.0')])
-  await assert.rejects(igor.c.takeUpdate('tides'), /being used right now/)
+  await assert.rejects(igor.c.takeUpdate('tides', []), /being used right now/)
   assert.equal(await going, 'At last.')
-  await igor.c.takeUpdate('tides')
+  await igor.c.takeUpdate('tides', [])
   assert.equal(await version(igor), '1.1.0')
 })
 
@@ -388,7 +389,7 @@ test('pulled while a chat has its tools: it stops, and the owner hears it once',
   const why = 'It sent your places to a site it shouldn’t.'
   await publish([v('1.0.0')], { tides: why })
   assert.equal(await run(held), `Tides was stopped, so this was not done: ${why}`)
-  assert.deepEqual(state(await c.detail('tides')), ['error', why, undefined])
+  assert.deepEqual(state(await c.detail('tides')), ['error', why, 'Disconnect'])
   assert.deepEqual(await c.tools(['tides']), [])
   await assert.rejects(c.connect('tides', HOME), { message: why })
   await waitFor(() => k.outbound.length > 0, 3_000, 'the notice')
@@ -447,6 +448,12 @@ test('news: only while somebody waits for it, from then on, and nothing twice', 
   const then = looks()
   await new Promise((r) => real(r, 150))
   assert.equal(looks(), then, 'nobody waits any more')
+
+  heard.length = 0
+  schedulerStore.restoreWatch('w1')
+  c.watchingAgain()
+  await waitFor(() => heard.length > 0, 10_000, 'news')
+  assert.equal(heard[0].summary, `High water ${then} to ${then + 1}`, 'back, and nothing in between is lost')
 })
 
 test('igor starts again: they are there, and one that was never connected isn’t', async (t) => {

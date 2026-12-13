@@ -6,7 +6,7 @@ import { humanError } from '@client/api'
 import { useAgentBySlug, useAgentDetail } from '@client/queries'
 import { useSaveAgent } from '@client/save-agent'
 import { Asks } from '@screens/agent-settings/asks'
-import { Connectors } from '@screens/agent-settings/connectors'
+import { Plugins } from '@screens/agent-settings/plugins'
 import { Instructions } from '@screens/agent-settings/instructions'
 import { AgentMatrix } from '@screens/agent-settings/matrix'
 import { AgentOverview } from '@screens/agent-settings/overview'
@@ -26,7 +26,7 @@ const SECTIONS: Record<string, { title: string; body: (detail: AgentDetail) => R
   instructions: { title: 'Instructions', body: (d) => <Instructions detail={d} /> },
   provider: { title: 'Provider', body: (d) => <ProviderPage detail={d} /> },
   asks: { title: 'Asks first', body: (d) => <Asks detail={d} /> },
-  connectors: { title: 'Connectors', body: (d) => <Connectors detail={d} /> },
+  plugins: { title: 'Plugins', body: (d) => <Plugins detail={d} /> },
   matrix: { title: 'Matrix', body: (d) => <MatrixPage detail={d} /> },
   memory: { title: 'Memory', body: (d) => <MemoryPage detail={d} /> },
   sees: { title: 'What they see', body: (d) => <Sees detail={d} /> },

@@ -15,7 +15,7 @@ declare class CloseWatcher {
 }
 
 /** On a phone, Back closes what is on top instead of leaving the page, where the browser can do that. */
-function useBack(open: boolean, close: () => void) {
+export function useBack(open: boolean, close: () => void) {
   const latest = useRef(close)
   // a watcher works once: when it's still open after that, the next Back needs a new one
   const [turn, again] = useReducer((n: number) => n + 1, 0)

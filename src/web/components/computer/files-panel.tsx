@@ -1,13 +1,13 @@
-import { Tooltip } from '@web/components/ui/tooltip'
 // One tree over igor's folders: Assistants (agents/), Shared, Files, and the Workspaces and home folder in the computer.
 // View, edit, upload, download, rename and trash; per-file history with diffs for agents/ and shared/.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useLocation, useNavigate, useRouter, type HistoryState } from '@tanstack/react-router'
 import {
   ArrowLeft,
   Bot,
   ChevronRight,
   Code2,
+  Code,
   Download,
   File,
   FileCode2,
@@ -19,36 +19,36 @@ import {
   History,
   House,
   Image as ImageIcon,
+  Monitor,
   MoreHorizontal,
   Pencil,
   Share2,
   Trash2,
   Upload,
-  Undo2,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import type { FileEntry, FileRoot, FileRootInfo } from '@shared/types'
+import type { FileContent, FileEntry, FileListing, FileRoot, FileRootInfo } from '@shared/types'
 import { Markdown } from '@web/components/chat/markdown'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { UNSAVED } from '@web/components/shell/unsaved-guard'
 import { Confirm, Dialog } from '@web/components/ui/dialog'
 import { Input, Label } from '@web/components/ui/input'
 import { Menu } from '@web/components/ui/menu'
-import { Empty, Skeleton } from '@web/components/ui/misc'
-import { Segmented } from '@web/components/ui/segmented'
+import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
 import { Spinner } from '@web/components/ui/spinner'
+import { Tooltip } from '@web/components/ui/tooltip'
 import { api, ApiError, humanError } from '@client/api'
 import { keys, useAgents, useComputer, useFileRoots, useFiles } from '@client/queries'
 import { forgetUnsaved, hasUnsaved, useUnsaved } from '@web/lib/unsaved'
 import { cn, formatBytes, formatRelative } from '@client/format'
 import { readLocal, writeLocal } from '@web/lib/storage'
-import { StartComputerButton } from './computer-off'
+import { useMedia } from '@web/lib/media'
+import { computerTitle, StartComputerButton } from './computer-setup'
 import { FileHistoryView } from './file-history'
 
 const MAX_UPLOAD = 25 * 1024 * 1024
-const LAST_KEY = 'igor.computer.files.path'
 const VIEW_KEY = 'igor.computer.files.markdown'
 
 const ROOT_ICON: Record<FileRoot, LucideIcon> = { agents: Bot, shared: Share2, files: Folder, workspace: Code2, home: House }
@@ -63,13 +63,17 @@ const trashItemOf = (p: string, root: FileRootInfo | undefined) => !!root && par
 const untrashed = (name: string) => name.replace(/^\d{8}-\d{6}-(?:\d+-)?/, '') || name
 const inTrashOf = (p: string, root: FileRootInfo | undefined) => !!root && (p === root.trashPath || p.startsWith(`${root.trashPath}/`))
 
-/** asks before running `fn` when an edit isn't saved (the panel's Confirm) */
-type Guard = (fn: () => void) => void
-
-/** Where the panel is: a folder ("" = the roots) or a file. */
+/** A folder ("" = the roots) or a file. */
 interface Location {
   path: string
   kind: 'dir' | 'file'
+}
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** the folder this was opened from: going up is going back there */
+    from?: string
+  }
 }
 
 function fileIcon(e: Pick<FileEntry, 'kind' | 'preview' | 'name'>): LucideIcon {
@@ -94,120 +98,136 @@ function refreshAfterChange(qc: QueryClient, ...paths: string[]) {
   }
 }
 
+/** Something new: its folder has it from now on, not only once it has been read again. */
+function addToFolder(qc: QueryClient, entry: FileEntry) {
+  qc.setQueryData<FileListing>(keys.files(parentOf(entry.path)), (d) => d && { ...d, entries: [...d.entries.filter((e) => e.path !== entry.path), entry] })
+}
+
 /** A path that moved away: drop what was cached for it (refetching would only 404). */
 function forget(qc: QueryClient, path: string) {
   for (const key of [keys.files(path), keys.fileContent(path), keys.fileHistory(path)]) qc.removeQueries({ queryKey: key })
 }
 
-/** `history`: what `initialPath` was, not what it is */
-export function FilesPanel({ initialPath, history = false }: { initialPath?: string; history?: boolean }) {
+/** `path`: the folder or file it shows. It's the page's address, so Back goes to the one before. `history`: what it was, not what it is. */
+export function FilesPanel({ path, history = false }: { path: string; history?: boolean }) {
   const navigate = useNavigate({ from: '/computer' })
+  const router = useRouter()
+  const from = useLocation({ select: (l) => (l.state as HistoryState).from })
   const roots = useFileRoots()
-  const [loc, setLoc] = useState<Location | null>(null)
-  const [editOnOpen, setEditOnOpen] = useState<string | null>(null)
+  // what it is, its folder knows (that's where it was opened, so mostly this is here already)
+  const parent = useFiles(parentOf(path))
+  const entry = parent.data?.entries.find((e) => e.path === path)
+  const [edit, setEdit] = useState<string | null>(null)
 
-  // where to start: the link's path, else the last place you were; the kind comes from its parent
-  const start = initialPath ?? readLocal(LAST_KEY) ?? ''
-  const startParent = useFiles(parentOf(start))
-  useEffect(() => {
-    if (loc) return
-    if (!start) return setLoc({ path: '', kind: 'dir' })
-    if (!roots.data) return
-    // a trash isn't listed in its root (hidden): it's a folder
-    if (roots.data?.some((r) => r.trashPath === start)) return setLoc({ path: start, kind: 'dir' })
-    if (startParent.isLoading) return
-    const hit = startParent.data?.entries.find((e) => e.path === start)
-    setLoc(hit ? { path: hit.path, kind: hit.kind } : { path: startParent.data ? parentOf(start) : '', kind: 'dir' })
-  }, [loc, start, startParent.isLoading, startParent.data, roots.data])
+  const show = (to: string, replace = false) => void navigate({ search: (s) => ({ ...s, tab: 'files', path: to || undefined, history: undefined }), state: replace ? true : { from: path }, replace })
+  const open = (to: Location, o: { edit?: boolean } = {}) => {
+    setEdit(o.edit ? to.path : null)
+    if (to.path !== path) show(to.path)
+  }
+  const up = () => (from === parentOf(path) ? router.history.back() : show(parentOf(path), true))
 
-  // leaving an unsaved edit asks first (the tree, the crumbs, back, cancel)
-  const [pending, setPending] = useState<{ run: () => void } | null>(null)
-  const guard: Guard = (fn) => (hasUnsaved() ? setPending({ run: fn }) : fn())
+  if (roots.error) return <LoadError text={humanError(roots.error)} onRetry={() => void roots.refetch()} loading={roots.isFetching} className="h-full justify-center" />
+  if (!roots.data) return <Skeleton className="h-full rounded-2xl" />
 
-  const go = (next: Location, opts: { edit?: boolean } = {}) =>
-    guard(() => {
-      setLoc(next)
-      setEditOnOpen(opts.edit ? next.path : null)
-      writeLocal(LAST_KEY, next.path || null)
-      void navigate({ search: (s) => ({ ...s, tab: 'files', path: next.path || undefined, history: undefined }), replace: true })
-    })
-
-  if (roots.error)
-    return (
-      <Empty title="Couldn't load the files" className="pt-16">
-        {humanError(roots.error)}
-      </Empty>
-    )
-  if (!roots.data || !loc) return <Skeleton className="h-full rounded-2xl" />
-
+  const root = roots.data.find((r) => r.id === rootOf(path))
+  // a trash isn't listed in its root
+  const known = !path || !root || path === root.path || path === root.trashPath || !root.available
+  const kind = known ? 'dir' : parent.isLoading ? null : (entry?.kind ?? 'file')
+  const place = { path, roots: roots.data, onOpen: open, onUp: up, onMoved: (to: string) => show(to, true) }
   return (
     <div className="grid h-full min-h-0 gap-3 md:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
-      <Tree roots={roots.data} loc={loc} onOpen={go} />
-      <div className="min-h-0 overflow-hidden rounded-2xl border bg-card shadow-soft">
-        {loc.kind === 'dir' ? (
-          <FolderView key={loc.path} path={loc.path} roots={roots.data} onOpen={go} />
+      <Tree roots={roots.data} path={path} kind={kind} onOpen={open} />
+      <div className={cn('min-h-0 overflow-hidden bg-card md:rounded-2xl md:border md:shadow-soft', kind !== 'file' && 'rounded-2xl border shadow-soft')}>
+        {kind === 'dir' ? (
+          <FolderView key={path} {...place} />
+        ) : kind === 'file' ? (
+          <FileView key={path} {...place} entry={entry} startIn={edit === path ? 'edit' : history ? 'history' : 'view'} />
         ) : (
-          <FileView key={loc.path} path={loc.path} roots={roots.data} onOpen={go} guard={guard} startIn={editOnOpen === loc.path ? 'edit' : history && loc.path === initialPath ? 'history' : 'view'} />
+          <Spinner className="mx-auto mt-16 size-5 text-muted-foreground" />
         )}
       </div>
-      <Confirm
-        open={!!pending}
-        onOpenChange={(o) => !o && setPending(null)}
-        {...UNSAVED}
-        onConfirm={() => {
-          const p = pending
-          setPending(null)
-          forgetUnsaved()
-          p?.run()
-        }}
-      />
     </div>
   )
 }
 
+interface PlaceProps {
+  path: string
+  roots: FileRootInfo[]
+  onOpen: (to: Location, o?: { edit?: boolean }) => void
+  /** to the folder it's in */
+  onUp: () => void
+  /** what is shown is somewhere else now */
+  onMoved: (to: string) => void
+}
+
 // ── Tree (desktop) ──────────────────────────────────────────────────────────
 
-function Tree({ roots, loc, onOpen }: { roots: FileRootInfo[]; loc: Location; onOpen: (l: Location) => void }) {
+/** One stop for Tab: up and down go from row to row, right and left open and close a folder (or go into and out of it), Enter shows it. */
+function Tree({ roots, path, kind, onOpen }: { roots: FileRootInfo[]; path: string; kind: Location['kind'] | null; onOpen: (l: Location) => void }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set())
+  // where Tab goes in: the row it left, else the one that's shown, else the first
+  const [last, setLast] = useState<string | null>(null)
+  const root = roots.find((r) => r.id === rootOf(path))
+  const stop = last ?? (root && !inTrashOf(path, root) ? path : (root ?? roots[0])?.path)
   // keep the way to where you are open
   useEffect(() => {
-    const parts = loc.path.split('/').filter(Boolean)
-    const upTo = loc.kind === 'dir' ? parts.length : parts.length - 1
+    setLast(null)
+    const parts = path.split('/').filter(Boolean)
+    const upTo = kind === 'dir' ? parts.length : parts.length - 1
     setOpen((s) => {
       const next = new Set(s)
       for (let i = 1; i <= upTo; i++) next.add(parts.slice(0, i).join('/'))
       return next
     })
-  }, [loc])
-  const toggle = (p: string) =>
+  }, [path, kind])
+  const toggle = (p: string) => {
+    if (open.has(p) && stop?.startsWith(`${p}/`)) setLast(p)
     setOpen((s) => {
       const next = new Set(s)
-      if (next.has(p)) next.delete(p)
-      else next.add(p)
+      if (!next.delete(p)) next.add(p)
       return next
     })
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=treeitem]')]
+    const row = rows.find((r) => r === e.target)
+    if (!row || e.metaKey || e.ctrlKey || e.altKey) return
+    const at = rows.indexOf(row)
+    const expanded = row.getAttribute('aria-expanded')
+    const level = (r: HTMLElement) => Number(r.ariaLevel)
+    const go: Record<string, () => void> = {
+      ArrowDown: () => rows[at + 1]?.focus(),
+      ArrowUp: () => rows[at - 1]?.focus(),
+      Home: () => rows[0].focus(),
+      End: () => rows.at(-1)!.focus(),
+      ArrowRight: () => (expanded === 'false' ? toggle(row.dataset.path!) : expanded && rows[at + 1] && level(rows[at + 1]) > level(row) ? rows[at + 1].focus() : undefined),
+      ArrowLeft: () =>
+        expanded === 'true'
+          ? toggle(row.dataset.path!)
+          : rows
+              .slice(0, at)
+              .findLast((r) => level(r) < level(row))
+              ?.focus(),
+      Enter: () => row.click(),
+      ' ': () => row.click(),
+    }
+    if (!go[e.key]) return
+    e.preventDefault()
+    go[e.key]()
+  }
+  const shared = { open, shown: path, stop, toggle, onOpen }
   return (
-    <nav aria-label="Folders" className="hidden min-h-0 overflow-y-auto rounded-2xl border bg-card p-1.5 shadow-soft scrollbar-thin md:block">
-      <ul>
-        {roots.map((r) => (
-          <li key={r.id}>
-            <TreeRow
-              depth={0}
-              icon={ROOT_ICON[r.id]}
-              label={r.label}
-              title={r.absPath}
-              dir
-              expanded={open.has(r.path)}
-              active={loc.path === r.path}
-              dim={!r.available}
-              onToggle={() => toggle(r.path)}
-              onClick={() => onOpen({ path: r.path, kind: 'dir' })}
-            />
-            {open.has(r.path) && r.available ? <TreeChildren path={r.path} depth={1} open={open} loc={loc} toggle={toggle} onOpen={onOpen} /> : null}
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <div
+      role="tree"
+      aria-label="Folders"
+      onKeyDown={onKeyDown}
+      onFocus={(e) => setLast((e.target as HTMLElement).dataset.path ?? null)}
+      className="hidden min-h-0 overflow-y-auto rounded-2xl border bg-card p-1.5 shadow-soft scrollbar-thin md:block"
+    >
+      {roots.map((r) => (
+        <TreeRow key={r.id} {...shared} depth={0} path={r.path} kind="dir" icon={ROOT_ICON[r.id]} label={r.label} title={r.absPath} dim={!r.available} />
+      ))}
+    </div>
   )
 }
 
@@ -222,7 +242,15 @@ function useFolderLabel(): (path: string, name: string) => string {
   }
 }
 
-function TreeChildren({ path, depth, open, loc, toggle, onOpen }: { path: string; depth: number; open: Set<string>; loc: Location; toggle: (p: string) => void; onOpen: (l: Location) => void }) {
+interface TreeProps {
+  open: Set<string>
+  shown: string
+  stop: string | undefined
+  toggle: (p: string) => void
+  onOpen: (l: Location) => void
+}
+
+function TreeChildren({ path, depth, ...tree }: TreeProps & { path: string; depth: number }) {
   const q = useFiles(path)
   const labelOf = useFolderLabel()
   if (q.isLoading)
@@ -238,82 +266,51 @@ function TreeChildren({ path, depth, open, loc, toggle, onOpen }: { path: string
         {q.error ? humanError(q.error) : 'Empty'}
       </p>
     )
-  return (
-    <ul>
-      {entries.map((e) => (
-        <li key={e.path}>
-          <TreeRow
-            depth={depth}
-            icon={fileIcon(e)}
-            label={labelOf(e.path, e.name)}
-            title={e.name}
-            dir={e.kind === 'dir'}
-            expanded={open.has(e.path)}
-            active={loc.path === e.path}
-            onToggle={() => toggle(e.path)}
-            onClick={() => {
-              onOpen({ path: e.path, kind: e.kind })
-              if (e.kind === 'dir' && !open.has(e.path)) toggle(e.path)
-            }}
-          />
-          {e.kind === 'dir' && open.has(e.path) ? <TreeChildren path={e.path} depth={depth + 1} open={open} loc={loc} toggle={toggle} onOpen={onOpen} /> : null}
-        </li>
-      ))}
-    </ul>
-  )
+  return entries.map((e) => <TreeRow key={e.path} {...tree} depth={depth} path={e.path} kind={e.kind} icon={fileIcon(e)} label={labelOf(e.path, e.name)} title={e.name} />)
 }
 
-function TreeRow({
-  depth,
-  icon: Icon,
-  label,
-  title,
-  dir,
-  expanded,
-  active,
-  dim,
-  onToggle,
-  onClick,
-}: {
-  depth: number
-  icon: LucideIcon
-  label: string
-  title?: string
-  dir: boolean
-  expanded: boolean
-  active: boolean
-  dim?: boolean
-  onToggle: () => void
-  onClick: () => void
-}) {
+function TreeRow({ depth, path, kind, icon: Icon, label, title, dim, ...tree }: TreeProps & Location & { depth: number; icon: LucideIcon; label: string; title?: string; dim?: boolean }) {
+  const { open, shown, stop, toggle, onOpen } = tree
+  const dir = kind === 'dir'
+  const expanded = dir && open.has(path)
   return (
-    <div
-      className={cn(
-        'group flex h-8 items-center rounded-lg pr-2 text-[13.5px] transition-colors',
-        active ? 'bg-accent font-medium text-foreground' : 'text-foreground/85 hover:bg-accent/60',
-        dim && 'opacity-55',
-      )}
-      style={{ paddingLeft: 2 + depth * 14 }}
-      title={title}
-    >
-      {dir ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={expanded ? `Collapse ${label}` : `Expand ${label}`}
-          onClick={onToggle}
-          className="flex size-6 shrink-0 items-center justify-center rounded-md text-subtle-foreground hover:text-foreground"
+    <>
+      <div
+        role="treeitem"
+        aria-level={depth + 1}
+        aria-expanded={dir ? expanded : undefined}
+        aria-selected={shown === path}
+        tabIndex={stop === path ? 0 : -1}
+        data-path={path}
+        onClick={() => {
+          onOpen({ path, kind })
+          if (dir && !expanded) toggle(path)
+        }}
+        className={cn(
+          'flex h-8 cursor-default items-center rounded-lg pr-2 text-[13.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:h-11',
+          shown === path ? 'bg-accent font-medium text-foreground' : 'text-foreground/85 hover:bg-accent/60',
+          dim && 'opacity-55',
+        )}
+        style={{ paddingLeft: 2 + depth * 14 }}
+        title={title}
+      >
+        {/* the arrow keys do the same */}
+        <span
+          aria-hidden="true"
+          onClick={(e) => {
+            if (!dir) return
+            e.stopPropagation()
+            toggle(path)
+          }}
+          className="flex h-full w-6 shrink-0 items-center justify-center text-subtle-foreground hover:text-foreground pointer-coarse:w-9"
         >
-          <ChevronRight className={cn('size-3.5 transition-transform', expanded && 'rotate-90')} />
-        </button>
-      ) : (
-        <span className="w-6 shrink-0" />
-      )}
-      <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:underline">
-        <Icon className={cn('size-4 shrink-0', depth === 0 ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
+          {dir ? <ChevronRight className={cn('size-3.5 transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} /> : null}
+        </span>
+        <Icon className={cn('mr-2 size-4 shrink-0', depth === 0 ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
         <span className="truncate">{label}</span>
-      </button>
-    </div>
+      </div>
+      {expanded && !dim ? <TreeChildren {...tree} path={path} depth={depth + 1} /> : null}
+    </>
   )
 }
 
@@ -323,15 +320,20 @@ function Crumbs({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; 
   const parts = path.split('/').filter(Boolean)
   const root = roots.find((r) => r.id === parts[0])
   const labelOf = useFolderLabel()
+  const row = useRef<HTMLOListElement>(null)
+  // where you are is at its end, also after the buttons beside it took some room
+  useEffect(() => {
+    row.current!.scrollLeft = row.current!.scrollWidth
+  })
   const items = [
     { label: 'All files', path: '' },
     ...parts.map((p, i) => {
       const at = parts.slice(0, i + 1).join('/')
-      return { label: i === 0 ? (root?.label ?? p) : labelOf(at, p), path: at }
+      return { label: at === root?.trashPath ? 'Trash' : i === 0 ? (root?.label ?? p) : trashItemOf(at, root) ? untrashed(p) : labelOf(at, p), path: at }
     }),
   ]
   return (
-    <ol className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-[13px] whitespace-nowrap scrollbar-none" aria-label="Where you are">
+    <ol ref={row} className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-[13px] whitespace-nowrap scrollbar-none" aria-label="Where you are">
       {items.map((it, i) => {
         const last = i === items.length - 1
         return (
@@ -353,7 +355,7 @@ function Crumbs({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; 
 
 // ── A folder ────────────────────────────────────────────────────────────────
 
-function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; onOpen: (l: Location, o?: { edit?: boolean }) => void }) {
+function FolderView({ path, roots, onOpen, onUp, onMoved }: PlaceProps) {
   const qc = useQueryClient()
   const root = roots.find((r) => r.id === rootOf(path))
   const listing = useFiles(path)
@@ -389,7 +391,7 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
     >
       <div className="flex min-h-13 shrink-0 items-center gap-2 border-b px-3 py-2 sm:px-4">
         {path ? (
-          <Button variant="quiet" size="icon-sm" className="md:hidden" aria-label="Up one folder" onClick={() => onOpen({ path: parentOf(path), kind: 'dir' })}>
+          <Button variant="quiet" size="icon-sm" className="md:hidden" aria-label="Up one folder" onClick={onUp}>
             <ArrowLeft />
           </Button>
         ) : null}
@@ -419,12 +421,12 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
         ) : isTrash ? (
           listing.data?.entries.length ? (
             <Button variant="outline" size="sm" onClick={() => setEmptying(true)}>
-              <Trash2 /> <span className="max-sm:sr-only">Empty trash</span>
+              Empty trash
             </Button>
           ) : null
         ) : trashItem ? (
-          <TrashItemActions path={path} onDone={onOpen} />
-        ) : path ? (
+          <TrashItemActions path={path} onPutBack={onMoved} onDeleted={onUp} />
+        ) : path && root?.available ? (
           <Tooltip label="Download as .tar.gz">
             <a href={api.fileRawUrl(path, true)} aria-label="Download as .tar.gz" className={buttonVariants({ variant: 'quiet', size: 'icon-sm' })}>
               <Download />
@@ -432,17 +434,15 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
           </Tooltip>
         ) : null}
       </div>
-      {isTrash && listing.data?.entries.length ? (
-        <p className="shrink-0 border-b bg-muted/40 px-4 py-2 text-[12.5px] text-muted-foreground">Open something to put it back where it was, or to delete it for good.</p>
-      ) : null}
-
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         {path === '' ? (
           <RootList roots={roots} onOpen={onOpen} />
         ) : root && !root.available ? (
-          <Empty icon={<Code2 />} title={root.id === 'home' ? "The computer's home folder isn't reachable right now" : `${root.label} aren't reachable right now`} className="pt-16">
-            {computer.data?.state === 'starting' ? 'The computer is waking up…' : (root.detail ?? 'The computer is off.')}
-            <StartComputerButton status={computer.data} size="sm" className="mx-auto mt-3 flex" />
+          <Empty icon={<Monitor />} title={computerTitle(computer.data)} className="h-full justify-center">
+            {computer.data?.failed ? computer.data.detail : null}
+            <div className="mt-3">
+              <StartComputerButton status={computer.data} />
+            </div>
           </Empty>
         ) : listing.isLoading ? (
           <div className="space-y-2 p-4">
@@ -451,19 +451,15 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
             <Skeleton className="h-9 w-2/3" />
           </div>
         ) : listing.error ? (
-          <Empty title="Couldn't open this folder" className="pt-16">
-            {humanError(listing.error)}
-          </Empty>
+          <LoadError text={humanError(listing.error)} onRetry={() => void listing.refetch()} loading={listing.isFetching} className="h-full justify-center" />
         ) : (
           <>
             {listing.data!.entries.length === 0 ? (
-              <Empty icon={<FolderOpen />} title={inTrash ? 'The trash is empty' : 'Nothing here yet'} className="pt-14">
-                {writable && !inTrash ? 'Drop files here, or press Upload.' : null}
-              </Empty>
+              <Empty icon={<FolderOpen />} title={inTrash ? 'The trash is empty' : 'Nothing here yet'} className="pt-14" />
             ) : (
               <ul className="divide-y">
                 {listing.data!.entries.map((e) => (
-                  <EntryRow key={e.path} entry={e} onOpen={() => onOpen({ path: e.path, kind: e.kind })} />
+                  <EntryRow key={e.path} entry={e} trashed={isTrash} onOpen={() => onOpen({ path: e.path, kind: e.kind })} />
                 ))}
               </ul>
             )}
@@ -472,10 +468,9 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
               <button
                 type="button"
                 onClick={() => onOpen({ path: root.trashPath, kind: 'dir' })}
-                className="flex w-full items-center gap-2 border-t px-4 py-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                className="flex w-full items-center gap-2 border-t px-4 py-2.5 text-left text-[13px] text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:py-3.5"
               >
                 <Trash2 className="size-4" strokeWidth={1.75} /> Trash
-                <span className="text-subtle-foreground">· things you or the assistants deleted here</span>
               </button>
             ) : null}
           </>
@@ -497,45 +492,32 @@ function FolderView({ path, roots, onOpen }: { path: string; roots: FileRootInfo
           onClose={() => setCreating(null)}
           onSubmit={async (name) => {
             const entry = await api.createFile(`${path}/${name}`, creating)
+            addToFolder(qc, entry)
             refreshAfterChange(qc, path)
             setCreating(null)
             onOpen({ path: entry.path, kind: entry.kind }, { edit: entry.kind === 'file' && entry.editable })
           }}
         />
       ) : null}
-      {renaming ? <RenameDialog path={path} onClose={() => setRenaming(false)} onDone={(e) => onOpen({ path: e.path, kind: 'dir' })} /> : null}
-      <TrashConfirm path={path} open={trashing} onOpenChange={setTrashing} onDone={() => onOpen({ path: parentOf(path), kind: 'dir' })} />
+      {renaming ? <RenameDialog path={path} onClose={() => setRenaming(false)} onDone={(e) => onMoved(e.path)} /> : null}
+      <TrashConfirm path={path} open={trashing} onOpenChange={setTrashing} onDone={onUp} />
       {root ? <EmptyTrashConfirm root={root} open={emptying} onOpenChange={setEmptying} /> : null}
     </div>
   )
 }
 
 function RootList({ roots, onOpen }: { roots: FileRootInfo[]; onOpen: (l: Location) => void }) {
-  const about: Record<FileRoot, string> = {
-    agents: 'Each assistant’s instructions and memory',
-    shared: 'What every assistant knows about you',
-    files: 'Things sent, received and downloaded',
-    workspace: 'Projects the assistants work on, in the computer',
-    home: 'The computer’s Desktop, Documents, Downloads…',
-  }
   return (
     <ul className="divide-y">
       {roots.map((r) => {
         const Icon = ROOT_ICON[r.id]
         return (
           <li key={r.id}>
-            <button
-              type="button"
-              onClick={() => onOpen({ path: r.path, kind: 'dir' })}
-              className={cn('flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/60', !r.available && 'opacity-60')}
-            >
+            <button type="button" onClick={() => onOpen({ path: r.path, kind: 'dir' })} className={cn(ROW, 'gap-3 px-4 py-3', !r.available && 'opacity-60')}>
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-brand-text">
                 <Icon className="size-[18px]" strokeWidth={1.75} />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[14.5px] font-medium">{r.label}</span>
-                <span className="block truncate text-[12.5px] text-muted-foreground">{r.available ? about[r.id] : (r.detail ?? about[r.id])}</span>
-              </span>
+              <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{r.label}</span>
               <ChevronRight className="size-4 shrink-0 text-subtle-foreground" />
             </button>
           </li>
@@ -545,20 +527,33 @@ function RootList({ roots, onOpen }: { roots: FileRootInfo[]; onOpen: (l: Locati
   )
 }
 
-function EntryRow({ entry: e, onOpen }: { entry: FileEntry; onOpen: () => void }) {
+const ROW = 'flex w-full items-center text-left transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+
+/** `trashed`: it can be put back, or deleted for good, right from its row */
+function EntryRow({ entry: e, trashed, onOpen }: { entry: FileEntry; trashed: boolean; onOpen: () => void }) {
   const Icon = fileIcon(e)
-  const label = useFolderLabel()(e.path, e.name)
+  const name = useFolderLabel()(e.path, e.name)
+  const label = trashed ? untrashed(e.name) : name
   return (
-    <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/60">
+    <li className="flex items-center">
+      <button type="button" onClick={onOpen} className={cn(ROW, 'min-w-0 flex-1 gap-3 px-4 py-2.5 pointer-coarse:min-h-12')}>
         <Icon className={cn('size-[18px] shrink-0', e.kind === 'dir' ? 'text-brand-text' : 'text-muted-foreground')} strokeWidth={1.75} />
         <span className="min-w-0 flex-1 truncate text-[14px]">
           {label}
-          {label !== e.name ? <span className="text-[12.5px] text-subtle-foreground"> · {e.name}</span> : null}
+          {!trashed && label !== e.name ? <span className="text-[12.5px] text-subtle-foreground"> · {e.name}</span> : null}
         </span>
-        <span className="hidden shrink-0 text-[12.5px] text-subtle-foreground tabular-nums sm:block">{e.kind === 'file' ? formatBytes(e.size) : ''}</span>
-        <span className="min-w-20 shrink-0 text-right text-[12.5px] whitespace-nowrap text-subtle-foreground">{formatRelative(e.modifiedAt)}</span>
+        {trashed ? null : (
+          <>
+            <span className="hidden shrink-0 text-[12.5px] text-subtle-foreground tabular-nums sm:block">{e.kind === 'file' ? formatBytes(e.size) : ''}</span>
+            <span className="min-w-20 shrink-0 text-right text-[12.5px] whitespace-nowrap text-subtle-foreground">{formatRelative(e.modifiedAt)}</span>
+          </>
+        )}
       </button>
+      {trashed ? (
+        <span className="flex shrink-0 items-center gap-1 pr-3">
+          <TrashItemActions path={e.path} />
+        </span>
+      ) : null}
     </li>
   )
 }
@@ -567,107 +562,90 @@ function EntryRow({ entry: e, onOpen }: { entry: FileEntry; onOpen: () => void }
 
 type Mode = 'view' | 'edit' | 'history'
 
-function FileView({ path, roots, onOpen, guard, startIn }: { path: string; roots: FileRootInfo[]; onOpen: (l: Location) => void; guard: Guard; startIn: Mode }) {
+function FileView({ path, roots, entry, onUp, onMoved, startIn }: PlaceProps & { entry: FileEntry | undefined; startIn: Mode }) {
   const qc = useQueryClient()
-  const parent = useFiles(parentOf(path))
-  const entry = parent.data?.entries.find((e) => e.path === path)
   const root = roots.find((r) => r.id === rootOf(path))
+  const writable = !!useFiles(parentOf(path)).data?.writable
   const textual = entry?.preview === 'markdown' || entry?.preview === 'text'
   const content = useQuery({ queryKey: keys.fileContent(path), queryFn: () => api.fileContent(path), enabled: textual, staleTime: 0 })
-  const [mode, setMode] = useState<Mode>(startIn)
-  const [md, setMd] = useState<'rendered' | 'raw'>(() => (readLocal(VIEW_KEY) === 'raw' ? 'raw' : 'rendered'))
+  const [mode, setMode] = useState(startIn)
+  const [raw, setRaw] = useState(() => readLocal(VIEW_KEY) === 'raw')
   const [renaming, setRenaming] = useState(false)
   const [trashing, setTrashing] = useState(false)
-  const writable = !!parent.data?.writable
-  const canEdit = writable && !!entry?.editable && !!content.data
+  const [leaving, setLeaving] = useState(false)
+  // on a phone it's the whole page
+  const whole = useMedia('(width < 48rem)')
   const trashItem = trashItemOf(path, root)
-  // a trashed file's history is under the path it had: open it there once it's put back
-  const historyOn = !!root?.history && !trashItem
+  const markdown = entry?.preview === 'markdown'
+  // the address doesn't change here: UnsavedGuard asks for everything else
+  const stopEditing = () => (hasUnsaved() ? setLeaving(true) : setMode('view'))
 
-  if (parent.isLoading) return <Skeleton className="m-4 h-40" />
-  if (!entry)
-    return (
-      <Empty title="This file isn't there anymore" className="pt-16">
-        <Button variant="outline" size="sm" className="mt-3" onClick={() => onOpen({ path: parentOf(path), kind: 'dir' })}>
-          Open its folder
-        </Button>
-      </Empty>
-    )
-
-  const raw = api.fileRawUrl(path)
+  const name = trashItem ? untrashed(nameOf(path)) : nameOf(path)
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex min-h-13 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 sm:px-4">
-        <Button variant="quiet" size="icon-sm" aria-label="Back to the folder" onClick={() => (mode === 'view' ? onOpen({ path: parentOf(path), kind: 'dir' }) : guard(() => setMode('view')))}>
-          <ArrowLeft />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-medium" title={entry.path}>
-            {trashItem ? untrashed(entry.name) : entry.name}
-          </p>
-          <p className="truncate text-[12px] text-muted-foreground">
-            {mode === 'history' ? 'History' : `${formatBytes(entry.size)} · ${formatRelative(entry.modifiedAt)}`}
-            <span className="max-sm:hidden"> · {root?.label}</span>
-          </p>
-        </div>
-        {mode === 'view' ? (
-          <div className="flex items-center gap-1">
-            {entry.preview === 'markdown' && content.data && !trashItem ? (
-              <Segmented
-                label="Show as"
-                value={md}
-                onChange={(v) => {
-                  setMd(v)
-                  writeLocal(VIEW_KEY, v === 'raw' ? 'raw' : null)
-                }}
-                options={[
-                  { value: 'rendered', label: 'Read' },
-                  { value: 'raw', label: 'Raw' },
-                ]}
-                className="mr-1 [&_button]:h-7 [&_button]:px-2.5 [&_button]:text-[12.5px]"
-              />
-            ) : null}
-            {canEdit ? (
-              <Button variant="outline" size="sm" onClick={() => setMode('edit')}>
-                <Pencil /> <span className="max-sm:sr-only">Edit</span>
-              </Button>
-            ) : null}
-            {historyOn ? (
-              <Button variant="quiet" size="icon-sm" aria-label="History" title="History" onClick={() => setMode('history')}>
-                <History />
-              </Button>
-            ) : null}
-            {trashItem ? <TrashItemActions path={path} onDone={onOpen} /> : null}
-            <Menu
-              trigger={
-                <Button variant="quiet" size="icon-sm" aria-label="More">
-                  <MoreHorizontal />
-                </Button>
-              }
-              items={[
-                { label: 'Download', icon: <Download />, onSelect: () => (location.href = api.fileRawUrl(path, true)) },
-                writable && { label: 'Rename', icon: <Pencil />, onSelect: () => setRenaming(true) },
-                writable && { label: 'Move to trash', icon: <Trash2 />, destructive: true, onSelect: () => setTrashing(true) },
-              ]}
-            />
+    <div className="flex h-full flex-col" data-file>
+      <header className="shrink-0 border-b max-md:pt-safe">
+        <div className={cn('flex min-h-14 items-center gap-2 px-2 py-2 md:min-h-13 md:px-3', whole && 'top-bar')}>
+          <Button variant="quiet" size="icon" aria-label="Back" onClick={mode === 'edit' ? stopEditing : mode === 'history' ? () => setMode('view') : onUp}>
+            <ArrowLeft strokeWidth={1.75} />
+          </Button>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[14.5px] leading-snug font-medium break-words" title={path}>
+              {name}
+            </h2>
+            {mode === 'history' ? <p className="text-[12px] text-muted-foreground">History</p> : null}
           </div>
-        ) : null}
-      </div>
+          {entry && mode === 'view' ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {trashItem ? (
+                <TrashItemActions path={path} onPutBack={onMoved} onDeleted={onUp} />
+              ) : writable && entry.editable && content.data ? (
+                <Button variant="outline" size="sm" onClick={() => setMode('edit')}>
+                  Edit
+                </Button>
+              ) : null}
+              <Menu
+                trigger={
+                  <Button variant="quiet" size="icon" aria-label="More">
+                    <MoreHorizontal strokeWidth={1.75} />
+                  </Button>
+                }
+                items={[
+                  markdown && {
+                    label: raw ? 'Show formatted' : 'Show as text',
+                    icon: raw ? <FileText /> : <Code />,
+                    onSelect: () => {
+                      setRaw(!raw)
+                      writeLocal(VIEW_KEY, raw ? null : 'raw')
+                    },
+                  },
+                  // a trashed file's history is under the path it had: it's there again once it's put back
+                  !!root?.history && !trashItem && { label: 'History', icon: <History />, onSelect: () => setMode('history') },
+                  { label: 'Download', icon: <Download />, onSelect: () => (location.href = api.fileRawUrl(path, true)) },
+                  writable && { label: 'Rename', icon: <Pencil />, onSelect: () => setRenaming(true) },
+                  writable && { label: 'Move to trash', icon: <Trash2 />, destructive: true, onSelect: () => setTrashing(true) },
+                ]}
+              />
+            </div>
+          ) : null}
+        </div>
+      </header>
 
       <div className="relative min-h-0 flex-1">
-        {mode === 'history' ? (
-          <FileHistoryView path={path} onReverted={() => (refreshAfterChange(qc, path, parentOf(path)), setMode('view'))} />
-        ) : mode === 'edit' && content.data ? (
+        {mode === 'edit' && content.data ? (
           <Editor
             path={path}
-            initial={content.data.content}
-            modifiedAt={content.data.entry.modifiedAt}
-            onCancel={() => guard(() => setMode('view'))}
-            onSaved={() => {
+            opened={content.data}
+            onCancel={stopEditing}
+            onSaved={(saved) => {
+              qc.setQueryData(keys.fileContent(path), saved)
               refreshAfterChange(qc, path, parentOf(path))
               setMode('view')
             }}
           />
+        ) : !entry ? (
+          <Empty title="This file isn’t there anymore" className="h-full justify-center" />
+        ) : mode === 'history' ? (
+          <FileHistoryView path={path} onReverted={() => (refreshAfterChange(qc, path, parentOf(path)), setMode('view'))} />
         ) : textual ? (
           content.isLoading ? (
             <div className="flex h-full items-center justify-center text-muted-foreground">
@@ -675,7 +653,7 @@ function FileView({ path, roots, onOpen, guard, startIn }: { path: string; roots
             </div>
           ) : content.error ? (
             <NoPreview path={path} why={humanError(content.error)} />
-          ) : entry.preview === 'markdown' && md === 'rendered' ? (
+          ) : markdown && !raw ? (
             <div className="h-full overflow-y-auto px-5 py-4 scrollbar-thin sm:px-7 sm:py-6">
               <Markdown text={content.data!.content} className="mx-auto max-w-[72ch] text-[14.5px]" />
             </div>
@@ -684,17 +662,27 @@ function FileView({ path, roots, onOpen, guard, startIn }: { path: string; roots
           )
         ) : entry.preview === 'image' ? (
           <div className="flex h-full items-center justify-center overflow-auto bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:20px_20px] p-4">
-            <img src={raw} alt={entry.name} className="max-h-full max-w-full rounded-lg object-contain shadow-soft" />
+            <img src={api.fileRawUrl(path)} alt={entry.name} className="max-h-full max-w-full rounded-lg object-contain shadow-soft" />
           </div>
         ) : entry.preview === 'pdf' ? (
-          <iframe src={raw} title={entry.name} className="absolute inset-0 size-full border-0 bg-muted" />
+          <iframe src={api.fileRawUrl(path)} title={entry.name} className="absolute inset-0 size-full border-0 bg-muted" />
         ) : (
-          <NoPreview path={path} why="There's no preview for this kind of file." />
+          <NoPreview path={path} why="There’s no preview of it" />
         )}
       </div>
 
-      {renaming ? <RenameDialog path={path} onClose={() => setRenaming(false)} onDone={(e) => onOpen({ path: e.path, kind: 'file' })} /> : null}
-      <TrashConfirm path={path} open={trashing} onOpenChange={setTrashing} onDone={() => onOpen({ path: parentOf(path), kind: 'dir' })} />
+      {renaming ? <RenameDialog path={path} onClose={() => setRenaming(false)} onDone={(e) => onMoved(e.path)} /> : null}
+      <TrashConfirm path={path} open={trashing} onOpenChange={setTrashing} onDone={onUp} />
+      <Confirm
+        {...UNSAVED}
+        open={leaving}
+        onOpenChange={setLeaving}
+        onConfirm={() => {
+          forgetUnsaved()
+          setLeaving(false)
+          setMode('view')
+        }}
+      />
     </div>
   )
 }
@@ -709,18 +697,20 @@ function NoPreview({ path, why }: { path: string; why: string }) {
   )
 }
 
-function Editor({ path, initial, modifiedAt, onCancel, onSaved }: { path: string; initial: string; modifiedAt: string | null; onCancel: () => void; onSaved: () => void }) {
-  const [text, setText] = useState(initial)
+function Editor({ path, opened, onCancel, onSaved }: { path: string; opened: FileContent; onCancel: () => void; onSaved: (saved: FileContent) => void }) {
+  // as it was then, also when it's read again: somebody else's change in between is for the save to find
+  const [from] = useState(opened)
+  const [text, setText] = useState(from.content)
   const [saving, setSaving] = useState(false)
-  const dirty = text !== initial
+  const dirty = text !== from.content
   useUnsaved(dirty)
   const save = async () => {
     setSaving(true)
     try {
-      await api.saveFile(path, text, modifiedAt)
+      const entry = await api.saveFile(path, text, from.entry.modifiedAt)
       forgetUnsaved()
       toast.success('Saved.')
-      onSaved()
+      onSaved({ entry, content: text })
     } catch (e) {
       toast.error(e instanceof ApiError && e.status === 409 ? 'It changed while you were editing. Copy your text, then open the file again.' : humanError(e))
     } finally {
@@ -743,8 +733,7 @@ function Editor({ path, initial, modifiedAt, onCancel, onSaved }: { path: string
         }}
         className="min-h-0 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-[16px] leading-relaxed outline-none sm:px-5 sm:text-[13px]"
       />
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t px-3 py-2.5 sm:px-4">
-        <span className="mr-auto text-[12.5px] text-subtle-foreground max-sm:hidden">⌘S saves</span>
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4">
         <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
@@ -839,6 +828,7 @@ function RenameDialog({ path, onClose, onDone }: { path: string; onClose: () => 
       onClose={onClose}
       onSubmit={async (name) => {
         const entry = await api.renameFile(path, `${parentOf(path)}/${name}`)
+        addToFolder(qc, entry)
         onClose()
         onDone(entry)
         forget(qc, path)
@@ -856,7 +846,7 @@ function TrashConfirm({ path, open, onOpenChange, onDone }: { path: string; open
       open={open}
       onOpenChange={onOpenChange}
       title={`Move “${nameOf(path)}” to the trash?`}
-      description="It isn't gone for good: open the Trash to put it back."
+      description="You can put it back from the Trash."
       confirmLabel="Move to trash"
       destructive
       loading={busy}
@@ -880,7 +870,7 @@ function TrashConfirm({ path, open, onOpenChange, onDone }: { path: string; open
 }
 
 /** Put back · Delete for good, for something right in a trash. */
-function TrashItemActions({ path, onDone }: { path: string; onDone: (l: Location) => void }) {
+function TrashItemActions({ path, onPutBack, onDeleted }: { path: string; onPutBack?: (to: string) => void; onDeleted?: () => void }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -888,10 +878,11 @@ function TrashItemActions({ path, onDone }: { path: string; onDone: (l: Location
     setBusy(true)
     try {
       const e = await api.restoreFile(path)
+      addToFolder(qc, e)
       toast.success(`Put back in ${parentOf(e.path).split('/').slice(1).join('/') || 'the top folder'}.`)
       forget(qc, path)
       refreshAfterChange(qc, parentOf(path), parentOf(e.path))
-      onDone({ path: e.path, kind: e.kind })
+      onPutBack?.(e.path)
     } catch (e) {
       toast.error(humanError(e))
     } finally {
@@ -901,16 +892,16 @@ function TrashItemActions({ path, onDone }: { path: string; onDone: (l: Location
   return (
     <>
       <Button variant="outline" size="sm" onClick={putBack} loading={busy}>
-        {busy ? null : <Undo2 />} Put back
+        Put back
       </Button>
-      <Button variant="quiet" size="icon-sm" aria-label="Delete for good" title="Delete for good" onClick={() => setDeleting(true)}>
+      <Button variant="quiet" size="icon-sm" aria-label="Delete for good" onClick={() => setDeleting(true)}>
         <Trash2 />
       </Button>
       <Confirm
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete “${untrashed(nameOf(path))}” for good?`}
-        description="It can't be brought back after this."
+        description="It can’t be brought back after this."
         confirmLabel="Delete for good"
         destructive
         onConfirm={async () => {
@@ -919,7 +910,7 @@ function TrashItemActions({ path, onDone }: { path: string; onDone: (l: Location
             setDeleting(false)
             forget(qc, path)
             refreshAfterChange(qc, parentOf(path))
-            onDone({ path: parentOf(path), kind: 'dir' })
+            onDeleted?.()
           } catch (e) {
             toast.error(humanError(e))
           }

@@ -1,15 +1,28 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet, redirect } from '@tanstack/react-router'
 import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { PageError } from './components/shell/page-error'
+import { PageTitle } from './components/shell/page-title'
 import { UnsavedGuard } from './components/shell/unsaved-guard'
 import { firstRunSearch } from '@client/first-run'
 import { IndexRedirect } from './routes/index-redirect'
 import { WelcomePage } from './routes/welcome'
+import { MissingPart } from './lib/stale'
+
+/** A page that's loaded when it's needed, or before (loadAllPages). That it can't be loaded is PageError's to handle: the router would just load the whole app again. */
+const page = <T extends Record<string, any>, K extends keyof T>(load: () => Promise<T>, name: K) =>
+  lazyRouteComponent(
+    () =>
+      load().catch((e: unknown) => {
+        throw new MissingPart('A part of igor couldn’t be loaded', { cause: e })
+      }),
+    name,
+  )
 
 const rootRoute = createRootRoute({
   component: () => (
     <>
+      <PageTitle />
       <Outlet />
       <UnsavedGuard />
     </>
@@ -30,20 +43,20 @@ const newAgentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/new',
   validateSearch: firstRunSearch,
-  component: lazyRouteComponent(() => import('./routes/new-assistant'), 'NewAssistantPage'),
+  component: page(() => import('./routes/new-assistant'), 'NewAssistantPage'),
 })
 
 /** Also before there is any assistant: a new Mac that gets the old one's igor */
 const restoreRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/restore',
-  component: lazyRouteComponent(() => import('./routes/restore'), 'RestorePage'),
+  component: page(() => import('./routes/restore'), 'RestorePage'),
 })
 
 const takeoverRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/takeover/$token',
-  component: lazyRouteComponent(() => import('./routes/takeover'), 'TakeoverPage'),
+  component: page(() => import('./routes/takeover'), 'TakeoverPage'),
 })
 
 const shellRoute = createRoute({ getParentRoute: () => rootRoute, id: 'shell', component: AppShell })
@@ -60,13 +73,13 @@ const chatRoute = createRoute({
     ...(typeof s.open === 'string' && s.open ? { open: s.open } : {}),
     ...(typeof s.m === 'string' && s.m ? { m: s.m } : {}),
   }),
-  component: lazyRouteComponent(() => import('./routes/chat'), 'ChatPage'),
+  component: page(() => import('./routes/chat'), 'ChatPage'),
 })
 
 const agentSettingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/a/$slug/settings',
-  component: lazyRouteComponent(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
+  component: page(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
 })
 
 const agentSettingsSectionRoute = createRoute({
@@ -74,28 +87,32 @@ const agentSettingsSectionRoute = createRoute({
   path: '/a/$slug/settings/$section',
   // /memory?note=<path>: one note
   validateSearch: (s: Record<string, unknown>): { note?: string } => (typeof s.note === 'string' && s.note ? { note: s.note } : {}),
-  component: lazyRouteComponent(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
+  component: page(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
 })
 
 const taskRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/a/$slug/t/$threadId',
-  component: lazyRouteComponent(() => import('./routes/task'), 'TaskPage'),
+  component: page(() => import('./routes/task'), 'TaskPage'),
 })
 
-const connectorsRoute = createRoute({
+const pluginsRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/connectors',
-  // ?add=1 opens "Add a connector" (action cards link here)
+  path: '/plugins',
+  // ?add=1 asks for one of the owner's own (action cards link here)
   validateSearch: (s: Record<string, unknown>): { add?: 1 } => (s.add ? { add: 1 } : {}),
-  component: lazyRouteComponent(() => import('./routes/connectors'), 'ConnectorsPage'),
+  component: page(() => import('./routes/plugins'), 'PluginsPage'),
 })
 
-const connectorRoute = createRoute({
+const pluginRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/connectors/$id',
-  component: lazyRouteComponent(() => import('./routes/connector'), 'ConnectorPage'),
+  path: '/plugins/$id',
+  component: page(() => import('./routes/plugin'), 'PluginPage'),
 })
+
+// bookmarks, and links in old messages
+const connectorsRoute = createRoute({ getParentRoute: () => shellRoute, path: '/connectors', beforeLoad: () => redirect({ to: '/plugins', throw: true }) })
+const connectorRoute = createRoute({ getParentRoute: () => shellRoute, path: '/connectors/$id', beforeLoad: ({ params }) => redirect({ to: '/plugins/$id', params, throw: true }) })
 
 const COMPUTER_TABS = ['screen', 'terminal', 'files', 'health'] as const satisfies readonly ComputerTab[]
 
@@ -108,19 +125,19 @@ const computerRoute = createRoute({
     ...(typeof s.path === 'string' && s.path ? { path: s.path } : {}),
     ...(s.history ? { history: 1 } : {}),
   }),
-  component: lazyRouteComponent(() => import('./routes/computer'), 'ComputerPage'),
+  component: page(() => import('./routes/computer'), 'ComputerPage'),
 })
 
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings',
-  component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsPage'),
+  component: page(() => import('./routes/settings'), 'SettingsPage'),
 })
 
 const settingsSectionRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/$section',
-  component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsPage'),
+  component: page(() => import('./routes/settings'), 'SettingsPage'),
 })
 
 const routeTree = rootRoute.addChildren([
@@ -129,7 +146,19 @@ const routeTree = rootRoute.addChildren([
   newAgentRoute,
   restoreRoute,
   takeoverRoute,
-  shellRoute.addChildren([chatRoute, agentSettingsRoute, agentSettingsSectionRoute, taskRoute, connectorsRoute, connectorRoute, computerRoute, settingsRoute, settingsSectionRoute]),
+  shellRoute.addChildren([
+    chatRoute,
+    agentSettingsRoute,
+    agentSettingsSectionRoute,
+    taskRoute,
+    pluginsRoute,
+    pluginRoute,
+    connectorsRoute,
+    connectorRoute,
+    computerRoute,
+    settingsRoute,
+    settingsSectionRoute,
+  ]),
 ])
 
 export const router = createRouter({
@@ -139,6 +168,12 @@ export const router = createRouter({
   defaultPendingMs: 400,
   scrollRestoration: false,
 })
+
+/** Every page's code, once there's nothing better to do: then they also open while igor can't be reached. */
+export async function loadAllPages() {
+  const parts = [() => import('./components/computer/terminal-panel'), () => import('./components/computer/files-panel'), () => import('./components/computer/health-panel')]
+  await Promise.allSettled([...Object.values(router.routesById).map((route) => router.loadRouteChunk(route)), ...parts.map((load) => load())])
+}
 
 declare module '@tanstack/react-router' {
   interface Register {

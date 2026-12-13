@@ -56,8 +56,8 @@ export function computerTools(s: Services, _agent: Agent, deps: ComputerToolDeps
       try {
         s.conversation.deliver(ctx.mainThreadId, {
           role: 'assistant',
-          parts: [{ type: 'text', text: `I need you on the computer: ${takeover.reason}\n${link}` }],
-          source: 'agent',
+          parts: [{ type: 'action', action: 'take_over', target: takeover.url.split('/').pop(), title: 'I need you on the computer', note: takeover.reason }],
+          source: ctx.trigger,
           runId: ctx.runId,
           push: true,
         })

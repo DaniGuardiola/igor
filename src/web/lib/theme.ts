@@ -16,6 +16,8 @@ export function applyTheme() {
   const pref = getPref()
   const dark = pref === 'dark' || (pref === 'system' && media().matches)
   document.documentElement.classList.toggle('dark', dark)
+  // the phone's status bar and the browser's own bars go with the page; index.html does the same before the first paint
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#131311' : '#fafaf9')
 }
 
 export function setThemePref(pref: ThemePref) {

@@ -1,10 +1,11 @@
 // What's typed and chosen in a screen. The phone's are in mobile/src/ui/fields.tsx.
-import { Check } from 'lucide-react'
-import { useId, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { CalendarDays, Check } from 'lucide-react'
+import { useId, useRef, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@client/format'
 import { LIST } from '@screens/look'
 import type { IconType } from './index'
-import { fieldClass, SecretInput, Select, Input as WebInput } from './input'
+import { Button } from './button'
+import { fieldClass, Hint, SecretInput, Select, Input as WebInput } from './input'
 import { ROW, RowText } from './page'
 
 interface InputProps {
@@ -13,8 +14,8 @@ interface InputProps {
   /** what it is, for screen readers */
   label: string
   placeholder?: string
-  /** what is typed: the keyboard, capitals and corrections follow from it */
-  kind?: 'text' | 'email' | 'url' | 'number' | 'code'
+  /** what is typed: the keyboard, capitals and corrections follow from it; name: an account, an ID */
+  kind?: 'text' | 'email' | 'url' | 'number' | 'code' | 'name'
   /** a password or a key: hidden, unless the eye says otherwise */
   secret?: boolean
   autoFocus?: boolean
@@ -23,7 +24,7 @@ interface InputProps {
   className?: string
 }
 
-const KEYBOARD = { text: undefined, email: 'email', url: 'url', number: 'numeric', code: undefined } as const
+const KEYBOARD = { text: undefined, email: 'email', url: 'url', number: 'numeric', code: undefined, name: undefined } as const
 
 export function Input({ onChange, label, kind = 'text', secret, onSubmit, className, ...props }: InputProps) {
   const words = kind === 'text' && !secret
@@ -37,12 +38,37 @@ export function Input({ onChange, label, kind = 'text', secret, onSubmit, classN
       onSubmit()
     },
     inputMode: KEYBOARD[kind],
-    autoComplete: 'off',
+    enterKeyHint: onSubmit && ('done' as const),
+    autoComplete: kind === 'code' ? 'one-time-code' : 'off',
     ...(words ? {} : { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }),
     className: cn(kind === 'code' && 'font-mono', className),
   }
   return secret ? <SecretInput {...all} label={label.toLowerCase()} /> : <WebInput {...all} />
 }
+
+/** A field with its name above it. */
+export const Field = ({ label, help, children }: { label: string; help?: string; children: ReactNode }) => (
+  <label className="block">
+    <span className="mb-1.5 block text-[13px] font-medium">{label}</span>
+    {children}
+    {help ? <Hint>{help}</Hint> : null}
+  </label>
+)
+
+/** A day, as `2026-12-13`; '' is none. */
+export function DatePick({ value, onChange, label }: { value: string; onChange: (day: string) => void; label: string }) {
+  const field = useRef<HTMLInputElement>(null)
+  return (
+    <span className="relative inline-flex">
+      <input ref={field} type="date" tabIndex={-1} aria-hidden="true" value={value} onChange={(e) => onChange(e.target.value)} className="pointer-events-none absolute inset-0 opacity-0" />
+      <Button size={value ? 'sm' : 'icon-sm'} variant={value ? 'primary' : 'outline'} aria-label={value ? `${label}, ${value}` : label} onClick={() => field.current?.showPicker()}>
+        <CalendarDays />
+        {value ? dayLabel(value) : null}
+      </Button>
+    </span>
+  )
+}
+const dayLabel = (day: string) => new Date(`${day}T00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** As high as its text. */
 export function TextArea({ value, onChange, label, className, ...props }: Omit<InputProps, 'kind' | 'secret' | 'onSubmit'>) {

@@ -386,13 +386,6 @@ test('typing follows igor.run on the main thread; takeover thread events send no
   for (let i = 0; i < 2; i++) bus.publishThread('task9', { seq: i, runId: 'r', type: 'CUSTOM', data: { type: 'CUSTOM', name: 'igor.takeover', value: takeover } })
   await settle()
   assert.equal(t.sent.length, 0)
-  // sendTakeover (direct link) goes out once per takeover
-  t.ch.sendTakeover(takeover)
-  t.ch.sendTakeover(takeover)
-  await settle()
-  const links = t.sent.filter((x) => x.txnId.startsWith('takeover-'))
-  assert.equal(links.length, 1)
-  assert.equal(links[0].content.body, 'I need your hands for a sec: log in to the bank → https://igor.example.org/takeover/abc')
   await t.ch.stop()
   assert.equal(t.ch.taps.size, 0) // after stop, bus taps are gone
 })
@@ -640,5 +633,66 @@ test('what the owner did with the invite shows, and one who left can be invited 
   assert.equal(says().state, 'waiting')
   t.ch.setState('error', 'Lost it.')
   assert.deepEqual(says(), { state: 'error', detail: 'Lost it.' })
+  await t.ch.stop()
+})
+
+test('what the owner read on Matrix is read in igor: up to the last message of ours before it', async () => {
+  const t = setup()
+  const read: [string, string][] = []
+  const known = new Map(['a', 'b-f0', 'c'].map((id, i) => [id, { id, threadId: 'main1', createdAt: `2026-12-01T10:00:0${i}.000Z` }]))
+  Object.assign(t.ch.deps.s.threads, { findMessage: (id: string) => known.get(id) ?? null, markRead: (id: string, at: string) => read.push([id, at]) })
+  // ours, one with a file, the owner's, an approval
+  const events = (
+    [
+      ['$1', 'igor-a'],
+      ['$2', 'igor-b-f0'],
+      ['$3', 'igor-c-f1'],
+      ['$4', undefined],
+      ['$5', 'approval-x'],
+    ] as const
+  ).map(([id, transaction_id]) => ({ getId: () => id, getUnsigned: () => ({ transaction_id }), getTxnId: () => undefined }))
+  const room = { getLiveTimeline: () => ({ getEvents: () => events }) }
+  const receipt = (id: string, who = OWNER, type = 'm.read') => t.ch.onReceipt({ [id]: { [type]: { [who]: { ts: 1 } } } }, room)
+  receipt('$1')
+  receipt('$2')
+  receipt('$5')
+  assert.deepEqual(
+    read.map(([, at]) => at),
+    ['2026-12-01T10:00:00.000Z', '2026-12-01T10:00:01.000Z', '2026-12-01T10:00:02.000Z'],
+  )
+  // its own, and one it doesn't know
+  receipt('$3', BOT)
+  receipt('$9')
+  assert.equal(read.length, 3)
+  await t.ch.stop()
+})
+
+test("a background task's question, which the chat shows as well, is one Matrix message, closed once", async () => {
+  const t = setup()
+  const { createApprovals } = await import('../../tools/approvals')
+  let seq = 0
+  Object.assign(t.ch.deps.s.threads, {
+    appendEvent: (threadId: string, runId: string | null, ev: any) => bus.publishThread(threadId, { seq: ++seq, runId, type: ev.type, data: ev }),
+  })
+  t.ch.deps.s.connectors = { words: () => null }
+  // as matrix.ts does
+  const approvals = createApprovals(t.ch.deps.s)
+  approvals.onRequested((a) => t.ch.sendApproval(a))
+  const off = bus.on((e) => t.ch.onAppEvent(e))
+  t.ch.onAppEvent({ type: 'thread.changed', threadId: 'task1', agentId: 'ag1' })
+  const answer = approvals.request(
+    { agentId: 'ag1', threadId: 'task1', mainThreadId: 'main1', runId: 'r1', trigger: 'schedule', userInitiated: false, signal: new AbortController().signal, markSent() {}, activity() {} },
+    { toolName: 'mail_send', title: 'Email Wren', detail: '', effect: 'external' },
+  )
+  await settle()
+  const messages = () =>
+    t.sent.filter((x) => x.type === 'm.room.message').map((x) => [x.content['m.relates_to']?.rel_type ?? 'new', x.content.body.replace(/^\* /, '').split('\n')[0], /Approved/.test(x.content.body)])
+  assert.deepEqual(messages(), [['new', '✋ **Approve?** Email Wren', false]])
+  // answered in the app
+  approvals.resolve(approvals.latestPending('ag1')!.id, true, 'web')
+  assert.equal(await answer, true)
+  await settle()
+  assert.deepEqual(messages().slice(1), [['m.replace', '✋ **Approve?** Email Wren', true]])
+  off()
   await t.ch.stop()
 })

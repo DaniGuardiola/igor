@@ -11,7 +11,7 @@ import { getDb } from '../db'
 import { createScheduler } from '../scheduler/scheduler'
 import { settings, updateSettings } from '../config'
 import { createApp, startHttp } from './server'
-import { startLocalView, viewUrlFor } from './view'
+import { startLocalView, viewFor, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { signInLink, takeCode } from './sign-in-link'
@@ -246,6 +246,7 @@ test('the live view is not served on igor’s host', async () => {
 })
 
 test('on this Mac the live view has a port of its own, with the local key', async () => {
+  const from = (host: string) => (name: string) => (name === 'host' ? host : undefined)
   const view = (await startLocalView(k.s, 0))!
   const port = (view.address() as AddressInfo).port
   const get = async (p: string, headers: Record<string, string> = {}) => (await fetch(`http://127.0.0.1:${port}${p}`, { headers, redirect: 'manual' })).status
@@ -263,6 +264,7 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     const st = (host: string, extra = {}) => api('GET', '/api/computer', undefined, { host, ...extra }).then((r) => r.json.viewUrl)
     assert.equal(await st('localhost:7420'), `http://localhost:${port}/computer/`)
     assert.equal(await st('igor.example.org', { ...NOKEY, 'cf-access-jwt-assertion': await signToken() }), `https://${VIEW}/computer/`)
+    assert.equal(viewFor(from('localhost:7420')).noView, null)
 
     // a taken port costs the Screen tab, not igor
     assert.equal(await startLocalView(k.s, port), null)
@@ -276,6 +278,8 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     null,
     'nothing to embed, instead of a page that is not there',
   )
+  assert.equal(viewFor(from('localhost:7420')).noView, 'port')
+  assert.equal(viewFor(from('igor.example.org')).noView, 'address')
   updateSettings({ computer: { viewOrigin: `https://${VIEW}` } })
 })
 
@@ -363,7 +367,7 @@ test('agents: create, read, update, list tasks', async () => {
 test('cancelling a schedule from the drawer is the same as from chat', async () => {
   const tools = createScheduler(k.s).tools(agent)
   const run = async (name: string, args: unknown) => ((await tools.find((t) => t.name === name)!.run(args, {} as any)).content[0] as { text: string }).text
-  const add = async () => (await run('schedule', { task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })).match(/s-\w+/)![0]
+  const add = async () => (await run('schedule', { title: 'Water the plants', task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })).match(/s-\w+/)![0]
   const [viaTool, viaHttp] = [await add(), await add()]
   assert.equal((await api('GET', `/api/agents/${agent.id}/schedules`)).json.length, 2)
   await run('cancel_schedule', { id: viaTool })
@@ -488,12 +492,36 @@ test('files upload, download with safe headers, and the size cap', async () => {
   const down = await fetch(base + `/api/files/${file.id}`, { headers: K })
   assert.equal(down.headers.get('content-type'), 'application/pdf')
   assert.match(down.headers.get('content-disposition')!, /^inline; filename\*=UTF-8''Bill%20\(march\)\.pdf$/)
-  assert.match(down.headers.get('content-security-policy')!, /sandbox/)
+  // the browser's viewer doesn't work in a sandbox
+  assert.equal(down.headers.get('content-security-policy'), null)
   assert.deepEqual([...new Uint8Array(await down.arrayBuffer())], [1, 2, 3])
-  const html = new FormData()
-  html.append('file', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 'x.html')
-  const h = await (await fetch(base + '/api/files', { method: 'POST', body: html, headers: K })).json()
-  assert.match((await fetch(base + `/api/files/${h.id}`, { headers: K })).headers.get('content-disposition')!, /^attachment/)
+  for (const [range, part, bytes] of [
+    ['bytes=1-', '1-2/3', [2, 3]],
+    ['bytes=0-1', '0-1/3', [1, 2]],
+    ['bytes=-1', '2-2/3', [3]],
+  ] as const) {
+    const r = await fetch(base + `/api/files/${file.id}`, { headers: { ...K, range } })
+    assert.deepEqual([r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())]], [206, `bytes ${part}`, bytes])
+  }
+  assert.equal((await fetch(base + `/api/files/${file.id}`, { headers: { ...K, range: 'bytes=9-' } })).status, 200)
+  assert.equal((await fetch(base + `/api/files/${file.id}`, { method: 'HEAD', headers: K })).headers.get('content-length'), '3')
+  const kinds: [string, string, string, RegExp][] = [
+    ['x.html', 'text/html', 'text/html;charset=utf-8', /^inline/],
+    ['x.md', '', 'text/plain; charset=utf-8', /^inline/],
+    ['x.csv', 'text/csv', 'text/plain; charset=utf-8', /^inline/],
+    ['x.json', 'application/json', 'text/plain; charset=utf-8', /^inline/],
+    ['x.svg', 'image/svg+xml', 'image/svg+xml', /^attachment/],
+    ['x.zip', 'application/zip', 'application/zip', /^attachment/],
+  ]
+  for (const [name, type, as, how] of kinds) {
+    const one = new FormData()
+    one.append('file', new Blob(['<script>alert(1)</script>'], { type }), name)
+    const { id } = await (await fetch(base + '/api/files', { method: 'POST', body: one, headers: K })).json()
+    const { headers } = await fetch(base + `/api/files/${id}`, { headers: K })
+    assert.equal(headers.get('content-type'), as, name)
+    assert.match(headers.get('content-disposition')!, how, name)
+    assert.match(headers.get('content-security-policy')!, /^sandbox; default-src 'none'/, name)
+  }
   const big = new FormData()
   big.append('file', new Blob([new Uint8Array(26 * 1024 * 1024)]), 'big.bin')
   const r = await fetch(base + '/api/files', { method: 'POST', body: big, headers: K })
@@ -564,23 +592,22 @@ test('igor says what it is and where, and from elsewhere only does what works th
 
 test('the news: what waits for an OK, and what assistants wrote by themselves', async () => {
   assert.deepEqual((await api('GET', '/api/news')).json, [])
-  const reply = (text: string, push: boolean) => k.s.conversation.deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text }], source: 'schedule', push })
-  reply('an answer in an open chat', false)
-  const { id, createdAt } = reply(`Call the dentist.\n\n${'x'.repeat(400)}`, true)
+  const reply = (text: string) => k.s.conversation.deliver(agent.mainThreadId, { role: 'assistant', parts: [{ type: 'text', text }], source: 'schedule' })
+  const { id, createdAt } = reply(`Call the **dentist**.\n\n${'x'.repeat(400)}`)
   const pending = k.s.approvals.pending
   const asked = { id: 'a1', agentId: agent.id, title: 'Send an email to Ana', createdAt: '2999-01-01T00:00:00.000Z' }
   k.s.approvals.pending = () => [asked, { ...asked, agentId: 'deleted' }] as any
   try {
     const { slug } = k.s.agents.get(agent.id)!
     const [message, approval, ...more] = (await api('GET', '/api/news')).json
-    assert.deepEqual({ ...message, text: message.text.slice(0, 20) }, { id, kind: 'message', from: agent.name, text: 'Call the dentist. xx', path: `/a/${slug}`, at: createdAt })
+    assert.deepEqual({ ...message, text: message.text.slice(0, 20) }, { id, kind: 'message', from: agent.name, text: 'Call the dentist. xx', path: `/a/${slug}?m=${id}`, at: createdAt })
     assert.equal(message.text.length, 300)
     assert.deepEqual(approval, { id: 'a1', kind: 'approval', from: agent.name, text: 'Send an email to Ana', path: `/a/${slug}`, at: asked.createdAt })
     assert.deepEqual(more, [])
   } finally {
     k.s.approvals.pending = pending
   }
-  for (let i = 0; i < 30; i++) reply(`${i}`, true)
+  for (let i = 0; i < 30; i++) reply(`${i}`)
   const all = (await api('GET', '/api/news')).json
   assert.deepEqual([all.length, all.at(-1).text], [20, '29'])
 })

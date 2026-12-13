@@ -2,8 +2,9 @@
 import { useEffect } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import type { AppEvent } from './api'
+import { backAgain, setConnection } from './connection'
 import { keys } from './queries'
-import { openStream } from './stream'
+import { openStream, type Stream, type StreamOptions } from './stream'
 
 export function invalidateFor(qc: QueryClient, ev: AppEvent) {
   const inv = (queryKey: readonly unknown[]) => void qc.invalidateQueries({ queryKey })
@@ -26,6 +27,7 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
     case 'connectors.changed':
       inv(keys.connectors)
       inv(['connector'])
+      inv(keys.plugins)
       inv(keys.setup)
       break
     case 'computer.changed':
@@ -59,16 +61,25 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
   }
 }
 
-export function useAppEvents(qc: QueryClient) {
+/** What an app does with igor's events */
+export type Follow = Pick<StreamOptions, 'onEvent' | 'onReconnect' | 'onStatus'>
+
+export const openAppEvents = (follow: Follow): Pick<Stream, 'close'> => openStream({ path: () => '/api/events', ...follow })
+
+/** `open`: how this app listens; the browser's tabs do it together (web/lib/app-events.ts) */
+export function useAppEvents(qc: QueryClient, open = openAppEvents) {
   useEffect(() => {
-    const stream = openStream({
-      path: () => '/api/events',
+    const events = open({
       onEvent: (data, name) => {
         if (name === 'message') invalidateFor(qc, data as AppEvent)
       },
+      onStatus: setConnection,
       // after a gap we may have missed changes: refresh everything that is on screen
-      onReconnect: () => void qc.invalidateQueries(),
+      onReconnect: () => {
+        void qc.invalidateQueries()
+        backAgain()
+      },
     })
-    return stream.close
-  }, [qc])
+    return () => events.close()
+  }, [qc, open])
 }

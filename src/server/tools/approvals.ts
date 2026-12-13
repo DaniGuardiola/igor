@@ -27,8 +27,17 @@ interface Row {
   resolved_via: string | null
 }
 
-function toApproval(r: Row): Approval {
-  return {
+export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}): ApprovalsService {
+  const timeoutMs = opts.timeoutMs ?? APPROVAL_TIMEOUT_MS
+  /** id → wake function of the waiting tool call (only approvals this process can still answer) */
+  const waiters = new Map<string, (approved: boolean) => void>()
+  const listeners = new Set<(a: Approval) => void>()
+  let orphansExpired = false
+
+  /** a tool of something connected can be let through for good; money and what can't be undone never */
+  const canAlways = (r: Row) => r.effect !== 'money' && r.effect !== 'destructive' && !!s.connectors.words(r.tool_name)
+
+  const toApproval = (r: Row): Approval => ({
     id: r.id,
     agentId: r.agent_id,
     threadId: r.thread_id,
@@ -37,20 +46,12 @@ function toApproval(r: Row): Approval {
     title: r.title,
     detail: r.detail,
     effect: r.effect as ToolEffect,
-    canAlways: false,
+    canAlways: canAlways(r),
     status: r.status as Approval['status'],
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
     resolvedVia: r.resolved_via as Approval['resolvedVia'],
-  }
-}
-
-export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}): ApprovalsService {
-  const timeoutMs = opts.timeoutMs ?? APPROVAL_TIMEOUT_MS
-  /** id → wake function of the waiting tool call (only approvals this process can still answer) */
-  const waiters = new Map<string, (approved: boolean) => void>()
-  const listeners = new Set<(a: Approval) => void>()
-  let orphansExpired = false
+  })
 
   const getRow = (id: string) => getDb().prepare('SELECT * FROM approval WHERE id = ?').get(id) as Row | undefined
 
@@ -75,12 +76,19 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
     for (const a of expired) emit(a)
   }
 
-  function emit(a: Approval) {
+  function append(threadId: string, runId: string | null, a: Approval) {
     try {
-      s.threads.appendEvent(a.threadId, a.runId, { type: 'CUSTOM', name: IgorEvent.approval, value: a, timestamp: Date.now() })
+      s.threads.appendEvent(threadId, runId, { type: 'CUSTOM', name: IgorEvent.approval, value: a, timestamp: Date.now() })
     } catch (e) {
       log.warn('could not append approval event', e)
     }
+  }
+
+  /** In its own thread, and for a background task in the chat, too: that's where the owner looks. */
+  function emit(a: Approval) {
+    append(a.threadId, a.runId, a)
+    const main = s.agents.get(a.agentId)?.mainThreadId
+    if (main && main !== a.threadId) append(main, null, a)
     bus.publish({ type: 'approvals.changed', agentId: a.agentId })
   }
 
@@ -136,12 +144,15 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
       })
     },
 
-    resolve(id, approved, via) {
+    get(id) {
       expireOrphans()
-      const done = finish(id, approved ? 'approved' : 'denied', via)
-      if (done) return done
       const row = getRow(id)
       return row ? toApproval(row) : null
+    },
+
+    resolve(id, approved, via) {
+      expireOrphans()
+      return finish(id, approved ? 'approved' : 'denied', via) ?? this.get(id)
     },
 
     pending(agentId?: string) {

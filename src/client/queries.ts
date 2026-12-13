@@ -1,19 +1,28 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
-import { keepPreviousData, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
-import { api, humanError } from './api'
+import { api, humanError, isUnreachable } from './api'
 import { host } from './host'
 import { theirsIn } from './typed'
 
 export const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    // igor doesn't answer: what is shown is still the best there is (connection.ts says the rest)
+    onError: (e, query) => {
+      if (isUnreachable(e) && query.state.data !== undefined) query.setState({ status: 'success', error: null })
+    },
+  }),
   defaultOptions: {
     queries: {
+      // the browser's "offline" is about the internet, and igor may be right here
+      networkMode: 'always',
       staleTime: 15_000,
       gcTime: 5 * 60_000,
       retry: (count, err) => count < 2 && !(err instanceof Error && 'status' in err && (err as { status: number }).status === 404),
       refetchOnWindowFocus: true,
     },
     mutations: {
+      networkMode: 'always',
       onError: (e) => host.error(humanError(e)),
     },
   },
@@ -33,6 +42,7 @@ export const keys = {
   search: (query: string) => ['search', query] as const,
   connectors: ['connectors'] as const,
   connector: (id: string) => ['connector', id] as const,
+  plugins: ['plugins'] as const,
   brains: ['brains'] as const,
   brainLogin: (id: BrainId) => ['brainLogin', id] as const,
   computer: ['computer'] as const,
@@ -57,7 +67,12 @@ export const keys = {
 }
 
 export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.setup })
-export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: api.agents })
+// every header asks for them: one that comes with "can't reach igor" mustn't start the wait over
+export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: api.agents, retryOnMount: false })
+export const threadQuery = (id: string) => queryOptions({ queryKey: keys.thread(id), queryFn: () => api.thread(id), staleTime: 5_000 })
+export const approvalsQuery = (agentId: string) => queryOptions({ queryKey: keys.approvals(agentId), queryFn: () => api.approvals(agentId) })
+/** `of`: the runs of one schedule or watch */
+export const tasksQuery = (agentId: string, of?: string) => queryOptions({ queryKey: keys.tasks(agentId, of), queryFn: () => api.tasks(agentId, of) })
 
 export const useSetup = () => useQuery(setupQuery)
 export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: api.getProfile })
@@ -119,14 +134,13 @@ export const useWebAccess = () => useQuery({ queryKey: keys.webAccess, queryFn: 
 
 export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: keys.agent(id ?? ''), queryFn: () => api.agent(id!), enabled: !!id })
 
-export const useThreadMeta = (id: string | undefined) => useQuery({ queryKey: keys.thread(id ?? ''), queryFn: () => api.thread(id!), enabled: !!id, staleTime: 5_000 })
+export const useThreadMeta = (id: string | undefined) => useQuery({ ...threadQuery(id ?? ''), enabled: !!id })
 
-/** `of`: the runs of one schedule or watch */
-export const useTasks = (agentId: string | undefined, of?: string) => useQuery({ queryKey: keys.tasks(agentId ?? '', of), queryFn: () => api.tasks(agentId!, of), enabled: !!agentId })
+export const useTasks = (agentId: string | undefined, of?: string) => useQuery({ ...tasksQuery(agentId ?? '', of), enabled: !!agentId })
 export const useSchedules = (agentId: string | undefined) => useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => api.schedules(agentId!), enabled: !!agentId })
 export const useWatches = (agentId: string | undefined) => useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => api.watches(agentId!), enabled: !!agentId })
 export const useTodos = (agentId: string | undefined) => useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => api.todos(agentId!), enabled: !!agentId })
-export const useApprovals = (agentId: string | undefined) => useQuery({ queryKey: keys.approvals(agentId ?? ''), queryFn: () => api.approvals(agentId!), enabled: !!agentId })
+export const useApprovals = (agentId: string | undefined) => useQuery({ ...approvalsQuery(agentId ?? ''), enabled: !!agentId })
 
 /** Messages with these words; nothing under two characters. What was found stays while the next words are looked for. */
 export const useSearch = (query: string) =>
@@ -160,11 +174,12 @@ export const useAgentSees = (id: string | undefined, enabled = true) => useQuery
 export const useMemory = (agentId: string | undefined, query?: string) =>
   useQuery({ queryKey: keys.memory(agentId ?? '', query), queryFn: () => api.memory(agentId!, query), enabled: !!agentId, placeholderData: query ? keepPreviousData : undefined })
 
-/** Put a fresh copy of one connector everywhere it shows (the list, its page, setup). */
+/** Put a fresh copy of one connector everywhere it shows (the list, its page, setup). Disconnected, it's among the plugins that can be had again. */
 export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorDetail) {
   qc.setQueryData(keys.connectors, (list: ConnectorInfo[] | undefined) => {
     if (!list) return list
-    const { tools: _t, toolsKnown: _k, transport: _tr, ...plain } = info as ConnectorDetail
+    if (!info.custom && info.state === 'disabled' && !info.link?.step) return list.filter((c) => c.id !== info.id)
+    const { tools: _t, toolsKnown: _k, transport: _tr, hosts: _h, ...plain } = info as ConnectorDetail
     return list.some((c) => c.id === info.id) ? list.map((c) => (c.id === info.id ? { ...c, ...plain } : c)) : [...list, plain]
   })
   if ('tools' in info) qc.setQueryData(keys.connector(info.id), info)

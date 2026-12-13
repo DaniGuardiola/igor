@@ -42,7 +42,7 @@ export interface Thread {
   title: string
   parentThreadId: string | null
   status: ThreadStatus
-  /** main: messages the owner hasn't seen */
+  /** main: messages the owner hasn't seen (100: or more) */
   unread: number
   /** main: the last thing said, one line */
   last: { text: string; at: string; role: 'user' | 'assistant' } | null
@@ -125,14 +125,14 @@ export interface ActionPart {
 
 /**
  * In-app path an action card opens (relative; Matrix prefixes settings.publicUrl). `agentSlug` is the
- * agent that posted the card. Web conventions: /connectors?add=1 opens the "add a connector" dialog.
+ * agent that posted the card. /plugins?add=1 asks for one of the owner's own.
  */
 export function actionPath(part: Pick<ActionPart, 'action' | 'target'>, agentSlug: string): string {
   switch (part.action) {
     case 'open_connector':
-      return part.target ? `/connectors/${encodeURIComponent(part.target)}` : '/connectors'
+      return part.target ? `/plugins/${encodeURIComponent(part.target)}` : '/plugins'
     case 'add_connector':
-      return '/connectors?add=1'
+      return '/plugins?add=1'
     case 'connect_matrix':
       return '/settings/matrix'
     case 'sign_in_brain':
@@ -246,8 +246,8 @@ export interface ConnectorLink {
   account: string | null
   /** one more thing about the account worth a line: "WhatsApp, Signal and Telegram", "3 calendars" */
   extra: string | null
-  /** connected, but not working: what puts it right (its button). null: nothing to do but try again */
-  fix: { kind: 'connect' | 'open'; label: string } | null
+  /** connected, but not working: what puts it right (its button; disconnect: igor stopped it for good). null: nothing to do but try again */
+  fix: { kind: 'connect' | 'open' | 'disconnect'; label: string } | null
   /** where connecting it stands right now, or why the last try failed */
   step: FlowStep | null
 }
@@ -318,6 +318,8 @@ export interface ConnectorDetail extends ConnectorInfo {
   tools: ConnectorTool[]
   /** false until igor has seen the tool list once (MCP connectors learn it on first start) */
   toolsKnown: boolean
+  /** all that its code can talk to, when it has any */
+  hosts: string[]
   /** custom connectors only */
   transport: CustomTransport | null
 }
@@ -333,6 +335,8 @@ export interface ConnectorTestResult {
   tools: { name: string; description: string }[]
   /** human message when it couldn't connect */
   error: string | null
+  /** it's there, and wants the owner to sign in on its page (POST …/connect, once it's added) */
+  signIn: boolean
 }
 
 export interface BrainStatus {
@@ -547,7 +551,7 @@ export interface Phone {
 /** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */
 export interface News {
   id: string
-  /** an approval is gone once it is answered; a message stays until newer ones take its place */
+  /** an approval is gone once it is answered, a message once it is read */
   kind: 'approval' | 'message'
   /** the assistant's name */
   from: string

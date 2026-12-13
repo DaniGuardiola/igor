@@ -9,6 +9,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant light (&:where(:root:not(.dark), :root:not(.dark) *));
 @custom-variant desktop (&:where([data-desktop], [data-desktop] *));
+/* igor can't be reached: what is shown is from before */
+@custom-variant away (&:where([data-away], [data-away] *));
 
 @theme inline {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -16,6 +18,7 @@
 
   --animate-shimmer: shimmer 2.2s linear infinite;
   --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+  --animate-typing: typing 1.2s ease-in-out infinite;
 }
 
 @keyframes splash-in {
@@ -52,6 +55,23 @@
   }
   to {
     background-position: -100% 0;
+  }
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+    translate: 0 -3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-typing {
+    animation: none;
   }
 }
 
@@ -189,6 +209,13 @@
   }
 }
 
+/* toasts are in the middle of the page, not of the window */
+@media (width >= 64rem) {
+  :root:has([data-sidebar]) [data-sonner-toaster][data-x-position='center'] {
+    left: calc(50% + 136px);
+  }
+}
+
 /* the terminal's scrollbar: thin, like the app's own (xterm 6 draws it itself; colors come from its theme) */
 .xterm .xterm-scrollable-element > .scrollbar.vertical {
   width: 8px !important;
@@ -275,9 +302,6 @@
   &,
   body {
     overscroll-behavior: none;
-  }
-  [data-sonner-toaster][data-y-position='top'] {
-    top: calc(var(--top-bar) + 0.25rem);
   }
 }
 

@@ -19,5 +19,6 @@ setHost({
     }
   },
   error: (message) => void toast.error(message),
+  undo: (message, back) => void toast(message, { position: 'bottom-right', duration: 6000, action: { label: 'Undo', onClick: back } }),
   store: { get: readLocal, set: writeLocal },
 })

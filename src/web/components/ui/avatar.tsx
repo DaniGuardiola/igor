@@ -44,7 +44,11 @@ export function AgentAvatar({ name, src, size = 32, className, status }: AgentAv
         </span>
       )}
       {status && status !== 'idle' ? (
-        <span role="img" aria-label={DOT[status].label} className={cn('absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-background', size >= 40 ? 'size-3' : 'size-2.5', DOT[status].look)} />
+        <span
+          role="img"
+          aria-label={DOT[status].label}
+          className={cn('absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-background away:animate-none away:grayscale', size >= 40 ? 'size-3' : 'size-2.5', DOT[status].look)}
+        />
       ) : null}
     </span>
   )

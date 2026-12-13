@@ -1,7 +1,6 @@
-// Health: one calm line, and the details behind it when you want them. Nothing here acts on its own:
-// stopping, updating, going back and clearing caches are your buttons.
+// Health: what there is to do, then memory, disk and who is running. The rest is for whoever looks for it.
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ChevronDown, Cpu, HardDrive, Layers, PackagePlus, RotateCcw, Sparkles, Square, Trash2, Users, Wrench } from 'lucide-react'
+import { ChevronDown, Cpu, HardDrive, Layers, PackagePlus, Sparkles, Users, Wrench } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -9,17 +8,12 @@ import type { ComputerHealth, HealthDisk, InstalledExtra } from '@shared/types'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button } from '@web/components/ui/button'
 import { Confirm } from '@web/components/ui/dialog'
-import { Empty, Skeleton } from '@web/components/ui/misc'
-import { Dot, Pill, type Tone } from '@web/components/ui/pill'
+import { LoadError, Skeleton } from '@web/components/ui/misc'
+import { Dot, Pill } from '@web/components/ui/pill'
 import { api, humanError } from '@client/api'
 import { keys, useAgents, useComputer, useComputerHealth, useMachine } from '@client/queries'
 import { cn, formatRelative } from '@client/format'
-import { readLocal, writeLocal } from '@web/lib/storage'
-import { StartComputerButton } from './computer-off'
-
-const OPEN_KEY = 'igor.computer.health.open'
-
-const LEVEL: Record<ComputerHealth['level'], Tone> = { ok: 'success', warn: 'warning', down: 'neutral' }
+import { ComputerSetupCard } from './computer-setup'
 
 export function gb(n: number | null | undefined, digits = 1): string {
   if (n == null) return '–'
@@ -38,102 +32,125 @@ export function age(seconds: number): string {
 export function HealthPanel() {
   const health = useComputerHealth(15_000)
   const computer = useComputer()
-  const [open, setOpen] = useState(() => readLocal(OPEN_KEY) === '1')
-  const toggle = () => {
-    setOpen((o) => {
-      writeLocal(OPEN_KEY, o ? null : '1')
-      return !o
-    })
-  }
+  const [more, setMore] = useState(false)
   const h = health.data
-
+  const c = computer.data
+  if (health.isLoading) return <Skeleton className="mx-auto h-40 w-full max-w-[720px] rounded-2xl" />
+  if (!h) return <LoadError text={humanError(health.error)} onRetry={() => void health.refetch()} loading={health.isFetching} className="h-full justify-center" />
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="w-full max-w-[760px] pb-8">
-        {health.isLoading ? (
-          <Skeleton className="h-16 rounded-2xl" />
-        ) : !h ? (
-          <Empty title="Couldn't check the computer" className="pt-16">
-            {humanError(health.error)}
-          </Empty>
-        ) : (
-          <>
-            {h.level === 'down' && computer.data?.state === 'stopped' ? (
-              <div className="mb-3 flex items-center gap-3 rounded-2xl border bg-card px-4 py-3 shadow-soft">
-                <p className="min-w-0 flex-1 text-[13.5px] text-muted-foreground">The computer is off. It starts by itself when an assistant needs it.</p>
-                <StartComputerButton status={computer.data} size="sm" />
-              </div>
+      <div className="mx-auto w-full max-w-[720px] space-y-6 pb-8">
+        {c && c.state !== 'running' ? <ComputerSetupCard status={c} /> : null}
+        {c?.state === 'running' && c.detail ? <Line tone="warning">{c.detail}</Line> : null}
+        {h.state === 'running' ? <Update h={h} /> : null}
+        {h.memory ? (
+          <Block icon={<Cpu />} title="Memory">
+            <Meter
+              used={h.memory.currentBytes}
+              total={h.memory.maxBytes}
+              peak={h.memory.peakBytes}
+              label={`${gb(h.memory.currentBytes)} of ${gb(h.memory.maxBytes, 0)}`}
+              detail={h.chromeRssBytes ? `Chrome ${gb(h.chromeRssBytes)}` : null}
+              warn={!!h.memory.maxBytes && h.memory.currentBytes / h.memory.maxBytes > 0.9}
+            />
+          </Block>
+        ) : null}
+        {h.disks.length ? (
+          <Block icon={<HardDrive />} title="Disk">
+            <div className="space-y-3.5">
+              {h.disks.map((d) => (
+                <DiskRow key={d.id} d={d} />
+              ))}
+            </div>
+          </Block>
+        ) : null}
+        {/* what's read from inside the computer: only when it could be read (not "none" while it's off) */}
+        {h.generatedAt ? <Sessions h={h} /> : null}
+        <section>
+          <button
+            type="button"
+            onClick={() => setMore(!more)}
+            aria-expanded={more}
+            className="flex min-h-9 items-center gap-1.5 rounded-lg px-1 text-[14px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring pointer-coarse:min-h-11"
+          >
+            Advanced <ChevronDown className={cn('size-4 transition-transform motion-reduce:transition-none', more && 'rotate-180')} />
+          </button>
+          <AnimatePresence initial={false}>
+            {more ? (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
+                <div className="space-y-6 pt-4">
+                  <LongLived h={h} />
+                  <Software h={h} />
+                  {h.generatedAt ? <Extras h={h} /> : null}
+                  <Chores h={h} />
+                </div>
+              </motion.div>
             ) : null}
-            <button
-              type="button"
-              onClick={toggle}
-              aria-expanded={open}
-              className="flex w-full items-center gap-3 rounded-2xl border bg-card px-4 py-3.5 text-left shadow-soft transition-colors outline-none hover:border-border-strong focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              <Dot tone={LEVEL[h.level]} className="shrink-0" />
-              <span className="min-w-0 flex-1 text-[14.5px] leading-snug">{h.summary}</span>
-              <span className="hidden shrink-0 text-[12.5px] text-subtle-foreground sm:block">{open ? 'Less' : 'Details'}</span>
-              <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
-            </button>
-            <AnimatePresence initial={false}>
-              {open ? (
-                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-                  <Details h={h} />
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
-          </>
-        )}
+          </AnimatePresence>
+        </section>
       </div>
     </div>
   )
 }
 
-function Details({ h }: { h: ComputerHealth }) {
+function Line({ tone, children, action }: { tone: 'warning' | 'brand'; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="space-y-6 pt-6">
-      {h.memory ? (
-        <Block icon={<Cpu />} title="Memory" note={h.chromeRssBytes ? `Chrome uses ${gb(h.chromeRssBytes)}` : undefined}>
-          <Meter
-            used={h.memory.currentBytes}
-            total={h.memory.maxBytes}
-            peak={h.memory.peakBytes}
-            label={`${gb(h.memory.currentBytes)} of ${gb(h.memory.maxBytes, 0)}`}
-            detail={h.memory.peakBytes ? `peak ${gb(h.memory.peakBytes)}` : null}
-          />
-        </Block>
-      ) : null}
-
-      {h.disks.length ? (
-        <Block icon={<HardDrive />} title="Disk">
-          <div className="space-y-3.5">
-            {h.disks.map((d) => (
-              <DiskRow key={d.id} d={d} />
-            ))}
-          </div>
-        </Block>
-      ) : null}
-
-      {/* what's read from inside the computer: only when it could be read (not "none" while it's off) */}
-      {h.generatedAt ? <Sessions h={h} /> : null}
-      <LongLived h={h} />
-      <Software h={h} />
-      {h.generatedAt ? <Extras h={h} /> : null}
-      <Chores h={h} />
-
-      {h.generatedAt ? <p className="text-center text-[12px] text-subtle-foreground">Checked {formatRelative(h.generatedAt)}</p> : null}
+    <div className="flex min-h-13 items-center gap-3 rounded-2xl border bg-card px-4 py-2 shadow-soft" role="status">
+      <Dot tone={tone} className="shrink-0" />
+      <div className="min-w-0 flex-1 text-[14.5px] leading-snug">{children}</div>
+      {action}
     </div>
   )
 }
 
-function Block({ icon, title, note, action, children }: { icon: ReactNode; title: string; note?: ReactNode; action?: ReactNode; children: ReactNode }) {
+/** What there is about the computer's software, when there is something. */
+function Update({ h }: { h: ComputerHealth }) {
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const img = h.image
+  const update = async () => {
+    setBusy(true)
+    try {
+      qc.setQueryData(keys.computer, await api.updateComputer())
+      void qc.invalidateQueries({ queryKey: keys.computerHealth })
+    } catch (e) {
+      toast.error(humanError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (img?.updateReady)
+    return (
+      <Line
+        tone="brand"
+        action={
+          h.canUpdateNow ? (
+            <Button size="sm" onClick={() => void update()} loading={busy}>
+              Update now
+            </Button>
+          ) : null
+        }
+      >
+        An update is ready
+        {!h.canUpdateNow && img.waitingFor ? <span className="block text-[13px] text-muted-foreground">Waits while {img.waitingFor}</span> : null}
+      </Line>
+    )
+  if (img?.error && img.phase === 'idle')
+    return (
+      <Line tone="warning">
+        The update failed
+        <span className="block text-[13px] text-muted-foreground">{img.error}</span>
+      </Line>
+    )
+  return null
+}
+
+function Block({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
     <section>
       <div className="mb-2 flex items-center gap-2 px-1">
         <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
         <h3 className="shrink-0 text-[14px] font-semibold tracking-tight whitespace-nowrap">{title}</h3>
-        {note ? <span className="min-w-0 truncate text-[12.5px] text-muted-foreground max-sm:hidden">· {note}</span> : null}
-        <span className="ml-auto">{action}</span>
       </div>
       <div className="rounded-2xl border bg-card px-4 py-3.5 shadow-soft">{children}</div>
     </section>
@@ -185,7 +202,7 @@ function DiskRow({ d }: { d: HealthDisk }) {
           {d.warn ? <span className="text-warning-foreground"> · getting full</span> : null}
         </p>
         {d.id === 'cache' ? (
-          <Meter used={d.usedBytes} total={Math.max(CACHE_SOFT_BYTES, d.usedBytes)} label={`${gb(d.usedBytes)} used`} detail="cleaned up weekly" warn={d.warn} />
+          <Meter used={d.usedBytes} total={Math.max(CACHE_SOFT_BYTES, d.usedBytes)} label={`${gb(d.usedBytes)} used`} warn={d.warn} />
         ) : (
           <Meter used={d.usedBytes} total={d.sizeBytes} label={`${gb(d.freeBytes)} free`} detail={`of ${gb(d.sizeBytes, 0)}`} warn={d.warn} />
         )}
@@ -193,13 +210,13 @@ function DiskRow({ d }: { d: HealthDisk }) {
       {d.id === 'cache' ? (
         <>
           <Button variant="outline" size="xs" onClick={() => setConfirm(true)} disabled={d.usedBytes === 0}>
-            <Trash2 /> Clear
+            Clear
           </Button>
           <Confirm
             open={confirm}
             onOpenChange={setConfirm}
             title="Clear the caches?"
-            description={`Frees about ${gb(d.usedBytes)}. Only download caches (npm, pip, uv) live there: the next install is a little slower, nothing else changes.`}
+            description={`Frees about ${gb(d.usedBytes)}. The next install is a little slower.`}
             confirmLabel="Clear caches"
             loading={busy}
             onConfirm={clear}
@@ -232,9 +249,9 @@ function Sessions({ h }: { h: ComputerHealth }) {
     }
   }
   return (
-    <Block icon={<Users />} title="Assistants running" note={h.sessions.length ? `${h.sessions.length} open` : undefined}>
+    <Block icon={<Users />} title="Assistants running">
       {h.sessions.length === 0 ? (
-        <p className="text-[13.5px] text-muted-foreground">None right now. Each one opens when an assistant has something to do and closes after 10 quiet minutes.</p>
+        <p className="text-[13.5px] text-muted-foreground">None right now</p>
       ) : (
         <ul className="-my-1.5 divide-y">
           {h.sessions.map((s) => {
@@ -252,7 +269,7 @@ function Sessions({ h }: { h: ComputerHealth }) {
                   </p>
                 </div>
                 <Button variant="quiet" size="xs" onClick={() => setConfirm(s.session)}>
-                  <Square className="fill-current" /> Stop
+                  Stop
                 </Button>
               </li>
             )
@@ -294,7 +311,7 @@ function LongLived({ h }: { h: ComputerHealth }) {
     }
   }
   return (
-    <Block icon={<Layers />} title="Running in the background" note="over a day old and using a lot of memory">
+    <Block icon={<Layers />} title="Running in the background">
       <ul className="-my-1.5 divide-y">
         {h.longLived.map((x) => (
           <li key={x.pid} className="flex items-center gap-3 py-2.5">
@@ -308,7 +325,7 @@ function LongLived({ h }: { h: ComputerHealth }) {
               </p>
             </div>
             <Button variant="quiet" size="xs" onClick={() => setConfirm(x.pid)}>
-              <Square className="fill-current" /> Stop
+              Stop
             </Button>
           </li>
         ))}
@@ -317,7 +334,7 @@ function LongLived({ h }: { h: ComputerHealth }) {
         open={confirm !== null}
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`Stop ${p?.name ?? 'this'}?`}
-        description="An assistant may have started it on purpose (a server, a long job). It won't come back by itself."
+        description="An assistant may have started it on purpose. It won’t come back by itself."
         confirmLabel="Stop it"
         destructive
         loading={busy}
@@ -329,74 +346,47 @@ function LongLived({ h }: { h: ComputerHealth }) {
 
 function Software({ h }: { h: ComputerHealth }) {
   const qc = useQueryClient()
-  const [busy, setBusy] = useState<'update' | 'back' | null>(null)
-  const [confirmBack, setConfirmBack] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
   const img = h.image
   if (!img) return null
-  const run = async (what: 'update' | 'back') => {
-    setBusy(what)
+  const back = async () => {
+    setBusy(true)
     try {
-      const status = what === 'update' ? await api.updateComputer() : await api.rollbackComputer()
-      qc.setQueryData(keys.computer, status)
+      qc.setQueryData(keys.computer, await api.rollbackComputer())
       void qc.invalidateQueries({ queryKey: keys.computerHealth })
-      toast(what === 'update' ? 'Updating. The computer restarts in a moment.' : 'Going back to the previous version.')
-      setConfirmBack(false)
+      setAsking(false)
     } catch (e) {
       toast.error(humanError(e))
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
-  const tag = img.current?.split(':').pop() ?? null
-  const working = img.phase !== 'idle'
   return (
     <Block icon={<Sparkles />} title="Software">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-medium">{img.updateReady ? 'An update is ready' : working ? 'Getting an update' : 'Up to date'}</p>
-          <p className="text-[12.5px] text-muted-foreground">
-            {[
-              working && img.progress ? img.progress : null,
-              img.updateReady && !h.canUpdateNow && img.waitingFor ? `Waits while ${img.waitingFor}` : null,
-              tag ? (
-                <>
-                  version <span className="font-mono">{tag}</span>
-                </>
-              ) : (
-                'version unknown'
-              ),
-            ]
-              .filter(Boolean)
-              .map((part, i) => (
-                <span key={i}>
-                  {i > 0 ? ' · ' : null}
-                  {part}
-                </span>
-              ))}
+          <p className="text-[14px] font-medium">{img.phase !== 'idle' ? 'Getting an update' : img.updateReady ? 'An update is ready' : 'Up to date'}</p>
+          <p className="text-[12.5px] break-words text-muted-foreground">
+            {img.phase !== 'idle' && img.progress ? `${img.progress} · ` : null}
+            <span className="font-mono">{img.current?.split(':').pop() ?? '–'}</span>
           </p>
-          {img.error ? <p className="mt-1 text-[12.5px] text-destructive">{img.error}</p> : img.notice ? <p className="mt-1 text-[12.5px] text-muted-foreground">{img.notice}</p> : null}
         </div>
-        <div className="flex shrink-0 gap-2">
-          {img.previous ? (
-            <Button variant="ghost" size="sm" onClick={() => setConfirmBack(true)} disabled={!!busy}>
-              <RotateCcw /> Go back to previous
-            </Button>
-          ) : null}
-          {img.updateReady ? (
-            <Button size="sm" onClick={() => run('update')} loading={busy === 'update'} disabled={!h.canUpdateNow || !!busy} title={h.canUpdateNow ? undefined : (img.waitingFor ?? undefined)}>
-              Update now
-            </Button>
-          ) : null}
-        </div>
+        {img.previous ? (
+          <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+            Go back
+          </Button>
+        ) : null}
       </div>
+      {img.notice ? <p className="mt-2 text-[12.5px] text-muted-foreground">{img.notice}</p> : null}
       <Confirm
-        open={confirmBack}
-        onOpenChange={setConfirmBack}
+        open={asking}
+        onOpenChange={setAsking}
         title="Go back to the previous version?"
-        description="The computer restarts with the software it had before. Files, logins and installs stay. The newer version isn't used again until the next update."
+        description="The computer restarts with the software it had before. Files, sign-ins and installs stay."
         confirmLabel="Go back"
-        loading={busy === 'back'}
-        onConfirm={() => run('back')}
+        loading={busy}
+        onConfirm={() => void back()}
       />
     </Block>
   )
@@ -407,24 +397,26 @@ const EXTRA_KIND: Record<InstalledExtra['kind'], string> = { apt: 'System packag
 function Extras({ h }: { h: ComputerHealth }) {
   const machine = useMachine()
   const qc = useQueryClient()
-  const [baking, setBaking] = useState<string | null>(null)
+  const [asking, setAsking] = useState<InstalledExtra | null>(null)
+  const [baking, setBaking] = useState(false)
   const items = h.extras.items
   const bake = async (x: InstalledExtra) => {
-    setBaking(`${x.kind}:${x.name}`)
+    setBaking(true)
     try {
       const r = await api.bakeExtra(x.kind, x.name)
       toast.success(r.note, { duration: 9000 })
+      setAsking(null)
       void qc.invalidateQueries({ queryKey: keys.computerHealth })
     } catch (e) {
       toast.error(humanError(e))
     } finally {
-      setBaking(null)
+      setBaking(false)
     }
   }
   return (
-    <Block icon={<PackagePlus />} title="Installed extras" note={items.length ? 'added by the assistants or you, on top of the image' : undefined}>
+    <Block icon={<PackagePlus />} title="Installed extras">
       {items.length === 0 ? (
-        <p className="text-[13.5px] text-muted-foreground">Nothing extra. What the assistants install with apt, uv or npm shows up here.</p>
+        <p className="text-[13.5px] text-muted-foreground">None</p>
       ) : (
         <>
           <ul className="-my-1.5 divide-y">
@@ -446,20 +438,23 @@ function Extras({ h }: { h: ComputerHealth }) {
                   {x.baked ? (
                     <Pill tone="success">In the image</Pill>
                   ) : h.extras.bakeable && x.bakeInto ? (
-                    <Button variant="outline" size="xs" onClick={() => bake(x)} loading={baking === id} disabled={!!baking}>
-                      {baking === id ? null : <Archive />} Bake into image
+                    <Button variant="outline" size="xs" onClick={() => setAsking(x)}>
+                      Bake into image
                     </Button>
                   ) : null}
                 </li>
               )
             })}
           </ul>
-          {h.extras.bakeable ? (
-            <p className="mt-3 border-t pt-3 text-[12.5px] text-muted-foreground">
-              Extras are reinstalled each time the computer restarts. Baking one adds it to the package list in igor’s folder on {machine}: from then on igor builds its own computer image instead of
-              using the prebuilt one.
-            </p>
-          ) : null}
+          <Confirm
+            open={!!asking}
+            onOpenChange={(o) => !o && setAsking(null)}
+            title={`Bake ${asking?.name ?? 'it'} into the image?`}
+            description={`It’s added to the package list in igor’s folder on ${machine}. From then on igor builds its own computer image there instead of using the prebuilt one.`}
+            confirmLabel="Bake"
+            loading={baking}
+            onConfirm={() => asking && void bake(asking)}
+          />
         </>
       )}
     </Block>
@@ -470,14 +465,14 @@ function Chores({ h }: { h: ComputerHealth }) {
   const c = h.chores
   const newest = c.backups[0]
   return (
-    <Block icon={<Wrench />} title="Upkeep" note="weekly, while nothing is running">
+    <Block icon={<Wrench />} title="Upkeep">
       <dl className="grid gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-2">
         <div>
-          <dt className="text-[12.5px] text-muted-foreground">Tidy (old temp files, caches, images)</dt>
+          <dt className="text-[12.5px] text-muted-foreground">Tidied</dt>
           <dd>{c.lastTidyAt ? formatRelative(c.lastTidyAt) : 'Not yet'}</dd>
         </div>
         <div>
-          <dt className="text-[12.5px] text-muted-foreground">Backup of the computer’s home</dt>
+          <dt className="text-[12.5px] text-muted-foreground">Backed up</dt>
           <dd>
             {newest ? (
               <>

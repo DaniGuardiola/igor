@@ -70,7 +70,7 @@ export function slugId(name: string, taken: (id: string) => boolean): string {
 
 export function checkName(name: unknown): string {
   const n = typeof name === 'string' ? name.trim() : ''
-  if (!n) throw new ConnectorInputError('Give the connector a name.')
+  if (!n) throw new ConnectorInputError('Give it a name.')
   if (n.length > LIMITS.name) throw new ConnectorInputError(`The name can be up to ${LIMITS.name} characters.`)
   return n
 }
@@ -131,7 +131,7 @@ const checkEnv = (env: Record<string, string | null> | undefined, saved: SavedTr
  * (null = keep the saved value; keys left out are dropped). Throws ConnectorInputError.
  */
 export function resolveTransport(input: CustomTransport, saved: SavedTransport | null): SavedTransport {
-  if (!input || typeof input !== 'object') throw new ConnectorInputError('Choose how the connector runs: an npm package, a command or an address.')
+  if (!input || typeof input !== 'object') throw new ConnectorInputError('Choose how it runs: an npm package, a command or an address.')
   if (input.kind === 'npm') {
     const pkg = npmPackage(typeof input.package === 'string' ? input.package : '')
     if (!pkg) throw new ConnectorInputError('Enter the name of an npm package, like @modelcontextprotocol/server-everything.')
@@ -146,7 +146,7 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
   }
   if (input.kind === 'url') {
     const url = typeof input.url === 'string' ? input.url.trim() : ''
-    if (!url) throw new ConnectorInputError('Enter the address of the connector.')
+    if (!url) throw new ConnectorInputError('Enter its address.')
     if (url.length > LIMITS.url) throw new ConnectorInputError(`The address can be up to ${LIMITS.url} characters.`)
     let u: URL
     try {
@@ -164,7 +164,7 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
     })
     return { kind: 'url', url, headers }
   }
-  throw new ConnectorInputError('Choose how the connector runs: an npm package, a command or an address.')
+  throw new ConnectorInputError('Choose how it runs: an npm package, a command or an address.')
 }
 
 /** The transport as the API shows it: env/header keys only, values null. */
@@ -230,7 +230,7 @@ export function launchFor(t: SavedTransport): McpLaunch {
 
 /** Cheap readiness: the program exists / the address is usable. The connection itself is checked by starting it. */
 export function transportHealth(t: SavedTransport | null): Health {
-  if (!t) return broken("This connector's settings are missing. Edit it and save again.")
+  if (!t) return broken('Its settings are missing. Edit it and save again.')
   if (t.kind !== 'url') {
     const r = resolveCommand(t.kind === 'npm' ? 'npx' : t.command)
     return 'error' in r ? broken(r.error) : ready
@@ -239,9 +239,12 @@ export function transportHealth(t: SavedTransport | null): Health {
     const u = new URL(t.url)
     return u.protocol === 'https:' || u.protocol === 'http:' ? ready : broken('The address should start with https:// (or http://).')
   } catch {
-    return broken("The connector's address isn't valid.")
+    return broken('Its address isn’t valid.')
   }
 }
+
+/** one that comes with a key in its headers has no page to sign in on */
+export const signsIn = (t: SavedTransport) => t.kind === 'url' && !Object.keys(t.headers).some((k) => k.toLowerCase() === 'authorization')
 
 /**
  * A runtime ConnectorDef for a saved custom connector (what its tools do: effectOf). `saidSignedOut`: it answered that the owner
@@ -250,9 +253,7 @@ export function transportHealth(t: SavedTransport | null): Health {
 export function customDef(row: CustomRow, saidSignedOut: () => boolean): ConnectorDef {
   const { id, name } = row
   const t = readTransport(id)
-  // one that comes with a key in its headers has no page to sign in on
-  const signsIn = t?.kind === 'url' && !Object.keys(t.headers).some((k) => k.toLowerCase() === 'authorization')
-  const to: SignInTo | null = signsIn ? { url: t.url, name, file: oauthFile(id), oauth: {} } : null
+  const to: SignInTo | null = t?.kind === 'url' && signsIn(t) ? { url: t.url, name, file: oauthFile(id), oauth: {} } : null
   return {
     id,
     name,

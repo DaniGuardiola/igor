@@ -5,6 +5,7 @@ import { Terminal as XTerm, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import type { TerminalClientMessage, TerminalServerMessage } from '@shared/api'
 import { Button } from '@web/components/ui/button'
 import { Pill } from '@web/components/ui/pill'
@@ -269,6 +270,14 @@ export function TerminalPanel({ active }: { active: boolean }) {
     sendRef.current({ type: 'input', data: seq })
     term.current?.focus()
   }
+  const paste = async () => {
+    try {
+      term.current?.paste(await navigator.clipboard.readText())
+      term.current?.focus()
+    } catch {
+      toast.error('Your browser doesn’t let igor paste here.')
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -299,34 +308,55 @@ export function TerminalPanel({ active }: { active: boolean }) {
             term.current?.focus()
           }}
           onKey={key}
+          onPaste={() => void paste()}
         />
       ) : null}
     </div>
   )
 }
 
-/** Keys a phone keyboard doesn't have. Taps keep focus in the terminal (no keyboard flicker). */
-function KeyRow({ ctrl, onCtrl, onKey }: { ctrl: boolean; onCtrl: () => void; onKey: (seq: string) => void }) {
+/** Keys a phone's keyboard doesn't have. Taps keep focus in the terminal (no keyboard flicker). */
+function KeyRow({ ctrl, onCtrl, onKey, onPaste }: { ctrl: boolean; onCtrl: () => void; onKey: (seq: string) => void; onPaste: () => void }) {
+  const row = useRef<HTMLDivElement>(null)
+  /** there's more that way: it ends softly */
+  const [more, setMore] = useState({ left: false, right: false })
+  useEffect(() => {
+    const el = row.current!
+    const look = () => setMore({ left: el.scrollLeft > 1, right: el.scrollLeft < el.scrollWidth - el.clientWidth - 1 })
+    const size = new ResizeObserver(look)
+    size.observe(el)
+    el.addEventListener('scroll', look, { passive: true })
+    return () => {
+      size.disconnect()
+      el.removeEventListener('scroll', look)
+    }
+  }, [])
   const k = (label: ReactNode, seq: string, aria?: string) => (
-    <KeyButton key={aria ?? String(label)} aria-label={aria} onPress={() => onKey(seq)}>
+    <KeyButton key={seq} aria-label={aria} onPress={() => onKey(seq)}>
       {label}
     </KeyButton>
   )
   return (
-    <div className="mt-2 flex shrink-0 items-center gap-1.5 overflow-x-auto pb-[env(safe-area-inset-bottom)] scrollbar-none" aria-label="Extra keys">
+    <div
+      ref={row}
+      role="group"
+      aria-label="More keys"
+      className="mt-2 flex shrink-0 items-center gap-1.5 overflow-x-auto scrollbar-none"
+      style={{ maskImage: `linear-gradient(90deg, ${more.left ? 'transparent' : '#000'}, #000 2rem calc(100% - 2rem), ${more.right ? 'transparent' : '#000'})` }}
+    >
       {k('Esc', '\x1b')}
       {k('Tab', '\t')}
       <KeyButton onPress={onCtrl} pressed={ctrl}>
         Ctrl
       </KeyButton>
+      {k('^C', '\x03', 'Ctrl C')}
       {k(<ArrowLeft />, '\x1b[D', 'Left')}
       {k(<ArrowUp />, '\x1b[A', 'Up')}
       {k(<ArrowDown />, '\x1b[B', 'Down')}
       {k(<ArrowRight />, '\x1b[C', 'Right')}
+      <KeyButton onPress={onPaste}>Paste</KeyButton>
       {k('|', '|')}
       {k('~', '~')}
-      {k('/', '/')}
-      {k('-', '-')}
     </div>
   )
 }
@@ -342,7 +372,7 @@ function KeyButton({ children, onPress, pressed, ...rest }: { children: ReactNod
       size="sm"
       aria-pressed={pressed}
       aria-label={rest['aria-label']}
-      className={cn('min-w-11 rounded-xl px-2.5 font-mono text-[12.5px]', pressed && 'border-brand bg-brand-soft text-brand-text')}
+      className={cn('h-11 min-w-11 rounded-xl px-2.5 font-mono text-[12.5px]', pressed && 'border-brand bg-brand-soft text-brand-text')}
       // pointerdown + preventDefault: the terminal keeps focus and the phone keyboard stays up. The key
       // is sent on release, and only for a tap: a swipe along the row scrolls it without typing.
       onPointerDown={(e) => {

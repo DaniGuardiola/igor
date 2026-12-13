@@ -16,6 +16,14 @@ voice note; voice notes become text before the assistant reads them (with a [Gro
 - **Write again while it's working** and your message joins what it's doing.
 - **A reaction is often the whole answer.** Say thanks and you'll get a 👍, not a paragraph.
 - **You see when it's busy.** A line shows what it's doing. It won't send "on it" messages.
+- **Answer one message** with *Reply*: it's under a message when the mouse is on it, next to *Copy*,
+  and on a phone it's there when you hold one.
+- **Files open in igor**: pictures, PDFs, tables, video and sound. Drop yours anywhere on the page.
+- **Say it instead.** The round button sends what you said; the pencil puts the words in the box first.
+- **⌘K finds what was said.**
+
+With a keyboard, start typing and it goes to the message box. ↑ in an empty one brings back what you said
+last, and Esc stops what it's doing.
 
 You can also ask from a terminal, and pipe something in. It is the same conversation:
 
@@ -32,7 +40,9 @@ When it needs your OK, it asks right there. `--json` is for scripts, and `igor h
 Reminders, watches and longer errands run on their own, out of the way. They only message you
 when there's something worth saying: something done, something changed, or a decision for you.
 A check that finds nothing says nothing. The button at the top of each conversation
-("Background, later & todos") lists these runs; open one to see exactly what happened.
+("Background, later & todos") lists them, with what came of each: "Wrote to you", "Nothing to say", "Stopped".
+It has a dot when one needs you. Open one to see what it wrote, how it got there and what it was asked; you can
+stop it there while it goes, or try it again when it failed.
 
 It all goes on with igor's window closed, as long as your Mac is on and awake. While the app runs (its icon
 is in the menu bar), a notification tells you when an assistant needs your OK or writes to you by itself.
@@ -46,6 +56,7 @@ macOS asks whether it may show them the first time there is one.
 - **They ask first** before paying for anything, deleting things for good, and sending anything
   on your behalf from background work. The question comes as a card in the conversation: answer
   with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
+  **Always** stops it from asking for that one thing, for all assistants; its connector's page has it back.
 
 You can change how careful each assistant is in its settings, under **Asks first**: when it matters
 (the above), always, or never.
@@ -59,14 +70,18 @@ Ask in plain words:
 > every weekday at 8, tell me what in my inbox needs me
 >
 > email the plumber about Thursday and tell me what he says
+>
+> whenever the school writes, add the dates to my calendar
 
 - A reminder at a time becomes a schedule; one without a time becomes a todo.
 - A reminder nudges you once, and once more if you haven't said it's done. Ask if you want it to
   keep at it.
 - "Tell me what he says" sets a watch on the reply. You hear about replies that change something,
   not a bare "ok".
-- See and cancel everything an assistant is keeping track of in the same panel (Later and Todos), or
-  just ask it ("what are you watching?").
+- "Whenever…" sets a watch that goes on until you delete it.
+- Everything an assistant is keeping track of is in the same panel, or just ask it ("what are you watching?").
+  Open one under Later to pause it, run it now, or see what it did before.
+- Under Todos you can also add, change and tick them off yourself.
 
 ## Memory
 
@@ -87,10 +102,13 @@ The assistants have their own Linux desktop with Chrome, signed in to whatever y
 They use it for whatever no connector covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
-  link. Open it, do the bit, press Done, and they carry on. To open it from your phone, set up
-  [a web address](phone.md#a-web-address).
+  link. Open it, do the bit, press **Done**, and they carry on. **Can't** tells them to find another way. To open it
+  from your phone, set up [a web address](phone.md#a-web-address).
+- On a phone, two fingers zoom the screen and move it around, and tapping twice goes in or back out. The two buttons in the
+  corner type and paste.
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
-  files (with the history of every change) and its health.
+  files (with the history of every change) and its health, where its updates are.
+- The first start downloads 2.4 GB. If the computer couldn't start, the page says why, and **Try again** goes on from there.
 - They never buy, pay or send anything as you in the browser without your go-ahead for that
   exact thing.
 
@@ -166,5 +184,6 @@ Without igor, [age](https://age-encryption.org) opens a backup with the recovery
   choose the other provider in its settings.
 - **A connector doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
   Beeper. What each one needs is in [Connectors](connectors.md).
+- **“Reconnecting…”:** igor can't be reached right now. What you see is from before, and it goes on by itself as soon as igor is back.
 - **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
   More in the README, under [Troubleshooting](../README.md#troubleshooting).

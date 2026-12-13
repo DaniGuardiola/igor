@@ -13,7 +13,7 @@ import { browser } from '../open-browser'
 import type { Services } from '../services'
 import { checkRemoteAccess, lookAtRemoteAccess, remoteAccess, saveRemoteAccess, webAccess, WebAccessError } from '../web-access'
 import { isLocalRequest } from './auth'
-import { collectNews } from './news'
+import { news } from './news'
 import { HttpError, json } from './routes/common'
 import { localAddress, signInLink } from './sign-in-link'
 import { viewUrlFor } from './view'
@@ -58,8 +58,7 @@ export function serviceRoutes(api: Hono, s: Services) {
   }
 
   api.get('/service', (c) => c.json(status(c)))
-  const news = collectNews(s)
-  api.get('/news', (c) => c.json(news()))
+  api.get('/news', (c) => c.json(news(s)))
   api.patch('/service', async (c) => {
     const { startsAtLogin: on } = await json(c.req, z.object({ startsAtLogin: z.boolean() }))
     if (!IS_SERVICE) throw new HttpError(409, 'igor was started in a terminal, so nothing starts it at login.')

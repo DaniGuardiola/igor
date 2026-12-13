@@ -1,24 +1,14 @@
-// The computer being set up (the first start: minutes) or starting: what it's doing, how far the
-// download is, and what went wrong with a way to try again.
+// The computer while it isn't running: set up or started (a first time takes minutes), off, or why it couldn't start.
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, RotateCcw, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import type { ComputerSetupStep, ComputerStatus } from '@shared/types'
+import type { ComputerSetup, ComputerStatus } from '@shared/types'
 import { StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
-import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@client/api'
-import { keys, useComputer, useMachine } from '@client/queries'
+import { keys, useComputer } from '@client/queries'
 import { cn } from '@client/format'
-
-/** a build on igor's machine takes the download's place */
-const STEPS: { ids: ComputerSetupStep[]; label: (s: ComputerSetupStep, machine: string) => string }[] = [
-  { ids: ['vm'], label: () => 'Create a small Linux machine' },
-  { ids: ['download', 'build'], label: (s, machine) => (s === 'build' ? `Build its software on ${machine} (this takes a while)` : 'Download its software') },
-  { ids: ['test'], label: () => 'Check that everything works' },
-  { ids: ['start'], label: () => 'Start it' },
-]
 
 /** polls while the computer isn't running; the events cover the rest */
 export function useComputerSetup() {
@@ -28,80 +18,120 @@ export function useComputerSetup() {
   return c.data
 }
 
-/** `page`: it has the screen to itself, with the title and without the card */
-export function ComputerSetupCard({ status: c, page = false, className }: { status: ComputerStatus; page?: boolean; className?: string }) {
-  const machine = useMachine()
+/** its state as a title, the same words everywhere */
+export const computerTitle = (c: ComputerStatus | undefined) => (c?.state === 'starting' ? 'Setting up the computer' : c?.failed ? 'The computer couldn’t start' : 'The computer is off')
+
+const timeLeft = (seconds: number) => {
+  const min = Math.ceil(seconds / 60)
+  return seconds < 60 ? 'less than a minute left' : min < 90 ? `${min} min left` : `${Math.round(min / 60)} h left`
+}
+
+/** "1.1 of 2.4 GB · 4 min left" */
+export function setupWords(s: ComputerSetup | null | undefined): string {
+  if (s?.step === 'download') return [s.progress ?? 'Downloading it', s.secondsLeft == null ? null : timeLeft(s.secondsLeft)].filter(Boolean).join(' · ')
+  if (s?.step === 'build') return ['Building it', s.progress].filter(Boolean).join(' · ')
+  return s?.step === 'test' ? 'Checking it' : 'Starting'
+}
+
+const progressProps = (fraction: number | null | undefined, words: string) => ({
+  role: 'progressbar' as const,
+  'aria-label': 'Setting up the computer',
+  'aria-valuetext': words,
+  ...(fraction == null ? {} : { 'aria-valuenow': Math.round(fraction * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }),
+})
+
+/** How far along it is; it keeps moving where nobody knows. */
+export function SetupBar({ setup, className }: { setup: ComputerSetup | null | undefined; className?: string }) {
+  const still = useReducedMotion()
+  const fraction = setup?.fraction
+  return (
+    <div {...progressProps(fraction, setupWords(setup))} className={cn('h-1.5 overflow-hidden rounded-full bg-muted', className)}>
+      {fraction != null ? (
+        <div className="h-full rounded-full bg-brand transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${fraction * 100}%` }} />
+      ) : still ? (
+        <div className="h-full bg-brand/40" />
+      ) : (
+        <motion.div className="h-full w-2/5 rounded-full bg-brand" animate={{ x: ['-100%', '250%'] }} transition={{ duration: 1.6, ease: 'easeInOut', repeat: Infinity }} />
+      )}
+    </div>
+  )
+}
+
+/** The same around something round, like a face. */
+export function SetupRing({ setup, size = 80, width = 3, className, children }: { setup: ComputerSetup | null | undefined; size?: number; width?: number; className?: string; children?: ReactNode }) {
+  const still = useReducedMotion()
+  const fraction = setup?.fraction
+  const r = (size - width) / 2
+  const circle = { cx: size / 2, cy: size / 2, r, fill: 'none', strokeWidth: width }
+  return (
+    <div {...progressProps(fraction, setupWords(setup))} className={cn('relative grid place-items-center', className)} style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${size} ${size}`} className={cn('absolute inset-0 -rotate-90', fraction == null && !still && 'animate-spin [animation-duration:1.6s]')} aria-hidden="true">
+        <circle {...circle} className="stroke-muted" />
+        <circle
+          {...circle}
+          pathLength={1}
+          strokeLinecap="round"
+          strokeDasharray={`${fraction ?? (still ? 1 : 0.25)} 1`}
+          className={cn('transition-[stroke-dasharray] duration-700 motion-reduce:transition-none', fraction == null && still ? 'stroke-brand/40' : 'stroke-brand')}
+        />
+      </svg>
+      {children}
+    </div>
+  )
+}
+
+/** Starts the computer. It answers once that has been going for a while. */
+function useStartComputer() {
   const qc = useQueryClient()
-  const [retrying, setRetrying] = useState(false)
-  const failed = c.state === 'stopped' || c.state === 'unavailable'
-  const retry = async () => {
-    setRetrying(true)
+  const [starting, setStarting] = useState(false)
+  const start = async () => {
+    setStarting(true)
     try {
       qc.setQueryData(keys.computer, await api.startComputer())
-      void qc.invalidateQueries({ queryKey: keys.brains })
+      for (const queryKey of [keys.brains, keys.computerHealth, keys.fileRoots]) void qc.invalidateQueries({ queryKey })
     } catch (e) {
       toast.error(humanError(e))
     } finally {
-      setRetrying(false)
+      setStarting(false)
     }
   }
-  // "Try again" answers once it has been going for a while: show what it does meanwhile
-  if (failed && !c.setup && !retrying)
-    return page ? (
-      <div className={className} role="status">
-        <StepTitle>The computer isn’t ready</StepTitle>
-        {c.detail ? <p className="mx-auto mt-4 max-w-sm text-center text-[14.5px] leading-relaxed break-words text-muted-foreground">{c.detail}</p> : null}
-        <Button size="lg" className="mx-auto mt-7 flex" onClick={() => void retry()}>
-          Try again
-        </Button>
-      </div>
-    ) : (
-      <div className={cn('rounded-2xl border border-warning/40 bg-warning-soft/60 p-4 text-left sm:p-5', className)} role="status">
-        <p className="flex items-center gap-2 text-[14.5px] font-semibold">
-          <TriangleAlert className="size-4 shrink-0 text-warning-foreground" /> Your assistants’ computer isn’t ready
-        </p>
-        {c.detail ? <p className="mt-1.5 text-[13.5px] leading-snug break-words text-muted-foreground">{c.detail}</p> : null}
-        <Button variant="outline" size="sm" className="mt-3" onClick={() => void retry()}>
-          <RotateCcw /> Try again
-        </Button>
-      </div>
-    )
+  return { start: () => void start(), starting }
+}
 
-  const step = c.setup?.step ?? (c.state === 'starting' ? 'start' : 'vm')
-  const at = STEPS.findIndex((s) => s.ids.includes(step))
+/** while it's off or couldn't start; there's nothing to press otherwise */
+export function StartComputerButton({ status: c, size = 'sm' }: { status: ComputerStatus | undefined; size?: 'xs' | 'sm' | 'md' }) {
+  const { start, starting } = useStartComputer()
+  if (c?.state !== 'stopped' && c?.state !== 'unavailable') return null
   return (
-    <div className={cn(!page && 'rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
-      {page ? <StepTitle>Setting up the computer</StepTitle> : <p className="text-[14.5px] font-semibold">Getting your assistants’ computer ready</p>}
-      <ol className={page ? 'mx-auto mt-9 max-w-xs space-y-4' : 'mt-3.5 space-y-2.5'}>
-        {STEPS.map((s, i) => {
-          const now = i === at
-          const pct = now && c.setup?.fraction != null ? Math.round(c.setup.fraction * 100) : null
-          return (
-            <li key={s.ids[0]} aria-current={now ? 'step' : undefined} className={cn('flex gap-2.5 leading-5', page ? 'text-[15px]' : 'text-[13.5px]', i > at && 'text-subtle-foreground')}>
-              <span className="flex size-5 shrink-0 items-center justify-center">
-                {i < at ? (
-                  <Check className="size-4 text-success" strokeWidth={2.5} aria-label="Done" />
-                ) : now ? (
-                  <Spinner className="size-4" />
-                ) : (
-                  <span className="size-1.5 rounded-full bg-border-strong" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={cn('flex flex-wrap justify-between gap-x-3', now && 'font-medium')}>
-                  {s.label(step, machine)}
-                  {now && c.setup?.progress ? <span className="font-normal text-muted-foreground tabular-nums">{c.setup.progress}</span> : null}
-                </span>
-                {pct != null ? (
-                  <span role="progressbar" aria-label="Download" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted">
-                    <span className="block h-full rounded-full bg-brand transition-[width] duration-700" style={{ width: `${pct}%` }} />
-                  </span>
-                ) : null}
-              </span>
-            </li>
-          )
-        })}
-      </ol>
+    <Button variant="outline" size={size} onClick={start} loading={starting}>
+      {c.failed ? 'Try again' : 'Start'}
+    </Button>
+  )
+}
+
+/** `page`: it has the screen to itself, with the title and without the card */
+export function ComputerSetupCard({ status: c, page = false, className }: { status: ComputerStatus; page?: boolean; className?: string }) {
+  const { start, starting } = useStartComputer()
+  const going = c.state === 'starting' || starting
+  const title = computerTitle(going ? { ...c, state: 'starting' } : c)
+  return (
+    <div className={cn(page ? 'text-center' : 'rounded-2xl border bg-card p-4 text-left shadow-soft sm:p-5', className)}>
+      {page ? <StepTitle>{title}</StepTitle> : <p className="text-[15px] font-semibold">{title}</p>}
+      {going ? (
+        <div className={page ? 'mx-auto mt-9 max-w-xs' : 'mt-3.5'}>
+          <SetupBar setup={c.setup} />
+          <p className={cn('mt-2.5 text-muted-foreground tabular-nums', page ? 'text-[15px]' : 'text-[13.5px]')}>{setupWords(c.setup)}</p>
+        </div>
+      ) : (
+        <>
+          {c.detail ? (
+            <p className={cn('break-words text-muted-foreground', page ? 'mx-auto mt-4 max-w-sm text-[15px] leading-relaxed text-pretty' : 'mt-1 text-[13.5px] leading-snug')}>{c.detail}</p>
+          ) : null}
+          <Button variant={page ? 'primary' : 'outline'} size={page ? 'lg' : 'sm'} className={page ? 'mt-7' : 'mt-3'} onClick={start}>
+            {c.failed ? 'Try again' : 'Start'}
+          </Button>
+        </>
+      )}
     </div>
   )
 }

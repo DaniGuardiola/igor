@@ -49,6 +49,42 @@ export function useStart(start: () => Promise<unknown>, on = true): Started & { 
   return { ...state, again: () => void again() }
 }
 
+/** a step of igor's that takes less isn't shown: it would only flash */
+const SHORT = 300
+
+export interface Shown {
+  step: FlowStep | null
+  /** an answer is being looked at */
+  checking: boolean
+}
+
+/**
+ * What's on the screen, after what was there. While an answer is looked at the question stays, so nothing jumps when it comes back
+ * with what was wrong; `late`: what igor is doing takes long enough to say what it is.
+ */
+export function stepToShow(was: FlowStep | null, now: FlowStep | null, late: boolean): Shown {
+  const asked = was?.kind === 'ask'
+  if (now?.kind !== 'working' || was?.kind === 'working' || (late && !(asked && was.title === now.title))) return { step: now, checking: false }
+  return { step: was, checking: asked }
+}
+
+export function useStepToShow(now: FlowStep | null): Shown {
+  const doing = now?.kind === 'working' ? now.title : null
+  const [late, setLate] = useState<string | null>(null)
+  const [was, setWas] = useState<FlowStep | null>(null)
+  useEffect(() => {
+    if (!doing) return
+    const t = setTimeout(() => setLate(doing), SHORT)
+    return () => {
+      clearTimeout(t)
+      setLate(null)
+    }
+  }, [doing])
+  const shown = stepToShow(was, now, late === doing)
+  if (shown.step !== was) setWas(shown.step)
+  return shown
+}
+
 const failed = (title: string): FlowStep => ({ n: 0, kind: 'failed', title, detail: null, progress: null, action: null, fields: [], choices: [], error: null })
 
 /** `finished`: if it's over, that's because it worked */

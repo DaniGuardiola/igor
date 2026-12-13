@@ -6,6 +6,7 @@
 import type { Hono } from 'hono'
 import type { MessagesPage, PostMessageInput } from '../../../shared/api'
 import { toolWords } from '../../../shared/tool-labels'
+import { excerpt, oneLine, searchWords, visibleText } from '../../../server/threads/visible'
 import type { Agent, Message, MessagePart, News, SearchHit, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
 import { approvals, askFor } from './approvals'
@@ -60,22 +61,12 @@ function stopped(task: Thread) {
 /** the assistant a main chat or a task belongs to */
 const agentOf = (threadId: string) => agents.find((a) => a.mainThreadId === threadId || a.id === taskById(threadId)?.agentId)
 
-/** what the owner can see of a message, without its Markdown: its words, or what else there is */
-function visible(m: Message): string {
-  const words = m.parts.map((p) => (p.type === 'text' && !p.private ? p.text : '')).join(' ')
-  const rest = m.parts.map((p) => (p.type === 'action' ? p.title : p.type === 'file' ? p.name : '')).join(' ')
-  return (words.trim() || rest)
-    .replace(/[*_`#>|]|\[[ x]\]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-const oneLine = (m: Message) => visible(m).slice(0, 140)
-const unreadOf = (threadId: string) => log(threadId).messages.filter((m) => m.role === 'assistant' && m.createdAt > (readAt[threadId] ?? '') && visible(m))
+const unreadOf = (threadId: string) => log(threadId).messages.filter((m) => m.role === 'assistant' && m.createdAt > (readAt[threadId] ?? '') && oneLine(m.parts))
 
 function main(agent: Agent): Thread {
   const id = agent.mainThreadId
   const t = log(id)
-  const last = t.messages.findLast((m) => m.role !== 'system' && visible(m))
+  const last = t.messages.findLast((m) => m.role !== 'system' && oneLine(m.parts))
   return {
     id,
     agentId: agent.id,
@@ -84,7 +75,7 @@ function main(agent: Agent): Thread {
     parentThreadId: null,
     status: t.running ? 'running' : 'idle',
     unread: unreadOf(id).length,
-    last: last ? { text: oneLine(last), at: last.createdAt, role: last.role === 'user' ? 'user' : 'assistant' } : null,
+    last: last ? { text: oneLine(last.parts), at: last.createdAt, role: last.role === 'user' ? 'user' : 'assistant' } : null,
     from: null,
     lastRun: null,
     createdAt: agent.createdAt,
@@ -138,9 +129,12 @@ async function tool(threadId: string, runId: string, name: string, args: unknown
   emit(threadId, runId, 'TOOL_CALL_START', { toolCallId, toolCallName: name, words })
   emit(threadId, runId, 'TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(args) })
   emit(threadId, runId, 'TOOL_CALL_END', { toolCallId })
+  // it's there from its start, as the real one stores it: what the owner writes meanwhile comes after it
+  const part: MessagePart = { type: 'tool', toolCallId, name, words, args: JSON.stringify(args), result: 'Stopped', status: 'error' }
+  parts.push(part)
   await sleep(ms, signal)
   emit(threadId, runId, 'TOOL_CALL_RESULT', { toolCallId, messageId: nid('tr'), content: result, role: 'tool' })
-  parts.push({ type: 'tool', toolCallId, name, words, args: JSON.stringify(args), result, status: 'done' })
+  Object.assign(part, { result, status: 'done' })
 }
 
 interface Script {
@@ -271,28 +265,14 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
   }
 }
 
-const EXCERPT = 120
-const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
 /** messages of the main chats with all these words in them; the last one may be the start of a word */
 function search(query: string): SearchHit[] {
-  const words = plain(query)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  if (!words.length) return []
-  const found = words.map((w, i) => new RegExp(`(?<![\\p{L}\\p{N}])${w}${i < words.length - 1 ? '(?![\\p{L}\\p{N}])' : ''}`, 'u'))
+  const words = searchWords(query)
   return agents
     .flatMap((a) =>
       log(a.mainThreadId).messages.flatMap((m): SearchHit[] => {
-        const text = visible(m).normalize('NFC')
-        const at = found.map((f) => plain(text).search(f))
-        if (m.role === 'system' || at.includes(-1)) return []
-        const first = Math.min(...at)
-        const from = Math.max(0, first - EXCERPT / 3)
-        const piece = text.slice(from, from + EXCERPT)
-        const hits = new RegExp(`(${words.join('|')})`, 'iu')
-        const excerpt = piece.split(hits).flatMap((t) => (t ? [{ text: t, hit: words.includes(plain(t)) }] : []))
-        return [{ threadId: m.threadId, agentId: a.id, messageId: m.id, role: m.role, at: m.createdAt, excerpt }]
+        const found = m.role === 'system' ? null : excerpt(visibleText(m.parts), words)
+        return found ? [{ threadId: m.threadId, agentId: a.id, messageId: m.id, role: m.role as 'user' | 'assistant', at: m.createdAt, excerpt: found }] : []
       }),
     )
     .sort((a, b) => (a.at < b.at ? 1 : -1))
@@ -340,12 +320,12 @@ export function threadRoutes(app: Hono) {
       const wrote = unreadOf(agent.mainThreadId).filter((m) => m.source !== 'web' && m.source !== 'matrix')
       return [
         ...waiting.map(({ approval: a }) => ({ id: a.id, kind: 'approval' as const, from, text: a.title, path: `/a/${agent.slug}`, at: a.createdAt })),
-        ...wrote.map((m) => ({ id: m.id, kind: 'message' as const, from, text: oneLine(m), path: `/a/${agent.slug}?m=${m.id}`, at: m.createdAt })),
+        ...wrote.map((m) => ({ id: m.id, kind: 'message' as const, from, text: oneLine(m.parts, 300), path: `/a/${agent.slug}?m=${m.id}`, at: m.createdAt })),
       ]
     })
     return c.json(news.sort((a, b) => (a.at < b.at ? -1 : 1)))
   })
-  app.get('/api/search', (c) => c.json(search((c.req.query('q') ?? '').slice(0, 100))))
+  app.get('/api/search', (c) => c.json((c.req.query('q') ?? '').trim().length < 2 ? [] : search(c.req.query('q')!.slice(0, 100))))
   app.get('/api/threads/:id', (c) => {
     const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
     const thread = agent ? main(agent) : taskById(c.req.param('id'))

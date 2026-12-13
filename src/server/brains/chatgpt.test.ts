@@ -28,9 +28,18 @@ const agent = testAgent()
 const s = stubServices(agent, home, [])
 s.approvals = createApprovals(s)
 s.tools = createTools(s)
-let history: { role: string; text: string }[] = []
+let history: { role: string; text: string; context?: string }[] = []
 s.threads.messages = (() => ({
-  messages: history.map((h, i) => ({ id: `m${i}`, threadId: agent.mainThreadId, role: h.role, parts: [{ type: 'text', text: h.text }], source: 'web', runId: null, createdAt: '' })),
+  messages: history.map((h, i) => ({
+    id: `m${i}`,
+    threadId: agent.mainThreadId,
+    role: h.role,
+    parts: h.text ? [{ type: 'text', text: h.text }] : [],
+    context: h.context ?? null,
+    source: 'web',
+    runId: null,
+    createdAt: '',
+  })),
   hasMore: false,
 })) as never
 
@@ -199,7 +208,12 @@ test('interrupt kills codex quickly and ends cleanly', async () => {
 
 test('a thread Codex can’t go on with is replaced by one that knows the recent messages', async () => {
   history = [{ role: 'user', text: 'earlier question' }]
-  history.push({ role: 'assistant', text: 'earlier answer' })
+  history.push(
+    { role: 'system', text: 'igor restarted' },
+    { role: 'system', text: '', context: 'Helper finished: 3 flights' },
+    { role: 'assistant', text: 'earlier answer' },
+    { role: 'system', text: '', context: 'the report this turn is about' },
+  )
   // lost with the computer, from another sign-in, and from before igor had its own
   for (const id of ['oaiapp_1/gone-1', 'oaiapp_other/0b5c', '0b5c']) {
     await session.close()
@@ -208,7 +222,8 @@ test('a thread Codex can’t go on with is replaced by one that knows the recent
     assert.deepEqual([evs.at(-1)!.type, terminals(evs).length], ['RUN_FINISHED', 1])
     const env = JSON.parse(textOf(evs))
     assert.equal(env.resume, null)
-    assert.match(env.prompt, /earlier answer/)
+    assert.match(env.prompt, /earlier question[^]*Helper finished: 3 flights[^]*earlier answer/)
+    assert.doesNotMatch(env.prompt, /igor restarted|the report this turn is about/)
   }
   history = []
 })

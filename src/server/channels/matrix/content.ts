@@ -31,12 +31,16 @@ export function outboundText(parts: MessagePart[]): string {
 
 /**
  * The message's action cards as lines of text with a link into the web app ("Connect your calendar
- * (a note): https://…/connectors/calendar"). Cards only open a page; Matrix can't show buttons.
+ * (a note): https://…/plugins/calendar"). Cards only open a page; Matrix can't show buttons.
  */
 export function actionLines(parts: MessagePart[], publicUrl: string, agentSlug: string): string {
   return parts
     .filter((p): p is ActionPart => p.type === 'action')
-    .map((p) => `${p.title}${p.note ? ` (${p.note})` : ''}: ${joinUrl(publicUrl, actionPath(p, agentSlug))}`)
+    .map((p) => {
+      const link = joinUrl(publicUrl, actionPath(p, agentSlug))
+      if (p.action === 'take_over') return `${p.title}: ${p.note}\n${link}`
+      return `${p.title}${p.note ? ` (${p.note})` : ''}: ${link}`
+    })
     .join('\n')
 }
 
@@ -62,10 +66,6 @@ export function approvalText(a: Pick<Approval, 'title' | 'detail' | 'status'>): 
     a.status === 'pending' ? 'React ✅ to approve or ❌ to deny (or reply yes / no).' : a.status === 'approved' ? '✅ Approved' : a.status === 'denied' ? '❌ Denied' : '⌛ Expired, not approved',
   )
   return lines.join('\n\n')
-}
-
-export function takeoverText(reason: string, link: string): string {
-  return `I need your hands for a sec: ${reason.trim()} → ${link}`
 }
 
 export function joinUrl(base: string, rel: string): string {

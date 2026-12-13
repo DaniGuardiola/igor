@@ -1,21 +1,16 @@
 import { Tooltip } from '@web/components/ui/tooltip'
-// The "how it runs" editor for connectors you add (an MCP server from npm, on igor's machine or at a web address),
-// shared by the Add connector dialog and the connector page, plus the test-result view.
-import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+// The "how it runs" editor of the owner's own plugins (an MCP server from npm, on igor's machine or at a web address), and what
+// a test of it says. Adding one takes one field (own-plugin.tsx).
 import { CheckCircle2, Eye, EyeOff, Globe, Package, Plus, SquareTerminal, X, XCircle } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { toast } from 'sonner'
-import { fromNpx, npmName, npmPackage } from '@shared/npm'
+import { fromNpx, npmPackage } from '@shared/npm'
 import type { ConnectorTestResult, CustomTransport } from '@shared/types'
 import { Button } from '@web/components/ui/button'
-import { Dialog } from '@web/components/ui/dialog'
 import { Hint, Input, Label, Textarea } from '@web/components/ui/input'
 import type { IconType } from '@web/components/ui'
 import { Segmented } from '@web/components/ui/segmented'
 import { api, humanError, type ConnectorTestInput } from '@client/api'
 import { looksLikeJson, parseSetupJson, splitCommandLine, type PastedSetup } from '@client/connector-paste'
-import { keys, storeConnector, useMachine } from '@client/queries'
 import { joinArgs, quoteArg, splitArgs } from '@client/shell-args'
 import { cn } from '@client/format'
 
@@ -101,52 +96,33 @@ function applySetup(d: TransportDraft, p: PastedSetup): TransportDraft {
 }
 
 /**
- * Sort out what was pasted into Command or Package: a JSON setup block fills the whole form (and
- * suggests a name), a full command line is split into its fields, a link to a package becomes its name.
+ * Sort out what was pasted into Command or Package: a JSON setup block fills the whole form, a full command line is split into its fields, a link to a package becomes its name.
  * `error`: a setup block we can't use, said plainly.
  */
-export function tidyDraft(d: TransportDraft): { draft: TransportDraft; name: string | null; error: string | null } {
-  const as = (draft: TransportDraft, name: string | null = null) => ({ draft, name, error: null })
+export function tidyDraft(d: TransportDraft): { draft: TransportDraft; error: string | null } {
+  const as = (draft: TransportDraft) => ({ draft, error: null })
   if (d.kind === 'url') return as(d)
   const text = d.kind === 'npm' ? d.package : d.command
   if (looksLikeJson(text)) {
     const p = parseSetupJson(text)
-    if (p && 'error' in p) return { draft: d, name: null, error: p.error }
-    if (p) return as(applySetup(d.kind === 'npm' ? { ...d, package: '' } : d, p), p.name)
+    if (p && 'error' in p) return { draft: d, error: p.error }
+    if (p) return as(applySetup(d.kind === 'npm' ? { ...d, package: '' } : d, p))
   }
   const pkg = d.kind === 'npm' ? npmPackage(text) : null
-  if (pkg) return as(pkg === d.package ? d : { ...d, package: pkg }, nameFromPackage(pkg))
+  if (pkg) return as(pkg === d.package ? d : { ...d, package: pkg })
   const line = splitCommandLine(text)
   if (!line || 'error' in line) return as(d)
   const { args } = line
   if (d.kind === 'npm') {
     // "@scope/server --flag": the package and its arguments
     const first = npmPackage(line.program)
-    if (!fromNpx(line.program, args) && first && !line.env.length && first.startsWith('@')) return as({ ...d, package: first, args: withArgs(args, d.args) }, nameFromPackage(first))
-    const next = applySetup({ ...d, package: '' }, { kind: 'command', name: null, command: line.program, args, env: line.env })
-    return as(next, next.kind === 'npm' ? nameFromPackage(next.package) : null)
+    if (!fromNpx(line.program, args) && first && !line.env.length && first.startsWith('@')) return as({ ...d, package: first, args: withArgs(args, d.args) })
+    return as(applySetup({ ...d, package: '' }, { kind: 'command', name: null, command: line.program, args, env: line.env }))
   }
   return as({ ...d, command: quoteArg(line.program), args: withArgs(args, d.args), env: mergeRows(d.env, line.env) })
 }
 
 const withArgs = (pasted: string[], typed: string) => [joinArgs(pasted), typed.trim()].filter(Boolean).join(' ')
-
-/** "server-github" → "Server github" */
-const nameFromKey = (k: string) => {
-  const s = k.replace(/[-_.]+/g, ' ').trim()
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-/** "@modelcontextprotocol/server-github@1" → "github" */
-const nameFromPackage = (pkg: string) => {
-  const last = npmName(pkg).split('/').pop()!
-  return (
-    last
-      .split(/[-_.]+/)
-      .filter((w) => !/^(mcp|server)$/i.test(w))
-      .join('-') || last
-  )
-}
 
 /** The transport to send, or a plain-language reason it isn't ready yet. */
 export function transportFromDraft(input: TransportDraft): { transport: CustomTransport | null; error: string | null } {
@@ -186,18 +162,8 @@ const KINDS: { value: CustomTransport['kind']; label: string; icon: IconType }[]
   { value: 'url', label: 'Web address', icon: Globe },
 ]
 
-export function TransportEditor({
-  value,
-  onChange,
-  onName,
-}: {
-  value: TransportDraft
-  onChange: (d: TransportDraft) => void
-  /** a pasted setup block named its server: suggest that as the connector's name */
-  onName?: (name: string) => void
-}) {
+export function TransportEditor({ value, onChange }: { value: TransportDraft; onChange: (d: TransportDraft) => void }) {
   const id = useId()
-  const machine = useMachine()
   const set = <K extends keyof TransportDraft>(k: K, v: TransportDraft[K]) => onChange({ ...value, [k]: v })
   const argsError = value.kind !== 'url' ? splitArgs(value.args).error : null
   const pasteError = tidyDraft(value).error
@@ -207,7 +173,6 @@ export function TransportEditor({
   const tidy = (d: TransportDraft) => {
     const t = tidyDraft(d)
     if (t.error) return false
-    if (t.name) onName?.(nameFromKey(t.name))
     if (t.draft === d) return false
     onChange(t.draft)
     return true
@@ -226,23 +191,6 @@ export function TransportEditor({
       <div>
         <p className="mb-1.5 text-[13px] font-medium">How it runs</p>
         <Segmented label="How it runs" value={value.kind} onChange={(v) => set('kind', v)} options={KINDS} className="flex w-full max-sm:[&_button]:px-2" />
-        <Hint>
-          {value.kind === 'npm' ? (
-            <>
-              Many MCP servers are packages on npm. Its name is enough, e.g. <code className="font-mono text-[12.5px] text-foreground/80">@modelcontextprotocol/server-everything</code>. It runs on{' '}
-              {machine}.
-            </>
-          ) : value.kind === 'command' ? (
-            <>
-              Any MCP server that runs on {machine} works. Paste the command from its docs, e.g.{' '}
-              <code className="font-mono text-[12.5px] text-foreground/80">npx -y @modelcontextprotocol/server-everything</code>, or its whole JSON setup block, and the fields fill in.
-            </>
-          ) : (
-            <>
-              The address of an MCP server, e.g. <code className="font-mono text-[12.5px] text-foreground/80">https://example.com/mcp</code>. If it needs a key, add it as a header.
-            </>
-          )}
-        </Hint>
       </div>
 
       {value.kind !== 'url' ? (
@@ -271,7 +219,7 @@ export function TransportEditor({
             ) : null}
           </div>
           <div>
-            <Label htmlFor={`${id}-args`}>Arguments {value.kind === 'npm' ? <span className="font-normal text-subtle-foreground">(if its docs ask for any)</span> : null}</Label>
+            <Label htmlFor={`${id}-args`}>Arguments</Label>
             <Textarea
               id={`${id}-args`}
               rows={1}
@@ -283,12 +231,14 @@ export function TransportEditor({
               autoCorrect="off"
               spellCheck={false}
               aria-invalid={!!argsError || undefined}
-              aria-describedby={`${id}-args-hint`}
+              aria-describedby={argsError ? `${id}-args-hint` : undefined}
               className={cn('field-sizing-content min-h-11 py-2.5 font-mono leading-snug break-words sm:text-[14px]', argsError && 'border-destructive/60')}
             />
-            <Hint id={`${id}-args-hint`} className={cn(argsError && 'text-destructive')}>
-              {argsError ?? 'Separate them with spaces. Use quotes around anything that has spaces in it.'}
-            </Hint>
+            {argsError ? (
+              <Hint id={`${id}-args-hint`} className="text-destructive">
+                {argsError}
+              </Hint>
+            ) : null}
           </div>
           <KeyValueRows label="Environment variables" addLabel="Add variable" keyPlaceholder="API_KEY" rows={value.env} onChange={(rows) => set('env', rows)} />
         </>
@@ -380,7 +330,6 @@ function KeyValueRows({ label, addLabel, keyPlaceholder, rows, onChange }: { lab
           ))}
         </ul>
       ) : null}
-      {rows.some((r) => r.saved) ? <Hint>Saved values stay hidden. Leave one empty to keep it, or type a new one.</Hint> : null}
       <Button variant="ghost" size="xs" className={cn('-ml-2.5', rows.length > 0 && 'mt-1.5')} onClick={() => onChange([...rows, newRow()])}>
         <Plus /> {addLabel}
       </Button>
@@ -436,139 +385,10 @@ export function useConnectionTest() {
     try {
       setState({ sig, result: await api.testConnector(input) })
     } catch (e) {
-      setState({ sig, result: { ok: false, tools: [], error: humanError(e) } })
+      setState({ sig, result: { ok: false, tools: [], error: humanError(e), signIn: false } })
     } finally {
       setTesting(false)
     }
   }
   return { testing, run, resultFor: (sig: string) => (state && state.sig === sig ? state.result : null), clear: () => setState(null) }
-}
-
-const EMPTY = draftSignature(draftFromTransport(null))
-
-export function AddConnectorDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const machine = useMachine()
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [draft, setDraft] = useState<TransportDraft>(() => draftFromTransport(null))
-  const [adding, setAdding] = useState(false)
-  const [showErrors, setShowErrors] = useState(false)
-  const test = useConnectionTest()
-  const id = useId()
-
-  const { transport, error } = transportFromDraft(draft)
-  // a setup block we can't use is already explained under Command
-  const shownError = error && !tidyDraft(draft).error ? error : null
-  const sig = draftSignature(draft)
-  const result = test.resultFor(sig)
-  const nameRef = useRef<HTMLInputElement>(null)
-  const errorRef = useRef<HTMLParagraphElement>(null)
-  const [nudge, setNudge] = useState(0)
-
-  // after a refused Add/Test, bring the first problem into view (the body scrolls; on a phone the
-  // name field is often far above the buttons)
-  useEffect(() => {
-    if (!nudge) return
-    if (!name.trim()) nameRef.current?.focus()
-    else (errorRef.current ?? document.querySelector<HTMLElement>(`[data-transport-problem="${id}"] [aria-invalid="true"]`))?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [nudge]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const showProblems = () => {
-    setShowErrors(true)
-    setNudge((n) => n + 1)
-  }
-
-  const reset = () => {
-    setName('')
-    setDescription('')
-    setDraft(draftFromTransport(null))
-    setShowErrors(false)
-    test.clear()
-  }
-
-  const close = (o: boolean) => {
-    onOpenChange(o)
-    if (!o && !adding) setTimeout(reset, 250)
-  }
-
-  const runTest = () => {
-    if (!transport) return showProblems()
-    void test.run({ name: name.trim() || 'New connector', transport }, sig)
-  }
-
-  const add = async () => {
-    if (!transport || !name.trim()) return showProblems()
-    setDraft(tidyDraft(draft).draft) // show what's being saved (e.g. a pasted line split up)
-    setAdding(true)
-    try {
-      const created = await api.createConnector({ name: name.trim(), description: description.trim() || undefined, transport })
-      storeConnector(qc, created)
-      void qc.invalidateQueries({ queryKey: keys.connectors })
-      if (created.state === 'error' || created.state === 'needs_setup') toast(`${created.name} is added, but it can't connect yet.`)
-      else toast.success(`${created.name} is added.`)
-      onOpenChange(false)
-      reset()
-      void navigate({ to: '/connectors/$id', params: { id: created.id }, ignoreBlocker: true })
-    } catch (e) {
-      toast.error(humanError(e))
-    } finally {
-      setAdding(false)
-    }
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={close}
-      filled={!!name.trim() || !!description.trim() || sig !== EMPTY}
-      title="Add a connector"
-      description={`Point your assistants at an MCP server: a package from npm, a program on ${machine} or a web address.`}
-      className="sm:w-[min(580px,calc(100vw-2rem))]"
-      footer={
-        <>
-          <Button variant="outline" className="mr-auto" onClick={runTest} loading={test.testing} disabled={adding}>
-            Test connection
-          </Button>
-          <Button variant="ghost" className="max-sm:hidden" onClick={() => close(false)} disabled={adding}>
-            Cancel
-          </Button>
-          <Button onClick={add} loading={adding} disabled={test.testing}>
-            Add
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="space-y-4 pb-1"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void add()
-        }}
-      >
-        <div>
-          <Label htmlFor={`${id}-name`}>Name</Label>
-          <Input ref={nameRef} id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Notes" maxLength={40} aria-invalid={(showErrors && !name.trim()) || undefined} />
-          {showErrors && !name.trim() ? <Hint className="text-destructive">Give it a name.</Hint> : null}
-        </div>
-        <div>
-          <Label htmlFor={`${id}-desc`}>
-            What it's for <span className="font-normal text-subtle-foreground">(optional)</span>
-          </Label>
-          <Textarea id={`${id}-desc`} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Search and edit my notes folder" maxLength={200} rows={2} className="min-h-0" />
-        </div>
-        <div data-transport-problem={id}>
-          <TransportEditor value={draft} onChange={setDraft} onName={(n) => setName((cur) => (cur.trim() ? cur : n.slice(0, 40)))} />
-        </div>
-        {showErrors && shownError ? (
-          <p ref={errorRef} role="alert" className="scroll-mt-4 text-[13px] text-destructive">
-            {shownError}
-          </p>
-        ) : null}
-        {result ? <TestResultView result={result} /> : null}
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
-  )
 }

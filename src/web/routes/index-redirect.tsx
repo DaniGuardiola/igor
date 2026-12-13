@@ -1,8 +1,7 @@
 import { Navigate } from '@tanstack/react-router'
-import { RefreshCw } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
-import { Button } from '@web/components/ui/button'
 import { Logo } from '@web/components/shell/logo'
+import { LoadError } from '@web/components/ui/misc'
 import { humanError } from '@client/api'
 import { useAgents, useSetup } from '@client/queries'
 import { readLocal } from '@web/lib/storage'
@@ -13,19 +12,16 @@ export const LAST_AGENT_KEY = 'igor.lastAgent'
 export function IndexRedirect() {
   const setup = useSetup()
   const agents = useAgents()
-  const error = setup.error ?? agents.error
-  if (error) {
+  if (!setup.data || !agents.data) {
+    const error = setup.error ?? agents.error
+    if (!error) return <Splash />
     return (
-      <div className="flex h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
+      <div className="flex h-dvh flex-col items-center justify-center">
         <Logo className="size-10" />
-        <p className="max-w-sm text-[15px] text-muted-foreground">{humanError(error)}</p>
-        <Button variant="outline" onClick={() => void Promise.all([setup.refetch(), agents.refetch()])}>
-          <RefreshCw /> Try again
-        </Button>
+        <LoadError text={humanError(error)} onRetry={() => void Promise.all([setup.refetch(), agents.refetch()])} loading={setup.isFetching || agents.isFetching} className="py-4" />
       </div>
     )
   }
-  if (!setup.data || !agents.data) return <Splash />
   if (!agents.data.length) return <Navigate to="/welcome" replace />
   const last = readLocal(LAST_AGENT_KEY)
   const agent = agents.data.find((a) => a.slug === last) ?? agents.data[0]

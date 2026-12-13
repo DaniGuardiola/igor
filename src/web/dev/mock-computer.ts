@@ -630,6 +630,8 @@ export function mockImageStatus(): ComputerImageStatus {
 /** The fake tmux session: its screen is replayed to whoever attaches. */
 let screen = ''
 let line = ''
+/** `sleep` goes on until its time is over, or ^C */
+let sleeping: ReturnType<typeof setTimeout> | null = null
 const PROMPT = '\x1b[32mabc@igor\x1b[0m:\x1b[34m~\x1b[0m$ '
 const clients = new Set<WebSocket>()
 
@@ -651,15 +653,32 @@ function runLine(cmd: string): string {
   if (c === 'uptime') return ' 14:02:11 up 3 days,  4:12,  0 users,  load average: 0.42, 0.38, 0.35\r\n'
   if (c.startsWith('echo ')) return `${c.slice(5)}\r\n`
   if (c === 'free -h') return '               total        used        free      shared  buff/cache   available\r\nMem:            14Gi       6.2Gi       3.1Gi       180Mi       4.7Gi       7.8Gi\r\n'
-  return `${c.split(' ')[0]}: this is the mock terminal (try ls, pwd, whoami, uptime, free -h, echo, clear)\r\n`
+  return `${c.split(' ')[0]}: this is the mock terminal (try ls, pwd, whoami, uptime, free -h, echo, sleep, clear)\r\n`
 }
 
 function onInput(data: string) {
   for (const ch of data) {
-    if (ch === '\r') {
+    if (sleeping) {
+      if (ch !== '\x03') continue
+      clearTimeout(sleeping)
+      sleeping = null
+      out(`^C\r\n${PROMPT}`)
+    } else if (ch === '\r') {
       const cmd = line
       line = ''
-      out(`\r\n${runLine(cmd)}${PROMPT}`)
+      const seconds = cmd.match(/^\s*sleep (\d+)\s*$/)?.[1]
+      if (!seconds) {
+        out(`\r\n${runLine(cmd)}${PROMPT}`)
+        continue
+      }
+      out('\r\n')
+      sleeping = setTimeout(
+        () => {
+          sleeping = null
+          out(PROMPT)
+        },
+        Number(seconds) * 1000,
+      )
     } else if (ch === '\x7f') {
       if (line) {
         line = line.slice(0, -1)

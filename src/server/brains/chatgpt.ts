@@ -449,16 +449,14 @@ export class ChatgptSession implements BrainSession {
     try {
       history = this.s.threads.messages(this.opts.threadId, { limit: HISTORY_LIMIT }).messages
     } catch {}
-    // The current turn's message(s) are already stored: drop trailing user messages.
-    while (history.length && history[history.length - 1].role === 'user') history.pop()
+    // what igor said to the owner isn't part of it; what only the assistant reads (a helper's report) is
+    history = history.filter((m) => m.role !== 'system' || m.context)
+    // The current turn's message(s) are already stored: drop the trailing ones.
+    while (history.length && history[history.length - 1].role !== 'assistant') history.pop()
     const prior: ModelMessage[] = history
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.parts
-          .filter((p) => p.type === 'text')
-          .map((p) => (p as { text: string }).text)
-          .join('\n'),
+        role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+        content: [m.context, ...m.parts.map((p) => (p.type === 'text' ? p.text : ''))].filter(Boolean).join('\n'),
       }))
       .filter((m) => (m.content as string).trim() !== '')
     return [...prior, { role: 'user', content: textBody }]

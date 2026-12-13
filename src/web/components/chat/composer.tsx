@@ -1,36 +1,27 @@
-import { Tooltip } from '@web/components/ui/tooltip'
-import { ArrowUp, Check, FileText, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, FileText, Loader2, Mic, Paperclip, Pencil, RotateCw, Square, X } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { toast } from 'sonner'
 import type { UploadedFile } from '@shared/api'
 import { api, humanError } from '@client/api'
-import { microphoneHelp } from '@web/lib/desktop'
-import { useVoiceNotes } from '@client/queries'
-import { MicrophoneBlocked, useVoiceRecorder } from '@web/lib/use-voice-recorder'
+import { readDraft, writeDraft } from '@client/draft'
 import { cn, formatBytes, formatDuration } from '@client/format'
-import { readLocal, writeLocal } from '@web/lib/storage'
+import { useVoiceNotes } from '@client/queries'
+import { oneLine, withQuote, type Reply } from '@client/quote'
+import { microphoneHelp } from '@web/lib/desktop'
+import { MicrophoneBlocked, useVoiceRecorder } from '@web/lib/use-voice-recorder'
 import { Button } from '../ui/button'
 import { Confirm } from '../ui/dialog'
 import { Spinner } from '../ui/spinner'
-
-const MAX_FILE = 25 * 1024 * 1024
-
-interface Attachment {
-  key: string
-  name: string
-  size: number
-  mime: string
-  preview: string | null
-  uploaded: UploadedFile | null
-  error: string | null
-  ctrl: AbortController
-}
+import { useAttachments, type Attachment } from './attachments'
+import { useViewer, Viewer } from './viewer'
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void
   setText: (text: string) => void
+  /** answer this one */
+  reply: (to: Reply) => void
   focus: () => void
 }
 
@@ -38,49 +29,71 @@ interface ComposerProps {
   threadId: string
   running: boolean
   placeholder: string
+  /** what the owner said last: ↑ brings it back */
+  last: string
   onSend: (text: string, files: UploadedFile[]) => void
   onStop: () => void
   ref?: Ref<ComposerHandle>
 }
 
-const draftKey = (threadId: string) => `igor.draft.${threadId}`
-const isTouch = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+/** a finger, and no keys to type on: a keyboard comes up over the chat when the box has the focus */
+const isTouch = () => matchMedia('(pointer: coarse)').matches
 
-export function Composer({ threadId, running, placeholder, onSend, onStop, ref }: ComposerProps) {
-  const [text, setText] = useState(() => readLocal(draftKey(threadId)) ?? '')
-  const [files, setFiles] = useState<Attachment[]>([])
+const join = (a: string, b: string) => [a.trimEnd(), b].filter(Boolean).join(' ')
+
+/** What's typed while nothing that takes words has the focus goes to the composer. */
+const isForUs = (e: KeyboardEvent) =>
+  (e.key.length === 1 || e.key === 'Dead') &&
+  e.key !== ' ' &&
+  !(e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) &&
+  !document.activeElement?.closest('input, textarea, select, iframe, [contenteditable]') &&
+  !document.querySelector('[role=dialog], [role=alertdialog], [role=menu], [role=listbox]')
+
+export function Composer({ threadId, running, placeholder, last, onSend, onStop, ref }: ComposerProps) {
+  const [draft] = useState(() => readDraft(threadId))
+  const [text, setText] = useState(draft.text)
+  const [reply, setReply] = useState(draft.reply)
+  const { files, add: addFiles, upload, remove, clear } = useAttachments(threadId)
   const [transcribing, setTranscribing] = useState(false)
   const [stopping, setStopping] = useState(false)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const filesRef = useRef(files)
-  filesRef.current = files
   const navigate = useNavigate()
   const voiceNotes = useVoiceNotes()
   const [askSetUp, setAskSetUp] = useState(false)
   /** a recording that couldn't become text: it can be tried again */
-  const [kept, setKept] = useState<Blob | null>(null)
+  const [kept, setKept] = useState<{ recording: Blob; send: boolean } | null>(null)
 
-  // Persist the draft (debounced), so a reload or a phone switching apps doesn't lose it.
+  const ready = useMemo(() => files.flatMap((f) => f.uploaded ?? []), [files])
+  const settled = ready.length === files.length
+
+  // This device keeps the draft: soon after a change, and at once when the page goes.
+  const now = useRef(draft)
+  const save = useRef(() => writeDraft(threadId, now.current)).current
   useEffect(() => {
-    const t = setTimeout(() => writeLocal(draftKey(threadId), text.trim() ? text : null), 300)
+    now.current = { text, files: ready, reply }
+    const t = setTimeout(save, 300)
     return () => clearTimeout(t)
-  }, [text, threadId])
-
-  // Release previews and abort uploads on unmount.
-  useEffect(
-    () => () => {
-      for (const f of filesRef.current) {
-        f.ctrl.abort()
-        if (f.preview) URL.revokeObjectURL(f.preview)
-      }
-    },
-    [],
-  )
-
+  }, [text, ready, reply, save])
+  const alive = useRef(false)
   useEffect(() => {
-    if (!running) setStopping(false)
-  }, [running])
+    alive.current = true
+    window.addEventListener('pagehide', save)
+    return () => {
+      alive.current = false
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [save])
+  // a reload would stop what's uploading
+  useEffect(() => {
+    if (settled) return
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [settled])
+
+  if (stopping && !running) setStopping(false)
 
   // Autosize
   useLayoutEffect(() => {
@@ -88,78 +101,71 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
     if (!ta) return
     ta.style.height = 'auto'
     ta.style.height = `${Math.min(ta.scrollHeight, 240)}px`
-  }, [text])
+  })
 
-  const addFiles = useCallback((list: File[]) => {
-    for (const file of list) {
-      if (file.size > MAX_FILE) {
-        toast.error(`${file.name} is over 25 MB.`)
-        continue
-      }
-      const a: Attachment = {
-        key: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`,
-        name: file.name || 'pasted file',
-        size: file.size,
-        mime: file.type,
-        preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
-        uploaded: null,
-        error: null,
-        ctrl: new AbortController(),
-      }
-      setFiles((fs) => [...fs, a])
-      api
-        .uploadFile(file, a.name, a.ctrl.signal)
-        .then((uploaded) => setFiles((fs) => fs.map((x) => (x.key === a.key ? { ...x, uploaded } : x))))
-        .catch((e) => {
-          if (a.ctrl.signal.aborted) return
-          setFiles((fs) => fs.map((x) => (x.key === a.key ? { ...x, error: humanError(e) } : x)))
-        })
-    }
+  const focus = () => {
+    const ta = taRef.current
+    ta?.focus({ preventScroll: true })
+    ta?.setSelectionRange(ta.value.length, ta.value.length)
+  }
+  // after what had the focus has given it back
+  const focusSoon = () => setTimeout(focus, 30)
+
+  // With a mouse and a keyboard, writing is what the page is for.
+  useEffect(() => {
+    if (isTouch()) return
+    if (!document.querySelector('[role=dialog]')) focus()
+    const type = (e: KeyboardEvent) => isForUs(e) && focus()
+    window.addEventListener('keydown', type)
+    return () => window.removeEventListener('keydown', type)
   }, [])
 
-  const removeFile = (key: string) => {
-    setFiles((fs) => {
-      const f = fs.find((x) => x.key === key)
-      f?.ctrl.abort()
-      if (f?.preview) URL.revokeObjectURL(f.preview)
-      return fs.filter((x) => x.key !== key)
-    })
+  const put = (t: string) => {
+    setText(t)
+    focusSoon()
   }
+  useImperativeHandle(ref, () => ({
+    addFiles,
+    setText: put,
+    reply: (to: Reply) => {
+      setReply(to)
+      focusSoon()
+    },
+    focus,
+  }))
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      addFiles,
-      setText: (t: string) => {
-        setText(t)
-        requestAnimationFrame(() => {
-          taRef.current?.focus()
-          taRef.current?.setSelectionRange(t.length, t.length)
-        })
-      },
-      focus: () => taRef.current?.focus(),
-    }),
-    [addFiles],
-  )
+  const canSend = (text.trim().length > 0 || files.length > 0) && settled
 
-  const uploading = files.some((f) => !f.uploaded && !f.error)
-  const ready = files.filter((f) => f.uploaded).map((f) => f.uploaded!)
-  const canSend = (text.trim().length > 0 || ready.length > 0) && !uploading
-
+  const send = (words: string) => {
+    onSend(withQuote(reply, words.trim()), ready)
+    setText('')
+    setReply(null)
+    clear()
+    now.current = { text: '', files: [], reply: null }
+    save()
+  }
   const submit = () => {
     if (!canSend) return
-    onSend(text.trim(), ready)
-    setText('')
-    writeLocal(draftKey(threadId), null)
-    for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview)
-    setFiles([])
+    send(text)
     if (isTouch()) taRef.current?.blur()
+  }
+  const stop = () => {
+    setStopping(true)
+    onStop()
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouch()) {
+    if (e.nativeEvent.isComposing) return
+    const isEmpty = !text && !files.length && !reply
+    if (e.key === 'Enter' && !e.shiftKey && !isTouch()) {
       e.preventDefault()
       submit()
+    } else if (e.key === 'ArrowUp' && isEmpty && last) {
+      e.preventDefault()
+      put(last)
+    } else if (e.key === 'Escape') {
+      if (!text && reply) setReply(null)
+      else if (isEmpty && running && !stopping) stop()
     }
   }
 
@@ -171,28 +177,40 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
     }
   }
 
-  const transcribe = async (blob: Blob) => {
-    if (blob.size < 1200) return
+  // ---- voice ----------------------------------------------------------------------------------------
+
+  /** what the recording is for, when it ends by itself: to be read first */
+  const sends = useRef(false)
+
+  const transcribe = async (recording: Blob, isToSend: boolean) => {
+    if (recording.size < 1200) return
     setKept(null)
     setTranscribing(true)
     try {
-      const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm'
-      const { text: said } = await api.transcribe(blob, `voice-note.${ext}`)
-      if (said.trim()) {
-        setText((t) => (t.trim() ? `${t.trimEnd()} ${said.trim()}` : said.trim()))
-        requestAnimationFrame(() => taRef.current?.focus())
-      } else toast("Didn't catch anything in that recording.")
+      const ext = recording.type.includes('mp4') ? 'm4a' : recording.type.includes('ogg') ? 'ogg' : 'webm'
+      const said = (await api.transcribe(recording, `voice-note.${ext}`)).text.trim()
+      if (!said) toast('Didn’t catch anything in that recording.')
+      else if (alive.current) heard.current(said, isToSend)
+      // the page is gone meanwhile
+      else if (isToSend) onSend(said, [])
+      else writeDraft(threadId, { ...now.current, text: join(now.current.text, said) })
     } catch (e) {
-      setKept(blob)
+      setKept({ recording, send: isToSend })
       toast.error(humanError(e))
     } finally {
       setTranscribing(false)
     }
   }
-  const voice = useVoiceRecorder(transcribe)
+  /** with the box as it is by then */
+  const heard = useRef((_said: string, _isToSend: boolean) => {})
+  useEffect(() => {
+    heard.current = (said, isToSend) => (isToSend && settled ? send(join(text, said)) : put(join(text, said)))
+  })
+  const voice = useVoiceRecorder((blob) => void transcribe(blob, sends.current))
 
   const startVoice = async () => {
     if (voiceNotes.data && !voiceNotes.data.isSetUp) return setAskSetUp(true)
+    sends.current = false
     try {
       await voice.start()
     } catch (e) {
@@ -200,152 +218,189 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
       else toast.error(humanError(e))
     }
   }
-
-  const stop = () => {
-    setStopping(true)
-    onStop()
+  const finish = (isToSend: boolean) => {
+    sends.current = isToSend
+    voice.stop()
   }
+  const isRecording = voice.state !== 'idle'
+  const { cancel } = voice
+  useEffect(() => {
+    if (!isRecording) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && cancel()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [isRecording, cancel])
 
-  const recording = voice.state !== 'idle'
+  const seen = useMemo(() => ready.map((f) => ({ url: api.fileUrl(f.id), name: f.name, mime: f.mime })), [ready])
 
   return (
-    <div className="relative rounded-[26px] border border-border-strong/70 bg-card shadow-float transition-shadow focus-within:border-border-strong focus-within:shadow-pop">
-      <AnimatePresence initial={false}>
-        {files.length > 0 ? (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="flex gap-2 overflow-x-auto px-3 pt-3 scrollbar-thin">
-              {files.map((f) => (
-                <div key={f.key} className={cn('relative flex h-14 shrink-0 items-center gap-2.5 rounded-xl border bg-muted/60 pr-8 pl-1.5', f.error && 'border-destructive/40 bg-destructive-soft')}>
-                  {f.preview ? (
-                    <img src={f.preview} alt="" className="size-11 rounded-lg object-cover" />
-                  ) : (
-                    <span className="flex size-11 items-center justify-center rounded-lg bg-card text-muted-foreground">
-                      <FileText className="size-5" strokeWidth={1.75} />
-                    </span>
-                  )}
-                  <span className="max-w-36 min-w-0">
-                    <span className="block truncate text-[13px] font-medium">{f.name}</span>
-                    <span className={cn('block text-[11.5px] text-muted-foreground', f.error && 'text-destructive')}>{f.error ? f.error : f.uploaded ? formatBytes(f.size) : 'Uploading…'}</span>
-                  </span>
-                  {!f.uploaded && !f.error ? <Spinner className="absolute top-1.5 right-7 size-3 text-muted-foreground" /> : null}
-                  <Tooltip label="Remove">
-                    <button
-                      type="button"
-                      onClick={() => removeFile(f.key)}
-                      aria-label={`Remove ${f.name}`}
-                      className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-card hover:text-foreground"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </Tooltip>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+    <Viewer files={seen}>
+      <div className="relative rounded-[26px] border border-border-strong/70 bg-card shadow-float transition-shadow focus-within:border-border-strong focus-within:shadow-pop">
+        <Unfold open={!!reply}>{reply ? <ReplyChip to={reply} onRemove={() => setReply(null)} /> : null}</Unfold>
+        <Unfold open={files.length > 0}>
+          <div className="flex gap-2 overflow-x-auto px-3 pt-3 scrollbar-thin">
+            {files.map((f) => (
+              <FileChip key={f.key} f={f} onRetry={() => void upload(f.key)} onRemove={() => remove(f.key)} />
+            ))}
+          </div>
+        </Unfold>
 
-      {recording ? (
-        <div className="flex h-[52px] items-center gap-3 px-4" role="status" aria-live="polite">
-          <span className="size-2.5 animate-pulse-dot rounded-full bg-destructive" />
-          <span className="text-[14px] font-medium tabular-nums">{formatDuration(voice.elapsed)}</span>
-          <span className="flex h-6 flex-1 items-center gap-[3px] overflow-hidden" aria-hidden="true">
-            {Array.from({ length: 28 }, (_, i) => {
-              const wave = Math.sin((i + voice.elapsed / 90) * 0.7) * 0.5 + 0.5
-              const h = 4 + voice.level * 20 * (0.35 + wave * 0.65)
-              return <span key={i} className="w-[3px] rounded-full bg-foreground/35" style={{ height: `${h}px` }} />
-            })}
-          </span>
-          <span className="hidden text-[12.5px] text-muted-foreground sm:inline">Listening…</span>
-        </div>
-      ) : (
-        <textarea
-          ref={taRef}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          rows={1}
-          placeholder={transcribing ? 'Transcribing your voice note…' : placeholder}
-          aria-label="Message"
-          enterKeyHint={isTouch() ? 'enter' : 'send'}
-          className="block max-h-60 min-h-[52px] w-full resize-none bg-transparent px-4 pt-[15px] pb-1 text-[16px] leading-[1.45] outline-none placeholder:text-subtle-foreground sm:text-[15.5px]"
-        />
-      )}
-
-      {kept && !recording ? (
-        <div role="status" className="mx-2 mb-2 flex items-center gap-2 rounded-2xl bg-muted py-1.5 pr-1.5 pl-3.5 text-[13.5px]">
-          <span className="min-w-0 flex-1">Your recording is still here.</span>
-          <Button variant="outline" size="sm" onClick={() => void transcribe(kept)}>
-            Try again
-          </Button>
-          <Button variant="quiet" size="icon-sm" aria-label="Delete the recording" onClick={() => setKept(null)}>
-            <X />
-          </Button>
-        </div>
-      ) : null}
-
-      <div className="flex items-center gap-1 px-2 pb-2">
-        {recording ? (
-          <>
-            <Button variant="quiet" size="sm" onClick={voice.cancel}>
-              Cancel
-            </Button>
-            <div className="flex-1" />
-            <Button variant="primary" size="icon" onClick={voice.stop} aria-label="Finish voice note">
-              <Check strokeWidth={2.25} />
-            </Button>
-          </>
+        {isRecording ? (
+          <div className="flex h-[52px] items-center gap-3 px-4" role="status" aria-label="Recording">
+            <span className="size-2.5 shrink-0 animate-pulse-dot rounded-full bg-destructive" />
+            <span className="text-[14px] font-medium tabular-nums">{formatDuration(voice.elapsed)}</span>
+            <Wave levels={voice.levels} />
+          </div>
         ) : (
-          <>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => {
-                addFiles(Array.from(e.target.files ?? []))
-                e.target.value = ''
-              }}
-            />
-            <Button variant="quiet" size="icon" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
-              <Paperclip strokeWidth={1.75} />
+          <textarea
+            ref={taRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            rows={1}
+            placeholder={transcribing ? 'Writing down what you said…' : placeholder}
+            aria-label="Message"
+            enterKeyHint={isTouch() ? 'enter' : 'send'}
+            className="block max-h-60 min-h-[52px] w-full resize-none bg-transparent px-4 pt-[15px] pb-1 text-[16px] leading-[1.45] outline-none placeholder:text-subtle-foreground sm:text-[15.5px]"
+          />
+        )}
+
+        {kept && !isRecording ? (
+          <div role="status" className="mx-2 mb-2 flex items-center gap-2 rounded-2xl bg-muted py-1.5 pr-1.5 pl-3.5 text-[13.5px]">
+            <span className="min-w-0 flex-1">Your recording is still here.</span>
+            <Button variant="outline" size="sm" onClick={() => void transcribe(kept.recording, kept.send)}>
+              Try again
             </Button>
-            {voice.supported ? (
-              <Button variant="quiet" size="icon" aria-label="Record a voice note" tooltip="Voice note" onClick={startVoice} disabled={transcribing}>
-                {transcribing ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
+            <Button variant="quiet" size="icon-sm" aria-label="Delete the recording" onClick={() => setKept(null)}>
+              <X />
+            </Button>
+          </div>
+        ) : null}
+
+        <div className="flex items-center gap-1 px-2 pb-2">
+          {isRecording ? (
+            <>
+              <Button variant="quiet" size="icon" aria-label="Throw it away" onClick={voice.cancel}>
+                <X strokeWidth={1.75} />
               </Button>
-            ) : null}
-            <div className="flex-1" />
-            {running ? (
-              <Button variant={canSend ? 'secondary' : 'primary'} size="icon" aria-label="Stop" onClick={stop} loading={stopping}>
-                {stopping ? null : <Square className="!size-3.5 fill-current" />}
+              <div className="flex-1" />
+              <Button variant="quiet" size="icon" aria-label="Edit first" onClick={() => finish(false)}>
+                <Pencil strokeWidth={1.75} />
               </Button>
-            ) : null}
-            {!running || canSend ? (
-              <Button
-                variant="primary"
-                size="icon"
-                aria-label={running ? 'Send (adds to what it is doing)' : 'Send'}
-                tooltip="Send"
-                onClick={submit}
-                disabled={!canSend}
-                className="disabled:bg-muted-foreground/30 disabled:opacity-100 disabled:text-card"
-              >
+              <Button variant="primary" size="icon" aria-label="Send" onClick={() => finish(true)}>
                 <ArrowUp strokeWidth={2.25} />
               </Button>
-            ) : null}
-          </>
-        )}
+            </>
+          ) : (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                hidden
+                onChange={(e) => {
+                  addFiles(Array.from(e.target.files ?? []))
+                  e.target.value = ''
+                }}
+              />
+              <Button variant="quiet" size="icon" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+                <Paperclip strokeWidth={1.75} />
+              </Button>
+              {voice.supported ? (
+                <Button variant="quiet" size="icon" aria-label="Record a voice note" tooltip="Voice note" onClick={startVoice} disabled={transcribing}>
+                  {transcribing ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
+                </Button>
+              ) : null}
+              <div className="flex-1" />
+              {running ? (
+                <Button variant={canSend ? 'secondary' : 'primary'} size="icon" aria-label="Stop" onClick={stop} loading={stopping}>
+                  {stopping ? null : <Square className="!size-3.5 fill-current" />}
+                </Button>
+              ) : null}
+              {!running || canSend ? (
+                <Button variant="primary" size="icon" aria-label="Send" onClick={submit} disabled={!canSend} className="disabled:bg-muted-foreground/30 disabled:text-card disabled:opacity-100">
+                  <ArrowUp strokeWidth={2.25} />
+                </Button>
+              ) : null}
+            </>
+          )}
+        </div>
+        <Confirm
+          open={askSetUp}
+          onOpenChange={setAskSetUp}
+          title="Voice notes need a key first"
+          description="Another service, Groq, turns what you say into text. Its key is free and takes a minute."
+          confirmLabel="Set it up"
+          onConfirm={() => void navigate({ to: '/settings/$section', params: { section: 'voice' } })}
+        />
       </div>
-      <Confirm
-        open={askSetUp}
-        onOpenChange={setAskSetUp}
-        title="Voice notes need a key first"
-        description="Another service, Groq, turns what you say into text. igor needs a key from them, which is free and takes a minute."
-        confirmLabel="Set it up"
-        onConfirm={() => void navigate({ to: '/settings/$section', params: { section: 'voice' } })}
-      />
+    </Viewer>
+  )
+}
+
+const Unfold = ({ open, children }: { open: boolean; children: ReactNode }) => (
+  <AnimatePresence initial={false}>
+    {open ? (
+      <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }} className="overflow-hidden">
+        {children}
+      </motion.div>
+    ) : null}
+  </AnimatePresence>
+)
+
+const ReplyChip = ({ to, onRemove }: { to: Reply; onRemove: () => void }) => (
+  <div className="flex items-center gap-2 pt-2.5 pr-2 pl-4">
+    <div className="min-w-0 flex-1 border-l-2 border-border-strong pl-2.5 leading-snug">
+      <p className="truncate text-[12.5px] font-medium">{to.who}</p>
+      <p className="truncate text-[13px] text-muted-foreground">{oneLine(to.text)}</p>
+    </div>
+    <Button variant="quiet" size="icon-sm" aria-label="Don’t reply to this" onClick={onRemove}>
+      <X />
+    </Button>
+  </div>
+)
+
+function FileChip({ f, onRetry, onRemove }: { f: Attachment; onRetry: () => void; onRemove: () => void }) {
+  const view = useViewer()
+  return (
+    <div className={cn('flex h-14 shrink-0 items-center rounded-xl border bg-muted/60 pr-1.5 pl-1.5', f.error && 'border-destructive/40 bg-destructive-soft')}>
+      <button
+        type="button"
+        disabled={!f.uploaded}
+        onClick={() => f.uploaded && view(api.fileUrl(f.uploaded.id))}
+        className="flex items-center gap-2.5 rounded-lg text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-card text-muted-foreground">
+          {f.preview ? (
+            <img src={f.preview} alt="" className={cn('size-full object-cover', !f.uploaded && 'opacity-50')} />
+          ) : f.uploaded || f.error ? (
+            <FileText className="size-5" strokeWidth={1.75} />
+          ) : null}
+          {f.uploaded || f.error ? null : <Spinner className="absolute size-4" />}
+        </span>
+        <span className="max-w-36 min-w-0 pr-1">
+          <span className="block truncate text-[13px] font-medium">{f.name}</span>
+          <span className={cn('block truncate text-[11.5px] text-muted-foreground', f.error && 'text-destructive')}>{f.error ?? formatBytes(f.size)}</span>
+        </span>
+      </button>
+      {f.error ? (
+        <Button variant="quiet" size="icon-xs" aria-label={`Try ${f.name} again`} tooltip="Try again" onClick={onRetry}>
+          <RotateCw />
+        </Button>
+      ) : null}
+      <Button variant="quiet" size="icon-xs" aria-label={`Remove ${f.name}`} tooltip="Remove" onClick={onRemove}>
+        <X />
+      </Button>
     </div>
   )
 }
+
+/** What was said so far, the newest at the end. */
+const Wave = ({ levels }: { levels: number[] }) => (
+  <span className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden="true">
+    {levels.map((level, i) => (
+      <span key={i} className="w-[3px] shrink-0 rounded-full bg-foreground/45" style={{ height: 3 + level * 25 }} />
+    ))}
+  </span>
+)

@@ -23,23 +23,22 @@ const postMessageSchema = z.object({
 export function threadRoutes(api: Hono, s: Services) {
   api.get('/agents/:id/tasks', (c) => {
     agentOr404(s, c.req.param('id'))
-    const limit = Number(c.req.query('limit') ?? 50) || 50
-    return c.json(s.threads.listTasks(c.req.param('id'), limit))
+    return c.json(s.threads.listTasks(c.req.param('id'), c.req.query('of') || undefined))
   })
 
   api.get('/threads/:id', (c) => c.json(threadOr404(s, c.req.param('id'))))
   api.get('/threads/:id/messages', (c) => {
     const id = threadOr404(s, c.req.param('id')).id
     const limit = Number(c.req.query('limit') ?? 50) || 50
-    const before = c.req.query('before') || undefined
+    const { before, after, around } = c.req.query()
+    if (around && s.threads.findMessage(around)?.threadId !== id) throw new HttpError(404, 'That message is gone.')
     // The seq first, then the messages: whatever lands in between is replayed (the client dedupes
     // by id) instead of being missed. While a run is going its turn isn't stored yet, so point just
     // before its first event and the client's stream replays the whole live turn.
     const running = s.conversation.isRunning(id)
     const start = running ? runStartSeq(id) : null
     const lastSeq = start != null ? start - 1 : s.threads.lastSeq(id)
-    const page = s.threads.messages(id, { before, limit })
-    const body: MessagesPage = { ...page, hasNewer: false, running, lastSeq }
+    const body: MessagesPage = { ...s.threads.messages(id, { before, after, around, limit }), running, lastSeq }
     return c.json(body)
   })
   api.post('/threads/:id/messages', async (c) => {

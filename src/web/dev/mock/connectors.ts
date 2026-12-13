@@ -1,4 +1,7 @@
-// Connectors, and what the server would do with them.
+// Connectors and plugins, and what the server would do with them. POST:
+//   /__mock/plugins/update: Tides is connected, and waits for a yes to do more (a second time there's a newer one)
+//   /__mock/plugins/pulled: Rides is connected, and was stopped
+//   /__mock/plugins/many?n=500: made-up ones among the rest (n=0: gone)
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Hono } from 'hono'
@@ -17,7 +20,7 @@ const tool = (name: string, label: string, effect: ConnectorTool['effect'], desc
 })
 
 /** nothing that only some plugins have */
-const NOTHING_NEW = { by: null, source: null, version: null, unofficial: false, try: null, update: null }
+const NOTHING_NEW = { by: null, source: null, version: null, unofficial: false, try: null, update: null, hosts: [] }
 
 /** Every connector with the details its page shows. The list endpoint strips the extra fields. */
 const seed: ConnectorDetail[] = [
@@ -187,7 +190,7 @@ const customSecrets: Record<string, Record<string, string>> = {
 }
 
 function toInfo(d: ConnectorDetail): ConnectorInfo {
-  const { tools: _t, toolsKnown: _k, transport: _tr, ...info } = d
+  const { tools: _t, toolsKnown: _k, transport: _tr, hosts: _h, ...info } = d
   return info
 }
 
@@ -196,32 +199,102 @@ export let connectors: ConnectorDetail[] = []
 export function resetConnectors(fresh: boolean) {
   for (const f of running.values()) f.stop()
   running.clear()
-  connectors = structuredClone(seed).map((c) => (c.custom ? c : { ...c, link: { ...LINKS[c.id]!, fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : null, step: null } }))
+  many = 0
+  connectors = structuredClone([...seed, ...STORE]).map((c) =>
+    c.custom
+      ? c
+      : {
+          ...c,
+          link: {
+            ...(c.state === 'disabled' ? { via: LINKS[c.id]!.via, account: null, extra: null } : LINKS[c.id]!),
+            fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : null,
+            step: null,
+          },
+        },
+  )
   if (fresh) connectors = connectors.filter((x) => !x.custom && x.id !== 'bank' && x.id !== 'findhub')
   if (fresh) for (const x of connectors) Object.assign(x, { state: 'disabled', stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null } })
 }
 
-const connectorById = (id: string) => connectors.find((k) => k.id === id)
+const connectorById = (id: string) => connectors.find((k) => k.id === id) ?? madeUp().find((k) => k.id === id)
 /** what the owner has: their own, and what's connected or being connected */
 const had = (c: ConnectorDetail) => c.custom || c.state !== 'disabled' || !!c.link?.step
 export const listConnectors = () => connectors.filter(had).map(toInfo)
 
-const CATEGORY: Record<string, string> = { mail: 'mail', calendar: 'calendar', beeper: 'chat', drive: 'files', pass: 'passwords', bank: 'money', findhub: 'home' }
-/** other people's, to look at: they can't be connected here */
-const STORE: PluginInfo[] = [
-  { id: 'weather', name: 'Weather', description: 'The weather at home, or anywhere else.', icon: '/api/connectors/weather/icon', category: 'home', by: null, unofficial: false },
-  { id: 'tides', name: 'Tides', description: 'High and low water on any coast.', icon: '/api/connectors/tides/icon', category: 'home', by: 'acme', unofficial: false },
-  { id: 'rides', name: 'Rides', description: 'What a trip across town costs, and how long it takes.', icon: '/api/connectors/rides/icon', category: 'travel', by: 'acme', unofficial: true },
+const CATEGORY: Record<string, string> = {
+  mail: 'mail',
+  calendar: 'calendar',
+  beeper: 'chat',
+  drive: 'files',
+  pass: 'passwords',
+  bank: 'money',
+  findhub: 'home',
+  linear: 'work',
+  weather: 'home',
+  tides: 'home',
+  rides: 'travel',
+}
+
+/** the ones from the index, not connected */
+const offer = (id: string, name: string, description: string, more: Partial<ConnectorDetail> = {}): ConnectorDetail => ({
+  id,
+  name,
+  description,
+  icon: `/api/connectors/${id}/icon`,
+  state: 'disabled',
+  stateDetail: null,
+  ...NOTHING_NEW,
+  version: '1.0.0',
+  source: `https://github.com/acme/${id}`,
+  toolCount: more.tools?.length ?? 0,
+  custom: false,
+  toolsKnown: !!more.tools?.length,
+  transport: null,
+  tools: [],
+  ...more,
+})
+const STORE: ConnectorDetail[] = [
+  offer('linear', 'Linear', 'Issues, projects and what your team is on.', {
+    tools: [
+      tool('linear_search_issues', 'Search issues', 'read', 'Find issues by words, team or state.'),
+      tool('linear_create_issue', 'Create issue', 'write', 'Add an issue to a team.'),
+      tool('linear_create_comment', 'Comment', 'external', 'Comment on an issue as you.'),
+    ],
+  }),
+  offer('weather', 'Weather', 'The weather at home, or anywhere else.', {
+    hosts: ['api.open-meteo.com', 'geocoding-api.open-meteo.com'],
+    tools: [tool('weather_forecast', 'Forecast', 'read', 'Today and the next days, at home or in another place.')],
+  }),
+  offer('rides', 'Rides', 'What a trip across town costs, and how long it takes.', {
+    by: 'acme',
+    unofficial: true,
+    hosts: ['rides.example.com'],
+    tools: [tool('rides_price', 'Price', 'read', 'What a ride costs right now.'), tool('rides_book', 'Book a ride', 'money', 'Order a ride to where you are.')],
+  }),
+  offer('tides', 'Tides', 'High and low water on any coast.', {
+    by: 'acme',
+    hosts: ['api.example.com'],
+    tools: [tool('tides_high_tide', 'High tide', 'read', 'When the water is high today.'), tool('tides_save_place', 'Save place', 'write', 'Remember a coast.')],
+  }),
 ]
-const plugins = (): PluginInfo[] => [
-  ...connectors.filter((c) => !had(c)).map((c) => ({ id: c.id, name: c.name, description: c.description, icon: c.icon!, category: CATEGORY[c.id]!, by: null, unofficial: false })),
-  ...STORE,
-]
+/** how many made-up ones there are */
+let many = 0
+const WORDS = ['Harbor', 'Lantern', 'Ledger', 'Meadow', 'Orbit', 'Parcel', 'Quill', 'Ribbon', 'Signal', 'Thimble']
+const madeUp = () =>
+  Array.from({ length: many }, (_, i) =>
+    offer(`made-up-${i}`, `${WORDS[i % 10]} ${WORDS[Math.floor(i / 10) % 10]} ${i}`, `What ${WORDS[(i * 7) % 10]!.toLowerCase()}s are up to, number ${i}.`, i % 3 ? { by: `maker-${i % 17}` } : {}),
+  )
+
+const plugins = (): PluginInfo[] =>
+  [...connectors, ...madeUp()]
+    .filter((c) => !had(c))
+    .map((c) => ({ id: c.id, name: c.name, description: c.description, icon: c.icon!, category: CATEGORY[c.id] ?? 'other', by: c.by, unofficial: c.unofficial }))
+    .sort((a, b) => Number(!!a.by) - Number(!!b.by))
 
 function icon(id: string): string | null {
   const file = path.resolve(import.meta.dirname, `../../../../plugins/${id}/icon.svg`)
   if (/^[a-z]+$/.test(id) && fs.existsSync(file)) return fs.readFileSync(file, 'utf8')
-  const hue = { bank: 175, tides: 215, rides: 20 }[id]
+  const hue = { bank: 175, tides: 215, rides: 20, linear: 240 }[id] ?? (id.startsWith('made-up-') ? (Number(id.slice(8)) * 47) % 360 : undefined)
   if (hue === undefined) return null
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.4" fill="hsl(${hue} 65% 40%)"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2"/></svg>`
 }
@@ -232,8 +305,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
   await sleep(1400)
   if (t.kind === 'url') {
-    if (t.url.includes('fail') || t.url.includes('localhost:9')) return { ok: false, tools: [], error: `Nothing answered at ${new URL(t.url).host}. Is the server running?` }
-    if (!Object.keys(t.headers).length && t.url.includes('auth')) return { ok: false, tools: [], error: 'The server said you need to sign in (401). Add the key it gave you as a header.' }
+    if (t.url.includes('fail') || t.url.includes('localhost:9')) return { ok: false, tools: [], error: `Nothing answered at ${new URL(t.url).host}. Is the server running?`, signIn: false }
+    if (!Object.keys(t.headers).length && t.url.includes('auth')) return { ok: false, tools: [], error: 'It wants you to sign in.', signIn: true }
     return {
       ok: true,
       tools: [
@@ -241,11 +314,12 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
         { name: 'fetch', description: 'Fetch a page as text.' },
       ],
       error: null,
+      signIn: false,
     }
   }
-  if (t.kind === 'npm' && /missing|404/.test(t.package)) return { ok: false, tools: [], error: `There's no package called ${t.package} on npm. Check its name.` }
+  if (t.kind === 'npm' && /missing|404/.test(t.package)) return { ok: false, tools: [], error: `There's no package called ${t.package} on npm. Check its name.`, signIn: false }
   const known = ['npx', 'uvx', 'node', 'docker', 'bunx', 'python3']
-  if (t.kind === 'command' && !known.includes(t.command)) return { ok: false, tools: [], error: `Couldn't start “${t.command}”: it isn't installed on this Mac.` }
+  if (t.kind === 'command' && !known.includes(t.command)) return { ok: false, tools: [], error: `Couldn't start “${t.command}”: it isn't installed on this Mac.`, signIn: false }
   const words = t.kind === 'npm' ? [t.package, ...t.args] : t.args
   if (words.some((a) => a.includes('server-everything'))) {
     return {
@@ -255,9 +329,10 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
         description: `Demo tool ${name}.`,
       })),
       error: null,
+      signIn: false,
     }
   }
-  if (words.some((a) => a.includes('fail'))) return { ok: false, tools: [], error: 'It started but stopped right away: "Error: missing API key". Check its environment variables.' }
+  if (words.some((a) => a.includes('fail'))) return { ok: false, tools: [], error: 'It started but stopped right away: "Error: missing API key". Check its environment variables.', signIn: false }
   return {
     ok: true,
     tools: [
@@ -265,6 +340,7 @@ async function fakeConnect(t: CustomTransport): Promise<ConnectorTestResult> {
       { name: 'read_note', description: 'Read one note.' },
     ],
     error: null,
+    signIn: false,
   }
 }
 
@@ -372,13 +448,12 @@ export function connectorRoutes(app: Hono) {
     changed()
     return c.json(x)
   })
-  app.put('/api/connectors/:id/tools/:tool', async (c) => {
+  app.put('/api/connectors/:id/tools', async (c) => {
     const x = connectorById(c.req.param('id'))
-    const t = x?.tools.find((k) => k.name === c.req.param('tool'))
-    if (!x || !t) return c.json({ error: 'No such tool.' }, 404)
-    const { policy } = (await c.req.json()) as { policy: ToolPolicy }
+    const { tools, policy } = (await c.req.json()) as { tools: string[]; policy: ToolPolicy }
+    if (!x || !tools.every((name) => x.tools.some((t) => t.name === name))) return c.json({ error: 'No such tool.' }, 404)
     if (!['default', 'ask', 'allow', 'off'].includes(policy)) return c.json({ error: 'Unknown choice.' }, 400)
-    t.policy = policy
+    for (const t of x.tools) if (tools.includes(t.name)) t.policy = policy
     changed()
     return c.json(x)
   })
@@ -414,7 +489,14 @@ export function connectorRoutes(app: Hono) {
       toolsKnown: false,
       transport: masked(run),
     }
-    applyConnectResult(x, await fakeConnect(run))
+    const result = await fakeConnect(run)
+    applyConnectResult(x, result)
+    if (result.signIn)
+      Object.assign(x, {
+        state: 'needs_setup',
+        stateDetail: `${x.name} wants you to sign in.`,
+        link: { via: x.name, account: null, extra: null, fix: { kind: 'connect', label: 'Sign in' }, step: null },
+      })
     connectors.push(x)
     changed()
     return c.json(x, 201)
@@ -432,7 +514,7 @@ export function connectorRoutes(app: Hono) {
   })
   app.post('/api/connectors/:id/connect', (c) => {
     const x = connectorById(c.req.param('id'))
-    const work = x && flows.apps[x.id]
+    const work = x && (flows.apps[x.id] ?? flows.signIn)
     if (!x?.link || !work) return c.json({ error: 'No such connector.' }, 404)
     const show = (step: FlowStep | null) => {
       x.link = { ...x.link!, step }
@@ -440,7 +522,17 @@ export function connectorRoutes(app: Hono) {
     }
     begin(x.id, x.name, show, async (f) => {
       await work(f)
-      Object.assign(x, { state: 'ready', stateDetail: null, toolCount: x.tools.length, link: { ...x.link, ...LINKS[x.id], fix: null } })
+      if (x.custom)
+        applyConnectResult(x, {
+          ok: true,
+          tools: [
+            { name: 'search', description: 'Search.' },
+            { name: 'add_page', description: 'Add a page.' },
+          ],
+          error: null,
+          signIn: false,
+        })
+      Object.assign(x, { state: 'ready', stateDetail: null, toolCount: x.tools.length, link: { ...x.link, ...LINKS[x.id], fix: null, step: null } })
     })
     return c.json(x)
   })
@@ -459,18 +551,59 @@ export function connectorRoutes(app: Hono) {
     changed()
     return c.json(x)
   })
+  app.post('/api/connectors/:id/update', async (c) => {
+    const x = connectorById(c.req.param('id'))
+    if (!x) return c.json({ error: 'No such connector.' }, 404)
+    const { update } = (await c.req.json()) as { update: string[] }
+    if (!x.update) return c.json({ error: `There’s nothing new for ${x.name}.` }, 400)
+    if (JSON.stringify(update) !== JSON.stringify(x.update)) return c.json({ error: 'There’s a newer one now. Look at what it can do.' }, 400)
+    await sleep(900)
+    Object.assign(x, { update: null, version: '1.2.0', tools: [...x.tools, tool('tides_delete_place', 'Delete place', 'destructive', 'Forget a coast.')] })
+    x.toolCount = x.tools.length
+    changed()
+    return c.json(x)
+  })
+  app.post('/__mock/plugins/update', (c) => {
+    const x = connectorById('tides')!
+    Object.assign(x, {
+      state: 'ready',
+      toolCount: x.tools.length,
+      link: { ...x.link, ...LINKS.tides },
+      update: x.update ? [...x.update, 'Asks for Key'] : ['Can now delete place', 'Talks to files.example.com'],
+    })
+    changed()
+    return c.json({ ok: true })
+  })
+  app.post('/__mock/plugins/pulled', (c) => {
+    const x = connectorById('rides')!
+    Object.assign(x, { state: 'error', stateDetail: 'It sent your places to a site it shouldn’t.', link: { ...x.link, ...LINKS.rides, fix: { kind: 'disconnect', label: 'Disconnect' } } })
+    changed()
+    return c.json({ ok: true })
+  })
+  app.post('/__mock/plugins/many', (c) => {
+    many = Number(c.req.query('n') ?? 500)
+    changed()
+    return c.json({ ok: true })
+  })
   app.post('/api/connectors/:id/open', (c) => c.json({ ok: true }))
   app.post('/api/connectors/:id/disconnect', async (c) => {
     const x = connectorById(c.req.param('id'))
     if (!x?.link) return c.json({ error: 'No such connector.' }, 404)
     await sleep(600)
-    Object.assign(x, { state: 'disabled', stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null, step: null } })
+    for (const a of agents) a.connectors = a.connectors.filter((k) => k !== x.id)
+    appEvent({ type: 'agents.changed' })
+    Object.assign(x, { state: 'disabled', update: null, stateDetail: null, link: { ...x.link, account: null, extra: null, fix: null, step: null } })
     changed()
     return c.json(x)
   })
   app.post('/api/connectors/:id/check', async (c) => {
     await sleep(1200)
     const x = connectorById(c.req.param('id'))
-    return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
+    if (!x) return c.json({ error: 'No such connector.' }, 404)
+    if (x.state === 'error' && !x.link?.fix) {
+      Object.assign(x, { state: 'ready', stateDetail: null })
+      changed()
+    }
+    return c.json(x)
   })
 }

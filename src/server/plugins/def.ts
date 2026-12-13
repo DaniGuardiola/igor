@@ -7,7 +7,6 @@ import type { FlowField } from '@shared/types'
 import type { Manifest } from '@shared/plugin'
 import type { Step } from '../../plugin/index'
 import {
-  broken,
   connectorDir,
   errMsg,
   fail,
@@ -15,6 +14,7 @@ import {
   readValues,
   ready,
   signedOut,
+  stopped,
   writeValues,
   type ConnectorDef,
   type EventSource,
@@ -267,7 +267,7 @@ export function pluginDef(p: Installed, hooks: PluginHooks): ConnectorDef {
 
   async function health(): Promise<Health> {
     const why = hooks.pulled()
-    if (why) return broken(why)
+    if (why) return stopped(why)
     const has = values()
     // a new version may ask for more
     if (fieldsOf(m).some((f) => !has[f.key])) return signedOut(`${name} needs more from you now.`, 'Connect again')
