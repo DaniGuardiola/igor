@@ -1,0 +1,17 @@
+{
+  "id": "bank",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Banks",
+  "about": "Your bank accounts, to look at only.",
+  "category": "money",
+  "via": "Enable Banking",
+  "noun": "the bank",
+  "try": "What did I spend on groceries this month?",
+  "hosts": ["api.enablebanking.com"],
+  "tools": {
+    "list_accounts": { "effect": "read", "said": ["Looking at your accounts", "Looked at your accounts"] },
+    "get_balances": { "effect": "read", "said": ["Checking a balance", "Checked a balance"] },
+    "get_transactions": { "effect": "read", "said": ["Reading transactions", "Read transactions"] }
+  }
+}

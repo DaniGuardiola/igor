@@ -19,6 +19,7 @@ import { createCatalogue, type Catalogue } from '../plugins/catalogue'
 import { offeredDef, pluginDef, type PluginHooks } from '../plugins/def'
 import { createFollow } from '../plugins/follow'
 import { installed } from '../plugins/installed'
+import { moveBank } from '../plugins/moved'
 import {
   broken,
   connectorDir,
@@ -1129,6 +1130,11 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       stopped = false
       const left = endLeftovers()
       if (left.length) log.info(`ended ${left.length} connector program(s) left over from an igor that crashed`)
+      if (await moveBank(catalogue)) {
+        usePlugin('bank')
+        bump('bank')
+        changed()
+      }
       syncPolls()
       follow.start()
       // first run ever: learn each MCP connector's tool list once so the UI and agents see it

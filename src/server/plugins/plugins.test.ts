@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { ConnectorDetail, FlowStep } from '@shared/types'
 import { paths } from '../config'
-import { connectorDir, readLinked, readValues } from '../connectors/common'
+import { connectorDir, readLinked, readValues, writeLinked } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
 import { getDb, kvGet, now } from '../db'
 import { schedulerStore } from '../scheduler/scheduler'
@@ -207,6 +207,24 @@ test('one that never gets ready', async (t) => {
   const real = AbortSignal.timeout
   t.mock.method(AbortSignal, 'timeout', (ms: number) => real.call(AbortSignal, Math.min(ms, 500)))
   assert.equal((await connect(igor, 'tides')).at(-1)!.title, 'Tides took too long.')
+})
+
+test('a file, one of very many, and an address that is asked for again', async (t) => {
+  const asks = `
+  async connect({ ask }) {
+    const { key, keyName } = await ask({ title: 'Key', fields: [{ key: 'key', label: 'Key file', kind: 'file' }] })
+    const { choice } = await ask({ title: 'Your bank', choices: Array.from({ length: 2000 }, (_, i) => ({ id: 'Bank ' + i, label: 'Bank ' + i })) })
+    let address = ''
+    for (let error; !address.includes('code='); error = 'Not that one.') ({ address } = await ask({ title: 'Sign in', action: { label: 'Open', url: 'https://example.com/in' }, fields: [{ key: 'address', label: 'Address', kind: 'text', value: '' }], error }))
+    return { account: choice, extra: [keyName, key.length, address].join(' ') }
+  },
+  tools: { ${HIGH} },`
+  const igor = await setup(t, pack({}, { 'index.ts': code(asks) }))
+  const address = 'https://localhost:8766/callback?code=1'
+  const steps = await connect(igor, 'tides', [{ key: ' secret\n', keyName: 'a.pem' }, { choice: 'Bank 1999' }, { address: 'https://example.com' }, { address }])
+  const again = steps.findLast((s) => s.kind === 'ask')!
+  assert.deepEqual([again.error, again.fields[0].value], ['Not that one.', ''], 'it starts empty')
+  assert.deepEqual([readLinked('tides')!.account, readLinked('tides')!.extra], ['Bank 1999', `a.pem 8 ${address}`], 'a file comes as it is')
 })
 
 test('what a plugin says has to have the right shape', async (t) => {
@@ -463,4 +481,83 @@ test('igor starts again: they are there, and one that was never connected isn’
     [['tides', 'ready']],
   )
   assert.equal(await run((await again.tools(['tides']))[0]), 'At noon in Brest.')
+})
+
+// ── banks, which ran inside igor before ──
+const BANK = packFolder(path.join(import.meta.dirname, '../../../plugins/bank'))
+const was = () => path.join(connectorDir('bank'), 'banking.json')
+const is = () => path.join(connectorDir('bank'), 'data', 'banking.json')
+
+/** a made-up sign-in, where igor kept it then */
+function signedIn(t: TestContext, linked: boolean): string {
+  const bank = { id: 'b', aspsp: { name: 'Example Bank', country: 'FI' }, sessionId: 's', accounts: [{ uid: 'acc1', name: 'Everyday', currency: 'EUR' }], expiresAt: '2099-01-01T00:00:00Z' }
+  const text = JSON.stringify({ app: { id: 'a', privateKey: 'made up' }, banks: [bank], cursors: {} })
+  fs.mkdirSync(connectorDir('bank'), { recursive: true })
+  fs.writeFileSync(was(), text, { mode: 0o600 })
+  if (linked) writeLinked('bank', { account: 'Example Bank' })
+  t.after(() => fs.rmSync(connectorDir('bank'), { recursive: true, force: true }))
+  return text
+}
+test('a bank that was connected still is, and the plugin has its sign-in', async (t) => {
+  const text = signedIn(t, true)
+  const igor = await setup(t, BANK)
+  const { c } = igor
+  assert.equal(await c.get('bank').then((b) => b!.state), 'disabled')
+  const rev = c.revision('bank')
+  await c.start()
+  assert.deepEqual([fs.existsSync(was()), fs.readFileSync(is(), 'utf8'), fs.statSync(is()).mode & 0o777], [false, text, 0o600])
+  const now = (await c.detail('bank'))!
+  assert.deepEqual([now.state, now.link!.account, now.version, now.by], ['ready', 'Example Bank', BANK.manifest.version, 'acme'])
+  assert.ok(c.revision('bank') > rev, 'chats that are open get its tools')
+  assert.deepEqual(JSON.parse(await run(await tool(igor, 'bank_list_accounts'))).banks[0].accounts, [{ id: 'acc1', name: 'Everyday', currency: 'EUR' }])
+
+  const again = createConnectors(igor.k.s, igor.catalogue)
+  t.after(() => again.stop())
+  await again.start()
+  assert.equal((await again.get('bank'))!.state, 'ready')
+  assert.equal(fs.readFileSync(is(), 'utf8'), text)
+})
+
+test('when its plugin can’t be had, nothing moves, and the next start tries again', async (t) => {
+  const text = signedIn(t, true)
+  const igor = await setup(t, BANK)
+  const packs = new Map(igor.hub.packs)
+  igor.hub.packs.clear()
+  await igor.c.start()
+  assert.deepEqual([fs.readFileSync(was(), 'utf8'), fs.existsSync(is()), installed.get('bank')], [text, false, null])
+  assert.equal((await connect(igor, 'bank')).at(-1)!.kind, 'failed')
+  assert.equal(fs.readFileSync(was(), 'utf8'), text, 'nor does a Connect that fails take it')
+
+  for (const [file, bytes] of packs) igor.hub.packs.set(file, bytes)
+  // stopped halfway: the plugin is there, the file hasn't moved
+  installed.prepare(igor.catalogue.find('bank')!, BANK)
+  installed.use('bank')
+  const next = createConnectors(igor.k.s, igor.catalogue)
+  t.after(() => next.stop())
+  await next.start()
+  assert.equal(fs.readFileSync(is(), 'utf8'), text)
+  assert.equal((await next.get('bank'))!.state, 'ready')
+})
+
+test('a sign-in nobody connected waits for Connect, which a no doesn’t throw away', async (t) => {
+  const text = signedIn(t, false)
+  const igor = await setup(t, BANK)
+  const { c } = igor
+  await c.start()
+  assert.deepEqual([installed.get('bank'), fs.readFileSync(is(), 'utf8'), (await c.get('bank'))!.state], [null, text, 'disabled'])
+  // there's no key like this, so it asks for one without asking Enable Banking
+  const [ask] = (await connect(igor, 'bank')).filter((s) => s.kind === 'ask')
+  assert.deepEqual([ask.title, ask.error, ask.fields[0].kind], ['The key of your application', 'That isn’t the key file of an application.', 'file'])
+  await c.cancelConnect('bank')
+  await waitFor(() => !fs.existsSync(path.join(paths.plugins, '.new-bank')), 3_000, 'it to be gone')
+  assert.equal(fs.readFileSync(is(), 'utf8'), text)
+})
+
+test('a newer sign-in isn’t overwritten by the one from before', async (t) => {
+  signedIn(t, true)
+  fs.mkdirSync(path.dirname(is()))
+  fs.writeFileSync(is(), '{"banks":[]}')
+  const igor = await setup(t, BANK)
+  await igor.c.start()
+  assert.equal(fs.readFileSync(is(), 'utf8'), '{"banks":[]}')
 })

@@ -286,7 +286,7 @@ backoff, stopped after 15 min idle.
 | `drive` | Proton's [Drive CLI](https://proton.me/download/drive/cli/index.html), one process per call, one at a time | its own link to Proton's page |
 | `pass` | Proton's [Pass CLI](https://protonpass.github.io/pass-cli/) behind [a community MCP server](https://github.com/hesreallyhim/proton-pass-community-mcp) with igor's write policy | its own link to Proton's page |
 | `beeper` | Beeper Desktop's MCP server, over HTTP | an OAuth token, after a yes in Beeper (`approve.ts`) |
-| `bank` | Enable Banking, read-only | not from igor yet |
+| `bank` | Enable Banking, read-only. Not built in: its code (`plugins/bank`) runs in the sandbox | the key file of the owner's own application there, then the bank's page, whose last address is pasted |
 | `findhub` | GoogleFindMyTools (unofficial) | not from igor yet |
 
 - **Programs** (`programs.ts`, `own.ts`): igor downloads its own copy into `connectors/<id>/runtime` when it is needed, and uses
@@ -298,7 +298,8 @@ backoff, stopped after 15 min idle.
   ports it listens on, and takes the certificate from there. Bridge shows the owner every wrong login, so igor tries a refused
   one only once more.
 - **Health** says what is wrong and, if something helps, what (`Health.fix`): connect again, or open the app on the Mac.
-- `bank` and `findhub` are listed only once their credentials exist.
+- `findhub` is listed only once its credentials exist.
+- `bank` ran inside igor once: at a start, `plugins/moved.ts` gives a sign-in from then to the plugin.
 
 The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are
 looked for, and get a PATH, in `proc.ts`: the person's own places first, then `connectors/node-bin`, where

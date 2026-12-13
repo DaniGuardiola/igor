@@ -10,9 +10,11 @@ import type { Server } from 'node:http'
 import type { ConnectorDetail, ConnectorInfo, ConnectorTestResult, PluginInfo } from '@shared/types'
 import { bus, type AppEvent } from '../bus'
 import { paths } from '../config'
-import { readLinked } from '../connectors/common'
+import { connectorDir } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
 import { getDb } from '../db'
+import { createCatalogue } from '../plugins/catalogue'
+import { pack, publisher, tempDir } from '../plugins/testkit'
 import type { ConnectorsService } from '../services'
 import { startHttp } from './server'
 import { localKey } from './auth'
@@ -24,13 +26,21 @@ const KEY = localKey()
 let k: ReturnType<typeof makeServices>
 let connectors: ConnectorsService
 let server: Server
+let hub: Awaited<ReturnType<typeof publisher>>
 let base = ''
 const events: AppEvent[] = []
 
 before(async () => {
   assert.ok(paths.home.startsWith(testHome), 'tests run in a throwaway home')
   k = makeServices()
-  connectors = createConnectors(k.s)
+  hub = await publisher()
+  hub.publish(1, [
+    [TIDES, null],
+    [DRY, null],
+  ])
+  const catalogue = createCatalogue({ base: hub.url, own: { app: tempDir() } })
+  await catalogue.refresh()
+  connectors = createConnectors(k.s, catalogue)
   k.s.connectors = connectors
   server = await startHttp(k.s, 0)
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -40,6 +50,7 @@ before(async () => {
 after(async () => {
   await connectors.stop()
   await k.dispose()
+  hub.close()
   server.closeAllConnections()
   await new Promise((r) => server.close(r))
 })
@@ -60,15 +71,25 @@ async function api<T = any>(method: string, p: string, body?: unknown): Promise<
 
 const fileMode = (p: string) => fs.statSync(p).mode & 0o777
 
-const BANK = path.join(paths.connectors, 'bank')
+/** one that connects without anybody else, and one that doesn't */
+const TIDES = pack(
+  { tools: { high_tide: 'read', low_tide: 'read' } },
+  {
+    'index.ts': `import { definePlugin, tool } from 'igor/plugin'
 
-/** a bank that was linked elsewhere: the one built-in that connects without anybody else */
-async function connectBank() {
-  fs.mkdirSync(BANK, { recursive: true })
-  const bank = { id: 'b', aspsp: { name: 'Test Bank', country: 'FR' }, sessionId: 's', accounts: [], expiresAt: new Date(Date.now() + 1e9).toISOString() }
-  fs.writeFileSync(path.join(BANK, 'banking.json'), JSON.stringify({ app: { id: 'a', privateKey: 'k' }, banks: [bank], cursors: {} }))
-  assert.equal((await api('POST', '/api/connectors/bank/connect')).status, 200)
-  await waitFor(() => readLinked('bank') !== null, 3_000, 'connected')
+const water = (about: string) => tool({ about, input: {}, run: async () => 'At noon.' })
+export default definePlugin({ connect: async () => ({ account: 'Brest' }), tools: { high_tide: water('High water.'), low_tide: water('Low water.') } })
+`,
+  },
+)
+const DRY = pack(
+  { id: 'dry', name: 'Dry' },
+  { 'index.ts': `import { definePlugin } from 'igor/plugin'\n\nexport default definePlugin({ connect: async () => Promise.reject(new Error('There’s no sea.')) })\n` },
+)
+
+async function connectTides() {
+  assert.equal((await api('POST', '/api/connectors/tides/connect')).status, 200)
+  while ((await connectors.get('tides'))!.link!.step) await new Promise((r) => setTimeout(r, 10))
 }
 
 test('nothing is connected by itself; what can be is listed apart, in its order', async () => {
@@ -77,14 +98,14 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.map((p) => p.id),
-    ['mail', 'calendar', 'beeper', 'drive', 'pass'],
-    "banks and Find Hub can't be connected from nothing yet: not listed",
+    ['mail', 'calendar', 'beeper', 'drive', 'pass', 'dry', 'tides'],
+    "Find Hub can't be connected from nothing yet: not listed",
   )
   assert.deepEqual(
     { ...r.json[1], icon: '' },
     { id: 'calendar', name: 'Proton Calendar', description: 'Your Proton calendars and what’s in them.', icon: '', category: 'calendar', by: null, unofficial: true },
   )
-  for (const p of r.json) {
+  for (const p of r.json.slice(0, 5)) {
     const c = (await api<ConnectorDetail>('GET', `/api/connectors/${p.id}`)).json
     assert.deepEqual([c.state, c.custom, c.icon, c.toolsKnown], ['disabled', false, p.icon, true])
     assert.ok(c.toolCount > 3 && c.toolCount === c.tools.length, 'what it can do, before it is connected')
@@ -123,81 +144,80 @@ test('connecting starts from the address the owner has igor open at', async () =
 
 test('connecting says whose account it is; disconnecting forgets it', async () => {
   events.length = 0
-  await connectBank()
-  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'bank')
-  const offered = async () => (await api<PluginInfo[]>('GET', '/api/plugins')).json.some((p) => p.id === 'bank')
+  await connectTides()
+  const get = async () => (await api<ConnectorInfo[]>('GET', '/api/connectors')).json.find((c) => c.id === 'tides')
+  const offered = async () => (await api<PluginInfo[]>('GET', '/api/plugins')).json.some((p) => p.id === 'tides')
   const c = (await get())!
-  assert.deepEqual([c.state, c.link!.account, c.link!.step], ['ready', 'Test Bank', null])
+  assert.deepEqual([c.state, c.link!.account, c.link!.step], ['ready', 'Brest', null])
   assert.ok(events.some((e) => e.type === 'connectors.changed'))
   assert.equal(await offered(), false, 'it is in one list or the other')
-  assert.deepEqual(await connectors.readyIds(), ['bank'])
-  assert.equal(fileMode(path.join(BANK, 'config.json')), 0o600)
+  assert.deepEqual(await connectors.readyIds(), ['tides'])
+  assert.equal(fileMode(path.join(connectorDir('tides'), 'config.json')), 0o600)
 
-  const gone = await api<ConnectorDetail>('POST', '/api/connectors/bank/disconnect')
+  const gone = await api<ConnectorDetail>('POST', '/api/connectors/tides/disconnect')
   assert.deepEqual([gone.status, gone.json.state, gone.json.link!.account], [200, 'disabled', null])
   const tool = gone.json.tools[0].name
-  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'ask' })
+  await api('PUT', `/api/connectors/tides/tools/${tool}`, { policy: 'ask' })
   assert.deepEqual([await get(), await offered()], [undefined, true], 'a tool rule does not connect it either')
-  await api('PUT', `/api/connectors/bank/tools/${tool}`, { policy: 'default' })
+  await api('PUT', `/api/connectors/tides/tools/${tool}`, { policy: 'default' })
 })
 
 test('why it could not be connected is said until it is put away; answers to nothing are refused', async () => {
-  fs.writeFileSync(path.join(BANK, 'banking.json'), JSON.stringify({ app: null, banks: [], cursors: {} }))
-  await api('POST', '/api/connectors/bank/connect')
-  const step = async () => (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json.link!.step
+  await api('POST', '/api/connectors/dry/connect')
+  const step = async () => (await api<ConnectorDetail>('GET', '/api/connectors/dry')).json.link!.step
   let s = await step()
-  for (let i = 0; i < 100 && s?.kind !== 'failed'; i++) {
+  for (let i = 0; i < 1000 && s?.kind !== 'failed'; i++) {
     await new Promise((r) => setTimeout(r, 10))
     s = await step()
   }
-  assert.match(s!.title, /No bank is linked/)
+  assert.match(s!.title, /There’s no sea\./)
   assert.ok(
-    (await connectors.list()).some((c) => c.id === 'bank'),
+    (await connectors.list()).some((c) => c.id === 'dry'),
     'what is being connected is the owner’s',
   )
-  assert.equal((await api('POST', '/api/connectors/bank/connect/answer', { n: s!.n, values: {} })).status, 400)
-  assert.equal((await api<ConnectorDetail>('DELETE', '/api/connectors/bank/connect')).json.link!.step, null)
+  assert.equal((await api('POST', '/api/connectors/dry/connect/answer', { n: s!.n, values: {} })).status, 400)
+  assert.equal((await api<ConnectorDetail>('DELETE', '/api/connectors/dry/connect')).json.link!.step, null)
   assert.equal((await api('POST', '/api/connectors/nope/connect')).status, 404)
 })
 
 test('tool policies: off hides the tool from agents, ask/allow ride on the tool', async () => {
-  await connectBank()
-  const names = async () => (await connectors.tools(['bank'])).map((t) => t.name)
-  assert.ok((await names()).includes('bank_get_balances'))
+  await connectTides()
+  const names = async () => (await connectors.tools(['tides'])).map((t) => t.name)
+  assert.ok((await names()).includes('tides_high_tide'))
 
-  const off = await api<ConnectorDetail>('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'off' })
+  const off = await api<ConnectorDetail>('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'off' })
   assert.equal(off.status, 200, off.text)
-  assert.equal(off.json.tools.find((t) => t.name === 'get_balances')?.policy, 'off', 'off tools are still listed for the owner')
-  assert.ok(!(await names()).includes('bank_get_balances'))
-  const all = (await api<ConnectorDetail>('GET', '/api/connectors/bank')).json
+  assert.equal(off.json.tools.find((t) => t.name === 'high_tide')?.policy, 'off', 'off tools are still listed for the owner')
+  assert.ok(!(await names()).includes('tides_high_tide'))
+  const all = (await api<ConnectorDetail>('GET', '/api/connectors/tides')).json
   assert.equal(all.toolCount, all.tools.length - 1)
 
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'ask' })
-  await api('PUT', '/api/connectors/bank/tools/list_accounts', { policy: 'allow' })
-  const tools = await connectors.tools(['bank'])
-  assert.equal(tools.find((t) => t.name === 'bank_get_balances')?.approval, 'ask')
-  assert.equal(tools.find((t) => t.name === 'bank_list_accounts')?.approval, 'allow')
+  await api('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'ask' })
+  await api('PUT', '/api/connectors/tides/tools/low_tide', { policy: 'allow' })
+  const tools = await connectors.tools(['tides'])
+  assert.equal(tools.find((t) => t.name === 'tides_high_tide')?.approval, 'ask')
+  assert.equal(tools.find((t) => t.name === 'tides_low_tide')?.approval, 'allow')
 
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'default' })
-  await api('PUT', '/api/connectors/bank/tools/list_accounts', { policy: 'default' })
-  assert.equal((await connectors.tools(['bank'])).find((t) => t.name === 'bank_get_balances')?.approval, undefined)
+  await api('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'default' })
+  await api('PUT', '/api/connectors/tides/tools/low_tide', { policy: 'default' })
+  assert.equal((await connectors.tools(['tides'])).find((t) => t.name === 'tides_high_tide')?.approval, undefined)
 
   // tools an open chat already holds follow the owner's later choices, and the chat's session key moves on
-  const held = (await connectors.tools(['bank'])).find((t) => t.name === 'bank_get_balances')!
-  const rev = connectors.revision('bank')
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'ask' })
+  const held = (await connectors.tools(['tides'])).find((t) => t.name === 'tides_high_tide')!
+  const rev = connectors.revision('tides')
+  await api('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'ask' })
   assert.equal(held.approval, 'ask')
-  assert.ok(connectors.revision('bank') > rev)
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'off' })
+  assert.ok(connectors.revision('tides') > rev)
+  await api('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'off' })
   const ctx = { signal: new AbortController().signal } as Parameters<typeof held.run>[1]
   const refused = await held.run({}, ctx)
   assert.equal(refused.isError, true)
   assert.match(JSON.stringify(refused.content), /turned off/)
-  await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'default' })
+  await api('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'default' })
   assert.equal(held.approval, undefined)
 
-  assert.equal((await api('PUT', '/api/connectors/bank/tools/nope', { policy: 'off' })).status, 404)
-  assert.equal((await api('PUT', '/api/connectors/bank/tools/get_balances', { policy: 'sometimes' })).status, 400)
+  assert.equal((await api('PUT', '/api/connectors/tides/tools/nope', { policy: 'off' })).status, 404)
+  assert.equal((await api('PUT', '/api/connectors/tides/tools/high_tide', { policy: 'sometimes' })).status, 400)
 })
 
 test('testing a connector: a real stdio round trip, and a clear message when it cannot start', async () => {
