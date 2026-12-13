@@ -146,11 +146,6 @@ export class RunFold {
     this.onAction?.(t.toolCallId, part)
   }
 
-  /** the action cards in this run's message so far */
-  actions(): ActionPart[] {
-    return this.parts.filter((p): p is ActionPart => p.type === 'action')
-  }
-
   /** this message came now, while it was at work */
   interject(messageId: string) {
     this.parts.push({ type: 'interjection', messageId })
@@ -198,10 +193,5 @@ export class RunFold {
       if (p.type === 'text') texts.unshift(p.text)
     }
     return texts.join('\n\n').trim()
-  }
-
-  /** true when the run called this tool (by clean name) */
-  usedTool(name: string): boolean {
-    return this.parts.some((p) => p.type === 'tool' && p.name === name)
   }
 }

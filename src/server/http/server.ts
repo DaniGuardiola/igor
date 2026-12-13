@@ -1,5 +1,5 @@
 // HTTP server: Hono app (auth, API, SSE, avatars, the web app) on 127.0.0.1, plus the live view
-// on its own host (settings().computer.viewHost): the same tunnel and Access app, but only the
+// on its own host (settings().computer.viewOrigin): the same tunnel and Access app, but only the
 // computer's web client is served there, and it is never served on igor's host. On this Mac the live
 // view has its own port (view.ts).
 import fs from 'node:fs'

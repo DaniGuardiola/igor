@@ -140,10 +140,11 @@ export async function isAuthorized(get: HeaderGetter, verifier: AccessVerifier):
   return (await authenticate(get, verifier)) !== null
 }
 
-/** The live view's host (settings().computer.viewHost)? Only the live view is served there. */
+/** The live view's host (settings().computer.viewOrigin)? Only the live view is served there. */
 export const isViewHost = (host: string | undefined | null) => {
   const h = hostName(host)
-  return !!h && h === settings().computer.viewHost.toLowerCase()
+  const { viewOrigin } = settings().computer
+  return !!h && URL.canParse(viewOrigin) && h === new URL(viewOrigin).hostname
 }
 
 /**

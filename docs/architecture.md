@@ -358,7 +358,7 @@ persistent profile and remote debugging on 9222, + `agent-browser`, + xdotool/sc
 `igor-computer-config` mounted at `/config` keeps everything (home, browser profile, installed tools).
 Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, proxied by igor (HTTP +
 WebSocket) on an origin of its own (`http/view.ts`): `http://localhost:7430/computer/` on the Mac
-(`computer.viewPort`, with the local key) and `https://<computer.viewHost>/computer/` behind Access.
+(`computer.viewPort`, with the local key) and `<computer.viewOrigin>/computer/` behind Access.
 Whoever watches, the screen stays 1440x900 at 96 DPI. Selkies' own drawer is off; igor adds a keyboard and a
 paste button to its page on touch screens (`computer/view-extras.ts`), and zoom: two fingers are igor's, one finger is
 Selkies' (`computer/view-zoom.ts`). That scales Selkies' container with a CSS transform, which works because its client
@@ -459,7 +459,7 @@ until the owner picks one.
   (`POST /api/service/sign-in-link`, with the key), which works once, within a minute, on this machine.
   Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.
 - The live view is served only on origins of its own (`127.0.0.1:7430` with the local key,
-  `computer.viewHost` behind Access), never on igor's, because the agents control what the container
+  `computer.viewOrigin` behind Access), never on igor's, because the agents control what the container
   serves. Cookies don't separate ports, so igor also refuses requests that another origin's page makes
   (`Sec-Fetch-Site`, `Origin`) and can't be framed (`frame-ancestors 'none'`), and its cookies are
   stripped before anything reaches the container. The frame it is in is sandboxed (`components/computer/view.ts`):
@@ -487,7 +487,7 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
 3. In Settings → Web access (`src/server/web-access.ts`), enter the address, and the one for the live view under
    **More**. Access's answer to a stranger names the team and the application, so the audience tag is only asked for when it
    doesn't (`POST /api/web-access/look`). They are `publicUrl`, `access.teamDomain` (with the scheme: it is the JWT
-   issuer), `access.aud`, `computer.viewHost` and `computer.viewOrigin` in `settings.json`, and count at once.
+   issuer), `access.aud` and `computer.viewOrigin` in `settings.json`, and count at once.
    All or none: without Access igor answers nobody from outside, so half of them is refused. The page asks the
    addresses like a stranger would: Access has to answer with its sign-in for that very application. Whether the
    tunnel reaches igor is known when somebody came through it ("Last opened").

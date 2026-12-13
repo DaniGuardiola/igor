@@ -33,7 +33,7 @@ const VIEW = 'igor-computer.example.org'
 // deployment settings (empty by default): the public host and the live view's own host
 updateSettings({
   publicUrl: 'https://igor.example.org',
-  computer: { ...settings().computer, viewHost: VIEW, viewOrigin: `https://${VIEW}` },
+  computer: { ...settings().computer, viewOrigin: `https://${VIEW}` },
 })
 
 before(async () => {

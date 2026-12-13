@@ -38,7 +38,6 @@ export const paths = {
   logs: path.join(IGOR_HOME, 'logs'),
   /** everything igor says, and in the background what crashes it */
   log: path.join(IGOR_HOME, 'logs', 'igor.log'),
-  providers: path.join(IGOR_HOME, 'providers'),
   /** Colima's and Lima's home: igor's VM, apart from the person's own Colima and gone with igor's home */
   vm: path.join(IGOR_HOME, 'vm'),
   /** the docker CLI's config (the context of igor's VM), so ~/.docker is never touched */
@@ -96,9 +95,7 @@ export interface Settings {
      * igor shows it to people on viewPort. igor takes another one by itself when something else has it.
      */
     streamPort: number
-    /** Host the live view is served on through the tunnel (its own origin, so container content never runs as igor's origin) */
-    viewHost: string
-    /** Origin of the live view (https://<viewHost>); the web app embeds `${viewOrigin}/computer/` */
+    /** The live view's address through the tunnel: an origin of its own, so container content never runs as igor's. The web app embeds `${viewOrigin}/computer/` */
     viewOrigin: string
   }
   /** where igor's own backups go (backups/backups.ts); empty = none are made */
@@ -112,7 +109,7 @@ export interface Settings {
   }
 }
 
-// Deployment-specific values (public URL, Cloudflare Access, the live view's host) are empty here and
+// Deployment-specific values (public URL, Cloudflare Access, the live view's address) are empty here and
 // set in settings.json; publicUrl falls back to igor on this Mac.
 const defaults: Settings = {
   port: 7420,
@@ -135,7 +132,6 @@ const defaults: Settings = {
     vm: { cpus: 0, memoryGiB: 0, diskGiB: 0 },
     viewPort: 7430,
     streamPort: 7431,
-    viewHost: '',
     viewOrigin: '',
   },
   backups: { folder: '' },
@@ -171,7 +167,7 @@ export function writeAtomic(file: string, content: string, mode = 0o644) {
 }
 
 export function ensureHome() {
-  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.plugins, paths.channels, paths.files, paths.logs, paths.providers]) {
+  for (const dir of [paths.home, paths.secrets, paths.shared, paths.agents, paths.connectors, paths.plugins, paths.channels, paths.files, paths.logs]) {
     fs.mkdirSync(dir, { recursive: true })
   }
   fs.chmodSync(paths.home, 0o700)

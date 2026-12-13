@@ -20,7 +20,7 @@ let lastWsHeaders: http.IncomingHttpHeaders = {}
 // deployment settings (empty by default): the public host and the live view's own host
 updateSettings({
   publicUrl: 'https://igor.example.org',
-  computer: { ...settings().computer, viewHost: 'igor-computer.example.org', viewOrigin: 'https://igor-computer.example.org' },
+  computer: { ...settings().computer, viewOrigin: 'https://igor-computer.example.org' },
 })
 
 const listen = (srv: http.Server) => new Promise<number>((r) => srv.listen(0, '127.0.0.1', () => r((srv.address() as AddressInfo).port)))
