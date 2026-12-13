@@ -4,16 +4,19 @@
 // per call.
 import fs from 'node:fs'
 import path from 'node:path'
-import { paths } from '../config'
-import { broken, connectorDir, errMsg, fail, json, needsSetup, ready, signedOut, type ConnectorDef, type NativeTool } from './common'
-import { download, FIND_MY_TOOLS, findHubPlan, findHubRuntime, findPython, installFindHub, realRunner, type FindHubLayout } from './install'
-import { childEnv, run } from './proc'
-import { logger } from '../log'
-import { ownerName } from '../owner'
+import { paths } from '@server/config'
+import { broken, builtin, connectorDir, errMsg, fail, json, needsSetup, ready, signedOut, type NativeTool } from '@server/connectors/common'
+import { download, realRunner } from '@server/connectors/install'
+import { childEnv, run } from '@server/connectors/proc'
+import { logger } from '@server/log'
+import { ownerName } from '@server/owner'
+import icon from './icon.svg' with { type: 'text' }
+import manifest from './igor.json'
+import { FIND_MY_TOOLS, findHubPlan, findHubRuntime, findPython, installFindHub, type FindHubLayout } from './install'
 
 const log = logger('connectors')
 const ID = 'findhub'
-const HELPER = path.join(paths.helpers, 'findhub-helper')
+const HELPER = path.join(paths.repo, 'plugins/findhub/findhub-helper')
 const WORKER = path.join(HELPER, 'worker.py')
 const layout = (): FindHubLayout => ({ dir: connectorDir(ID), requirements: path.join(HELPER, 'requirements.txt') })
 
@@ -57,16 +60,14 @@ async function invoke(mode: 'list' | 'locate' | 'ring' | 'stop', deviceId: strin
   }
 }
 
-function tool(name: string, mode: 'list' | 'locate' | 'ring' | 'stop', description: string, effect: NativeTool['effect']): NativeTool {
+function tool(name: string, mode: 'list' | 'locate' | 'ring' | 'stop', description: string): NativeTool {
   return {
     name,
     description,
-    effect,
     inputSchema:
       mode === 'list'
         ? { type: 'object', properties: {}, additionalProperties: false }
         : { type: 'object', properties: { deviceId: { type: 'string', description: 'from findhub_list_devices' } }, required: ['deviceId'], additionalProperties: false },
-    describe: mode === 'ring' ? () => 'Ring a tracker' : undefined,
     async run(args, ctx) {
       try {
         if (mode !== 'list' && (typeof args?.deviceId !== 'string' || !args.deviceId)) return fail('Pass deviceId from findhub_list_devices.')
@@ -81,20 +82,18 @@ function tool(name: string, mode: 'list' | 'locate' | 'ring' | 'stop', descripti
 }
 
 const findhubTools = (): NativeTool[] => [
-  tool('list_devices', 'list', `List the Find Hub trackers (tags) on ${ownerName()}'s Google account, with ids. If two names could match, ask which one.`, 'read'),
+  tool('list_devices', 'list', `List the Find Hub trackers (tags) on ${ownerName()}'s Google account, with ids. If two names could match, ask which one.`),
   tool(
     'locate_device',
     'locate',
     'Last reported locations of a tracker: when and where a nearby phone saw it, accuracy and a map link. Not live GPS; no location means unknown. Takes up to a minute.',
-    'read',
   ),
   tool(
     'ring_device',
     'ring',
     `Make a tracker play a sound (only when ${ownerName()} wants it). Needs an Android phone on the same account nearby; "requested" means the command went out, not that it rang.`,
-    'write',
   ),
-  tool('stop_ringing', 'stop', 'Stop a tracker sound.', 'write'),
+  tool('stop_ringing', 'stop', 'Stop a tracker sound.'),
 ]
 
 const credentials = () => path.join(connectorDir(ID), 'credentials.json')
@@ -109,12 +108,7 @@ function signedIn(): { name: string | null } | null {
   }
 }
 
-export const findhub: ConnectorDef = {
-  id: ID,
-  name: 'Find Hub',
-  description: 'Your Google Find Hub tracker tags (unofficial).',
-  icon: 'map-pin',
-  via: `${FIND_MY_TOOLS.name} (unofficial)`,
+export const findhub = builtin(manifest, icon, {
   available: () => fs.existsSync(credentials()),
   async connect(flow) {
     const account = signedIn()
@@ -140,4 +134,4 @@ export const findhub: ConnectorDef = {
     return ready
   },
   native: { tools: findhubTools },
-}
+})

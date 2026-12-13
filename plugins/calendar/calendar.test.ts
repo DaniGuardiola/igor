@@ -4,9 +4,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { FlowStep } from '@shared/types'
-import { Flow } from '../flow'
-import { calendar } from './calendar'
-import { connectorDir } from './common'
+import { Flow } from '@server/flow'
+import { calendar } from '.'
+import { connectorDir } from '@server/connectors/common'
 
 const dir = connectorDir('calendar')
 const runtime = path.join(dir, 'runtime')

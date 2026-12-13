@@ -1,0 +1,78 @@
+{
+  "id": "beeper",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Beeper",
+  "about": "Your chats on WhatsApp, Signal, Telegram, iMessage and more, through the Beeper app.",
+  "category": "chat",
+  "via": "the Beeper app",
+  "noun": "chats",
+  "try": "Did anyone message me that I forgot to answer?",
+  "builtin": true,
+  "tools": {
+    "search": "read",
+    "get_accounts": "read",
+    "get_chat": "read",
+    "search_chats": "read",
+    "list_messages": "read",
+    "search_messages": {
+      "effect": "read",
+      "about": "Search messages across chats. query matches literal words, not meaning: every word must appear, so use one or two words people actually type (dinner, not dinner plans). Without query, only the filters apply (chatIDs, accountIDs, sender \"me\"/\"others\", dateAfter/dateBefore ISO, mediaTypes). Pass chatIDs when you know them (search_chats finds chats). Returns messages and their chats; history can be incomplete, say so instead of claiming you searched everything."
+    },
+    "search_contacts": "read",
+    "download_attachment": "read",
+    "send_message": {
+      "effect": "external",
+      "said": ["Sending a message", "Sent a message"]
+    },
+    "edit_message": "external",
+    "start_chat": {
+      "effect": "external",
+      "said": ["Starting a chat", "Started a chat"]
+    },
+    "react": {
+      "effect": "external",
+      "said": ["Reacting to a message", "Reacted to a message"]
+    },
+    "upload_file": "write",
+    "archive_chat": "write",
+    "set_chat_reminder": "write",
+    "clear_chat_reminder": "write",
+    "delete_message": "destructive",
+    "focus_app": "off",
+    "search_docs": "off"
+  },
+  "watch": {
+    "what": "new chat message (WhatsApp, Signal, Telegram, … via Beeper)",
+    "match": {
+      "chat": {
+        "in": ["chatName", "chatId"],
+        "help": "chat name (or chat id), e.g. \"Mum\""
+      },
+      "chatId": {
+        "in": ["chatId"],
+        "exact": true,
+        "help": "exact chat id from beeper_search_chats"
+      },
+      "sender": {
+        "in": ["senderName", "senderId"],
+        "help": "sender name, for one person in a group"
+      },
+      "from": {
+        "in": ["senderName", "senderId"],
+        "help": "same as sender"
+      },
+      "text": {
+        "in": ["text"],
+        "help": "words in the message"
+      },
+      "textContains": {
+        "in": ["text"],
+        "help": "same as text"
+      }
+    },
+    "example": {
+      "chat": "Mum"
+    }
+  }
+}

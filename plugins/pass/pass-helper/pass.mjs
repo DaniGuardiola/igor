@@ -4,7 +4,7 @@
 // Env: PASS_CLI_BIN (absolute path of pass-cli); PASS_MCP_DIR (the proton-pass-community-mcp
 // package that igor downloaded and built when it was connected; it isn't shipped with igor);
 // PASS_OVER (how pass-cli says the sign-in is over) and PASS_SIGNED_OUT (what assistants hear then);
-// and everything pass-cli needs to use igor's own sign-in (pass.ts).
+// and everything pass-cli needs to use igor's own sign-in (../index.ts).
 process.env.ALLOW_WRITE = '1'
 process.argv = process.argv.slice(0, 2)
 const { pathToFileURL } = await import('node:url')

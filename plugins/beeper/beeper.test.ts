@@ -1,17 +1,17 @@
 // Connecting Beeper with its person's OK, against a stand-in for the Beeper app and for the browser.
-import { makeServices } from '../threads/testkit'
+import { makeServices } from '@server/threads/testkit'
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { ConnectorInfo } from '@shared/types'
-import { apps, browser } from '../open-browser'
-import type { ConnectorsService } from '../services'
-import { approve } from './approve'
-import { beeper, linkedFrom, ports } from './beeper'
-import { readLinked, readValues } from './common'
-import { createConnectors } from './connectors'
+import { apps, browser } from '@server/open-browser'
+import type { ConnectorsService } from '@server/services'
+import { approve } from '@server/connectors/approve'
+import { beeper, linkedFrom, ports } from '.'
+import { readLinked, readValues } from '@server/connectors/common'
+import { createConnectors } from '@server/connectors/connectors'
 
 const real = { browse: browser.open, ...apps, first: ports.first, last: ports.last }
 const DAY = 24 * 3600
@@ -158,7 +158,7 @@ test('each thing in the way is a step of its own, then a yes connects it', async
   await step('Let apps into Beeper')
   state = 'in'
   await until((d) => d.state !== 'disabled' && !d.link!.step)
-  assert.deepEqual(readLinked('beeper'), { account: 'sam@example.com', extra: 'WhatsApp and Signal' })
+  assert.deepEqual(readLinked('beeper'), { account: 'sam@example.com', extra: 'WhatsApp and Signal', matrixId: '@sam:beeper.com' })
   assert.deepEqual(readValues('beeper'), { token: good[0] })
   assert.equal(new URL(opened[1]).searchParams.get('redirect_uri'), redirects[0])
   await assert.rejects(fetch(redirects[0]), 'nobody listens for an answer any more')
@@ -231,12 +231,13 @@ test('what a working one says about itself, and what one that doesn’t work nee
 
 test('whose Beeper it is, as far as it says', () => {
   const on = (network: string, status = 'connected') => ({ accountID: network, network, status })
-  assert.deepEqual(linkedFrom([], {}), { account: null, extra: null })
+  assert.deepEqual(linkedFrom([], {}), { account: null, extra: null, matrixId: null })
   assert.deepEqual(
     linkedFrom([{ accountID: 'matrix', user: { id: '@sam:beeper.com' } }, on('WhatsApp'), on('WhatsApp'), on('Signal', 'reconnect_required'), on('Slack', 'disabled')], { scope: 'read write' }),
     {
       account: '@sam:beeper.com',
       extra: 'WhatsApp · Signal disconnected',
+      matrixId: '@sam:beeper.com',
     },
   )
   assert.equal(

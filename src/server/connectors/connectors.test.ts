@@ -1,29 +1,40 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { bank, Banking, BankError, jwt, Store } from './bank'
-import { copyDownload, newMessageEvents, pollMessages, type BeeperCheckpoint, type BeeperSearchPage } from './beeper'
-import { effectFor, fillApproval, mcpRegistryTimeout, nativeTimeouts, trimDescription, withDeadline } from './connectors'
-import { driveTools, summarize } from './drive'
-import { groupIds, mailEvent, parseId } from './mail'
-import type { ConnectorEvent } from '../services'
+import { effectOf, fillApproval, fillLine, mcpRegistryTimeout, nativeTimeouts, trimDescription, withDeadline } from './connectors'
+import { Manifest } from '@shared/plugin'
 import { Flow } from '../flow'
 import { connectorDir, type McpSpec } from './common'
-import { findhub } from './findhub'
-import type { McpTool } from './mcp-client'
-import { resolveBin } from './proc'
+import { driveTools } from '../../../plugins/drive'
+import { findhub } from '../../../plugins/findhub'
 
-test('effects: explicit map, then annotations, then external', () => {
-  const spec = { effects: { send: 'external', list: 'read' }, launch: () => ({}) as never } as McpSpec
-  const t = (name: string, annotations?: McpTool['annotations']): McpTool => ({ name, description: '', inputSchema: { type: 'object' }, annotations })
-  assert.equal(effectFor(spec, t('list', { destructiveHint: true })), 'read')
-  assert.equal(effectFor(spec, t('peek', { readOnlyHint: true })), 'read')
-  assert.equal(effectFor(spec, t('nuke', { destructiveHint: true })), 'destructive')
-  assert.equal(effectFor(spec, t('mystery')), 'external')
+test('what a tool does: the manifest, else what its server says, and what nobody looked at asks', () => {
+  const plugin = {
+    manifest: Manifest.parse({ id: 'x', version: '1.0.0', api: 1, name: 'X', about: 'X.', category: 'other', builtin: true, tools: { list: 'read', send: { effect: 'external' }, wipe: 'off' } }),
+  }
+  assert.equal(effectOf(plugin, { name: 'list', annotations: { destructiveHint: true } }), 'read')
+  assert.equal(effectOf(plugin, { name: 'send', annotations: { readOnlyHint: true } }), 'external')
+  assert.equal(effectOf(plugin, { name: 'wipe' }), 'off')
+  assert.equal(effectOf(plugin, { name: 'peek', annotations: { readOnlyHint: true } }), 'read')
+  assert.equal(effectOf(plugin, { name: 'add', annotations: { destructiveHint: false } }), 'external')
+  assert.equal(effectOf(plugin, { name: 'mystery' }), 'destructive')
+  assert.equal(effectOf(plugin, { name: 'constructor' }), 'destructive')
+
+  const own = { manifest: null }
+  assert.equal(effectOf(own, { name: 'peek', annotations: { readOnlyHint: true } }), 'read')
+  assert.equal(effectOf(own, { name: 'nuke', annotations: { destructiveHint: true } }), 'destructive')
+  assert.equal(effectOf(own, { name: 'mystery' }), 'external')
+})
+
+test('the line of an approval card takes the arguments as they are', () => {
+  assert.equal(fillLine('Comment: {body}', { body: 'So {other}\nand  more', other: 'no' }), 'Comment: So {other} and more')
+  assert.equal(fillLine('To {to}: {n}, {gone}, {constructor}', { to: ['Ana', 'Bo'], n: 0 }), 'To Ana, Bo: 0, …, …')
+  assert.equal(fillLine('{body}', { body: 'x'.repeat(500) }).length, 120)
+  assert.equal(fillLine('Ring a tracker', null), 'Ring a tracker')
 })
 
 test('trimDescription cuts at a sentence', () => {
@@ -41,80 +52,6 @@ test('fillApproval answers the allow option, refuses free-text forms', () => {
   assert.equal(fillApproval({ type: 'object', properties: { password: { type: 'string' } }, required: ['password'] }), null)
   assert.equal(fillApproval({ type: 'object', properties: { d: { type: 'string', enum: ['No', 'Cancel'] } } }), null)
   assert.deepEqual(fillApproval(undefined), {})
-})
-
-test('mail ids parse and group by folder', () => {
-  assert.deepEqual(parseId('INBOX:12'), { folder: 'INBOX', uid: 12 })
-  assert.deepEqual(parseId('Folders/a:b:7'), { folder: 'Folders/a:b', uid: 7 })
-  assert.throws(() => parseId('12'), /message id/)
-  assert.throws(() => parseId('INBOX:x'), /message id/)
-  assert.throws(() => parseId(undefined), /message id/)
-  const g = groupIds(['INBOX:1', 'INBOX:2', 'Archive:3'])
-  assert.deepEqual(
-    [...g.entries()],
-    [
-      ['INBOX', [1, 2]],
-      ['Archive', [3]],
-    ],
-  )
-  assert.throws(() => groupIds([]), /at least one/)
-})
-
-test('mailEvent summarises new mail and ignores own address', () => {
-  const headers = Buffer.from('References: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n')
-  const ev = mailEvent(
-    {
-      uid: 9,
-      envelope: { from: [{ name: 'Zoë Müller', address: 'Zoe@Example.com' }], to: [{ address: 'me@example.com' }], subject: 'Friday dinner', messageId: '<m@x>' },
-      internalDate: new Date('2026-12-06T10:00:00Z'),
-      headers,
-    },
-    'All Mail',
-    'me@example.com',
-  )!
-  assert.equal(ev.kind, 'email-received')
-  assert.equal(ev.summary, 'Email from Zoë Müller: Friday dinner')
-  assert.equal(ev.data.id, 'All Mail:9')
-  assert.equal(ev.data.fromAddress, 'zoe@example.com')
-  assert.deepEqual(ev.data.references, ['<a@x>', '<b@x>'])
-  assert.equal(mailEvent({ uid: 10, envelope: { from: [{ address: 'ME@example.com' }], subject: 'x' } }, 'All Mail', 'me@example.com'), null)
-  assert.equal(mailEvent({ uid: 11, envelope: {} }, 'All Mail', 'me@example.com'), null)
-})
-
-test('beeper events skip own, deleted, reactions, seen and old messages', () => {
-  const since = Date.parse('2026-12-06T10:00:00Z')
-  const page = {
-    items: [
-      { id: '1', chatID: 'c1', senderName: 'Mum', timestamp: '2026-12-06T10:05:00Z', type: 'TEXT', text: 'Hi' },
-      { id: '2', chatID: 'c1', senderName: 'Sam', timestamp: '2026-12-06T10:06:00Z', type: 'TEXT', text: 'mine', isSender: true },
-      { id: '3', chatID: 'c2', senderName: 'Pablo', timestamp: '2026-12-06T10:07:00Z', type: 'REACTION', text: '👍' },
-      { id: '4', chatID: 'c2', senderName: 'Pablo', timestamp: '2026-12-06T10:07:00Z', type: 'TEXT', text: 'seen before' },
-      { id: '5', chatID: 'c2', senderName: 'Pablo', timestamp: '2026-12-06T09:00:00Z', type: 'TEXT', text: 'too old' },
-      { id: '6', chatID: 'c2', senderName: 'Pablo', timestamp: '2026-12-06T10:08:00Z', type: 'IMAGE', text: '', attachments: [{ type: 'img', fileName: 'a.jpg' }] },
-    ],
-    chats: { c1: { title: 'Mum', type: 'single', network: 'WhatsApp' }, c2: { title: 'Family', type: 'group' } },
-  }
-  const evs = newMessageEvents(page, new Set(['4']), since)
-  assert.deepEqual(
-    evs.map((e) => e.data.messageId),
-    ['1', '6'],
-  )
-  assert.equal(evs[0].summary, 'Message from Mum: Hi')
-  assert.equal(evs[0].data.chatName, 'Mum')
-  assert.equal(evs[1].summary, 'Message from Pablo in Family: [image]')
-  assert.equal((evs[1].data.attachments as unknown[]).length, 1)
-})
-
-test('drive summarize keeps the useful fields', () => {
-  assert.deepEqual(summarize({ name: { ok: true, value: 'a.pdf' }, type: 'file', totalStorageSize: 10, mediaType: 'application/pdf', modificationTime: 't', isShared: true }), {
-    name: 'a.pdf',
-    type: 'file',
-    size: 10,
-    mime: 'application/pdf',
-    modified: 't',
-    shared: true,
-  })
-  assert.equal(summarize({ name: { ok: false }, type: 'folder' }).name, '(name not readable)')
 })
 
 test('bank: jwt signs with RS256; client maps errors without leaking bodies', async () => {
@@ -179,10 +116,6 @@ test('what igor can’t sign in to itself shows up, and connects, only with what
   fs.rmSync(connectorDir('bank'), { recursive: true })
 })
 
-test('the Find Hub worker is Python that can be read', { skip: !resolveBin('python3') }, () => {
-  execFileSync(resolveBin('python3')!, ['-I', '-c', 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf8").read())', path.join(import.meta.dirname, 'findhub-helper/worker.py')])
-})
-
 test('bank transactions page with cursors and dedupe', async () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-bank-'))
@@ -230,31 +163,8 @@ test('withDeadline: result, timeout, abort, thrown errors', async () => {
   assert.equal(thrown.isError, true)
 })
 
-test('beeper downloads are copied into igor files', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-bp-'))
-  const src = path.join(dir, 'cache-blob')
-  fs.writeFileSync(src, 'jpegbytes')
-  const out = path.join(dir, 'out')
-  fs.mkdirSync(out)
-  const r = copyDownload(
-    {
-      content: [
-        { type: 'text', text: `Saved to: ${src}\nFile name: photo 1.jpg\nType: image/jpeg` },
-        { type: 'image', data: 'AA', mimeType: 'image/jpeg' },
-      ],
-    },
-    () => out,
-  )
-  const text = (r.content[0] as { text: string }).text
-  assert.match(text, new RegExp(`Saved to: ${path.join(out, 'photo 1.jpg')}`))
-  assert.equal(fs.readFileSync(path.join(out, 'photo 1.jpg'), 'utf8'), 'jpegbytes')
-  assert.equal(r.content[1].type, 'image')
-  assert.deepEqual(copyDownload({ content: [{ type: 'text', text: 'no file here' }] }, () => out).content, [{ type: 'text', text: 'no file here' }])
-  fs.rmSync(dir, { recursive: true, force: true })
-})
-
 test('connector tools get a registry timeout at least their own deadline', () => {
-  const spec = { effects: {}, launch: () => ({}) as never } as McpSpec
+  const spec: McpSpec = { launch: () => ({}) as never }
   assert.ok(mcpRegistryTimeout(spec) > 120_000, 'above the MCP request deadline')
   assert.ok(mcpRegistryTimeout({ ...spec, timeoutMs: 600_000 }) > 600_000)
   const def = nativeTimeouts({})
@@ -267,52 +177,4 @@ test('connector tools get a registry timeout at least their own deadline', () =>
     assert.ok(t.registry > t.deadline)
   }
   assert.equal(tools.find((x) => x.name === 'list')!.timeoutMs, undefined)
-})
-
-/** Fake Beeper search: filters by dateAfter/dateBefore, pages newest-first with an offset cursor. */
-function fakeBeeper(all: { id: string; timestamp: string }[]) {
-  const calls: URLSearchParams[] = []
-  const fetchPage = async (q: URLSearchParams): Promise<BeeperSearchPage> => {
-    calls.push(q)
-    const after = Date.parse(q.get('dateAfter')!)
-    const before = q.get('dateBefore') ? Date.parse(q.get('dateBefore')!) : Infinity
-    const hits = all.filter((m) => Date.parse(m.timestamp) > after && Date.parse(m.timestamp) < before).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
-    const start = q.get('cursor') ? Number(q.get('cursor')) : 0
-    const items = hits.slice(start, start + 20).map((m) => ({ ...m, chatID: 'c1', senderName: 'Mum', type: 'TEXT', text: m.id }))
-    const end = start + items.length
-    return { items, chats: { c1: { title: 'Mum', type: 'single' } }, hasMore: end < hits.length, oldestCursor: String(end) }
-  }
-  return { fetchPage, calls }
-}
-
-test('beeper catches up across polls when more than 100 messages arrived while it was away', async () => {
-  const t0 = Date.parse('2026-12-06T08:00:00Z')
-  const msgs = Array.from({ length: 230 }, (_, i) => ({ id: `m${i}`, timestamp: new Date(t0 + i * 60_000).toISOString() }))
-  const { fetchPage } = fakeBeeper(msgs)
-  const got: string[] = []
-  const emit = (e: ConnectorEvent) => got.push(String(e.data.messageId))
-  let cp: BeeperCheckpoint = { since: new Date(t0 - 60_000).toISOString(), seen: [] }
-  let now = t0 + 230 * 60_000
-  cp = await pollMessages(cp, now, fetchPage, emit)
-  assert.equal(got.length, 100, 'first poll reads the page cap')
-  assert.equal(got.at(-1), 'm229', 'newest last')
-  assert.ok(cp.backfill?.length, 'remembers the stretch it could not read')
-  for (let i = 0; i < 3 && cp.backfill; i++) {
-    now += 30_000
-    cp = await pollMessages(cp, now, fetchPage, emit)
-  }
-  assert.equal(cp.backfill, undefined, 'backfill finished')
-  assert.equal(new Set(got).size, 230, 'every message once')
-  assert.equal(got.length, 230, 'no duplicates')
-})
-
-test('beeper poll without a backlog keeps the plain checkpoint', async () => {
-  const t0 = Date.parse('2026-12-06T08:00:00Z')
-  const { fetchPage, calls } = fakeBeeper([{ id: 'a', timestamp: new Date(t0 + 1000).toISOString() }])
-  const got: string[] = []
-  const cp = await pollMessages({ since: new Date(t0).toISOString(), seen: [] }, t0 + 30_000, fetchPage, (e) => got.push(String(e.data.messageId)))
-  assert.deepEqual(got, ['a'])
-  assert.equal(calls.length, 1)
-  assert.equal(cp.backfill, undefined)
-  assert.deepEqual(cp.seen, ['a'])
 })

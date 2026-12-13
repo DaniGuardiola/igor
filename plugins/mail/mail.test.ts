@@ -1,6 +1,6 @@
 // Proton Mail through Proton Mail Bridge, against a stand-in for it (IMAP and SMTP with a certificate of its own) and for
 // what the Mac says about running programs.
-import { makeServices } from '../threads/testkit'
+import { makeServices } from '@server/threads/testkit'
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -10,12 +10,12 @@ import os from 'node:os'
 import path from 'node:path'
 import tls from 'node:tls'
 import type { ConnectorInfo } from '@shared/types'
-import { apps } from '../open-browser'
-import type { ConnectorsService } from '../services'
+import { apps } from '@server/open-browser'
+import type { ConnectorsService } from '@server/services'
 import { findBridge, mac, type Place } from './bridge'
-import { readValues } from './common'
-import { createConnectors } from './connectors'
-import { imapClient, mail } from './mail'
+import { readValues } from '@server/connectors/common'
+import { createConnectors } from '@server/connectors/connectors'
+import { imapClient, mail } from '.'
 
 interface Cert {
   key: string

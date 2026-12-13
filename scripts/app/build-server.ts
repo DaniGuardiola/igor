@@ -148,7 +148,9 @@ async function main() {
   copy(path.join(ROOT, 'prompts'), 'prompts')
   // with its Dockerfile: the image's name is a hash of these files
   copy(path.join(ROOT, 'computer'), 'computer')
-  for (const helper of ['pass-helper', 'findhub-helper', 'node-bin']) copy(path.join(ROOT, 'src/server/connectors', helper), `connectors/${helper}`)
+  copy(path.join(ROOT, 'src/server/connectors/node-bin'), 'connectors/node-bin')
+  // what built-in plugins run as a process of its own
+  for (const helper of ['plugins/pass/pass-helper', 'plugins/findhub/findhub-helper']) copy(path.join(ROOT, helper), helper)
 
   copy(path.join(ROOT, 'LICENSE'), 'LICENSE')
   // Tailwind's stylesheet and the fonts end up in the CSS, which has no list of modules

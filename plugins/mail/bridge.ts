@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process'
 import net from 'node:net'
 import tls from 'node:tls'
-import { apps } from '../open-browser'
+import { apps } from '@server/open-browser'
 
 export const BRIDGE = { id: 'com.protonmail.bridge', file: 'Proton Mail Bridge' }
 export const HOST = '127.0.0.1'

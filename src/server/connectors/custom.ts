@@ -25,7 +25,6 @@ export interface CustomRow {
   id: string
   name: string
   description: string
-  icon: string
   created_at: string
 }
 
@@ -45,13 +44,17 @@ const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
 /** an HTTP header name: the RFC 9110 token characters (the web form checks the same set) */
 const HEADER_KEY = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
-/** "My Notes" → "mynotes"; "Notes" twice → "notes", "notes2". `taken` says whether an id is already used. */
-export function slugId(name: string, taken: (id: string) => boolean): string {
-  let base = name
+/** "My Notes" → "mynotes"; empty when nothing of it can be in an id */
+export const idFrom = (name: string) =>
+  name
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '')
+
+/** The id for a connector with this name; "Notes" twice → "notes", "notes2". `taken` says whether an id is already used. */
+export function slugId(name: string, taken: (id: string) => boolean): string {
+  let base = idFrom(name)
   if (!base) base = 'custom'
   if (!/^[a-z]/.test(base)) base = `c${base}`
   base = base.slice(0, LIMITS.id)
@@ -239,14 +242,15 @@ export function transportHealth(t: SavedTransport | null): Health {
   }
 }
 
-/** A runtime ConnectorDef for a saved custom connector (effects unknown: annotations, then 'external'). */
+/** A runtime ConnectorDef for a saved custom connector (what its tools do: effectOf). */
 export function customDef(row: CustomRow): ConnectorDef {
   const id = row.id
   return {
     id,
     name: row.name,
     description: row.description,
-    icon: row.icon || 'plug',
+    manifest: null,
+    icon: null,
     async health() {
       return transportHealth(readTransport(id))
     },
@@ -257,7 +261,6 @@ export function customDef(row: CustomRow): ConnectorDef {
         return launchFor(t)
       },
       timeoutMs: 120_000,
-      effects: {},
     },
   }
 }

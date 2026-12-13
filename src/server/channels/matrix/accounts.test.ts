@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { FlowStep } from '@shared/types'
 import { settings, updateSettings } from '../../config'
+import { writeLinked } from '../../connectors/common'
 import { getDb } from '../../db'
 import { createMatrix } from './matrix'
 import type { MatrixSession } from './client'
@@ -54,12 +55,10 @@ function homeservers(opts: { ways?: string[] } = {}) {
   return { fetch: fetchImpl, calls, signedIn, tokens, down, chats, gone: () => calls.filter((c) => c.path === '/logout').map((c) => c.auth) }
 }
 
-let beeper: string | null = null
 function setup(hs = homeservers(), crossSign: (password: string | null) => void = () => {}) {
   const k = makeServices()
   const closed = { n: 0 }
   const matrix = createMatrix(k.s, {
-    beeperId: () => beeper,
     accountDeps: {
       fetch: hs.fetch,
       openSession: async (o) => {
@@ -124,7 +123,7 @@ const folders = () => (fs.existsSync(path.join(testHome, 'channels')) ? fs.readd
 
 test('the first time: whose ID it is, then an account made on matrix.org', async () => {
   const t = setup()
-  beeper = '@sma:example.org'
+  writeLinked('beeper', { account: null, matrixId: '@sma:example.org' })
   try {
     t.matrix.setup.start(ORIGIN)
     const ID = 'Your Matrix ID'
