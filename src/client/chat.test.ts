@@ -98,6 +98,7 @@ beforeEach(async () => {
       return () => {}
     },
     error() {},
+    undo() {},
     store: { get: () => null, set() {} },
   })
   globalThis.fetch = (async (url: string, init: RequestInit) => {

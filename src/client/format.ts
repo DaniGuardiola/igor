@@ -57,6 +57,9 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
   return Math.abs(days) <= 6 ? `${weekday(d)} ${time}` : date(d, today)
 }
 
+/** For what has happened: never "in a moment", also when igor's clock is a little ahead, or `now` is from a while ago. */
+export const formatAgo = (iso: string | null | undefined, now = Date.now()) => formatRelative(iso, Math.max(now, Date.parse(iso ?? '') || 0))
+
 /** "Today", "Today 18:00", "Friday" (the next one), "3 Dec" */
 export function formatDue(due: string, zone: string, now = Date.now()): string {
   const d = parseDue(due, zone)
