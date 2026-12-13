@@ -115,7 +115,8 @@ export function fileRoutes(app: Hono) {
     // like the real one: what's in a file does nothing by itself (a PDF's viewer doesn't work in a sandbox)
     const csp: Record<string, string> =
       f.mime === 'application/pdf' ? {} : { 'content-security-policy': "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'" }
-    return new Response(f.bytes as BodyInit, { headers: { 'content-type': f.mime, 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, ...csp } })
+    const type = /^text\/(?!html)/.test(f.mime) ? 'text/plain; charset=utf-8' : f.mime
+    return new Response(f.bytes as BodyInit, { headers: { 'content-type': type, 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, ...csp } })
   })
   app.post('/api/transcribe', async (c) => {
     await new Promise((r) => setTimeout(r, 800))

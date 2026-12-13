@@ -33,6 +33,12 @@ export const PICTURE_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
 }
 
+/**
+ * Nobody frames igor: not even the live view, which is another port of the same host on this Mac. And no picture comes from
+ * elsewhere: its address could carry away what an assistant was tricked into putting there.
+ */
+const PAGE_POLICY = "frame-ancestors 'none'; img-src 'self' data: blob:"
+
 /** Stream a file from disk as a Response. */
 export function fileResponse(file: string, headers: Record<string, string> = {}, method = 'GET'): Response {
   const st = fs.statSync(file)
@@ -75,6 +81,5 @@ export function serveWeb(urlPath: string, method: string): Response | null {
   if (rel.startsWith('/assets/') || /\.(js|css|map|png|svg|ico|woff2?)$/.test(rel)) return new Response('Not found', { status: 404 })
   const index = path.join(root, 'index.html')
   if (!fs.existsSync(index)) return new Response(NOT_BUILT, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } })
-  // nobody frames igor: not even the live view, which is another port of the same host on this Mac
-  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "frame-ancestors 'none'" }, method)
+  return fileResponse(index, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': PAGE_POLICY }, method)
 }

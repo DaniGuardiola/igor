@@ -476,12 +476,26 @@ test('files upload, download with safe headers, and the size cap', async () => {
   const down = await fetch(base + `/api/files/${file.id}`, { headers: K })
   assert.equal(down.headers.get('content-type'), 'application/pdf')
   assert.match(down.headers.get('content-disposition')!, /^inline; filename\*=UTF-8''Bill%20\(march\)\.pdf$/)
-  assert.match(down.headers.get('content-security-policy')!, /sandbox/)
+  // the browser's viewer doesn't work in a sandbox
+  assert.equal(down.headers.get('content-security-policy'), null)
   assert.deepEqual([...new Uint8Array(await down.arrayBuffer())], [1, 2, 3])
-  const html = new FormData()
-  html.append('file', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 'x.html')
-  const h = await (await fetch(base + '/api/files', { method: 'POST', body: html, headers: K })).json()
-  assert.match((await fetch(base + `/api/files/${h.id}`, { headers: K })).headers.get('content-disposition')!, /^attachment/)
+  const kinds: [string, string, string, RegExp][] = [
+    ['x.html', 'text/html', 'text/html;charset=utf-8', /^inline/],
+    ['x.md', '', 'text/plain; charset=utf-8', /^inline/],
+    ['x.csv', 'text/csv', 'text/plain; charset=utf-8', /^inline/],
+    ['x.json', 'application/json', 'text/plain; charset=utf-8', /^inline/],
+    ['x.svg', 'image/svg+xml', 'image/svg+xml', /^attachment/],
+    ['x.zip', 'application/zip', 'application/zip', /^attachment/],
+  ]
+  for (const [name, type, as, how] of kinds) {
+    const one = new FormData()
+    one.append('file', new Blob(['<script>alert(1)</script>'], { type }), name)
+    const { id } = await (await fetch(base + '/api/files', { method: 'POST', body: one, headers: K })).json()
+    const { headers } = await fetch(base + `/api/files/${id}`, { headers: K })
+    assert.equal(headers.get('content-type'), as, name)
+    assert.match(headers.get('content-disposition')!, how, name)
+    assert.match(headers.get('content-security-policy')!, /^sandbox; default-src 'none'/, name)
+  }
   const big = new FormData()
   big.append('file', new Blob([new Uint8Array(26 * 1024 * 1024)]), 'big.bin')
   const r = await fetch(base + '/api/files', { method: 'POST', body: big, headers: K })

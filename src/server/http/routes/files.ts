@@ -10,7 +10,10 @@ import type { Services } from '../../services'
 import { fileResponse } from '../static'
 import { HttpError, json, notFound, uploadedFile, uploadLimit, withTimeout } from './common'
 
-const MIME_INLINE = /^(image\/(png|jpe?g|gif|webp|heic)|application\/pdf|audio\/|video\/|text\/plain)/
+/** what a browser can show; the rest it only saves */
+const SHOWN = /^(image\/(png|jpe?g|gif|webp|heic)|application\/pdf|audio\/|video\/|text\/)/
+/** Markdown, a table, JSON: to read them as they are */
+const asRead = (mime: string) => (/^(text\/(?!html)|application\/json)/.test(mime) ? 'text/plain; charset=utf-8' : mime)
 
 export function fileRoutes(api: Hono, s: Services) {
   api.post('/files', uploadLimit, async (c) => {
@@ -22,14 +25,15 @@ export function fileRoutes(api: Hono, s: Services) {
   api.get('/files/:id', (c) => {
     const f = getFile(c.req.param('id'))
     if (!f || !fs.existsSync(f.path)) throw notFound('File')
-    const inline = MIME_INLINE.test(f.mime)
+    const mime = asRead(f.mime)
     return fileResponse(
       f.path,
       {
-        'Content-Type': f.mime,
-        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        'Content-Type': mime,
+        'Content-Disposition': `${SHOWN.test(mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
         'Cache-Control': 'private, max-age=31536000, immutable',
-        'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+        // What's in a file does nothing by itself. The browser's own PDF viewer runs apart, and not at all in a sandbox.
+        ...(mime !== 'application/pdf' && { 'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'" }),
       },
       c.req.method,
     )

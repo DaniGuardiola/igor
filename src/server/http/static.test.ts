@@ -18,7 +18,7 @@ test('index.html is the only page: the Mac app’s welcome.html is not one of ig
       const r = serveWeb(p, 'GET')!
       return [await r.text(), r.headers.get('content-security-policy')]
     }
-    for (const p of ['/', '/settings', '/index.html', '/welcome', '/welcome.html', '/Welcome.HTML', '/%77elcome.html']) assert.deepEqual(await get(p), ['index.html', "frame-ancestors 'none'"], p)
+    for (const p of ['/', '/settings', '/index.html', '/welcome', '/welcome.html', '/Welcome.HTML', '/%77elcome.html']) assert.deepEqual(await get(p), ['index.html', "frame-ancestors 'none'; img-src 'self' data: blob:"], p)
     assert.deepEqual(await get('/assets/a.js'), ['assets/a.js', null])
     assert.equal(serveWeb('/assets/b.js', 'GET')!.status, 404)
   } finally {
