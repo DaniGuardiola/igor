@@ -196,6 +196,8 @@ function Viewing({ files, at, from, rect }: Opened) {
   const pinch = Gesture.Pinch()
     .onStart((e) => start.set({ ...start.get(), x: x.get(), y: y.get(), scale: scale.get(), fx: e.focalX - W / 2, fy: e.focalY - H / 2 }))
     .onUpdate((e) => {
+      // one finger lifts before the other, and then that one is the middle
+      if (e.numberOfPointers < 2) return
       const s = start.get()
       scale.set(clamp(s.scale * e.scale, 0.7, MAX * 1.3))
       const by = scale.get() / s.scale

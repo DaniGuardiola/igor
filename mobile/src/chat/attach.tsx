@@ -161,7 +161,7 @@ function Attached({
         </Pressable>
         <Pressable
           onPress={remove}
-          hitSlop={10}
+          hitSlop={{ top: 8, right: 8, bottom: 4, left: 4 }}
           accessibilityRole="button"
           accessibilityLabel={`Remove ${f.name}`}
           className="absolute top-1 right-1 size-6 items-center justify-center rounded-full bg-black/60 active:opacity-70"
