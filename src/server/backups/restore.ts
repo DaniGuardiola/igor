@@ -9,10 +9,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ensureHome, paths, rereadSettings, savedSettings, settings } from '../config'
-import { logger } from '../log'
 import { openBackup, stays, withDb } from './archive'
 
-const log = logger('backups')
 const opening = path.join(paths.restore, 'opening')
 const next = path.join(paths.restore, 'next')
 const old = path.join(paths.restore, 'old')
@@ -49,9 +47,9 @@ function moveIn(from: string) {
   fs.writeFileSync(file, JSON.stringify({ ...theirs, port, computer: { ...theirs.computer, viewPort, streamPort, image } }, null, 2))
 }
 
-/** With igor's home to itself (service/lock.ts) and nothing open: put a backup that is ready in place. */
-export function finishRestore(): void {
-  if (!fs.existsSync(next)) return
+/** With igor's home to itself (service/lock.ts) and nothing open: put a backup that is ready in place. Was there one? */
+export function finishRestore(): boolean {
+  if (!fs.existsSync(next)) return false
   if (fs.existsSync(old)) {
     move(paths.home, old, stays)
     const when = new Date().toISOString().slice(0, 19).replaceAll(':', '-')
@@ -62,7 +60,7 @@ export function finishRestore(): void {
   fs.rmSync(paths.restore, { recursive: true, force: true })
   rereadSettings()
   ensureHome()
-  log.info(`restored a backup; what was here before is in ${paths.beforeRestore}`)
+  return true
 }
 
 /** Folders stay, and what is in them moves: the computer's VM shares some of these very folders. */

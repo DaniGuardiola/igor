@@ -10,7 +10,7 @@ import { IS_APP, paths } from '../server/config'
 import { appBundle, COMMAND, openApp, VERSION } from '../service/install'
 import { thisMachine } from '../service/local'
 import * as service from '../service/service'
-import { bold, CliError, dim, note, plain, print } from './terminal'
+import { bold, CliError, dim, during, note, plain, print } from './terminal'
 
 const HELP = `Usage: ${COMMAND} <command>
 
@@ -23,6 +23,8 @@ const HELP = `Usage: ${COMMAND} <command>
   start, stop, restart      igor in the background, with the assistants' computer (a restart leaves that on)
   status                    is it running, and where
   logs [-f]                 what igor wrote down (-f: go on as it writes, -n: how many lines)
+  backup [--to <folder>]    back up now (--to: every day from now on, to that folder)
+  restore [backup]          go back to a backup: the newest, or this folder's or file
   uninstall [--data]        take igor off this Mac; what your assistants know stays unless you add --data
   version, help
 
@@ -40,17 +42,6 @@ function connect(): Connection {
 
 const json = (v: unknown) => print(JSON.stringify(v, null, 2))
 const overSsh = () => !!process.env.SSH_CONNECTION
-
-/** Wait with something to look at, on a terminal. */
-async function during<T>(text: string, work: Promise<T>): Promise<T> {
-  if (!process.stderr.isTTY) return work
-  process.stderr.write(dim(text, process.stderr))
-  try {
-    return await work
-  } finally {
-    process.stderr.write('\r\x1b[K')
-  }
-}
 
 // ── the client's commands ───────────────────────────────────────────────────
 
@@ -176,7 +167,7 @@ async function status(o: { json?: boolean; brief?: boolean }) {
 /** `if-needed` and `json` are for the Mac app, which starts igor when it is opened. */
 async function start(o: { 'if-needed'?: boolean; json?: boolean }) {
   const before = await service.state()
-  const now = await during('Starting igor…', service.start({ insist: !o['if-needed'], say: o.json ? undefined : note }))
+  const now = await during('Starting igor…', () => service.start({ insist: !o['if-needed'], say: o.json ? undefined : note }))
   if (o.json) return json(now)
   const same = before.service?.pid === now.service?.pid
   print(`${same ? 'igor is running already' : 'igor is running in the background'}${now.service?.startsAtLogin ? ', and starts again when you log in' : ''}.`)
@@ -185,7 +176,7 @@ async function start(o: { 'if-needed'?: boolean; json?: boolean }) {
 
 async function stop() {
   const before = await service.state()
-  await during('Stopping igor and turning its computer off…', service.stop())
+  await during('Stopping igor and turning its computer off…', service.stop)
   print(
     before.state === 'stopped'
       ? "igor isn't running."
@@ -194,7 +185,7 @@ async function stop() {
 }
 
 async function restart() {
-  await during('Restarting igor…', service.restart())
+  await during('Restarting igor…', service.restart)
   print('igor is running again.')
 }
 
@@ -237,6 +228,8 @@ const OPTIONS = {
   restart: {},
   status: { json: flag },
   logs: { follow: { type: 'boolean', short: 'f' }, lines: { type: 'string', short: 'n' } },
+  backup: { to: { type: 'string' } },
+  restore: { yes: { type: 'boolean', short: 'y' } },
   uninstall: { data: flag, yes: { type: 'boolean', short: 'y' } },
   version: {},
   help: {},
@@ -260,7 +253,7 @@ async function main(args: string[]) {
   const values = parsed.values as Record<string, any>
   const words = parsed.positionals
   if (values.help) return print(HELP)
-  const max = name === 'ask' ? Infinity : name === 'computer' ? 1 : 0
+  const max = name === 'ask' ? Infinity : name === 'computer' || name === 'restore' ? 1 : 0
   if (words.length > max) throw new CliError(`"${COMMAND} ${name}" doesn't take "${plain(words[max])}".`, 2)
   switch (name) {
     case 'open':
@@ -281,6 +274,10 @@ async function main(args: string[]) {
       return status(values)
     case 'logs':
       return logs(values)
+    case 'backup':
+      return (await import('./backup')).backup(connect(), values)
+    case 'restore':
+      return (await import('./backup')).restore(words[0], { yes: !!values.yes })
     case 'uninstall':
       return (await import('./uninstall')).uninstall({ data: !!values.data, yes: !!values.yes })
     case 'version':

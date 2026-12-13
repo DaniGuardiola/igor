@@ -3,25 +3,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { BackupStatus, FoundBackup } from '@shared/types'
+import type { BackupStatus } from '@shared/types'
 import { bus } from '../bus'
-import { HOME, IS_SERVICE, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
+import { IS_SERVICE, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import { ownerTimezone } from '../owner'
 import type { BackupsService, Services } from '../services'
 import { BackupError, explain, nameFor, newKey, openBackup, parseName, readKey, tagOf, tooOld, WORKSPACE, WrongKeyError, writeBackup } from './archive'
-import { placeOf, places } from './places'
+import { FOLDER, found, KEY, placeOf, places, wholePath } from './places'
 import { prepareRestore } from './restore'
 
 const log = logger('backups')
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
-const KEY = 'backup-key'
 const STATE = 'backups'
-const ENDING = '.tar.gz.age'
-/** igor makes this one in whatever folder the owner picks */
-export const FOLDER = 'igor backups'
 
 interface State {
   last: BackupStatus['last']
@@ -136,19 +132,14 @@ export function createBackups(s: Services): BackupsService {
     tell()
   }
 
-  const absolute = (typed: string) => {
-    const p = typed.trim().replace(/^~(?=\/|$)/, HOME)
-    if (!path.isAbsolute(p)) throw new BackupError('Enter the whole path, like ~/Backups.')
-    return path.resolve(p)
-  }
-
   return {
     status,
     places,
+    found,
     run: () => void run(),
 
     async setUp(typed) {
-      const chosen = absolute(typed)
+      const chosen = wholePath(typed)
       const real = await fs.promises.realpath(chosen).catch((e) => Promise.reject(explain(e, chosen)))
       if (real === fs.realpathSync(paths.home) || real.startsWith(`${fs.realpathSync(paths.home)}/`)) throw new BackupError('That’s igor’s own folder. A backup belongs somewhere else.')
       const folder = path.basename(chosen) === FOLDER ? chosen : path.join(chosen, FOLDER)
@@ -170,30 +161,6 @@ export function createBackups(s: Services): BackupsService {
       return status()
     },
 
-    async found(typed) {
-      const saved = settings().backups.folder
-      const where = typed ? absolute(typed) : null
-      const folders = where ? [where, path.join(where, FOLDER)] : [...new Set([...(saved ? [saved] : []), ...(await places()).map((p) => path.join(p.path, FOLDER))])]
-      const own = readSecret(KEY)
-      const files: string[] = where?.endsWith(ENDING) ? [where] : []
-      for (const dir of files.length ? [] : folders) {
-        const names = await fs.promises.readdir(dir).catch((e) => {
-          // the one they named has to be there; the others are only guesses
-          if (dir === where) throw explain(e, dir)
-          return []
-        })
-        files.push(...names.filter((n) => n.endsWith(ENDING)).map((n) => path.join(dir, n)))
-      }
-      const all = await Promise.all(
-        files.map(async (file): Promise<FoundBackup> => {
-          const { size, mtime } = await fs.promises.stat(file).catch((e) => Promise.reject(explain(e, file)))
-          const named = parseName(path.basename(file))
-          return { file, place: placeOf(path.dirname(file)).name, at: (named?.at ?? mtime).toISOString(), sizeBytes: size, needsKey: !own || named?.tag !== tagOf(own) }
-        }),
-      )
-      return all.sort((a, b) => b.at.localeCompare(a.at))
-    },
-
     async restore(file, typed) {
       if (restoring) throw new BackupError('igor is restoring a backup already.')
       restoring = true
@@ -201,7 +168,7 @@ export function createBackups(s: Services): BackupsService {
         if (running) await running
         const key = typed ? readKey(typed) : readSecret(KEY)
         if (!key) throw new WrongKeyError()
-        await prepareRestore(absolute(file), key)
+        await prepareRestore(wholePath(file), key)
       } catch (e) {
         restoring = false
         throw e

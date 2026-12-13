@@ -179,7 +179,7 @@ async function claim() {
     while (!(await ready())) await sleep(2_000)
   }
   await hold(lockHome, () => `igor is already running on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}. "${COMMAND} open" opens it.`)
-  finishRestore()
+  if (finishRestore()) log.info(`restored a backup; what was here before is in ${paths.beforeRestore}`)
   const free = async () => {
     rereadSettings()
     if (IS_SERVICE) return settlePorts()

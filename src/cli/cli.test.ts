@@ -225,6 +225,32 @@ test('uninstall says what goes, and does nothing without a yes', async () => {
   assert.ok(fs.existsSync(path.join(testHome, 'igor.db')))
 })
 
+test('a backup, and back to it in another home', async () => {
+  const disk = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-disk-'))
+  const off = await start(['backup'])
+  assert.deepEqual([off.code, off.out], [2, ''])
+  assert.match(off.err, /no folder for backups yet\. Choose one: bun igor backup --to <folder>/)
+  const first = await start(['backup', '--to', disk])
+  const key = /^Recovery key: (\S+)\n/.exec(first.out)![1]
+  assert.match(first.out, /Backed up to .*igor backups \([\d.]+ MB\)\.\n$/)
+  const again = await start(['backup'])
+  assert.equal(again.code, 0)
+  assert.ok(!again.out.includes('Recovery key'))
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-new-'))
+  const none = await start(['restore', os.tmpdir(), '--yes'], { home, input: key })
+  assert.match(none.err, /There is no backup in/)
+  const wrong = await start(['restore', disk, '--yes'], { home, input: 'AAAA' })
+  assert.deepEqual([wrong.code, wrong.err], [1, 'That recovery key doesn’t open this backup.\n'])
+  const unsure = await start(['restore', disk], { home, input: key })
+  assert.match(unsure.err, /Nothing was restored\. Add --yes/)
+  assert.ok(!fs.existsSync(path.join(home, 'igor.db')))
+  const r = await start(['restore', disk, '--yes'], { home, input: key.toLowerCase() })
+  assert.deepEqual([r.code, r.err], [0, ''])
+  assert.match(r.out, /^\S.*igor-[\d-]+-[0-9a-f]{6}\.tar\.gz\.age\n.*\d{4}.*MB\nIt's back\. Start igor with "bun igor start"\.\n$/)
+  assert.ok(fs.existsSync(path.join(home, 'igor.db')))
+})
+
 test('an assistant that asks first: waits for the answer, wherever it is given', async (t) => {
   const port = 20_000 + (process.pid % 20_000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-mock-'))

@@ -14,7 +14,8 @@ import { paths, readSecret, settings, updateSettings, writeSecret } from '../con
 import { getDb, kvGet, kvSet } from '../db'
 import { saveFile } from '../files'
 import { newKey, nameFor, openBackup, parseName, readKey, tagOf, tooOld } from './archive'
-import { FOLDER, isDue } from './backups'
+import { isDue } from './backups'
+import { FOLDER } from './places'
 
 const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `igor-${name}-`))
 const write = (file: string, text: string) => {

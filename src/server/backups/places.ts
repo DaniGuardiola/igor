@@ -1,10 +1,16 @@
-// Folders on this Mac that outlive it: the ones some app keeps somewhere else too, and other disks. None of it is asked of
-// those apps; macOS has them all in two places.
+// Where backups are. Folders on this Mac that outlive it are the ones some app keeps somewhere else too, and other disks:
+// macOS has them all in two places, so none of it is asked of those apps.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BackupPlace } from '@shared/types'
-import { HOME } from '../config'
-import { short } from './archive'
+import type { BackupPlace, FoundBackup } from '@shared/types'
+import { HOME, readSecret, settings } from '../config'
+import { BackupError, explain, parseName, short, tagOf } from './archive'
+
+/** the secret with the recovery key */
+export const KEY = 'backup-key'
+/** igor makes this one in whatever folder the owner picks */
+export const FOLDER = 'igor backups'
+const ENDING = '.tar.gz.age'
 
 const ICLOUD = path.join(HOME, 'Library/Mobile Documents/com~apple~CloudDocs')
 const CLOUDS = path.join(HOME, 'Library/CloudStorage')
@@ -39,4 +45,35 @@ export async function places(): Promise<BackupPlace[]> {
   // this Mac's own disk is a link there, and an app's disk image can't be written to
   const disks = (await ls(DISKS)).filter((e) => e.isDirectory()).map((e) => path.join(DISKS, e.name))
   return (await Promise.all([ICLOUD, ...clouds, ...disks].map(writable))).flat()
+}
+
+export function wholePath(typed: string): string {
+  const p = typed.trim().replace(/^~(?=\/|$)/, HOME)
+  if (!path.isAbsolute(p)) throw new BackupError('Enter the whole path, like ~/Backups.')
+  return path.resolve(p)
+}
+
+/** The backups there are, newest first: in the folder igor uses and the usual places, or in this folder, or just this file. */
+export async function found(typed?: string): Promise<FoundBackup[]> {
+  const saved = settings().backups.folder
+  const where = typed ? wholePath(typed) : null
+  const folders = where ? [where, path.join(where, FOLDER)] : [...new Set([...(saved ? [saved] : []), ...(await places()).map((p) => path.join(p.path, FOLDER))])]
+  const own = readSecret(KEY)
+  const files: string[] = where?.endsWith(ENDING) ? [where] : []
+  for (const dir of files.length ? [] : folders) {
+    const names = await fs.promises.readdir(dir).catch((e) => {
+      // the one they named has to be there; the others are only guesses
+      if (dir === where) throw explain(e, dir)
+      return []
+    })
+    files.push(...names.filter((n) => n.endsWith(ENDING)).map((n) => path.join(dir, n)))
+  }
+  const all = await Promise.all(
+    files.map(async (file): Promise<FoundBackup> => {
+      const { size, mtime } = await fs.promises.stat(file).catch((e) => Promise.reject(explain(e, file)))
+      const named = parseName(path.basename(file))
+      return { file, place: placeOf(path.dirname(file)).name, at: (named?.at ?? mtime).toISOString(), sizeBytes: size, needsKey: !own || named?.tag !== tagOf(own) }
+    }),
+  )
+  return all.sort((a, b) => b.at.localeCompare(a.at))
 }
