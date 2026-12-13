@@ -1,11 +1,15 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Menu, Monitor, PanelLeft, Plug, Plus, Search, Settings } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Reorder, useDragControls } from 'motion/react'
+import { useRef, useState, type ReactNode } from 'react'
+import { api } from '@client/api'
 import { useAssistants, useOpenTakeover, wantsYou } from '@client/attention'
 import { usePluginsNeedYou } from '@client/plugins'
-import { useAgents, useComputer } from '@client/queries'
+import { keys, useAgents, useComputer } from '@client/queries'
 import { useNow } from '@client/use-now'
 import { AssistantRow } from '@screens/assistant-row'
+import type { Agent } from '@shared/types'
 import { useChatInView, useChatSlug } from '@web/lib/attention'
 import { SHORTCUT } from '@web/lib/desktop'
 import { Button } from '../ui/button'
@@ -45,12 +49,10 @@ export function MenuButton({ className }: { className?: string }) {
 
 export function NavContent() {
   const agents = useAgents()
-  const assistants = useAssistants(useChatInView())
   const computer = useComputer()
   const takeover = useOpenTakeover()
   const pluginsNeedYou = usePluginsNeedYou()
   const { openPalette } = useShell()
-  const now = useNow()
   const computerTone = takeover ? 'warning' : computer.data?.state === 'running' ? 'success' : computer.data?.state === 'starting' ? 'brand' : 'neutral'
   return (
     <div className="flex h-full flex-col pt-safe pb-safe">
@@ -68,15 +70,10 @@ export function NavContent() {
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 scrollbar-thin" aria-label="Assistants">
         <p className="px-2.5 pt-3 pb-1.5 text-[12px] font-medium text-subtle-foreground">Assistants</p>
+        <Assistants />
         <ul className="space-y-0.5">
           {agents.data
-            ? assistants.map((a) => (
-                <li key={a.agent.id}>
-                  <Link to="/a/$slug" params={{ slug: a.agent.slug }} className={`flex rounded-xl px-2.5 py-2 transition-colors hover:bg-accent data-[status=active]:bg-accent ${RING}`}>
-                    <AssistantRow of={a} now={now} />
-                  </Link>
-                </li>
-              ))
+            ? null
             : [0, 1, 2].map((i) => (
                 <li key={i} className="flex items-center gap-3 px-2.5 py-2">
                   <Skeleton className="size-9 rounded-full" />
@@ -107,6 +104,81 @@ export function NavContent() {
         </NavLink>
       </div>
     </div>
+  )
+}
+
+/** Dragged, or moved with Alt and an arrow, they stay where they're put. */
+function Assistants() {
+  const assistants = useAssistants(useChatInView())
+  const now = useNow()
+  const qc = useQueryClient()
+  /** while one is dragged */
+  const [order, setOrder] = useState<string[] | null>(null)
+  const save = useMutation({ mutationFn: api.orderAgents, onError: () => void qc.invalidateQueries({ queryKey: keys.agents }) })
+  const ids = order ?? assistants.map((a) => a.agent.id)
+  const put = (next: string[]) => {
+    setOrder(null)
+    qc.setQueryData(keys.agents, (list: Agent[] | undefined) => list?.toSorted((a, b) => next.indexOf(a.id) - next.indexOf(b.id)))
+    save.mutate(next)
+  }
+  const move = (id: string, by: 1 | -1) => {
+    const at = ids.indexOf(id)
+    if (ids[at + by]) put(ids.with(at, ids[at + by]!).with(at + by, id))
+  }
+  return (
+    <Reorder.Group as="ul" axis="y" values={ids} onReorder={setOrder} className="mb-0.5 space-y-0.5">
+      {ids.map((id) => {
+        const of = assistants.find((a) => a.agent.id === id)
+        return of ? (
+          <Draggable key={id} id={id} onDrop={() => order && put(order)} onMove={(by) => move(id, by)}>
+            <Link
+              to="/a/$slug"
+              params={{ slug: of.agent.slug }}
+              draggable={false}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              className={`flex rounded-xl px-2.5 py-2 transition-colors hover:bg-accent data-[status=active]:bg-accent ${RING}`}
+            >
+              <AssistantRow of={of} now={now} />
+            </Link>
+          </Draggable>
+        ) : null
+      })}
+    </Reorder.Group>
+  )
+}
+
+function Draggable({ id, onDrop, onMove, children }: { id: string; onDrop: () => void; onMove: (by: 1 | -1) => void; children: ReactNode }) {
+  const controls = useDragControls()
+  /** letting go of it isn't a press on it */
+  const dragged = useRef(false)
+  return (
+    <Reorder.Item
+      value={id}
+      dragListener={false}
+      dragControls={controls}
+      // a finger scrolls the list
+      onPointerDown={(e) => {
+        dragged.current = false
+        if (e.pointerType === 'mouse' && e.button === 0) controls.start(e)
+      }}
+      onDragStart={() => (dragged.current = true)}
+      onDragEnd={onDrop}
+      onClickCapture={(e) => {
+        if (!dragged.current) return
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={(e) => {
+        if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+        e.preventDefault()
+        const row = e.target as HTMLElement
+        onMove(e.key === 'ArrowUp' ? -1 : 1)
+        // its place in the page changed, and the focus doesn't come along
+        requestAnimationFrame(() => row.focus())
+      }}
+    >
+      {children}
+    </Reorder.Item>
   )
 }
 

@@ -189,6 +189,7 @@ export interface UploadedFile {
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile   (409 ChangedMeanwhile with `aboutWas`)
  * GET    /api/agents                        → Agent[]
  * POST   /api/agents             CreateAgentInput → Agent (201)
+ * PATCH  /api/agents             { order: string[] } → Agent[]   (their ids, as they're to be listed)
  * GET    /api/agents/:id                    → AgentDetail
  * PATCH  /api/agents/:id         UpdateAgentInput → AgentDetail
  *                                   (each manual change of name/description/avatar/instructions/brain/model/

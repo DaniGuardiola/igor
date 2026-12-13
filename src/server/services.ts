@@ -54,6 +54,8 @@ export interface AgentsService {
   /** creates db row, main thread, agents/<folder>/AGENTS.md + memory/ */
   create(input: CreateAgentInput): Promise<Agent>
   update(id: string, patch: UpdateAgentInput, opts?: UpdateOptions): Promise<Agent>
+  /** the order they're listed in */
+  order(ids: string[]): Agent[]
   remove(id: string): Promise<void>
   readInstructions(id: string): string
   /** the agent's pictures, newest first (≤ 12) */

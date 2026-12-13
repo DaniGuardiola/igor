@@ -39,6 +39,8 @@ const updateAgentSchema = createAgentSchema
     matrixBotId: z.string().max(200).nullable().optional(),
   })
 
+const orderSchema = z.object({ order: z.array(z.string().max(64)).max(1000) })
+
 export function agentRoutes(api: Hono, s: Services) {
   const detail = (id: string): AgentDetail => {
     const agent = agentOr404(s, id)
@@ -53,6 +55,7 @@ export function agentRoutes(api: Hono, s: Services) {
 
   api.get('/agents', (c) => c.json(s.agents.list()))
   api.post('/agents', async (c) => c.json(await s.agents.create(await json(c.req, createAgentSchema)), 201))
+  api.patch('/agents', async (c) => c.json(s.agents.order((await json(c.req, orderSchema)).order)))
   api.get('/agents/:id', (c) => c.json(detail(c.req.param('id'))))
   api.patch('/agents/:id', async (c) => {
     agentOr404(s, c.req.param('id'))

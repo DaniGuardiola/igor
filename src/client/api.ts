@@ -170,6 +170,7 @@ export const api = {
   agent: (id: string) => request<AgentDetail>(`/api/agents/${enc(id)}`),
   createAgent: (input: CreateAgentInput) => request<Agent>('/api/agents', { body: input, timeout: 60_000 }),
   agentAvatars: (id: string) => request<AgentAvatarOption[]>(`/api/agents/${enc(id)}/avatars`),
+  orderAgents: (order: string[]) => request<Agent[]>('/api/agents', { method: 'PATCH', body: { order } }),
   updateAgent: (id: string, input: UpdateAgentInput) => request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
   deleteAgent: (id: string) => request<{ ok: true }>(`/api/agents/${enc(id)}`, { method: 'DELETE' }),
   /** `of`: the runs of one schedule or watch */
