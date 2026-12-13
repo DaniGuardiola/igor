@@ -31,7 +31,7 @@ export function outboundText(parts: MessagePart[]): string {
 
 /**
  * The message's action cards as lines of text with a link into the web app ("Connect your calendar
- * (a note): https://…/connectors/calendar"). Cards only open a page; Matrix can't show buttons.
+ * (a note): https://…/plugins/calendar"). Cards only open a page; Matrix can't show buttons.
  */
 export function actionLines(parts: MessagePart[], publicUrl: string, agentSlug: string): string {
   return parts

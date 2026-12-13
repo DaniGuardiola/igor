@@ -388,7 +388,7 @@ test('pulled while a chat has its tools: it stops, and the owner hears it once',
   const why = 'It sent your places to a site it shouldn’t.'
   await publish([v('1.0.0')], { tides: why })
   assert.equal(await run(held), `Tides was stopped, so this was not done: ${why}`)
-  assert.deepEqual(state(await c.detail('tides')), ['error', why, undefined])
+  assert.deepEqual(state(await c.detail('tides')), ['error', why, 'Disconnect'])
   assert.deepEqual(await c.tools(['tides']), [])
   await assert.rejects(c.connect('tides', HOME), { message: why })
   await waitFor(() => k.outbound.length > 0, 3_000, 'the notice')

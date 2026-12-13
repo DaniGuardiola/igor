@@ -1,6 +1,7 @@
 // Connectors, and the plugins there are.
 // Owner only: these routes are the one way to add or change connectors (a command connector runs code on this Mac). Agent tools never reach them.
 import type { Hono } from 'hono'
+import { etag } from 'hono/etag'
 import { z } from 'zod'
 import { ConnectorInputError, ConnectorNotFoundError } from '../../connectors/common'
 import { cameBack } from '../../plugins/oauth'
@@ -52,7 +53,8 @@ async function connectorCall<T>(p: Promise<T>, ms: number, what: string): Promis
 
 export function connectorRoutes(api: Hono, s: Services) {
   api.get('/connectors', async (c) => c.json(await withTimeout(s.connectors.list(), 15_000, 'Listing connectors')))
-  api.get('/plugins', async (c) => c.json(await withTimeout(s.connectors.plugins(), 15_000, 'Listing plugins')))
+  // it's asked for again whenever a connector changes, and mostly nothing in it did
+  api.get('/plugins', etag(), async (c) => c.json(await withTimeout(s.connectors.plugins(), 15_000, 'Listing plugins')))
   api.post('/connectors/test', async (c) => {
     const input = await json(c.req, testConnectorSchema)
     return c.json(await connectorCall(s.connectors.test(input), 95_000, 'Testing the connector'))
@@ -96,7 +98,15 @@ export function connectorRoutes(api: Hono, s: Services) {
     if (!(await s.connectors.get(c.req.param('id')))) throw notFound('Connector')
     return c.json(await withTimeout(s.connectors.check(c.req.param('id')), 30_000, 'Checking the connector'))
   })
-  api.post('/connectors/:id/update', async (c) => c.json(await connectorCall(s.connectors.takeUpdate(c.req.param('id')), 60_000, 'Updating')))
+  api.post('/connectors/:id/update', async (c) => {
+    const id = c.req.param('id')
+    const { update } = await json(c.req, z.object({ update: z.array(z.string().max(1000)).max(500) }))
+    const current = await s.connectors.get(id)
+    if (!current) throw notFound('Connector')
+    // a yes is for what was on the screen
+    if (current.update && JSON.stringify(current.update) !== JSON.stringify(update)) throw new HttpError(400, 'There’s a newer one now. Look at what it can do.')
+    return c.json(await connectorCall(s.connectors.takeUpdate(id), 60_000, 'Updating'))
+  })
   // connecting one: it answers at once, each step comes as connectors.changed
   api.post('/connectors/:id/connect', async (c) => c.json(await connectorCall(s.connectors.connect(c.req.param('id'), homeOf(c)), 20_000, 'Connecting')))
   api.post('/connectors/:id/connect/answer', async (c) => {

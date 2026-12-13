@@ -243,6 +243,9 @@ export function transportHealth(t: SavedTransport | null): Health {
   }
 }
 
+/** one that comes with a key in its headers has no page to sign in on */
+export const signsIn = (t: SavedTransport) => t.kind === 'url' && !Object.keys(t.headers).some((k) => k.toLowerCase() === 'authorization')
+
 /**
  * A runtime ConnectorDef for a saved custom connector (what its tools do: effectOf). `saidSignedOut`: it answered that the owner
  * isn't signed in, and nothing changed since.
@@ -250,9 +253,7 @@ export function transportHealth(t: SavedTransport | null): Health {
 export function customDef(row: CustomRow, saidSignedOut: () => boolean): ConnectorDef {
   const { id, name } = row
   const t = readTransport(id)
-  // one that comes with a key in its headers has no page to sign in on
-  const signsIn = t?.kind === 'url' && !Object.keys(t.headers).some((k) => k.toLowerCase() === 'authorization')
-  const to: SignInTo | null = signsIn ? { url: t.url, name, file: oauthFile(id), oauth: {} } : null
+  const to: SignInTo | null = t?.kind === 'url' && signsIn(t) ? { url: t.url, name, file: oauthFile(id), oauth: {} } : null
   return {
     id,
     name,

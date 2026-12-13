@@ -515,6 +515,8 @@ test('the owner’s own, by its address: it says when it wants a sign-in', async
     await c.stop()
     await k.dispose()
   })
+  const at = (headers: Record<string, string>) => c.test({ transport: { kind: 'url', url: `${origin}/mcp`, headers } })
+  assert.deepEqual([(await at({})).signIn, (await at({ Authorization: 'Bearer wrong' })).signIn], [true, false])
   const made = await c.create({ name: 'Notes', transport: { kind: 'url', url: `${origin}/mcp`, headers: {} } })
   assert.deepEqual([made.state, made.stateDetail, made.link!.fix, made.custom], ['needs_setup', 'Notes wants you to sign in.', { kind: 'connect', label: 'Sign in' }, true])
   await connect(c, 'notes')

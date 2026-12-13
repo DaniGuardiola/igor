@@ -100,8 +100,29 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
 })
 
 test('a built-in has nothing to update to', async () => {
-  assert.equal((await api('POST', '/api/connectors/mail/update')).status, 400)
-  assert.equal((await api('POST', '/api/connectors/nope/update')).status, 404)
+  assert.equal((await api('POST', '/api/connectors/mail/update', { update: [] })).status, 400)
+  assert.equal((await api('POST', '/api/connectors/nope/update', { update: [] })).status, 404)
+})
+
+test('an update is taken as it was shown, or not at all', async () => {
+  const waits = ['Can now delete place']
+  const taken: string[] = []
+  k.s.connectors = {
+    ...connectors,
+    get: async (id) => ({ ...(await connectors.get(id))!, update: waits }),
+    takeUpdate: async (id) => (taken.push(id), (await connectors.detail(id))!),
+  }
+  const old = await api('POST', '/api/connectors/mail/update', { update: ['Talks to api.example.com'] })
+  const seen = await api('POST', '/api/connectors/mail/update', { update: waits })
+  k.s.connectors = connectors
+  assert.deepEqual([old.status, seen.status, taken], [400, 200, ['mail']])
+  assert.match(old.json.error, /newer one/)
+})
+
+test('what’s on offer is only sent when it changed', async () => {
+  const first = await fetch(`${base}/api/plugins`, { headers: { 'x-igor-key': KEY } })
+  const again = await fetch(`${base}/api/plugins`, { headers: { 'x-igor-key': KEY, 'if-none-match': first.headers.get('etag')! } })
+  assert.deepEqual([first.status, again.status], [200, 304])
 })
 
 test('a logo is at its address, and opened on its own it runs nothing', async () => {

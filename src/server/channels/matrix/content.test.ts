@@ -139,7 +139,7 @@ test('action cards become lines with a link into the web app', () => {
   ]
   assert.equal(
     actionLines(parts, 'https://igor.example.org/', 'juniper'),
-    'Connect your calendar (Read-only is fine.): https://igor.example.org/connectors/calendar\nMy settings: https://igor.example.org/a/juniper/settings',
+    'Connect your calendar (Read-only is fine.): https://igor.example.org/plugins/calendar\nMy settings: https://igor.example.org/a/juniper/settings',
   )
   assert.equal(outboundText(parts), 'You could connect your calendar.', 'cards are not text')
   assert.equal(actionLines([{ type: 'text', text: 'x' }], 'https://x', 'a'), '')

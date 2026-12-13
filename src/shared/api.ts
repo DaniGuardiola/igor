@@ -207,7 +207,8 @@ export interface UploadedFile {
  * POST   /api/connectors/test       NewConnector | { id, transport } → ConnectorTestResult
  * DELETE /api/connectors/:id                → { ok: true } (custom only; also leaves every agent)
  * POST   /api/connectors/:id/check          → ConnectorInfo
- * POST   /api/connectors/:id/update         → ConnectorDetail (take the new version that waits for a yes: `update`; 400 when none does)
+ * POST   /api/connectors/:id/update { update: string[] } → ConnectorDetail (take the new version that waits for a yes; `update` as it was shown,
+ *                                   400 when that isn't what waits any more)
  * POST   /api/connectors/:id/connect        → ConnectorDetail (start connecting, or the one in progress; `link.step` says
  *                                   what it waits for. One that's connected stays as it is until the new sign-in worked.)
  * POST   /api/connectors/:id/connect/answer { n, values: Record<string, string> } → ConnectorDetail (an `ask` step; 400 when it's over)

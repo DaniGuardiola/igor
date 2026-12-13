@@ -436,7 +436,7 @@ export function useConnectionTest() {
     try {
       setState({ sig, result: await api.testConnector(input) })
     } catch (e) {
-      setState({ sig, result: { ok: false, tools: [], error: humanError(e) } })
+      setState({ sig, result: { ok: false, tools: [], error: humanError(e), signIn: false } })
     } finally {
       setTesting(false)
     }

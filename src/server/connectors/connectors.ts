@@ -48,13 +48,14 @@ import {
   readTransport,
   removeFiles,
   resolveTransport,
+  signsIn,
   slugId,
   transportHealth,
   writeTransport,
   type SavedTransport,
 } from './custom'
 import { Flow, FlowStopped } from '../flow'
-import { McpConnection, type ElicitParams, type McpTool } from './mcp-client'
+import { McpConnection, SignedOutError, type ElicitParams, type McpTool } from './mcp-client'
 import { endLeftovers } from './proc'
 
 const log = logger('connectors')
@@ -671,7 +672,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       policy: pol[t.name] ?? 'default',
     }))
     const transport = isCustom(def) ? readTransport(def.id) : null
-    return { ...base, tools, toolsKnown: list !== null || promised.length > 0, transport: transport ? maskTransport(transport) : null }
+    return { ...base, tools, toolsKnown: list !== null || promised.length > 0, hosts: def.manifest?.hosts ?? [], transport: transport ? maskTransport(transport) : null }
   }
 
   // ── tools for agents ──
@@ -743,7 +744,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   // ── throwaway test connection ──
   async function testTransport(name: string, t: SavedTransport): Promise<ConnectorTestResult> {
     const h = transportHealth(t)
-    if (h.state !== 'ready') return { ok: false, tools: [], error: h.detail }
+    if (h.state !== 'ready') return { ok: false, tools: [], error: h.detail, signIn: false }
     const total = downloads(t) ? DOWNLOAD_TEST_LIMIT : TEST_LIMIT
     const c = new McpConnection({
       id: `test-${randomUUID().slice(0, 8)}`,
@@ -758,12 +759,14 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const timer = setTimeout(() => ac.abort(), limit)
     try {
       const tools = await c.listTools(ac.signal)
-      return { ok: true, tools: tools.map((x) => ({ name: x.name, description: trimDescription(x.description, UI_DESCRIPTION) })), error: null }
+      return { ok: true, tools: tools.map((x) => ({ name: x.name, description: trimDescription(x.description, UI_DESCRIPTION) })), error: null, signIn: false }
     } catch (e) {
       return {
         ok: false,
         tools: [],
         error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
+        // with a key in its headers it's the key that's wrong
+        signIn: e instanceof SignedOutError && signsIn(t),
       }
     } finally {
       clearTimeout(timer)
