@@ -72,6 +72,15 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     const stops = (['isFollowingEnd', 'isAtEnd'] as const).map((what) => list.current?.getState().listen(what, look))
     return () => stops.forEach((stop) => stop?.())
   }, [isLoaded])
+  // on its way to what was looked for it's at the beginning for a few frames: nobody needs to see that
+  const isLookingFor = !!found
+  const [isInPlace, setInPlace] = useState(false)
+  useEffect(() => {
+    if (!isLoaded) return
+    if (!isLookingFor) return setInPlace(true)
+    const soon = setTimeout(() => setInPlace(true), 160)
+    return () => clearTimeout(soon)
+  }, [isLoaded, isLookingFor])
   const isFollowing = isAtEnd && !state.hasNewer
   const last = `${items.at(-1)?.key} ${state.live?.parts.length}`
   const [seen, setSeen] = useState(last)
@@ -136,7 +145,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadL
     <Selectable value={false}>
       <KeyboardAwareLegendList
         ref={list}
-        style={{ flex: 1 }}
+        style={{ flex: 1, opacity: Number(isInPlace) }}
         data={turns}
         keyExtractor={(t) => t.key}
         renderItem={({ item }: { item: Turn }) => (
