@@ -228,7 +228,9 @@ export const Fading = ({ id, children }: { id: string | number; children: ReactN
 export const Pop = ({ order = 0, className, children }: { order?: number; className?: string; children: ReactNode }) => (
   <Moving
     entering={ZoomIn.springify()
-      .damping(18)
+      .mass(1)
+      .stiffness(420)
+      .damping(24)
       .delay(order * 50)}
     className={className}
   >

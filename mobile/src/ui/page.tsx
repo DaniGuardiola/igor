@@ -1,7 +1,7 @@
 import { usePreventRemove } from 'expo-router'
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Keyboard, Pressable, View as RNView } from 'react-native'
-import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Pressable, View as RNView } from 'react-native'
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
@@ -65,23 +65,11 @@ const Under = createContext<(bar: ReactNode) => void>(() => {})
 export function Body({ children, className }: { children: ReactNode; className?: string }) {
   const insets = useSafeAreaInsets()
   const [bar, setBar] = useState<ReactNode>(null)
-  const list = useRef<KeyboardAwareScrollViewRef>(null)
-  const height = useRef({ room: 0, content: 0 })
-  useEffect(() => {
-    // what was typed in went together with the keyboard: what's there now would stay scrolled out of sight
-    const hidden = Keyboard.addListener('keyboardDidHide', () => {
-      if (height.current.content <= height.current.room + 1) list.current?.scrollTo({ y: 0 })
-    })
-    return () => hidden.remove()
-  }, [])
   return (
     <Under value={setBar}>
       <Scrolling
-        ref={list}
-        onLayout={(e) => void (height.current.room = e.nativeEvent.layout.height)}
-        onContentSizeChange={(_, h) => void (height.current.content = h)}
         className="flex-1"
-        contentContainerClassName={cn('mx-auto w-full max-w-[640px] grow px-4 pt-2', className)}
+        contentContainerClassName={cn('mx-auto w-full max-w-[640px] px-4 pt-2', className)}
         contentContainerStyle={{ paddingBottom: bar ? 24 : insets.bottom + 24 }}
         bottomOffset={bar ? 88 : 24}
         keyboardShouldPersistTaps="handled"
