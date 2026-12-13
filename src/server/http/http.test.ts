@@ -488,6 +488,7 @@ test('files upload, download with safe headers, and the size cap', async () => {
     assert.deepEqual([r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())]], [206, `bytes ${part}`, bytes])
   }
   assert.equal((await fetch(base + `/api/files/${file.id}`, { headers: { ...K, range: 'bytes=9-' } })).status, 200)
+  assert.equal((await fetch(base + `/api/files/${file.id}`, { method: 'HEAD', headers: K })).headers.get('content-length'), '3')
   const kinds: [string, string, string, RegExp][] = [
     ['x.html', 'text/html', 'text/html;charset=utf-8', /^inline/],
     ['x.md', '', 'text/plain; charset=utf-8', /^inline/],
