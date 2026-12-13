@@ -335,8 +335,7 @@ export function getDb(): DatabaseSync {
   return db
 }
 
-export function tx<T>(fn: () => T): T {
-  const d = getDb()
+export function tx<T>(fn: () => T, d = getDb()): T {
   d.exec('BEGIN')
   try {
     const r = fn()

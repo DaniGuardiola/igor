@@ -42,7 +42,7 @@ when there's something worth saying: something done, something changed, or a dec
 A check that finds nothing says nothing. The button at the top of each conversation
 ("Background, later & todos") lists them, with what came of each: "Wrote to you", "Nothing to say", "Stopped".
 It has a dot when one needs you. Open one to see what it wrote, how it got there and what it was asked; you can
-stop it there while it goes, or try it again when it failed.
+stop it there while it goes, or try it again when it failed. An answer in a chat that failed has **Try again**, too.
 
 It all goes on with igor's window closed, as long as your Mac is on and awake. While the app runs (its icon
 is in the menu bar), a notification tells you when an assistant needs your OK or writes to you by itself.
@@ -55,11 +55,12 @@ macOS asks whether it may show them the first time there is one.
   someone is your go-ahead to message them, in your voice, with what you asked to say.
 - **They ask first** before paying for anything, deleting things for good, and sending anything
   on your behalf from background work. The question comes as a card in the conversation: answer
-  with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
-  **Always** stops it from asking for that one thing, for all assistants; its plugin's page has it back.
+  with its buttons. A yes covers everything on the card. After 30 minutes without an answer it isn’t done,
+  and **Try again** has it ask once more.
+  **Always** on the card stops it from asking for that one thing, for all assistants; its plugin's page has it back.
 
 You can change how careful each assistant is in its settings, under **Asks first**: when it matters
-(the above), always, or never.
+(the above), always, or never. Always means everything that changes something outside igor, whatever you said on a card.
 
 ## Reminders, watches and todos
 

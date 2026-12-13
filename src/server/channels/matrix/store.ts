@@ -1,5 +1,5 @@
 // Matrix rows of the `channel` table.
-import type { DB } from '../../db'
+import { tx, type DB } from '../../db'
 
 export interface MatrixChannelConfig {
   homeserver: string
@@ -47,15 +47,10 @@ export function getChannel(db: DB, id: string): ChannelRow | null {
 
 /** Attach `agentId` to channel `id` (one bot per agent: any other channel of that agent is detached). */
 export function setChannelAgent(db: DB, id: string, agentId: string | null) {
-  db.exec('BEGIN')
-  try {
+  tx(() => {
     if (agentId) db.prepare("UPDATE channel SET agent_id = NULL WHERE kind = 'matrix' AND agent_id = ? AND id != ?").run(agentId, id)
     db.prepare("UPDATE channel SET agent_id = ? WHERE kind = 'matrix' AND id = ?").run(agentId, id)
-    db.exec('COMMIT')
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
-  }
+  }, db)
 }
 
 /** Insert if missing; on conflict refresh config but keep agent_id and enabled. Returns true if inserted. */

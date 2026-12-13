@@ -81,7 +81,8 @@ scripts/app/         builds and releases igor.app (see "The app's folder")
 ```
 igor.db                     SQLite: agents, threads, messages, events, runs, schedules, watches,
                             todos, approvals, connector settings, matrix seen ids, kv
-settings.json               global settings (port, public URL, default models, owner name + timezone, …)
+settings.json               global settings (port, public URL, default models, owner name + timezone, …). One that can't be
+                            read is never replaced by the defaults: igor says so and waits until it can
 secrets/                    0600 files: local-key, chatgpt.json (its sign-in), claude-api-key, groq-key, …
 shared/USER.md              about the owner: the profile's "about" (shared by all agents, user-editable)
 shared/memory/*.md          shared memory notes
@@ -90,7 +91,7 @@ agents/<slug>/memory/*.md   the agent's own notes
 connectors/<id>/            who is connected, its sign-in, and igor's copy of the program it uses (0600/0700)
 plugins/<id>/               a plugin from the index, as it was published; what it keeps is in connectors/
 channels/matrix-<agentId>/  token + crypto store of a Matrix bot account
-files/<threadId>/           attachments in and out
+files/<id>-<name>           what was sent in chats, in and out; the `file` table has each one's own name and chat
 history.git/                every version of the files in agents/ and shared/
 vm/                         Colima's and Lima's home with the computer's VM and its disk
 docker/                     the docker CLI's config (the context of that VM)
@@ -155,10 +156,12 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   - What the owner or another assistant writes while a turn streams leaves an `interjection` part where it came, and goes
     into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
     next turn, in the order it was written.
-  - `waits`: no turn has taken it yet. After a restart those go on, for three days. A turn a restart cut off doesn't: its chat
+  - `waits`: no turn has taken it yet. After a restart those go on, however old. A turn a restart cut off doesn't: what it had written is kept, its chat
     says so, and whoever started it hears it (the owner for a schedule or a watch, the parent for a helper).
   - What went wrong is a system message with `problem` (`threads/problem.ts`): one sentence, and a card for signing in when
-    that's the way out.
+    that's the way out. `retry` is the thread whose last turn can go again (`POST /api/threads/:id/retry`). What fails for
+    something that passes (no network, a busy provider) goes again by itself for 15 minutes first.
+  - What igor says by itself (a sign-in that ends, a plugin that was stopped, no backup) is a system message with a card.
 - **event**: threadId, seq, runId, type, data (JSON). Append-only AG-UI event log of runs, used to
   stream live to the web and to resume a reconnecting client (`after=seq`). Pruned: events of runs
   older than 2 days are deleted (messages remain).
@@ -167,6 +170,10 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 
 A page of messages (`MessagesPage`) also has the approvals of that time that don't wait any more, and how its turns ended when
 they failed or were stopped, so a chat reads the same on every device and after a reload.
+
+A turn takes two hours at most. How many run at once is limited for background work only, so the owner never waits for it, and one
+that waits for an OK doesn't count. A conversation that got too long for its brain goes on in a new session that starts with the
+recent messages (`brains/history.ts`).
 
 ## Streaming (AG-UI)
 
@@ -194,7 +201,7 @@ Besides brain events, igor emits `CUSTOM` events:
 ### Finding what was said
 
 `GET /api/search` looks through every main thread with the index `recall` uses (`message_fts`: text and context), then keeps
-only messages where the owner can see the words (`threads/visible.ts`). `messages?around=<id>` is the page with a hit, `after` the ones
+only messages where the owner can see the words (`threads/visible.ts`). It finds 30 at a time, newest first. `messages?around=<id>` is the page with a hit, `after` the ones
 that follow.
 
 ## Connecting things (`src/server/flow.ts`)
@@ -273,7 +280,8 @@ Whoever is signed in stays until the new sign-in worked.
 One registry of `ToolDef`s (see `tools/types.ts`): igor's own tools + every enabled connector's MCP
 tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **effect**:
 `read` | `write` (reversible, internal) | `external` (speaks for the owner / leaves the house) | `money` |
-`destructive`. Approval policy (per agent, `smart` default):
+`destructive`. Approval policy (per agent). `never` asks nothing. `always` asks for everything that changes something
+outside igor, also what got an "Always" on a card. `smart`, the default:
 
 - `read`, `write`: never ask.
 - `external`: ask only when the run was not started by a fresh message from the owner (scheduled/watch/
@@ -282,7 +290,8 @@ tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **e
 
 Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat, also a background task's (and as a
 Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
-(timeout 30 min → denied). "Always" (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
+(after 30 min without one it isn't done, which is no "no": a background task is then
+unfinished, says so in the chat and can be tried again). "Always" on a card (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
 isn't there for `money`, `destructive` or igor's own tools.
 A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
 `src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).
@@ -347,7 +356,8 @@ They run on the Mac, not in the computer: some need its apps (Bridge, Beeper Des
 assistants can read them.
 
 Event sources (new mail, new chat message) feed **watches** without calling the model unless a watch
-matches.
+matches. A watch whose time is over ends only after its connector was looked at once more, for up to a day. A recurring schedule
+skips a time while its last run still goes.
 
 ## Computer (`src/server/computer`, `computer/`)
 
