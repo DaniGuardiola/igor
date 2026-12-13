@@ -23,7 +23,7 @@ const AUD = 'test-aud'
 let k: ReturnType<typeof makeServices>
 let server: Server
 let base = ''
-let signToken: (aud?: string) => Promise<string>
+let signToken: (aud?: string, who?: Record<string, string>) => Promise<string>
 let verifier: AccessVerifier
 /** the local key (~/.igor/secrets/local-key in the test home): how local callers get in */
 const KEY = localKey()
@@ -40,8 +40,8 @@ before(async () => {
   const { publicKey, privateKey } = await generateKeyPair('RS256')
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }
   const jwks = createLocalJWKSet({ keys: [jwk] })
-  signToken = (aud = AUD) =>
-    new SignJWT({ email: 'owner@example.com' }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(TEAM).setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(privateKey)
+  signToken = (aud = AUD, who = { email: 'owner@example.com' }) =>
+    new SignJWT(who).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(TEAM).setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(privateKey)
   k = makeServices({ brain: { chunkDelayMs: 2 } })
   verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, jwks })
   server = await startHttp(k.s, 0, { verifier })
@@ -160,6 +160,21 @@ test('local requests need the local key; remote ones a valid Access token', asyn
   assert.equal((await api('GET', '/api/agents', undefined, { ...remote, 'cf-access-jwt-assertion': 'garbage' })).status, 401)
   assert.equal((await api('GET', '/api/agents', undefined, { 'cf-ray': 'abc', ...NOKEY })).status, 401)
   assert.equal((await api('GET', '/', undefined, remote)).status, 401)
+})
+
+test('a service token is nobody: Access lets it through, igor doesn’t', async () => {
+  // what Access signs for one: the token's name instead of an email
+  const whos: Record<string, string>[] = [{ common_name: 'phones.access' }, { common_name: 'phones.access', email: '' }]
+  for (const who of whos) {
+    const token = await signToken(AUD, who)
+    const ways: Record<string, string>[] = [{ 'cf-access-jwt-assertion': token }, { cookie: `CF_Authorization=${token}` }]
+    for (const signed of ways) {
+      assert.equal((await api('GET', '/api/agents', undefined, { host: 'igor.example.org', ...NOKEY, ...signed })).status, 401)
+      assert.equal((await api('GET', '/computer/', undefined, { host: VIEW, ...NOKEY, ...signed })).status, 401)
+      assert.equal(await upgrade('/computer/websockets', { host: VIEW, ...signed }), 401)
+      assert.equal(await upgrade('/api/computer/terminal', { host: 'igor.example.org', ...signed }), 401)
+    }
+  }
 })
 
 test('a sign-in link gives a browser on this Mac its cookie, once, and nobody else anything', async () => {
@@ -413,11 +428,31 @@ test('posting a message streams the run live and the stream cleans up after itse
   // a client ahead of the log is told to reset
   const ahead = await readSse(`/api/threads/${thread}/stream?after=99999`, (fs) => fs.some((f) => f.event === 'ready'))
   assert.equal(ahead[0].event, 'reset')
+  // and one that was away for longer than events are kept: what it missed is gone
+  const last = events.at(-1)!.seq
+  getDb().prepare('DELETE FROM event WHERE thread_id = ? AND seq < ?').run(thread, last)
+  const first = async (after: number) => (await readSse(`/api/threads/${thread}/stream?after=${after}`, (fs) => fs.some((f) => f.event === 'ready')))[0]
+  assert.equal((await first(last - 3)).event, 'reset')
+  assert.equal((await first(last - 1)).event, 'message', 'nothing is missing')
+  assert.equal((await first(last)).event, 'ready')
   await waitFor(() => listeners(thread) === baseline && openStreams() === 0, 2000, 'stream cleanup')
 
   assert.equal((await api('POST', `/api/threads/${thread}/messages`, { text: ' ' })).status, 400)
   assert.equal((await api('GET', '/api/threads/nope/stream')).status, 404)
   assert.equal((await api('POST', `/api/threads/${thread}/interrupt`)).json.ok, true)
+})
+
+test('the same message sent twice is one message', async () => {
+  const thread = `/api/threads/${agent.mainThreadId}/messages`
+  const count = async () => (await api('GET', thread)).json.messages.filter((m: any) => m.role === 'user').length
+  const before = await count()
+  const body = { id: 'm1abc234-x7k2p9', text: 'only once' }
+  const [a, b] = await Promise.all([api('POST', thread, body), api('POST', thread, body)])
+  assert.equal(a.json.id, body.id)
+  assert.deepEqual(b.json, a.json)
+  assert.equal(await count(), before + 1)
+  for (const id of ['short', 'With-Capitals', 'x'.repeat(65), '../../../etc']) assert.equal((await api('POST', thread, { id, text: 'x' })).status, 400, id)
+  await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId), 5000, 'the answer')
 })
 
 test('app events stream and unsubscribe', async () => {

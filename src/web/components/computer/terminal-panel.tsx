@@ -9,7 +9,7 @@ import type { TerminalClientMessage, TerminalServerMessage } from '@shared/api'
 import { Button } from '@web/components/ui/button'
 import { Pill } from '@web/components/ui/pill'
 import { useIsDark } from '@web/lib/theme'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 // Hex, not oklch: xterm parses colors itself. Close to the app's card and text tokens.
 const LIGHT: ITheme = {

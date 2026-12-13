@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded-lg bg-muted', className)} />

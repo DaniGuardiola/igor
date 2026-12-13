@@ -93,6 +93,10 @@ const profileSchema = z.object({
   matrixUserId: z.string().max(300).nullable().optional(),
 })
 const postMessageSchema = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9-]{8,64}$/, 'That isn’t a message id.')
+    .optional(),
   text: z.string().max(100_000).default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
 })
@@ -280,7 +284,7 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const input = await json(c.req, postMessageSchema)
     if (!input.text.trim() && !input.fileIds?.length) throw new HttpError(400, 'The message is empty.')
     for (const f of input.fileIds ?? []) if (!getFile(f)) throw new HttpError(400, 'An attachment is missing; upload it again.')
-    return c.json(await s.conversation.post(id, { text: input.text, fileIds: input.fileIds, source: 'web' }))
+    return c.json(await s.conversation.post(id, { id: input.id, text: input.text, fileIds: input.fileIds, source: 'web' }))
   })
   api.post('/threads/:id/interrupt', async (c) => {
     await s.conversation.interrupt(threadOr404(c.req.param('id')).id)
@@ -292,8 +296,8 @@ export function apiRoutes(s: Services, setup: SetupService): Hono {
     const fromQuery = Number(c.req.query('after'))
     let after = Number.isFinite(fromHeader) && c.req.header('last-event-id') ? fromHeader : Number.isFinite(fromQuery) ? fromQuery : 0
     return sseResponse(c.req.raw.signal, (sink) => {
-      // a client ahead of the log (db was reset) starts over
-      if (after > s.threads.lastSeq(id)) {
+      // ahead of the log (the db was reset), or what came next is gone: whoever this is has to read the messages again
+      if (after > s.threads.lastSeq(id) || after + 1 < (s.threads.firstSeq(id) ?? 0)) {
         sink.write(frame({}, { event: 'reset' }))
         after = 0
       }

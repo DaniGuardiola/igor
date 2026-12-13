@@ -6,15 +6,9 @@ import type { FlowField, FlowStep } from '@shared/types'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { Hint, Input, Label, SecretInput } from '@web/components/ui/input'
 import { Spinner } from '@web/components/ui/spinner'
-import { cn } from '@web/lib/utils'
+import type { FlowHandlers } from '@client/connecting'
+import { cn } from '@client/format'
 import { StepTitle } from './step-frame'
-
-export interface FlowHandlers {
-  /** false: it didn't get there, or it was too late */
-  onAnswer: (n: number, values: Record<string, string>) => Promise<boolean>
-  onAct: (n: number) => Promise<boolean>
-  onRetry: () => void
-}
 
 /** A step comes in as the last one goes. */
 export function Fading({ id, children }: { id: string | number; children: ReactNode }) {

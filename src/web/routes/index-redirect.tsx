@@ -3,9 +3,9 @@ import { RefreshCw } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
 import { Button } from '@web/components/ui/button'
 import { Logo } from '@web/components/shell/logo'
-import { humanError } from '@web/lib/api'
-import { useAgents, useSetup } from '@web/lib/queries'
-import { readLocal } from '@web/lib/utils'
+import { humanError } from '@client/api'
+import { useAgents, useSetup } from '@client/queries'
+import { readLocal } from '@web/lib/storage'
 
 export const LAST_AGENT_KEY = 'igor.lastAgent'
 

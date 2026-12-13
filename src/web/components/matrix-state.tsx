@@ -6,8 +6,8 @@ import type { MatrixAccount } from '@shared/types'
 import { ConnectDialog, ConnectMatrix } from '@web/components/setup/connect-screen'
 import { Button } from '@web/components/ui/button'
 import { Pill, type Tone } from '@web/components/ui/pill'
-import { api, humanError } from '@web/lib/api'
-import { keys } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys } from '@client/queries'
 
 type State = MatrixAccount['state']
 

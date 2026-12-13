@@ -1,5 +1,5 @@
 import type { BrainId, BrainStatus, ConnectorInfo } from '@shared/types'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function brainState(b: BrainStatus): { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' } {
   switch (b.state) {

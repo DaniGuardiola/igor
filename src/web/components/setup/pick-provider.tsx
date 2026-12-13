@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { BrainId, BrainStatus } from '@shared/types'
 import { BrainLogo } from '@web/components/status'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 import { StepTitle } from './step-frame'
 
 export function PickProvider({ title, brains, onPick }: { title: string; brains: BrainStatus[]; onPick: (brain: BrainStatus) => void }) {

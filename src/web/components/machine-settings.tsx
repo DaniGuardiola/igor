@@ -6,9 +6,9 @@ import { Button, buttonVariants } from '@web/components/ui/button'
 import { CopyButton } from '@web/components/ui/copy-button'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Switch } from '@web/components/ui/switch'
-import { api, humanError } from '@web/lib/api'
+import { api, humanError } from '@client/api'
 import { CHOOSE_IGOR, isDesktopApp } from '@web/lib/desktop'
-import { keys, useCommand, useService } from '@web/lib/queries'
+import { keys, useCommand, useService } from '@client/queries'
 
 export function MachineSection() {
   const service = useService()

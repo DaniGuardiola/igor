@@ -7,9 +7,9 @@ import { PageHeader } from '@web/components/shell/app-shell'
 import { buttonVariants } from '@web/components/ui/button'
 import { Empty } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
-import { useAgentBySlug, useThreadMeta } from '@web/lib/queries'
-import { useThread } from '@web/lib/use-thread'
-import { formatRelative } from '@web/lib/utils'
+import { useAgentBySlug, useThreadMeta } from '@client/queries'
+import { useThread } from '@client/use-thread'
+import { formatRelative } from '@client/format'
 
 /** Read-only view of a background task thread (reminder, watch, helper). */
 export function TaskPage() {

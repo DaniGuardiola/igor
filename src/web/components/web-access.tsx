@@ -12,10 +12,10 @@ import { Confirm } from '@web/components/ui/dialog'
 import { Hint, Input, Label } from '@web/components/ui/input'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
-import { api, humanError } from '@web/lib/api'
-import { keys, useMachine, useService, useWebAccess } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys, useMachine, useService, useWebAccess } from '@client/queries'
 import { useUnsaved } from '@web/lib/unsaved'
-import { formatRelative } from '@web/lib/utils'
+import { formatRelative } from '@client/format'
 
 const GUIDE = 'https://github.com/DaniGuardiola/igor/blob/main/docs/phone.md#a-web-address'
 

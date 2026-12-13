@@ -1,5 +1,5 @@
 import { Sparkles } from 'lucide-react'
-import { cn, hash, initials } from '@web/lib/utils'
+import { cn, hash, initials } from '@client/format'
 
 interface AgentAvatarProps {
   name: string

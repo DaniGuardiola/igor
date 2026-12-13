@@ -1,4 +1,4 @@
-// The few things the app draws itself, in the web app's colors (src/web/styles.css), so the window looks
+// The few things the app draws itself, in the web app's colors (src/theme.css), so the window looks
 // the same before igor answers and after.
 import AppKit
 

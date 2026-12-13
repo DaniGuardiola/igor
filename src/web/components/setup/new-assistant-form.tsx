@@ -10,8 +10,8 @@ import { BrainLogo } from '@web/components/status'
 import { Button } from '@web/components/ui/button'
 import { Input } from '@web/components/ui/input'
 import { Segmented } from '@web/components/ui/segmented'
-import { api, humanError } from '@web/lib/api'
-import { keys } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys } from '@client/queries'
 import { BigInput, Next, StepTitle } from './step-frame'
 
 export interface NewAssistant {

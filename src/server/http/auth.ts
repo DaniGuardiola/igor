@@ -97,7 +97,7 @@ export const hasLocalKey = (get: HeaderGetter) => {
 }
 
 export interface AccessVerifier {
-  /** resolves to the signed-in email (or 'ok'), or null when the token is missing or invalid */
+  /** the email of whoever signed in; null when the token is missing, invalid, or a service token's (nobody signed in) */
   verify(token: string | null): Promise<string | null>
 }
 
@@ -116,7 +116,7 @@ export function createAccessVerifier(opts?: { teamDomain: string; aud: string; j
       }
       try {
         const { payload } = await jwtVerify(token, jwks, { audience: aud, issuer })
-        return typeof payload.email === 'string' ? payload.email : 'ok'
+        return typeof payload.email === 'string' && payload.email ? payload.email : null
       } catch (e) {
         log.debug('access token rejected', e instanceof Error ? e.message : e)
         return null

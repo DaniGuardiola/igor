@@ -8,9 +8,9 @@ import type { ComputerSetupStep, ComputerStatus } from '@shared/types'
 import { StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
 import { Spinner } from '@web/components/ui/spinner'
-import { api, humanError } from '@web/lib/api'
-import { keys, useComputer, useMachine } from '@web/lib/queries'
-import { cn } from '@web/lib/utils'
+import { api, humanError } from '@client/api'
+import { keys, useComputer, useMachine } from '@client/queries'
+import { cn } from '@client/format'
 
 /** a build on igor's machine takes the download's place */
 const STEPS: { ids: ComputerSetupStep[]; label: (s: ComputerSetupStep, machine: string) => string }[] = [

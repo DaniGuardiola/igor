@@ -6,7 +6,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { toast } from 'sonner'
 import type { Agent, ConnectorDetail, ConnectorInfo, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
 import { draftFromTransport, draftSignature, TestResultView, tidyDraft, TransportEditor, transportFromDraft, useConnectionTest, type TransportDraft } from '@web/components/connector-editor'
-import { ConnectorIcon } from '@web/components/icons'
+import { ConnectorIcon } from '@screens/icons'
 import { ConnectApp, ConnectDialog, FixButton } from '@web/components/setup/connect-screen'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { connectorTone } from '@web/components/status'
@@ -17,10 +17,10 @@ import { Hint, Input, Label, Select, Textarea } from '@web/components/ui/input'
 import { Empty, Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { Switch } from '@web/components/ui/switch'
-import { api, humanError } from '@web/lib/api'
-import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorToggle } from '@web/lib/queries'
+import { api, humanError } from '@client/api'
+import { keys, removingConnectors, storeConnector, useAgents, useConnector, useConnectorToggle } from '@client/queries'
 import { useUnsaved } from '@web/lib/unsaved'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 export function ConnectorPage() {
   const { id } = useParams({ from: '/shell/connectors/$id' })

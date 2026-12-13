@@ -1,4 +1,4 @@
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 interface SegmentedProps<T extends string> {
   value: T

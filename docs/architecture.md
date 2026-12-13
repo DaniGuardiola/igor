@@ -37,8 +37,13 @@ Docker).
 
 ```
 src/
-  shared/            types used by web, server and command (domain + API); the client for the API
-                     (client.ts); what a thread's events mean (thread-reducer.ts)
+  shared/            types used by web, server and command (domain + API); the command's client for the API
+                     (client.ts); reading an event stream (sse.ts); what a thread's events mean (thread-reducer.ts)
+  client/            what an app of igor's knows and does, without a browser or a phone in it: the API, queries,
+                     a chat (chat.ts). What differs between apps is a `Host` (host.ts), set before anything is drawn
+  screens/           what apps show, made of the parts in `@ui`, which each app has its own of
+                     (the browser's: web/components/ui)
+  theme.css          igor's colours, for every app
   service/           igor of this machine: in the background (launchd.ts), start/stop/state (service.ts), where the
                      running server left its address and key (local.ts), the link to the command (command.ts)
   cli/               the `igor` command
@@ -144,8 +149,15 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 
 All live activity is AG-UI events (types from `@tanstack/ai` — it pins `@ag-ui/core`; never install a
 second copy). The conversation actor appends each event to the `event` table and publishes it on the
-bus. The web subscribes with SSE: `GET /api/threads/:id/stream?after=<seq>` (event id = seq, 20 s
-ping). Besides brain events, igor emits `CUSTOM` events:
+bus. Apps subscribe with SSE: `GET /api/threads/:id/stream?after=<seq>` (event id = seq). Three events have
+names: `ready` (you have all there is; from here it's live), `ping` (every 20 s) and `reset`: the events after
+`after` aren't there (they are kept for 2 days, or the log started over), so read the newest messages again and
+go on from their `lastSeq`.
+
+A message gets its id from the app that sends it (`PostMessageInput.id`), so sending it again after a lost
+answer doesn't post it twice. An app keeps its last 10 chats as they are, and only the one on screen streams.
+
+Besides brain events, igor emits `CUSTOM` events:
 
 | name | value |
 |---|---|
@@ -370,7 +382,7 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
 
 - Server listens on `127.0.0.1:7420` only. Every request needs the local key
   (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie) or
-  a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
+  a valid Cloudflare Access JWT (`settings.access`: team domain and aud) with an email in it: a service token has none, and is nobody.
   The key is never in an address, a command line or a log: a browser gets its cookie from a sign-in link
   (`POST /api/service/sign-in-link`, with the key), which works once, within a minute, on this machine.
   Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.

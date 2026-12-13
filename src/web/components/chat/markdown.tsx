@@ -1,7 +1,7 @@
 import { code } from '@streamdown/code'
 import { memo, type ComponentProps } from 'react'
 import { Streamdown } from 'streamdown'
-import { cn } from '@web/lib/utils'
+import { cn } from '@client/format'
 
 // Module-level constants so Streamdown's per-block memo holds while tokens stream in.
 const plugins = { code }

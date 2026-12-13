@@ -265,7 +265,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
     },
 
     addMessage(m) {
-      const id = nanoid(16)
+      const id = m.id ?? nanoid(16)
       const createdAt = now()
       const parts = JSON.stringify(m.parts)
       const text = messageText(m.parts)
@@ -284,6 +284,11 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
         throw e
       }
       return { id, threadId: m.threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null, createdAt }
+    },
+
+    findMessage(id) {
+      const row = db().prepare('SELECT * FROM message WHERE id = ?').get(id) as MessageRow | undefined
+      return row ? rowToMessage(row) : null
     },
 
     findByExternalId(externalId) {
@@ -307,6 +312,7 @@ export function createThreads(_s: Services): ThreadsService & { pruneEvents(): n
       return rows.map((r) => ({ seq: r.seq, runId: r.run_id, type: r.type, data: JSON.parse(r.data) }))
     },
 
+    firstSeq: (threadId) => (db().prepare('SELECT MIN(seq) AS m FROM event WHERE thread_id = ?').get(threadId) as { m: number | null }).m,
     lastSeq,
 
     search(agentId, query, limit = 10) {

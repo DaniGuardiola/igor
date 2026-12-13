@@ -1,5 +1,5 @@
-// HTTP API contract between the web app and the server. All JSON unless noted.
-// Server: src/server/http/*. Client: src/web/lib/api.ts.
+// HTTP API contract between igor's apps and the server. All JSON unless noted.
+// Server: src/server/http/*. Client: src/client/api.ts.
 import type {
   ActionEventValue,
   ActionKind,
@@ -81,6 +81,8 @@ export interface MessagesPage {
 }
 
 export interface PostMessageInput {
+  /** the message's id, when the app makes it (8 to 64 of a-z, 0-9 and -): sent again with the same one, it's still one message */
+  id?: string
   text: string
   fileIds?: string[]
 }
@@ -129,7 +131,9 @@ export interface UploadedFile {
  *
  * GET    /api/threads/:id                   → Thread
  * GET    /api/threads/:id/messages?before=<iso>&limit=<n> → MessagesPage (oldest→newest)
- * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message)
+ * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message), what's left
+ *                                   of the log first. Other events: `ready` { lastSeq } (that was all until now), `ping`,
+ *                                   and `reset` (what came after <seq> isn't all there: read the messages again)
  * POST   /api/threads/:id/messages  PostMessageInput → Message
  * POST   /api/threads/:id/interrupt         → { ok: true }
  *

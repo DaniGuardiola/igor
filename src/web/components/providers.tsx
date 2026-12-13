@@ -7,8 +7,8 @@ import { Button } from '@web/components/ui/button'
 import { Dialog } from '@web/components/ui/dialog'
 import { Section, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
-import { humanError } from '@web/lib/api'
-import { useBrains } from '@web/lib/queries'
+import { humanError } from '@client/api'
+import { useBrains } from '@client/queries'
 
 /** a sign-in that ends by itself is worth saying this long before */
 const SOON = 10 * 86_400_000
