@@ -251,7 +251,7 @@ function Bring({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone
   const canPaste = !!paste && (!text.trim() || submit.isError)
   return (
     <>
-      <View className="flex-row gap-2">
+      <View className="flex-row items-center gap-2">
         <View className="min-w-0 flex-1">
           <Input label={what.detail} kind="name" autoFocus value={text} onChange={change} placeholder={what.placeholder} onSubmit={() => send(text)} />
         </View>

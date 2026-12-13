@@ -61,8 +61,8 @@ export function follow(url: string) {
 }
 
 export const copy = async (text: string) => void (await setStringAsync(text))
-/** What was copied last. */
-export const paste: (() => Promise<string>) | null = async () => (await getStringAsync()).trim()
+/** What was copied last, as a field takes it: one line. */
+export const paste: (() => Promise<string>) | null = async () => (await getStringAsync()).trim().replaceAll(/\s*\n\s*/g, ' ')
 
 const FEEL = { tap: AndroidHaptics.Context_Click, yes: AndroidHaptics.Confirm, no: AndroidHaptics.Reject }
 export const haptic = (kind: keyof typeof FEEL = 'tap') => void performAndroidHapticsAsync(FEEL[kind])

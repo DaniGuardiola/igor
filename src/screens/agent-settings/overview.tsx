@@ -36,9 +36,9 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
           {firstLine(instructions)}
         </Row>
         <Row href={`${base}/provider`} icon={<RowIcon of={Sparkles} />} title="Provider">
-          <View className="min-w-0 flex-row items-center gap-2">
+          <View className="min-w-0 shrink flex-row items-center gap-2">
             <BrainLogo id={agent.brain} className="size-4 shrink-0" />
-            <Text className={`min-w-0 truncate ${VALUE}`}>{brain?.models.find((m) => m.id === agent.model)?.name ?? agent.model}</Text>
+            <Text className={`min-w-0 shrink truncate ${VALUE}`}>{brain?.models.find((m) => m.id === agent.model)?.name ?? agent.model}</Text>
           </View>
         </Row>
         <Row href={`${base}/asks`} icon={<RowIcon of={ShieldQuestion} />} title="Asks first">
@@ -57,7 +57,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
           ) : null}
         </Row>
         <Row href={`${base}/matrix`} icon={<RowIcon of={MessageSquare} />} title="Matrix">
-          {!matrix ? 'Off' : trouble ? <Text className="min-w-0 truncate text-[13.5px] text-warning-foreground">{trouble}</Text> : matrix.botUserId}
+          {!matrix ? 'Off' : trouble ? <Text className="min-w-0 shrink truncate text-[13.5px] text-warning-foreground">{trouble}</Text> : matrix.botUserId}
         </Row>
         <Row href={`${base}/memory`} icon={<RowIcon of={NotebookPen} />} title="Memory">
           {notes === undefined ? null : `${notes} note${notes === 1 ? '' : 's'}`}

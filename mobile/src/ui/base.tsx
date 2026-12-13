@@ -30,7 +30,7 @@ export const Scroll = ({ className, children, label }: Box) => (
 
 const InText = createContext(false)
 
-/** A browser's lines are 1.5 high unless the class says otherwise. */
+/** A browser's lines are 1.5 high unless the class says otherwise. Inter's own height is what "tight" means, and that never cuts a letter when the phone's text is large. */
 const OWN_LEADING = /(^| )(leading-|text-(xs|sm|base|lg|\d?xl)( |$))/
 
 export function Text({ className, children, label, heading }: Box & { heading?: boolean }) {
@@ -42,7 +42,7 @@ export function Text({ className, children, label, heading }: Box & { heading?: 
         numberOfLines={className?.split(' ').includes('truncate') ? 1 : undefined}
         accessibilityLabel={label}
         accessibilityRole={heading ? 'header' : undefined}
-        className={inside || OWN_LEADING.test(look ?? '') ? look : `${look} leading-normal`}
+        className={inside || OWN_LEADING.test(look ?? '') ? look?.replace('leading-tight', '') : `${look} leading-normal`}
       >
         {children}
       </RNText>

@@ -1,7 +1,7 @@
 import { usePreventRemove, useNavigation } from 'expo-router'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Pressable, View as RNView } from 'react-native'
-import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Keyboard, Pressable, View as RNView } from 'react-native'
+import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
@@ -65,9 +65,21 @@ const Under = createContext<(bar: ReactNode) => void>(() => {})
 export function Body({ children, className }: { children: ReactNode; className?: string }) {
   const insets = useSafeAreaInsets()
   const [bar, setBar] = useState<ReactNode>(null)
+  const list = useRef<KeyboardAwareScrollViewRef>(null)
+  const height = useRef({ room: 0, content: 0 })
+  useEffect(() => {
+    // what was typed in went together with the keyboard: what's there now would stay scrolled out of sight
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      if (height.current.content <= height.current.room + 1) list.current?.scrollTo({ y: 0 })
+    })
+    return () => hidden.remove()
+  }, [])
   return (
     <Under value={setBar}>
       <Scrolling
+        ref={list}
+        onLayout={(e) => void (height.current.room = e.nativeEvent.layout.height)}
+        onContentSizeChange={(_, h) => void (height.current.content = h)}
         className="flex-1"
         contentContainerClassName={cn('mx-auto w-full max-w-[640px] grow px-4 pt-2', className)}
         contentContainerStyle={{ paddingBottom: bar ? 24 : insets.bottom + 24 }}
@@ -142,8 +154,9 @@ interface RowProps {
 // -mt-px: in a box with a border, the first row's line is under the box's own
 const ROW = '-mt-px min-h-14 flex-row items-center gap-3.5 border-t border-border py-3 pr-3 pl-4'
 
-const RowText = ({ title, detail }: Pick<RowProps, 'title' | 'detail'>) => (
-  <View className="min-w-0 flex-1">
+/** With a value beside it, it's the value that gives way. */
+const RowText = ({ title, detail, hasValue }: Pick<RowProps, 'title' | 'detail'> & { hasValue?: boolean }) => (
+  <View className={hasValue && !detail ? 'max-w-[75%] shrink-0 grow' : 'min-w-0 flex-1'}>
     <Text className="text-[15px] font-medium">{title}</Text>
     {detail ? <Text className="text-[13px] text-muted-foreground">{detail}</Text> : null}
   </View>
@@ -156,8 +169,8 @@ export function Row(props: RowProps) {
   const inside = (
     <>
       {icon}
-      <RowText {...props} />
-      {typeof children === 'string' ? <Text className="max-w-[50%] truncate text-[14px] text-muted-foreground">{children}</Text> : children}
+      <RowText {...props} hasValue={!!children} />
+      {typeof children === 'string' ? <Text className="min-w-0 shrink truncate text-[14px] text-muted-foreground">{children}</Text> : children}
       {onPress ? <Icon of={ChevronRight} className="text-subtle-foreground" /> : null}
     </>
   )
