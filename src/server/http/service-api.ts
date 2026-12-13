@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import os from 'node:os'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
+import { API } from '@shared/api'
 import type { ServiceStatus } from '@shared/types'
 import { CommandError, commandStatus, linkCommand } from '../../service/command'
 import { VERSION } from '../../service/install'
@@ -40,6 +41,7 @@ export function serviceRoutes(api: Hono, s: Services) {
     const working = s.conversation.anyRunning()
     return {
       version: VERSION.version,
+      api: API,
       build: VERSION.build,
       install: IS_APP ? 'app' : 'source',
       pid: process.pid,

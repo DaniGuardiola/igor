@@ -1,13 +1,13 @@
 // The owner, igor itself, and its address on the web.
 import type { Hono } from 'hono'
-import type { ChangedMeanwhile, OwnerProfileInput } from '../../../shared/api'
-import type { CommandStatus, OwnerProfile, RemoteAccess, ServiceStatus, SetupState } from '../../../shared/types'
+import { API, type ChangedMeanwhile, type OwnerProfileInput } from '../../../shared/api'
+import type { CommandStatus, OwnerProfile, Phone, RemoteAccess, ServiceStatus, SetupState } from '../../../shared/types'
 import { mockPid } from '../mock-backups'
 import { agents } from './agents'
 import { brainsNow } from './brains'
 import { listConnectors } from './connectors'
 import { memory, note } from './memory'
-import { PORT, SPEED } from './state'
+import { appEvent, PORT, SPEED } from './state'
 import { threads } from './threads'
 
 export const ABOUT = '# About Sam\n\nLives in Lisbon. Prefers short, lowercase messages.\n'
@@ -30,7 +30,14 @@ export function setMatrixId(matrixUserId: string) {
 
 export function resetSettings(fresh: boolean) {
   owner = fresh ? null : { ...ownerSeed }
+  phones = fresh ? [] : phonesSeed()
 }
+
+const phonesSeed = (): Phone[] => [
+  { id: 'pixel', name: 'Pixel 8', seenAt: new Date().toISOString(), here: !!process.env.MOCK_AWAY },
+  { id: 'galaxy', name: 'Galaxy S24', seenAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), here: false },
+]
+let phones: Phone[] = []
 
 const OFF: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
 let remote = OFF
@@ -41,6 +48,7 @@ const serviceStatus = (): ServiceStatus => {
   const working = [...threads.values()].some((t) => t.running)
   return {
     version: '0.1.0',
+    api: API,
     build: 12,
     install: 'app',
     pid: mockPid,
@@ -66,6 +74,13 @@ export function settingsRoutes(app: Hono) {
   app.post('/api/service/open-browser', (c) => c.json({ ok: true }))
   app.get('/api/service/command', (c) => c.json(command))
   app.post('/api/service/command', (c) => c.json((command = { ...command, path: command.target })))
+  app.get('/api/phones', (c) => c.json(phones))
+  app.delete('/api/phones/:id', async (c) => {
+    await new Promise((r) => setTimeout(r, 300 * SPEED))
+    phones = phones.filter((p) => p.id !== c.req.param('id'))
+    appEvent({ type: 'phones.changed' })
+    return c.json({ ok: true })
+  })
   app.get('/api/web-access', (c) => c.json({ remote, lastVisitAt: null }))
   app.put('/api/web-access', async (c) => {
     const input = (await c.req.json()) as RemoteAccess

@@ -19,12 +19,13 @@ import { noteVisit } from '../web-access'
 import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
 import { apiRoutes } from './routes'
 import { HttpError } from './routes/common'
+import { seePhone } from './routes/phones'
 import { MemoryPathError } from '../memory'
 import { fileResponse, PICTURE_HEADERS, serveWeb } from './static'
 import { takeCode } from './sign-in-link'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { viewApp } from './view'
-import { TERMINAL_PATH } from '@shared/api'
+import { PHONE_HEADER, TERMINAL_PATH } from '@shared/api'
 
 const log = logger('http')
 
@@ -80,13 +81,15 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     // back from a service's sign-in page: the browser doesn't bring the cookie along, and what's random in the address works once
     const back = c.req.method === 'GET' && (c.req.path === BACK_PATH || c.req.path.startsWith(`${MATRIX_BACK_PATH}/`))
     if (!how && !back) {
-      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.' }, 401)
+      if (c.req.path.startsWith('/api/')) return c.json({ error: isLocalRequest(get) ? noKeyError() : 'Sign in through Cloudflare Access.', code: 'sign-in' }, 401)
       if (c.req.method !== 'GET' || !get('accept')?.includes('text/html')) return c.text('Unauthorized', 401)
       // the cookie is for localhost; 127.0.0.1 is another host to the browser
       const url = new URL(c.req.url)
       if (isLocalRequest(get) && url.hostname === '127.0.0.1') return c.redirect(`http://localhost${url.port ? `:${url.port}` : ''}${url.pathname}${url.search}`)
       return unauthorizedPage(isLocalRequest(get))
     }
+    const phone = get(PHONE_HEADER)
+    if (how && phone && !seePhone(phone)) return c.json({ error: 'This phone was removed from igor.', code: 'removed' }, 401)
     if (c.req.path.startsWith('/api/') && fromElsewhere(get)) return c.json({ error: 'Cross-site request refused.' }, 403)
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !sameOrigin(get)) return c.json({ error: 'Cross-site request refused.' }, 403)
     await next()

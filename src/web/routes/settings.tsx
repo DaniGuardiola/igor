@@ -7,6 +7,7 @@ import { useBackups, useMachine, useService } from '@client/queries'
 import { RowIcon } from '@screens/row-icon'
 import { SettingsList } from '@screens/settings/list'
 import { Matrix } from '@screens/settings/matrix'
+import { Phones } from '@screens/settings/phones'
 import { Providers } from '@screens/settings/providers'
 import { VoiceNotes } from '@screens/settings/voice'
 import { WebAccess } from '@screens/settings/web-access'
@@ -27,7 +28,8 @@ const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
   brains: { title: 'Providers', body: () => <ProvidersPage /> },
   voice: { title: 'Voice notes', body: () => <VoiceNotes /> },
   matrix: { title: 'Matrix', body: () => <MatrixPage /> },
-  web: { title: 'Web access', body: () => <WebAccess qr={(text) => <QrCode text={text} />} /> },
+  phones: { title: 'Phones', body: () => <Phones qr={(text) => <QrCode text={text} />} /> },
+  web: { title: 'Web access', body: () => <WebAccess /> },
   machine: { title: 'This Mac', body: () => <Machine /> },
   backups: { title: 'Backups', body: () => <Backups /> },
   appearance: { title: 'Appearance', body: () => <Appearance /> },

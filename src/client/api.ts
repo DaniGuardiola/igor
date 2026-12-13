@@ -18,6 +18,7 @@ import type {
   NewMemoryFile,
   NewTodo,
   OwnerProfileInput,
+  PhonePush,
   PostMessageInput,
   TodoPatch,
   UpdateAgentInput,
@@ -42,6 +43,7 @@ import type {
   Message,
   NewConnector,
   OwnerProfile,
+  Phone,
   PluginInfo,
   RemoteAccess,
   Schedule,
@@ -256,6 +258,10 @@ export const api = {
   foundBackups: (where: string) => request<FoundBackup[]>(`/api/backups/found${where ? `?where=${encodeURIComponent(where)}` : ''}`, { timeout: 60_000 }),
   /** it is fetched (from a synced folder, maybe) and opened first */
   restoreBackup: (file: string, key?: string) => request<{ restarts: boolean }>('/api/backups/restore', { method: 'POST', body: { file, key }, timeout: 30 * 60_000 }),
+  phones: () => request<Phone[]>('/api/phones'),
+  addPhone: (name: string) => request<{ id: string }>('/api/phones', { body: { name } }),
+  setPhonePush: (id: string, push: PhonePush | null) => request<{ ok: true }>(`/api/phones/${enc(id)}/push`, { method: 'PUT', body: push }),
+  removePhone: (id: string) => request<{ ok: true }>(`/api/phones/${enc(id)}`, { method: 'DELETE' }),
   webAccess: () => request<WebAccess>('/api/web-access'),
   saveWebAccess: (remote: RemoteAccess) => request<WebAccess>('/api/web-access', { method: 'PUT', body: remote }),
   lookAtWebAccess: (remote: Omit<RemoteAccess, 'teamDomain'>) => request<RemoteAccess>('/api/web-access/look', { body: remote, timeout: 30_000 }),
@@ -340,6 +346,7 @@ export type AppEvent =
   | { type: 'approvals.changed'; agentId: string }
   | { type: 'brains.changed' }
   | { type: 'backups.changed' }
+  | { type: 'phones.changed' }
   /** the owner's profile or shared/USER.md changed */
   | { type: 'profile.changed' }
 

@@ -5,8 +5,6 @@
 export type Current = null | { kind: 'here' } | { kind: 'elsewhere'; address: string }
 
 export interface ShellState {
-  /** this Mac's name */
-  machine: string
   current: Current
   /** is there an igor on this Mac already, whether the window shows it or not? */
   hereExists: boolean

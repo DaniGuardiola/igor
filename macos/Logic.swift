@@ -52,7 +52,8 @@ enum Choice: Equatable {
     }
 }
 
-/// igor's address as somebody typed it
+/// igor's address as somebody typed it. What is taken and what is said is the same in igor's other apps (src/client/address.ts):
+/// both are tried on src/shared/address.json. Only an address without https is for this one alone: SSH leads to it.
 struct Address: Equatable {
     /// only the origin: igor is always at its top
     var url: URL
@@ -61,16 +62,15 @@ struct Address: Equatable {
     /// with the port, when it says one
     var name: String { igorName(url) }
 
-    static let example = "igor’s address looks like igor.example.com."
-
     init(typed: String) throws {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), bad = Complaint(text: "That isn’t a web address. \(Self.example)")
-        guard let parts = URLComponents(string: text.contains("://") ? text : "https://" + text), let host = parts.encodedHost?.lowercased(), isHostName(host) else { throw bad }
-        guard parts.user == nil, parts.password == nil else { throw Complaint(text: "Leave the name and password out of the address. \(Self.example)") }
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), bad = Complaint(text: "That isn’t an address. It looks like igor.example.com.")
+        // browsers take it for a slash
+        guard !text.contains("\\"), let parts = URLComponents(string: text.contains("://") ? text : "https://" + text), let host = parts.encodedHost?.lowercased(), isHostName(host) else { throw bad }
+        guard parts.user == nil, parts.password == nil else { throw Complaint(text: "Leave the name and password out.") }
         var scheme = text.contains("://") ? parts.scheme?.lowercased() : isThisMachine(host) ? "http" : "https"
         guard scheme == "http" || scheme == "https", (1...65535).contains(parts.port ?? 443) else { throw bad }
         if scheme == "http", !isPrivate(host) {
-            guard [nil, 80].contains(parts.port) else { throw Complaint(text: "Outside your own network, igor’s address has to start with https://.") }
+            guard [nil, 80].contains(parts.port) else { throw Complaint(text: "igor’s address has to start with https://.") }
             scheme = "https"
         }
         guard let origin = Origin(scheme, host, scheme == "https" && parts.port == 80 ? nil : parts.port), let url = origin.url else { throw bad }
@@ -161,10 +161,10 @@ struct ServiceStatus: Decodable, Equatable {
 /// What an address says to GET /api/service
 enum Answer: Equatable {
     case igor(ServiceStatus)
-    /// somebody in front of it (Cloudflare Access) asks who this is
+    /// Cloudflare Access is in front of it and asks who this is
     case signIn
-    /// igor itself, and it doesn't know this window
-    case noKey
+    /// igor itself, and it doesn't let this window in
+    case closed
     /// it has another address: https instead of http, or another name
     case moved(URL)
     /// something else than igor
@@ -173,20 +173,17 @@ enum Answer: Equatable {
     /// its certificate isn't right
     case unsafe
 
-    init(_ code: Int, location: String?, _ body: Data, from asked: URL) {
-        struct Refusal: Decodable { var error: String }
-        switch code {
-        case 200: self = (try? JSONDecoder().decode(ServiceStatus.self, from: body)).map { .igor($0) } ?? .other
-        case 401 where (try? JSONDecoder().decode(Refusal.self, from: body)) != nil: self = .noKey
-        case 401, 403: self = .signIn
-        case 300..<400:
-            guard let to = location.flatMap({ URL(string: $0, relativeTo: asked) })?.absoluteURL, let there = Origin(to), let here = Origin(asked), there != here, there.isSafe else { self = .other; break }
-            // a sign-in is somewhere else, and at a page of its own
-            self = there.host == here.host || to.path == asked.path ? there.url.map { .moved($0) } ?? .other : .signIn
+    init(_ response: HTTPURLResponse, _ body: Data) {
+        struct Refusal: Decodable { var code: String }
+        let code = response.statusCode, asked = response.url!
+        if code == 200 { self = (try? JSONDecoder().decode(ServiceStatus.self, from: body)).map { .igor($0) } ?? .other; return }
+        let to = (300..<400).contains(code) ? response.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0, relativeTo: asked)?.absoluteURL } : nil
+        // its scheme, or, with Managed OAuth, in an address
+        if response.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased().contains("cloudflare-access") == true || to?.path.hasPrefix("/cdn-cgi/access/") == true { self = .signIn; return }
+        if code == 401, let refusal = try? JSONDecoder().decode(Refusal.self, from: body), ["sign-in", "removed"].contains(refusal.code) { self = .closed; return }
+        if let there = Origin(to), let here = Origin(asked), there.scheme == "https", there != here, there.host == here.host || to!.path == asked.path, let url = there.url { self = .moved(url); return }
         // whoever leads to igor says that it doesn't answer
-        case 500...: self = .nobody
-        default: self = .other
-        }
+        self = code >= 500 ? .nobody : .other
     }
 
     init(_ error: Error?) {
@@ -202,11 +199,11 @@ enum Answer: Equatable {
         let name = address.name
         switch self {
         case .igor, .signIn: return nil
-        case .noKey where !takesLinks(address.url): return Complaint(text: "igor is at \(name), but there’s no sign-in in front of it, and it lets nobody in without one. See Web access in its Settings.")
-        case .noKey: return address.code != nil ? nil : Complaint(text: "igor is at \(name), but doesn’t know this window yet. Run “igor open” over SSH on the computer igor runs on, then enter the link it prints.")
+        case .closed where !takesLinks(address.url): return Complaint(text: "igor is at \(name), but lets nobody in yet. Finish Web access in its Settings.")
+        case .closed: return address.code != nil ? nil : Complaint(text: "igor is at \(name), but doesn’t know this window yet. Run “igor open” over SSH on the computer igor runs on, then enter the link it prints.")
         case .other, .moved: return Complaint(text: "Something answers at \(name), but it isn’t igor.")
         case .nobody: return Complaint(text: "Nobody answers at \(name). \(sshHelp(address.url) ?? "Is the address right, and is the computer igor runs on awake?")")
-        case .offline: return Complaint(text: "This Mac isn’t connected to the internet.")
+        case .offline: return Complaint(text: "You’re offline.")
         case .unsafe: return Complaint(text: "There’s no safe connection to \(name): its certificate isn’t right.")
         }
     }
@@ -216,7 +213,7 @@ enum Answer: Equatable {
         switch self {
         case .igor: return .running
         case .signIn: return .signedOut
-        case .noKey: return .refusing
+        case .closed: return .refusing
         default: return .unreachable
         }
     }
@@ -257,7 +254,7 @@ struct LocalState: Decodable, Equatable {
 enum IgorState: Equatable {
     case starting, running, stopping, stopped
     case failed(detail: String, log: String)
-    /// of one elsewhere: it is there, and wants a sign-in; it is there, and doesn't let this window in; or nobody can say
+    /// of one elsewhere: a sign-in is in front of it; it is there, and doesn't let this window in; or nobody can say
     case signedOut, refusing, unreachable
 }
 

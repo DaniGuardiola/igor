@@ -72,9 +72,9 @@ export function openSharedAppEvents(follow: Follow): Pick<Stream, 'close'> {
     const mine = (turn = new AbortController())
     try {
       await navigator.locks.request(NAME, steal ? { steal } : { signal: mine.signal }, () => lead(mine))
-    } catch {
-      // another tab took it: this one is next in line again
-      if (mine === turn && !isClosed) void wait()
+    } catch (e) {
+      // another tab took it: this one is next in line again. A page that is being left gets another error, at once and every time
+      if (mine === turn && !isClosed && (e as Error).name === 'AbortError') void wait()
     }
   }
 

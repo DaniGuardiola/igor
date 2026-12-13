@@ -498,6 +498,11 @@ the key.
 The Mac app can show an igor that runs somewhere else instead ([below](#which-igor)). Its credential is then what a browser
 there would have: the cookies of its sign-in.
 
+A phone's app has the cookies of its sign-in, too. Besides, it sends `x-igor-phone`, the id it got from `POST /api/phones`
+(`src/server/http/routes/phones.ts`). That opens nothing: who signs in is the owner, whatever they hold. It says which phone asks, for the
+list in Settings, for its notifications, and to be taken off: with an id that isn't on the list, a request gets a 401 with
+`code: "removed"` although its sign-in is good, and the app forgets igor. `ServiceStatus.api` goes up only when an older app would break.
+
 Managing the igor of this machine is something else, kept apart: `src/service`, which the command uses and the Mac
 app reaches by running the command (`macos/LocalService.swift`).
 
@@ -570,11 +575,16 @@ window quits the app.
   ports, so it is taken out of the window before that shows another igor with an address on this machine (SSH leads to it).
 - **Elsewhere**: what somebody typed is cut down to its origin: https, or http on this machine and private networks. A code from a
   sign-in link is used once by the window, and kept nowhere. Before the window goes there, the app asks `GET /api/service`, and says
-  what's wrong if it isn't igor that answers (`Answer` in `Logic.swift`).
-- **Following it**: `Igor` asks the same every 30 seconds, with the window's cookies and without following redirects. A redirect to
-  another host, 401 and 403 mean that it's there, behind a sign-in: the window goes to igor's address, which leads to it. When a
-  session ends with the page open, that page loads again, and is usually back at once. A 401 of igor's own means that nothing in
-  front of it signs anybody in: over SSH it takes a new link, and a cover says so. When nobody answers, an open page stays as it is
+  what's wrong if it isn't igor that answers (`Answer` in `Logic.swift`). The phone's app does the same (`src/client/address.ts`), in
+  the same words: both are tested with the one list of what may be typed and what may answer, `src/shared/address.json`.
+- **Who is there** is told by what only they say: Access by its `WWW-Authenticate` header, which it sends when it's asked with
+  `X-Requested-With`, or by the page it leads to; igor by its status, or by the `code` in its 401. Every other 401, 403 or redirect is
+  something else, so a wrong address never shows a stranger's page as the sign-in.
+- **Following it**: `Igor` asks the same every 30 seconds, with the window's cookies and without following redirects. When Access
+  asks who this is, the window goes to igor's address, which leads to the sign-in. When a session ends with the page open, that page
+  loads again, and is usually back at once. A 401 of igor's own means over SSH that it takes a new link, and a cover says so. Behind
+  Access it means that igor isn't set up for that sign-in, or can't reach Cloudflare to check it for a moment: an open page stays, and a
+  cover says it when igor's 401 is all there is. When nobody answers, an open page stays as it is
   and connects again by itself; without one, or when it breaks off or hangs while it loads, there's a cover for that, too.
 - **Signing in** happens in the window (`SignIn` in `Logic.swift`): where igor's address leads stays in it until igor's page is there,
   and only then links to other sites go to the browser again. Those pages get nothing from the shell. They are below a title

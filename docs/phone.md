@@ -69,19 +69,29 @@ Try it with `cloudflared tunnel run igor`. To keep it running,
 ### 2. The sign-in
 
 In Cloudflare Zero Trust, add a self-hosted Access application for both names, with a policy that allows only your email
-address.
+address. Give it a **session duration** of a month, or you sign in again every day. Add **One-time PIN** as its login method, which sends a
+code to your email and works everywhere, and switch on **HttpOnly** in its cookie settings.
 
 ### 3. igor
 
 In **Settings → Web access**, enter `igor.example.com` and press **Continue**. igor looks at the sign-in in front of it, and says
 what's missing. Should it ask for the audience tag, that is the **Application Audience (AUD) Tag** of the application from step 2.
 
-Then point your phone's camera at the code. Added to the home screen, igor looks like an app.
+Then open **Settings → Phones** and point your phone's camera at the code. Added to the home screen, igor looks like an app.
 
 For the screen of the assistants' computer, press **More** and enter `igor-computer.example.com`.
 
 The igor app on another Mac can open this address as well:
 [an igor that runs somewhere else](using-igor.md#an-igor-that-runs-somewhere-else).
+
+### A phone you lost
+
+1. **Settings → Phones** has the phones with igor's app on them. Remove that one: it gets no more messages, and the app forgets igor the
+   next time it asks for something.
+2. Wait a minute, so that it can. Then open `https://igor.example.com/cdn-cgi/access/logout` in a browser where you're signed in. That ends
+   all your sign-ins at Cloudflare, on that phone and everywhere else.
+
+Who can read your email on that phone could still sign in again, so lock it or sign it out of your mail, too.
 
 ### Turning it off
 

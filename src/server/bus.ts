@@ -16,6 +16,8 @@ export type AppEvent =
   /** the owner's profile was saved (refresh /api/setup and /api/profile) */
   | { type: 'profile.changed' }
   | { type: 'backups.changed' }
+  /** one was added or taken off */
+  | { type: 'phones.changed' }
 
 class Bus {
   private ee = new EventEmitter()

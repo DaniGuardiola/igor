@@ -12,6 +12,7 @@ import { connectorRoutes } from './routes/connectors'
 import { fileRoutes } from './routes/files'
 import { matrixRoutes } from './routes/matrix'
 import { memoryRoutes } from './routes/memory'
+import { phoneRoutes } from './routes/phones'
 import { planRoutes } from './routes/plans'
 import { profileRoutes } from './routes/profile'
 import { searchRoutes } from './routes/search'
@@ -23,6 +24,7 @@ const ROUTES = [
   serviceRoutes,
   backupRoutes,
   profileRoutes,
+  phoneRoutes,
   agentRoutes,
   threadRoutes,
   planRoutes,

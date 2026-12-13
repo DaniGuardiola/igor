@@ -24,7 +24,7 @@ function fakeLocks() {
       new Promise<void>((done, fail) => {
         const mine = { run, done, fail }
         if (o.steal) {
-          held?.fail(new Error('stolen'))
+          held?.fail(new DOMException('stolen', 'AbortError'))
           queue.unshift(mine)
           return next()
         }
@@ -32,7 +32,7 @@ function fakeLocks() {
         o.signal?.addEventListener('abort', () => {
           if (held === mine || !queue.includes(mine)) return
           queue.splice(queue.indexOf(mine), 1)
-          fail(new Error('aborted'))
+          fail(new DOMException('aborted', 'AbortError'))
         })
         if (!held) next()
       }),
@@ -133,4 +133,16 @@ test('the tab that listens has fallen asleep: one in front takes over', async ()
   assert.equal(front.heard.at(-1), 'brains.changed')
   // and it's next in line, not deaf
   assert.equal(asleep.heard.at(-1), 'brains.changed')
+})
+
+test('a page that is being left can have no lock, and doesn’t ask for it for ever', async () => {
+  let asked = 0
+  // as WebKit says it; asked again each time, nothing else in the browser gets its turn
+  const request = async () => {
+    if (++asked < 100) throw new DOMException('Context’s document is not fully active', 'InvalidStateError')
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+  tab()
+  await settle()
+  assert.equal(asked, 1)
 })
