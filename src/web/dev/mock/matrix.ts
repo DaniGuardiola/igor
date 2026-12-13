@@ -36,6 +36,8 @@ function listMatrix(): MatrixAccount[] {
     }
   })
 }
+/** which account, and for whom */
+let asked = ''
 const matrixNow = () => ({ step: running.get('matrix')?.step ?? null, added: matrixAdded })
 
 export function matrixRoutes(app: Hono) {
@@ -43,6 +45,7 @@ export function matrixRoutes(app: Hono) {
   app.get('/api/matrix/setup', (c) => c.json(matrixNow()))
   app.post('/api/matrix/setup', async (c) => {
     const { again, name } = (await c.req.json()) as { again?: string; name?: string }
+    if (asked !== (asked = `${again} ${name}`)) stop('matrix')
     matrixAdded = null
     begin(
       'matrix',

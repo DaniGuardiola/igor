@@ -280,7 +280,7 @@ export function createMatrixSetup(d: SetupDeps) {
   function start(origin: string, { again, name: whose }: { again?: string; name?: string } = {}): MatrixSetup {
     // the page that's waited for would come back to an address that isn't there for them
     const moved = !!coming && home !== origin
-    if (flow?.step && flow.step.kind !== 'failed' && which === again && !moved) {
+    if (flow?.step && flow.step.kind !== 'failed' && which === again && name === whose && !moved) {
       home = origin
       return now()
     }

@@ -281,7 +281,7 @@ test('one that is in chats is only taken when they say so: it leaves them', asyn
   }
 })
 
-test('started again it goes on, unless it is about another account or the page would come back to the wrong address', async () => {
+test('started again it goes on, unless it is about another account or assistant or the page would come back to the wrong address', async () => {
   const AWAY = 'https://igor.example.org'
   const t = setup()
   iAmSam()
@@ -302,6 +302,11 @@ test('started again it goes on, unless it is about another account or the page w
     await t.answer('An account for your assistant', { choice: 'make' })
     assert.equal((await back('Make the account')).origin, ORIGIN)
     assert.equal(t.matrix.setup.back(there.pathname.split('/').at(-1)!, 'once'), false, 'the old page is over')
+
+    t.matrix.setup.start(ORIGIN, { name: 'Wren' })
+    await t.step('An account for Wren')
+    t.matrix.setup.start(ORIGIN, { name: 'Otto' })
+    await t.step('An account for Otto')
 
     t.matrix.setup.start(ORIGIN, { again: id })
     assert.equal((await t.step('Sign in on matrix.org')).detail, '@helper:matrix.org')
