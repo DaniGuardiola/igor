@@ -885,7 +885,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     async plugins() {
       // what's new in it comes as connectors.changed
       void catalogue.refresh()
-      const builtins = allDefs().filter((d) => builtinById.has(d.id) && (!d.available || d.available()))
+      const builtins = allDefs().filter((d) => builtinById.has(d.id))
       return [...builtins, ...offered()]
         .filter((d) => !had(d))
         .map((d): PluginInfo => ({

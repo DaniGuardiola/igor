@@ -98,14 +98,13 @@ test('nothing is connected by itself; what can be is listed apart, in its order'
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.map((p) => p.id),
-    ['mail', 'calendar', 'beeper', 'drive', 'pass', 'dry', 'tides'],
-    "Find Hub can't be connected from nothing yet: not listed",
+    ['email', 'mail', 'calendar', 'beeper', 'drive', 'pass', 'findhub', 'dry', 'tides'],
   )
   assert.deepEqual(
-    { ...r.json[1], icon: '' },
+    { ...r.json[2], icon: '' },
     { id: 'calendar', name: 'Proton Calendar', description: 'Your Proton calendars and what’s in them.', icon: '', category: 'calendar', by: null, unofficial: true },
   )
-  for (const p of r.json.slice(0, 5)) {
+  for (const p of r.json.slice(0, 7)) {
     const c = (await api<ConnectorDetail>('GET', `/api/connectors/${p.id}`)).json
     assert.deepEqual([c.state, c.custom, c.icon, c.toolsKnown], ['disabled', false, p.icon, true])
     assert.ok(c.toolCount > 3 && c.toolCount === c.tools.length, 'what it can do, before it is connected')

@@ -429,6 +429,19 @@ interface Node {
   keyAuthor?: { ok: boolean; value?: string }
 }
 
+interface Member {
+  inviteeEmail: string
+  role: string
+}
+
+/** who has access to a file or folder */
+interface Shared {
+  members?: Member[]
+  protonInvitations?: Member[]
+  nonProtonInvitations?: Member[]
+  urlAccess?: { url?: string; role?: string; expirationTime?: string }
+}
+
 export function summarize(n: Node) {
   return {
     name: n.name?.ok ? n.name.value : '(name not readable)',
@@ -557,6 +570,46 @@ export const driveTools = (): NativeTool[] => [
     await cli(['filesystem', 'restore', ...ps], { signal: ctx.signal })
     return `Restored ${ps.length} item${ps.length === 1 ? '' : 's'}.`
   }),
+  tool(
+    'share',
+    'Give people access to a Drive file or folder: Proton emails them an invitation. role: viewer (default), editor, or admin, who can share it further. For somebody who has access already it changes the role. People without a Proton account have to make one to open it; for them drive_share_link is easier.',
+    {
+      path: { type: 'string' },
+      people: { type: 'array', items: { type: 'string' }, description: 'email addresses' },
+      role: { type: 'string', enum: ['viewer', 'editor', 'admin'] },
+      message: { type: 'string', description: 'goes into the invitation, not encrypted' },
+    },
+    ['path', 'people'],
+    async (a, ctx) => {
+      const path = remote(a.path)
+      const people = [a.people].flat().map(String)
+      const wrong = people.filter((p) => !/^[^\s@]+@[^\s@]+$/.test(p))
+      if (wrong.length || !people.length) throw new Error(`people has to be email addresses${wrong.length ? `, not ${wrong.join(', ')}` : ''}.`)
+      const args = [...people.map((p) => `--user=${p}`), `--role=${a.role ?? 'viewer'}`, ...(a.message ? [`--message=${a.message}`] : [])]
+      const r = JSON.parse(await cli(['sharing', 'invite', '-j', ...args, path], { signal: ctx.signal })) as Shared
+      const list = (who: Member[] = []) => who.map((m) => ({ email: m.inviteeEmail, role: m.role }))
+      return { path, members: list(r.members), invited: list(r.protonInvitations), invitedWithoutProton: list(r.nonProtonInvitations) }
+    },
+  ),
+  tool(
+    'share_link',
+    'Make a link to a Drive file or folder that anybody who has it can open, without an account. If there is one already it gets this role, password and end: leaving out password or expires removes them.',
+    {
+      path: { type: 'string' },
+      role: { type: 'string', enum: ['viewer', 'editor'], description: 'default viewer' },
+      password: { type: 'string', description: 'asked when it’s opened; send it separately' },
+      expires: { type: 'string', description: 'YYYY-MM-DD, the day it stops working' },
+    },
+    ['path'],
+    async (a, ctx) => {
+      const path = remote(a.path)
+      if (a.expires && !/^\d{4}-\d{2}-\d{2}$/.test(a.expires)) throw new Error('expires must be a date like 2026-12-31.')
+      const args = [`--role=${a.role ?? 'viewer'}`, ...(a.password ? [`--password=${a.password}`] : []), ...(a.expires ? [`--expiration=${a.expires}`] : [])]
+      const { urlAccess } = JSON.parse(await cli(['sharing', 'set-url', '-j', ...args, path], { signal: ctx.signal })) as Shared
+      if (!urlAccess?.url) throw new Error('Proton made no link.')
+      return { url: urlAccess.url, role: urlAccess.role, ...(a.password ? { password: 'needed' } : {}), expires: urlAccess.expirationTime }
+    },
+  ),
 ]
 
 export const drive = builtin(manifest, icon, {

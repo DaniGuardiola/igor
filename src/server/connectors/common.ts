@@ -95,8 +95,6 @@ export interface ConnectorDef {
   mcp?: McpSpec
   /** tools in igor itself, also beside those of `mcp` */
   native?: { tools(): NativeTool[]; stop?(): Promise<void> }
-  /** for one that can't be connected from igor alone: whether what it needs is there. Not listed until then. */
-  available?(): boolean
   events?: EventSource
   /**
    * From pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say

@@ -2,10 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { effectOf, fillApproval, fillLine, mcpRegistryTimeout, nativeTimeouts, trimDescription, withDeadline } from './connectors'
 import { Manifest } from '@shared/plugin'
-import { Flow } from '../flow'
 import type { McpSpec } from './common'
 import { driveTools } from '../../../plugins/drive'
-import { findhub } from '../../../plugins/findhub'
 
 test('what a tool does: the manifest, else what its server says, and what nobody looked at asks', () => {
   const plugin = {
@@ -47,11 +45,6 @@ test('fillApproval answers the allow option, refuses free-text forms', () => {
   assert.equal(fillApproval({ type: 'object', properties: { password: { type: 'string' } }, required: ['password'] }), null)
   assert.equal(fillApproval({ type: 'object', properties: { d: { type: 'string', enum: ['No', 'Cancel'] } } }), null)
   assert.deepEqual(fillApproval(undefined), {})
-})
-
-test('what igor can’t sign in to itself shows up, and connects, only with what was linked elsewhere', async () => {
-  assert.equal(findhub.available!(), false)
-  await assert.rejects(findhub.connect!(new Flow(0, () => {})), /isn’t signed in to Google/)
 })
 
 test('withDeadline: result, timeout, abort, thrown errors', async () => {
