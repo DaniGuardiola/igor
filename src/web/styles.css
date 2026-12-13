@@ -397,6 +397,13 @@
     > * {
       pointer-events: auto;
     }
+    /* zoomed in a lot it would cover what's typed */
+    @media (height < 500px) {
+      position: static;
+    }
+  }
+  :is(input, textarea) {
+    scroll-margin-bottom: 6rem;
   }
 }
 

@@ -22,10 +22,10 @@ const MAIL = {
   words: { doing: 'Sending an email', done: 'Sent an email', from: 'mail' },
 } as const
 /** one that always has to ask */
-const TRANSFER = {
-  toolName: 'bank_transfer_draft',
-  title: 'Prepare a transfer of $64.32 to Example Energy',
-  detail: 'To: Example Energy\nAmount: $64.32\nNote: November bill',
+const RIDE = {
+  toolName: 'rides_book',
+  title: 'Book a ride for $14.20',
+  detail: 'To: 12 Main Street\nPrice: $14.20\nAt: 9:30',
   effect: 'money',
   canAlways: false,
   words: null,
@@ -44,7 +44,7 @@ export function askFor(agent: Agent, threadId: string, o: { runId?: string; sign
     agentId: agent.id,
     threadId,
     runId: o.runId ?? null,
-    ...(o.money ? TRANSFER : MAIL),
+    ...(o.money ? RIDE : MAIL),
     status: 'pending',
     always: false,
     createdAt: new Date().toISOString(),

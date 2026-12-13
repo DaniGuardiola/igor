@@ -53,7 +53,7 @@ const juniper = (): Message[] => [
   them(30 * DAY, 'Reminder: the dentist is tomorrow at 10:00, at Bright Smile Dental. Bring the X-rays from last time.', { source: 'schedule' }),
   you(26 * 60, 'can you find the electricity bill from november and file it'),
   them(26 * 60 - 1, [
-    called('mail_query', { query: 'from:example-energy november bill' }, '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32'),
+    called('mail_search', { query: 'from:example-energy november bill' }, '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32'),
     called('drive_upload', { path: 'Finance/2026/Electricity 2026-11.pdf' }, 'Uploaded'),
     text('Filed it in Drive under **Finance/2026** as "Electricity 2026-11.pdf". It\'s **$64.32**, charged to your bank account on 5 Dec.'),
   ]),
@@ -61,7 +61,7 @@ const juniper = (): Message[] => [
   you(25 * 60, 'find a hotel near the venue, and check if riley is coming'),
   you(25 * 60 - 1, 'something quiet, please', { id: 'm-quiet' }),
   them(25 * 60 - 3, [
-    called('mail_query', { query: 'from:riley weekend' }, '1 mail: "Count me in!"'),
+    called('mail_search', { query: 'from:riley weekend' }, '1 mail: "Count me in!"'),
     text('Riley is coming. I’ve sent a helper to look at hotels.'),
     { type: 'interjection', messageId: 'm-quiet' },
     called('memory_append', { path: 'travel.md', text: 'Likes quiet hotels' }, 'Saved'),

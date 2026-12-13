@@ -173,9 +173,9 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
   parts.push({ type: 'thinking', text: thought })
 
   custom(threadId, runId, 'igor.activity', 'Checking your mail')
-  await tool(threadId, runId, 'mail_query', { query: 'from:riley dinner friday' }, '2 mails from Riley, latest yesterday 21:14: "Is Friday still on?"', parts, signal, 1100)
+  await tool(threadId, runId, 'mail_search', { query: 'from:riley dinner friday' }, '2 mails from Riley, latest yesterday 21:14: "Is Friday still on?"', parts, signal, 1100)
   custom(threadId, runId, 'igor.activity', 'Looking at your calendar')
-  await tool(threadId, runId, 'calendar_search', { query: 'Friday evening' }, 'Free after 19:00. Tennis 18:00–19:00.', parts, signal, 900)
+  await tool(threadId, runId, 'calendar_list_events', { query: 'Friday evening' }, 'Free after 19:00. Tennis 18:00–19:00.', parts, signal, 900)
 
   if (lower.includes('email') || lower.includes('send')) {
     const toolCallId = nid('tc')
@@ -218,7 +218,7 @@ async function work({ threadId, runId, agent, parts, signal, text }: Script) {
 /** a task: a look around, and a message to the owner */
 async function errand({ threadId, runId, agent, parts, signal }: Script) {
   await tool(threadId, runId, 'calendar_list_events', { day: 'today' }, '2 events', parts, signal, 1500)
-  await tool(threadId, runId, 'mail_query', { query: 'is:unread newer_than:1d' }, '9 unread, 1 important', parts, signal, 1500)
+  await tool(threadId, runId, 'mail_search', { query: 'is:unread newer_than:1d' }, '9 unread, 1 important', parts, signal, 1500)
   const said = 'Two things today: the dentist at **10:00** and lunch with Riley at **13:30**.'
   await tool(threadId, runId, 'send_to_user', { text: said }, 'Sent', parts, signal, 300)
   const task = taskById(threadId)

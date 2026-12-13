@@ -54,6 +54,12 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
 ])
 export const CATEGORIES = ['mail', 'calendar', 'chat', 'notes', 'files', 'work', 'home', 'money', 'health', 'travel', 'media', 'other'] as const
 
+/** what most people have, first where plugins are offered */
+const POPULAR = ['email', 'googlecalendar', 'beeper', 'notion', 'todoist', 'mail']
+const rank = (id: string) => (POPULAR.includes(id) ? POPULAR.indexOf(id) : POPULAR.length)
+/** for sorting; what it doesn't name stays as it is */
+export const popularFirst = (a: string, b: string) => rank(a) - rank(b)
+
 const Effect = z.enum(['read', 'write', 'external', 'money', 'destructive'])
 type Effect = z.infer<typeof Effect>
 

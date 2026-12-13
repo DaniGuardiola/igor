@@ -1,6 +1,6 @@
 // A list of things to connect, each through what or as whom. What connecting one takes is on its own screen (connect-screen.tsx).
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { humanError } from '@client/api'
 import { isYours, lineOf, steady, usePlugins } from '@client/plugins'
 import { useConnectors } from '@client/queries'
@@ -20,16 +20,17 @@ interface RowProps {
   /** what's there to press when it isn't */
   action?: string
   onOpen?: () => void
+  ref?: Ref<HTMLLIElement>
 }
 
 /** The whole row opens it: its button says what for. */
-export function ConnectRow({ icon, name, line, ready, action, onOpen }: RowProps) {
+export function ConnectRow({ icon, name, line, ready, action, onOpen, ref }: RowProps) {
   return (
-    <li className="relative flex min-h-16 items-center gap-3.5 py-2.5 pr-3 pl-4 transition-colors has-[button:hover]:bg-accent/50">
+    <li ref={ref} className="relative flex min-h-16 items-center gap-3.5 py-2.5 pr-3 pl-4 transition-colors has-[button:hover]:bg-accent/50">
       <IconTile small name={icon} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-medium">{name}</span>
-        {line ? <span className="block truncate text-[13px] text-muted-foreground">{line}</span> : null}
+        {line ? <span className="line-clamp-2 text-[13px] leading-snug break-words text-muted-foreground">{line}</span> : null}
       </span>
       {ready ? <Check className="size-[18px] shrink-0 text-success" strokeWidth={2.5} aria-label="Connected" /> : null}
       {!onOpen ? (
@@ -61,26 +62,32 @@ const fixLabel = (c: ConnectorInfo) => (isYours(c) ? c.link?.fix?.label : 'Conne
 /** that many are seen at first, or one more when that's all */
 const FIRST = 6
 
-/**
- * What's connected and igor's own plugins, for the first run. Other people's wait on the Plugins page. `order`: as they were shown,
- * which stays while this goes and comes back.
- */
-export function AppsToConnect({ order, onOrder, onOpen }: { order: string[]; onOrder: (ids: string[]) => void; onOpen: (id: string) => void }) {
+/** The list as it was when one of its apps was opened: it comes back like that, with that one in view. */
+export interface AppsPlace {
+  order: string[]
+  all: boolean
+  opened: string | null
+}
+
+/** What's connected and igor's own plugins, for the first run. Other people's wait on the Plugins page. */
+export function AppsToConnect({ place, onOpen }: { place: AppsPlace; onOpen: (id: string) => void }) {
   const connectors = useConnectors()
   const plugins = usePlugins()
-  const [all, setAll] = useState(false)
+  const [all, setAll] = useState(place.all)
+  const opened = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => void opened.current?.scrollIntoView({ block: 'center' }), [])
   const error = connectors.error ?? plugins.error
   if (!connectors.data || !plugins.data) return error ? <p className="text-center text-[14.5px] text-muted-foreground">{humanError(error)}</p> : <Skeleton className="h-100 rounded-3xl" />
   const had = connectors.data.filter((c) => c.link)
   const rest = plugins.data.filter((p) => !p.by && !had.some((c) => c.id === p.id))
   const ids = steady(
-    order,
+    place.order,
     [...had, ...rest].map((p) => p.id),
   )
   const isLong = !all && ids.length > FIRST + 1
   const shown = isLong ? ids.slice(0, Math.max(FIRST, ids.findLastIndex((id) => had.some((c) => c.id === id)) + 1)) : ids
   const open = (id: string) => {
-    onOrder(ids)
+    Object.assign(place, { order: ids, all, opened: id })
     onOpen(id)
   }
   return (
@@ -88,7 +95,18 @@ export function AppsToConnect({ order, onOrder, onOpen }: { order: string[]; onO
       {shown.map((id) => {
         const c = had.find((c) => c.id === id)
         const p = c ?? rest.find((p) => p.id === id)!
-        return <ConnectRow key={id} icon={p.icon} name={p.name} line={c && linkLine(c)} ready={c?.state === 'ready'} action={c ? fixLabel(c) : 'Connect'} onOpen={() => open(id)} />
+        return (
+          <ConnectRow
+            key={id}
+            ref={id === place.opened ? opened : undefined}
+            icon={p.icon}
+            name={p.name}
+            line={c ? linkLine(c) : p.description}
+            ready={c?.state === 'ready'}
+            action={c ? fixLabel(c) : 'Connect'}
+            onOpen={() => open(id)}
+          />
+        )
       })}
       {shown.length < ids.length ? (
         <li>

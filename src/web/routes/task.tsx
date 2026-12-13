@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { ChevronRight, RotateCcw, Square } from 'lucide-react'
 import { useState } from 'react'
 import type { Agent, Thread } from '@shared/types'
