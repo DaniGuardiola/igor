@@ -79,7 +79,7 @@ const juniper = (): Message[] => [
     context: "[message from Otto, another of Sam's agents]",
   }),
   them(20 * 60 - 1, [{ type: 'text', text: 'Told Otto that Saturday morning is free.', private: true }], { source: 'agent' }),
-  them(9 * 60 - 2, BRIEFING, { source: 'schedule', taskId: 'tt-s1-0' }),
+  them(9 * 60 - 2, BRIEFING, { source: 'schedule', taskId: 'tt-s1-0', runId: 'r-tt-s1-0' }),
   you(55, 'what do i have tomorrow?', { source: 'matrix' }),
   them(
     54,

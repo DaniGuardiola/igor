@@ -87,12 +87,14 @@ export interface OwnerProfileInput {
 }
 
 export interface NewTodo {
+  /** made by the app that sends it, so that sent twice it's there once */
+  id?: string
   text: string
   /** "2026-12-13" or "2026-12-13T18:00" */
   due?: string | null
 }
 
-export interface TodoPatch extends Partial<NewTodo> {
+export interface TodoPatch extends Partial<Omit<NewTodo, 'id'>> {
   done?: boolean
 }
 
@@ -110,8 +112,20 @@ export interface ChangedMeanwhile {
   content: string
 }
 
+/** A turn that didn't end well */
+export interface TurnOutcome {
+  status: 'error' | 'interrupted'
+  error: string | null
+  /** when it ended */
+  at: string
+}
+
 export interface MessagesPage {
   messages: Message[]
+  /** OKs from that time that were answered, or not in time. In an assistant's main chat also its background tasks'. */
+  approvals: Approval[]
+  /** by run: the turns from that time that failed or were stopped */
+  outcomes: Record<string, TurnOutcome>
   /** there are older ones */
   hasMore: boolean
   /** there are newer ones: the page was asked for with `around` or `after` */
@@ -197,6 +211,7 @@ export interface UploadedFile {
  * GET    /api/threads/:id                   → Thread
  * GET    /api/threads/:id/messages?before=<iso>&limit=<n> → MessagesPage (oldest→newest; `after=<iso>` instead: the next ones;
  *                                   `around=<message id>`: that one, with some from before and after it)
+ * GET    /api/threads/:id/sent              → Message[]           (what a task wrote to the owner in other chats)
  * POST   /api/threads/:id/read   { at: <iso> } → { ok: true }     (the owner has seen everything up to then; never goes back)
  * POST   /api/threads/:id/retry             → { ok: true }        (a task that failed or was stopped, again from its start; 409 while it runs)
  * GET    /api/threads/:id/stream?after=<seq>  → text/event-stream of ThreadEvent (id: seq, event: message), what's left

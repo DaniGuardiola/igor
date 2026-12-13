@@ -188,10 +188,12 @@ export function planRoutes(app: Hono) {
   })
 
   app.post('/api/agents/:id/todos', async (c) => {
-    const { text, due } = (await c.req.json()) as NewTodo
+    const { id, text, due } = (await c.req.json()) as NewTodo
+    const before = todos.find((t) => t.id === id)
+    if (before) return c.json(before)
     if (!isText(text)) return c.json({ error: 'A todo has 1 to 500 characters.' }, 400)
     if (!isDue(due)) return c.json({ error: 'That isn’t a date.' }, 400)
-    const t = todo({ id: nid('td'), agentId: c.req.param('id'), text: text.trim(), due: due ?? null, createdAt: new Date().toISOString() })
+    const t = todo({ id: id ?? nid('td'), agentId: c.req.param('id'), text: text.trim(), due: due ?? null, createdAt: new Date().toISOString() })
     todos.push(t)
     changed(t.agentId)
     return c.json(t, 201)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Message, ThreadEvent } from '@shared/types'
+import type { MessagesPage } from '@shared/api'
+import type { Approval, Message, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { emptyThread, isHiddenTool, LIVE_PREFIX, threadActivity, threadReducer, type ThreadState } from './thread-reducer'
 
@@ -27,9 +28,20 @@ const msg = (over: Partial<Message>): Message => ({
   ...over,
 })
 
+const page = (messages: Message[], over: Partial<MessagesPage> = {}): MessagesPage => ({
+  messages,
+  approvals: [],
+  outcomes: {},
+  hasMore: false,
+  hasNewer: false,
+  running: false,
+  lastSeq: 100,
+  ...over,
+})
+
 function loaded(messages: Message[] = [], running = false): ThreadState {
   seq = 100
-  return threadReducer(emptyThread, { type: 'reset', page: { messages, hasMore: false, hasNewer: false, running, lastSeq: 100 } })
+  return threadReducer(emptyThread, { type: 'reset', page: page(messages, { running }) })
 }
 
 const apply = (s: ThreadState, ...events: ThreadEvent[]) => threadReducer(s, { type: 'events', events })
@@ -178,10 +190,10 @@ test('errors and stops are remembered per run; empty runs leave nothing behind',
   let s = loaded()
   s = apply(s, ev('RUN_STARTED'), ev('RUN_ERROR', { message: 'Claude is signed out' }))
   assert.equal(s.live, null)
-  assert.deepEqual(s.outcomes.r1, { status: 'error', error: 'Claude is signed out' })
+  assert.partialDeepStrictEqual(s.outcomes.r1, { status: 'error', error: 'Claude is signed out' })
   s = apply(s, ev('RUN_STARTED', {}, 'r2'), ev('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'half' }, 'r2'))
-  s = apply(s, custom('igor.run', { runId: 'r2', status: 'interrupted' }, 'r2'))
-  assert.equal(s.outcomes.r2.status, 'interrupted')
+  s = apply(s, custom('igor.run', { runId: 'r2', status: 'interrupted', at: '2026-12-06T08:00:00.000Z' }, 'r2'))
+  assert.deepEqual(s.outcomes.r2, { status: 'interrupted', error: null, at: '2026-12-06T08:00:00.000Z' })
   assert.equal(s.live?.status, 'interrupted')
 })
 
@@ -220,11 +232,28 @@ test('tool results are clipped to keep memory bounded', () => {
   assert.ok(p?.type === 'tool' && p.result && p.result.length < 5000)
 })
 
+test('what was answered and what was stopped comes with the messages, and an asking told again doesn’t undo the answer', () => {
+  const ok = { id: 'ap1', runId: 'r0', status: 'approved', always: true } as Approval
+  const stopped = { status: 'interrupted', error: null, at: '2026-12-06T08:00:00.000Z' } as const
+  let s = threadReducer(emptyThread, { type: 'reset', page: page([msg({})], { approvals: [ok], outcomes: { r0: stopped } }) })
+  s = apply(s, { ...custom(IgorEvent.approval, { ...ok, status: 'pending', always: false }, 'r0'), seq: 101 })
+  assert.deepEqual([s.approvals, s.outcomes], [[ok], { r0: stopped }])
+  const older = { ...ok, id: 'ap0' }
+  s = threadReducer(s, { type: 'prepend', page: page([], { approvals: [older], outcomes: { r: stopped } }) })
+  assert.deepEqual(
+    [s.approvals.map((a) => a.id), Object.keys(s.outcomes)],
+    [
+      ['ap1', 'ap0'],
+      ['r0', 'r'],
+    ],
+  )
+})
+
 test('prepend adds older messages without duplicates', () => {
   const a = msg({ id: 'a', createdAt: '2026-12-06T08:00:00.000Z' })
   const b = msg({ id: 'b', createdAt: '2026-12-06T09:00:00.000Z' })
   let s = loaded([b])
-  s = threadReducer(s, { type: 'prepend', messages: [a, b], hasMore: false })
+  s = threadReducer(s, { type: 'prepend', page: page([a, b]) })
   assert.deepEqual(
     s.messages.map((m) => m.id),
     ['a', 'b'],
@@ -344,7 +373,7 @@ test('igor.reaction puts an emoji on the referenced message, once per emoji', ()
   s = apply(s, custom('igor.reaction', { emoji: '👀', runId: 'r1' }))
   assert.deepEqual(s.reactions.u2, ['👀'])
   // kept across a reset (the page has no reactions)
-  s = threadReducer(s, { type: 'reset', page: { messages: [u1, u2], hasMore: false, hasNewer: false, running: false, lastSeq: 500 } })
+  s = threadReducer(s, { type: 'reset', page: page([u1, u2], { lastSeq: 500 }) })
   assert.deepEqual(s.reactions.u1, ['👍', '🎉'])
 })
 

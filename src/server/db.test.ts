@@ -134,4 +134,6 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
   assert.deepEqual(all("SELECT DISTINCT role FROM message WHERE parts = '[]'"), ['system'])
   // mail that came while igor was being updated is still news
   assert.deepEqual(kvGet<{ next: unknown; seen: unknown }>('connector.mail.watch')?.next, { 'All Mail': ['7', 42] })
+  // a task that had not begun when igor stopped still goes on
+  assert.deepEqual(all('SELECT id FROM message WHERE waits = 1 ORDER BY rowid'), ['m-daily', 'm-fired', 'm-late', 'm-gone', 'm-helper'])
 })

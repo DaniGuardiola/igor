@@ -3,6 +3,7 @@ import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, u
 import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
 import { api, humanError, isUnreachable } from './api'
 import { host } from './host'
+import { saved } from './saving'
 import { theirsIn } from './typed'
 
 export const queryClient = new QueryClient({
@@ -38,6 +39,7 @@ export const keys = {
   watches: (agentId: string) => ['watches', agentId] as const,
   todos: (agentId: string) => ['todos', agentId] as const,
   thread: (id: string) => ['thread', id] as const,
+  sent: (id: string) => ['thread', id, 'sent'] as const,
   approvals: (agentId: string) => ['approvals', agentId] as const,
   search: (query: string) => ['search', query] as const,
   connectors: ['connectors'] as const,
@@ -131,14 +133,20 @@ export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: k
 export const useThreadMeta = (id: string | undefined) => useQuery({ ...threadQuery(id ?? ''), enabled: !!id })
 
 export const useTasks = (agentId: string | undefined, of?: string) => useQuery({ ...tasksQuery(agentId ?? '', of), enabled: !!agentId })
-export const useSchedules = (agentId: string | undefined) => useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => api.schedules(agentId!), enabled: !!agentId })
-export const useWatches = (agentId: string | undefined) => useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => api.watches(agentId!), enabled: !!agentId })
-export const useTodos = (agentId: string | undefined) => useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => api.todos(agentId!), enabled: !!agentId })
+export const useSchedules = (agentId: string | undefined) =>
+  useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => saved(keys.schedules(agentId!)).then(() => api.schedules(agentId!)), enabled: !!agentId })
+export const useWatches = (agentId: string | undefined) =>
+  useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => saved(keys.watches(agentId!)).then(() => api.watches(agentId!)), enabled: !!agentId })
+export const useTodos = (agentId: string | undefined) =>
+  useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => saved(keys.todos(agentId!)).then(() => api.todos(agentId!)), enabled: !!agentId })
 export const useApprovals = (agentId: string | undefined) => useQuery({ ...approvalsQuery(agentId ?? ''), enabled: !!agentId })
 
 /** Messages with these words; nothing under two characters. What was found stays while the next words are looked for. */
 export const useSearch = (query: string) =>
   useQuery({ queryKey: keys.search(query), queryFn: ({ signal }) => api.search(query, signal), enabled: query.length >= 2, placeholderData: keepPreviousData })
+
+/** what a task wrote to the owner */
+export const useSent = (taskId: string) => useQuery({ queryKey: keys.sent(taskId), queryFn: () => api.sent(taskId) })
 
 export const useConnectors = () => useQuery({ queryKey: keys.connectors, queryFn: api.connectors })
 /**

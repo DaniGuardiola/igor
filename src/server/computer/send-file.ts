@@ -44,10 +44,11 @@ export function locate(ref: string, agentSlug: string): Located {
   return { kind: 'none' }
 }
 
+/** a folder of its own: the file is sent by its own name */
 function destFor(threadId: string, name: string): string {
-  const dir = path.join(paths.files, threadId.replace(/[^A-Za-z0-9_-]/g, '') || 'sent')
+  const dir = path.join(paths.files, threadId.replace(/[^A-Za-z0-9_-]/g, '') || 'sent', randomUUID())
   fs.mkdirSync(dir, { recursive: true })
-  return path.join(dir, `${randomUUID()}-${safeName(name)}`)
+  return path.join(dir, safeName(name))
 }
 
 /** Copy a file of agents/ or shared/ into igor's files folder (realpath must stay inside those folders). */

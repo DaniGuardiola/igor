@@ -160,6 +160,9 @@ const q = (params: Record<string, string | number | undefined | null>) => {
 
 const enc = encodeURIComponent
 
+/** for what this device makes and igor keeps: sent twice, it's there once */
+export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
 export const api = {
   setup: () => request<SetupState>('/api/setup'),
   getProfile: () => request<OwnerProfile | null>('/api/profile'),
@@ -189,6 +192,8 @@ export const api = {
   thread: (id: string) => request<Thread>(`/api/threads/${enc(id)}`),
   /** the newest ones; or before or after a time, or around a message */
   messages: (threadId: string, opts: { before?: string; after?: string; around?: string; limit?: number } = {}) => request<MessagesPage>(`/api/threads/${enc(threadId)}/messages${q(opts)}`),
+  /** what a task wrote to the owner in other chats */
+  sent: (threadId: string) => request<Message[]>(`/api/threads/${enc(threadId)}/sent`),
   /** the owner has seen it up to then */
   markRead: (threadId: string, at: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/read`, { body: { at } }),
   retryTask: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),

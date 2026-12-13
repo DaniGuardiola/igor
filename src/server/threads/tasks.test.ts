@@ -143,6 +143,23 @@ test('a helper stopped before it started: whoever waits for it hears that', asyn
   }
 })
 
+test('the owner writes to a helper as its turn ends: whoever started it still hears what came of it', async () => {
+  const k = makeServices({ brain: { rejectSteer: true, script: (t) => (t.input.text.endsWith('find flights') ? [{ wait: 100 }, { text: '3 flights' }] : [{ text: 'ok' }]) } })
+  try {
+    const agent = await newAgent(k.s)
+    const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', from: { kind: 'helper', id: null }, parentThreadId: agent.mainThreadId })
+    await waitFor(() => k.brain.stats.active === 1)
+    await k.s.conversation.post(helper, { text: 'business class', source: 'web' })
+    await waitFor(() => !k.s.conversation.anyRunning())
+    assert.deepEqual(
+      k.s.threads.messages(agent.mainThreadId).messages.flatMap((m) => m.context ?? []),
+      ['Helper finished (“Flights”): 3 flights'],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('the list: every helper, and one for each schedule and watch; its last runs when asked for it', async () => {
   const k = makeServices()
   try {

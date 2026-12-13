@@ -6,16 +6,13 @@ import type { ThreadEvent } from '@shared/types'
 import { bus } from '../../bus'
 import { errMsg } from '../../connectors/common'
 import { getFile } from '../../files'
-import type { Services } from '../../services'
+import type { Services, Span } from '../../services'
 import { runStartSeq } from '../../threads/threads'
 import { frame, sseResponse } from '../sse'
-import { agentOr404, HttpError, json, threadOr404 } from './common'
+import { agentOr404, HttpError, json, madeId, threadOr404 } from './common'
 
 const postMessageSchema = z.object({
-  id: z
-    .string()
-    .regex(/^[a-z0-9-]{8,64}$/, 'That isn’t a message id.')
-    .optional(),
+  id: madeId.optional(),
   text: z.string().max(100_000).default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
 })
@@ -28,7 +25,8 @@ export function threadRoutes(api: Hono, s: Services) {
 
   api.get('/threads/:id', (c) => c.json(threadOr404(s, c.req.param('id'))))
   api.get('/threads/:id/messages', (c) => {
-    const id = threadOr404(s, c.req.param('id')).id
+    const thread = threadOr404(s, c.req.param('id'))
+    const { id } = thread
     const limit = Number(c.req.query('limit') ?? 50) || 50
     const { before, after, around } = c.req.query()
     if (around && s.threads.findMessage(around)?.threadId !== id) throw new HttpError(404, 'That message is gone.')
@@ -38,9 +36,16 @@ export function threadRoutes(api: Hono, s: Services) {
     const running = s.conversation.isRunning(id)
     const start = running ? runStartSeq(id) : null
     const lastSeq = start != null ? start - 1 : s.threads.lastSeq(id)
-    const body: MessagesPage = { ...s.threads.messages(id, { before, after, around, limit }), running, lastSeq }
+    const page = s.threads.messages(id, { before, after, around, limit })
+    const span: Span = {
+      from: after ?? ((page.hasMore && page.messages[0]?.createdAt) || ''),
+      to: before ?? ((page.hasNewer && page.messages.at(-1)?.createdAt) || '9999'),
+      runIds: page.messages.flatMap((m) => m.runId ?? []),
+    }
+    const body: MessagesPage = { ...page, approvals: s.approvals.over(thread, span), outcomes: s.threads.outcomes(id, span), running, lastSeq }
     return c.json(body)
   })
+  api.get('/threads/:id/sent', (c) => c.json(s.threads.sent(threadOr404(s, c.req.param('id')).id)))
   api.post('/threads/:id/messages', async (c) => {
     const id = threadOr404(s, c.req.param('id')).id
     const input = await json(c.req, postMessageSchema)

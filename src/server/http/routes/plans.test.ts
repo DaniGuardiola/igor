@@ -137,7 +137,13 @@ test('todos by hand', async () => {
   assert.deepEqual((await api('PATCH', `/todos/${milk.id}`, { due: null })).json, { ...milk, text: 'Oat milk' })
   assert.ok((await api<Todo>('PATCH', `/todos/${milk.id}`, { done: true })).json.doneAt)
 
-  for (const bad of [{}, { text: ' ' }, { text: 'x'.repeat(501) }, { text: 'x', due: 'soon' }, { text: 'x', due: '2026-02-30' }])
+  // the same one sent again, because its answer was lost
+  const eggs = { id: 'm1abc234-x7k2p9', text: 'Eggs' }
+  assert.deepEqual([(await api('POST', path, eggs)).status, (await api('POST', path, eggs)).json], [201, schedulerStore.getTodo(eggs.id)])
+  assert.equal((await api<Todo[]>('GET', path)).json.length, 2)
+  await api('DELETE', `/todos/${eggs.id}`)
+
+  for (const bad of [{}, { id: 'X', text: 'x' }, { text: ' ' }, { text: 'x'.repeat(501) }, { text: 'x', due: 'soon' }, { text: 'x', due: '2026-02-30' }])
     assert.equal((await api('POST', path, bad)).status, 400, JSON.stringify(bad))
   assert.equal((await api('PATCH', `/todos/${milk.id}`, { due: 'soon' })).status, 400)
   assert.equal((await api('PATCH', `/todos/${milk.id}`, { text: '' })).status, 400)

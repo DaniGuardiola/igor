@@ -1,14 +1,16 @@
 // A background task: what came of it first, then how it got there, and last what it was asked.
 import { useMemo, useState } from 'react'
-import type { Agent, Thread } from '@shared/types'
+import type { Agent, Approval, Thread } from '@shared/types'
+import { humanError } from '@client/api'
 import type { ThreadController } from '@client/use-thread'
 import { cn } from '@client/format'
+import { useSent } from '@client/queries'
 import { outcomeOf, taskStory } from '@client/tasks'
 import { Expand, Icon, LoadError, Markdown, Press, Skeleton, Text, View } from '@ui'
 import { ChevronRight } from '@ui/icons'
 import { ProblemCard } from './chat/action-card'
 import { ApprovalCard } from './chat/approval-card'
-import { AssistantMessage, WorkingIndicator } from './chat/messages'
+import { AssistantMessage, Files, WorkingIndicator } from './chat/messages'
 import { TakeoverCard } from './chat/takeover-card'
 import { ChatAgent } from './chat/task-link'
 import { useAsks } from './panel/parts'
@@ -16,9 +18,11 @@ import { useAsks } from './panel/parts'
 export function TaskStory({ agent, task, thread }: { agent: Agent; task: Thread; thread: ThreadController }) {
   const { state } = thread
   const asks = useAsks(agent.id)
-  const { result, fix, steps, asked } = useMemo(() => taskStory(state, task.from?.kind === 'helper'), [state, task.from?.kind])
+  const sent = useSent(task.id)
+  const { result, fix, steps, answered, asked } = useMemo(() => taskStory(state, sent.data ?? [], task.from?.kind === 'helper'), [state, sent.data, task.from?.kind])
   if (thread.loadError) return <LoadError text={thread.loadError} onRetry={thread.reload} />
-  if (!state.loaded)
+  if (sent.isLoadingError) return <LoadError text={humanError(sent.error)} onRetry={() => void sent.refetch()} />
+  if (!state.loaded || !sent.data)
     return (
       <View className="gap-2.5" label="Loading">
         <Skeleton className="h-4 w-11/12" />
@@ -29,26 +33,38 @@ export function TaskStory({ agent, task, thread }: { agent: Agent; task: Thread;
 
   const working = state.running
   const came = outcomeOf(task, asks)
+  const card = (a: Approval) => <ApprovalCard key={a.id} approval={a} threadId={thread.id} onResolve={(ok, always) => thread.resolveApproval(a.id, ok, always)} />
   return (
     <ChatAgent value={agent}>
       <View className="gap-6">
-        {state.approvals.map((a) =>
-          a.status === 'pending' ? <ApprovalCard key={a.id} approval={a} threadId={thread.id} always={false} onResolve={(ok, always) => thread.resolveApproval(a.id, ok, always)} /> : null,
-        )}
+        {state.approvals.filter((a) => a.status === 'pending').map(card)}
         {state.takeovers.map((t) => (t.status === 'requested' || t.status === 'active' ? <TakeoverCard key={t.id} takeover={t} agentName={agent.name} /> : null))}
         {came.tone === 'problem' || came.fix ? <ProblemCard text={task.lastRun?.error ?? came.text} action={came.fix ?? fix ?? undefined} /> : null}
         {result.length ? (
           <View className="gap-4">
-            {result.map((text, i) => (
-              <Markdown key={i} text={text} />
+            {result.map(({ text, files }, i) => (
+              <View key={i} className="gap-2">
+                <Files files={files} />
+                {text ? <Markdown text={text} /> : null}
+              </View>
             ))}
           </View>
         ) : !working && !came.fix && (came.tone === 'quiet' || came.tone === 'working') ? (
           <Text className="text-[15px] text-muted-foreground">{came.text}</Text>
         ) : null}
-        {steps.length || (working && came.tone !== 'needs') ? (
+        {steps.length || answered.length || (working && came.tone !== 'needs') ? (
           <View className="gap-1">
-            {steps.length ? <AssistantMessage message={null} parts={steps} isFirst={false} live={working} failed={task.lastRun?.status === 'error'} showsTime={false} /> : null}
+            {steps.length || answered.length ? (
+              <AssistantMessage
+                message={null}
+                parts={steps}
+                isFirst={false}
+                live={working}
+                failed={task.lastRun?.status === 'error'}
+                showsTime={false}
+                answers={answered.length ? answered.map(card) : null}
+              />
+            ) : null}
             {working && came.tone !== 'needs' && (!steps.length || state.activity) ? <WorkingIndicator activity={state.activity} /> : null}
           </View>
         ) : null}

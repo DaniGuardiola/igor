@@ -44,6 +44,7 @@ export function askFor(agent: Agent, threadId: string, o: { runId?: string; sign
     runId: o.runId ?? null,
     ...(o.money ? TRANSFER : MAIL),
     status: 'pending',
+    always: false,
     createdAt: new Date().toISOString(),
     resolvedAt: null,
     resolvedVia: null,
@@ -54,6 +55,10 @@ export function askFor(agent: Agent, threadId: string, o: { runId?: string; sign
     tell(approval)
   })
 }
+
+/** the ones that don't wait any more, as a chat shows them */
+export const answeredIn = (threadId: string) =>
+  [...approvals.values()].map((a) => a.approval).filter((a) => a.status !== 'pending' && (a.threadId === threadId || agentById(a.agentId)?.mainThreadId === threadId))
 
 export function approvalRoutes(app: Hono) {
   /** POST /__mock/approval/:threadId: a chat's or a task's. `?money=1`: one that can't have "always" */
@@ -79,7 +84,7 @@ export function approvalRoutes(app: Hono) {
       tool.policy = 'allow'
       appEvent({ type: 'connectors.changed' })
     }
-    entry.approval = { ...entry.approval, status: approved ? 'approved' : 'denied', resolvedAt: new Date().toISOString(), resolvedVia: 'web' }
+    entry.approval = { ...entry.approval, status: approved ? 'approved' : 'denied', always: !!always, resolvedAt: new Date().toISOString(), resolvedVia: 'web' }
     tell(entry.approval)
     entry.resolve?.(approved)
     return c.json(entry.approval)
