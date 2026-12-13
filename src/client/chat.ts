@@ -264,13 +264,13 @@ export class Chat {
   }
 }
 
-/** the last ones that were shown, newest last */
+/** the last ones that were shown, newest last, and those with something that isn't sent yet */
 const chats = new Map<string, Chat>()
 
 export function chatFor(id: string, o: ChatOptions): Chat {
   const chat = chats.get(id) ?? new Chat(id, o)
   chats.delete(id)
   chats.set(id, chat)
-  for (const [old, c] of chats) if (chats.size > KEPT && !c.isShown && c !== chat) chats.delete(old)
+  for (const [old, c] of chats) if (chats.size > KEPT && !c.isShown && !c.look().pending.length && c !== chat) chats.delete(old)
   return chat
 }

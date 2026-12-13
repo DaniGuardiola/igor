@@ -150,6 +150,19 @@ test('restWhenHidden: nobody looks for half a minute, and it lets go until they 
   assert.equal(asked.length, 2)
 })
 
+test('restWhenHidden: also when the connection was lost meanwhile', async () => {
+  stream = openStream({ path: () => '/s', onEvent() {}, restWhenHidden: true })
+  await settle()
+  awake(false)
+  await pass(10_000)
+  connections[0].end()
+  await settle()
+  await pass(500)
+  assert.equal(connections.length, 2)
+  await pass(20_000)
+  assert.equal(connections[1].gone, true)
+})
+
 test('closed is closed, also while it connects', async () => {
   let let_in!: (path: string) => void
   stream = openStream({ path: () => new Promise((r) => (let_in = r)), onEvent() {} })

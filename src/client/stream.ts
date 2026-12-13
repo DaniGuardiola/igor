@@ -37,7 +37,6 @@ export function openStream(o: StreamOptions): Stream {
 
   const letGo = () => {
     clearTimeout(retry)
-    clearTimeout(rest)
     const c = current
     current = null
     c?.abort()
@@ -90,6 +89,7 @@ export function openStream(o: StreamOptions): Stream {
     again,
     close() {
       offAwake()
+      clearTimeout(rest)
       letGo()
     },
   }

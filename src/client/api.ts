@@ -101,7 +101,7 @@ interface RequestOptions {
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const ctrl = new AbortController()
-  const timeout = setTimeout(() => ctrl.abort(new DOMException('timeout', 'TimeoutError')), opts.timeout ?? DEFAULT_TIMEOUT)
+  const timeout = setTimeout(() => ctrl.abort(), opts.timeout ?? DEFAULT_TIMEOUT)
   const onAbort = () => ctrl.abort(opts.signal?.reason)
   opts.signal?.addEventListener('abort', onAbort, { once: true })
   let res: Response

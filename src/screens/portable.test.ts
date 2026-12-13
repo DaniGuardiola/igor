@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
-const NOT_ON_A_PHONE = [/(^|:)(inline|grid|space|divide)-/, /^(grid|flex|opacity-0)$/, /(^|:)(group|peer)-(?!hover:)/, /(^|:)(before|after|data-[^:]*|\[&[^:]*):/]
+const NOT_ON_A_PHONE = [/(^|:)(inline|grid|space|divide)-/, /(^|:)(grid|flex|opacity-0)$/, /(^|:)(group|peer)-(?!hover:)/, /(^|:)(before|after|data-[^:]*|\[&[^:]*):/]
 const bad = (c: string) => NOT_ON_A_PHONE.some((r) => r.test(c))
 
 const strings = (code: string) => [...code.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g)].map((m) => m[1] ?? m[2] ?? m[3])
@@ -22,7 +22,21 @@ test('the classes of shared screens work on a phone', () => {
 })
 
 test('which classes those are', () => {
-  const no = ['flex', 'grid', 'sm:grid-cols-2', 'inline-flex', 'space-y-2', 'divide-y', 'group-focus:ring', 'peer-checked:flex-row', 'before:hidden', 'data-open:p-2', '[&_svg]:size-4', 'opacity-0']
+  const no = [
+    'flex',
+    'grid',
+    'sm:flex',
+    'sm:grid-cols-2',
+    'inline-flex',
+    'space-y-2',
+    'divide-y',
+    'group-focus:ring',
+    'peer-checked:flex-row',
+    'before:hidden',
+    'data-open:p-2',
+    '[&_svg]:size-4',
+    'opacity-0',
+  ]
   const yes = ['flex-row', 'flex-1', 'sm:flex-row', 'group', 'group-hover:text-foreground', 'hover:bg-accent', 'opacity-70', 'size-[18px]', 'whitespace-nowrap']
   assert.deepEqual([...no, ...yes].filter(bad), no)
 })
