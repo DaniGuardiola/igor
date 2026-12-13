@@ -23,7 +23,7 @@ const AUD = 'test-aud'
 let k: ReturnType<typeof makeServices>
 let server: Server
 let base = ''
-let signToken: (aud?: string) => Promise<string>
+let signToken: (aud?: string, who?: Record<string, string>) => Promise<string>
 let verifier: AccessVerifier
 /** the local key (~/.igor/secrets/local-key in the test home): how local callers get in */
 const KEY = localKey()
@@ -40,8 +40,8 @@ before(async () => {
   const { publicKey, privateKey } = await generateKeyPair('RS256')
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }
   const jwks = createLocalJWKSet({ keys: [jwk] })
-  signToken = (aud = AUD) =>
-    new SignJWT({ email: 'owner@example.com' }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(TEAM).setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(privateKey)
+  signToken = (aud = AUD, who = { email: 'owner@example.com' }) =>
+    new SignJWT(who).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(TEAM).setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(privateKey)
   k = makeServices({ brain: { chunkDelayMs: 2 } })
   verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, jwks })
   server = await startHttp(k.s, 0, { verifier })
@@ -160,6 +160,21 @@ test('local requests need the local key; remote ones a valid Access token', asyn
   assert.equal((await api('GET', '/api/agents', undefined, { ...remote, 'cf-access-jwt-assertion': 'garbage' })).status, 401)
   assert.equal((await api('GET', '/api/agents', undefined, { 'cf-ray': 'abc', ...NOKEY })).status, 401)
   assert.equal((await api('GET', '/', undefined, remote)).status, 401)
+})
+
+test('a service token is nobody: Access lets it through, igor doesn’t', async () => {
+  // what Access signs for one: the token's name instead of an email
+  const whos: Record<string, string>[] = [{ common_name: 'phones.access' }, { common_name: 'phones.access', email: '' }]
+  for (const who of whos) {
+    const token = await signToken(AUD, who)
+    const ways: Record<string, string>[] = [{ 'cf-access-jwt-assertion': token }, { cookie: `CF_Authorization=${token}` }]
+    for (const signed of ways) {
+      assert.equal((await api('GET', '/api/agents', undefined, { host: 'igor.example.org', ...NOKEY, ...signed })).status, 401)
+      assert.equal((await api('GET', '/computer/', undefined, { host: VIEW, ...NOKEY, ...signed })).status, 401)
+      assert.equal(await upgrade('/computer/websockets', { host: VIEW, ...signed }), 401)
+      assert.equal(await upgrade('/api/computer/terminal', { host: 'igor.example.org', ...signed }), 401)
+    }
+  }
 })
 
 test('a sign-in link gives a browser on this Mac its cookie, once, and nobody else anything', async () => {

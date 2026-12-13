@@ -370,7 +370,7 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
 
 - Server listens on `127.0.0.1:7420` only. Every request needs the local key
   (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie) or
-  a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
+  a valid Cloudflare Access JWT (`settings.access`: team domain and aud) with an email in it: a service token has none, and is nobody.
   The key is never in an address, a command line or a log: a browser gets its cookie from a sign-in link
   (`POST /api/service/sign-in-link`, with the key), which works once, within a minute, on this machine.
   Being on localhost proves nothing: the computer reaches 127.0.0.1 too, and so does `cloudflared`.
