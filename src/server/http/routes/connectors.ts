@@ -38,7 +38,10 @@ const patchConnectorSchema = z.object({
   description: z.string().max(1000).optional(),
   transport: transportSchema(true).optional(),
 })
-const toolPolicySchema = z.object({ policy: z.enum(['default', 'ask', 'allow', 'off'], { message: 'Choose ask, allow, off or default.' }) })
+const toolPolicySchema = z.object({
+  tools: z.array(z.string().min(1).max(200)).min(1).max(500),
+  policy: z.enum(['default', 'ask', 'allow', 'off'], { message: 'Choose ask, allow, off or default.' }),
+})
 
 /** connector service errors → HTTP answers */
 async function connectorCall<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -86,9 +89,9 @@ export function connectorRoutes(api: Hono, s: Services) {
     if (!d) throw notFound('Connector')
     return c.json(d)
   })
-  api.put('/connectors/:id/tools/:tool', async (c) => {
-    const { policy } = await json(c.req, toolPolicySchema)
-    return c.json(await connectorCall(s.connectors.setToolPolicy(c.req.param('id'), c.req.param('tool'), policy), 20_000, 'Saving the tool choice'))
+  api.put('/connectors/:id/tools', async (c) => {
+    const { tools, policy } = await json(c.req, toolPolicySchema)
+    return c.json(await connectorCall(s.connectors.setToolPolicy(c.req.param('id'), tools, policy), 20_000, 'Saving the tool choice'))
   })
   api.delete('/connectors/:id', async (c) => {
     await connectorCall(s.connectors.remove(c.req.param('id')), 20_000, 'Removing the connector')

@@ -1005,14 +1005,16 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     icon: (id) => defById(id)?.icon ?? null,
 
-    async setToolPolicy(id, tool, policy) {
+    async setToolPolicy(id, tools, policy) {
       const def = defOrThrow(id)
       const list = knownTools(def)
-      if (list && !list.some((t) => t.name === tool)) throw new ConnectorNotFoundError(`${def.name} has no tool called "${tool}".`)
-      if (!tool || tool.length > 200) throw new ConnectorInputError('Unknown tool.')
+      const nope = list && tools.find((name) => !list.some((t) => t.name === name))
+      if (nope) throw new ConnectorNotFoundError(`${def.name} has no tool called "${nope}".`)
       const map = policies(id)
-      if (policy === 'default') delete map[tool]
-      else map[tool] = policy
+      for (const tool of tools) {
+        if (policy === 'default') delete map[tool]
+        else map[tool] = policy
+      }
       writePolicies(id, map)
       bump(id)
       changed()

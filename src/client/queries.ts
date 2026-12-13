@@ -32,6 +32,7 @@ export const keys = {
   search: (query: string) => ['search', query] as const,
   connectors: ['connectors'] as const,
   connector: (id: string) => ['connector', id] as const,
+  plugins: ['plugins'] as const,
   brains: ['brains'] as const,
   brainLogin: (id: BrainId) => ['brainLogin', id] as const,
   computer: ['computer'] as const,
@@ -151,11 +152,12 @@ export const useAgentSees = (id: string | undefined, enabled = true) => useQuery
 export const useMemory = (agentId: string | undefined, query?: string) =>
   useQuery({ queryKey: keys.memory(agentId ?? '', query), queryFn: () => api.memory(agentId!, query), enabled: !!agentId, placeholderData: query ? keepPreviousData : undefined })
 
-/** Put a fresh copy of one connector everywhere it shows (the list, its page, setup). */
+/** Put a fresh copy of one connector everywhere it shows (the list, its page, setup). Disconnected, it's among the plugins that can be had again. */
 export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorDetail) {
   qc.setQueryData(keys.connectors, (list: ConnectorInfo[] | undefined) => {
     if (!list) return list
-    const { tools: _t, toolsKnown: _k, transport: _tr, ...plain } = info as ConnectorDetail
+    if (!info.custom && info.state === 'disabled' && !info.link?.step) return list.filter((c) => c.id !== info.id)
+    const { tools: _t, toolsKnown: _k, transport: _tr, hosts: _h, ...plain } = info as ConnectorDetail
     return list.some((c) => c.id === info.id) ? list.map((c) => (c.id === info.id ? { ...c, ...plain } : c)) : [...list, plain]
   })
   if ('tools' in info) qc.setQueryData(keys.connector(info.id), info)

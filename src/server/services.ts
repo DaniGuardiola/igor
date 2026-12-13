@@ -232,7 +232,7 @@ export interface ConnectorsService {
   takeUpdate(id: string): Promise<ConnectorDetail>
   /** custom connectors only. Transport env/header values: null = keep the saved one; keys left out are removed. */
   update(id: string, patch: { name?: string; description?: string; transport?: CustomTransport }): Promise<ConnectorDetail>
-  setToolPolicy(id: string, tool: string, policy: ToolPolicy): Promise<ConnectorDetail>
+  setToolPolicy(id: string, tools: string[], policy: ToolPolicy): Promise<ConnectorDetail>
   /** add an MCP server; saved even when it can't connect yet (then its state says why) */
   create(input: NewConnector): Promise<ConnectorDetail>
   /** start a throwaway connection, list its tools, stop it (≤ 30 s). `id`: test edits of a saved one. */

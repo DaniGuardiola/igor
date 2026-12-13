@@ -448,13 +448,12 @@ export function connectorRoutes(app: Hono) {
     changed()
     return c.json(x)
   })
-  app.put('/api/connectors/:id/tools/:tool', async (c) => {
+  app.put('/api/connectors/:id/tools', async (c) => {
     const x = connectorById(c.req.param('id'))
-    const t = x?.tools.find((k) => k.name === c.req.param('tool'))
-    if (!x || !t) return c.json({ error: 'No such tool.' }, 404)
-    const { policy } = (await c.req.json()) as { policy: ToolPolicy }
+    const { tools, policy } = (await c.req.json()) as { tools: string[]; policy: ToolPolicy }
+    if (!x || !tools.every((name) => x.tools.some((t) => t.name === name))) return c.json({ error: 'No such tool.' }, 404)
     if (!['default', 'ask', 'allow', 'off'].includes(policy)) return c.json({ error: 'Unknown choice.' }, 400)
-    t.policy = policy
+    for (const t of x.tools) if (tools.includes(t.name)) t.policy = policy
     changed()
     return c.json(x)
   })
@@ -600,6 +599,11 @@ export function connectorRoutes(app: Hono) {
   app.post('/api/connectors/:id/check', async (c) => {
     await sleep(1200)
     const x = connectorById(c.req.param('id'))
-    return x ? c.json(x) : c.json({ error: 'No such connector.' }, 404)
+    if (!x) return c.json({ error: 'No such connector.' }, 404)
+    if (x.state === 'error' && !x.link?.fix) {
+      Object.assign(x, { state: 'ready', stateDetail: null })
+      changed()
+    }
+    return c.json(x)
   })
 }

@@ -202,7 +202,7 @@ export interface UploadedFile {
  * GET    /api/connectors/:id/icon           → image/svg+xml   (headers like /avatars; 404 when it has none)
  * PATCH  /api/connectors/:id        { enabled?, name?, description?, transport?: CustomTransport } → ConnectorDetail
  *                                   (name/description/transport: custom only; env/header value null = keep)
- * PUT    /api/connectors/:id/tools/:tool  { policy: ToolPolicy } → ConnectorDetail
+ * PUT    /api/connectors/:id/tools     { tools: string[]; policy: ToolPolicy } → ConnectorDetail (one, or several at once)
  * POST   /api/connectors            NewConnector → ConnectorDetail (201; saved even if it can't connect yet)
  * POST   /api/connectors/test       NewConnector | { id, transport } → ConnectorTestResult
  * DELETE /api/connectors/:id                → { ok: true } (custom only; also leaves every agent)
