@@ -13,6 +13,11 @@
   > :first-child {
     margin-top: 0;
   }
+  /* a picture's link stands alone */
+  > a {
+    display: block;
+    width: fit-content;
+  }
   li > p + p {
     margin-top: 0.75em;
   }
@@ -119,6 +124,22 @@
     border-radius: 6px;
     padding: 0.12em 0.36em;
     box-decoration-break: clone;
+  }
+
+  /* one box, not one in another */
+  [data-streamdown='code-block'] {
+    gap: 0;
+    padding: 0.2em 0.3em 0.3em 0.9em;
+    border: 0;
+    border-radius: 12px;
+    background: var(--muted);
+  }
+  [data-streamdown='code-block-body'] {
+    padding: 0 0 0.6em;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 13px;
   }
 
   .table-box {

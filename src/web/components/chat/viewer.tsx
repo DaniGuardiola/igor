@@ -48,7 +48,7 @@ export function Viewer({ files, children }: { files: FileToSee[]; children: Reac
       {children}
       <BaseDialog.Root open={open} onOpenChange={setOpen}>
         <BaseDialog.Portal>
-          <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-black/85 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+          <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-black/88 backdrop-blur-md transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
           <BaseDialog.Popup
             onKeyDown={(e) => {
               const to = e.key === 'ArrowLeft' ? before : e.key === 'ArrowRight' ? after : null
@@ -100,13 +100,19 @@ const Arrow = ({ label, side, icon, onClick }: { label: string; side: string; ic
 const MAX_TEXT = 500_000
 const MAX_ROWS = 500
 
+async function isThere(url: string) {
+  const { ok, status } = await fetch(url, { method: 'HEAD' })
+  if (!ok) throw new Error(status === 404 ? 'This file is gone.' : 'Couldn’t open this file.')
+  return null
+}
+
 function Content({ file, onClose }: { file: FileToSee; onClose: () => void }) {
   const look = lookOf(file)
   const isText = look === 'markdown' || look === 'table' || look === 'text'
   const it = useQuery({
     queryKey: ['file', file.url],
     // the others load by themselves, but say nothing a person can read when they're gone
-    queryFn: () => (isText ? request<string>(file.url) : request<null>(file.url, { method: 'HEAD' }).then(() => null)),
+    queryFn: () => (isText ? request<string>(file.url) : isThere(file.url)),
     enabled: look !== 'picture',
     staleTime: Infinity,
     retry: false,
@@ -129,7 +135,7 @@ function Content({ file, onClose }: { file: FileToSee; onClose: () => void }) {
       ) : look === 'pdf' || look === 'page' ? (
         <iframe src={file.url} title={file.name} sandbox={look === 'page' ? '' : undefined} className={cn(paper, 'min-h-0 flex-1 overflow-hidden', look === 'page' ? 'bg-white' : 'max-w-[1000px]')} />
       ) : (
-        <div className={cn(paper, 'min-h-0 overflow-auto p-5 scrollbar-thin sm:p-8', look === 'table' && 'w-fit max-w-full')}>
+        <div className={cn(paper, 'min-h-0 grow overflow-auto p-5 scrollbar-thin sm:grow-0 sm:p-8', look === 'table' && 'sm:w-fit sm:max-w-full')}>
           <Text look={look} text={it.data!.slice(0, MAX_TEXT)} />
         </div>
       )}

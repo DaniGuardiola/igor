@@ -108,7 +108,7 @@ test('a note only the assistant reads is not in the chat', () => {
 // ---- what came into a turn ---------------------------------------------------------------------------
 
 const text = (t: string): MessagePart => ({ type: 'text', text: t })
-const step = (name: string): MessagePart => ({ type: 'tool', id: name, name, args: '', status: 'done' })
+const step = (name: string): MessagePart => ({ type: 'tool', toolCallId: name, name, args: '', status: 'done' })
 /** what's there, top to bottom: words and steps, and whose they are */
 const order = (s: ThreadState) =>
   buildTimeline(s, { now }).flatMap((i) =>

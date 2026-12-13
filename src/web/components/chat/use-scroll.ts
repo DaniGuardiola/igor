@@ -21,6 +21,7 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
   const content = useRef<HTMLDivElement>(null)
   const stuck = useRef(true)
   const top = useRef(0)
+  const wentUp = useRef(-Infinity)
   const now = useRef({ end, hasNewer, onEnd })
   now.current = { end, hasNewer, onEnd }
   const [isFar, setIsFar] = useState(false)
@@ -32,11 +33,10 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
     const { end, hasNewer, onEnd } = now.current
     if (end === null) return
     const left = el.scrollHeight - el.scrollTop - el.clientHeight
-    // Only moving up lets go, and only the person does that: what grows moves nothing.
+    // Only moving up lets go, and only the person does that: what grows moves nothing, and what shrinks stays at its end.
     if (hasNewer) stuck.current = false
-    else if (left <= 1) stuck.current = true
-    else if (el.scrollTop < top.current) stuck.current = false
-    else if (el.scrollTop > top.current && left <= 8) stuck.current = true
+    else if (left > 1 && el.scrollTop < top.current) stuck.current = false
+    else if ((left <= 1 && performance.now() - wentUp.current > 300) || (left <= 8 && el.scrollTop > top.current)) stuck.current = true
     top.current = el.scrollTop
     setIsFar(hasNewer || (!stuck.current && left > FAR))
     if (stuck.current) {
@@ -44,6 +44,25 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
       onEnd()
     }
   }, [])
+
+  /** A wheel or a key moves it up: at once, and not only when the browser has got somewhere, which what grows would undo. */
+  const letGo = useCallback(() => {
+    const el = scroller.current!
+    if (now.current.end === null || el.scrollHeight <= el.clientHeight) return
+    stuck.current = false
+    wentUp.current = performance.now()
+  }, [])
+  useEffect(() => {
+    const el = scroller.current!
+    const wheel = (e: WheelEvent) => e.deltaY < 0 && letGo()
+    const key = (e: KeyboardEvent) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && letGo()
+    el.addEventListener('wheel', wheel, { passive: true })
+    el.addEventListener('keydown', key)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('keydown', key)
+    }
+  }, [letGo])
 
   const toEnd = useCallback((how: ScrollBehavior = 'instant') => {
     const el = scroller.current!
@@ -96,5 +115,5 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
     before.current = end
   }, [end, hasNewer])
 
-  return { scroller, content, look, toEnd, letGo: () => void (stuck.current = false), isFar, isNew }
+  return { scroller, content, look, toEnd, letGo, isFar, isNew }
 }
