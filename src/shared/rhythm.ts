@@ -1,7 +1,7 @@
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-const list = (items: string[]) => new Intl.ListFormat('en-GB').format(items)
-const ordinal = (n: number) => `${n}${{ one: 'st', two: 'nd', few: 'rd', other: 'th' }[new Intl.PluralRules('en', { type: 'ordinal' }).select(n) as 'other']}`
+const list = (items: string[]) => items.join(', ').replace(/, ([^,]+)$/, ' and $1')
+const ordinal = (n: number) => `${n}${(n - (n % 10) !== 10 && ['', 'st', 'nd', 'rd'][n % 10]) || 'th'}`
 const numbers = (field: string) =>
   /^\d+(,\d+)*$/.test(field)
     ? field
