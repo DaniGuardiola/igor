@@ -1,17 +1,22 @@
-# Connectors
+# Plugins
 
-Connectors give your assistants your mail, calendar, chats, files and passwords. In **Connectors**, press **Connect** on one,
-and igor goes through it with you, one step at a time. The first run offers the same.
+Plugins give your assistants your mail, calendar, chats, files, passwords and more. In **Plugins**, press **Connect** on one,
+and igor goes through it with you, one step at a time. The first run offers igor's own.
 
 - **igor has its own sign-in.** It gets what it needs by itself, and Proton's programs that you use in a terminal stay as they are.
 - **They run on your Mac**, not in the assistants' computer, and igor's sign-ins never get there.
-- **You choose who uses what.** A new assistant can use everything that works at that moment. For what you connect later, open
-  the connector and switch your assistants on under **Who can use it**.
+- **You choose who uses what.** When it's connected, igor asks who can use it; with one assistant, that one can. Change it any time
+  under **Who can use it** on its page. A new assistant can use everything that works at that moment.
 
 Reading never asks you, sending something for you from background work does, and so does anything that pays or deletes for good. A
-connector's page lists all it can do: there you can have single things always ask, never ask, or turn them off.
+plugin's page lists all it can do: there you can have a whole kind, or single things, always ask, never ask, or turn them off.
 
-When one stops working, its page says why, with a button for what helps. **Use another account** and **Disconnect** are there, too.
+When one needs you, there's a dot beside **Plugins**, and its page says why, with a button for what helps. **Use another account** and
+**Disconnect** are behind its **⋯**.
+
+Some plugins are made by other people. Their code is reviewed before it's listed, runs shut off from the rest of your Mac, and reaches
+only the sites its page names. They open on their page first, so you see whose they are before you connect them. Plugins update by
+themselves; a version that can do more waits until you press **Update**.
 
 ## Proton Mail
 
@@ -50,18 +55,19 @@ in. It has to stay open.
 
 Press **Connect**, and say yes when Beeper asks, on that Mac. Pick **Never** for **Expires in** there, or igor has to ask again later.
 
-## Your own connectors
+## Your own
 
-Any [MCP](https://modelcontextprotocol.io) server works. Press **Add connector** and give it one of:
+Any [MCP](https://modelcontextprotocol.io) server works. Press **Your own** and paste what its docs give you:
 
-- **a package from npm** (its name, or the link to its page on npmjs.com), which runs on the Mac. The first start downloads it, so it
-  can take a moment;
-- **a command** that runs on the Mac, with arguments and environment variables. On a Mac without Node.js, `node` and `npx` still
-  work: igor runs them with its own Bun;
-- **a web address** (Streamable HTTP), with headers such as `Authorization`.
+- **a command**, like `npx -y @scope/server --flag` or `uvx some-server`, with its variables in front if it has any. It runs on the
+  Mac. On a Mac without Node.js, `node` and `npx` still work: igor runs them with its own Bun;
+- **a package from npm**: its name, or the link to its page on npmjs.com. The first start downloads it, so it can take a moment;
+- **a web address** (Streamable HTTP). Headers such as `Authorization: Bearer …` go on the lines below it. If it wants you to sign in,
+  igor opens its page;
+- **the setup**: the JSON block, or the line that starts with `claude mcp add`.
 
-**Test connection** tries it before you save. What you enter as variables and headers is saved in
-`~/.igor/connectors/<id>/connector.json`, which only you can read, and never shown again.
+igor asks for the keys that are missing, and tries it before it's added. They're saved in `~/.igor/connectors/<id>/connector.json`,
+which only you can read, and never shown again. **Edit** on its page changes how it runs, and removes it.
 
 A package or a command runs code on your Mac, so only you can add one. Assistants can't.
 

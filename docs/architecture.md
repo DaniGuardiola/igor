@@ -177,7 +177,7 @@ Besides brain events, igor emits `CUSTOM` events:
 
 Built-in connectors and Matrix accounts are connected by plain code that says what it is doing (`working`), waits for the owner
 to do something elsewhere (`you`, `until`) or asks for something (`ask`). Each of these is a `FlowStep` (`shared/types.ts`), and
-the web app shows any of them the same way (`components/setup/flow-view.tsx`), so a connector has no interface of its own.
+the web app shows any of them the same way (`src/screens/connect/flow.tsx`), so a connector has no interface of its own.
 
 - The server goes from step to step by itself and publishes `connectors.changed` or `agents.changed`. Clients start, answer, act and
   cancel (`shared/api.ts`). An answer names the number of the step it is for, and numbers never repeat, so one that comes late is
