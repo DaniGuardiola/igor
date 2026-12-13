@@ -1,6 +1,6 @@
 // /new without any assistant yet: your name, a first assistant, the apps, where to chat, and what it thinks with. The computer
 // downloads meanwhile, and only the last step may have to wait for it. Where you are is in the address, and what was typed stays
-// (client/typed.ts), so Back, a reload and a restart lose nothing. The assistant is made by the last button.
+// (client/remembered.ts), so Back, a reload and a restart lose nothing. The assistant is made by the last button.
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
@@ -17,7 +17,7 @@ import { Button, buttonVariants } from '@web/components/ui/button'
 import { Skeleton } from '@web/components/ui/misc'
 import { NewAssistantFields } from '@screens/new-assistant'
 import { api, humanError } from '@client/api'
-import { forgetTyped, useTyped } from '@client/typed'
+import { forget, useRemembered } from '@client/remembered'
 import { stepFor, STEPS, type Step } from '@client/first-run'
 import { browserTimezone } from '@client/format'
 import { useMakeAssistant, useNewAssistant } from '@client/new-assistant'
@@ -129,7 +129,7 @@ const Continue = ({ children = 'Continue', disabled, onClick }: { children?: Rea
 function You({ onNext }: { onNext: () => void }) {
   const profile = useProfile().data
   const save = useSaveProfile()
-  const [{ typed }, setTyped] = useTyped<{ typed: string | null }>('igor.yourName', { typed: null })
+  const [{ typed }, setTyped] = useRemembered<{ typed: string | null }>('igor.yourName', { typed: null })
   const name = typed ?? profile?.name ?? ''
   const submit = () => {
     if (!name.trim() || save.isPending) return
@@ -138,7 +138,7 @@ function You({ onNext }: { onNext: () => void }) {
       { name: name.trim(), ...(profile?.name ? {} : { timezone: browserTimezone() }) },
       {
         onSuccess: () => {
-          forgetTyped('igor.yourName')
+          forget('igor.yourName')
           onNext()
         },
       },

@@ -2,7 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Agent, BrainId } from '@shared/types'
 import { api } from './api'
-import { forgetTyped, useTyped } from './typed'
+import { forget, useRemembered } from './remembered'
 import { agentsQuery, keys } from './queries'
 
 export interface NewAssistant {
@@ -17,7 +17,7 @@ export interface NewAssistant {
 
 const KEY = 'igor.newAssistant'
 
-export const useNewAssistant = () => useTyped<NewAssistant>(KEY, { name: '', job: '', picture: null, brain: null })
+export const useNewAssistant = () => useRemembered<NewAssistant>(KEY, { name: '', job: '', picture: null, brain: null })
 
 /** Makes it, and it says hello. The first one gets the Matrix account that was connected on the way to it. */
 export function useMakeAssistant() {
@@ -31,7 +31,7 @@ export function useMakeAssistant() {
       return api.createAgent({ name: name.trim(), description: job.trim(), instructions: '', brain, avatar: picture, hello: true, ...matrix })
     },
     onSuccess: (agent) => {
-      forgetTyped(KEY)
+      forget(KEY)
       // before the refetch lands, or the first run starts over
       qc.setQueryData(keys.agents, (list: Agent[] | undefined) => [...(list ?? []).filter((a) => a.id !== agent.id), agent])
       void qc.invalidateQueries({ queryKey: keys.setup })

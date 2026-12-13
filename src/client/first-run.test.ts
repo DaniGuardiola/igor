@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readTyped } from './typed'
+import { readRemembered } from './remembered'
 import { firstRunSearch, stepFor, STEPS } from './first-run'
 import { setHost } from './host'
 import { suggestionsFor } from './suggestions'
@@ -26,11 +26,11 @@ test('what was typed comes back as it was left, and if it’s broken, blank', ()
   let kept: string | null = null
   setHost({ address: '', headers: () => ({}), awake: () => true, onAwake: () => () => {}, error: () => {}, store: { get: () => kept, set: (_, v) => void (kept = v) } })
   const blank = { name: '', job: '' }
-  assert.deepEqual(readTyped('x', blank), blank)
+  assert.deepEqual(readRemembered('x', blank), blank)
   kept = '{"name":"Juni"}'
-  assert.deepEqual(readTyped('x', blank), { name: 'Juni', job: '' }, 'what a newer igor added is blank')
+  assert.deepEqual(readRemembered('x', blank), { name: 'Juni', job: '' }, 'what a newer igor added is blank')
   kept = '{"name'
-  assert.deepEqual(readTyped('x', blank), blank)
+  assert.deepEqual(readRemembered('x', blank), blank)
 })
 
 test('first things to ask: the morning comes first with mail or a calendar', () => {
