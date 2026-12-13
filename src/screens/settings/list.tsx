@@ -1,0 +1,48 @@
+// Settings: what there is, and how each is now. One thing a screen; the ids are in older links, too.
+import type { ReactNode } from 'react'
+import { accountLine, isConnected } from '@client/brains'
+import { useBrains, useMatrixAccounts, useProfile, useService, useVoiceNotes } from '@client/queries'
+import { BrainLogo, Row, Text, View } from '@ui'
+import { Globe, MessageSquare, Mic, Sparkles, User } from '@ui/icons'
+import { LIST } from '../look'
+import { RowIcon } from '../row-icon'
+
+const VALUE = 'shrink-0 text-[13.5px] text-muted-foreground'
+
+/** `children`: the rows that only this app has */
+export function SettingsList({ children }: { children?: ReactNode }) {
+  const profile = useProfile().data
+  const brains = useBrains().data?.filter(isConnected) ?? []
+  const voice = useVoiceNotes().data
+  const matrix = useMatrixAccounts().data?.length
+  const service = useService().data
+  return (
+    <View className={LIST}>
+      <Row href="/settings/you" icon={<RowIcon of={User} />} title="You">
+        {profile?.name}
+      </Row>
+      <Row href="/settings/brains" icon={<RowIcon of={Sparkles} />} title="Providers">
+        {brains.length ? (
+          <View className="min-w-0 flex-row items-center gap-2">
+            {brains.map((b) => (
+              <BrainLogo key={b.id} id={b.id} className="size-4 shrink-0" />
+            ))}
+            {brains.length === 1 ? <Text className="min-w-0 truncate text-[13.5px] text-muted-foreground">{accountLine(brains[0]!)}</Text> : null}
+          </View>
+        ) : (
+          <Text className={VALUE}>None</Text>
+        )}
+      </Row>
+      <Row href="/settings/voice" icon={<RowIcon of={Mic} />} title="Voice notes">
+        {voice && (voice.isSetUp ? 'On' : 'Off')}
+      </Row>
+      <Row href="/settings/matrix" icon={<RowIcon of={MessageSquare} />} title="Matrix">
+        {matrix === undefined ? null : matrix === 0 ? 'Off' : `${matrix} account${matrix > 1 ? 's' : ''}`}
+      </Row>
+      <Row href="/settings/web" icon={<RowIcon of={Globe} />} title="Web access">
+        {service && (service.publicUrl?.replace(/^https?:\/\//, '') ?? 'Off')}
+      </Row>
+      {children}
+    </View>
+  )
+}

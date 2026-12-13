@@ -58,8 +58,8 @@ macOS asks whether it may show them the first time there is one.
   with its buttons. A yes covers everything on the card. No answer in 30 minutes counts as no.
   **Always** stops it from asking for that one thing, for all assistants; its connector's page has it back.
 
-You can change how careful each assistant is in its settings, under "Asking before acting": ask when
-it matters (the above), always ask first, or never ask.
+You can change how careful each assistant is in its settings, under **Asks first**: when it matters
+(the above), always, or never.
 
 ## Reminders, watches and todos
 
@@ -88,11 +88,13 @@ Ask in plain words:
 Assistants remember durable things: people, preferences, standing rules, how you like things.
 They don't keep diaries.
 
-- **What everyone knows about you** is your profile (Settings > You: your name, timezone and "about
-  you", which is `~/.igor/shared/USER.md`), plus shared notes in `~/.igor/shared/memory/`. Each
-  assistant also has its own notes. igor starts out knowing nothing about you: only what you tell it.
-- **See and edit it all** under Memory in an assistant's settings. Or just say "remember that…", "forget…", or
-  "that's wrong, it's…".
+- **What everyone knows about you** is in **Settings → You**: your name, timezone and "About you", which is
+  `~/.igor/shared/USER.md`. There are shared notes, too, in `~/.igor/shared/memory/`, and each
+  assistant has its own. igor starts out knowing nothing about you: only what you tell it.
+- **See and edit the notes** under **Memory** in an assistant's settings. Search looks inside them, too, and + makes a
+  new one. Or just say "remember that…", "forget…", or "that's wrong, it's…".
+- **Nothing you or they write gets lost.** If an assistant changes a note, "About you" or its instructions while you're writing there, you see
+  their text when you save, and choose **Keep both** or **Use mine**. **History** under a note has every earlier version.
 
 ## The computer
 
@@ -110,8 +112,12 @@ They use it for whatever no connector covers: booking forms, shops, portals.
 ## Assistants
 
 Press **New assistant** and give it a name. A picture and what it's for are optional. It says hello, and you
-take it from there: tell it how you'd like it to be, or ask it to draw its own picture. Its role and
-personality are plain text you can edit whenever you like, and its settings say which connectors it can use.
+take it from there: tell it how you'd like it to be, or ask it to draw its own picture.
+
+Its settings have its picture, name and what it's for on top, and a page each for the rest: its instructions (plain text
+you can edit whenever you like), which provider and model it thinks with, when it asks first, the connectors it can use, its
+[Matrix](phone.md#matrix) account, its memory, and what it sees: word for word what it was given the last time it answered. A
+choice counts at once. What you type waits for **Save**, or ⌘S.
 
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
 tidy; they pass each other what's theirs, and what they find comes to you through whoever owns it.

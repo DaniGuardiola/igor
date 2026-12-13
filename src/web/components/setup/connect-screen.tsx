@@ -1,5 +1,5 @@
 // Connecting something in a dialog, and what a page needs to do it itself.
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { ConnectApp, stopConnecting } from '@screens/connect/app'
 import { Typing } from '@screens/connect/flow'
 import { ConnectMatrix as Matrix } from '@screens/connect/matrix'
@@ -9,7 +9,7 @@ import { Dialog } from '@web/components/ui/dialog'
 export { ConnectApp, stopConnecting }
 export { Connected, Emblem, IconTile, Moment } from '@screens/connect/parts'
 
-export const ConnectMatrix = (props: { again?: string; onDone: () => void }) => <Matrix origin={location.origin} {...props} />
+export const ConnectMatrix = (props: Omit<ComponentProps<typeof Matrix>, 'origin'>) => <Matrix origin={location.origin} {...props} />
 
 /** It closes when it's done. */
 export function ConnectDialog({ what, title, children, onClose }: { what: string; title: string; children: ReactNode; onClose: () => void }) {

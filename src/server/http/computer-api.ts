@@ -1,5 +1,6 @@
 // The Computer page's panels (Files, Health) and "What it sees": see src/shared/api.ts for the table.
 // The terminal is a WebSocket, upgraded in server.ts. Thin: every route delegates to s.computer.panels.
+import os from 'node:os'
 import type { Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
@@ -213,13 +214,14 @@ export function computerPanelRoutes(api: Hono, s: Services) {
     try {
       memoryIndex = s.agents.memoryIndex?.(agent) ?? ''
     } catch {}
+    const short = (text: string) => text.replaceAll(os.homedir(), '~')
     const out: AgentSees = {
-      systemPrompt: st?.systemPrompt ?? null,
+      systemPrompt: st ? short(st.systemPrompt) : null,
       openedAt: st?.openedAt ?? null,
       brain: st?.brain ?? null,
       model: st?.model ?? null,
       tools: st ? seenTools(st) : [],
-      memoryIndex,
+      memoryIndex: short(memoryIndex),
     }
     return c.json(out)
   })

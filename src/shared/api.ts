@@ -138,6 +138,8 @@ export interface UploadedFile {
  * POST   /api/service/command               → CommandStatus    (puts it where terminals look; 409 when something else is there)
  * GET    /api/web-access                    → WebAccess
  * PUT    /api/web-access       RemoteAccess → WebAccess        (all empty = off; 400 { error } in plain words)
+ * POST   /api/web-access/look  Omit<RemoteAccess, 'teamDomain'> → RemoteAccess (asks that address who stands in front of it and saves nothing;
+ *                                            `aud` is '' when it has to be asked for; 400 { error } says what to fix)
  * POST   /api/web-access/check              → WebAccessCheck[] (asks the saved addresses, from here)
  * GET    /api/backups                       → BackupStatus
  * GET    /api/backups/places                → BackupPlace[]    (synced folders and disks of igor's machine)

@@ -10,7 +10,7 @@ import { setStartsAtLogin, startsAtLogin } from '../../service/service'
 import { IS_APP, IS_SERVICE } from '../config'
 import { browser } from '../open-browser'
 import type { Services } from '../services'
-import { checkRemoteAccess, remoteAccess, saveRemoteAccess, webAccess, WebAccessError } from '../web-access'
+import { checkRemoteAccess, lookAtRemoteAccess, remoteAccess, saveRemoteAccess, webAccess, WebAccessError } from '../web-access'
 import { isLocalRequest } from './auth'
 import { news } from './news'
 import { HttpError, json } from './routes/common'
@@ -88,15 +88,18 @@ export function serviceRoutes(api: Hono, s: Services) {
     }
   })
 
+  const said = (e: unknown): never => {
+    throw e instanceof WebAccessError ? new HttpError(400, e.message) : e
+  }
   api.get('/web-access', (c) => c.json(webAccess()))
   api.put('/web-access', async (c) => {
     const input = await json(c.req, remoteSchema)
     try {
       return c.json(saveRemoteAccess(input))
     } catch (e) {
-      if (e instanceof WebAccessError) throw new HttpError(400, e.message)
-      throw e
+      return said(e)
     }
   })
+  api.post('/web-access/look', async (c) => c.json(await lookAtRemoteAccess(await json(c.req, remoteSchema.omit({ teamDomain: true }))).catch(said)))
   api.post('/web-access/check', async (c) => c.json(await checkRemoteAccess()))
 }

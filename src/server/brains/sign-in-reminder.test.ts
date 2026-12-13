@@ -12,7 +12,7 @@ const o = { url: 'https://igor.example.com', timeZone: 'Europe/Madrid' }
 test('a sign-in that ends is said a week before and the day before, once each', () => {
   assert.equal(reminderFor(claude(), ENDS - 8 * DAY, [], o), null)
   const week = reminderFor(claude(), ENDS - 6 * DAY, [], o)!
-  assert.equal(week.text, 'Claude’s sign-in ends on Thursday 7 January. Sign in again here: https://igor.example.com/settings#brains')
+  assert.equal(week.text, 'Claude’s sign-in ends on Thursday 7 January. Sign in again here: https://igor.example.com/settings/brains')
   assert.equal(reminderFor(claude(), ENDS - 5 * DAY, [week.key], o), null, 'said already')
   const day = reminderFor(claude(), ENDS - 2 * 3_600_000, [week.key], o)!
   assert.match(day.text, /ends within a day/)

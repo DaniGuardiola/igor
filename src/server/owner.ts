@@ -50,7 +50,8 @@ export function ownerName(fallback = 'the user'): string {
   return name || fallback
 }
 
-function readAbout(): string {
+/** shared/USER.md, which the assistants write in, too */
+export function ownerAbout(): string {
   try {
     return fs.readFileSync(userFile(), 'utf8').trim()
   } catch {
@@ -82,7 +83,7 @@ export function ownerMatrixId(): string | null {
 export function ownerProfile(): OwnerProfile | null {
   const name = (settings().owner?.name ?? '').trim()
   if (!name) return null
-  return { name, timezone: ownerTimezone(), about: readAbout(), matrixUserId: ownerMatrixId() }
+  return { name, timezone: ownerTimezone(), about: ownerAbout(), matrixUserId: ownerMatrixId() }
 }
 
 /** Validate and save the profile. Throws OwnerProfileError with a human message on bad input. */

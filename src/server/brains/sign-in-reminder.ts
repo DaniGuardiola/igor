@@ -27,7 +27,7 @@ export function reminderFor(b: BrainStatus, now: number, said: readonly string[]
   if (said.includes(key)) return null
   const date = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: o.timeZone }).format(ends)
   const when = stage.id === 'day' ? 'within a day' : `on ${date}`
-  return { key, text: `${b.name}’s sign-in ends ${when}. Sign in again here: ${o.url}/settings#brains` }
+  return { key, text: `${b.name}’s sign-in ends ${when}. Sign in again here: ${o.url}/settings/brains` }
 }
 
 /** whose chat says it: one that thinks with it, the one on Matrix if there is one */

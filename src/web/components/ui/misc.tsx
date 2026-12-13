@@ -11,36 +11,6 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cn('rounded-2xl border bg-card shadow-soft', className)}>{children}</div>
 }
 
-export function Section({
-  title,
-  description,
-  children,
-  className,
-  action,
-  id,
-}: {
-  title: string
-  description?: ReactNode
-  children: ReactNode
-  className?: string
-  action?: ReactNode
-  /** anchor for links like /settings#matrix */
-  id?: string
-}) {
-  return (
-    <section id={id} className={cn('scroll-mt-16 py-6 first:pt-2', className)}>
-      <div className="mb-3 flex items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
-          {description ? <p className="mt-0.5 text-[13.5px] text-muted-foreground">{description}</p> : null}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 export function Empty({ icon, title, children, className }: { icon?: ReactNode; title: string; children?: ReactNode; className?: string }) {
   return (
     <div className={cn('flex flex-col items-center px-6 py-10 text-center', className)}>

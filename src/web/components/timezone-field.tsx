@@ -1,20 +1,17 @@
 import { Globe } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Select } from '@web/components/ui/input'
-import { cn, timezones } from '@client/format'
+import { timezones } from '@client/format'
 
 const pretty = (tz: string) => tz.replace(/_/g, ' ').replace(/\//g, ' / ')
 
-/**
- * Timezone picker. `subtle` shows the value as a quiet line with a "Change" link and only opens
- * the select when asked (onboarding); otherwise it's a plain select (settings).
- */
-export function TimezoneField({ value, onChange, subtle = false, id, className }: { value: string; onChange: (tz: string) => void; subtle?: boolean; id?: string; className?: string }) {
-  const [open, setOpen] = useState(!subtle)
+/** The timezone as a quiet line; "Change" makes it a select. */
+export function TimezoneField({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
+  const [open, setOpen] = useState(false)
   const options = useMemo(() => timezones(value), [value])
   if (!open)
     return (
-      <p className={cn('flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground', className)}>
+      <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
         <Globe className="size-3.5" strokeWidth={1.75} aria-hidden />
         <span>
           Your timezone: <span className="text-foreground/80">{pretty(value)}</span>
@@ -29,7 +26,7 @@ export function TimezoneField({ value, onChange, subtle = false, id, className }
       </p>
     )
   return (
-    <Select id={id} aria-label="Timezone" value={value} onChange={(e) => onChange(e.target.value)} className={className} autoFocus={subtle}>
+    <Select aria-label="Timezone" value={value} onChange={(e) => onChange(e.target.value)} autoFocus>
       {options.map((tz) => (
         <option key={tz} value={tz}>
           {pretty(tz)}

@@ -169,7 +169,7 @@ function makeFlows(speed: number) {
     saveOwner(owner)
     const { choice } = await f.ask({
       title: 'An account for your assistant',
-      detail: 'It writes to you from its own account.',
+      detail: 'They write to you from their own account.',
       choices: [
         { id: 'new', label: 'Make one on matrix.org' },
         { id: 'have', label: 'I have one' },

@@ -1,23 +1,25 @@
 // The parts shared screens (src/screens) are made of, in a browser. The phone's are in mobile/src/ui: same names, same props.
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react'
 import { ImageOff } from 'lucide-react'
 import { cn } from '@client/format'
 import type { ButtonLook } from '@screens/look'
 import { useViewer } from '../chat/viewer'
 import { Button as WebButton, buttonVariants } from './button'
-import { Confirm as WebConfirm } from './dialog'
-import { CalendarDays, MoreHorizontal } from './icons'
-import { Hint, SecretInput, Input as WebInput } from './input'
+import { MoreHorizontal } from './icons'
 import { Menu as WebMenu } from './menu'
 import { Tooltip } from './tooltip'
 
 export { Markdown } from '../chat/markdown'
-export { AgentAvatar as Avatar } from './avatar'
 export { ChooseRow } from './choose-row'
-export { Empty, LoadError, Section, Skeleton } from './misc'
 export { Fading, Glide, Pop } from './motion'
+export { BrainLogo } from '../status'
+export { AgentAvatar as Avatar } from './avatar'
+export { Choose, DatePick, Field, Input, Options, TextArea } from './fields'
+export { Empty, LoadError, Skeleton } from './misc'
+export { Confirm, Row, SaveBar, Section, Sheet } from './page'
+export { pickAvatar } from './pick-avatar'
 export { Dot, Pill } from './pill'
 export { Segmented } from './segmented'
 export { Spinner } from './spinner'
@@ -50,7 +52,7 @@ export function Scroll({ className, children }: Box) {
 const InText = createContext(false)
 
 export function Text({ className, children, heading }: Box & { heading?: boolean }) {
-  const Tag = useContext(InText) ? 'span' : heading ? 'h3' : 'p'
+  const Tag = useContext(InText) ? 'span' : heading ? 'h2' : 'p'
   return (
     <InText value>
       <Tag className={className}>{children}</Tag>
@@ -78,7 +80,7 @@ export function Press({ className, children, label, onPress, disabled, expanded,
 }
 
 /** Goes to a place in igor or on the web, or shows a file; one that can't be shown is saved under the name in `download`. */
-export function Link({ className, children, label, href, download }: Box & { href: string; download?: string }) {
+export function Link({ className, children, label, href, download, isHere }: Box & { href: string; download?: string; isHere?: boolean }) {
   const navigate = useNavigate()
   const view = useViewer()
   const isWeb = /^https?:/.test(href)
@@ -89,7 +91,15 @@ export function Link({ className, children, label, href, download }: Box & { hre
     e.preventDefault()
   }
   return (
-    <a href={href} aria-label={label} className={cn(COLUMN, RING, className)} download={download} onClick={go} {...(isWeb && { target: '_blank', rel: 'noopener noreferrer' })}>
+    <a
+      href={href}
+      aria-label={label}
+      aria-current={isHere ? 'page' : undefined}
+      className={cn(COLUMN, RING, className)}
+      download={download}
+      onClick={go}
+      {...(isWeb && { target: '_blank', rel: 'noopener noreferrer' })}
+    >
       {children}
     </a>
   )
@@ -103,53 +113,6 @@ export function Icon({ of: Of, className, strokeWidth = 1.75 }: { of: IconType; 
 
 /** Without a label it is only for the eye. */
 export const Image = ({ src, label = '', className }: { src: string; label?: string; className?: string }) => <img src={src} alt={label} loading="lazy" className={className} />
-
-interface InputProps {
-  value: string
-  onChange: (value: string) => void
-  /** what it is, for screen readers */
-  label: string
-  placeholder?: string
-  /** what is typed: the keyboard, capitals and corrections follow from it; name: an account, an ID */
-  kind?: 'text' | 'email' | 'url' | 'number' | 'code' | 'name'
-  /** a password or a key: hidden, unless the eye says otherwise */
-  secret?: boolean
-  autoFocus?: boolean
-  disabled?: boolean
-  onSubmit?: () => void
-  className?: string
-}
-
-const KEYBOARD = { text: undefined, email: 'email', url: 'url', number: 'numeric', code: undefined, name: undefined } as const
-
-export function Input({ onChange, label, kind = 'text', secret, onSubmit, className, ...props }: InputProps) {
-  const words = kind === 'text' && !secret
-  const all = {
-    ...props,
-    'aria-label': label,
-    onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value),
-    onKeyDown: (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.nativeEvent.isComposing || !onSubmit) return
-      e.preventDefault()
-      onSubmit()
-    },
-    inputMode: KEYBOARD[kind],
-    enterKeyHint: onSubmit && ('done' as const),
-    autoComplete: kind === 'code' ? 'one-time-code' : 'off',
-    ...(words ? {} : { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }),
-    className: cn(kind === 'code' && 'font-mono', className),
-  }
-  return secret ? <SecretInput {...all} label={label.toLowerCase()} /> : <WebInput {...all} />
-}
-
-/** A field with its name above it. */
-export const Field = ({ label, help, children }: { label: string; help?: string; children: ReactNode }) => (
-  <label className="block">
-    <span className="mb-1.5 block text-[13px] font-medium">{label}</span>
-    {children}
-    {help ? <Hint>{help}</Hint> : null}
-  </label>
-)
 
 /** A text file they pick; null when they don't. */
 export const pickText = () =>
@@ -215,20 +178,6 @@ export const Menu = ({ label, icon = MoreHorizontal, items }: { label: string; i
   />
 )
 
-interface ConfirmProps {
-  open: boolean
-  onClose: () => void
-  title: string
-  text?: string
-  /** what the button says */
-  action: string
-  onConfirm: () => void
-  destructive?: boolean
-  loading?: boolean
-}
-
-export const Confirm = ({ onClose, text, action, ...rest }: ConfirmProps) => <WebConfirm onOpenChange={(o) => !o && onClose()} description={text} confirmLabel={action} {...rest} />
-
 /** How far along it is, from 0 to 1. */
 export function Progress({ value, label }: { value: number; label: string }) {
   const pct = Math.round(value * 100)
@@ -238,21 +187,6 @@ export function Progress({ value, label }: { value: number; label: string }) {
     </div>
   )
 }
-
-/** A day, as `2026-12-13`; '' is none. */
-export function DatePick({ value, onChange, label }: { value: string; onChange: (day: string) => void; label: string }) {
-  const field = useRef<HTMLInputElement>(null)
-  return (
-    <span className="relative inline-flex">
-      <input ref={field} type="date" tabIndex={-1} aria-hidden="true" value={value} onChange={(e) => onChange(e.target.value)} className="pointer-events-none absolute inset-0 opacity-0" />
-      <WebButton size={value ? 'sm' : 'icon-sm'} variant={value ? 'primary' : 'outline'} aria-label={value ? `${label}, ${value}` : label} onClick={() => field.current?.showPicker()}>
-        <CalendarDays />
-        {value ? dayLabel(value) : null}
-      </WebButton>
-    </span>
-  )
-}
-const dayLabel = (day: string) => new Date(`${day}T00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** Text that says something is still going on, in its own colour. */
 export function Working({ className, children }: Box) {
@@ -364,3 +298,6 @@ export const Typing = () => (
 )
 /** A phone answers a press with a small knock. */
 export const haptic = () => {}
+export const copy = (text: string) => navigator.clipboard.writeText(text)
+
+export const openWeb = (url: string) => void window.open(url, '_blank', 'noopener')

@@ -85,6 +85,8 @@ const agentSettingsRoute = createRoute({
 const agentSettingsSectionRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/a/$slug/settings/$section',
+  // /memory?note=<path>: one note
+  validateSearch: (s: Record<string, unknown>): { note?: string } => (typeof s.note === 'string' && s.note ? { note: s.note } : {}),
   component: page(() => import('./routes/agent-settings'), 'AgentSettingsPage'),
 })
 
@@ -117,10 +119,11 @@ const COMPUTER_TABS = ['screen', 'terminal', 'files', 'health'] as const satisfi
 const computerRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/computer',
-  // ?tab=files&path=shared/USER.md opens a file (file chips, links from chat); no tab = the last one used
-  validateSearch: (s: Record<string, unknown>): { tab?: ComputerTab; path?: string } => ({
+  // ?tab=files&path=shared/USER.md opens a file (file chips, links from chat), &history=1 what it was; no tab = the last one used
+  validateSearch: (s: Record<string, unknown>): { tab?: ComputerTab; path?: string; history?: 1 } => ({
     ...(typeof s.tab === 'string' && (COMPUTER_TABS as readonly string[]).includes(s.tab) ? { tab: s.tab as ComputerTab } : {}),
     ...(typeof s.path === 'string' && s.path ? { path: s.path } : {}),
+    ...(s.history ? { history: 1 } : {}),
   }),
   component: page(() => import('./routes/computer'), 'ComputerPage'),
 })
@@ -135,12 +138,6 @@ const settingsSectionRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/settings/$section',
   component: page(() => import('./routes/settings'), 'SettingsPage'),
-})
-
-const backupsRoute = createRoute({
-  getParentRoute: () => shellRoute,
-  path: '/settings/backups',
-  component: page(() => import('./routes/backups'), 'BackupsPage'),
 })
 
 const routeTree = rootRoute.addChildren([
@@ -161,7 +158,6 @@ const routeTree = rootRoute.addChildren([
     computerRoute,
     settingsRoute,
     settingsSectionRoute,
-    backupsRoute,
   ]),
 ])
 

@@ -6,10 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
 import { cn } from '@client/format'
-import { back, haptic } from './actions'
-import { Button, Icon, Press, Text, View } from './base'
+import { LIST } from '@screens/look'
+import { back, go, haptic } from './actions'
+import { Appear, Button, Icon, Press, Text, View } from './base'
 import { Switch } from './fields'
-import { ArrowLeft, ChevronRight } from './icons'
+import { ArrowLeft, Check, ChevronRight } from './icons'
 
 const Body = withUniwind(KeyboardAwareScrollView)
 
@@ -58,6 +59,8 @@ interface RowProps {
   /** a quieter line under the title */
   detail?: string
   icon?: ReactNode
+  /** where it goes, in igor */
+  href?: string
   onPress?: () => void
   /** at the end of it: a value, a button */
   children?: ReactNode
@@ -66,16 +69,17 @@ interface RowProps {
 // -mt-px: in a box with a border, the first row's line is under the box's own
 const ROW = '-mt-px min-h-14 flex-row items-center gap-3.5 border-t border-border py-3 pr-3 pl-4'
 
-const RowText = ({ title, detail }: RowProps) => (
+const RowText = ({ title, detail }: Pick<RowProps, 'title' | 'detail'>) => (
   <View className="min-w-0 flex-1">
     <Text className="text-[15px] font-medium">{title}</Text>
     {detail ? <Text className="text-[13px] text-muted-foreground">{detail}</Text> : null}
   </View>
 )
 
-/** One thing in a list. With `onPress` the whole row is the button. */
+/** One thing in a list. With `href` or `onPress` the whole row is the button. */
 export function Row(props: RowProps) {
-  const { icon, onPress, children } = props
+  const { icon, href, children } = props
+  const onPress = href ? () => go(href) : props.onPress
   const inside = (
     <>
       {icon}
@@ -101,7 +105,7 @@ export function SwitchRow({
   checked,
   onChange,
   disabled,
-}: Omit<RowProps, 'onPress' | 'children'> & { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+}: Omit<RowProps, 'href' | 'onPress' | 'children'> & { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
   const change = () => {
     haptic()
     onChange(!checked)
@@ -116,6 +120,56 @@ export function SwitchRow({
     </Pressable>
   )
 }
+
+interface OptionsProps<T extends string> {
+  value: T
+  onChange: (value: T) => void
+  options: { value: T; label: string; detail?: string; icon?: ReactNode }[]
+  label: string
+}
+
+/** One of a few that have something to say. */
+export const Options = <T extends string>({ value, onChange, options, label }: OptionsProps<T>) => (
+  <RNView accessibilityRole="radiogroup" accessibilityLabel={label} className={LIST}>
+    {options.map((o) => (
+      <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityState={{ checked: o.value === value }} className={cn(ROW, 'active:bg-accent/60')}>
+        {o.icon}
+        <RowText title={o.label} detail={o.detail} />
+        <Icon of={Check} className={cn('size-[18px] text-brand-text', o.value !== value && 'opacity-0')} strokeWidth={2.5} />
+      </Pressable>
+    ))}
+  </RNView>
+)
+
+interface SaveBarProps {
+  /** something was typed */
+  show: boolean
+  saving?: boolean
+  /** it can't be saved like this */
+  disabled?: boolean
+  onSave: () => void
+  onDiscard: () => void
+  /** somebody else wrote in it meanwhile: keeps what both wrote, and saving is only what's here */
+  onBoth?: () => void
+}
+
+/** The one way to save what was typed on a page. It's last on it. */
+export const SaveBar = ({ show, saving, disabled, onSave, onDiscard, onBoth }: SaveBarProps) =>
+  show ? (
+    <Appear className="flex-row justify-end gap-2 pt-4">
+      <Button variant="ghost" onPress={onDiscard} disabled={saving}>
+        Discard
+      </Button>
+      {onBoth ? (
+        <Button variant="outline" onPress={onSave} disabled={saving || disabled}>
+          Use mine
+        </Button>
+      ) : null}
+      <Button onPress={onBoth ?? onSave} loading={saving} disabled={disabled}>
+        {onBoth ? 'Keep both' : 'Save'}
+      </Button>
+    </Appear>
+  ) : null
 
 export const Empty = ({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) => (
   <View className="items-center gap-1 px-6 py-10">

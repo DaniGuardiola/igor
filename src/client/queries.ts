@@ -1,8 +1,9 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
 import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, SetupState } from '@shared/types'
+import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
 import { api, humanError, isUnreachable } from './api'
 import { host } from './host'
+import { theirsIn } from './typed'
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -86,6 +87,12 @@ export function useSaveProfile() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: api.putProfile,
+    onError: (e) => {
+      // an assistant wrote in it meanwhile: the page shows what
+      const about = theirsIn(e)
+      if (about === null) host.error(humanError(e))
+      else qc.setQueryData(keys.profile, (p: OwnerProfile | null | undefined) => p && { ...p, about })
+    },
     onSuccess: (profile) => {
       qc.setQueryData(keys.profile, profile)
       qc.setQueryData(keys.setup, (s: SetupState | undefined) => (s ? { ...s, owner: profile } : s))
