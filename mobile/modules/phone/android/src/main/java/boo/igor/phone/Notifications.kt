@@ -139,7 +139,8 @@ internal object Notifications {
     val all = stillShown(context).map { if (it.id == id) it.copy(state = to, shown = System.currentTimeMillis()) else it }
     val news = all.find { it.id == id } ?: return
     setShown(context, all)
-    draw(context, news.tag, all)
+    // Yes closes what it was pressed in, so they'd think it worked
+    draw(context, news.tag, all, rings = news.kind == "approval" && to != News.State.SENDING)
   }
 
   @Synchronized
