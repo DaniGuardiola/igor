@@ -39,6 +39,11 @@ for (const def of BUILTINS)
     assert.equal(w, h, 'square')
   })
 
+test('both mail plugins say the same about the mailbox they share', () => {
+  const [mail, email] = ['mail', 'email'].map((id) => builtinById.get(id)!.manifest!)
+  assert.deepEqual([email.tools, email.watch], [mail.tools, mail.watch])
+})
+
 /** a built-in of the test's own, gone when it ends */
 function plugin(t: TestContext, id: string, code: Partial<ConnectorDef>, more: object = {}): ConnectorDef {
   const def = builtin(

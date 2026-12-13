@@ -49,10 +49,6 @@
         "in": ["subject"],
         "help": "words in the subject"
       },
-      "subjectContains": {
-        "in": ["subject"],
-        "help": "same as subject"
-      },
       "thread": {
         "in": ["references", "inReplyTo"],
         "exact": true,
