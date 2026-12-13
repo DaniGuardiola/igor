@@ -20,6 +20,8 @@ export interface PendingMessage {
   files: UploadedFile[]
   status: 'sending' | 'failed' | 'sent'
   error?: string
+  /** igor doesn't take it like this: the same again won't do */
+  refused?: boolean
   createdAt: string
 }
 
@@ -327,14 +329,14 @@ export class Chat {
   }
 
   private async deliver(p: PendingMessage) {
-    this.change(p.id, { status: 'sending', error: undefined })
+    this.change(p.id, { status: 'sending', error: undefined, refused: undefined })
     try {
       const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
       this.change(p.id, { status: 'sent' })
       // While a turn is live, wait for the stream so the message lands where it was written. An earlier part isn't where it goes.
       if (!this.view.state.live && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
     } catch (e) {
-      this.change(p.id, { status: 'failed', error: humanError(e) })
+      this.change(p.id, { status: 'failed', error: humanError(e), refused: e instanceof ApiError && (e.status === 400 || e.status === 413) })
     }
   }
 

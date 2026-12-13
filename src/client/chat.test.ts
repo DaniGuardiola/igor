@@ -118,6 +118,7 @@ beforeEach(async () => {
       const p = JSON.parse(init.body as string) as { id: string; text: string; at?: string }
       if (u.pathname.endsWith('/read')) return Response.json({ ok: !!readTo.push(p.at!) })
       posts.push(p)
+      if (p.text.length > 100) return Response.json({ error: 'That’s too long for one message.' }, { status: 400 })
       let m = messages.find((x) => x.id === p.id)
       if (!m) m = write(p.id, 'user')
       if (answersGetLost) throw new TypeError('offline')
@@ -272,6 +273,23 @@ test('an OK given somewhere else while this was closed isn’t asked for again',
   await pass(61_000)
   await open()
   assert.deepEqual(chat.look().state.approvals, [])
+})
+
+test('a message igor refuses says so, unlike one that didn’t get there', async () => {
+  await open()
+  chat.send('long '.repeat(40))
+  isUp = true
+  await settle()
+  isUp = false
+  chat.send('hello')
+  await settle()
+  assert.deepEqual(
+    chat.look().pending.map((p) => [p.status, p.refused, p.error]),
+    [
+      ['failed', true, 'That’s too long for one message.'],
+      ['failed', false, 'Can’t reach igor'],
+    ],
+  )
 })
 
 test('a message is there once: sent, its answer lost, sent again', async () => {

@@ -9,6 +9,7 @@ import type { FileToSee } from '@client/files'
 import { wordsOf } from '@client/quote'
 import { formatMoment } from '@client/format'
 import { useAgents } from '@client/queries'
+import type { PendingMessage } from '@client/chat'
 import { isHello, isMine, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
@@ -133,7 +134,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
               <ReplyTo value={actions}>
                 {state.hasMore ? <More loading={thread.loadingOlder} /> : null}
                 {items.map((item) => (
-                  <One key={item.key} item={item} thread={thread} agent={agent} isNew={item.key === newFrom} />
+                  <One key={item.key} item={item} thread={thread} agent={agent} isNew={item.key === newFrom} onEdit={(m) => composer.current?.takeBack(m)} />
                 ))}
                 {end}
                 {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
@@ -218,7 +219,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
 
 /** One thing in the chat. A message is an article with its writer and time for a name, so a screen reader goes from one to the next. */
 const One = memo(
-  ({ item, thread, agent, isNew }: { item: TimelineItem; thread: ThreadController; agent: Agent; isNew: boolean }) => {
+  ({ item, thread, agent, isNew, onEdit }: { item: TimelineItem; thread: ThreadController; agent: Agent; isNew: boolean; onEdit: (m: PendingMessage) => void }) => {
     const agents = useAgents().data
     const isSaid = item.kind === 'user' || item.kind === 'assistant'
     const who = item.kind === 'assistant' ? agent.name : item.kind === 'user' && !isMine(item.message) ? (agents?.find((a) => a.id === item.message.fromAgent)?.name ?? '') : 'You'
@@ -232,7 +233,7 @@ const One = memo(
         {isNew ? (
           <div className="flex items-center gap-3 pt-5 text-[11.5px] font-medium text-brand-text before:h-px before:flex-1 before:bg-brand/25 after:h-px after:flex-1 after:bg-brand/25">New</div>
         ) : null}
-        <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} />
+        <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} onEdit={onEdit} />
       </div>
     )
   },

@@ -13,7 +13,7 @@ import { agentOr404, HttpError, json, madeId, threadOr404 } from './common'
 
 const postMessageSchema = z.object({
   id: madeId.optional(),
-  text: z.string().max(100_000).default(''),
+  text: z.string().max(100_000, 'That’s too long for one message.').default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
 })
 

@@ -391,6 +391,7 @@ export function threadRoutes(app: Hono) {
   app.post('/api/threads/:id/messages', async (c) => {
     const id = c.req.param('id')
     const { id: messageId, text, fileIds } = (await c.req.json()) as PostMessageInput
+    if (text.length > 100_000) return c.json({ error: 'That’s too long for one message.' }, 400)
     const t = log(id)
     const before = t.messages.find((m) => m.id === messageId)
     if (before) return c.json(before)

@@ -21,6 +21,8 @@ import { joinWords, useVoiceNote } from './voice-note'
 export interface ComposerHandle {
   addFiles: (files: File[]) => void
   setText: (text: string) => void
+  /** a message that didn't go: before what's there by now */
+  takeBack: (message: { text: string; files: UploadedFile[] }) => void
   /** answer this one */
   reply: (to: Reply) => void
   focus: () => void
@@ -62,7 +64,7 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   const [draft] = useState(() => readDraft(threadId))
   const [text, setText] = useState(draft.text)
   const [reply, setReply] = useState(draft.reply)
-  const { files, add: addFiles, upload, remove, clear } = useAttachments(threadId)
+  const { files, add: addFiles, upload, remove, restore, clear } = useAttachments(threadId)
   const [stopping, setStopping] = useState(false)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -124,6 +126,10 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   useImperativeHandle(ref, () => ({
     addFiles,
     setText: put,
+    takeBack: (m) => {
+      put([m.text, text].filter(Boolean).join('\n\n'))
+      restore(m.files)
+    },
     reply: (to: Reply) => {
       setReply(to)
       focusSoon()
