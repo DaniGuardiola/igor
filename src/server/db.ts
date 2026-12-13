@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { lockHome } from '../service/lock'
 import { paths } from './config'
 
 export type DB = DatabaseSync
@@ -319,6 +320,11 @@ export class NewerDataError extends Error {
   override message = 'A newer igor has been used here, and this older one could damage what it saved. Install the newest igor.'
 }
 
+/** The igor that runs now couldn't start again after this one changed its database. */
+export class DataInUseError extends Error {
+  override message = 'igor is running, and this is another version of it. Stop igor first.'
+}
+
 export function openDb(file = paths.db): DatabaseSync {
   if (db) return db
   db = new DatabaseSync(file)
@@ -328,6 +334,11 @@ export function openDb(file = paths.db): DatabaseSync {
     db.close()
     db = null
     throw new NewerDataError()
+  }
+  if (version > 0 && version < DATA_VERSION && file === paths.db && !lockHome()) {
+    db.close()
+    db = null
+    throw new DataInUseError()
   }
   for (let i = version; i < DATA_VERSION; i++) {
     db.exec('BEGIN')

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-db-home-'))
 process.env.IGOR_HOME = home
 const { paths } = await import('./config')
-const { kvGet, MIGRATIONS, NewerDataError, openDb } = await import('./db')
+const { DataInUseError, kvGet, MIGRATIONS, NewerDataError, openDb } = await import('./db')
 
 test("an older igor leaves a newer one's data alone", () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'igor-db-')), 'igor.db')
@@ -25,6 +25,19 @@ test("an older igor leaves a newer one's data alone", () => {
     ['later'],
   )
   after.close()
+})
+
+test('data that a running igor uses is not brought up to date under it', () => {
+  fs.mkdirSync(path.dirname(paths.db), { recursive: true })
+  const old = new DatabaseSync(paths.db)
+  old.exec('PRAGMA user_version = 5')
+  const running = new DatabaseSync(path.join(paths.home, 'server.lock'))
+  running.exec('BEGIN EXCLUSIVE')
+  assert.throws(() => openDb(), DataInUseError)
+  assert.deepEqual({ ...old.prepare('PRAGMA user_version').get() }, { user_version: 5 })
+  running.close()
+  old.close()
+  fs.rmSync(paths.db)
 })
 
 /** igor's data as version 5 wrote it (before one form made every assistant, and before plugins) */
