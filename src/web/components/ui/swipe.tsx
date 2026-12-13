@@ -16,7 +16,7 @@ export function Swipe({ onAway, children }: { onAway: () => void; children: Reac
     void animate(x, -(box.current?.offsetWidth ?? 400), { duration: 0.15 }).then(onAway)
   }
   return (
-    <div ref={box} className="relative overflow-hidden rounded-xl">
+    <div ref={box} className="relative overflow-hidden rounded-xl **:focus-visible:ring-inset">
       <motion.div style={{ opacity: bin }} className="absolute inset-0 flex items-center justify-end bg-destructive pr-5 text-white" aria-hidden="true">
         <Trash2 className="size-[18px]" strokeWidth={1.75} />
       </motion.div>

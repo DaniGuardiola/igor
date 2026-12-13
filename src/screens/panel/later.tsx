@@ -1,17 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Agent, Schedule, Watch } from '@shared/types'
 import { cn, formatAgo, formatRelative } from '@client/format'
 import { planActions } from '@client/plans'
 import { useConnectors, useSchedules, useTasks, useWatches } from '@client/queries'
 import { isGoing } from '@client/tasks'
 import { useNow } from '@client/use-now'
-import { Button, Empty, Icon, Press, Swipe, SwitchRow, Text, View, type IconType } from '@ui'
-import { CalendarClock, Play, Repeat, Trash2 } from '@ui/icons'
+import { Button, Empty, Icon, Press, Swipe, SwitchRow, Text, View } from '@ui'
+import { CalendarClock, ChevronRight, Play, Repeat, Trash2 } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 import { Group, Loaded, ROW, TaskRow, useAsks } from './parts'
 
 const ICON = 'size-[18px] shrink-0 text-muted-foreground'
+const SMALL_ICON = 'size-4 shrink-0 text-muted-foreground'
 const line = (...parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(' · ')
 
 const whenOf = (s: Schedule, now: number) => {
@@ -76,7 +77,7 @@ export function Later({ agent, onOpen }: { agent: Agent; onOpen: (id: string) =>
   )
 }
 
-const PlanRow = ({ icon, title, detail, dim, onPress }: { icon: React.ReactNode; title: string; detail: string; dim?: boolean; onPress: () => void }) => (
+const PlanRow = ({ icon, title, detail, dim, onPress }: { icon: ReactNode; title: string; detail: string; dim?: boolean; onPress: () => void }) => (
   <View role="listitem">
     <Press onPress={onPress} className={cn(ROW, 'w-full bg-background', dim && 'opacity-60')}>
       {icon}
@@ -84,6 +85,7 @@ const PlanRow = ({ icon, title, detail, dim, onPress }: { icon: React.ReactNode;
         <Text className="truncate text-[14px] leading-snug">{title}</Text>
         <Text className="truncate text-[12.5px] text-muted-foreground">{detail}</Text>
       </View>
+      <Icon of={ChevronRight} className="size-4 shrink-0 text-subtle-foreground" />
     </Press>
   </View>
 )
@@ -119,18 +121,11 @@ export function PlanView({ agent, plan, onGone }: { agent: Agent; plan: Plan; on
 
   return (
     <View className="gap-5 px-3 pt-1">
-      <View className="gap-4">
-        {schedule ? (
-          <Fact icon={schedule.recurring ? Repeat : CalendarClock}>{whenOf({ ...schedule, paused: false }, now)}</Fact>
-        ) : watch ? (
-          <View className="flex-row items-center gap-2">
-            <ConnectorIcon name={sourceOf(watch).logo} className="size-4 shrink-0 text-muted-foreground" />
-            <Text className="shrink text-[13.5px] text-muted-foreground">{line(sourceOf(watch).name, untilOf(watch, now))}</Text>
-          </View>
-        ) : null}
-        <Text className="text-[14.5px] leading-relaxed break-words whitespace-pre-wrap">{(schedule ?? watch)!.task}</Text>
-        {watch?.onTimeout ? <Text className="text-[13.5px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{`If nothing comes: ${watch.onTimeout}`}</Text> : null}
-      </View>
+      {schedule ? (
+        <Fact icon={<Icon of={schedule.recurring ? Repeat : CalendarClock} className={SMALL_ICON} />}>{whenOf({ ...schedule, paused: false }, now)}</Fact>
+      ) : watch ? (
+        <Fact icon={<ConnectorIcon name={sourceOf(watch).logo} className={SMALL_ICON} />}>{line(sourceOf(watch).name, untilOf(watch, now))}</Fact>
+      ) : null}
 
       {schedule?.recurring ? (
         <View className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -148,6 +143,11 @@ export function PlanView({ agent, plan, onGone }: { agent: Agent; plan: Plan; on
         </Button>
       </View>
 
+      <View className="gap-4">
+        <Text className="text-[14.5px] leading-relaxed break-words whitespace-pre-wrap">{(schedule ?? watch)!.task}</Text>
+        {watch?.onTimeout ? <Text className="text-[13.5px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{`If nothing comes: ${watch.onTimeout}`}</Text> : null}
+      </View>
+
       {runs.data?.length ? (
         <View className="-mx-3">
           <Group title="Runs">
@@ -161,9 +161,9 @@ export function PlanView({ agent, plan, onGone }: { agent: Agent; plan: Plan; on
   )
 }
 
-const Fact = ({ icon, children }: { icon: IconType; children: string }) => (
+const Fact = ({ icon, children }: { icon: ReactNode; children: string }) => (
   <View className="flex-row items-center gap-2">
-    <Icon of={icon} className="size-4 shrink-0 text-muted-foreground" />
+    {icon}
     <Text className="shrink text-[13.5px] text-muted-foreground">{children}</Text>
   </View>
 )

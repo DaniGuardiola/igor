@@ -58,7 +58,7 @@ function Inside({ agent, place }: { agent: Agent; place: PanelPlace }) {
             </Button>
           ) : null}
           {plan ? (
-            <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{plan.title}</h2>
+            <h2 className="line-clamp-2 min-w-0 flex-1 text-[15px] leading-tight font-semibold tracking-tight break-words">{plan.title}</h2>
           ) : (
             <Segmented kind="tabs" panel={ID} label="Panel" value={tab} onChange={place.show} options={[...TABS]} compact className="min-w-0 flex-1" />
           )}
