@@ -1,0 +1,104 @@
+{
+  "id": "airtable",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Airtable",
+  "about": "Your bases, tables and records.",
+  "category": "work",
+  "try": "What’s in my bases?",
+  "server": {
+    "url": "https://mcp.airtable.com/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "search_bases": "read",
+    "list_bases": "read",
+    "list_workspaces": "read",
+    "list_tables_for_base": "read",
+    "get_table_schema": "read",
+    "list_records_for_table": "read",
+    "search_records": "read",
+    "search_candidate_linked_records": "read",
+    "list_views_for_table": "read",
+    "list_record_comments": "read",
+    "list_pages_for_base": "read",
+    "list_records_for_page": "read",
+    "get_record_for_page": "read",
+    "get_page_layout": "read",
+    "describe_page_element": "read",
+    "describe_page_type": "read",
+    "get_form_schema": "read",
+    "describe_custom_element": "read",
+    "get_custom_element_documentation": "read",
+    "list_automations": "read",
+    "get_automation": "read",
+    "list_automation_runs": "read",
+    "get_create_automation_instructions": "read",
+    "fetch_automation_input_data": "read",
+    "list_external_accounts": "read",
+    "list_permission_sets": "read",
+    "list_skills": "read",
+    "get_skill": "read",
+    "analyze_table": {
+      "effect": "read",
+      "said": ["Looking through a table", "Looked through a table"]
+    },
+    "create_records_for_table": {
+      "effect": "write",
+      "said": ["Adding records", "Added records"]
+    },
+    "update_records_for_table": {
+      "effect": "write",
+      "said": ["Changing records", "Changed records"]
+    },
+    "create_table": "write",
+    "update_table": "write",
+    "create_field": "write",
+    "update_field": "write",
+    "update_view": "write",
+    "create_base": "write",
+    "create_page": "write",
+    "update_page": "write",
+    "create_interface": "write",
+    "create_custom_element": "write",
+    "build_custom_element": {
+      "effect": "write",
+      "said": ["Adding to Airtable", "Added to Airtable"]
+    },
+    "update_custom_element_config": "write",
+    "create_automation": "write",
+    "update_automation": "write",
+    "create_skill": "write",
+    "update_skill": "write",
+    "revert_action": {
+      "effect": "write",
+      "said": ["Undoing a change", "Undid a change"]
+    },
+    "create_record_comment": {
+      "effect": "external",
+      "line": "Comment: {text}",
+      "said": ["Commenting", "Commented"]
+    },
+    "submit_form": {
+      "effect": "external",
+      "said": ["Sending a form", "Sent a form"]
+    },
+    "publish_form": {
+      "effect": "external",
+      "said": ["Publishing a form", "Published a form"]
+    },
+    "publish_interface": {
+      "effect": "external",
+      "said": ["Publishing an interface", "Published an interface"]
+    },
+    "delete_records_for_table": "destructive",
+    "delete_table": "destructive",
+    "delete_page": "destructive",
+    "delete_interface": "destructive",
+    "delete_automation": "destructive",
+    "delete_skill": "destructive",
+    "ping": "off",
+    "report_missing_capability": "off",
+    "list_secrets": "off"
+  }
+}

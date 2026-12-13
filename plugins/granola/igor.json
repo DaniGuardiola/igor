@@ -1,0 +1,56 @@
+{
+  "id": "granola",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Granola",
+  "about": "Your meetings: notes and what was said.",
+  "category": "notes",
+  "noun": "your meetings",
+  "try": "What did I promise in yesterday’s meetings?",
+  "server": {
+    "url": "https://mcp.granola.ai/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "search_meetings": "read",
+    "search_transcripts": "read",
+    "list_meetings": "read",
+    "query_granola_meetings": "read",
+    "get_meetings": "read",
+    "get_meeting_transcript": {
+      "effect": "read",
+      "said": ["Reading a transcript", "Read a transcript"]
+    },
+    "get_meeting_attachment": "read",
+    "list_meeting_folders": "read",
+    "list_templates": "read",
+    "get_agent_brief": "read",
+    "get_account_info": "read",
+    "update_meeting_title": "write",
+    "update_private_notes": "write",
+    "update_summary": "write",
+    "generate_summary": {
+      "effect": "write",
+      "said": ["Summing up a meeting", "Summed up a meeting"]
+    },
+    "create_meeting_note_from_transcript": "write",
+    "create_folder": "write",
+    "update_folder": "write",
+    "add_note_to_folder": "write",
+    "remove_note_from_folder": "write",
+    "switch_workspace": {
+      "effect": "write",
+      "said": ["Switching workspaces", "Switched workspaces"]
+    },
+    "share_meeting": {
+      "effect": "external",
+      "said": ["Sharing a meeting", "Shared a meeting"]
+    },
+    "confirm_share_meeting": {
+      "effect": "external",
+      "said": ["Sharing a meeting", "Shared a meeting"]
+    },
+    "give_feedback": "off",
+    "sign_out": "off"
+  }
+}
