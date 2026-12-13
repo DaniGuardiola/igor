@@ -24,7 +24,7 @@ test('an OK for one thing in the browser: a card in the chat, also for an assist
   const agent = await k.s.agents.update(id, { approvals: 'never' })
   const ask = computerTools(k.s, agent, { requestTakeover: () => assert.fail() }).find((x) => x.name === 'computer_ask_ok')!
   const cards: Approval[] = []
-  let answer = (_: Approval) => {}
+  let answer: (a: Approval) => void = () => {}
   k.s.approvals.onRequested((a) => {
     cards.push(a)
     // longer than the tool may take
