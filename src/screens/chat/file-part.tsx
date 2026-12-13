@@ -11,7 +11,7 @@ export const isPicture = (mime: string) => /^image\/(?!hei[cf])/.test(mime)
 export function FilePart({ fileId, name, mime, size, inRow, uri }: Omit<Extract<MessagePart, { type: 'file' }>, 'type'> & { inRow?: boolean; uri?: string }) {
   const url = uri ?? api.fileUrl(fileId)
   if (isPicture(mime)) return <Picture src={url} name={name} inRow={inRow} />
-  if (mime.startsWith('audio/')) return <Sound src={url} />
+  if (mime.startsWith('audio/')) return <Sound src={url} name={name} />
   return (
     <Link href={url} download={name} className="w-80 max-w-full flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 shadow-soft transition-colors hover:bg-accent">
       <View className="size-9 shrink-0 items-center justify-center rounded-lg bg-muted">

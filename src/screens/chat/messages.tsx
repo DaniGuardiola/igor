@@ -144,7 +144,7 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
   return (
     <Appear className="items-end">
       <View className={cn(MINE, isOnItsWay && 'opacity-70')}>
-        <Files files={p.files.map(({ id, name, mime, size, uri }) => ({ fileId: id, name, mime, size, uri }))} className="justify-end" />
+        <Files files={p.files.map(({ id, name, mime, size, uri, isVoice }) => ({ fileId: id, name: isVoice ? 'Voice note' : name, mime, size, uri }))} className="justify-end" />
         <Bubble text={p.text} className={cn(p.status === 'failed' && 'ring-1 ring-destructive/40')} />
       </View>
       <View className={cn(FOOT, 'mt-1 pr-1')}>

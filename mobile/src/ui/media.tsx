@@ -71,7 +71,8 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
 }
 
 /** A recording: play, stop, how far it is. */
-export function Sound({ src }: { src: string }) {
+export function Sound({ src, name }: { src: string; name: string }) {
+  const hold = useContext(Hold)
   const player = useAudioPlayer(source(src))
   const { playing, currentTime, duration, didJustFinish } = useAudioPlayerStatus(player)
   const toggle = async () => {
@@ -80,13 +81,22 @@ export function Sound({ src }: { src: string }) {
     player.play()
   }
   return (
-    <RNView className="h-12 w-72 max-w-full flex-row items-center gap-3 self-start rounded-full bg-muted pr-4 pl-1.5">
-      <Button size="icon" icon={playing ? Pause : Play} label={playing ? 'Pause' : 'Play'} onPress={() => void toggle()} />
-      <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
-        <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+    <Pressable
+      accessible={false}
+      onLongPress={hold ? () => hold({ src, name }) : undefined}
+      className="w-80 max-w-full flex-row items-center gap-3 rounded-xl border border-border bg-card py-2.5 pr-4 pl-3"
+    >
+      <Button size="icon" variant="secondary" icon={playing ? Pause : Play} label={`${playing ? 'Pause' : 'Play'} ${name}`} onPress={() => void toggle()} />
+      <RNView className="min-w-0 flex-1 gap-1.5">
+        <Text className="truncate text-[14px] font-medium">{name}</Text>
+        <RNView className="flex-row items-center gap-3">
+          <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
+            <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+          </RNView>
+          <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
+        </RNView>
       </RNView>
-      <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
-    </RNView>
+    </Pressable>
   )
 }
 

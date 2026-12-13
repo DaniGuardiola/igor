@@ -136,7 +136,7 @@ function Chat({ agent }: { agent: Agent }) {
                   ref={composer}
                   threadId={agent.mainThreadId}
                   running={running}
-                  placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
+                  placeholder={running ? 'Add something…' : `Message ${agent.name}`}
                   onSend={thread.send}
                   onStop={() => void thread.interrupt()}
                 />
