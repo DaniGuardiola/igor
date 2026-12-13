@@ -151,10 +151,14 @@ export function createBackups(s: Services): BackupsService {
       const key = readSecret(KEY) ? null : newKey()
       if (key) writeSecret(KEY, key)
       updateSettings({ backups: { folder } })
-      if (running) await running
-      // with a new key, none of those before counts
-      save({ ...(key ? NEW : {}), error: null, since: Date.now(), told: false })
-      void run()
+      const start = () => {
+        // with a new key, none of those before counts
+        save({ ...(key ? NEW : {}), error: null, since: Date.now(), told: false })
+        void run()
+      }
+      // the answer doesn't wait for one that is being made: it has the key, and nothing says that again
+      if (running) void running.then(start)
+      else start()
       return { status: status(), key }
     },
 

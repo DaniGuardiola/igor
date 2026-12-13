@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Writable } from 'node:stream'
 import { after, before, mock, test } from 'node:test'
 import type { FoundBackup } from '@shared/types'
-import { paths, readSecret, settings, updateSettings, writeSecret } from '../config'
+import { HOME, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
 import { saveFile } from '../files'
 import { newKey, nameFor, openBackup, parseName, readKey, tagOf, tooOld, WORKSPACE } from './archive'
@@ -271,6 +271,18 @@ test('where they may go', async () => {
   assert.equal(settings().backups.folder, folder)
 })
 
+test('the places to choose from: synced folders that still are', async () => {
+  const clouds = path.join(HOME, 'Library/CloudStorage')
+  for (const name of ['ProtonDrive-sam@proton.me-folder', 'ProtonDrive-sam@proton.me-folder (9-13-26 10:29 PM)', 'OneDrive-Personal', 'GoogleDrive-sam@example.com/My Drive'])
+    fs.mkdirSync(path.join(clouds, name), { recursive: true })
+  const there = (await k.s.backups.places()).filter((p) => p.path.startsWith(HOME)).map((p) => [p.name, p.detail])
+  assert.deepEqual(there.sort(), [
+    ['Google Drive', 'sam@example.com'],
+    ['OneDrive', null],
+    ['Proton Drive', 'sam@proton.me'],
+  ])
+})
+
 test('which there are to go back to', async () => {
   const other = path.join(disk, 'more')
   const name = nameFor('some other key', new Date(2026, 0, 2, 3, 4))
@@ -323,9 +335,20 @@ test('turned off, the backups stay and the key goes', async () => {
   assert.deepEqual(k.s.backups.turnOff(), { folder: null, running: false, last: null, error: null })
   assert.equal(readSecret('backup-key'), null)
   assert.deepEqual(backups(), before)
-  assert.notEqual((await k.s.backups.setUp(disk)).key, null)
+  const first = await k.s.backups.setUp(disk)
+  // off and on again while that one is being made: the key comes at once, and then there is a backup for it
+  k.s.backups.turnOff()
+  const second = await k.s.backups.setUp(disk)
+  assert.equal(second.status.running, true)
+  assert.ok(first.key && second.key && first.key !== second.key)
   await done()
-  assert.equal(backups().length, before.length + 1, 'another key’s are left alone')
+  assert.equal(k.s.backups.status().error, null)
+  const tags = backups().map((n) => parseName(n)!.tag)
+  assert.deepEqual(
+    [key, first.key, second.key].map((x) => tags.includes(tagOf(x))),
+    [true, true, true],
+    'another key’s are left alone',
+  )
   assert.ok(fs.existsSync(testHome))
 })
 

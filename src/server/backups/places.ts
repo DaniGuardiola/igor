@@ -20,6 +20,9 @@ const NAMES: Record<string, string> = { ProtonDrive: 'Proton Drive', Dropbox: 'D
 
 const inside = (dir: string, p: string) => p === dir || p.startsWith(`${dir}/`)
 
+/** "Dropbox (9-13-26 10:29 PM)": what macOS leaves of one that was signed out. Nothing in it goes anywhere any more. */
+const LEFT_OVER = / \(\d+\D\d.*\)$/
+
 /** What to call the place a folder is in. */
 export function placeOf(folder: string): Omit<BackupPlace, 'path'> {
   if (inside(ICLOUD, folder)) return { name: 'iCloud Drive', icon: 'cloud', detail: null }
@@ -41,7 +44,7 @@ export async function places(): Promise<BackupPlace[]> {
     ))
       ? [{ path: p, ...placeOf(p) }]
       : []
-  const clouds = (await ls(CLOUDS)).filter((e) => e.isDirectory()).map((e) => path.join(CLOUDS, e.name, e.name.startsWith('GoogleDrive') ? 'My Drive' : ''))
+  const clouds = (await ls(CLOUDS)).filter((e) => e.isDirectory() && !LEFT_OVER.test(e.name)).map((e) => path.join(CLOUDS, e.name, e.name.startsWith('GoogleDrive') ? 'My Drive' : ''))
   // this Mac's own disk is a link there, and an app's disk image can't be written to
   const disks = (await ls(DISKS)).filter((e) => e.isDirectory()).map((e) => path.join(DISKS, e.name))
   return (await Promise.all([ICLOUD, ...clouds, ...disks].map(writable))).flat()

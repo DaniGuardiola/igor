@@ -175,7 +175,7 @@ function On({ status: { folder, running, last, error }, onMove }: { status: Back
   const worked = last && `${formatRelative(last.at)} · ${formatBytes(last.sizeBytes)}`
   return (
     <>
-      <StepTitle>{running ? 'Backing up…' : error ? 'The last backup didn’t work' : 'igor is backed up'}</StepTitle>
+      <StepTitle>{running ? 'Backing up…' : error ? 'The last backup didn’t work' : last ? 'igor is backed up' : 'No backup yet'}</StepTitle>
       <p aria-live="polite" className="mt-3 text-center text-[15px] first-letter:uppercase text-pretty text-muted-foreground">
         {running ? (worked ? `Before that: ${worked}` : folder!.name) : (error ?? worked)}
       </p>
