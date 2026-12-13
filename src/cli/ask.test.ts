@@ -102,7 +102,7 @@ test('a turn that fails for the sign-in says so, and where that is', async () =>
     await waitFor(() => !!answer.ended)
     assert.deepEqual(printed, [
       { type: 'notice', text: 'Claude is signed out.' },
-      { type: 'link', title: 'Sign in to Claude', url: 'https://igor.example.org/settings#brains' },
+      { type: 'link', title: 'Sign in to Claude', url: 'https://igor.example.org/settings/brains' },
     ])
     assert.equal(answer.ended!.status, 'error')
   } finally {

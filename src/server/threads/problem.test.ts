@@ -21,7 +21,7 @@ test('the problem first, then whose it is; a sign-in has its card', () => {
   assert.deepEqual(problem('ChatGPT is signed out.')[1], { type: 'action', action: 'sign_in_brain', target: 'chatgpt', title: 'Sign in to ChatGPT' })
   assert.equal(problem('Your Claude API key doesn’t work, so “Mail” is waiting.').length, 2)
   assert.equal(problem('Claude hit a problem: no disk space.').length, 1)
-  assert.equal(onMatrix(problem('Claude is signed out, so “Mail” is waiting.')), 'Claude is signed out, so “Mail” is waiting.\n\nSign in to Claude: https://igor.example.org/settings#brains')
+  assert.equal(onMatrix(problem('Claude is signed out, so “Mail” is waiting.')), 'Claude is signed out, so “Mail” is waiting.\n\nSign in to Claude: https://igor.example.org/settings/brains')
 })
 
 test("the owner's own turn that fails: the same words in the chat, its log and on Matrix", async () => {
