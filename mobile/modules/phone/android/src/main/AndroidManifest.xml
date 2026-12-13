@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:dataExtractionRules="@xml/stay_here">
+    <!-- the scanner comes with the app, not when it's first used -->
+    <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
+  </application>
+</manifest>

@@ -21,7 +21,7 @@ const config: ExpoConfig = {
   android: {
     package: release ? 'boo.igor.app' : 'boo.igor.app.dev',
     versionCode: commits,
-    allowBackup: false, // the phone's key is in it
+    allowBackup: false, // the sign-in is in it; modules/phone/android says the same for a move to another phone
     predictiveBackGestureEnabled: true,
     adaptiveIcon: { foregroundImage: './assets/icon-front.png', monochromeImage: './assets/icon-mono.png', backgroundColor: '#2a2826' },
     blockedPermissions: ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'CAMERA', 'USE_BIOMETRIC', 'USE_FINGERPRINT'].map((p) => `android.permission.${p}`),

@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'boo.igor.phone'
+version = '1.0.0'
+
+android {
+  namespace 'boo.igor.phone'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Google's own scanner: it needs no camera permission
+  implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+}
