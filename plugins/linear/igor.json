@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Linear",
-  "about": "Issues, projects and documents of your team.",
+  "about": "Issues, projects and documents.",
   "category": "work",
   "try": "Which issues are assigned to me?",
   "server": {

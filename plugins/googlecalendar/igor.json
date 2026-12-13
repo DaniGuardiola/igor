@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Google Calendar",
-  "about": "Your calendars, events and invitations at Google.",
+  "about": "Events, invitations and free time.",
   "category": "calendar",
   "noun": "the calendar",
   "try": "When do I have an hour free this week?",

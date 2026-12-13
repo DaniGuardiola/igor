@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Atlassian",
-  "about": "Jira, Confluence and the rest of your company’s Atlassian.",
+  "about": "Jira, Confluence and the rest of Atlassian.",
   "category": "work",
   "via": "Jira and Confluence",
   "try": "Which Jira issues are mine this sprint?",

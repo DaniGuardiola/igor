@@ -16,7 +16,7 @@ export const LINKS: Record<string, Pick<ConnectorLink, 'via' | 'account' | 'extr
   beeper: { via: 'the Beeper app', account: 'sam@example.com', extra: 'WhatsApp, Signal and Telegram' },
   drive: { via: 'Proton’s Drive CLI', account: ME, extra: null },
   pass: { via: 'Proton’s Pass CLI', account: ME, extra: null },
-  bank: { via: 'Enable Banking', account: 'Example Bank', extra: null },
+  bank: { via: 'Enable Banking', account: 'Example Bank, Other Bank', extra: 'until 18 December' },
   findhub: { via: 'GoogleFindMyTools', account: 'sam@example.com', extra: null },
   linear: { via: 'Linear', account: null, extra: null },
   weather: { via: 'Open-Meteo', account: 'Lisbon, Portugal', extra: null },
@@ -120,12 +120,38 @@ function makeFlows(speed: number) {
           title: 'Sign in to Example Mail',
           action: { label: 'Get one', url: 'https://example.com/app-passwords' },
           fields: [{ key: 'password', label: 'App password', kind: 'secret', help: 'One made just for igor, not your usual password.' }],
+          choices: [{ id: 'servers', label: 'Other servers' }],
           error,
         })
+        if (a.choice)
+          await f.ask({
+            title: 'Where’s your mail?',
+            fields: [
+              { key: 'imap', label: 'Incoming mail (IMAP)', kind: 'text', value: 'imap.example.com' },
+              { key: 'smtp', label: 'Outgoing mail (SMTP)', kind: 'text', value: 'smtp.example.com' },
+            ],
+          })
         await pause(900, f.signal)
+        if (a.choice) continue
         if (a.password !== 'wrong') return
         error = 'Example Mail didn’t accept that. Copy the app password again.'
       }
+    },
+    // once there are some
+    async banks(f) {
+      const { choice } = await f.ask({
+        title: 'Your banks',
+        choices: [
+          { id: 'renew', label: 'Renew Example Bank' },
+          { id: 'add', label: 'Add a bank' },
+          { id: 'renewOther', label: 'Renew Other Bank' },
+          { id: 'remove', label: 'Remove a bank' },
+        ],
+      })
+      if (choice === 'add') return apps.bank!(f)
+      if (choice === 'remove') await f.ask({ title: 'Remove a bank', choices: ['Example Bank', 'Other Bank', 'Back'].map((b) => ({ id: b, label: b })) })
+      f.working('Connecting')
+      await pause(900, f.signal)
     },
     async bank(f) {
       await f.ask({

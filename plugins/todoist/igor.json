@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Todoist",
-  "about": "Your tasks, projects and reminders.",
+  "about": "Tasks, projects and reminders.",
   "category": "work",
   "try": "What’s due this week?",
   "server": {

@@ -335,9 +335,9 @@ function asActionPart(v: unknown): ActionPart | null {
 
 const sameAction = (a: ActionPart, b: ActionPart) => a.action === b.action && a.target === b.target && a.title === b.title
 
-/** Tool steps the chat never shows: show_action is shown as its card instead. */
+/** Tool steps the chat never shows: show_action is shown as its card instead, and looking up a tool isn't work for anybody. */
 export function isHiddenTool(name: string): boolean {
-  return /(^|__)show_action$/.test(name)
+  return /(^|__)(show_action|ToolSearch)$/.test(name)
 }
 
 // --- runs ------------------------------------------------------------------------------------

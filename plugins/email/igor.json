@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Email",
-  "about": "Gmail, iCloud, Fastmail, Yahoo or any other mailbox.",
+  "about": "Gmail, iCloud, Yahoo or any other mailbox.",
   "category": "mail",
   "via": "IMAP",
   "noun": "mail",

@@ -3,11 +3,12 @@
 //
 //   bun plugins new <id> server|code            a folder in plugins/ to start from
 //   bun plugins check [<id>…]                   the rules, for folders in plugins/
+//   bun plugins try                             an igor of its own with plugins/ in it: no account, no computer, nothing of yours
 //   bun plugins probe <id>                      what a plugin's server says before anybody signed in
 //   bun plugins entry <owner/repo>@<commit>[:folder]   check one on GitHub and write its registry/<id>.json
 //   bun plugins review <base> <head>            what a pull request changes, as Markdown (plugins-check.yml)
 //   bun plugins publish <folder>                bring a checkout of the branch `plugins` up to date (plugins-publish.yml)
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
@@ -90,13 +91,16 @@ async function wrongWith(dir: string): Promise<string[]> {
   return text.length ? text : [...(await starts(packFolder(dir))), ...tests(dir)]
 }
 
+/** a folder in plugins/ that is a repository of its own is somebody's who is writing one */
+const isTheirOwn = (dir: string) => fs.existsSync(path.join(dir, '.git'))
+
 /** All there are or were: a new one can't be taken for one of them. Names of others' are in the published index. */
 function known(root: string): Named[] {
   const out: Named[] = []
   const ours = path.join(root, 'plugins')
   for (const id of fs.existsSync(ours) ? fs.readdirSync(ours) : []) {
     const file = path.join(ours, id, 'igor.json')
-    if (!fs.existsSync(file)) continue
+    if (!fs.existsSync(file) || isTheirOwn(path.join(ours, id))) continue
     let name: unknown
     try {
       name = readJson(file).name
@@ -343,19 +347,22 @@ export function create(id: string, kind: string, root = ROOT): string[] {
   })
 }
 
-/** the rules for our own: what's wrong, by id */
+/** the rules for folders in plugins/: what's wrong, by id */
 export async function check(ids: string[], o: { tests: boolean }, root = ROOT): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {}
   const all = known(root)
   for (const id of ids) {
     const dir = path.join(root, 'plugins', id)
-    const wrong = problems(dir, false)
+    const other = isTheirOwn(dir)
+    const wrong = problems(dir, other)
     out[id] = wrong
     if (wrong.length) continue
     const m = parseManifest(fs.readFileSync(path.join(dir, 'igor.json'), 'utf8'))
     if (m.id !== id) wrong.push(`igor.json says "${m.id}".`)
-    if (all.some((p) => p.id !== id && p.name === m.name)) wrong.push(`There is another ${m.name}.`)
-    if (approvedIds(root).includes(id)) wrong.push('Somebody else has that id: it is in registry/.')
+    const isApproved = approvedIds(root).includes(id)
+    if (other && !isApproved) wrong.push(...taken(m, all))
+    if (!other && all.some((p) => p.id !== id && p.name === m.name)) wrong.push(`There is another ${m.name}.`)
+    if (!other && isApproved) wrong.push('Somebody else has that id: it is in registry/.')
     if (m.hosts) wrong.push(...(await starts(packFolder(dir))), ...(o.tests ? tests(dir) : []))
   }
   return out
@@ -403,14 +410,18 @@ async function main([command, ...args]: string[]): Promise<boolean> {
   // what starts a plugin keeps things in igor's home: never in the one of whoever runs this
   process.env.IGOR_HOME = tempDir()
   const usage = () => {
-    throw new Error(`bun plugins new <id> server|code · check [<id>…] · probe <id> · entry <owner/repo>@<commit>[:folder] · review <base> <head> · publish <folder>`)
+    throw new Error(`bun plugins new <id> server|code · check [<id>…] · try · probe <id> · entry <owner/repo>@<commit>[:folder] · review <base> <head> · publish <folder>`)
   }
   if (command === 'new' && args[0]) console.log(create(args[0], args[1]).join('\n'))
   else if (command === 'check') {
-    const ids = args.length ? args : known(ROOT).flatMap((p) => (fs.existsSync(path.join(ROOT, 'plugins', p.id)) ? [p.id] : []))
+    const ids = args.length ? args : fs.readdirSync(path.join(ROOT, 'plugins')).filter((id) => fs.existsSync(path.join(ROOT, 'plugins', id, 'igor.json')))
     const wrong = await check(ids, { tests: true })
     for (const [id, why] of Object.entries(wrong)) console.log(why.length ? why.map((w) => `${id}: ${w}`).join('\n') : `${id}: fine`)
     return Object.values(wrong).every((w) => !w.length)
+  } else if (command === 'try') {
+    const { IGOR_HOME: _, ...env } = process.env
+    const run = (...args: string[]) => spawnSync(process.execPath, args, { cwd: ROOT, env, stdio: 'inherit' }).status === 0
+    return run('run', 'build') && run('src/server/dev-core.ts', '--open')
   } else if (command === 'probe' && args[0]) {
     const { server } = parseManifest(fs.readFileSync(path.join(ROOT, 'plugins', args[0], 'igor.json'), 'utf8'))
     if (!server?.url.startsWith('https:') || server.url.includes('{')) throw new Error('It has no server with an address of its own.')

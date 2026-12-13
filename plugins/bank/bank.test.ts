@@ -138,7 +138,7 @@ test('from a key file to a bank', async (t) => {
   assert.deepEqual(banks[0].accounts, [{ uid: 'acc1', name: 'Everyday', currency: 'EUR', account_id: { iban: 'FI00123456789' } }], 'one without an id can’t be looked at')
   const linked = (await plugin.check!(sam.igor))!
   assert.equal(linked.account, 'Example Bank')
-  assert.match(linked.extra!, /^until \d+ \w+ 20\d\d$/)
+  assert.deepEqual(linked.ends, [{ on: banks[0].expiresAt, what: 'Example Bank' }])
   assert.deepEqual((await sam.tool('list_accounts')).banks[0].accounts, [{ id: 'acc1', name: 'Everyday', currency: 'EUR', ibanLast4: '6789' }])
 })
 
@@ -233,20 +233,19 @@ test('the address it ended on: pasted wrong, refused, used up, of another bank',
   assert.equal((await sam.store.read()).banks.length, 1)
 })
 
-test('connecting again: keeps, adds, renews', async (t) => {
+test('connecting again: renews, adds, removes', async (t) => {
   const is = service(t)
   const sam = owner(t)
   await has(sam.store, [bank('Other Bank', { accounts: [{ uid: 'old', account_id: { iban: 'FI99' } }] }), bank('Example Bank', { needsReconnect: true })])
-  const [yours] = await sam.connect({ choice: 'keep' })
-  assert.deepEqual(
-    yours.choices!.map((c) => c.label),
-    ['Renew Example Bank', 'Add a bank', 'Renew Other Bank', 'Keep them as they are'],
-  )
   assert.equal((await plugin.check!(sam.igor))!.account, 'Other Bank, Example Bank')
 
   const back = () => ({ address: `${BACK}?code=c&state=${is.state}` })
   is.says['/auth'] = fails(400, 'ASPSP_ERROR')
   const steps = await sam.connect({ choice: 'Example Bank' }, () => (delete is.says['/auth'], { choice: 'Example Bank' }), back)
+  assert.deepEqual(
+    steps[0].choices!.map((c) => c.label),
+    ['Renew Example Bank', 'Add a bank', 'Renew Other Bank', 'Remove a bank'],
+  )
   assert.deepEqual(says(steps), [
     ['Your banks', undefined],
     ['Your banks', 'The bank has a problem. Try again later.'],
@@ -274,9 +273,29 @@ test('connecting again: keeps, adds, renews', async (t) => {
     ],
   )
 
+  // only one of them goes
+  const [, them] = await sam.connect({ choice: 'remove' }, { choice: 'back' }, { choice: 'remove' }, { choice: 'Example Bank' })
+  assert.deepEqual(
+    them.choices!.map((c) => c.label),
+    ['Other Bank ··FI99', 'Example Bank', 'Other Bank ··6789', 'Back'],
+  )
+  assert.deepEqual(is.asked.at(-1)!.slice(0, 2), ['DELETE', '/sessions/s1'])
+
   is.asked = []
   await plugin.disconnect!(sam.igor)
-  assert.deepEqual(is.asked.map(([m, p]) => `${m} ${p}`).sort(), ['DELETE /sessions/old%20Other%20Bank', 'DELETE /sessions/s1', 'DELETE /sessions/s3'])
+  assert.deepEqual(is.asked.map(([m, p]) => `${m} ${p}`).sort(), ['DELETE /sessions/old%20Other%20Bank', 'DELETE /sessions/s3'])
+})
+
+test('removing the last bank that works asks to renew what’s left', async (t) => {
+  const is = service(t)
+  const sam = owner(t)
+  await has(sam.store, [bank('Other Bank'), bank('Example Bank', { needsReconnect: true })])
+  const steps = await sam.connect({ choice: 'remove' }, { choice: 'Other Bank' }, { choice: 'Example Bank' }, () => ({ address: `${BACK}?code=c&state=${is.state}` }))
+  assert.deepEqual(
+    steps[2].choices!.map((c) => c.label),
+    ['Renew Example Bank', 'Add a bank'],
+  )
+  assert.equal((await plugin.check!(sam.igor))!.account, 'Example Bank')
 })
 
 test('no internet isn’t the key’s fault; an application that’s gone is, and takes its banks with it', async (t) => {

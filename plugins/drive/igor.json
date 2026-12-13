@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Proton Drive",
-  "about": "Your files in Proton Drive.",
+  "about": "Files and folders in Proton Drive.",
   "category": "files",
   "via": "Proton’s Drive CLI",
   "noun": "Drive",

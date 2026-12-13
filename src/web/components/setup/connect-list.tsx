@@ -2,7 +2,7 @@
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { humanError } from '@client/api'
-import { isYours, lineOf, usePlugins } from '@client/plugins'
+import { isYours, lineOf, steady, usePlugins } from '@client/plugins'
 import { useConnectors } from '@client/queries'
 import { IconTile } from '@screens/connect/parts'
 import type { ConnectorInfo } from '@shared/types'
@@ -61,8 +61,11 @@ const fixLabel = (c: ConnectorInfo) => (isYours(c) ? c.link?.fix?.label : 'Conne
 /** that many are seen at first, or one more when that's all */
 const FIRST = 6
 
-/** What's connected and igor's own plugins, for the first run. Other people's wait on the Plugins page. */
-export function AppsToConnect({ onOpen }: { onOpen: (id: string) => void }) {
+/**
+ * What's connected and igor's own plugins, for the first run. Other people's wait on the Plugins page. `order`: as they were shown,
+ * which stays while this goes and comes back.
+ */
+export function AppsToConnect({ order, onOrder, onOpen }: { order: string[]; onOrder: (ids: string[]) => void; onOpen: (id: string) => void }) {
   const connectors = useConnectors()
   const plugins = usePlugins()
   const [all, setAll] = useState(false)
@@ -70,16 +73,24 @@ export function AppsToConnect({ onOpen }: { onOpen: (id: string) => void }) {
   if (!connectors.data || !plugins.data) return error ? <p className="text-center text-[14.5px] text-muted-foreground">{humanError(error)}</p> : <Skeleton className="h-100 rounded-3xl" />
   const had = connectors.data.filter((c) => c.link)
   const rest = plugins.data.filter((p) => !p.by && !had.some((c) => c.id === p.id))
-  const shown = all || had.length + rest.length <= FIRST + 1 ? rest : rest.slice(0, Math.max(0, FIRST - had.length))
+  const ids = steady(
+    order,
+    [...had, ...rest].map((p) => p.id),
+  )
+  const isLong = !all && ids.length > FIRST + 1
+  const shown = isLong ? ids.slice(0, Math.max(FIRST, ids.findLastIndex((id) => had.some((c) => c.id === id)) + 1)) : ids
+  const open = (id: string) => {
+    onOrder(ids)
+    onOpen(id)
+  }
   return (
     <ConnectList>
-      {had.map((c) => (
-        <ConnectRow key={c.id} icon={c.icon} name={c.name} line={linkLine(c)} ready={c.state === 'ready'} action={fixLabel(c)} onOpen={() => onOpen(c.id)} />
-      ))}
-      {shown.map((p) => (
-        <ConnectRow key={p.id} icon={p.icon} name={p.name} ready={false} action="Connect" onOpen={() => onOpen(p.id)} />
-      ))}
-      {shown.length < rest.length ? (
+      {shown.map((id) => {
+        const c = had.find((c) => c.id === id)
+        const p = c ?? rest.find((p) => p.id === id)!
+        return <ConnectRow key={id} icon={p.icon} name={p.name} line={c && linkLine(c)} ready={c?.state === 'ready'} action={c ? fixLabel(c) : 'Connect'} onOpen={() => open(id)} />
+      })}
+      {shown.length < ids.length ? (
         <li>
           <button
             type="button"

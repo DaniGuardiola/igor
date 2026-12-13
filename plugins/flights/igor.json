@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Flights",
-  "about": "Flights anywhere, with prices and links to book.",
+  "about": "Flights with prices and links to book.",
   "category": "travel",
   "via": "Kiwi.com",
   "noun": "flights",

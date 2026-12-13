@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Airtable",
-  "about": "Your bases, tables and records.",
+  "about": "Bases, tables and records.",
   "category": "work",
   "try": "What’s in my bases?",
   "server": {

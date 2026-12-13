@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "api": 1,
   "name": "Proton Pass",
-  "about": "Your saved logins, passwords and 2FA codes.",
+  "about": "Logins, passwords and 2FA codes.",
   "category": "other",
   "via": "Proton’s Pass CLI",
   "noun": "passwords",

@@ -158,7 +158,7 @@ test('each thing in the way is a step of its own, then a yes connects it', async
   await step('Let apps into Beeper')
   state = 'in'
   await until((d) => d.state !== 'disabled' && !d.link!.step)
-  assert.deepEqual(readLinked('beeper'), { account: 'sam@example.com', extra: 'WhatsApp and Signal', matrixId: '@sam:beeper.com' })
+  assert.deepEqual(readLinked('beeper'), { account: 'sam@example.com', extra: 'WhatsApp and Signal', ends: [], matrixId: '@sam:beeper.com' })
   assert.deepEqual(readValues('beeper'), { token: good[0] })
   assert.equal(new URL(opened[1]).searchParams.get('redirect_uri'), redirects[0])
   await assert.rejects(fetch(redirects[0]), 'nobody listens for an answer any more')
@@ -212,8 +212,7 @@ test('what a working one says about itself, and what one that doesn’t work nee
   assert.equal((await look()).fix, undefined)
   access = { scope: 'read', exp: Math.floor(Date.now() / 1000) + 3 * DAY }
   const soon = await look()
-  assert.deepEqual([soon.state, soon.fix], ['ready', { kind: 'connect', label: 'Renew' }])
-  assert.match(soon.linked!.extra!, /^WhatsApp and Signal · can’t send · until \d+ \w+$/)
+  assert.deepEqual([soon.state, soon.linked!.extra, soon.linked!.ends], ['ready', 'WhatsApp and Signal · can’t send', [{ on: new Date(access.exp! * 1000).toISOString() }]])
   for (const [s, fix] of [
     ['closed', 'open'],
     ['off', 'open'],
@@ -231,12 +230,13 @@ test('what a working one says about itself, and what one that doesn’t work nee
 
 test('whose Beeper it is, as far as it says', () => {
   const on = (network: string, status = 'connected') => ({ accountID: network, network, status })
-  assert.deepEqual(linkedFrom([], {}), { account: null, extra: null, matrixId: null })
+  assert.deepEqual(linkedFrom([], {}), { account: null, extra: null, ends: [], matrixId: null })
   assert.deepEqual(
     linkedFrom([{ accountID: 'matrix', user: { id: '@sam:beeper.com' } }, on('WhatsApp'), on('WhatsApp'), on('Signal', 'reconnect_required'), on('Slack', 'disabled')], { scope: 'read write' }),
     {
       account: '@sam:beeper.com',
       extra: 'WhatsApp · Signal disconnected',
+      ends: [],
       matrixId: '@sam:beeper.com',
     },
   )

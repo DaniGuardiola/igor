@@ -8,6 +8,8 @@ export type FakeStep =
   | { text: string }
   | { thinking: string }
   | { tool: string; args?: Record<string, unknown> }
+  /** what the last tool said, word for word */
+  | { result: true }
   | { wait: number; /** ignore interrupts while waiting (simulates a stuck brain) */ stubborn?: boolean }
   | { error: string }
   | { throw: string }
@@ -53,17 +55,26 @@ export function lastUserLine(text: string): string {
   return lines[lines.length - 1] ?? ''
 }
 
+const pretty = (text: string) => {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return text
+  }
+}
+
 export const echoScript = (t: FakeTurn): FakeStep[] => {
   const line = lastUserLine(t.input.text)
   const m = /\buse ([a-z0-9_]+)(?: (.*))?$/i.exec(line)
   if (m) {
     const tool = t.opts.tools.find((x) => x.name === m[1])
-    const args: Record<string, unknown> = {}
-    if (m[2]) {
+    let args: Record<string, unknown> = {}
+    if (m[2]?.startsWith('{')) args = JSON.parse(m[2])
+    else if (m[2]) {
       const key = Object.keys(tool?.inputSchema.properties ?? {})[0] ?? 'text'
       args[key] = m[2]
     }
-    return [{ thinking: `Using ${m[1]}.` }, { tool: m[1], args }, { text: `Done with ${m[1]}.` }]
+    return [{ thinking: `Using ${m[1]}.` }, { tool: m[1], args }, { result: true }]
   }
   return [{ text: `You said: ${line}` }]
 }
@@ -150,6 +161,7 @@ class FakeSession implements BrainSession {
     stats.maxActive = Math.max(stats.maxActive, stats.active)
     const { runId, ctx } = run
     let ids = 0
+    let said = ''
     const id = (p: string) => `${p}-${runId}-${++ids}`
     try {
       if (this.turn === 1) this.opts.onSessionId(this.sessionId)
@@ -158,6 +170,7 @@ class FakeSession implements BrainSession {
       for (const step of steps) {
         if (this.interrupted) break
         if ('text' in step) yield* this.streamText(id('msg'), step.text)
+        else if ('result' in step) yield* this.streamText(id('msg'), ['```json', pretty(said), '```'].join('\n'), Infinity)
         else if ('thinking' in step) {
           const mid = id('think')
           yield { type: 'REASONING_START', messageId: mid }
@@ -182,6 +195,7 @@ class FakeSession implements BrainSession {
             }
           }
           const text = result.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n')
+          said = text
           const chatgptError = result.isError && this.o.errorShape === 'chatgpt'
           yield {
             type: 'TOOL_CALL_RESULT',
@@ -217,11 +231,11 @@ class FakeSession implements BrainSession {
     }
   }
 
-  private async *streamText(messageId: string, text: string): AsyncGenerator<AguiEvent> {
+  private async *streamText(messageId: string, text: string, size = 12): AsyncGenerator<AguiEvent> {
     yield { type: 'TEXT_MESSAGE_START', messageId, role: 'assistant' }
-    for (let i = 0; i < text.length; i += 12) {
+    for (let i = 0; i < text.length; i += size) {
       if (this.o.chunkDelayMs) await sleep(this.o.chunkDelayMs)
-      yield { type: 'TEXT_MESSAGE_CONTENT', messageId, delta: text.slice(i, i + 12) }
+      yield { type: 'TEXT_MESSAGE_CONTENT', messageId, delta: text.slice(i, i + size) }
     }
     yield { type: 'TEXT_MESSAGE_END', messageId }
   }

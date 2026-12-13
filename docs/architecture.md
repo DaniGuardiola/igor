@@ -305,6 +305,7 @@ built-in ones (`plugins/builtin.ts`), which need the whole Mac and run inside ig
 sandbox (`plugins/sandbox.ts`) that reaches only the hosts they name (`plugins/way-out.ts`); and the owner's own. What each can do is
 in the `igor.json` of its folder in `plugins/`. The index and the packs come from the branch `plugins` of igor's repository, and an
 older copy with the app (`plugins/catalogue.ts`). `plugins/follow.ts` keeps what is installed at the version the index names.
+[plugins.md](plugins.md) is for who writes one, [releasing.md](releasing.md#plugins) for who lets them in.
 
 Catalog of connector definitions (id, name, icon, description, how to connect it, how to launch its MCP server or its own tools,
 health check, per-tool effects). A built-in is on when somebody is connected (`linked` in its `config.json`), and the owner's
@@ -331,6 +332,10 @@ backoff, stopped after 15 min idle.
   ports it listens on, and takes the certificate from there. Bridge shows the owner every wrong login, so igor tries a refused
   one only once more.
 - **Health** says what is wrong and, if something helps, what (`Health.fix`): connect again, or open the app on the Mac.
+- **Sign-ins that run out** (`Linked.ends`): a week before, the plugin's page offers to renew it, and an assistant who uses it says so
+  once in their chat. That needs no model.
+- **Very many tools** don't fill a conversation. ChatGPT's Codex always looks tools up when it needs them. For Claude, the smallest
+  plugins are in view until `ROOM` (`brains/claude-mcp.ts`) is full, and of the others it sees only the names until it looks them up.
 - `bank` ran inside igor once: at a start, `plugins/moved.ts` gives a sign-in from then to the plugin.
 
 The owner's own (`custom.ts`) are an npm package (run with `npx -y`), a command, or a URL. Programs are

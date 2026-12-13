@@ -421,6 +421,46 @@ test('pulled while a chat has its tools: it stops, and the owner hears it once',
   assert.equal(await run(held), 'At noon in Brest.')
 })
 
+test('a yes that runs out: seen a week before, and said once', async (t) => {
+  const on = (days: number) => `new Date(Date.now() + ${days} * 86_400_000).toISOString()`
+  const igor = await setup(
+    t,
+    pack(
+      { again: 'Add or renew a coast' },
+      {
+        'index.ts': code(
+          `check: async ({ dir }) => ({ account: 'Brest, Nice', ends: [{ on: ${on(90)}, what: 'Nice' }, ...['Brest', 'Lorient'].map((what) => ({ on: fs.existsSync(dir + '/late') ? ${on(-1)} : ${on(3)}, what }))] }), tools: { ${HIGH}, late: tool({ about: 'It ends.', input: {}, run: async (_, { dir }) => fs.writeFileSync(dir + '/late', '') }) },`,
+        ),
+      },
+    ),
+  )
+  const { c, k } = igor
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  await c.start()
+  await connect(igor, 'tides')
+  await newAgent(k.s)
+  const now = (await c.detail('tides'))!
+  assert.deepEqual([now.state, now.link!.fix, now.link!.again], ['ready', { kind: 'connect', label: 'Renew' }, 'Add or renew a coast'])
+  assert.match(now.stateDetail!, /^Access to Brest ends on \d+ \w+$/)
+  assert.match(now.link!.extra!, /^until \d+ \w+( \d+)?$/)
+
+  t.mock.timers.tick(6 * 3600_000)
+  await waitFor(() => k.outbound.length > 0, 3_000, 'the notice')
+  const text = (k.outbound[0].message.parts[0] as { text: string }).text
+  assert.match(text, /^Access to Brest ends on \w+day,? \d+ \w+( \d+)?\. Access to Lorient ends on \w+day,? \d+ \w+( \d+)?\. Renew it here: http:\/\/localhost:7420\/plugins\/tides$/)
+
+  // it says the same day anew each time, a moment later
+  t.mock.timers.tick(6 * 3600_000)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(k.outbound.length, 1)
+
+  await run(await tool(igor, 'tides_late'))
+  t.mock.timers.tick(6 * 3600_000)
+  await waitFor(() => readLinked('tides')!.ends.some((e) => Date.parse(e.on) < Date.now()), 3_000, 'it to have ended')
+  assert.match((await c.get('tides'))!.stateDetail!, /^Access to Brest ended on/)
+  assert.equal(k.outbound.length, 1, 'once, and not when it’s too late')
+})
+
 test('news: only while somebody waits for it, from then on, and nothing twice', async (t) => {
   const watch = { what: 'high water', every: 60, match: { place: { in: ['place'], help: 'where' } }, example: { place: 'Brest' } }
   const body = `
@@ -495,7 +535,7 @@ function signedIn(t: TestContext, linked: boolean): string {
   const text = JSON.stringify({ app: { id: 'a', privateKey: 'made up' }, banks: [bank], cursors: {} })
   fs.mkdirSync(connectorDir('bank'), { recursive: true })
   fs.writeFileSync(was(), text, { mode: 0o600 })
-  if (linked) writeLinked('bank', { account: 'Example Bank' })
+  if (linked) writeLinked('bank', { account: 'Example Bank', extra: 'until 1 January 2099' })
   t.after(() => fs.rmSync(connectorDir('bank'), { recursive: true, force: true }))
   return text
 }
@@ -508,7 +548,7 @@ test('a bank that was connected still is, and the plugin has its sign-in', async
   await c.start()
   assert.deepEqual([fs.existsSync(was()), fs.readFileSync(is(), 'utf8'), fs.statSync(is()).mode & 0o777], [false, text, 0o600])
   const now = (await c.detail('bank'))!
-  assert.deepEqual([now.state, now.link!.account, now.version, now.by], ['ready', 'Example Bank', BANK.manifest.version, null])
+  assert.deepEqual([now.state, now.link!.account, now.link!.extra, now.version, now.by], ['ready', 'Example Bank', 'until 1 January 2099', BANK.manifest.version, null])
   assert.ok(c.revision('bank') > rev, 'chats that are open get its tools')
   assert.deepEqual(JSON.parse(await run(await tool(igor, 'bank_list_accounts'))).banks[0].accounts, [{ id: 'acc1', name: 'Everyday', currency: 'EUR' }])
 
