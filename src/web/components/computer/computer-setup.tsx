@@ -81,7 +81,7 @@ export function SetupRing({ setup, size = 80, width = 3, className, children }: 
 }
 
 /** Starts the computer. It answers once that has been going for a while. */
-function useStartComputer() {
+export function useStartComputer() {
   const qc = useQueryClient()
   const [starting, setStarting] = useState(false)
   const start = async () => {

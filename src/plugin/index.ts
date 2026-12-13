@@ -23,7 +23,7 @@ export interface Step {
   action?: { label: string; url: string }
   /** none: it's only the choices */
   fields?: Field[]
-  /** other ways to answer, a button each */
+  /** other ways to answer, a button each, or a list to pick from: up to 3000, with a search when there are many */
   choices?: { id: string; label: string }[]
   /** what was wrong with the last answer */
   error?: string

@@ -1,0 +1,116 @@
+{
+  "id": "todoist",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Todoist",
+  "about": "Your tasks, projects and reminders.",
+  "category": "work",
+  "try": "What’s due this week?",
+  "server": {
+    "url": "https://ai.todoist.net/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "search": "read",
+    "fetch": "read",
+    "fetch-object": "read",
+    "find-tasks": "read",
+    "find-tasks-by-date": "read",
+    "find-completed-tasks": "read",
+    "find-projects": "read",
+    "find-folders": "read",
+    "find-sections": "read",
+    "find-comments": "read",
+    "find-reminders": "read",
+    "find-labels": "read",
+    "find-filters": "read",
+    "find-templates": "read",
+    "find-activity": "read",
+    "find-project-collaborators": "read",
+    "get-overview": "read",
+    "get-productivity-stats": "read",
+    "get-project-health": "read",
+    "get-project-activity-stats": "read",
+    "get-workspace-insights": "read",
+    "get-user-status": "read",
+    "list-workspaces": "read",
+    "user-info": {
+      "effect": "read",
+      "said": ["Checking Todoist", "Checked Todoist"]
+    },
+    "view-attachment": "read",
+    "add-tasks": {
+      "effect": "write",
+      "said": ["Adding tasks", "Added tasks"]
+    },
+    "update-tasks": {
+      "effect": "write",
+      "said": ["Changing tasks", "Changed tasks"]
+    },
+    "complete-tasks": {
+      "effect": "write",
+      "said": ["Ticking off tasks", "Ticked off tasks"]
+    },
+    "uncomplete-tasks": {
+      "effect": "write",
+      "said": ["Reopening tasks", "Reopened tasks"]
+    },
+    "reschedule-tasks": {
+      "effect": "write",
+      "said": ["Moving tasks to another day", "Moved tasks to another day"]
+    },
+    "add-projects": "write",
+    "update-projects": "write",
+    "project-management": {
+      "effect": "write",
+      "said": ["Archiving or restoring a project", "Archived or restored a project"]
+    },
+    "add-folders": "write",
+    "update-folders": "write",
+    "add-sections": "write",
+    "update-sections": "write",
+    "add-labels": "write",
+    "update-labels": "write",
+    "add-filters": "write",
+    "update-filters": "write",
+    "add-reminders": "write",
+    "update-reminders": "write",
+    "add-template": "write",
+    "import-into-project": {
+      "effect": "write",
+      "said": ["Filling a project", "Filled a project"]
+    },
+    "reorder-objects": {
+      "effect": "write",
+      "said": ["Putting things in order", "Put things in order"]
+    },
+    "analyze-project-health": {
+      "effect": "write",
+      "said": ["Looking at a project", "Looked at a project"]
+    },
+    "add-comments": {
+      "effect": "external",
+      "said": ["Commenting", "Commented"]
+    },
+    "update-comments": "external",
+    "manage-assignments": {
+      "effect": "external",
+      "said": ["Assigning tasks", "Assigned tasks"]
+    },
+    "set-user-status": "external",
+    "project-move": {
+      "effect": "external",
+      "said": ["Moving a project", "Moved a project"]
+    },
+    "export-project": {
+      "effect": "external",
+      "said": ["Exporting a project", "Exported a project"]
+    },
+    "update-template": "external",
+    "delete-object": {
+      "effect": "destructive",
+      "line": "Delete a {type} from Todoist",
+      "said": ["Deleting something", "Deleted something"]
+    }
+  }
+}

@@ -7,10 +7,6 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded-lg bg-muted away:animate-none', className)} />
 }
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('rounded-2xl border bg-card shadow-soft', className)}>{children}</div>
-}
-
 export function Empty({ icon, title, children, className }: { icon?: ReactNode; title: string; children?: ReactNode; className?: string }) {
   return (
     <div className={cn('flex flex-col items-center px-6 py-10 text-center', className)}>

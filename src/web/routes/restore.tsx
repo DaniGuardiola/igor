@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { FoundBackup } from '@shared/types'
 import { ConnectList, ConnectRow } from '@web/components/setup/connect-list'
-import { Fading } from '@web/components/setup/flow-view'
+import { Fading } from '@web/components/ui/motion'
 import { BigInput, Next, StepFrame, StepTitle } from '@web/components/setup/step-frame'
 import { Button } from '@web/components/ui/button'
 import { Input } from '@web/components/ui/input'
@@ -29,7 +29,7 @@ export function RestorePage() {
     if (picked) {
       setPicked(null)
       restore.reset()
-    } else void navigate({ href: hasSome ? '/settings/backups' : '/new', viewTransition: true })
+    } else void navigate({ href: hasSome ? '/settings/backups' : '/new', viewTransition: hasSome || { types: ['back'] } })
   }
   const step = restore.data ? 'wait' : picked ? 'open' : 'pick'
   return (
@@ -130,7 +130,7 @@ function Open({ backup: b, hasSome, busy, problem, onRestore }: { backup: FoundB
           {problem}
         </p>
       ) : null}
-      <Next>
+      <Next decision>
         <Button type="submit" size="lg" className="min-w-40" loading={busy} disabled={b.needsKey && !key.trim()}>
           Restore
         </Button>

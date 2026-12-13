@@ -1,6 +1,6 @@
 # Proton Drive
 
-Finds, reads, uploads and organises the files in your Proton Drive.
+Finds, reads, uploads, organises and shares the files in your Proton Drive.
 
 - You sign in on Proton's own page.
 - igor uses a copy of Proton's Drive CLI of its own, with a sign-in of its own. One you have in the Terminal is left alone.

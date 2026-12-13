@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { effectIn, Manifest, more, toolLabel, toolName } from './plugin'
+import { bareTool, effectIn, Manifest, more, toolLabel, toolName } from './plugin'
 
 type Input = Record<string, unknown>
 const server: Input = {
@@ -132,4 +132,15 @@ test('tool labels read like words', () => {
   assert.equal(toolLabel('list_calendars'), 'List calendars')
   assert.equal(toolLabel('search-chats'), 'Search chats')
   assert.equal(toolLabel('getDocument'), 'Get document')
+})
+
+test('a name that starts with its own plugin reads without it', () => {
+  assert.equal(bareTool('notion', 'notion-search'), 'search')
+  assert.equal(bareTool('clickup', 'clickup_create_task'), 'create_task')
+  assert.equal(bareTool('mail', 'mailbox_list'), 'mailbox_list')
+  assert.equal(bareTool('raindrop', 'raindrop_'), 'raindrop_')
+  assert.equal(bareTool('linear', 'get_issue'), 'get_issue')
+  assert.equal(bareTool('homeassistant', 'homeassistant__GetLiveContext'), 'GetLiveContext')
+  assert.equal(bareTool('homeassistant', 'intent__HassTurnOn'), 'TurnOn')
+  assert.equal(bareTool('homeassistant', 'calendar__get_events'), 'get_events')
 })

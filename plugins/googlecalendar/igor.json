@@ -1,0 +1,53 @@
+{
+  "id": "googlecalendar",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Google Calendar",
+  "about": "Your calendars, events and invitations at Google.",
+  "category": "calendar",
+  "noun": "the calendar",
+  "try": "When do I have an hour free this week?",
+  "server": {
+    "url": "https://calendarmcp.googleapis.com/mcp/v1"
+  },
+  "oauth": {
+    "own": true,
+    "scope": "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events",
+    "params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    }
+  },
+  "link": {
+    "label": "Open Google’s setup",
+    "url": "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
+  },
+  "tools": {
+    "list_calendars": "read",
+    "list_events": "read",
+    "search_events": "read",
+    "get_event": "read",
+    "suggest_time": {
+      "effect": "read",
+      "said": ["Looking for a free time", "Looked for a free time"]
+    },
+    "create_event": {
+      "effect": "external",
+      "line": "New event: {summary}, {startTime}",
+      "said": ["Adding an event", "Added an event"]
+    },
+    "update_event": {
+      "effect": "external",
+      "said": ["Changing an event", "Changed an event"]
+    },
+    "respond_to_event": {
+      "effect": "external",
+      "line": "Answer an invitation: {responseStatus}",
+      "said": ["Answering an invitation", "Answered an invitation"]
+    },
+    "delete_event": {
+      "effect": "destructive",
+      "said": ["Deleting an event", "Deleted an event"]
+    }
+  }
+}

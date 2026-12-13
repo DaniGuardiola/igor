@@ -1,0 +1,42 @@
+{
+  "id": "raindrop",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Raindrop.io",
+  "about": "Your bookmarks, collections and highlights.",
+  "category": "media",
+  "noun": "your bookmarks",
+  "try": "What did I save about Lisbon?",
+  "server": {
+    "url": "https://api.raindrop.io/rest/v2/ai/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "find_bookmarks": "read",
+    "fetch_bookmark_content": "read",
+    "find_collections": "read",
+    "find_tags": "read",
+    "find_highlights": "read",
+    "find_mistagged_bookmarks": "read",
+    "find_misplaced_bookmarks": "read",
+    "fetch_popular_keywords": "read",
+    "create_bookmarks": {
+      "effect": "write",
+      "said": ["Saving bookmarks", "Saved bookmarks"]
+    },
+    "update_bookmarks": "write",
+    "create_collections": "write",
+    "update_collections": "write",
+    "update_tags": "write",
+    "create_highlight": "write",
+    "update_highlight": "write",
+    "delete_bookmarks": "destructive",
+    "delete_collections": "destructive",
+    "merge_collections": {
+      "effect": "destructive",
+      "said": ["Merging collections", "Merged collections"]
+    },
+    "delete_tags": "destructive",
+    "delete_highlights": "destructive"
+  }
+}

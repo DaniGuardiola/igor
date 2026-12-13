@@ -46,6 +46,16 @@ info)
   [ "$4" = /my-files/session ] && { echo 'No such author or login' >&2; exit 1; }
   echo "{\\"name\\":{\\"ok\\":true,\\"value\\":\\"root\\"},\\"type\\":\\"folder\\",\\"ownedBy\\":{\\"email\\":\\"$(cat "$S")\\"}}"
   ;;
+invite)
+  signed_in
+  printf '%s\\n' "$@" > "$T/args"
+  echo '{"members":[{"uid":"1","inviteeEmail":"wren@example.org","role":"editor"}],"protonInvitations":[{"uid":"2","inviteeEmail":"otto@proton.me","role":"viewer"}],"nonProtonInvitations":[],"editorsCanShare":true}'
+  ;;
+set-url)
+  signed_in
+  printf '%s\\n' "$@" > "$T/args"
+  echo '{"members":[],"protonInvitations":[],"nonProtonInvitations":[],"urlAccess":{"uid":"3","role":"viewer","url":"https://drive.proton.me/urls/ABC#key","expirationTime":"2026-12-31T00:00:00.000Z"}}'
+  ;;
 esac
 `
 
@@ -189,6 +199,25 @@ test('one command at a time', async () => {
   tell('slow')
   await Promise.all([1, 2, 3].map(() => use('info', { path: '/my-files' })))
   assert.ok(!calls().includes('overlap'))
+})
+
+test('sharing: with people, and with a link for anybody', async () => {
+  await signIn('sam@proton.me')
+  const asked = () => fs.readFileSync(path.join(told, 'args'), 'utf8').trim().split('\n')
+  const shared = await use('share', { path: '/my-files/Trip', people: ['otto@proton.me', 'wren@example.org'], message: '--role=admin' })
+  assert.deepEqual(JSON.parse(shared.text), {
+    path: '/my-files/Trip',
+    members: [{ email: 'wren@example.org', role: 'editor' }],
+    invited: [{ email: 'otto@proton.me', role: 'viewer' }],
+    invitedWithoutProton: [],
+  })
+  assert.deepEqual(asked(), ['sharing', 'invite', '-j', '--user=otto@proton.me', '--user=wren@example.org', '--role=viewer', '--message=--role=admin', '/my-files/Trip'])
+  assert.match((await use('share', { path: '/my-files/Trip', people: ['Otto'] })).text, /email addresses, not Otto/)
+
+  const link = await use('share_link', { path: '/my-files/Trip', password: '-x', expires: '2026-12-31' })
+  assert.deepEqual(JSON.parse(link.text), { url: 'https://drive.proton.me/urls/ABC#key', role: 'viewer', password: 'needed', expires: '2026-12-31T00:00:00.000Z' })
+  assert.deepEqual(asked(), ['sharing', 'set-url', '-j', '--role=viewer', '--password=-x', '--expiration=2026-12-31', '/my-files/Trip'])
+  assert.ok((await use('share_link', { path: '/my-files/Trip', expires: 'Friday' })).isError)
 })
 
 test('a newer program takes over when it gets along with the sign-in, and a lost one comes back', async () => {

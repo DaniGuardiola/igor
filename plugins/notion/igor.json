@@ -1,0 +1,166 @@
+{
+  "id": "notion",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Notion",
+  "about": "Your pages, databases and meeting notes.",
+  "category": "notes",
+  "try": "What did we decide in the last meeting notes?",
+  "server": {
+    "url": "https://mcp.notion.com/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "notion-search": "read",
+    "notion-ai-search": {
+      "effect": "read",
+      "said": ["Searching Notion", "Searched Notion"]
+    },
+    "notion-fetch": "read",
+    "notion-list-pages": "read",
+    "notion-list-favorite-pages": "read",
+    "notion-list-private-pages": "read",
+    "notion-list-shared-pages": "read",
+    "notion-list-page-backlinks": "read",
+    "notion-query-data-sources": "read",
+    "notion-query-multiple-data-sources": "read",
+    "notion-query-meeting-notes": "read",
+    "notion-get-comments": "read",
+    "notion-get-suggested-edit": "read",
+    "notion-get-version-changes": "read",
+    "notion-view-version": "read",
+    "notion-get-users": "read",
+    "notion-get-teams": "read",
+    "notion-get-groups": "read",
+    "notion-get-self": "read",
+    "notion-get-tool-access": "read",
+    "notion-get-async-task": "read",
+    "notion-get-file-download-urls": "read",
+    "notion-download-attachment": "read",
+    "notion-get-enabled-skills": "read",
+    "notion-download-skill": "read",
+    "notion-connector-search": {
+      "effect": "read",
+      "said": ["Searching Notion", "Searched Notion"]
+    },
+    "notion-memory-search": {
+      "effect": "read",
+      "said": ["Searching Notion", "Searched Notion"]
+    },
+    "notion-search-agents": "read",
+    "notion-search-sessions": "read",
+    "notion-query-sessions": "read",
+    "notion-get-session-status": "read",
+    "notion-list-session-events": "read",
+    "notion-read-session-event": "read",
+    "notion-wait-session": {
+      "effect": "read",
+      "said": ["Waiting for an agent", "Waited for an agent"]
+    },
+    "notion-calendar-list-calendars": {
+      "effect": "read",
+      "said": ["Checking the calendar", "Checked the calendar"]
+    },
+    "notion-calendar-list-events": {
+      "effect": "read",
+      "said": ["Checking the calendar", "Checked the calendar"]
+    },
+    "notion-calendar-list-contacts": {
+      "effect": "read",
+      "said": ["Checking the calendar", "Checked the calendar"]
+    },
+    "notion-calendar-list-coworkers-events": {
+      "effect": "read",
+      "said": ["Checking the calendar", "Checked the calendar"]
+    },
+    "notion-calendar-list-calendar-resources": {
+      "effect": "read",
+      "said": ["Checking the calendar", "Checked the calendar"]
+    },
+    "notion-create-pages": {
+      "effect": "write",
+      "said": ["Writing a page", "Wrote a page"]
+    },
+    "notion-update-page": {
+      "effect": "write",
+      "said": ["Editing a page", "Edited a page"]
+    },
+    "notion-move-pages": "write",
+    "notion-duplicate-page": {
+      "effect": "write",
+      "said": ["Copying a page", "Copied a page"]
+    },
+    "notion-restore-pages": {
+      "effect": "write",
+      "said": ["Restoring pages", "Restored pages"]
+    },
+    "notion-create-folder": "write",
+    "notion-update-folder": "write",
+    "notion-create-database": "write",
+    "notion-update-data-source": "write",
+    "notion-create-view": "write",
+    "notion-update-view": "write",
+    "notion-create-suggested-edit": "write",
+    "notion-resolve-suggested-edit": {
+      "effect": "write",
+      "said": ["Answering a suggestion", "Answered a suggestion"]
+    },
+    "notion-set-discussion-resolved": {
+      "effect": "write",
+      "said": ["Closing a discussion", "Closed a discussion"]
+    },
+    "notion-create-attachment": "write",
+    "notion-create-file-upload": "write",
+    "notion-convert-page-to-skill": {
+      "effect": "write",
+      "said": ["Making a skill", "Made a skill"]
+    },
+    "notion-upload-skill": "write",
+    "notion-update-enabled-skills": "write",
+    "notion-stop-session": {
+      "effect": "write",
+      "said": ["Stopping an agent", "Stopped an agent"]
+    },
+    "notion-create-comment": {
+      "effect": "external",
+      "said": ["Commenting", "Commented"]
+    },
+    "notion-update-comment": {
+      "effect": "external",
+      "line": "Change a comment: {markdown}"
+    },
+    "notion-set-comment-reaction": {
+      "effect": "external",
+      "said": ["Reacting to a comment", "Reacted to a comment"]
+    },
+    "notion-calendar-create-events": {
+      "effect": "external",
+      "said": ["Adding to the calendar", "Added to the calendar"]
+    },
+    "notion-calendar-update-events": {
+      "effect": "external",
+      "said": ["Changing an event", "Changed an event"]
+    },
+    "notion-spawn-session": {
+      "effect": "external",
+      "said": ["Starting an agent", "Started an agent"]
+    },
+    "notion-send-message-to-session": {
+      "effect": "external",
+      "said": ["Writing to an agent", "Wrote to an agent"]
+    },
+    "notion-delete-pages": "destructive",
+    "notion-delete-databases": "destructive",
+    "notion-delete-comment": "destructive",
+    "notion-restore-version": {
+      "effect": "destructive",
+      "said": ["Going back to an older version", "Went back to an older version"]
+    },
+    "notion-calendar-cancel-events": {
+      "effect": "destructive",
+      "said": ["Cancelling an event", "Cancelled an event"]
+    },
+    "notion-check-mcp-next-steps": "off",
+    "notion-show-advanced-analysis-next-steps": "off"
+  }
+}

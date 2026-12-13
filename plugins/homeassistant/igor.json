@@ -1,0 +1,210 @@
+{
+  "id": "homeassistant",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Home Assistant",
+  "about": "Lights, heating, music and everything else at home.",
+  "category": "home",
+  "noun": "your home",
+  "try": "Is anything still on downstairs?",
+  "server": {
+    "url": "{address}/api/mcp",
+    "headers": {
+      "Authorization": "Bearer {token}"
+    }
+  },
+  "fields": {
+    "address": {
+      "label": "Address",
+      "placeholder": "http://homeassistant.local:8123"
+    },
+    "token": {
+      "label": "Long-lived access token",
+      "kind": "secret"
+    }
+  },
+  "link": {
+    "label": "Open your profile",
+    "url": "https://my.home-assistant.io/redirect/profile_security/"
+  },
+  "tools": {
+    "homeassistant__GetLiveContext": {
+      "effect": "read",
+      "said": ["Looking around the house", "Looked around the house"]
+    },
+    "homeassistant__render_template": {
+      "effect": "read",
+      "said": ["Checking your home", "Checked your home"]
+    },
+    "homeassistant__search_actions": {
+      "effect": "read",
+      "said": ["Checking your home", "Checked your home"]
+    },
+    "history__get_history": {
+      "effect": "read",
+      "said": ["Looking back", "Looked back"]
+    },
+    "history__search_statistics": {
+      "effect": "read",
+      "said": ["Looking back", "Looked back"]
+    },
+    "energy__get_preferences": {
+      "effect": "read",
+      "said": ["Checking the energy", "Checked the energy"]
+    },
+    "automation__list_automations": {
+      "effect": "read",
+      "said": ["Checking automations", "Checked automations"]
+    },
+    "scene__list_scenes": {
+      "effect": "read",
+      "said": ["Checking scenes", "Checked scenes"]
+    },
+    "script__list_scripts": {
+      "effect": "read",
+      "said": ["Checking scripts", "Checked scripts"]
+    },
+    "llm__GetDateTime": {
+      "effect": "read",
+      "said": ["Checking the time", "Checked the time"]
+    },
+    "calendar__get_events": {
+      "effect": "read",
+      "said": ["Checking the calendar", "Checked the calendar"]
+    },
+    "todo__get_items": {
+      "effect": "read",
+      "said": ["Checking a list", "Checked a list"]
+    },
+    "media_player__search_media": {
+      "effect": "read",
+      "said": ["Searching for music", "Searched for music"]
+    },
+    "light__HassLightSet": {
+      "effect": "write",
+      "said": ["Setting the lights", "Set the lights"]
+    },
+    "climate__HassClimateSetTemperature": {
+      "effect": "write",
+      "said": ["Setting the temperature", "Set the temperature"]
+    },
+    "climate__HassClimateSetFanMode": {
+      "effect": "write",
+      "said": ["Setting the fan", "Set the fan"]
+    },
+    "fan__HassFanSetSpeed": {
+      "effect": "write",
+      "said": ["Setting the fan", "Set the fan"]
+    },
+    "humidifier__HassHumidifierSetpoint": {
+      "effect": "write",
+      "said": ["Setting the humidity", "Set the humidity"]
+    },
+    "humidifier__HassHumidifierMode": {
+      "effect": "write",
+      "said": ["Setting the humidifier", "Set the humidifier"]
+    },
+    "media_player__HassMediaPause": {
+      "effect": "write",
+      "said": ["Pausing", "Paused"]
+    },
+    "media_player__HassMediaUnpause": {
+      "effect": "write",
+      "said": ["Resuming", "Resumed"]
+    },
+    "media_player__HassMediaNext": {
+      "effect": "write",
+      "said": ["Skipping", "Skipped"]
+    },
+    "media_player__HassMediaPrevious": {
+      "effect": "write",
+      "said": ["Going back one", "Went back one"]
+    },
+    "media_player__HassMediaPlayerMute": {
+      "effect": "write",
+      "said": ["Muting", "Muted"]
+    },
+    "media_player__HassMediaPlayerUnmute": {
+      "effect": "write",
+      "said": ["Unmuting", "Unmuted"]
+    },
+    "media_player__HassSetVolume": {
+      "effect": "write",
+      "said": ["Setting the volume", "Set the volume"]
+    },
+    "media_player__HassSetVolumeRelative": {
+      "effect": "write",
+      "said": ["Changing the volume", "Changed the volume"]
+    },
+    "media_player__play_media": {
+      "effect": "write",
+      "said": ["Putting something on", "Put something on"]
+    },
+    "vacuum__HassVacuumStart": {
+      "effect": "write",
+      "said": ["Starting the vacuum", "Started the vacuum"]
+    },
+    "vacuum__HassVacuumReturnToBase": {
+      "effect": "write",
+      "said": ["Sending the vacuum home", "Sent the vacuum home"]
+    },
+    "vacuum__HassVacuumCleanArea": {
+      "effect": "write",
+      "said": ["Vacuuming", "Started vacuuming"]
+    },
+    "lawn_mower__HassLawnMowerStartMowing": {
+      "effect": "write",
+      "said": ["Starting the mower", "Started the mower"]
+    },
+    "lawn_mower__HassLawnMowerDock": {
+      "effect": "write",
+      "said": ["Sending the mower home", "Sent the mower home"]
+    },
+    "todo__HassListAddItem": {
+      "effect": "write",
+      "said": ["Adding to a list", "Added to a list"]
+    },
+    "todo__HassListCompleteItem": {
+      "effect": "write",
+      "said": ["Ticking off an item", "Ticked off an item"]
+    },
+    "todo__HassListRemoveItem": {
+      "effect": "write",
+      "said": ["Removing from a list", "Removed from a list"]
+    },
+    "intent__HassStopMoving": {
+      "effect": "write",
+      "said": ["Stopping something", "Stopped something"]
+    },
+    "intent__HassCancelAllTimers": {
+      "effect": "write",
+      "said": ["Cancelling timers", "Cancelled timers"]
+    },
+    "intent__HassTurnOn": {
+      "effect": "external",
+      "line": "Turn on, or lock: {name}",
+      "said": ["Turning something on", "Turned something on"]
+    },
+    "intent__HassTurnOff": {
+      "effect": "external",
+      "line": "Turn off, or unlock: {name}",
+      "said": ["Turning something off", "Turned something off"]
+    },
+    "intent__HassSetPosition": {
+      "effect": "external",
+      "line": "Move {name} to {position}%",
+      "said": ["Moving something", "Moved something"]
+    },
+    "assist_satellite__broadcast": {
+      "effect": "external",
+      "line": "Say at home: {message}",
+      "said": ["Saying something at home", "Said something at home"]
+    },
+    "homeassistant__call_action": {
+      "effect": "destructive",
+      "about": "Calls any Home Assistant action and returns its response, if it has one. The owner is asked before every call, so use it only for what no other tool here can do: turning things on and off, lights, heating, media, vacuums and lists have their own. target: entity_id, device_id, area_id, floor_id or label_id. data: the fields of the action, as homeassistant__search_actions lists them. Values can be templates, as in a script.",
+      "line": "Home Assistant action: {action}",
+      "said": ["Doing something at home", "Did something at home"]
+    }
+  }
+}

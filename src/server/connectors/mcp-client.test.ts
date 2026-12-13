@@ -290,11 +290,11 @@ test('igor’s own requests to a plugin, and what it asks back', async () => {
   const asked: unknown[] = []
   const c = plugin((question) => {
     asked.push(question, c.busy)
-    return { place: 'Brest' }
+    return { place: 'Brest', chart: 'new', chartName: 'brest.txt', choice: 'new' }
   })
   assert.equal(c.busy, 0)
-  assert.deepEqual(await c.request('igor/connect', {}, new AbortController().signal), { value: { account: 'Brest', values: { place: 'Brest' } } })
-  assert.deepEqual(asked, [{ step: { title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] } }, 1])
+  assert.deepEqual(await c.request('igor/connect', {}, new AbortController().signal), { value: { account: 'Brest', extra: 'new', values: { place: 'Brest' } } })
+  assert.deepEqual(asked.slice(0, 2), [{ step: { title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] } }, 1])
   assert.equal(c.busy, 0)
   await c.stop()
 })
@@ -339,4 +339,39 @@ test('a server that wants a sign-in igor doesn’t have', async () => {
   await Promise.all([replaced.dispose(), late])
   assert.equal(out, 1, 'one that was replaced says nothing')
   server.close()
+})
+
+test('a server’s own words when it refuses, and plain ones for a page or nobody', async () => {
+  const answers: Record<string, [number, string, Record<string, string>?]> = {
+    '/off': [404, 'It is not configured'],
+    '/rpc': [400, '{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"Bad request"}}'],
+    '/oauth': [403, '{"error":"access_denied","error_description":"Your admin switched it off"}'],
+    '/empty': [500, '{}'],
+    '/page': [404, '<html>Not here</html>'],
+    '/none': [404, '404: Not Found'],
+    '/site': [200, '<html>Hello</html>', { 'content-type': 'text/html' }],
+    '/moved': [301, '', { location: 'https://home.example.com/moved' }],
+  }
+  const server = http.createServer((q, r) => {
+    const [status, body, headers] = answers[q.url!]
+    r.writeHead(status, headers).end(body)
+  })
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const says = async (url: string) => {
+    const c = conn({ launch: () => ({ transport: 'http', url }) })
+    await assert.rejects(c.listTools())
+    return c.lastError
+  }
+  assert.equal(await says(`${at}/off`), 'It is not configured')
+  assert.equal(await says(`${at}/rpc`), 'Bad request')
+  assert.equal(await says(`${at}/oauth`), 'Your admin switched it off')
+  assert.equal(await says(`${at}/empty`), 'Fixture answered 500.')
+  assert.equal(await says(`${at}/page`), "Fixture isn't at that address.")
+  assert.equal(await says(`${at}/none`), "Fixture isn't at that address.")
+  assert.equal(await says(`${at}/site`), 'Something else answered instead of Fixture.')
+  assert.equal(await says(`${at}/moved`), 'Fixture is at https://home.example.com now.')
+  server.close()
+  assert.equal(await says(`${at}/off`), "Couldn't reach Fixture. Is the app running?")
+  assert.equal(await says('http://nobody.invalid/mcp'), "Couldn't reach Fixture.")
 })

@@ -4,6 +4,7 @@
 // own process group and is killed with it.
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { STATUS_CODES } from 'node:http'
 import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -402,8 +403,17 @@ export class McpConnection {
       if (e.code === ErrorCode.RequestTimeout) return `${this.name} didn't answer within ${Math.max(1, Math.round(timeoutMs / 1000))}s. Try again in a moment.`
       if (e.code === ErrorCode.ConnectionClosed) return `${this.name} stopped unexpectedly. Try again.`
     }
-    const msg = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: /, '')
-    if (/ECONNREFUSED|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
+    const text = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+: |^Streamable HTTP error: (Error POSTing to endpoint: )?/, '')
+    const msg = e instanceof StreamableHTTPError ? refusal(text, e.code) : text
+    if (!msg) {
+      const { code } = e as StreamableHTTPError
+      return code === 404 ? `${this.name} isn't at that address.` : `${this.name} answered ${code}.`
+    }
+    if (msg.startsWith('Unexpected content type')) return `Something else answered instead of ${this.name}.`
+    const elsewhere = /^Redirect to (\S+) not followed/.exec(msg)?.[1]
+    if (elsewhere && URL.canParse(elsewhere)) return `${this.name} is at ${new URL(elsewhere).origin} now.`
+    if (/ECONNREFUSED/.test(msg)) return `Couldn't reach ${this.name}. Is the app running?`
+    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(msg)) return `Couldn't reach ${this.name}.`
     if (/ENOENT/.test(msg)) return `${this.name} isn't installed where igor expects it.`
     return msg.startsWith(this.name) || msg.length < 200 ? msg : `${this.name} failed: ${msg.slice(0, 300)}`
   }
@@ -523,6 +533,17 @@ class GroupStdioTransport implements Transport {
     if (!child) return
     child.stdin?.end()
     await stopChild(child, 3000)
+  }
+}
+
+/** what a server says when it refuses, out of the JSON around it; a page for a browser and "404: Not Found" say nothing */
+function refusal(text: string, code = 0): string {
+  if (/^\s*</.test(text) || text.replace(/^\d+:? */, '').trim() === STATUS_CODES[code]) return ''
+  try {
+    const { error_description, error, message } = JSON.parse(text) ?? {}
+    return [error_description, error?.message, message, error].find((s) => typeof s === 'string') ?? ''
+  } catch {
+    return text.trim()
   }
 }
 

@@ -11,11 +11,13 @@ export default definePlugin({
   async connect({ ask, working, until, dir }) {
     let { place } = await ask({ title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] })
     if (place === 'nowhere') place = (await ask({ title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }], error: "There's no sea there." })).place
-    working(`Looking for ${place}`, 0.5)
+    const { chart, chartName } = await ask({ title: 'Its chart', fields: [{ key: 'chart', label: 'Chart', kind: 'file' }] })
+    const { choice } = await ask({ title: 'Which harbour?', choices: chart!.split('\n').map((id) => ({ id, label: `${id} harbour` })) })
+    working(`Looking for ${choice} in ${chartName}`, 0.5)
     let looked = 0
     await until({ title: 'Say yes there', action: { label: 'Open Tides', url: 'https://example.com' } }, () => ++looked > 1)
     fs.writeFileSync(path.join(dir, 'place'), place!)
-    return { account: place, values: { place: place! } }
+    return { account: place, extra: choice, values: { place: place! } }
   },
   async check({ values, owner, dir }) {
     if (!values.place) throw new SignedOut('Signed out of Tides.')

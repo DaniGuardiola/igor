@@ -1,0 +1,67 @@
+{
+  "id": "evernote",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Evernote",
+  "about": "Your notes, notebooks and tasks.",
+  "category": "notes",
+  "try": "Find my note with the Wi-Fi password.",
+  "server": {
+    "url": "https://mcp.evernote.com/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "search_notes": "read",
+    "semantic_search": {
+      "effect": "read",
+      "said": ["Searching Evernote", "Searched Evernote"]
+    },
+    "get_note": "read",
+    "get_attachment": "read",
+    "search_tasks": "read",
+    "search_assigned_tasks": "read",
+    "get_task": "read",
+    "search_notebooks": "read",
+    "search_spaces": "read",
+    "get_space": "read",
+    "search_tags": "read",
+    "create_note": {
+      "effect": "write",
+      "said": ["Writing a note", "Wrote a note"]
+    },
+    "edit_note": {
+      "effect": "write",
+      "said": ["Editing a note", "Edited a note"]
+    },
+    "delete_note": {
+      "effect": "write",
+      "said": ["Moving a note to the trash", "Moved a note to the trash"]
+    },
+    "restore_note": {
+      "effect": "write",
+      "said": ["Restoring a note", "Restored a note"]
+    },
+    "move_notes": "write",
+    "update_note_tags": "write",
+    "create_notebook": "write",
+    "rename_notebook": "write",
+    "create_space": "write",
+    "create_tag": "write",
+    "edit_tag": "write",
+    "create_task": "write",
+    "update_task": "write",
+    "start_attachment_upload": {
+      "effect": "write",
+      "said": ["Attaching a file", "Attached a file"]
+    },
+    "finalize_attachment": {
+      "effect": "write",
+      "said": ["Attaching a file", "Attached a file"]
+    },
+    "move_notebook": "external",
+    "delete_task": {
+      "effect": "destructive",
+      "said": ["Deleting a task", "Deleted a task"]
+    }
+  }
+}

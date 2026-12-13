@@ -1,0 +1,83 @@
+{
+  "id": "atlassian",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Atlassian",
+  "about": "Jira, Confluence and the rest of your company’s Atlassian.",
+  "category": "work",
+  "via": "Jira and Confluence",
+  "try": "Which Jira issues are mine this sprint?",
+  "server": {
+    "url": "https://mcp.atlassian.com/v2/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "atlassianUserInfo": {
+      "effect": "read",
+      "said": ["Checking Atlassian", "Checked Atlassian"]
+    },
+    "getAccessibleAtlassianResources": "read",
+    "discover": {
+      "effect": "read",
+      "said": ["Checking Atlassian", "Checked Atlassian"]
+    },
+    "search": "read",
+    "executeRead": {
+      "effect": "read",
+      "said": ["Checking Atlassian", "Checked Atlassian"]
+    },
+    "getJiraIssue": {
+      "effect": "read",
+      "said": ["Reading an issue", "Read an issue"]
+    },
+    "searchJiraIssuesUsingJql": {
+      "effect": "read",
+      "said": ["Searching Jira", "Searched Jira"]
+    },
+    "getConfluenceContent": {
+      "effect": "read",
+      "said": ["Reading a page", "Read a page"]
+    },
+    "searchConfluence": {
+      "effect": "read",
+      "said": ["Searching Confluence", "Searched Confluence"]
+    },
+    "getTeamworkGraphContext": "read",
+    "getTeamworkGraphObject": "read",
+    "getLoomVideo": "read",
+    "createJiraIssue": {
+      "effect": "write",
+      "said": ["Making an issue", "Made an issue"]
+    },
+    "editJiraIssue": {
+      "effect": "write",
+      "said": ["Changing an issue", "Changed an issue"]
+    },
+    "transitionJiraIssue": {
+      "effect": "write",
+      "said": ["Moving an issue", "Moved an issue"]
+    },
+    "createConfluenceContent": {
+      "effect": "write",
+      "said": ["Writing a page", "Wrote a page"]
+    },
+    "updateConfluenceContent": {
+      "effect": "write",
+      "said": ["Editing a page", "Edited a page"]
+    },
+    "addTeamworkGraphContext": "write",
+    "addOrEditJiraIssueComment": {
+      "effect": "external",
+      "said": ["Commenting", "Commented"]
+    },
+    "executeWrite": {
+      "effect": "external",
+      "said": ["Changing something in Atlassian", "Changed something in Atlassian"]
+    },
+    "executeDestructive": {
+      "effect": "destructive",
+      "said": ["Deleting something in Atlassian", "Deleted something in Atlassian"]
+    },
+    "submitMcpFeedback": "off"
+  }
+}

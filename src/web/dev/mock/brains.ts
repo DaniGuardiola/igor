@@ -24,7 +24,7 @@ const brains: BrainStatus[] = [
     id: 'chatgpt',
     name: 'ChatGPT',
     state: 'signed_out',
-    detail: "ChatGPT's sign-in stopped working. Sign in again to keep using it.",
+    detail: 'ChatGPT’s sign-in stopped working. Sign in again to keep using it.',
     account: null,
     models: [
       { id: 'gpt-5.5', name: 'GPT-5.5' },
@@ -43,7 +43,7 @@ let elsewhere = false
 /** Claude is signed in inside the computer, ChatGPT without it; neither answers before it's there */
 export const brainsNow = () => {
   const waiting = settingUp()
-  return brains.map((b) => (waiting && (b.id === 'claude' || b.account) ? { ...b, state: 'waiting' as const, detail: "igor's computer isn't up yet." } : b))
+  return brains.map((b) => (waiting && (b.id === 'claude' || b.account) ? { ...b, state: 'waiting' as const, detail: 'igor’s computer isn’t up yet.' } : b))
 }
 
 export function resetBrains(fresh: boolean) {

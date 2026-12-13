@@ -53,10 +53,10 @@ export function ConnectRow({ icon, name, line, ready, action, onOpen }: RowProps
 }
 
 /** as whom, or what's wrong */
-export const linkLine = (c: ConnectorInfo) => (isYours(c) ? lineOf(c) : undefined)
+const linkLine = (c: ConnectorInfo) => (isYours(c) ? lineOf(c) : undefined)
 
 /** what there is to press: to connect it, or to put one right that doesn't work (or soon won't) */
-export const fixLabel = (c: ConnectorInfo) => (isYours(c) ? c.link?.fix?.label : 'Connect')
+const fixLabel = (c: ConnectorInfo) => (isYours(c) ? c.link?.fix?.label : 'Connect')
 
 /** that many are seen at first, or one more when that's all */
 const FIRST = 6

@@ -31,7 +31,6 @@ export interface Linked {
 }
 
 export const ready: Health = { state: 'ready', detail: null }
-export const needsSetup = (detail: string): Health => ({ state: 'needs_setup', detail })
 /** its sign-in is over: connecting it again is what helps */
 export const signedOut = (detail: string, label = 'Sign in again'): Health => ({ state: 'needs_setup', detail, fix: { kind: 'connect', label } })
 /** its app has to run (ConnectorDef.open) */
@@ -95,8 +94,6 @@ export interface ConnectorDef {
   mcp?: McpSpec
   /** tools in igor itself, also beside those of `mcp` */
   native?: { tools(): NativeTool[]; stop?(): Promise<void> }
-  /** for one that can't be connected from igor alone: whether what it needs is there. Not listed until then. */
-  available?(): boolean
   events?: EventSource
   /**
    * From pressing Connect to an account that works (flow.ts). It gets what's missing, has the owner sign in or say

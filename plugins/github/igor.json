@@ -1,0 +1,165 @@
+{
+  "id": "github",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "GitHub",
+  "about": "Issues, pull requests, notifications and code.",
+  "category": "work",
+  "try": "Which pull requests wait for my review?",
+  "server": {
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": {
+      "Authorization": "Bearer {token}",
+      "X-MCP-Toolsets": "context,issues,notifications,pull_requests,repos"
+    }
+  },
+  "fields": {
+    "token": {
+      "label": "Access token",
+      "kind": "secret",
+      "placeholder": "ghp_…"
+    }
+  },
+  "link": {
+    "label": "Make one on GitHub",
+    "url": "https://github.com/settings/tokens/new?scopes=repo,read:org,notifications&description=igor"
+  },
+  "tools": {
+    "get_me": "read",
+    "get_teams": "read",
+    "get_team_members": "read",
+    "search_repositories": "read",
+    "search_code": "read",
+    "search_commits": "read",
+    "search_issues": "read",
+    "search_pull_requests": "read",
+    "list_issues": "read",
+    "issue_read": {
+      "effect": "read",
+      "said": ["Reading an issue", "Read an issue"]
+    },
+    "list_issue_types": "read",
+    "list_issue_fields": "read",
+    "get_label": "read",
+    "list_pull_requests": "read",
+    "pull_request_read": {
+      "effect": "read",
+      "said": ["Reading a pull request", "Read a pull request"]
+    },
+    "list_notifications": "read",
+    "get_notification_details": "read",
+    "get_file_contents": {
+      "effect": "read",
+      "said": ["Reading code", "Read code"]
+    },
+    "list_branches": "read",
+    "list_commits": "read",
+    "get_commit": "read",
+    "list_tags": "read",
+    "get_tag": "read",
+    "list_releases": "read",
+    "get_latest_release": "read",
+    "get_release_by_tag": "read",
+    "list_repository_collaborators": "read",
+    "create_branch": {
+      "effect": "write",
+      "said": ["Making a branch", "Made a branch"]
+    },
+    "dismiss_notification": {
+      "effect": "write",
+      "said": ["Clearing a notification", "Cleared a notification"]
+    },
+    "mark_all_notifications_read": {
+      "effect": "write",
+      "said": ["Clearing notifications", "Cleared notifications"]
+    },
+    "manage_notification_subscription": {
+      "effect": "write",
+      "said": ["Changing notifications", "Changed notifications"]
+    },
+    "manage_repository_notification_subscription": {
+      "effect": "write",
+      "said": ["Changing notifications", "Changed notifications"]
+    },
+    "issue_write": {
+      "effect": "external",
+      "line": "Issue in {owner}/{repo}: {title}",
+      "said": ["Writing an issue", "Wrote an issue"]
+    },
+    "sub_issue_write": {
+      "effect": "external",
+      "said": ["Arranging issues", "Arranged issues"]
+    },
+    "update_issue_status": "external",
+    "add_issue_comment": {
+      "effect": "external",
+      "line": "Comment on {owner}/{repo} #{issue_number}: {body}",
+      "said": ["Commenting", "Commented"]
+    },
+    "update_issue_comment": {
+      "effect": "external",
+      "line": "Change a comment in {owner}/{repo}: {body}"
+    },
+    "create_pull_request": {
+      "effect": "external",
+      "line": "Pull request in {owner}/{repo}: {title}",
+      "said": ["Opening a pull request", "Opened a pull request"]
+    },
+    "update_pull_request": "external",
+    "update_pull_request_branch": "external",
+    "merge_pull_request": {
+      "effect": "external",
+      "line": "Merge {owner}/{repo} #{pullNumber}",
+      "said": ["Merging a pull request", "Merged a pull request"]
+    },
+    "pull_request_review_write": {
+      "effect": "external",
+      "line": "Review of {owner}/{repo} #{pullNumber}: {body}",
+      "said": ["Reviewing a pull request", "Reviewed a pull request"]
+    },
+    "add_comment_to_pending_review": {
+      "effect": "external",
+      "said": ["Commenting", "Commented"]
+    },
+    "add_reply_to_pull_request_comment": {
+      "effect": "external",
+      "line": "Reply on {owner}/{repo} #{pullNumber}: {body}",
+      "said": ["Replying", "Replied"]
+    },
+    "request_copilot_review": {
+      "effect": "external",
+      "said": ["Asking Copilot for a review", "Asked Copilot for a review"]
+    },
+    "create_or_update_file": {
+      "effect": "external",
+      "line": "Commit {path} to {owner}/{repo}: {message}",
+      "said": ["Committing a file", "Committed a file"]
+    },
+    "push_files": {
+      "effect": "external",
+      "line": "Push to {owner}/{repo}: {message}",
+      "said": ["Pushing files", "Pushed files"]
+    },
+    "create_repository": {
+      "effect": "external",
+      "line": "New repository: {name}",
+      "said": ["Making a repository", "Made a repository"]
+    },
+    "fork_repository": {
+      "effect": "external",
+      "line": "Fork {owner}/{repo}",
+      "said": ["Forking a repository", "Forked a repository"]
+    },
+    "delete_file": {
+      "effect": "destructive",
+      "line": "Delete {path} from {owner}/{repo}",
+      "said": ["Deleting a file", "Deleted a file"]
+    },
+    "delete_repository": {
+      "effect": "destructive",
+      "line": "Delete the repository {owner}/{repo}",
+      "said": ["Deleting a repository", "Deleted a repository"]
+    },
+    "ui_get": "off"
+  }
+}

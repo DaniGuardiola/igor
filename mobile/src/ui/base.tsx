@@ -154,6 +154,8 @@ interface ButtonProps extends ButtonLook {
   onPress?: () => void
   /** a page on the web that it opens */
   href?: string
+  /** for the browser, where Enter presses it */
+  leads?: boolean
   loading?: boolean
   disabled?: boolean
 }
@@ -173,11 +175,11 @@ export function Button({ variant, size, icon, children, label, onPress, href, lo
       accessibilityRole={href ? 'link' : 'button'}
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy: loading }}
-      className={cn(buttonBox({ variant, size }), 'active:opacity-80', off && 'opacity-45')}
+      className={cn(buttonBox({ variant, size }), 'max-w-full active:opacity-80', off && 'opacity-45')}
     >
       {loading ? <Spinner className={cn(text, 'size-4')} /> : null}
       {icon && !(loading && !children) ? <Icon of={icon} className={cn(text, ICON_IN[size ?? 'md'])} strokeWidth={children ? 2.25 : 1.75} /> : null}
-      {children ? <Words className={text}>{children}</Words> : null}
+      {children ? <Words className={cn(text, 'shrink truncate')}>{children}</Words> : null}
     </Pressable>
   )
 }

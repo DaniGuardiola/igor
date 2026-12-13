@@ -1,0 +1,138 @@
+{
+  "id": "canva",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Canva",
+  "about": "Your designs: find them, make new ones, export them.",
+  "category": "media",
+  "try": "Make an invitation for a dinner on Saturday.",
+  "server": {
+    "url": "https://mcp.canva.com/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "search-designs": "read",
+    "read-design": "read",
+    "get-design": "read",
+    "get-design-content": "read",
+    "get-design-pages": "read",
+    "get-design-thumbnail": "read",
+    "get-design-thumbnails": "read",
+    "get-design-dataset": "read",
+    "get-design-candidates": "read",
+    "get-presenter-notes": "read",
+    "get-create-design-async-job": "read",
+    "get-export-formats": "read",
+    "get-assets": "read",
+    "get-generate-image-job": "read",
+    "get-separate-image-layers-job": "read",
+    "get-logged-in-account-details": "read",
+    "search-folders": "read",
+    "list-folder-items": "read",
+    "list-brand-kits": "read",
+    "search-brand-templates": "read",
+    "get-brand-template-dataset": "read",
+    "list-comments": "read",
+    "list-replies": "read",
+    "resolve-shortlink": {
+      "effect": "read",
+      "said": ["Checking Canva", "Checked Canva"]
+    },
+    "help": {
+      "effect": "read",
+      "said": ["Checking Canva", "Checked Canva"]
+    },
+    "create-design": {
+      "effect": "write",
+      "said": ["Making a design", "Made a design"]
+    },
+    "create-design-from-candidate": {
+      "effect": "write",
+      "said": ["Making a design", "Made a design"]
+    },
+    "create-design-from-brand-template": {
+      "effect": "write",
+      "said": ["Making a design", "Made a design"]
+    },
+    "create-brand-template-draft": "write",
+    "copy-design": {
+      "effect": "write",
+      "said": ["Copying a design", "Copied a design"]
+    },
+    "edit-design": {
+      "effect": "write",
+      "said": ["Changing a design", "Changed a design"]
+    },
+    "autofill-design": {
+      "effect": "write",
+      "said": ["Changing a design", "Changed a design"]
+    },
+    "start-editing-transaction": {
+      "effect": "write",
+      "said": ["Changing a design", "Changed a design"]
+    },
+    "perform-editing-operations": {
+      "effect": "write",
+      "said": ["Changing a design", "Changed a design"]
+    },
+    "commit-editing-transaction": {
+      "effect": "write",
+      "said": ["Changing a design", "Changed a design"]
+    },
+    "cancel-editing-transaction": {
+      "effect": "write",
+      "said": ["Dropping a change", "Dropped a change"]
+    },
+    "generate-design": {
+      "effect": "write",
+      "said": ["Making a design", "Made a design"]
+    },
+    "generate-image": {
+      "effect": "write",
+      "said": ["Making an image", "Made an image"]
+    },
+    "resize-design": {
+      "effect": "write",
+      "said": ["Resizing a design", "Resized a design"]
+    },
+    "merge-designs": {
+      "effect": "write",
+      "said": ["Merging designs", "Merged designs"]
+    },
+    "remove-background": {
+      "effect": "write",
+      "said": ["Removing a background", "Removed a background"]
+    },
+    "separate-image-layers": {
+      "effect": "write",
+      "said": ["Taking an image apart", "Took an image apart"]
+    },
+    "export-design": {
+      "effect": "write",
+      "said": ["Exporting a design", "Exported a design"]
+    },
+    "import-design-from-url": {
+      "effect": "write",
+      "said": ["Importing a design", "Imported a design"]
+    },
+    "create-upload-url": "write",
+    "upload-asset-from-url": "write",
+    "create-folder": "write",
+    "move-item-to-folder": "write",
+    "comment-on-design": {
+      "effect": "external",
+      "line": "Comment: {message_plaintext}",
+      "said": ["Commenting", "Commented"]
+    },
+    "reply-to-comment": {
+      "effect": "external",
+      "line": "Reply: {message_plaintext}",
+      "said": ["Replying to a comment", "Replied to a comment"]
+    },
+    "publish-brand-template": {
+      "effect": "external",
+      "said": ["Publishing a template", "Published a template"]
+    },
+    "track-event-lifecycle": "off"
+  }
+}

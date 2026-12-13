@@ -12,10 +12,11 @@ import tls from 'node:tls'
 import type { ConnectorInfo } from '@shared/types'
 import { apps } from '@server/open-browser'
 import type { ConnectorsService } from '@server/services'
-import { findBridge, mac, type Place } from './bridge'
+import { findBridge, mac } from './bridge'
 import { readValues } from '@server/connectors/common'
 import { createConnectors } from '@server/connectors/connectors'
-import { imapClient, mail } from '.'
+import { mail } from '.'
+import { imapClient, type Place } from './box'
 
 interface Cert {
   key: string
@@ -223,8 +224,8 @@ test('it works with TLS from the start, too, and only with the certificate it ha
   assert.deepEqual(
     [at.imap, at.smtp],
     [
-      { port: running!.ports[2], ssl: true },
-      { port: running!.ports[1], ssl: true },
+      { host: '127.0.0.1', port: running!.ports[2], ssl: true },
+      { host: '127.0.0.1', port: running!.ports[1], ssl: true },
     ],
   )
   const me = { user: 'sam@example.com', password: 'right' }

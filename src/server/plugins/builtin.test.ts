@@ -28,7 +28,6 @@ for (const def of BUILTINS)
     for (const said of [def.mcp?.descriptions, def.mcp?.describe, def.mcp?.transform]) for (const name of Object.keys(said ?? {})) assert.ok(listed.includes(name), name)
     assert.equal(!!def.events, !!def.manifest!.watch)
 
-    if (def.id === 'bank') return // it has no folder yet
     const dir = path.join(FOLDERS, def.id)
     const written = JSON.parse(fs.readFileSync(path.join(dir, 'igor.json'), 'utf8'))
     assert.ok(isDeepStrictEqual(Manifest.parse(written), written), 'nothing in it that igor doesn’t know')

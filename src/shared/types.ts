@@ -27,11 +27,6 @@ export interface Agent {
   previousSlugs: string[]
 }
 
-export interface AgentFiles {
-  /** role + personality, markdown (agents/<slug>/AGENTS.md) */
-  instructions: string
-}
-
 export type ThreadKind = 'main' | 'task'
 export type ThreadStatus = 'idle' | 'running' | 'error'
 
@@ -267,7 +262,7 @@ export interface FlowStep {
   /** the thing to press; `url` opens here, null: igor does it on its machine (POST …/connect/act) */
   action: { label: string; url: string | null } | null
   fields: FlowField[]
-  /** other ways to answer, a button each (ask): its `id` goes back as the value `choice`, and the fields don't matter then */
+  /** other ways to answer, a button each, or what to pick from (a country has many banks) (ask): its `id` goes back as the value `choice`, and the fields don't matter then */
   choices: { id: string; label: string }[]
   /** what was wrong with the last answer (ask) */
   error: string | null
@@ -281,7 +276,7 @@ export interface FlowField {
    * file: a text file, answered with its text under `key` and its name under `<key>Name`
    */
   kind: 'text' | 'secret' | 'code' | 'file'
-  /** what's there to begin with */
+  /** what's there to begin with; none, and asked again: what was typed */
   value?: string
   placeholder?: string
   help?: string

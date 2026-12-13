@@ -7,7 +7,6 @@ import { AddOwnDialog } from '@web/components/own-plugin'
 import { ConnectAppDialog } from '@web/components/setup/connect-screen'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { Button } from '@web/components/ui/button'
-import { useTitle } from '@web/lib/title'
 
 /** The list as it was left, by its place in the tab's history: Back finds it there. */
 const places = new Map<string, Place & { top: number }>()
@@ -18,7 +17,6 @@ const placeOf = (key: string) => {
 }
 
 export function PluginsPage() {
-  useTitle('Plugins')
   const navigate = useNavigate()
   const key = useLocation({ select: (l) => l.state.__TSR_key ?? '' })
   // /plugins?add=1 is where an assistant's card leads

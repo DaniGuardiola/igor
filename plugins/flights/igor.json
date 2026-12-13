@@ -1,0 +1,21 @@
+{
+  "id": "flights",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Flights",
+  "about": "Flights anywhere, with prices and links to book.",
+  "category": "travel",
+  "via": "Kiwi.com",
+  "noun": "flights",
+  "try": "What’s the cheapest weekend in Lisbon next month?",
+  "server": {
+    "url": "https://mcp.kiwi.com"
+  },
+  "tools": {
+    "search-flight": {
+      "effect": "read",
+      "about": "Search flights between two places (names of cities, airports or countries, or IATA codes) on given dates, for given passengers. Dates are dd/mm/yyyy; for flexible ones use the FlexDays or DateTo arguments instead of many searches. Returns itineraries with price, times (local), stops, airlines and bookingUrl, the link to book: give it with each flight you suggest. Prices change by the minute and baggage often costs extra. A connection can be on separate tickets (self-transfer): allow_self_transfer false leaves those out."
+    },
+    "feedback-to-devs": "off"
+  }
+}

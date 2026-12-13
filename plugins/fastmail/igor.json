@@ -1,0 +1,63 @@
+{
+  "id": "fastmail",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "Fastmail",
+  "about": "Your mail, calendars, contacts and notes at Fastmail.",
+  "category": "mail",
+  "try": "Did anything important come in today?",
+  "server": {
+    "url": "https://api.fastmail.com/mcp"
+  },
+  "oauth": {},
+  "tools": {
+    "search_email": "read",
+    "read_email": "read",
+    "read_thread": "read",
+    "list_folders": "read",
+    "list_identities": "read",
+    "list_calendars": "read",
+    "search_events": "read",
+    "search_contacts": "read",
+    "search_org_contacts": "read",
+    "search_notes": "read",
+    "read_note": "read",
+    "draft_email": {
+      "effect": "write",
+      "said": ["Writing a draft", "Wrote a draft"]
+    },
+    "archive_email": {
+      "effect": "write",
+      "said": ["Archiving an email", "Archived an email"]
+    },
+    "upload_attachment": "write",
+    "create_note": "write",
+    "update_note": "write",
+    "add_to_note": "write",
+    "set_memo": "write",
+    "create_contact": "write",
+    "update_contact": "write",
+    "create_event": {
+      "effect": "external",
+      "said": ["Adding an event", "Added an event"]
+    },
+    "update_event": {
+      "effect": "external",
+      "said": ["Changing an event", "Changed an event"]
+    },
+    "rsvp_event": {
+      "effect": "external",
+      "said": ["Answering an invitation", "Answered an invitation"]
+    },
+    "delete_email": {
+      "effect": "destructive",
+      "said": ["Deleting an email", "Deleted an email"]
+    },
+    "delete_event": {
+      "effect": "destructive",
+      "said": ["Deleting an event", "Deleted an event"]
+    },
+    "delete_contact": "destructive",
+    "delete_note": "destructive"
+  }
+}
