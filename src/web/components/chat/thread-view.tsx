@@ -1,18 +1,16 @@
-import { asNotes } from '@shared/thread-reducer'
 import { ArrowDown, RefreshCw, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Agent } from '@shared/types'
+import { formatClock } from '@client/format'
+import { buildTimeline } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
+import { ChatItem } from '@screens/chat/item'
+import { PendingBubble, WorkingIndicator } from '@screens/chat/messages'
 import { Button } from '../ui/button'
 import { Skeleton } from '../ui/misc'
 import { Spinner } from '../ui/spinner'
-import { AgentSlug } from './action-card'
-import { ApprovalCard } from './approval-card'
 import { Composer, type ComposerHandle } from './composer'
-import { AssistantParts, DayMarker, OutcomeMarker, PendingBubble, SystemMarker, UserMessage, WorkingIndicator } from './messages'
-import { TakeoverCard } from './takeover-card'
-import { buildTimeline } from '@client/timeline'
 
 interface ThreadViewProps {
   thread: ThreadController
@@ -123,137 +121,102 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   }
 
   return (
-    <AgentSlug value={agent.slug}>
-      <div
-        className="relative flex min-h-0 flex-1 flex-col"
-        onDragOver={(e) => {
-          if (readOnly || !e.dataTransfer.types.includes('Files')) return
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setDragging(false)
-        }}
-        onDrop={onDrop}
-      >
-        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
-          <div ref={contentRef} className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-6 sm:px-6">
-            <div ref={topRef} />
-            {thread.loadError ? (
-              <div className="flex flex-col items-center gap-3 py-24 text-center">
-                <p className="text-[14px] text-muted-foreground">{thread.loadError}</p>
-                <Button variant="outline" size="sm" onClick={thread.reload}>
-                  <RefreshCw /> Try again
-                </Button>
-              </div>
-            ) : !state.loaded ? (
-              <LoadingSkeleton />
-            ) : isEmpty ? (
-              empty
-            ) : (
-              <>
-                {state.hasMore ? <div className="flex h-10 items-center justify-center text-muted-foreground">{loadingOlder ? <Spinner /> : null}</div> : null}
-                <div className="space-y-6">
-                  {items.map((item) => {
-                    switch (item.kind) {
-                      case 'day':
-                        return <DayMarker key={item.key} label={item.label} />
-                      case 'user':
-                        return <UserMessage key={item.key} message={item.message} reactions={item.reactions} />
-                      case 'system':
-                        return <SystemMarker key={item.key} message={item.message} />
-                      case 'assistant':
-                        return (
-                          <AssistantParts
-                            key={item.key}
-                            parts={item.message.parts}
-                            source={item.message.source}
-                            after={
-                              item.approvals.length || item.outcome ? (
-                                <>
-                                  {item.approvals.map((a) => (
-                                    <ApprovalCard key={a.id} approval={a} onResolve={(ok) => thread.resolveApproval(a.id, ok)} />
-                                  ))}
-                                  {item.outcome ? <OutcomeMarker {...item.outcome} /> : null}
-                                </>
-                              ) : null
-                            }
-                          />
-                        )
-                      case 'approval':
-                        return <ApprovalCard key={item.key} approval={item.approval} onResolve={(ok) => thread.resolveApproval(item.approval.id, ok)} />
-                      case 'takeover':
-                        return <TakeoverCard key={item.key} takeover={item.takeover} agentName={agent.name} />
-                      case 'outcome':
-                        return <OutcomeMarker key={item.key} {...item.outcome} />
-                      case 'live':
-                        return <LiveTurnView key={item.key} item={item} thread={thread} />
-                    }
-                  })}
-                  {state.running && !state.live ? <WorkingIndicator activity={state.activity} /> : null}
-                  {pending.map((p) => (
-                    <PendingBubble key={p.id} p={p} onRetry={() => thread.retry(p.id)} onDiscard={() => thread.discard(p.id)} />
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        <AnimatePresence>
-          {showJump && state.loaded && !isEmpty ? (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
-              style={{ bottom: readOnly ? 16 : 'calc(var(--composer-h, 120px) + 12px)' }}
-            >
-              <Button
-                variant="outline"
-                size="icon-sm"
-                className="pointer-events-auto shadow-float"
-                aria-label="Jump to latest"
-                onClick={() => {
-                  stuck.current = true
-                  scrollToBottom(true)
-                }}
-              >
-                <ArrowDown />
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        if (readOnly || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false)
+      }}
+      onDrop={onDrop}
+    >
+      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
+        <div ref={contentRef} className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-6 sm:px-6">
+          <div ref={topRef} />
+          {thread.loadError ? (
+            <div className="flex flex-col items-center gap-3 py-24 text-center">
+              <p className="text-[14px] text-muted-foreground">{thread.loadError}</p>
+              <Button variant="outline" size="sm" onClick={thread.reload}>
+                <RefreshCw /> Try again
               </Button>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-
-        {!readOnly ? (
-          <ComposerDock>
-            <Composer
-              key={threadId}
-              ref={composerRef ?? localComposer}
-              threadId={threadId}
-              running={state.running}
-              placeholder={state.running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
-              onSend={thread.send}
-              onStop={thread.interrupt}
-            />
-          </ComposerDock>
-        ) : null}
-
-        <AnimatePresence>
-          {dragging ? (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-brand/50 bg-background/80 backdrop-blur-sm"
-            >
-              <Upload className="size-6 text-brand" />
-              <p className="text-[14px] font-medium">Drop to attach</p>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+            </div>
+          ) : !state.loaded ? (
+            <LoadingSkeleton />
+          ) : isEmpty ? (
+            empty
+          ) : (
+            <>
+              {state.hasMore ? <div className="flex h-10 items-center justify-center text-muted-foreground">{loadingOlder ? <Spinner /> : null}</div> : null}
+              <div className="space-y-6">
+                {items.map((item) => (
+                  <ChatItem key={item.key} item={item} thread={thread} agent={agent} SentAt={SentAt} />
+                ))}
+                {state.running && !state.live ? <WorkingIndicator activity={state.activity} /> : null}
+                {pending.map((p) => (
+                  <PendingBubble key={p.id} p={p} onRetry={() => thread.retry(p.id)} onDiscard={() => thread.discard(p.id)} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </AgentSlug>
+
+      <AnimatePresence>
+        {showJump && state.loaded && !isEmpty ? (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
+            style={{ bottom: readOnly ? 16 : 'calc(var(--composer-h, 120px) + 12px)' }}
+          >
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="pointer-events-auto shadow-float"
+              aria-label="Jump to latest"
+              onClick={() => {
+                stuck.current = true
+                scrollToBottom(true)
+              }}
+            >
+              <ArrowDown />
+            </Button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      {!readOnly ? (
+        <ComposerDock>
+          <Composer
+            key={threadId}
+            ref={composerRef ?? localComposer}
+            threadId={threadId}
+            running={state.running}
+            placeholder={state.running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
+            onSend={thread.send}
+            onStop={thread.interrupt}
+          />
+        </ComposerDock>
+      ) : null}
+
+      <AnimatePresence>
+        {dragging ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-brand/50 bg-background/80 backdrop-blur-sm"
+          >
+            <Upload className="size-6 text-brand" />
+            <p className="text-[14px] font-medium">Drop to attach</p>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
   )
 }
 
@@ -277,47 +240,11 @@ function ComposerDock({ children }: { children: ReactNode }) {
   )
 }
 
-function LiveTurnView({ item, thread }: { item: Extract<ReturnType<typeof buildTimeline>[number], { kind: 'live' }>; thread: ThreadController }) {
-  const { approvals, outcome } = item
-  // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
-  const live = item.live.private ? { ...item.live, parts: asNotes(item.live.parts) } : item.live
-  const running = live.status === 'running'
-  // Split the live parts where messages arrived mid-run, so they show where the agent took them.
-  const segments: { parts: typeof live.parts; after?: (typeof live.interjections)[number] }[] = []
-  let from = 0
-  for (const i of live.interjections) {
-    segments.push({ parts: live.parts.slice(from, i.at), after: i })
-    from = i.at
-  }
-  segments.push({ parts: live.parts.slice(from) })
-  const last = segments.length - 1
-  const tail = live.parts[live.parts.length - 1]
-  const showWorking = running && (live.parts.length === 0 || (tail?.type === 'text' && !!thread.state.activity))
-
+function SentAt({ at }: { at: string }) {
   return (
-    <div className="space-y-6">
-      {segments.map((seg, i) => (
-        <div key={i} className="space-y-6">
-          {seg.parts.length > 0 ? <AssistantParts parts={seg.parts} live={running && i === last} streaming={running && i === last} /> : null}
-          {seg.after ? (
-            seg.after.message.role === 'user' ? (
-              <UserMessage message={seg.after.message} reactions={thread.state.reactions[seg.after.message.id]} />
-            ) : (
-              <AssistantParts parts={seg.after.message.parts} source={seg.after.message.source} />
-            )
-          ) : null}
-        </div>
-      ))}
-      {approvals.length > 0 || outcome || showWorking ? (
-        <div>
-          {approvals.map((a) => (
-            <ApprovalCard key={a.id} approval={a} onResolve={(ok) => thread.resolveApproval(a.id, ok)} />
-          ))}
-          {showWorking ? <WorkingIndicator activity={thread.state.activity} /> : null}
-          {outcome && !running ? <OutcomeMarker {...outcome} /> : null}
-        </div>
-      ) : null}
-    </div>
+    <time className="text-[11.5px] text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100" dateTime={at}>
+      {formatClock(at)}
+    </time>
   )
 }
 

@@ -12,8 +12,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "types": ["vite/client"],
-    "paths": { "@shared/*": ["../shared/*"], "@client/*": ["../client/*"], "@web/*": ["./*"] }
+    "paths": { "@shared/*": ["../shared/*"], "@client/*": ["../client/*"], "@screens/*": ["../screens/*"], "@ui": ["./components/ui/index.tsx"], "@ui/*": ["./components/ui/*"], "@web/*": ["./*"] }
   },
-  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts", "../client/**/*.ts"],
+  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts", "../client/**/*.ts", "../screens/**/*.ts", "../screens/**/*.tsx"],
   "exclude": ["./dev/**", "./**/*.test.ts", "../**/*.test.ts"]
 }

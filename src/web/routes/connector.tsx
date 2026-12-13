@@ -6,7 +6,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { toast } from 'sonner'
 import type { Agent, ConnectorDetail, ConnectorInfo, ConnectorTool, ToolEffect, ToolPolicy } from '@shared/types'
 import { draftFromTransport, draftSignature, TestResultView, tidyDraft, TransportEditor, transportFromDraft, useConnectionTest, type TransportDraft } from '@web/components/connector-editor'
-import { ConnectorIcon } from '@web/components/icons'
+import { ConnectorIcon } from '@screens/icons'
 import { ConnectApp, ConnectDialog, FixButton } from '@web/components/setup/connect-screen'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { connectorTone } from '@web/components/status'

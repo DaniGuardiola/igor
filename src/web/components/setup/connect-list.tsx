@@ -2,7 +2,7 @@
 import { Check, ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ConnectorInfo } from '@shared/types'
-import { ConnectorIcon } from '@web/components/icons'
+import { ConnectorIcon } from '@screens/icons'
 import { Button } from '@web/components/ui/button'
 
 export const ConnectList = ({ children }: { children: ReactNode }) => <ul className="divide-y overflow-hidden rounded-3xl border bg-card shadow-soft">{children}</ul>

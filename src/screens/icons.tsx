@@ -31,12 +31,12 @@ import {
   Terminal,
   Wallet,
   Wrench,
-  type LucideIcon,
-} from 'lucide-react'
+} from '@ui/icons'
 import type { ToolKind } from '@shared/tool-labels'
+import { Icon, type IconType } from '@ui'
 
 // Connector icons arrive as lucide names; keep a curated map instead of pulling every icon into the bundle.
-const BY_NAME: Record<string, LucideIcon> = {
+const BY_NAME: Record<string, IconType> = {
   mail: Mail,
   inbox: Inbox,
   calendar: Calendar,
@@ -73,11 +73,10 @@ export function ConnectorIcon({ name, className }: { name: string; className?: s
     .replace(/Icon$/, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .toLowerCase()
-  const Icon = BY_NAME[key] ?? Plug
-  return <Icon className={className} strokeWidth={1.75} />
+  return <Icon of={BY_NAME[key] ?? Plug} className={className} />
 }
 
-const BY_KIND: Record<ToolKind, LucideIcon> = {
+const BY_KIND: Record<ToolKind, IconType> = {
   mail: Mail,
   calendar: Calendar,
   chat: MessageCircle,
@@ -96,6 +95,5 @@ const BY_KIND: Record<ToolKind, LucideIcon> = {
 }
 
 export function ToolIcon({ kind, className }: { kind: ToolKind; className?: string }) {
-  const Icon = BY_KIND[kind] ?? Eye
-  return <Icon className={className} strokeWidth={1.75} />
+  return <Icon of={BY_KIND[kind] ?? Eye} className={className} />
 }
