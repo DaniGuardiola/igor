@@ -24,8 +24,8 @@ export const MAX_PACK_BYTES = 400_000
 export const PACK_NAME = /^(?!.*\.\.)[A-Za-z0-9_][\w.-]*(\/[A-Za-z0-9_][\w.-]*){0,4}$/
 const BELONGS = /^(igor\.json|icon\.svg|README\.md|LICENSE|skills\/.+\.md|(?!skills\/).+\.ts)$/
 const TEST = /\.test\.ts$/
-/** what isn't text, can't be seen, or makes a text read differently from what it is; emoji and some scripts need a joiner */
-const NOT_PLAIN = /[^\P{Cc}\n\t]|[^\P{Cf}\u200c\u200d]|[\u2028\u2029\u115f\u1160\u3164\uffa0\ufe00-\ufe0e\u{e0100}-\u{e01ef}]/u
+/** what isn't text, can't be seen, or makes a text read differently from what it is; emoji and some scripts need the three it lets through */
+const NOT_PLAIN = /(?![\n\t])\p{Cc}|(?!\u200c|\u200d|\ufe0f)\p{Default_Ignorable_Code_Point}|[\u2028\u2029]/u
 
 /** a folder's files as one JSON text: {"files":{"icon.svg":"…","igor.json":"…"}}, names sorted; throws in plain words */
 export function packFolder(dir: string): Pack {
