@@ -58,7 +58,7 @@ export function steady(was: readonly string[], now: readonly string[]): string[]
 }
 
 /** "Tides can now delete places", and what else it can do from then on */
-export const updateSays = (name: string, [first = '', ...rest]: string[]) => [`${name} ${first.charAt(0).toLowerCase()}${first.slice(1)}`, ...rest]
+export const updateSays = (name: string, [first = '', ...rest]: string[]) => [`${name} ${first.includes(' now ') ? '' : 'now '}${first.charAt(0).toLowerCase()}${first.slice(1)}`, ...rest]
 
 // ── tools ─────────────────────────────────────────────────────────────────────────────────────
 

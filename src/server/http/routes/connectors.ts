@@ -21,10 +21,10 @@ const transportSchema = (nullable: boolean) =>
       z.object({ kind: z.literal('npm'), package: z.string().max(1000), args: z.array(z.string().max(4000)).max(100).default([]), env: envValues(nullable).default({}) }),
       z.object({ kind: z.literal('url'), url: z.string().max(4000), headers: envValues(nullable).default({}) }),
     ],
-    { message: 'Choose how the connector runs: an npm package, a command or an address.' },
+    { message: 'Choose how it runs: an npm package, a command or an address.' },
   )
 const newConnectorSchema = z.object({
-  name: z.string({ message: 'Give the connector a name.' }).max(200),
+  name: z.string({ message: 'Give it a name.' }).max(200),
   description: z.string().max(1000).optional(),
   transport: transportSchema(false),
 })

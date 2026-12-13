@@ -41,6 +41,7 @@ test('a row says as whom, or what’s wrong, and has a button only when there’
 
 test('an update says what it can do more', () => {
   assert.deepEqual(updateSays('Tides', ['Can now delete place', 'Talks to x.example.com']), ['Tides can now delete place', 'Talks to x.example.com'])
+  assert.deepEqual(updateSays('Tides', ['Talks to x.example.com']), ['Tides now talks to x.example.com'])
 })
 
 test('searching looks in the name, the line, the category and the maker', () => {
