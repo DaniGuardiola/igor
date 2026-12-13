@@ -222,7 +222,7 @@ test('a waiting message from Sam runs before waiting background work', async () 
 })
 
 test('a background task that writes text without sending gets one nudge, and its text is never sent for it', async () => {
-  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing worth a message' }] : [{ text: "Dani doesn't need to see this one, so I'm not sending it." }]) } })
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing worth a message' }] : [{ text: "Sam doesn't need to see this one, so I'm not sending it." }]) } })
   try {
     const agent = await newAgent(k.s)
     const threadId = await k.s.conversation.startTask(agent.id, { title: 'Parcel check', task: 'check the parcel', from: { kind: 'schedule', id: null } })
