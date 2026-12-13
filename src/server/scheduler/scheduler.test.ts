@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
-import type { Agent, Thread } from '@shared/types'
+import type { Agent } from '@shared/types'
 import { getDb, openDb } from '../db'
 import type { ConnectorEvent, Services } from '../services'
 import type { ToolContext } from '../tools/types'
-import { createScheduler, schedulerStore } from './scheduler'
+import { createScheduler, runNow, schedulerStore } from './scheduler'
 
-const started: { agentId: string; title: string; task: string; from: Thread['from'] }[] = []
+type TaskOptions = Parameters<Services['conversation']['startTask']>[1]
+/** `reads`: what the model gets */
+const started: (TaskOptions & { agentId: string; threadId: string; reads: string })[] = []
+/** runs that haven't begun, and those that go */
+const queued = new Set<string>()
+const running = new Set<string>()
 const WATCH: Record<string, ReturnType<Services['connectors']['watchable']>[number]['watch']> = {
   mail: { what: 'new email', match: { from: { in: ['fromAddress'], help: 'sender' } }, example: { from: 'ana@' } },
   beeper: { what: 'new chat message', match: { chat: { in: ['chatName'], help: 'chat name' } }, example: { chat: 'Mum' } },
@@ -16,10 +21,16 @@ const watched: string[] = []
 let listener: ((e: ConnectorEvent) => void) | null = null
 const s = {
   conversation: {
-    startTask: async (agentId: string, o: { title: string; task: string; from: Thread['from'] }) => {
-      started.push({ agentId, ...o })
-      return 'thread-x'
+    startTask: async (agentId: string, o: TaskOptions) => {
+      const threadId = `thread-${started.length}-${Math.random()}`
+      getDb()
+        .prepare("INSERT INTO thread (id, agent_id, kind, title, source, source_id, created_at, updated_at) VALUES (?, ?, 'task', ?, ?, ?, ?, '')")
+        .run(threadId, agentId, o.title, o.from.kind, o.from.id, new Date().toISOString())
+      started.push({ agentId, threadId, reads: `${o.context}\n${o.task}`, ...o })
+      return threadId
     },
+    isRunning: (id: string) => running.has(id),
+    waiting: (id: string) => (queued.has(id) ? { for: 'Claude' } : null),
   },
   connectors: {
     watchable: (ids: string[]) => ids.filter((id) => WATCH[id]).map((id) => ({ id, watch: WATCH[id] })),
@@ -35,13 +46,17 @@ const s = {
 
 const agent = { id: 'ag1', name: 'Juniper', mainThreadId: 'main1', connectors: ['mail', 'drive', 'beeper'] } as unknown as Agent
 const ctx = {} as ToolContext
-const sched = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100 })
+const sched = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100, restMs: 400 })
 const tool = (name: string) => sched.tools(agent).find((t) => t.name === name)!
 const call = async (name: string, args: unknown) => {
   const r = await tool(name).run(args, ctx)
   return { text: (r.content[0] as { text: string }).text, isError: !!r.isError }
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const runs = async (n: number) => {
+  for (let i = 0; i < 300 && started.length < n; i++) await sleep(10)
+  assert.equal(started.length, n)
+}
 
 before(() => {
   openDb(':memory:')
@@ -51,11 +66,13 @@ before(() => {
 after(() => sched.stop())
 beforeEach(() => {
   started.length = watched.length = 0
-  getDb().exec("DELETE FROM schedule; DELETE FROM watch; DELETE FROM todo; DELETE FROM kv WHERE key LIKE 'watch.batch.%';")
+  queued.clear()
+  running.clear()
+  getDb().exec("DELETE FROM thread; DELETE FROM schedule; DELETE FROM watch; DELETE FROM todo; DELETE FROM kv WHERE key LIKE 'watch.batch.%';")
 })
 
 test('one-off schedule fires once and is disabled', async () => {
-  const r = await call('schedule', { task: 'Remind Sam to call the plumber (Juan, 600 123 456) about the leak.', when: '2099-01-01T09:00' })
+  const r = await call('schedule', { title: 'Plans', task: 'Remind Sam to call the plumber (Juan, 600 123 456) about the leak.', when: '2099-01-01T09:00' })
   assert.equal(r.isError, false, r.text)
   assert.match(r.text, /^Scheduled s-/)
   const [row] = schedulerStore.listSchedules('ag1')
@@ -67,16 +84,16 @@ test('one-off schedule fires once and is disabled', async () => {
   await sleep(5)
   assert.equal(started.length, 1)
   assert.deepEqual(started[0].from, { kind: 'schedule', id: row.id })
-  assert.match(started[0].task, /plumber \(Juan, 600 123 456\)/)
-  assert.match(started[0].task, /one-off schedule/)
-  assert.doesNotMatch(started[0].task, /runs late/)
+  assert.match(started[0].reads, /plumber \(Juan, 600 123 456\)/)
+  assert.match(started[0].reads, /one-off schedule/)
+  assert.doesNotMatch(started[0].reads, /runs late/)
   assert.equal(schedulerStore.listSchedules('ag1').length, 0, 'disabled after firing')
   await sched.tick()
   assert.equal(started.length, 1, 'never fires twice')
 })
 
 test('recurring schedule advances; missed runs collapse; late runs say so', async () => {
-  await call('schedule', { task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
+  await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
   const [row] = schedulerStore.listSchedules('ag1')
   assert.equal(row.recurring, true)
   getDb()
@@ -85,20 +102,20 @@ test('recurring schedule advances; missed runs collapse; late runs say so', asyn
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1, 'three missed days fire once')
-  assert.match(started[0].task, /runs late/)
+  assert.match(started[0].reads, /runs late/)
   const [after] = schedulerStore.listSchedules('ag1')
   assert.ok(Date.parse(after.nextRunAt!) > Date.now(), 'next run is in the future')
   assert.ok(after.lastRunAt)
 })
 
 test('schedule validation messages', async () => {
-  assert.match((await call('schedule', { task: 'Check the thing for Sam please.', when: '*/5 * * * *' })).text, /every 15 minutes/)
-  assert.match((await call('schedule', { task: 'Check the thing for Sam please.', when: '2001-01-01T09:00' })).text, /already passed/)
-  assert.match((await call('schedule', { task: 'x', when: '2099-01-01T09:00' })).text, /in full/)
+  assert.match((await call('schedule', { title: 'Plans', task: 'Check the thing for Sam please.', when: '*/5 * * * *' })).text, /every 15 minutes/)
+  assert.match((await call('schedule', { title: 'Plans', task: 'Check the thing for Sam please.', when: '2001-01-01T09:00' })).text, /already passed/)
+  assert.match((await call('schedule', { title: 'x', task: 'x', when: '2099-01-01T09:00' })).text, /in full/)
 })
 
 test('cancel_schedule only touches own schedules', async () => {
-  await call('schedule', { task: 'Remind Sam about the dentist on Friday.', when: '2099-01-01T09:00' })
+  await call('schedule', { title: 'Plans', task: 'Remind Sam about the dentist on Friday.', when: '2099-01-01T09:00' })
   const [row] = schedulerStore.listSchedules('ag1')
   assert.match((await call('list_schedules', {})).text, new RegExp(row.id))
   assert.match((await call('cancel_schedule', { id: 'nope' })).text, /No schedule/)
@@ -120,11 +137,11 @@ test('watch fires once on a matching burst of events', async () => {
   listener!(ev('21:00 is perfect'))
   await sleep(80)
   assert.equal(started.length, 1)
-  assert.equal(started[0].from?.kind, 'watch')
-  assert.match(started[0].task, /2 matching events/)
-  assert.match(started[0].task, /21:00 is perfect/)
-  assert.doesNotMatch(started[0].task, /hey there/)
-  assert.match(started[0].task, /Friday dinner at 21:00/)
+  assert.equal(started[0].from.kind, 'watch')
+  assert.match(started[0].reads, /2 matching events/)
+  assert.match(started[0].reads, /21:00 is perfect/)
+  assert.doesNotMatch(started[0].reads, /hey there/)
+  assert.match(started[0].reads, /Friday dinner at 21:00/)
   listener!(ev('something else'))
   await sleep(60)
   assert.equal(started.length, 1, 'fired watches stay quiet')
@@ -146,15 +163,15 @@ test('a matched batch survives a restart in the batching window and fires instea
   getDb()
     .prepare('UPDATE watch SET expires_at = ?')
     .run(new Date(Date.now() - 1000).toISOString())
-  const next = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100 })
+  const next = createScheduler(s, { tickMs: 3600_000, batchQuietMs: 30, batchMaxMs: 100, restMs: 400 })
   next.start()
   try {
     await next.tick()
     await sleep(80)
     assert.equal(started.length, 1, 'fired once')
-    assert.match(started[0].task, /watch .* fired/)
-    assert.match(started[0].task, /Mum: sure/)
-    assert.doesNotMatch(started[0].task, /has not answered/)
+    assert.match(started[0].reads, /watch .* fired/)
+    assert.match(started[0].reads, /Mum: sure/)
+    assert.doesNotMatch(started[0].reads, /has not answered/)
     assert.equal((getDb().prepare('SELECT status FROM watch').get() as { status: string }).status, 'fired')
     assert.equal((getDb().prepare("SELECT COUNT(*) AS n FROM kv WHERE key LIKE 'watch.batch.%'").get() as { n: number }).n, 0, 'saved batch cleared')
   } finally {
@@ -164,7 +181,7 @@ test('a matched batch survives a restart in the batching window and fires instea
 })
 
 test('a stopped scheduler neither fires schedules nor flushes watches', async () => {
-  await call('schedule', { task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })
+  await call('schedule', { title: 'Plans', task: 'Remind Sam to water the plants on the balcony.', when: '2099-01-01T09:00' })
   const [row] = schedulerStore.listSchedules('ag1')
   getDb()
     .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
@@ -200,8 +217,8 @@ test('expired watch runs its timeout task; without one it just expires', async (
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1)
-  assert.match(started[0].task, /Ana has not sent the invoice/)
-  assert.match(started[0].task, /timed out/)
+  assert.match(started[0].reads, /Ana has not sent the invoice/)
+  assert.match(started[0].reads, /timed out/)
   const statuses = (getDb().prepare('SELECT status FROM watch').all() as { status: string }[]).map((r) => r.status)
   assert.deepEqual(statuses, ['expired', 'expired'])
 })
@@ -267,4 +284,222 @@ test('todos: add, list, done', async () => {
   assert.match((await call('todo_done', { id })).text, /Done: Book the car service/)
   assert.doesNotMatch((await call('todo_list', {})).text, /car service/)
   assert.match((await call('todo_list', { include_done: true })).text, /\[done\] Book the car service/)
+})
+
+const watch = (args: object) => call('watch', { source: 'beeper', description: 'News of Mum', match: { chat: 'Mum' }, task: 'Tell Sam what Mum says.', ...args })
+const mum = (text: string) => listener!({ source: 'beeper', kind: 'message-received', summary: `Message from Mum: ${text}`, data: { chatName: 'Mum', text } })
+const due = (id: string, ms = -1000) =>
+  getDb()
+    .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
+    .run(new Date(Date.now() + ms).toISOString(), id)
+
+test('a schedule has a title everywhere; one from before has its first words', async () => {
+  assert.match((await call('schedule', { title: ' ', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * 1-5' })).text, /title/)
+  await call('schedule', { title: 'Morning\nbriefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * 1-5' })
+  const [row] = schedulerStore.listSchedules('ag1')
+  assert.deepEqual([row.title, row.rhythm, row.paused], ['Morning briefing', 'Weekdays at 8:00', false])
+  assert.match((await call('list_schedules', {})).text, /^s-\w+ · Morning briefing · every "0 8 \* \* 1-5", next .* · Send Sam/)
+  due(row.id)
+  await sched.tick()
+  assert.equal(started[0].title, 'Morning briefing')
+  assert.equal(started[0].task, 'Send Sam the weather in Lisbon.', 'the brief alone: the rest is only for the model')
+  getDb().exec("UPDATE schedule SET title = ''")
+  assert.equal(schedulerStore.listSchedules('ag1')[0].title, 'Send Sam the weather in Lisbon.')
+})
+
+test('a paused schedule stays listed, says nothing, and isn’t late when it goes on', async () => {
+  await call('schedule', { title: 'Morning briefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * *' })
+  await call('schedule', { title: 'Evening', task: 'Send Sam the plans for tomorrow.', when: '0 19 * * *' })
+  const { id } = schedulerStore.listSchedules('ag1').find((x) => x.title === 'Morning briefing')!
+  due(id) // it was about to run
+  assert.ok(schedulerStore.setScheduleOn(id, false))
+  await sched.tick()
+  assert.equal(started.length, 0)
+  const last = schedulerStore.listSchedules('ag1').at(-1)!
+  assert.deepEqual([last.id, last.paused, last.nextRunAt], [id, true, null], 'after the ones with a next time')
+  assert.match((await call('list_schedules', {})).text, new RegExp(`${id} · Morning briefing · every "0 8 \\* \\* \\*", paused · `))
+
+  assert.ok(schedulerStore.setScheduleOn(id, true))
+  await sched.tick()
+  assert.equal(started.length, 0, 'never at once')
+  const on = schedulerStore.getSchedule(id)!
+  assert.ok(!on.paused && Date.parse(on.nextRunAt!) > Date.now())
+})
+
+test('going on leaves one that’s on alone, also when it is just due', async () => {
+  await call('schedule', { title: 'Morning briefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * *' })
+  const [{ id }] = schedulerStore.listSchedules('ag1')
+  due(id)
+  assert.ok(schedulerStore.setScheduleOn(id, true))
+  await sched.tick()
+  assert.equal(started.length, 1)
+})
+
+test('a deleted schedule comes back as it was', async () => {
+  await call('schedule', { title: 'Morning briefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * *' })
+  const [before] = schedulerStore.listSchedules('ag1')
+  schedulerStore.cancelSchedule(before.id)
+  assert.deepEqual(schedulerStore.listSchedules('ag1'), [])
+  assert.ok(schedulerStore.setScheduleOn(before.id, true))
+  assert.deepEqual(schedulerStore.listSchedules('ag1'), [before])
+  // a paused one, paused
+  schedulerStore.setScheduleOn(before.id, false)
+  schedulerStore.cancelSchedule(before.id)
+  assert.ok(schedulerStore.setScheduleOn(before.id, false))
+  assert.deepEqual(schedulerStore.listSchedules('ag1'), [{ ...before, paused: true, nextRunAt: null }])
+})
+
+test('a one-off comes back for its time, unless that has passed', async () => {
+  await call('schedule', { title: 'Plumber', task: 'Remind Sam to call the plumber.', when: '2099-01-01T09:00' })
+  const [before] = schedulerStore.listSchedules('ag1')
+  schedulerStore.cancelSchedule(before.id)
+  assert.ok(schedulerStore.setScheduleOn(before.id, true))
+  assert.deepEqual(schedulerStore.listSchedules('ag1'), [before])
+  getDb().exec(`UPDATE schedule SET enabled = 0, next_run_at = NULL, "when" = '2020-01-01T09:00:00.000Z'`)
+  assert.equal(schedulerStore.setScheduleOn(before.id, true), false)
+  assert.deepEqual(schedulerStore.listSchedules('ag1'), [])
+})
+
+test('run now: at once, with the next time as it was, and not twice at the same time', async () => {
+  await call('schedule', { title: 'Morning briefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * *' })
+  const [before] = schedulerStore.listSchedules('ag1')
+  const id = await runNow(s, before)
+  assert.equal(id, started[0].threadId)
+  assert.match(started[0].reads, /^\[recurring schedule .*\]\n\(run now: .+ pressed it\)\n\nSend Sam the weather in Lisbon\.$/)
+  const after = schedulerStore.getSchedule(before.id)!
+  assert.equal(after.nextRunAt, before.nextRunAt)
+  assert.ok(after.lastRunAt)
+  for (const going of [queued, running]) {
+    going.add(started[0].threadId)
+    assert.equal(await runNow(s, after), null)
+    going.clear()
+  }
+  assert.ok(await runNow(s, after))
+  assert.equal(started.length, 2)
+})
+
+test('another assistant’s schedules, watches and todos are not its own', async () => {
+  await call('schedule', { title: 'Morning briefing', task: 'Send Sam the weather in Lisbon.', when: '0 8 * * *' })
+  await watch({ repeat: true })
+  await call('todo_add', { text: 'Milk' })
+  const otto = sched.tools({ ...agent, id: 'ag2' } as Agent)
+  for (const [name, id] of [
+    ['cancel_schedule', schedulerStore.listSchedules('ag1')[0].id],
+    ['cancel_watch', schedulerStore.listWatches('ag1')[0].id],
+    ['todo_done', schedulerStore.listTodos('ag1')[0].id],
+  ]) {
+    const r = await otto.find((t) => t.name === name)!.run({ id }, ctx)
+    assert.ok(r.isError, name)
+  }
+  assert.deepEqual([schedulerStore.listSchedules('ag1').length, schedulerStore.listWatches('ag1').length, schedulerStore.listTodos('ag1').length], [1, 1, 1])
+})
+
+test('a watch that repeats fires again, and rests in between', async () => {
+  assert.match((await watch({ repeat: true })).text, /every time, until cancelled/)
+  assert.match((await call('list_watches', {})).text, /every time/)
+  mum('one')
+  await runs(1)
+  const [w] = schedulerStore.listWatches('ag1')
+  assert.deepEqual([w.repeat, w.expiresAt, w.status], [true, null, 'active'])
+  assert.ok(w.lastFiredAt)
+  assert.match(started[0].reads, / fired · set/)
+  mum('two')
+  await sleep(60)
+  mum('three')
+  await sleep(60)
+  assert.equal(started.length, 1, 'a busy chat is one run')
+  await runs(2)
+  assert.match(started[1].reads, / fired again · set[^]*2 matching events[^]*two[^]*three/)
+})
+
+test('what a resting watch has matched survives a restart', async () => {
+  await watch({ repeat: true })
+  mum('one')
+  await runs(1)
+  mum('two')
+  sched.stop()
+  sched.start()
+  await sleep(100)
+  assert.equal(started.length, 1, 'it still rests')
+  await runs(2)
+  assert.match(started[1].reads, /Mum: two/)
+})
+
+test('while its last run waits for its turn, news gathers for the next one', async () => {
+  await watch({ repeat: true })
+  mum('one')
+  await runs(1)
+  queued.add(started[0].threadId)
+  mum('two')
+  await sleep(450)
+  mum('three')
+  await sleep(100)
+  assert.equal(started.length, 1)
+  queued.clear()
+  await runs(2)
+  assert.match(started[1].reads, /two[^]*three/)
+})
+
+test('a burst that is too long says there may be more', async () => {
+  await watch({})
+  for (let i = 1; i <= 25; i++) mum(`number ${i}`)
+  await runs(1)
+  assert.match(started[0].reads, /The first 20 matching events; there may be more[^]*number 20/)
+  assert.doesNotMatch(started[0].reads, /number 21/)
+})
+
+test('cancelled while it gathers: silent, and back in time it still has the news', async () => {
+  await watch({ repeat: true })
+  const [{ id }] = schedulerStore.listWatches('ag1')
+  mum('one')
+  schedulerStore.cancelWatch(id)
+  await sleep(60)
+  assert.equal(started.length, 0)
+  schedulerStore.restoreWatch(id)
+  mum('two')
+  schedulerStore.cancelWatch(id)
+  assert.ok(schedulerStore.restoreWatch(id))
+  await runs(1)
+  assert.match(started[0].reads, /Mum: two/)
+})
+
+test('only a cancelled watch with time left comes back', async () => {
+  await watch({})
+  const [{ id }] = schedulerStore.listWatches('ag1')
+  mum('one')
+  await sleep(60)
+  assert.equal(schedulerStore.restoreWatch(id), false, 'it fired')
+  getDb().exec("UPDATE watch SET status = 'cancelled', expires_at = '2020-01-01T00:00:00.000Z'")
+  assert.equal(schedulerStore.restoreWatch(id), false, 'its time is over')
+})
+
+test('a watch that repeats has no end, and there are at most 20', async () => {
+  assert.match((await watch({ repeat: true, expires_in_hours: 5 })).text, /leave out/)
+  assert.match((await watch({ repeat: true, on_timeout: 'Tell Sam that Mum said nothing.' })).text, /leave out/)
+  for (let i = 0; i < 20; i++) assert.equal((await watch({ repeat: true })).isError, false)
+  assert.match((await watch({ repeat: true })).text, /already 20 watches that repeat/)
+  assert.equal((await watch({})).isError, false, 'the others still go')
+})
+
+test('todos: a due is a date, with a time or without, and late only when it is over', async () => {
+  const today = new Intl.DateTimeFormat('en-CA').format()
+  await call('todo_add', { text: 'Today', due: today })
+  await call('todo_add', { text: 'Earlier', due: `${today}T00:00` })
+  const list = (await call('todo_list', {})).text
+  assert.doesNotMatch(list, /Today.*overdue/)
+  await call('todo_add', { text: 'Seconds', due: '2099-01-02 09:30:00' })
+  assert.equal(schedulerStore.listTodos('ag1').find((t) => t.text === 'Seconds')!.due, '2099-01-02T09:30')
+})
+
+test('todos by hand: each change keeps the rest', () => {
+  const t = schedulerStore.addTodo('ag1', { text: 'Milk' })
+  assert.deepEqual([t.due, t.done, t.doneAt], [null, false, null])
+  const dated = schedulerStore.updateTodo(t.id, { due: '2026-12-13' })!
+  assert.deepEqual([dated.text, dated.due], ['Milk', '2026-12-13'])
+  const done = schedulerStore.updateTodo(t.id, { done: true })!
+  assert.ok(done.doneAt)
+  assert.equal(schedulerStore.updateTodo(t.id, { done: true, text: 'Oat milk' })!.doneAt, done.doneAt, 'done when it was done')
+  assert.deepEqual({ ...schedulerStore.updateTodo(t.id, { done: false, due: null }) }, { ...t, text: 'Oat milk' })
+  schedulerStore.deleteTodo(t.id)
+  assert.equal(schedulerStore.updateTodo(t.id, { done: true }), null)
 })
