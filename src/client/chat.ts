@@ -2,9 +2,9 @@
 // is shown does it follow igor. useThread is how a component gets one.
 import type { UploadedFile } from '@shared/api'
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
-import type { ThreadEvent } from '@shared/types'
-import { api, ApiError, humanError } from './api'
-import { whenBack } from './connection'
+import type { Agent, ThreadEvent } from '@shared/types'
+import { api, ApiError, humanError, isUnreachable } from './api'
+import { connection, whenBack } from './connection'
 import { host } from './host'
 import { openStream, type Stream } from './stream'
 
@@ -12,13 +12,16 @@ const PAGE = 40
 /** away for longer: the messages are read again, instead of everything that happened meanwhile */
 const AWAY = 60_000
 const KEPT = 10
+/** igor didn't answer, though nothing else says so: a message is tried again after this */
+const AGAIN = 3_000
 
 export interface PendingMessage {
   /** the message's, from the start */
   id: string
   text: string
   files: UploadedFile[]
-  status: 'sending' | 'failed' | 'sent'
+  /** 'waiting': igor couldn't be reached; it goes by itself as soon as it can. 'failed': igor doesn't take it */
+  status: 'sending' | 'waiting' | 'failed' | 'sent'
   error?: string
   createdAt: string
 }
@@ -66,12 +69,16 @@ export class Chat {
   private isCatchingUp = false
   private frame: number | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
+  private isDelivering = false
+  /** what this device has kept of it */
+  private keptState: ThreadState | null = null
 
   constructor(
     readonly id: string,
     private o: ChatOptions,
   ) {
-    this.view.pending = this.unsent()
+    this.view.pending = readUnsent(id)
+    this.recall()
   }
 
   look = () => this.view
@@ -101,29 +108,39 @@ export class Chat {
     if (this.view.pending.some((p) => here.has(p.id))) this.setPending(this.view.pending.filter((p) => !here.has(p.id)))
   }
 
-  // ---- what isn't sent yet: this device keeps it until it is, or is thrown away --------------------
-
-  private get unsentKey() {
-    return `igor.unsent.${this.id}`
-  }
-  private unsent(): PendingMessage[] {
-    try {
-      const kept = JSON.parse(host.store.get(this.unsentKey) ?? '[]') as PendingMessage[]
-      return kept.map((p) => ({ ...p, status: 'failed' }))
-    } catch {
-      return []
-    }
-  }
   private setPending(pending: PendingMessage[]) {
     this.set({ pending })
     const unsent = pending.filter((p) => p.status !== 'sent')
-    host.store.set(this.unsentKey, unsent.length ? JSON.stringify(unsent) : null)
+    host.store.set(unsentKey(this.id), unsent.length ? JSON.stringify(unsent) : null)
+  }
+
+  // ---- what this device keeps, for the first moment after a start ----------------------------------
+
+  private recall() {
+    if (!this.o.isMain) return
+    try {
+      const state = JSON.parse(host.cache?.get(cacheKey(this.id)) ?? 'null') as ThreadState | null
+      if (!state) return
+      this.view.state = this.keptState = state
+      this.isStale = true
+    } catch {
+      // then it's read from igor
+    }
+  }
+  /** The newest messages and the turn that's going. Never an OK that waits: it may have been answered since. */
+  keep = () => {
+    const { state } = this.view
+    if (!host.cache || !this.o.isMain || !state.loaded || state.hasNewer || state === this.keptState) return
+    this.keptState = state
+    const messages = state.messages.slice(-PAGE)
+    host.cache.set(cacheKey(this.id), JSON.stringify({ ...state, messages, hasMore: state.hasMore || messages.length < state.messages.length, approvals: [], takeovers: [] }))
   }
 
   // ---- following igor -----------------------------------------------------------------------------
 
   private enter() {
     this.visit = {}
+    void this.deliver()
     const { state } = this.view
     if (this.target && this.has(this.target)) this.find(this.target)
     // what was open last time was long ago in the chat
@@ -148,6 +165,7 @@ export class Chat {
     this.isLoading = false
     // it opens at its end the next time
     this.view = { ...this.view, found: null }
+    this.keep()
   }
 
   /** the newest messages, or the ones around the target */
@@ -325,28 +343,48 @@ export class Chat {
     this.setPending(this.view.pending.map((p) => (p.id === id ? { ...p, ...change } : p)))
   }
 
-  private async deliver(p: PendingMessage) {
-    this.change(p.id, { status: 'sending', error: undefined })
-    try {
-      const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
-      this.change(p.id, { status: 'sent' })
-      // While a turn is live, wait for the stream so the message lands where the agent took it. An earlier part isn't where it goes.
-      if (this.view.state.live?.status !== 'running' && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
-    } catch (e) {
-      this.change(p.id, { status: 'failed', error: humanError(e) })
+  /** One after the other, so they arrive as they were written. */
+  deliver = async (): Promise<void> => {
+    if (this.isDelivering) return
+    this.isDelivering = true
+    for (let p; (p = this.view.pending.find((x) => x.status === 'sending' || x.status === 'waiting'));) {
+      try {
+        const message = await api.postMessage(this.id, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
+        this.change(p.id, { status: 'sent' })
+        // While a turn is live, wait for the stream so the message lands where the agent took it. An earlier part isn't where it goes.
+        if (this.view.state.live?.status !== 'running' && !this.view.state.hasNewer) this.apply([{ type: 'upsertMessage', message }])
+      } catch (e) {
+        if (isUnreachable(e)) {
+          this.wait()
+          break
+        }
+        this.change(p.id, { status: 'failed', error: humanError(e) })
+      }
+    }
+    this.isDelivering = false
+  }
+  private wait() {
+    this.setPending(this.view.pending.map((p) => (p.status === 'sending' ? { ...p, status: 'waiting' } : p)))
+    const stop = whenBack(() => go())
+    const soon = connection() === 'here' ? setTimeout(() => go(), AGAIN) : undefined
+    const go = () => {
+      stop()
+      clearTimeout(soon)
+      void this.deliver()
     }
   }
 
-  send = (text: string, files: UploadedFile[] = []) => {
-    const p: PendingMessage = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, text, files, status: 'sending', createdAt: new Date().toISOString() }
+  /** `id`: when it has one already, from a notification it couldn't be sent from */
+  send = (text: string, files: UploadedFile[] = [], id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`) => {
+    const p: PendingMessage = { id, text, files, status: 'sending', createdAt: new Date().toISOString() }
     this.setPending([...this.view.pending, p])
     void this.latest()
-    void this.deliver(p)
+    void this.deliver()
   }
   /** the same message again: igor has it once, also when only its answer was lost */
   retry = (id: string) => {
-    const p = this.view.pending.find((x) => x.id === id)
-    if (p) void this.deliver(p)
+    this.change(id, { status: 'sending', error: undefined })
+    void this.deliver()
   }
   discard = (id: string) => this.setPending(this.view.pending.filter((p) => p.id !== id))
 
@@ -368,6 +406,25 @@ export class Chat {
   }
 }
 
+// ---- what isn't sent yet: this device keeps it until it is, or is thrown away ----------------------
+
+const cacheKey = (threadId: string) => `chat.${threadId}`
+const unsentKey = (threadId: string) => `igor.unsent.${threadId}`
+
+function readUnsent(threadId: string): PendingMessage[] {
+  try {
+    const kept = JSON.parse(host.store.get(unsentKey(threadId)) ?? '[]') as PendingMessage[]
+    return kept.map((p) => (p.status === 'failed' ? p : { ...p, status: 'waiting' }))
+  } catch {
+    return []
+  }
+}
+
+/** Sends what is still here from before a restart, in chats nobody has opened yet. */
+export function sendUnsent(agents: Agent[]) {
+  for (const a of agents) if (readUnsent(a.mainThreadId).length) void chatFor(a.mainThreadId, { agentId: a.id, isMain: true }).deliver()
+}
+
 /** the last ones that were shown, newest last, and those with something that isn't sent yet */
 const chats = new Map<string, Chat>()
 
@@ -377,4 +434,9 @@ export function chatFor(id: string, o: ChatOptions): Chat {
   chats.set(id, chat)
   for (const [old, c] of chats) if (chats.size > KEPT && !c.isShown && !c.look().pending.length && c !== chat) chats.delete(old)
   return chat
+}
+
+/** Before the app goes to the back, from where it may not return. */
+export function keepChats() {
+  for (const chat of chats.values()) chat.keep()
 }

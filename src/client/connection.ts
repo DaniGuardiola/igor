@@ -1,8 +1,9 @@
-// Whether igor can be reached, as the stream of its events knows it (app-events.ts). Everything that shows it asks here.
+// Whether igor can be reached, as the stream of its events knows it (app-events.ts), and whether it still lets this client in
+// (send.ts). Everything that shows it asks here.
 import { useSyncExternalStore } from 'react'
 import type { StreamStatus } from './stream'
 
-export type Connection = 'here' | 'away'
+export type Connection = 'here' | 'away' | 'signed-out'
 
 /** most gaps are shorter than this, and nobody needs to hear of them */
 const SAID_AFTER = 2_000
@@ -18,16 +19,17 @@ function set(next: Connection) {
   for (const fn of watchers) fn()
 }
 
-/** The stream says how it goes. */
+/** How it goes. Signed out is said at once, and stays until igor lets this client in again. */
 export function setConnection(status: StreamStatus) {
-  if (status !== 'open') {
-    soon ??= setTimeout(set, SAID_AFTER, 'away')
+  if (status === 'connecting' || status === 'reconnecting') {
+    soon ??= setTimeout(() => now === 'here' && set('away'), SAID_AFTER)
     return
   }
   clearTimeout(soon)
   soon = undefined
-  set('here')
+  set(status === 'open' ? 'here' : status)
 }
+export const connection = () => now
 
 /** igor is back: whoever waited for that goes on. */
 export function backAgain() {
@@ -48,7 +50,10 @@ const watch = (fn: () => void) => {
   return () => void watchers.delete(fn)
 }
 
-/** 'away': igor doesn’t answer, for two seconds now. What was shown stays; nothing is off, empty or gone because of it. */
+/**
+ * 'away': igor doesn’t answer, for two seconds now. 'signed-out': the sign-in in front of igor is over. What was shown stays;
+ * nothing is off, empty or gone because of either.
+ */
 export const useConnection = () =>
   useSyncExternalStore(
     watch,

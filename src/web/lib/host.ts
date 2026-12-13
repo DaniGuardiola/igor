@@ -20,5 +20,8 @@ setHost({
   },
   error: (message) => void toast.error(message),
   undo: (message, back) => void toast(message, { position: 'bottom-right', duration: 6000, action: { label: 'Undo', onClick: back } }),
+  // only a phone is on that list
+  removed() {},
+  cache: null,
   store: { get: readLocal, set: writeLocal },
 })

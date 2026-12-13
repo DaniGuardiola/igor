@@ -133,11 +133,16 @@ const Foot = ({ at }: { at: string }) => (
 )
 
 export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; onRetry: () => void; onDiscard: () => void }) {
+  const discard = (
+    <Press onPress={onDiscard} label="Discard">
+      <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />
+    </Press>
+  )
   return (
     <Appear className="items-end">
       <View className={MINE}>
         <Files files={p.files.map(({ id, name, mime, size }) => ({ fileId: id, name, mime, size }))} className="justify-end" />
-        <Bubble text={p.text} className={cn(p.status === 'sending' && 'opacity-70', p.status === 'failed' && 'ring-1 ring-destructive/40')} />
+        <Bubble text={p.text} className={cn((p.status === 'sending' || p.status === 'waiting') && 'opacity-70', p.status === 'failed' && 'ring-1 ring-destructive/40')} />
       </View>
       <View className={cn(FOOT, 'mt-1 pr-1')}>
         {p.status === 'failed' ? (
@@ -148,9 +153,12 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
               <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} />
               <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">Retry</Text>
             </Press>
-            <Press onPress={onDiscard} label="Discard">
-              <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />
-            </Press>
+            {discard}
+          </>
+        ) : p.status === 'waiting' ? (
+          <>
+            <Text className="text-[11.5px] text-subtle-foreground">Not sent yet</Text>
+            {discard}
           </>
         ) : (
           <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{formatClock(p.createdAt)}</Text>

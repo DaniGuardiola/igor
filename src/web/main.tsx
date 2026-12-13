@@ -29,7 +29,7 @@ function App() {
     return true
   })
   const dark = useIsDark()
-  const isAway = useConnection() === 'away'
+  const isAway = useConnection() !== 'here'
   useEffect(() => void document.documentElement.toggleAttribute('data-away', isAway), [isAway])
   return (
     <QueryClientProvider client={queryClient}>

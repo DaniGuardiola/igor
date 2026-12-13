@@ -1,9 +1,10 @@
 // What igor says as it happens, for as long as somebody listens. It connects again by itself: after a pause, when nothing
-// has come for too long, and at once when the person is back or the network is.
+// has come for too long, and at once when the person is back or the network is. Signed out, it rests until then.
 import { readEvents } from '@shared/sse'
 import { host } from './host'
+import { ApiError, send } from './send'
 
-export type StreamStatus = 'connecting' | 'open' | 'reconnecting'
+export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'signed-out'
 
 export interface StreamOptions {
   /** Asked on every connect, so a chat goes on after the last event it has. `away`: how long nothing was heard, in ms. */
@@ -26,8 +27,6 @@ export interface Stream {
 const BACKOFF = [500, 1000, 2000]
 /** igor says something every 20 seconds, if only "ping": quiet for longer than this, the connection is dead and nobody noticed */
 const SILENT = 45_000
-/** soon: a browser has six connections to igor on this Mac, and every chat that stays open holds one */
-const REST_AFTER = 5_000
 /** nobody looked for this long: whatever the connection says about itself, the device may have slept */
 const ASLEEP = 30_000
 
@@ -35,7 +34,6 @@ export function openStream(o: StreamOptions): Stream {
   /** the connection, from when it is being made */
   let current: AbortController | null = null
   let retry: ReturnType<typeof setTimeout> | undefined
-  let rest: ReturnType<typeof setTimeout> | undefined
   let silence: ReturnType<typeof setTimeout> | undefined
   let failures = 0
   /** something may have happened that wasn't heard */
@@ -68,8 +66,7 @@ export function openStream(o: StreamOptions): Stream {
     try {
       const path = await o.path(Date.now() - heard)
       if (isOver()) return
-      const res = await fetch(host.address + path, { headers: { accept: 'text/event-stream', ...host.headers() }, signal: mine.signal, credentials: 'same-origin' })
-      // a sign-in page is a page, not a stream
+      const res = await send(path, { headers: { accept: 'text/event-stream' }, signal: mine.signal })
       if (!res.ok || !res.body || !res.headers.get('content-type')?.includes('text/event-stream')) throw new Error(`no stream (${res.status})`)
       if (isOver()) return
       failures = 0
@@ -84,8 +81,13 @@ export function openStream(o: StreamOptions): Stream {
         listen()
         o.onEvent(data, event)
       }
-    } catch {
-      // whatever it was, it's tried again
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401 && !isOver()) {
+        letGo()
+        missed = true
+        return o.onStatus?.('signed-out')
+      }
+      // whatever else it was, it's tried again
     }
     if (isOver()) return
     letGo()
@@ -100,10 +102,9 @@ export function openStream(o: StreamOptions): Stream {
   }
 
   const offAwake = host.onAwake((awake) => {
-    clearTimeout(rest)
     if (!awake) {
       hiddenAt ??= Date.now()
-      if (o.restWhenHidden) rest = setTimeout(letGo, REST_AFTER)
+      if (o.restWhenHidden) letGo()
       return
     }
     // it was in front already: this is the network, back
@@ -118,7 +119,6 @@ export function openStream(o: StreamOptions): Stream {
     again,
     close() {
       offAwake()
-      clearTimeout(rest)
       letGo()
     },
   }

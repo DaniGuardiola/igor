@@ -181,7 +181,7 @@ export const Empty = ({ icon, title, children }: { icon?: ReactNode; title: stri
 
 /** What should be here didn’t come. While igor can’t be reached there’s nothing to press: it comes by itself. */
 export function LoadError({ text, onRetry, loading }: { text: string; onRetry: () => void; loading?: boolean }) {
-  const isAway = useConnection() === 'away'
+  const isAway = useConnection() !== 'here'
   return (
     <View className="items-center gap-3 px-6 py-10">
       <Text className="text-center text-[14px] text-muted-foreground">{text}</Text>

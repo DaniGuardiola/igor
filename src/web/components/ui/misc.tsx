@@ -19,7 +19,7 @@ export function Empty({ icon, title, children, className }: { icon?: ReactNode; 
 
 /** What should be here didn’t come. While igor can’t be reached there’s nothing to press: it comes by itself. */
 export function LoadError({ text, onRetry, loading, className }: { text: string; onRetry: () => void; loading?: boolean; className?: string }) {
-  const isAway = useConnection() === 'away'
+  const isAway = useConnection() !== 'here'
   return (
     <div role="alert" className={cn('flex flex-col items-center gap-3 px-6 py-10 text-center', className)}>
       <p className="text-[14px] text-muted-foreground">{text}</p>

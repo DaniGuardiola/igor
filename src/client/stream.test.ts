@@ -7,6 +7,8 @@ import { openStream, type Stream, type StreamStatus } from './stream'
 let asked: string[]
 let connections: { send(event: string, data: unknown): void; end(): void; gone: boolean }[]
 let up = true
+/** the sign-in in front of igor */
+let isOver = false
 let awake: (a: boolean) => void
 let isAwake = true
 let stream: Stream
@@ -24,6 +26,7 @@ beforeEach(() => {
   asked = []
   connections = []
   up = isAwake = true
+  isOver = false
   mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   setHost({
     address: 'https://igor.example.com',
@@ -35,12 +38,15 @@ beforeEach(() => {
     },
     error() {},
     undo() {},
+    removed() {},
+    cache: null,
     store: { get: () => null, set() {} },
   })
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     asked.push(url)
     assert.equal((init.headers as Record<string, string>).authorization, 'Bearer t')
     if (!up) throw new TypeError('offline')
+    if (isOver) return new Response('<h1>401 Unauthorized</h1>', { status: 401, headers: { 'www-authenticate': 'Cloudflare-Access' } })
     const body = new ReadableStream<Uint8Array>({
       start(c) {
         const conn = {
@@ -187,35 +193,31 @@ test('it says how long nothing was heard', async () => {
   assert.deepEqual(away, [0, 44_500])
 })
 
-test('restWhenHidden: nobody looks for a moment, and it lets go until they do', async () => {
+test('signed out: it says so, and rests until igor can be asked again', async () => {
+  const status: StreamStatus[] = []
+  let missed = 0
+  isOver = true
+  stream = openStream({ path: () => '/s', onEvent() {}, onStatus: (s) => status.push(s), onReconnect: () => missed++ })
+  await settle()
+  await pass(60_000)
+  assert.deepEqual([asked.length, status], [1, ['connecting', 'signed-out']])
+  isOver = false
+  awake(true)
+  await settle()
+  assert.deepEqual([asked.length, missed, status.at(-1)], [2, 1, 'open'])
+})
+
+test('restWhenHidden: nobody looks, and it lets go until they do', async () => {
   stream = openStream({ path: () => '/s', onEvent() {}, restWhenHidden: true })
   await settle()
   awake(false)
-  await pass(4_000)
-  awake(true)
-  await pass(4_000)
-  assert.equal(connections[0].gone, false)
-  awake(false)
-  await pass(5_000)
+  await settle()
   assert.equal(connections[0].gone, true)
   await pass(60_000)
   assert.equal(asked.length, 1)
   awake(true)
   await settle()
   assert.equal(asked.length, 2)
-})
-
-test('restWhenHidden: also when the connection was lost meanwhile', async () => {
-  stream = openStream({ path: () => '/s', onEvent() {}, restWhenHidden: true })
-  await settle()
-  awake(false)
-  await pass(1_000)
-  connections[0].end()
-  await settle()
-  await pass(500)
-  assert.equal(connections.length, 2)
-  await pass(4_000)
-  assert.equal(connections[1].gone, true)
 })
 
 test('restWhenHidden: a tab opened behind the others waits until it is seen', async () => {

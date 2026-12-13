@@ -60,22 +60,9 @@ import type {
   WebAccessCheck,
 } from '@shared/types'
 import { host } from './host'
+import { ApiError, send, unreachable } from './send'
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    /** the answer, when it was JSON */
-    readonly body?: unknown,
-  ) {
-    super(message)
-    this.name = 'ApiError'
-  }
-}
-
-const unreachable = () => new ApiError('Can’t reach igor', 0)
-/** it isn't that igor said no: it said nothing, or not in time */
-export const isUnreachable = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 408)
+export { ApiError, isUnreachable } from './send'
 
 /** where a path of igor's is, for pictures, files and links */
 export const apiUrl = (path: string) => host.address + path
@@ -102,8 +89,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
   // whatever stands before igor answers for it: igor's own errors are always JSON
   if (res.status >= 502 && body === undefined) return unreachable()
   if (!detail) {
-    if (res.status === 401 || res.status === 403) detail = 'You are signed out. Reload the page to sign in again.'
-    else if (res.status === 404) detail = "That doesn't exist anymore."
+    if (res.status === 404) detail = "That doesn't exist anymore."
     else if (res.status === 413) detail = 'That file is too big.'
     else detail = `Something went wrong (${res.status}).`
   }
@@ -125,15 +111,14 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   opts.signal?.addEventListener('abort', onAbort, { once: true })
   let res: Response
   try {
-    res = await fetch(apiUrl(path), {
+    res = await send(path, {
       method: opts.method ?? (opts.body !== undefined || opts.form ? 'POST' : 'GET'),
-      headers: { ...host.headers(), ...(opts.body !== undefined && { 'content-type': 'application/json' }) },
+      headers: opts.body !== undefined ? { 'content-type': 'application/json' } : undefined,
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       signal: ctrl.signal,
-      credentials: 'same-origin',
     })
   } catch (e) {
-    if (opts.signal?.aborted) throw e
+    if (opts.signal?.aborted || e instanceof ApiError) throw e
     if (ctrl.signal.aborted) throw new ApiError('igor took too long to answer. Try again in a moment.', 408)
     throw unreachable()
   } finally {
@@ -142,12 +127,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   }
   if (!res.ok) throw await errorFrom(res)
   if (res.status === 204) return undefined as T
-  const type = res.headers.get('content-type') ?? ''
-  if (!type.includes('json')) {
-    // Cloudflare Access login pages come back as HTML with 200
-    if (type.includes('text/html')) throw new ApiError('You are signed out. Reload the page to sign in again.', 401)
-    return (await res.text()) as T
-  }
+  if (!res.headers.get('content-type')?.includes('json')) throw unreachable() // a page: that isn't igor
   return (await res.json()) as T
 }
 

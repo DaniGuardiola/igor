@@ -1,7 +1,7 @@
 // Instead of a page that broke. The rest of the app around it stays.
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { reach } from '@web/lib/reach'
+import { ApiError, request } from '@client/api'
 import { isMissingPart, mayReload } from '@web/lib/stale'
 import { Button } from '../ui/button'
 import { Spinner } from '../ui/spinner'
@@ -27,9 +27,13 @@ function Missing({ setBroken }: { setBroken: (broken: boolean) => void }) {
     let next: ReturnType<typeof setTimeout>
     let left = false
     const look = async () => {
-      const now = await reach()
+      // signed out, loading the page again brings the sign-in
+      const away = await request('/api/health').then(
+        () => false,
+        (e) => !(e instanceof ApiError && e.status === 401),
+      )
       if (left) return
-      if (now === 'away') {
+      if (away) {
         setIsAway(true)
         next = setTimeout(look, 2_000)
       } else if (mayReload(storage())) location.reload()

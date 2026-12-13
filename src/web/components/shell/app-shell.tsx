@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
+import { useUnsent } from '@client/use-thread'
 import { useAgents } from '@client/queries'
 import { useAgentSlug } from '@web/lib/attention'
 import { isMac, useDesktopCommand } from '@web/lib/desktop'
@@ -30,6 +31,7 @@ export function AppShell() {
   const agents = useAgents()
   const slug = useAgentSlug()
   useKnownAssistant(slug)
+  useUnsent()
 
   // Close the mobile drawer on navigation.
   useEffect(() => setNavOpen(false), [pathname])

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
 import type { Approval, Message, ThreadEvent } from '@shared/types'
 import { Chat, chatFor } from './chat'
-import { setHost } from './host'
+import { backAgain, connection, setConnection } from './connection'
+import { host, setHost } from './host'
 
 // ---- an igor with one chat ------------------------------------------------------------------------
 
@@ -106,6 +107,8 @@ beforeEach(async () => {
     },
     error: (m) => void told.push(m),
     undo() {},
+    removed() {},
+    cache: null,
     store: { get: (key) => store.get(key) ?? null, set: (key, value) => void (value === null ? store.delete(key) : store.set(key, value)) },
   })
   globalThis.fetch = (async (url: string, init: RequestInit) => {
@@ -272,23 +275,17 @@ test('an OK given somewhere else while this was closed isn’t asked for again',
   assert.deepEqual(chat.look().state.approvals, [])
 })
 
-test('a message is there once: sent, its answer lost, sent again', async () => {
+test('a message is there once: sent, its answer lost, sent again by itself', async () => {
   await open()
   answersGetLost = true
   for (const s of streams) s.end()
-  isUp = true
   chat.send('hello')
   await settle()
-  assert.deepEqual(
-    chat.look().pending.map((p) => p.status),
-    ['failed'],
-  )
-  const { id } = chat.look().pending[0]
+  const { id, status } = chat.look().pending[0]
+  assert.equal(status, 'waiting')
   answersGetLost = false
-  chat.retry(id)
-  await settle()
+  await pass(3_000)
   assert.deepEqual(chat.look().pending, [])
-  assert.deepEqual(shown(), [id])
   await pass(600)
   await pass(100)
   assert.deepEqual(shown(), [id])
@@ -296,6 +293,24 @@ test('a message is there once: sent, its answer lost, sent again', async () => {
     posts.map((p) => p.id),
     [id, id],
   )
+})
+
+test('what igor doesn’t take waits for the person, and nothing waits for it', async () => {
+  await open()
+  const ask = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: RequestInit) =>
+    String(init.body).includes('too long') ? Response.json({ error: 'That is too long.' }, { status: 400 }) : ask(url, init)) as typeof fetch
+  chat.send('too long')
+  chat.send('hello')
+  await pass(100)
+  assert.deepEqual(
+    chat.look().pending.map((p) => [p.text, p.status, p.error]),
+    [['too long', 'failed', 'That is too long.']],
+  )
+  globalThis.fetch = ask
+  chat.retry(chat.look().pending[0].id)
+  await pass(100)
+  assert.deepEqual([chat.look().pending, posts.map((p) => p.text)], [[], ['hello', 'too long']])
 })
 
 test('the last ten chats are kept, and the one on screen', async () => {
@@ -376,27 +391,67 @@ test('it goes back to now without a gap, also when the message arrives before th
   assert.deepEqual([shown(), chat.look().state.hasNewer, streams.length], [[...names(61, 100), posts[0].id], false, 1])
 })
 
-test('what couldn’t be sent is still there after a reload, until it’s sent or thrown away', async () => {
+test('what couldn’t be sent goes after a restart, in order, unless it’s thrown away', async () => {
   await open()
   isUp = false
-  chat.send('hello')
-  chat.send('never mind')
+  for (const text of ['one', 'two', 'never mind', 'three']) chat.send(text)
   await settle()
+  chat.discard(chat.look().pending[2].id)
   leave()
   chat = new Chat('t', { agentId: 'a' })
   assert.deepEqual(
     chat.look().pending.map((p) => [p.text, p.status]),
     [
-      ['hello', 'failed'],
-      ['never mind', 'failed'],
+      ['one', 'waiting'],
+      ['two', 'waiting'],
+      ['three', 'waiting'],
     ],
   )
   isUp = true
   await open()
-  chat.retry(chat.look().pending[0].id)
-  chat.discard(chat.look().pending[1].id)
   await pass(100)
-  assert.deepEqual([chat.look().pending, posts.map((p) => p.text), [...store.keys()]], [[], ['hello'], []])
+  assert.deepEqual([chat.look().pending, posts.map((p) => p.text), [...store.keys()]], [[], ['one', 'two', 'three'], []])
+})
+
+test('signed out: it waits, and goes once when igor is back', async () => {
+  await open()
+  const ask = globalThis.fetch
+  globalThis.fetch = (async () => new Response('<h1>401</h1>', { status: 401 })) as unknown as typeof fetch
+  chat.send('after the sign-in')
+  await pass(10_000)
+  assert.deepEqual([chat.look().pending[0].status, connection()], ['waiting', 'signed-out'])
+  globalThis.fetch = ask
+  setConnection('open')
+  backAgain()
+  await pass(100)
+  assert.deepEqual([posts.filter((p) => p.text === 'after the sign-in').length, chat.look().pending], [1, []])
+})
+
+test('an app that keeps what it showed has it in the first frame, then reads it again', async () => {
+  const cache = new Map<string, string>()
+  host.cache = { get: (key) => cache.get(key) ?? null, set: (key, value) => void cache.set(key, value!) }
+  approvals = [{ id: 'ok', agentId: 'a', threadId: 't', runId: null, status: 'pending', createdAt: new Date().toISOString() } as Approval]
+  chat = new Chat('t', { agentId: 'a', isMain: true })
+  for (let i = 0; i < 50; i++) write(`m${i}`)
+  await open()
+  await chat.loadOlder()
+  isRunning = true
+  emit('RUN_STARTED', {}, 'r')
+  emit('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'One ' }, 'r')
+  await pass(100)
+  leave()
+  // a new start
+  isUp = false
+  chat = new Chat('t', { agentId: 'a', isMain: true })
+  const { state } = chat.look()
+  assert.deepEqual([shown(), state.hasMore, state.approvals, state.live?.parts], [names(10, 50), true, [], [{ type: 'text', text: 'One ' }]])
+  await open()
+  assert.deepEqual([shown().length, chat.look().loadError], [40, null])
+  emit('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'two' }, 'r')
+  isUp = true
+  await pass(500)
+  await pass(100)
+  assert.deepEqual([shown().length, chat.look().state.live?.parts], [40, [{ type: 'text', text: 'One two' }]])
 })
 
 test('read up to the last thing the assistant said, once', async () => {

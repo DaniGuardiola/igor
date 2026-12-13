@@ -65,6 +65,8 @@ beforeEach(() => {
     onAwake: (fn) => (look.add(fn), () => look.delete(fn)),
     error() {},
     undo() {},
+    removed() {},
+    cache: null,
     store: { get: () => null, set() {} },
   })
   Object.defineProperty(navigator, 'locks', { configurable: true, value: fakeLocks() })

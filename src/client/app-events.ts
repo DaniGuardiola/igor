@@ -64,7 +64,8 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
 /** What an app does with igor's events */
 export type Follow = Pick<StreamOptions, 'onEvent' | 'onReconnect' | 'onStatus'>
 
-export const openAppEvents = (follow: Follow): Pick<Stream, 'close'> => openStream({ path: () => '/api/events', ...follow })
+/** `restWhenHidden`: for a phone; a browser's tab says what's new while nobody looks at it */
+export const openAppEvents = (follow: Follow, restWhenHidden = false): Pick<Stream, 'close'> => openStream({ path: () => '/api/events', restWhenHidden, ...follow })
 
 /** `open`: how this app listens; the browser's tabs do it together (web/lib/app-events.ts) */
 export function useAppEvents(qc: QueryClient, open = openAppEvents) {

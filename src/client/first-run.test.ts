@@ -24,7 +24,17 @@ test('a step waits for the names before it', () => {
 
 test('what was typed comes back as it was left, and if it’s broken, blank', () => {
   let kept: string | null = null
-  setHost({ address: '', headers: () => ({}), awake: () => true, onAwake: () => () => {}, error: () => {}, undo() {}, store: { get: () => kept, set: (_, v) => void (kept = v) } })
+  setHost({
+    address: '',
+    headers: () => ({}),
+    awake: () => true,
+    onAwake: () => () => {},
+    error: () => {},
+    undo() {},
+    removed() {},
+    cache: null,
+    store: { get: () => kept, set: (_, v) => void (kept = v) },
+  })
   const blank = { name: '', job: '' }
   assert.deepEqual(readRemembered('x', blank), blank)
   kept = '{"name":"Juni"}'
