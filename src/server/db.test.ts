@@ -33,15 +33,19 @@ test('an assistant that was being set up in its chat: finished if it has a name,
   const old = new DatabaseSync(paths.db)
   old.exec(`
     CREATE TABLE agent (id TEXT PRIMARY KEY, name TEXT, folder TEXT, setup INTEGER, setup_ready INTEGER, self_edited_at TEXT);
-    CREATE TABLE thread (id TEXT PRIMARY KEY, agent_id TEXT REFERENCES agent(id) ON DELETE CASCADE);
+    CREATE TABLE thread (id TEXT PRIMARY KEY, agent_id TEXT REFERENCES agent(id) ON DELETE CASCADE, kind TEXT, parent_thread_id TEXT, created_at TEXT);
+    CREATE TABLE message (id TEXT PRIMARY KEY);
+    CREATE TABLE schedule (id TEXT PRIMARY KEY, task TEXT);
+    CREATE TABLE watch (id TEXT PRIMARY KEY);
     CREATE TABLE message_fts (thread_id TEXT);
     CREATE TABLE event (thread_id TEXT);
     CREATE TABLE run (thread_id TEXT);
     INSERT INTO agent VALUES ('done', 'Ada', 'ada', 0, 0, NULL), ('named', 'Bo', 'assistant-1', 1, 0, NULL), ('nameless', ' ', 'assistant-2', 1, 0, NULL);
-    INSERT INTO thread SELECT 't-' || id, id FROM agent;
+    INSERT INTO thread SELECT 't-' || id, id, 'main', NULL, '2026-12-01T08:00:00.000Z' FROM agent;
     INSERT INTO message_fts SELECT id FROM thread;
     INSERT INTO event SELECT id FROM thread;
     INSERT INTO run SELECT id FROM thread;
+    INSERT INTO schedule VALUES ('s-1', 'Remind Sam to water the plants');
     PRAGMA user_version = 5;
   `)
   old.close()
@@ -66,4 +70,12 @@ test('an assistant that was being set up in its chat: finished if it has a name,
       of,
     )
   assert.deepEqual(fs.readdirSync(paths.agents).sort(), ['ada', 'assistant-1'])
+  // what igor didn't keep before: what's there counts as read, and has no title
+  for (const t of db.prepare('SELECT read_at, source FROM thread').all()) {
+    assert.ok(Math.abs(Date.now() - Date.parse(String(t.read_at))) < 60_000)
+    assert.equal(t.source, null)
+  }
+  assert.deepEqual({ ...db.prepare('SELECT title, paused FROM schedule').get() }, { title: '', paused: 0 })
+  db.prepare('SELECT context, from_agent FROM message').all()
+  db.prepare('SELECT repeat, last_fired_at FROM watch').all()
 })

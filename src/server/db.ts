@@ -217,6 +217,20 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
     `)
     for (const { folder } of folders) fs.rmSync(path.join(paths.agents, folder), { recursive: true, force: true })
   },
+  /* 7 */ `
+  ALTER TABLE thread ADD COLUMN read_at TEXT;        -- main threads: up to when the owner has seen it
+  ALTER TABLE thread ADD COLUMN source TEXT;         -- tasks: schedule | watch | helper
+  ALTER TABLE thread ADD COLUMN source_id TEXT;      -- the schedule's or watch's id
+  ALTER TABLE message ADD COLUMN context TEXT;       -- what only the model reads: where the message came from
+  ALTER TABLE message ADD COLUMN from_agent TEXT;    -- ask_agent: which assistant wrote it
+  ALTER TABLE schedule ADD COLUMN title TEXT NOT NULL DEFAULT '';
+  ALTER TABLE schedule ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE watch ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE watch ADD COLUMN last_fired_at TEXT;
+  CREATE INDEX thread_source ON thread(agent_id, source_id, created_at);
+  UPDATE thread SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE kind = 'main';
+  UPDATE thread SET source = 'helper' WHERE kind = 'task' AND parent_thread_id IS NOT NULL;
+  `,
 ]
 
 /** what this igor writes; the database says which one it is in `user_version` */
