@@ -130,8 +130,7 @@ export const schedulerStore = {
     const r = getDb().prepare('SELECT * FROM todo WHERE id = ?').get(id) as Row | undefined
     return r ? toTodo(r) : null
   },
-  addTodo(agentId: string, { text, due }: NewTodo): Todo {
-    const id = newId('t')
+  addTodo(agentId: string, { id = newId('t'), text, due }: NewTodo): Todo {
     getDb()
       .prepare('INSERT INTO todo (id, agent_id, text, due, done, created_at, done_at) VALUES (?, ?, ?, ?, 0, ?, NULL)')
       .run(id, agentId, text, due ?? null, now())

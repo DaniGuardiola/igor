@@ -3,7 +3,7 @@
 import type { UploadedFile } from '@shared/api'
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
 import type { ThreadEvent } from '@shared/types'
-import { api, ApiError, humanError } from './api'
+import { api, ApiError, humanError, newId } from './api'
 import { whenBack } from './connection'
 import { host } from './host'
 import { openStream, type Stream } from './stream'
@@ -336,7 +336,7 @@ export class Chat {
   }
 
   send = (text: string, files: UploadedFile[] = []) => {
-    const p: PendingMessage = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, text, files, status: 'sending', createdAt: new Date().toISOString() }
+    const p: PendingMessage = { id: newId(), text, files, status: 'sending', createdAt: new Date().toISOString() }
     this.setPending([...this.view.pending, p])
     void this.latest()
     void this.deliver(p)

@@ -160,6 +160,9 @@ const q = (params: Record<string, string | number | undefined | null>) => {
 
 const enc = encodeURIComponent
 
+/** for what this device makes and igor keeps: sent twice, it's there once */
+export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
 export const api = {
   setup: () => request<SetupState>('/api/setup'),
   getProfile: () => request<OwnerProfile | null>('/api/profile'),

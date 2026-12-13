@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Agent, Todo } from '@shared/types'
 import { dueState, parseDue } from '@shared/due'
 import { browserTimezone, cn, formatDue, formatAgo } from '@client/format'
+import { newTodos, useUnsentTodos, type UnsentTodo } from '@client/new-todos'
 import { byDue, planActions } from '@client/plans'
 import { useProfile, useTodos } from '@client/queries'
 import { useNow } from '@client/use-now'
@@ -16,18 +17,20 @@ const FOLDS = 220
 
 export function Todos({ agent }: { agent: Agent }) {
   const todos = useTodos(agent.id)
-  const plans = planActions(useQueryClient(), agent.id)
+  const unsent = useUnsentTodos(agent.id)
+  const qc = useQueryClient()
+  const plans = planActions(qc, agent.id)
+  const add = newTodos(qc, agent.id)
   const [showDone, setShowDone] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   // the ones just pressed keep their place for a moment. 'back': taken back, and igor doesn't know yet
   const [pressed, setPressed] = useState<Record<string, 'done' | 'folding' | 'back' | undefined>>({})
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  const saving = useRef<Promise<unknown>>(Promise.resolve())
 
   const mark = (id: string, how: 'done' | 'folding' | 'back') => setPressed((p) => ({ ...p, [id]: how }))
   const settle = (id: string, how: 'folding' | 'back') => setPressed((p) => (p[id] === how ? { ...p, [id]: undefined } : p))
   const isDone = (t: Todo) => (pressed[t.id] ? pressed[t.id] !== 'back' : t.done)
-  const save = (t: Todo, done: boolean) => (saving.current = saving.current.then(() => plans.changeTodo(t, { done })))
+  const save = (t: Todo, done: boolean) => plans.changeTodo(t, { done })
   const tick = (t: Todo) => {
     haptic()
     clearTimeout(timers.current.get(t.id))
@@ -49,7 +52,7 @@ export function Todos({ agent }: { agent: Agent }) {
     <Loaded what="the todos" from={[todos]}>
       {() => {
         const list = todos.data!
-        const open = list.filter((t) => !t.done || pressed[t.id]).sort(byDue)
+        const open = [...list.filter((t) => !t.done || pressed[t.id]), ...unsent.filter((u) => !list.some((t) => t.id === u.id))].sort(byDue)
         const done = list.filter((t) => t.done && !pressed[t.id]).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''))
         const row = (t: Todo) => {
           return (
@@ -74,15 +77,25 @@ export function Todos({ agent }: { agent: Agent }) {
         }
         return (
           <View className="pt-1">
-            {!list.length ? (
+            {!list.length && !open.length ? (
               <Empty title="No todos" />
             ) : !open.length ? (
               <Appear className="px-6 py-8">
                 <Text className="text-center text-[14px] font-medium">All done.</Text>
               </Appear>
             ) : null}
-            <View role="list">{open.map(row)}</View>
-            <AddTodo onAdd={plans.addTodo} />
+            <View role="list">
+              {open.map((t) =>
+                'error' in t ? (
+                  <Expand key={t.id} open>
+                    <UnsentRow todo={t} onRetry={() => add.retry(t)} onDiscard={() => add.discard(t.id)} />
+                  </Expand>
+                ) : (
+                  row(t)
+                ),
+              )}
+            </View>
+            <AddTodo onAdd={add.add} />
             {done.length ? (
               <View className="mt-3">
                 <Press onPress={() => setShowDone((s) => !s)} expanded={showDone} className="group min-h-9 flex-row items-center gap-1 self-start rounded-lg px-3">
@@ -133,6 +146,25 @@ function TodoRow({ todo, onTick, onEdit }: { todo: Todo; onTick: () => void; onE
   )
 }
 
+/** One igor doesn't have yet. */
+const UnsentRow = ({ todo, onRetry, onDiscard }: { todo: UnsentTodo; onRetry: () => void; onDiscard: () => void }) => (
+  <View role="listitem" className="min-h-11 flex-row items-start gap-3 py-2.5 pr-1 pl-3">
+    <View className="mt-px size-[18px] shrink-0 rounded-full border-[1.5px] border-border" />
+    <View className="min-w-0 flex-1">
+      <Text className="text-[14px] leading-snug break-words">{todo.text}</Text>
+      {todo.error ? <Text className="text-[12.5px] text-destructive">{todo.error}</Text> : null}
+    </View>
+    {todo.error ? (
+      <View className="-my-0.5 flex-row items-center">
+        <Button variant="ghost" size="sm" onPress={onRetry}>
+          Try again
+        </Button>
+        <Button variant="quiet" size="icon-sm" icon={X} label={`Throw away “${todo.text}”`} onPress={onDiscard} />
+      </View>
+    ) : null}
+  </View>
+)
+
 function EditTodo({ todo, onChange, onClose, onDelete }: { todo: Todo; onChange: (patch: { text?: string; due?: string | null }) => void; onClose: () => void; onDelete: () => void }) {
   const [text, setText] = useState(todo.text)
   const words = useRef(text)
@@ -169,38 +201,28 @@ function EditTodo({ todo, onChange, onClose, onDelete }: { todo: Todo; onChange:
 }
 
 /** The last row: a line to write in. Enter adds it, and the next one can follow. */
-function AddTodo({ onAdd }: { onAdd: (todo: { text: string; due: string | null }) => Promise<boolean> }) {
+function AddTodo({ onAdd }: { onAdd: (todo: { text: string; due: string | null }) => void }) {
   const [text, setText] = useState('')
   const [due, setDue] = useState<string | null>(null)
-  const add = async () => {
-    const todo = { text: text.trim(), due }
-    if (!todo.text) return
+  const add = () => {
+    if (!text.trim()) return
+    onAdd({ text: text.trim(), due })
     setText('')
     setDue(null)
-    if (await onAdd(todo)) return
-    setText(todo.text)
-    setDue(todo.due)
   }
   return (
     <View className="px-3">
       <View className="flex-row items-center gap-3">
         <Icon of={Plus} className="size-[18px] shrink-0 text-subtle-foreground" />
         <View className="min-w-0 flex-1">
-          <Input
-            label="Add a todo"
-            placeholder="Add"
-            value={text}
-            onChange={setText}
-            onSubmit={() => void add()}
-            className="rounded-none border-0 bg-transparent px-0 shadow-none focus:ring-0 sm:text-[14px]"
-          />
+          <Input label="Add a todo" placeholder="Add" value={text} onChange={setText} onSubmit={add} className="rounded-none border-0 bg-transparent px-0 shadow-none focus:ring-0 sm:text-[14px]" />
         </View>
       </View>
       <Expand open={!!text.trim()}>
         <View className="flex-row flex-wrap items-center gap-1.5 pb-2 pl-[30px]">
           <Day due={due} onChange={setDue} />
           <View className="ml-auto">
-            <Button size="sm" onPress={() => void add()}>
+            <Button size="sm" onPress={add}>
               Add
             </Button>
           </View>

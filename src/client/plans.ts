@@ -5,51 +5,43 @@ import type { Schedule, Todo, Watch } from '@shared/types'
 import { api, humanError } from './api'
 import { host } from './host'
 import { keys } from './queries'
+import { inTurn } from './saving'
 
+type Due = Pick<Todo, 'due' | 'createdAt'>
 /** Todos by when they're due, the ones without a day last, as igor lists them. */
-export const byDue = (a: Todo, b: Todo) => (a.due ?? '9').localeCompare(b.due ?? '9') || a.createdAt.localeCompare(b.createdAt)
+export const byDue = (a: Due, b: Due) => (a.due ?? '9').localeCompare(b.due ?? '9') || a.createdAt.localeCompare(b.createdAt)
 
 export function planActions(qc: QueryClient, agentId: string) {
-  async function change<T>(key: readonly unknown[], edit: (list: T[]) => T[], send: () => Promise<unknown>): Promise<boolean> {
+  /** One of a list: `to` is what's new about it, or all of one that comes back; null: it goes. */
+  async function change<T extends { id: string }>(key: readonly unknown[], id: string, to: Partial<T> | null, send: () => Promise<unknown>): Promise<boolean> {
     await qc.cancelQueries({ queryKey: key })
-    const before = qc.getQueryData<T[]>(key)
-    if (before) qc.setQueryData(key, edit(before))
+    const was = qc.getQueryData<T[]>(key)?.find((x) => x.id === id) ?? null
+    const put = (it: T | null) =>
+      qc.setQueryData<T[]>(key, (list) => {
+        const at = list?.findIndex((x) => x.id === id) ?? 0
+        return list?.toSpliced(at < 0 ? list.length : at, 1, ...(it ? [it] : []))
+      })
+    put(to && ({ ...was, ...to } as T))
     try {
-      await send()
+      await inTurn(key, send, () => void qc.invalidateQueries({ queryKey: key }))
       return true
     } catch (e) {
-      qc.setQueryData(key, before)
+      put(was)
       host.error(humanError(e))
       return false
-    } finally {
-      void qc.invalidateQueries({ queryKey: key })
     }
   }
-  const without =
-    <T extends { id: string }>(gone: T) =>
-    (list: T[]) =>
-      list.filter((x) => x.id !== gone.id)
-  const back =
-    <T extends { id: string }>(it: T) =>
-    (list: T[]) =>
-      list.some((x) => x.id === it.id) ? list : [...list, it]
-  const replace = (it: Todo, patch: Partial<Todo>) => (list: Todo[]) => list.map((t) => (t.id === it.id ? { ...t, ...patch } : t))
 
   const [schedules, watches, todos] = [keys.schedules(agentId), keys.watches(agentId), keys.todos(agentId)]
 
   return {
     async removeSchedule(s: Schedule) {
-      if (await change(schedules, without(s), () => api.deleteSchedule(s.id))) host.undo(`Deleted “${s.title}”`, () => void change(schedules, back(s), () => api.setSchedule(s.id, !s.paused)))
+      if (await change(schedules, s.id, null, () => api.deleteSchedule(s.id))) host.undo(`Deleted “${s.title}”`, () => void change(schedules, s.id, s, () => api.setSchedule(s.id, !s.paused)))
     },
     async removeWatch(w: Watch) {
-      if (await change(watches, without(w), () => api.deleteWatch(w.id))) host.undo(`Deleted “${w.description}”`, () => void change(watches, back(w), () => api.restoreWatch(w.id)))
+      if (await change(watches, w.id, null, () => api.deleteWatch(w.id))) host.undo(`Deleted “${w.description}”`, () => void change(watches, w.id, w, () => api.restoreWatch(w.id)))
     },
-    setSchedule: (s: Schedule, on: boolean) =>
-      change<Schedule>(
-        schedules,
-        (list) => list.map((x) => (x.id === s.id ? { ...x, paused: !on } : x)),
-        () => api.setSchedule(s.id, on),
-      ),
+    setSchedule: (s: Schedule, on: boolean) => change<Schedule>(schedules, s.id, { paused: !on }, () => api.setSchedule(s.id, on)),
     async runSchedule(s: Schedule) {
       try {
         await api.runSchedule(s.id)
@@ -59,20 +51,16 @@ export function planActions(qc: QueryClient, agentId: string) {
       await qc.invalidateQueries({ queryKey: keys.tasks(agentId) })
     },
 
-    async addTodo(todo: { text: string; due: string | null }) {
-      const t: Todo = { id: `new-${Date.now()}`, agentId, done: false, doneAt: null, createdAt: new Date().toISOString(), ...todo }
-      return change(todos, back(t), () => api.addTodo(agentId, todo))
-    },
     changeTodo(t: Todo, patch: TodoPatch) {
       const doneAt = patch.done === undefined ? t.doneAt : patch.done ? new Date().toISOString() : null
-      return change(todos, replace(t, { ...patch, doneAt }), () => api.updateTodo(t.id, patch))
+      return change<Todo>(todos, t.id, { ...patch, doneAt }, () => api.updateTodo(t.id, patch))
     },
     async removeTodo(t: Todo) {
       const again = async () => {
-        const it = await api.addTodo(agentId, { text: t.text, due: t.due })
-        if (t.done) await api.updateTodo(it.id, { done: true })
+        await api.addTodo(agentId, { id: t.id, text: t.text, due: t.due })
+        if (t.done) await api.updateTodo(t.id, { done: true })
       }
-      if (await change(todos, without(t), () => api.deleteTodo(t.id))) host.undo(`Deleted “${t.text}”`, () => void change(todos, back(t), again))
+      if (await change(todos, t.id, null, () => api.deleteTodo(t.id))) host.undo(`Deleted “${t.text}”`, () => void change(todos, t.id, t, again))
     },
   }
 }

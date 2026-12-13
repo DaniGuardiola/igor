@@ -6,7 +6,7 @@ import { ownerTimezone } from '../../owner'
 import { runNow, schedulerStore } from '../../scheduler/scheduler'
 import { cleanDue } from '../../scheduler/time'
 import type { Services } from '../../services'
-import { agentOr404, HttpError, json, notFound } from './common'
+import { agentOr404, HttpError, json, madeId, notFound } from './common'
 
 const text = z.string().trim().min(1, 'A todo has 1 to 500 characters.').max(500, 'A todo has 1 to 500 characters.')
 const due = z
@@ -62,9 +62,12 @@ export function planRoutes(api: Hono, s: Services) {
   })
   api.post('/agents/:id/todos', async (c) => {
     const agent = agentOr404(s, c.req.param('id'))
-    const todo = schedulerStore.addTodo(agent.id, await json(c.req, z.object({ text, due })))
+    const todo = await json(c.req, z.object({ id: madeId.optional(), text, due }))
+    const before = todo.id && schedulerStore.getTodo(todo.id)
+    if (before) return c.json(before)
+    const added = schedulerStore.addTodo(agent.id, todo)
     plansChanged(agent.id)
-    return c.json(todo, 201)
+    return c.json(added, 201)
   })
   api.patch('/todos/:id', async (c) => {
     const todo = schedulerStore.updateTodo(c.req.param('id'), await json(c.req, z.object({ text: text.optional(), due, done: z.boolean().optional() })))

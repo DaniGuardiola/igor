@@ -9,13 +9,10 @@ import { getFile } from '../../files'
 import type { Services, Span } from '../../services'
 import { runStartSeq } from '../../threads/threads'
 import { frame, sseResponse } from '../sse'
-import { agentOr404, HttpError, json, threadOr404 } from './common'
+import { agentOr404, HttpError, json, madeId, threadOr404 } from './common'
 
 const postMessageSchema = z.object({
-  id: z
-    .string()
-    .regex(/^[a-z0-9-]{8,64}$/, 'That isn’t a message id.')
-    .optional(),
+  id: madeId.optional(),
   text: z.string().max(100_000).default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
 })

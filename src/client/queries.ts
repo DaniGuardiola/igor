@@ -3,6 +3,7 @@ import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, u
 import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
 import { api, humanError, isUnreachable } from './api'
 import { host } from './host'
+import { saved } from './saving'
 import { theirsIn } from './typed'
 
 export const queryClient = new QueryClient({
@@ -132,9 +133,12 @@ export const useAgentDetail = (id: string | undefined) => useQuery({ queryKey: k
 export const useThreadMeta = (id: string | undefined) => useQuery({ ...threadQuery(id ?? ''), enabled: !!id })
 
 export const useTasks = (agentId: string | undefined, of?: string) => useQuery({ ...tasksQuery(agentId ?? '', of), enabled: !!agentId })
-export const useSchedules = (agentId: string | undefined) => useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => api.schedules(agentId!), enabled: !!agentId })
-export const useWatches = (agentId: string | undefined) => useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => api.watches(agentId!), enabled: !!agentId })
-export const useTodos = (agentId: string | undefined) => useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => api.todos(agentId!), enabled: !!agentId })
+export const useSchedules = (agentId: string | undefined) =>
+  useQuery({ queryKey: keys.schedules(agentId ?? ''), queryFn: () => saved(keys.schedules(agentId!)).then(() => api.schedules(agentId!)), enabled: !!agentId })
+export const useWatches = (agentId: string | undefined) =>
+  useQuery({ queryKey: keys.watches(agentId ?? ''), queryFn: () => saved(keys.watches(agentId!)).then(() => api.watches(agentId!)), enabled: !!agentId })
+export const useTodos = (agentId: string | undefined) =>
+  useQuery({ queryKey: keys.todos(agentId ?? ''), queryFn: () => saved(keys.todos(agentId!)).then(() => api.todos(agentId!)), enabled: !!agentId })
 export const useApprovals = (agentId: string | undefined) => useQuery({ ...approvalsQuery(agentId ?? ''), enabled: !!agentId })
 
 /** Messages with these words; nothing under two characters. What was found stays while the next words are looked for. */

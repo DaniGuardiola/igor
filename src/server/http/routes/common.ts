@@ -69,6 +69,9 @@ export function threadOr404(s: Services, id: string): Thread {
   return thread
 }
 
+/** an id an app made for what it sends, so that sent twice it's there once */
+export const madeId = z.string().regex(/^[a-z0-9-]{8,64}$/, 'That isn’t an id.')
+
 /** the number of the step an answer is for (connecting something) */
 export const stepNumber = z.number().int().positive()
 
