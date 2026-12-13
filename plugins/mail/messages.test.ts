@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupIds, mailEvent, parseId } from '.'
+import { groupIds, mailEvent, parseId } from './box'
 
 test('mail ids parse and group by folder', () => {
   assert.deepEqual(parseId('INBOX:12'), { folder: 'INBOX', uid: 12 })
@@ -22,6 +22,7 @@ test('mail ids parse and group by folder', () => {
 test('mailEvent summarises new mail and ignores own address', () => {
   const headers = Buffer.from('References: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n')
   const ev = mailEvent(
+    'mail',
     {
       uid: 9,
       envelope: { from: [{ name: 'Zoë Müller', address: 'Zoe@Example.com' }], to: [{ address: 'me@example.com' }], subject: 'Friday dinner', messageId: '<m@x>' },
@@ -36,6 +37,6 @@ test('mailEvent summarises new mail and ignores own address', () => {
   assert.equal(ev.data.id, 'All Mail:9')
   assert.equal(ev.data.fromAddress, 'zoe@example.com')
   assert.deepEqual(ev.data.references, ['<a@x>', '<b@x>'])
-  assert.equal(mailEvent({ uid: 10, envelope: { from: [{ address: 'ME@example.com' }], subject: 'x' } }, 'All Mail', 'me@example.com'), null)
-  assert.equal(mailEvent({ uid: 11, envelope: {} }, 'All Mail', 'me@example.com'), null)
+  assert.equal(mailEvent('mail', { uid: 10, envelope: { from: [{ address: 'ME@example.com' }], subject: 'x' } }, 'All Mail', 'me@example.com'), null)
+  assert.equal(mailEvent('mail', { uid: 11, envelope: {} }, 'All Mail', 'me@example.com'), null)
 })

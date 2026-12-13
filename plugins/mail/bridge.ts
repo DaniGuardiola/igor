@@ -4,23 +4,10 @@ import { execFile } from 'node:child_process'
 import net from 'node:net'
 import tls from 'node:tls'
 import { apps } from '@server/open-browser'
+import { heard, type Door, type Place } from './box'
 
 export const BRIDGE = { id: 'com.protonmail.bridge', file: 'Proton Mail Bridge' }
 export const HOST = '127.0.0.1'
-
-export interface Door {
-  port: number
-  /** TLS from the start, not after STARTTLS */
-  ssl: boolean
-}
-
-export interface Place {
-  imap: Door
-  /** null: something else has its port */
-  smtp: Door | null
-  /** PEM; the same one for both */
-  certificate: string
-}
 
 /** offline: it's open, but closes its ports while it has no internet (or hasn't opened them yet) */
 export type Missing = 'absent' | 'closed' | 'offline'
@@ -44,20 +31,6 @@ async function ports(): Promise<number[] | null> {
   return null
 }
 
-/** the first thing the other side says, or '' */
-const heard = (s: net.Socket, ms: number) =>
-  new Promise<string>((resolve) => {
-    const done = (text: string) => {
-      clearTimeout(timer)
-      s.off('data', data).off('close', none).off('error', none)
-      resolve(text)
-    }
-    const data = (d: Buffer) => done(d.toString('latin1'))
-    const none = () => done('')
-    const timer = setTimeout(none, ms)
-    s.on('data', data).on('close', none).on('error', none)
-  })
-
 /** What answers there. Nothing secret is said, so the certificate isn't checked yet: this is where igor learns it. */
 async function knock(port: number): Promise<{ kind: 'imap' | 'smtp'; door: Door; certificate: string | null } | null> {
   for (const ssl of [false, true]) {
@@ -78,7 +51,7 @@ async function knock(port: number): Promise<{ kind: 'imap' | 'smtp'; door: Door;
       }
       const raw = s instanceof tls.TLSSocket ? s.getPeerCertificate()?.raw : undefined
       const pem = raw ? `-----BEGIN CERTIFICATE-----\n${raw.toString('base64').replace(/.{64}(?=.)/g, '$&\n')}\n-----END CERTIFICATE-----\n` : null
-      return { kind, door: { port, ssl }, certificate: pem }
+      return { kind, door: { host: HOST, port, ssl }, certificate: pem }
     } finally {
       s.destroy()
     }
