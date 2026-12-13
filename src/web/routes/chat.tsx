@@ -73,7 +73,6 @@ function Chat({ agent }: { agent: Agent }) {
   const tasks = useTasks(agent.id)
   const { needs, working } = groupTasks(tasks.data ?? [], useAsks(agent.id))
   const activity = threadActivity(thread.state)
-  const reconnecting = thread.streamStatus === 'reconnecting'
 
   const status =
     activity === 'approval'
@@ -82,9 +81,7 @@ function Chat({ agent }: { agent: Agent }) {
         ? { text: 'Needs your hands', className: 'text-warning-foreground' }
         : activity === 'working'
           ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' }
-          : reconnecting
-            ? { text: 'Reconnecting…', className: 'text-muted-foreground' }
-            : null
+          : null
 
   return (
     <div className="relative flex min-h-0 flex-1">

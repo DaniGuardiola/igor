@@ -23,6 +23,8 @@ let store: Map<string, string>
 let told: string[]
 let leave: () => void
 const realFetch = globalThis.fetch
+globalThis.requestAnimationFrame = (draw) => Number(setTimeout(draw, 16))
+globalThis.cancelAnimationFrame = (n) => clearTimeout(n)
 
 const message = (id: string, role: Message['role'] = 'assistant', runId: string | null = null): Message => {
   mock.timers.tick(1)
@@ -97,8 +99,7 @@ beforeEach(async () => {
   setHost({
     address: '',
     headers: () => ({}),
-    // frames don't come while nobody looks, so it draws with timers
-    awake: () => false,
+    awake: () => true,
     onAwake(fn) {
       awake = fn
       return () => {}

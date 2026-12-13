@@ -4,6 +4,7 @@ import { Pressable, View as RNView } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
+import { useConnection } from '@client/connection'
 import { cn } from '@client/format'
 import { back, haptic } from './actions'
 import { Button, Icon, Press, Text, View } from './base'
@@ -124,12 +125,17 @@ export const Empty = ({ icon, title, children }: { icon?: ReactNode; title: stri
   </View>
 )
 
-/** What should be here didn’t come. */
-export const LoadError = ({ text, onRetry, loading }: { text: string; onRetry: () => void; loading?: boolean }) => (
-  <View className="items-center gap-3 px-6 py-10">
-    <Text className="text-center text-[14px] text-muted-foreground">{text}</Text>
-    <Button variant="outline" size="sm" onPress={onRetry} loading={loading}>
-      Try again
-    </Button>
-  </View>
-)
+/** What should be here didn’t come. While igor can’t be reached there’s nothing to press: it comes by itself. */
+export function LoadError({ text, onRetry, loading }: { text: string; onRetry: () => void; loading?: boolean }) {
+  const isAway = useConnection() === 'away'
+  return (
+    <View className="items-center gap-3 px-6 py-10">
+      <Text className="text-center text-[14px] text-muted-foreground">{text}</Text>
+      {isAway ? null : (
+        <Button variant="outline" size="sm" onPress={onRetry} loading={loading}>
+          Try again
+        </Button>
+      )}
+    </View>
+  )
+}

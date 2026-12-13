@@ -175,5 +175,6 @@ Without igor, [age](https://age-encryption.org) opens a backup with the recovery
   choose the other provider in its settings.
 - **A connector doesn't work:** its page says why, with a button for what helps. Often an app is closed, like Proton Mail Bridge or
   Beeper. What each one needs is in [Connectors](connectors.md).
+- **“Reconnecting…”:** igor can't be reached right now. What you see is from before, and it goes on by itself as soon as igor is back.
 - **Nothing answers at all:** the menu bar icon, or `igor status` in a terminal, says what igor is doing.
   More in the README, under [Troubleshooting](../README.md#troubleshooting).

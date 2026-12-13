@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowDown, RefreshCw, Upload } from 'lucide-react'
+import { ArrowDown, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Agent } from '@shared/types'
@@ -10,7 +10,7 @@ import { isHello, isMine } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import { Button } from '../ui/button'
-import { Skeleton } from '../ui/misc'
+import { LoadError, Skeleton } from '../ui/misc'
 import { Spinner } from '../ui/spinner'
 import { Composer, type ComposerHandle } from './composer'
 import { ReplyTo, WebFrame } from './message-frame'
@@ -21,12 +21,11 @@ interface ThreadViewProps {
   thread: ThreadController
   threadId: string
   agent: Agent
-  readOnly?: boolean
   empty?: ReactNode
   composerRef?: RefObject<ComposerHandle | null>
 }
 
-export function ThreadView({ thread, threadId, agent, readOnly, empty, composerRef }: ThreadViewProps) {
+export function ThreadView({ thread, threadId, agent, empty, composerRef }: ThreadViewProps) {
   const { state, pending, found, latest, markRead, loadOlder, loadNewer } = thread
   const items = useTimeline(thread, agent.id)
   const isEmpty = state.loaded && items.length === 0
@@ -55,13 +54,13 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
   const top = useInView(scroller, loadOlder, state.hasMore && state.messages[0]?.id)
   const bottom = useInView(scroller, loadNewer, state.hasNewer && state.messages.at(-1)?.id)
 
-  const isDragging = useDrop((files) => composer.current?.addFiles(files), !readOnly)
+  const isDragging = useDrop((files) => composer.current?.addFiles(files))
 
   const files = useMemo<FileToSee[]>(
     () => [...state.messages.flatMap((m) => m.parts), ...(state.live?.parts ?? [])].flatMap((p) => (p.type === 'file' ? [{ url: api.fileUrl(p.fileId), name: p.name, mime: p.mime }] : [])),
     [state.messages, state.live?.parts],
   )
-  const actions = useMemo(() => ({ reply: readOnly ? null : (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }), [readOnly, composer, agent.name])
+  const actions = useMemo(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }), [composer, agent.name])
   const last = useMemo(() => {
     const mine = [...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].findLast(isMine)
     return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
@@ -84,12 +83,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
           <div ref={content} className="mx-auto w-full max-w-[740px] px-4 pb-6 sm:px-6">
             <div ref={top} />
             {thread.loadError ? (
-              <div className="flex flex-col items-center gap-3 py-24 text-center">
-                <p className="text-[14px] text-muted-foreground">{thread.loadError}</p>
-                <Button variant="outline" size="sm" onClick={thread.reload}>
-                  <RefreshCw /> Try again
-                </Button>
-              </div>
+              <LoadError text={thread.loadError} onRetry={thread.reload} className="py-24" />
             ) : !state.loaded ? (
               <LoadingSkeleton />
             ) : isEmpty ? (
@@ -117,7 +111,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
               className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
-              style={{ bottom: readOnly ? 16 : 'calc(var(--composer-h, 120px) + 12px)' }}
+              style={{ bottom: 'calc(var(--composer-h, 120px) + 12px)' }}
             >
               <Button
                 variant="outline"
@@ -137,20 +131,18 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
           ) : null}
         </AnimatePresence>
 
-        {!readOnly ? (
-          <ComposerDock>
-            <Composer
-              key={threadId}
-              ref={composer}
-              threadId={threadId}
-              running={running}
-              placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
-              last={last}
-              onSend={thread.send}
-              onStop={thread.interrupt}
-            />
-          </ComposerDock>
-        ) : null}
+        <ComposerDock>
+          <Composer
+            key={threadId}
+            ref={composer}
+            threadId={threadId}
+            running={running}
+            placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
+            last={last}
+            onSend={thread.send}
+            onStop={thread.interrupt}
+          />
+        </ComposerDock>
 
         <AnimatePresence>
           {isDragging ? (
@@ -197,8 +189,8 @@ function useInView(root: RefObject<HTMLElement | null>, load: () => void, at: st
   return ref
 }
 
-/** Files can be let go anywhere over the page. Nothing happens with them where nothing can be written, instead of the browser opening them. */
-function useDrop(add: (files: File[]) => void, canAdd: boolean) {
+/** Files can be let go anywhere over the page. */
+function useDrop(add: (files: File[]) => void) {
   const [over, setOver] = useState(false)
   const latest = useRef(add)
   useEffect(() => void (latest.current = add))
@@ -223,32 +215,35 @@ function useDrop(add: (files: File[]) => void, canAdd: boolean) {
       on('dragleave', () => setOver((inside = Math.max(0, inside - 1)) > 0)),
       on('dragover', (e) => {
         e.preventDefault()
-        e.dataTransfer!.dropEffect = canAdd ? 'copy' : 'none'
+        e.dataTransfer!.dropEffect = 'copy'
       }),
       on('drop', (e) => {
         e.preventDefault()
         inside = 0
         setOver(false)
         const files = Array.from(e.dataTransfer!.files)
-        if (canAdd && files.length) latest.current(files)
+        if (files.length) latest.current(files)
       }),
     ]
     return () => offs.forEach((off) => off())
-  }, [canAdd])
-  return over && canAdd
+  }, [])
+  return over
 }
 
-/** Bottom dock for the composer; publishes its height for the jump button. */
+/** Bottom dock for the composer; publishes its height for the jump button and the toasts (main.tsx). */
 function ComposerDock({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const ro = new ResizeObserver(() => {
-      el.parentElement?.style.setProperty('--composer-h', `${el.offsetHeight}px`)
+      document.documentElement.style.setProperty('--composer-h', `${el.offsetHeight}px`)
     })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      document.documentElement.style.removeProperty('--composer-h')
+    }
   }, [])
   return (
     <div ref={ref} className="relative shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">

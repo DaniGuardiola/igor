@@ -10,8 +10,8 @@ import { Button, buttonVariants } from '../ui/button'
 import { Dialog } from '../ui/dialog'
 import { Tooltip } from '../ui/tooltip'
 
-/** Answers a message; null: nothing can be written in this chat. */
-export const ReplyTo = createContext<{ reply: ((to: Reply) => void) | null; agentName: string }>({ reply: null, agentName: '' })
+/** Answers a message. */
+export const ReplyTo = createContext<{ reply: (to: Reply) => void; agentName: string }>({ reply: () => {}, agentName: '' })
 
 const LONG = 450
 
@@ -80,7 +80,7 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
       () => toast.error('Couldn’t copy that.'),
     )
   const actions: Action[] = [
-    ...(reply ? [{ label: 'Reply', icon: ReplyIcon, run: () => reply({ who: mine ? 'You' : (from ?? agentName), text: words }) }] : []),
+    { label: 'Reply', icon: ReplyIcon, run: () => reply({ who: mine ? 'You' : (from ?? agentName), text: words }) },
     ...(hasText ? [{ label: 'Copy', icon: copied ? Check : Copy, run: () => void copy() }] : []),
     ...(files.length === 1 ? [{ label: 'Save', icon: Download, href: api.fileUrl(files[0].fileId), name: files[0].name }] : []),
   ]

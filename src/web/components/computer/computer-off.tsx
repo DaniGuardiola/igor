@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { ComputerStatus } from '@shared/types'
 import { Button } from '@web/components/ui/button'
+import { LoadError } from '@web/components/ui/misc'
 import { api, humanError } from '@client/api'
 import { keys } from '@client/queries'
 import { cn } from '@client/format'
@@ -37,6 +38,8 @@ export function StartComputerButton({ status, size, className }: { status: Compu
 }
 
 export function ComputerOff({ status: c, error, className }: { status: ComputerStatus | undefined; error: unknown; className?: string }) {
+  const qc = useQueryClient()
+  if (!c && error) return <LoadError text={humanError(error)} onRetry={() => void qc.refetchQueries({ queryKey: keys.computer })} className={cn('h-full justify-center bg-muted/40', className)} />
   // a first start takes minutes: the steps and the download's progress
   if (c?.setup && c.setup.step !== 'start')
     return (
@@ -51,7 +54,7 @@ export function ComputerOff({ status: c, error, className }: { status: ComputerS
       </span>
       <div>
         <p className="text-[16px] font-medium">{c?.state === 'starting' ? 'The computer is waking up…' : c?.state === 'unavailable' ? "The computer can't run right now" : 'The computer is off'}</p>
-        <p className="mt-1 max-w-sm text-[14px] break-words text-muted-foreground">{c?.detail ?? (error ? humanError(error) : 'It starts by itself when an assistant needs it.')}</p>
+        <p className="mt-1 max-w-sm text-[14px] break-words text-muted-foreground">{c?.detail ?? 'It starts by itself when an assistant needs it.'}</p>
       </div>
       <StartComputerButton status={c} />
     </div>

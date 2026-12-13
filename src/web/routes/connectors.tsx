@@ -9,7 +9,7 @@ import { ConnectApp, ConnectDialog, FixButton } from '@web/components/setup/conn
 import { PageHeader } from '@web/components/shell/app-shell'
 import { connectorTone } from '@web/components/status'
 import { Button } from '@web/components/ui/button'
-import { Empty, Skeleton } from '@web/components/ui/misc'
+import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
 import { Pill } from '@web/components/ui/pill'
 import { Switch } from '@web/components/ui/switch'
 import { humanError } from '@client/api'
@@ -53,7 +53,7 @@ export function ConnectorsPage() {
               ))}
             </div>
           ) : connectors.error ? (
-            <Empty title="Couldn't load connectors">{humanError(connectors.error)}</Empty>
+            <LoadError text={humanError(connectors.error)} onRetry={connectors.refetch} loading={connectors.isFetching} />
           ) : connectors.data?.length === 0 ? (
             <Empty title="No connectors yet" />
           ) : (

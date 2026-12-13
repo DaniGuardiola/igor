@@ -9,8 +9,11 @@ import type { Takeover } from '@shared/types'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { NO_VIEW, VIEW_FRAME } from '@web/components/computer/view'
+import { Reconnecting } from '@web/components/shell/reconnecting'
 import { Logo } from '@web/components/shell/logo'
-import { api, humanError } from '@client/api'
+import { LoadError } from '@web/components/ui/misc'
+import { useThemeColor } from '@web/lib/theme'
+import { api, ApiError, humanError } from '@client/api'
 import { keys, useAgents, useComputer } from '@client/queries'
 import { Splash } from './index-redirect'
 
@@ -25,7 +28,16 @@ export function TakeoverPage() {
   const [collapsed, setCollapsed] = useState(false)
   const [finished, setFinished] = useState<Takeover['status'] | null>(null)
 
-  if (takeover.error) return <Finished title="This link doesn't work anymore" body={humanError(takeover.error)} />
+  const gone = takeover.error instanceof ApiError && takeover.error.status === 404
+  useThemeColor(takeover.data && !gone && !finished ? '#0e0e0e' : null)
+
+  if (gone) return <Finished title="This link doesn’t work anymore" body={humanError(takeover.error)} />
+  if (!takeover.data && takeover.error)
+    return (
+      <div className="flex min-h-dvh flex-col justify-center">
+        <LoadError text={humanError(takeover.error)} onRetry={takeover.refetch} loading={takeover.isFetching} />
+      </div>
+    )
   if (!takeover.data) return <Splash />
 
   const t = takeover.data
@@ -69,6 +81,7 @@ export function TakeoverPage() {
           <p className="max-w-md px-6 text-center">{computer.error ? humanError(computer.error) : computer.data ? NO_VIEW : 'Connecting to the computer…'}</p>
         </div>
       )}
+      <Reconnecting className="absolute inset-x-0 bottom-[max(16px,env(safe-area-inset-bottom))]" />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-[max(10px,env(safe-area-inset-top))]">
         <motion.div
           layout

@@ -4,8 +4,9 @@ import type { UploadedFile } from '@shared/api'
 import { emptyThread, LIVE_PREFIX, threadReducer, type ThreadAction, type ThreadState } from '@shared/thread-reducer'
 import type { ThreadEvent } from '@shared/types'
 import { api, ApiError, humanError } from './api'
+import { whenBack } from './connection'
 import { host } from './host'
-import { openStream, type Stream, type StreamStatus } from './stream'
+import { openStream, type Stream } from './stream'
 
 const PAGE = 40
 /** away for longer: the messages are read again, instead of everything that happened meanwhile */
@@ -30,7 +31,6 @@ export interface ChatView {
   always: string[]
   /** on its way to igor, or not back from it yet */
   pending: PendingMessage[]
-  streamStatus: StreamStatus
   loadError: string | null
   loadingOlder: boolean
   loadingNewer: boolean
@@ -43,7 +43,7 @@ export interface ChatOptions {
 }
 
 export class Chat {
-  private view: ChatView = { state: emptyThread, found: null, always: [], pending: [], streamStatus: 'connecting', loadError: null, loadingOlder: false, loadingNewer: false }
+  private view: ChatView = { state: emptyThread, found: null, always: [], pending: [], loadError: null, loadingOlder: false, loadingNewer: false }
   private watchers = new Set<() => void>()
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
@@ -177,6 +177,7 @@ export class Chat {
         return this.load()
       }
       this.set({ loadError: humanError(e) })
+      whenBack(() => visit === this.visit && this.view.loadError && this.reload())
     }
   }
   reload = () => void this.load()
@@ -215,7 +216,6 @@ export class Chat {
         if (this.isStale || away > AWAY) await this.readAgain()
         return api.streamPath(this.id, this.seq)
       },
-      onStatus: (streamStatus) => this.set({ streamStatus }),
       onEvent: (data, name) => {
         if (name === 'reset') {
           this.isStale = true

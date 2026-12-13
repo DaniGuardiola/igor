@@ -16,6 +16,28 @@ export function applyTheme() {
   const pref = getPref()
   const dark = pref === 'dark' || (pref === 'system' && media().matches)
   document.documentElement.classList.toggle('dark', dark)
+  colorBars()
+}
+
+/** what the page has at its top, when that isn't the app's background */
+let own: string | null = null
+
+/** The phone's status bar and the browser's own bars go with the page. index.html does the same before the first paint. */
+function colorBars() {
+  const dark = document.documentElement.classList.contains('dark')
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', own ?? (dark ? '#131311' : '#fafaf9'))
+}
+
+/** For a page with a color of its own up there; null: it hasn't. */
+export function useThemeColor(color: string | null) {
+  useEffect(() => {
+    own = color
+    colorBars()
+    return () => {
+      own = null
+      colorBars()
+    }
+  }, [color])
 }
 
 export function setThemePref(pref: ThemePref) {

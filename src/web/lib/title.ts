@@ -1,9 +1,20 @@
 import { useEffect } from 'react'
 
-/** What the browser’s tab and its history call this page. */
+// "(2) Juniper": how many want something (lib/attention.ts), then what the page calls itself, or else what its address says.
+const parts = { news: '', page: undefined as string | undefined, address: undefined as string | undefined }
+
+function set(part: Partial<typeof parts>) {
+  Object.assign(parts, part)
+  document.title = parts.news + (parts.page ?? parts.address ?? 'igor')
+}
+
+/** What the browser’s tab and its history call this page. Most are named by their address (shell/page-title.tsx). */
 export function useTitle(text: string | undefined) {
   useEffect(() => {
-    document.title = text ? `${text} · igor` : 'igor'
-    return () => void (document.title = 'igor')
+    set({ page: text })
+    return () => set({ page: undefined })
   }, [text])
 }
+
+export const useAddressTitle = (address: string | undefined) => useEffect(() => set({ address }), [address])
+export const useTitleNews = (count: number) => useEffect(() => set({ news: count ? `(${count}) ` : '' }), [count])

@@ -3,6 +3,8 @@
 import AppKit
 import SystemConfiguration
 
+struct Assistant: Decodable, Equatable { var name: String, slug: String }
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let home = Home.current
     private lazy var client = Client(home: home)
@@ -33,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// each before one of the stop items
     private let stopSeparators = [NSMenuItem.separator(), NSMenuItem.separator()]
     private let updateMenuItem = NSMenuItem(title: "", action: #selector(installUpdate), keyEquivalent: "")
+    /// the assistants are at its end
+    private let goMenu = NSMenu(title: "Go")
+    private var assistants: [Assistant] = []
 
     private let defaults = UserDefaults.standard
     private static let chosen = "igor"
@@ -264,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         defaults.set(choice.saved, forKey: Self.chosen)
         unread = Unread()
         notices.withdrawAll()
+        list([])
         wanted = path
         main.leavePage()
         follow(choice)
@@ -393,7 +399,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         notices.show(tell)
         notices.withdraw(over)
         updateMenu()
+        if let igor, let connection = igor.connection { client.assistants(connection) { [self] in if let now = $0, igor === self.igor { list(now) } } }
     }
+
+    /// In the Go menu, in their order: ⌘1 is the first one.
+    private func list(_ now: [Assistant]) {
+        if now == assistants { return }
+        for item in goMenu.items where item.action == #selector(openAssistant) { goMenu.removeItem(item) }
+        for (i, assistant) in now.enumerated() {
+            let item = NSMenuItem(title: assistant.name, action: #selector(openAssistant), keyEquivalent: i < 9 ? "\(i + 1)" : "")
+            item.representedObject = "/a/" + assistant.slug
+            goMenu.addItem(item)
+        }
+        assistants = now
+    }
+
+    @objc private func openAssistant(_ item: NSMenuItem) { if let path = item.representedObject as? String { openPage(path) } }
 
     @objc private func openNews() { if let news = unread.first { openPage(news.path) } }
 
@@ -525,6 +546,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let window = menu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:)))])
         let help = menu("Help", [item("igor Help", #selector(openHelp)), logsMenuItem])
+        goMenu.items = [
+            item("Go To…", #selector(search), "k"), .separator(), item("Back", #selector(goBack), "["), item("Forward", #selector(goForward), "]"), .separator(),
+            item("Connectors", #selector(openConnectors)), item("Computer", #selector(openComputer)), .separator(),
+        ]
+        let go = NSMenuItem()
+        go.submenu = goMenu
         let bar = NSMenu()
         bar.items = [
             menu("igor", first),
@@ -540,11 +567,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 item("Actual Size", #selector(actualSize), "0"), item("Zoom In", #selector(zoomIn), "+"), item("Zoom Out", #selector(zoomOut), "-"), .separator(),
                 item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
             ]),
-            menu("Go", [
-                item("Go To…", #selector(search), "k"), .separator(), item("Back", #selector(goBack), "["), item("Forward", #selector(goForward), "]"), .separator(),
-                item("Connectors", #selector(openConnectors)), item("Computer", #selector(openComputer)),
-            ]),
-            window, help,
+            go, window, help,
         ]
         NSApp.windowsMenu = window.submenu
         NSApp.helpMenu = help.submenu
@@ -553,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(openSettings), #selector(openCommandSettings), #selector(newAssistant), #selector(openConnectors), #selector(openComputer), #selector(openInBrowser), #selector(chooseAnother),
+        case #selector(openSettings), #selector(openCommandSettings), #selector(newAssistant), #selector(openConnectors), #selector(openComputer), #selector(openAssistant), #selector(openInBrowser), #selector(chooseAnother),
             #selector(showLogs), #selector(stopIgor), #selector(startIgor): return igor != nil
         case #selector(reloadPage), #selector(goBack), #selector(goForward): return hasWindow && isThere && !main.isChoosing
         case #selector(toggleSidebar), #selector(search): return hasWindow && isThere && !main.isChoosing && !main.browser.signIn.isOpen
@@ -569,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func actualSize() { main.actualSize() }
     @objc private func openSettings() { openPage("/settings") }
     /// what it does, and the button for it
-    @objc private func openCommandSettings() { openPage("/settings#machine") }
+    @objc private func openCommandSettings() { openPage("/settings/machine") }
     @objc private func openConnectors() { openPage("/connectors") }
     @objc private func openComputer() { openPage("/computer") }
     @objc private func newAssistant() { openPage("/new") }

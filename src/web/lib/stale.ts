@@ -3,8 +3,12 @@
 const KEY = 'igor.reloadedAt'
 const PAUSE = 60_000
 
-/** what browsers and Vite say when a part of the app can't be loaded */
-export const isMissingPart = (error: unknown) => error instanceof Error && /dynamically imported module|importing a module script failed|unable to preload css/i.test(error.message)
+/** a page's code couldn't be loaded (router.tsx) */
+export class MissingPart extends Error {}
+
+/** that, or what browsers and Vite say when a part of the app can't be loaded */
+export const isMissingPart = (error: unknown) =>
+  error instanceof MissingPart || (error instanceof Error && /dynamically imported module|importing a module script failed|unable to preload css/i.test(error.message))
 
 /** May the page load itself again? Once a minute at most. */
 export function mayReload(storage: Pick<Storage, 'getItem' | 'setItem'> | null, now = Date.now()): boolean {
