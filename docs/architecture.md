@@ -473,8 +473,8 @@ until the owner picks one.
 - The live view is served only on origins of its own (`127.0.0.1:7430` with the local key,
   `computer.viewOrigin` behind Access), never on igor's, because the agents control what the container
   serves. Cookies don't separate ports, so igor also refuses requests that another origin's page makes
-  (`Sec-Fetch-Site`, `Origin`) and can't be framed (`frame-ancestors 'none'`), and its cookies are
-  stripped before anything reaches the container. The frame it is in is sandboxed (`components/computer/view.ts`):
+  (`Sec-Fetch-Site`, `Origin`), also for a frame, and its page can't be framed (`frame-ancestors 'none'`) and runs only its own scripts
+  (`script-src`). Its cookies are stripped before anything reaches the container, and the container can neither set nor clear them. The frame it is in is sandboxed (`components/computer/view.ts`):
   what the container serves can't open windows or take the page somewhere else.
 - The container's own server for its screen (`computer.streamPort`, 7431) gives whoever gets in a keyboard and the files
   shared with it, and any account or web page on the Mac can reach the port. So it wants a password that only igor has
@@ -498,12 +498,17 @@ Cloudflare Tunnel and put Cloudflare Access in front of it:
    `http://127.0.0.1:7420`. Add a second hostname for the computer's live view, e.g.
    `igor-computer.example.com`, pointing at the same port. (Keep both one level under your domain:
    Cloudflare's free certificate doesn't cover `computer.igor.example.com`.)
-2. Create one Access application covering both hostnames, with a policy that only lets you in. Both
-   share its audience (AUD) tag.
+2. Create one Access application covering both hostnames, with a policy that only lets you in and **HttpOnly** switched on (it is
+   off in a new one). Both share its audience (AUD) tag, so the sign-in of the screen's host opens igor, too, and the page there is
+   the assistants': without HttpOnly a script in it can read that cookie. The page tells igor when it can (`computer/view-extras.ts`),
+   and Settings says so.
+   Or make two applications, one for each. igor then takes each one's sign-in only on its own host (`access.viewAud`), but the screen
+   wants a sign-in of its own, which browsers that block third-party cookies don't allow in igor's page before you opened the
+   screen's address once by itself.
 3. In Settings → Web access (`src/server/web-access.ts`), enter the address, and the one for the live view under
    **More**. Access's answer to a stranger names the team and the application, so the audience tag is only asked for when it
    doesn't (`POST /api/web-access/look`). They are `publicUrl`, `access.teamDomain` (with the scheme: it is the JWT
-   issuer), `access.aud` and `computer.viewOrigin` in `settings.json`, and count at once.
+   issuer), `access.aud`, `access.viewAud` (empty with one application) and `computer.viewOrigin` in `settings.json`, and count at once.
    All or none: without Access igor answers nobody from outside, so half of them is refused. The page asks the
    addresses like a stranger would: Access has to answer with its sign-in for that very application. Whether the
    tunnel reaches igor is known when somebody came through it ("Last opened").

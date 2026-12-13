@@ -3,20 +3,23 @@ import { test } from 'node:test'
 import type { RemoteAccess } from '@shared/types'
 import { ensureHome, settings } from './config'
 import { openDb } from './db'
-import { checkRemoteAccess, cleanRemoteAccess, lookAtRemoteAccess, noteVisit, saveRemoteAccess, webAccess } from './web-access'
+import { checkRemoteAccess, cleanRemoteAccess, lookAtRemoteAccess, noteScreenReads, noteVisit, saveRemoteAccess, webAccess } from './web-access'
 
 ensureHome()
 openDb()
 const AUD = 'ab'.repeat(32)
-const good: RemoteAccess = { publicUrl: 'https://igor.example.com', teamDomain: 'https://my-team.cloudflareaccess.com', aud: AUD, viewUrl: 'https://igor-computer.example.com' }
-const none: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewUrl: '' }
+const good: RemoteAccess = { publicUrl: 'https://igor.example.com', teamDomain: 'https://my-team.cloudflareaccess.com', aud: AUD, viewAud: '', viewUrl: 'https://igor-computer.example.com' }
+const none: RemoteAccess = { publicUrl: '', teamDomain: '', aud: '', viewAud: '', viewUrl: '' }
+const OTHER = 'cd'.repeat(32)
 
 test('what people copy from Cloudflare works as it is', () => {
   assert.deepEqual(cleanRemoteAccess(good), good)
-  assert.deepEqual(cleanRemoteAccess({ publicUrl: ' igor.example.com/ ', teamDomain: 'my-team', aud: ` ${AUD.toUpperCase()}`, viewUrl: 'Igor-Computer.example.com' }), good)
+  assert.deepEqual(cleanRemoteAccess({ publicUrl: ' igor.example.com/ ', teamDomain: 'my-team', aud: ` ${AUD.toUpperCase()}`, viewAud: '', viewUrl: 'Igor-Computer.example.com' }), good)
   assert.equal(cleanRemoteAccess({ ...good, teamDomain: 'https://my-team.cloudflareaccess.com/' }).teamDomain, good.teamDomain)
   assert.equal(cleanRemoteAccess({ ...good, viewUrl: '' }).viewUrl, '')
   assert.deepEqual(cleanRemoteAccess(none), none)
+  assert.equal(cleanRemoteAccess({ ...good, viewAud: OTHER }).viewAud, OTHER)
+  assert.equal(cleanRemoteAccess({ ...good, viewAud: OTHER, viewUrl: '' }).viewAud, '')
 })
 
 test('what is wrong is said in plain words, and igor is never open to anybody', () => {
@@ -35,7 +38,7 @@ test('what is wrong is said in plain words, and igor is never open to anybody', 
 test('saving counts at once, and starts the visits over', () => {
   assert.deepEqual(webAccess(), { remote: none, lastVisitAt: null })
   saveRemoteAccess(good)
-  assert.deepEqual([settings().publicUrl, settings().access, settings().computer.viewOrigin], [good.publicUrl, { teamDomain: good.teamDomain, aud: AUD }, good.viewUrl])
+  assert.deepEqual([settings().publicUrl, settings().access, settings().computer.viewOrigin], [good.publicUrl, { teamDomain: good.teamDomain, aud: AUD, viewAud: '' }, good.viewUrl])
   noteVisit(Date.UTC(2030, 0, 1))
   assert.deepEqual(webAccess(), { remote: good, lastVisitAt: '2030-01-01T00:00:00.000Z' })
   assert.deepEqual(saveRemoteAccess(none), { remote: none, lastVisitAt: null })
@@ -45,8 +48,8 @@ test('saving counts at once, and starts the visits over', () => {
 test('the check asks like a stranger: Access has to stand in front, for this very application', async () => {
   const login = (o: { team?: string; kid?: string } = {}) =>
     new Response(null, { status: 302, headers: { location: `https://${o.team ?? 'my-team'}.cloudflareaccess.com/cdn-cgi/access/login/igor.example.com?kid=${o.kid ?? AUD}&redirect_url=%2F` } })
-  const check = async (answer: (url: URL) => Response | Error) =>
-    checkRemoteAccess(good, async (url) => {
+  const check = async (answer: (url: URL) => Response | Error, saved = good) =>
+    checkRemoteAccess(saved, async (url) => {
       const u = new URL(url)
       if (u.pathname === '/cdn-cgi/access/certs') return Response.json({ keys: [] })
       const a = answer(u)
@@ -62,6 +65,22 @@ test('the check asks like a stranger: Access has to stand in front, for this ver
   assert.match((await first(() => new Error('no such name'))).text, /doesn’t answer/)
   assert.match((await first(() => login({ team: 'other' }))).text, /another team/)
   assert.match((await first(() => login({ kid: 'cd'.repeat(32) }))).text, /another Access application/)
+  // an application of its own for the screen's address is fine once igor knows it, and mixed up is not
+  const apart = (url: URL) => login({ kid: url.hostname.startsWith('igor-computer') ? OTHER : AUD })
+  assert.deepEqual(
+    (await check(apart)).map((c) => c.ok),
+    [true, false],
+  )
+  assert.deepEqual(
+    (await check(apart, { ...good, viewAud: OTHER })).map((c) => c.ok),
+    [true, true],
+  )
+  // the same sign-in for both, and the screen's page can read it: that is said until it can't, or has its own
+  noteScreenReads(true)
+  assert.match((await check(() => login())).at(-1)!.text, /Switch on HttpOnly .* igor\.example\.com\/cdn-cgi\/access\/logout/)
+  assert.equal((await check(apart, { ...good, viewAud: OTHER })).length, 2)
+  noteScreenReads(false)
+  assert.equal((await check(() => login())).length, 2)
   const gone = await checkRemoteAccess(good, async () => new Response(null, { status: 404 }))
   assert.match(gone[0].text, /doesn’t know the team/)
   assert.deepEqual(await checkRemoteAccess(none), [{ ok: false, text: 'igor has no address on the web yet.' }])
@@ -85,9 +104,10 @@ test('the address is enough: its sign-in page says the rest, and what is wrong i
     /Access isn’t in front of igor\.example\.com/,
   )
   await assert.rejects(look({ viewUrl: 'igor.example.com' }), /address of its own/)
+  assert.equal((await look({ viewUrl: 'view.example.com' }, (h) => (h === 'view.example.com' ? at(h, OTHER) : at(h)))).viewAud, OTHER, 'the screen’s own application')
   await assert.rejects(
-    look({ viewUrl: 'view.example.com' }, (h) => (h === 'view.example.com' ? at(h, 'cd'.repeat(32)) : at(h))),
-    /view\.example\.com belongs to another Access application/,
+    look({ viewUrl: 'view.example.com' }, (h) => (h === 'view.example.com' ? at(h).replace('my-team', 'other') : at(h))),
+    /another team/,
   )
   assert.deepEqual(webAccess().remote, none)
 })

@@ -94,18 +94,21 @@ export const hasLocalKey = (get: HeaderGetter) => {
   return header ? isLocalKey(header) : cookieValues(get('cookie'), LOCAL_KEY_COOKIE).some((v) => isLocalKey(v))
 }
 
+/** where a token is shown: at igor's own address, or at the screen's */
+type Door = 'igor' | 'view'
+
 export interface AccessVerifier {
-  /** the email of whoever signed in; null when the token is missing, invalid, or a service token's (nobody signed in) */
-  verify(token: string | null): Promise<string | null>
+  /** the email of whoever signed in; null when the token is missing, invalid, for another door, or a service token's (nobody signed in) */
+  verify(token: string | null, door?: Door): Promise<string | null>
 }
 
-export function createAccessVerifier(opts?: { teamDomain: string; aud: string; jwks?: JWTVerifyGetKey }): AccessVerifier {
+export function createAccessVerifier(opts?: { teamDomain: string; aud: string; viewAud?: string; jwks?: JWTVerifyGetKey }): AccessVerifier {
   let jwks: JWTVerifyGetKey | null = opts?.jwks ?? null
   let jwksFor = ''
   return {
-    async verify(token) {
+    async verify(token, door = 'igor') {
       if (!token) return null
-      const { teamDomain, aud } = opts ?? settings().access
+      const { teamDomain, aud, viewAud } = opts ?? settings().access
       if (!teamDomain || !aud) return null // Access isn't set up: only the local key gets in
       const issuer = teamDomain.replace(/\/+$/, '')
       if (!jwks || (!opts?.jwks && jwksFor !== issuer)) {
@@ -113,7 +116,7 @@ export function createAccessVerifier(opts?: { teamDomain: string; aud: string; j
         jwksFor = issuer
       }
       try {
-        const { payload } = await jwtVerify(token, jwks, { audience: aud, issuer })
+        const { payload } = await jwtVerify(token, jwks, { audience: (door === 'view' && viewAud) || aud, issuer })
         return typeof payload.email === 'string' && payload.email ? payload.email : null
       } catch (e) {
         log.debug('access token rejected', e instanceof Error ? e.message : e)
@@ -124,9 +127,9 @@ export function createAccessVerifier(opts?: { teamDomain: string; aud: string; j
 }
 
 /** A valid Cloudflare Access JWT in the header or the CF_Authorization cookie? */
-export async function hasAccessToken(get: HeaderGetter, verifier: AccessVerifier): Promise<boolean> {
+export async function hasAccessToken(get: HeaderGetter, verifier: AccessVerifier, door?: Door): Promise<boolean> {
   const token = get('cf-access-jwt-assertion') || accessCookie(get('cookie'))
-  return (await verifier.verify(token ?? null)) !== null
+  return (await verifier.verify(token ?? null, door)) !== null
 }
 
 /** How a request got in: 'key' (presented the local key), 'access' (valid Access JWT), or null. */
@@ -144,11 +147,12 @@ export const isViewHost = (host: string | undefined | null) => {
 
 /**
  * A page of another site or port asking for igor's data with the owner's cookies. The local live view
- * shares igor's host name, so a same-site cookie reaches igor from there. Following a link is fine.
+ * shares igor's host name, so a same-site cookie reaches igor from there. Following a link is fine, a frame isn't.
  */
 export function fromElsewhere(get: HeaderGetter): boolean {
   const site = get('sec-fetch-site')
-  return (site === 'same-site' || site === 'cross-site') && get('sec-fetch-mode') !== 'navigate'
+  const isLink = get('sec-fetch-mode') === 'navigate' && (get('sec-fetch-dest') ?? 'document') === 'document'
+  return (site === 'same-site' || site === 'cross-site') && !isLink
 }
 
 /** Cross-site request guard for state-changing requests: an Origin, when sent, must match Host. */

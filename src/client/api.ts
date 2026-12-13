@@ -268,7 +268,7 @@ export const api = {
   removePhone: (id: string) => request<{ ok: true }>(`/api/phones/${enc(id)}`, { method: 'DELETE' }),
   webAccess: () => request<WebAccess>('/api/web-access'),
   saveWebAccess: (remote: RemoteAccess) => request<WebAccess>('/api/web-access', { method: 'PUT', body: remote }),
-  lookAtWebAccess: (remote: Omit<RemoteAccess, 'teamDomain'>) => request<RemoteAccess>('/api/web-access/look', { body: remote, timeout: 30_000 }),
+  lookAtWebAccess: (remote: Omit<RemoteAccess, 'teamDomain' | 'viewAud'>) => request<RemoteAccess>('/api/web-access/look', { body: remote, timeout: 30_000 }),
   checkWebAccess: () => request<WebAccessCheck[]>('/api/web-access/check', { method: 'POST', timeout: 30_000 }),
 
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),

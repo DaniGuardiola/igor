@@ -637,6 +637,8 @@ export interface RemoteAccess {
   teamDomain: string
   /** the Access application's audience (AUD) tag */
   aud: string
+  /** the same of the screen's address, when that has an Access application of its own; '' = one covers both */
+  viewAud: string
   /** the address of the computer's screen, always another one than igor's; '' = not shown from outside */
   viewUrl: string
 }

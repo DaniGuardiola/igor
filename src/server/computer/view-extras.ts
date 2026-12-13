@@ -23,6 +23,8 @@ const EXTRAS = `<style>
   ;['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup'].forEach(function (t) {
     box.addEventListener(t, function (e) { e.stopPropagation() }, { passive: true })
   })
+  // from outside: can a script in this page read the sign-in? Then igor says so in its settings (web-access.ts)
+  if (location.protocol === 'https:') fetch('/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ readable: /(^|; )CF_Authorization=/.test(document.cookie) }) }).catch(function () {})
   var send = function (m) { window.postMessage(m, location.origin) }
   document.getElementById('igor-keyboard').addEventListener('click', function () {
     // iOS only opens the keyboard for a focus inside the tap
