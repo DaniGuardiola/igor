@@ -26,6 +26,8 @@ export default function Connect() {
     if (!address.trim() || isConnecting) return
     setProblem(null)
     setConnecting(true)
+    // the code is in another app, and Android may not keep this one
+    host.store.set(LEFT.address, address.trim())
     const { name, problem } = await connect(address)
     setAddress(name)
     setProblem(problem)

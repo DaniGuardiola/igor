@@ -10,6 +10,9 @@ import { host } from '@client/host'
 import { send } from '@client/send'
 import { Press, type Box } from './base'
 
+/** A place in igor without its address: '/a/juniper'. Another site's stays as it is. */
+const pathOf = (url: string) => (url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url)
+
 /** To a path of igor's, the same one as in the browser. */
 export const go = (path: string) => router.push(path as Href)
 export const back = () => (router.canGoBack() ? router.back() : router.replace('/'))
@@ -20,7 +23,7 @@ export const Link = ({ href, download, ...rest }: Box & { href: string; download
 async function hand(href: string, name: string) {
   try {
     // not downloadFileAsync: it goes wherever a redirect leads, and takes along what lets this phone in
-    const res = await send(href)
+    const res = await send(pathOf(href))
     if (!res.ok || !res.body) throw new Error(`${res.status}`)
     const folder = new Directory(Paths.cache, 'files')
     folder.create({ idempotent: true })
@@ -37,7 +40,7 @@ async function hand(href: string, name: string) {
 
 /** Opens a page on the web: one of igor's here, where the phone is signed in, another site's in the browser, and an address of another kind (mailto:) in the app it's for. */
 export async function openWeb(url: string) {
-  const path = url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url
+  const path = pathOf(url)
   if (path.startsWith('/')) return go(`/web?path=${encodeURIComponent(path)}`)
   try {
     await (/^https?:/.test(url) ? openBrowserAsync(url) : openURL(url))
@@ -48,7 +51,7 @@ export async function openWeb(url: string) {
 
 /** Where a link in a text leads: to the app's own page when it's a place in igor. */
 export function follow(url: string) {
-  const path = url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url
+  const path = pathOf(url)
   if (path.startsWith('/')) go(path)
   else void openWeb(path)
 }

@@ -10,7 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useCSSVariable } from 'uniwind'
 import { openAppEvents, useAppEvents } from '@client/app-events'
-import { queryClient, useService } from '@client/queries'
+import { queryClient, usePhones, useService } from '@client/queries'
 import { useUnsent } from '@client/use-thread'
 import { API } from '@shared/api'
 import { Button, Text } from '@ui'
@@ -60,6 +60,8 @@ const RELEASES = 'https://github.com/DaniGuardiola/igor/releases'
 function Igor() {
   useAppEvents(queryClient, openEvents)
   useUnsent()
+  // asked for whenever they change: a phone that was taken off the list hears it then
+  usePhones()
   useEffect(() => void putOnList(), [])
   const igor = useService().data
   if (!igor || igor.api === API) return null
