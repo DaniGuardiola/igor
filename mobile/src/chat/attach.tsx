@@ -44,7 +44,7 @@ export function AttachButton({ onPick }: { onPick: (files: KeptFile[]) => void }
 
 const Source = ({ label, icon, onPress }: { label: string; icon: IconType; onPress: () => void }) => (
   <Press onPress={onPress} className="items-center gap-2 rounded-2xl px-4 py-2">
-    <View className="size-14 items-center justify-center rounded-full bg-muted">
+    <View className="size-14 items-center justify-center rounded-full bg-accent">
       <Icon of={icon} className="size-[22px]" />
     </View>
     <Text className="text-[13px] text-muted-foreground">{label}</Text>
