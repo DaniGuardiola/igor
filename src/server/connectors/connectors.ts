@@ -866,7 +866,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   }
 
   async function bankMoves() {
-    if (stopped || !(await moveBank(catalogue))) return
+    // being connected, it gets its plugin there
+    if (stopped || flows.has('bank') || !(await moveBank(catalogue))) return
     usePlugin('bank')
     bump('bank')
     changed()

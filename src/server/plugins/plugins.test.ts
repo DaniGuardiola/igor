@@ -21,15 +21,13 @@ import { type Pack, packFolder } from './pack'
 import { folder, pack, publisher, tempDir } from './testkit'
 
 const HOME = 'http://localhost:7420'
+const by = (p: Pack): [Pack, string | null] => [p, p === BANK ? null : 'acme']
 const code = (body: string) => `import fs from 'node:fs'\nimport { definePlugin, SignedOut, tool, z } from 'igor/plugin'\n\nexport default definePlugin({\n${body}\n})\n`
 const HIGH = `high_tide: tool({ about: 'When the water is high.', input: {}, run: async (_, { values, owner }) => \`At noon in \${values.place ?? 'Brest'}.\` })`
 
 async function setup(t: TestContext, ...first: Pack[]) {
   const hub = await publisher()
-  hub.publish(
-    1,
-    first.map((p) => [p, 'acme']),
-  )
+  hub.publish(1, first.map(by))
   const catalogue = createCatalogue({ base: hub.url, own: { app: tempDir() } })
   await catalogue.refresh()
   const k = makeServices()
@@ -50,11 +48,7 @@ async function setup(t: TestContext, ...first: Pack[]) {
     catalogue,
     /** another index */
     async publish(packs: Pack[], pulled: Record<string, string> = {}) {
-      hub.publish(
-        ++n,
-        packs.map((p) => [p, 'acme']),
-        pulled,
-      )
+      hub.publish(++n, packs.map(by), pulled)
       await catalogue.refresh(true)
     },
   }
@@ -507,7 +501,7 @@ test('a bank that was connected still is, and the plugin has its sign-in', async
   await c.start()
   assert.deepEqual([fs.existsSync(was()), fs.readFileSync(is(), 'utf8'), fs.statSync(is()).mode & 0o777], [false, text, 0o600])
   const now = (await c.detail('bank'))!
-  assert.deepEqual([now.state, now.link!.account, now.version, now.by], ['ready', 'Example Bank', BANK.manifest.version, 'acme'])
+  assert.deepEqual([now.state, now.link!.account, now.version, now.by], ['ready', 'Example Bank', BANK.manifest.version, null])
   assert.ok(c.revision('bank') > rev, 'chats that are open get its tools')
   assert.deepEqual(JSON.parse(await run(await tool(igor, 'bank_list_accounts'))).banks[0].accounts, [{ id: 'acc1', name: 'Everyday', currency: 'EUR' }])
 
@@ -522,26 +516,28 @@ test('a bank’s plugin that isn’t in the list yet is waited for', async (t) =
   const text = signedIn(t, true)
   const igor = await setup(t)
   await igor.c.start()
-  assert.equal(fs.readFileSync(was(), 'utf8'), text)
+  // somebody else's with its name isn't it
+  const theirs = pack({ id: 'bank', name: 'Banks' })
+  await igor.publish([theirs])
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(installed.get('bank'), null)
   await igor.publish([BANK])
-  await waitFor(() => fs.existsSync(is()), 3_000, 'it to move')
+  await waitFor(() => installed.get('bank') !== null, 3_000, 'it to come')
   assert.equal((await igor.c.get('bank'))!.state, 'ready')
+  assert.equal(fs.readFileSync(is(), 'utf8'), text)
 })
 
-test('when its plugin can’t be had, nothing moves, and the next start tries again', async (t) => {
+test('when its plugin can’t be had, its sign-in is kept, and the next start tries again', async (t) => {
   const text = signedIn(t, true)
   const igor = await setup(t, BANK)
   const packs = new Map(igor.hub.packs)
   igor.hub.packs.clear()
   await igor.c.start()
-  assert.deepEqual([fs.readFileSync(was(), 'utf8'), fs.existsSync(is()), installed.get('bank')], [text, false, null])
+  assert.deepEqual([fs.readFileSync(is(), 'utf8'), installed.get('bank')], [text, null])
   assert.equal((await connect(igor, 'bank')).at(-1)!.kind, 'failed')
-  assert.equal(fs.readFileSync(was(), 'utf8'), text, 'nor does a Connect that fails take it')
+  assert.equal(fs.readFileSync(is(), 'utf8'), text, 'a Connect that fails doesn’t take it')
 
   for (const [file, bytes] of packs) igor.hub.packs.set(file, bytes)
-  // stopped halfway: the plugin is there, the file hasn't moved
-  installed.prepare(igor.catalogue.find('bank')!, BANK)
-  installed.use('bank')
   const next = createConnectors(igor.k.s, igor.catalogue)
   t.after(() => next.stop())
   await next.start()
