@@ -18,4 +18,5 @@ The first igor you can download: drag it to Applications and open it. There's no
 - Your igor runs on another Mac? Use the app as its window: enter its address instead of setting one up.
 - Use igor in your browser, too, and from your phone: Settings has a section for it.
 - `igor` in the terminal: `igor ask "what's on tomorrow?"`, or `igor help` for the rest.
+- Backups: pick a folder in Settings, like iCloud Drive, and igor backs itself up every day, encrypted. Restore one on a new Mac.
 - Updates arrive by themselves, when no assistant is working.

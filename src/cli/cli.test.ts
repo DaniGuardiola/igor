@@ -230,6 +230,9 @@ test('a backup, and back to it in another home', async () => {
   const off = await start(['backup'])
   assert.deepEqual([off.code, off.out], [2, ''])
   assert.match(off.err, /no folder for backups yet\. Choose one: bun igor backup --to <folder>/)
+  const gone = await start(['backup', '--to', path.join(disk, 'gone')])
+  assert.equal(gone.code, 1)
+  assert.match(gone.err, /^Can’t reach .*gone\.\n$/)
   const first = await start(['backup', '--to', disk])
   const key = /^Recovery key: (\S+)\n/.exec(first.out)![1]
   assert.match(first.out, /Backed up to .*igor backups \([\d.]+ MB\)\.\n$/)

@@ -61,6 +61,7 @@ src/
     channels/matrix/ Matrix channel (one account per agent, E2EE) and adding accounts
     computer/        VM + container lifecycle, image pull/build/test, takeover, live-view proxy,
                      Computer page panels (terminal, files + history, health), chores
+    backups/         a backup of igor's home a day, and going back to one (see "Backups")
     scheduler/       schedules (one-off + recurring), watches, todos
     transcription.ts Groq whisper
   web/               Vite + React 19 SPA (TanStack Router + Query, Tailwind v4)
@@ -87,7 +88,10 @@ files/<threadId>/           attachments in and out
 history.git/                every version of the files in agents/ and shared/
 vm/                         Colima's and Lima's home with the computer's VM and its disk
 docker/                     the docker CLI's config (the context of that VM)
-backups/                    weekly backups of the computer's /config, without Claude's sign-in (4 kept)
+backups/                    weekly backups of the computer's /config, without Claude's sign-in (4 kept). igor's own go to a
+                            folder the owner picks; `now/` is where one is put together and looked at
+restore/                    a backup that takes its place at the next start
+before-restore/<when>/      what was here before one did
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
 runtime/<hash>/             igor.app's copy of computer/runtime, which the VM shares
 logs/                       igor.log: everything igor says, and what Bun says when it crashes
@@ -351,6 +355,29 @@ there is none, the computer's, in a throwaway container that sees only those fol
 run from the health tick while nothing is busy: recycling a bloated Chrome, a weekly tidy, and a
 weekly backup of `/config` to `<igor home>/backups/` (4 kept).
 
+## Backups (`src/server/backups`)
+
+One a day of igor's home, to a folder outside it (`settings.backups.folder`: a synced folder, another disk). There are none
+until the owner picks one.
+
+- **What a backup is:** a `.tar.gz` of the home, encrypted with [age](https://age-encryption.org) for a passphrase, the recovery
+  key. Nothing in it needs igor: `age -d <file> | tar -xz` opens it. The database is copied first with SQLite's own backup, the
+  files after it. igor has to have the key to make one, so it is in `secrets/backup-key`; it is shown once, when it's made, and
+  turning backups off forgets it.
+- **What isn't in it** (`STAYS` in `archive.ts`, which a restore leaves alone, too): this machine's own (its keys, who runs), the
+  computer's VM, what can be fetched again (`cache/`, `runtime/`, the connectors' programs), logs, and `channels/`: a Matrix
+  session that goes back a day loses messages, so on another Mac each account is signed in to again. Of the computer there are
+  the assistants' working folders (`/config/workspace`), when it runs.
+- **One counts when it opens.** It is written as `….partial`, decrypted and unpacked, its database checked
+  (`PRAGMA quick_check`), and only then gets its name, and older ones go: kept are the last of each of 7 days and of 4 weeks. A part
+  of the name says which key opens it, so igors that share a folder leave each other's alone.
+- **When it doesn't work** it's tried again every hour, Settings says why, and after three days a chat does, once. A folder that is
+  gone is never made again: it could be an unplugged disk's, and would fill this one.
+- **Restoring** (`restore.ts`) opens the backup beside what is there, changes the whole paths in it to this home's and keeps this
+  machine's ports and image. igor then starts again, and before it opens anything, with the home to itself, moves what is there to
+  `before-restore/<when>` and the backup in. Cut short, the next start goes on. `workspace.tar.gz` is unpacked into the computer when
+  that is up; files that are there already stay.
+
 ## Channels
 
 - **Web**: the SPA. Sends `POST /api/threads/:id/messages` (text + attachments), streams SSE.
@@ -368,6 +395,7 @@ weekly backup of `/config` to `<igor home>/backups/` (4 kept).
 
 ## Security
 
+- A backup has every sign-in of igor's in it, so there is no unencrypted one.
 - Server listens on `127.0.0.1:7420` only. Every request needs the local key
   (`~/.igor/secrets/local-key`, as the `x-igor-key` header or the `igor_key` cookie) or
   a valid Cloudflare Access JWT (`settings.access`: team domain and aud).
@@ -448,7 +476,7 @@ app reaches by running the command (`macos/LocalService.swift`).
 ## The `igor` command (`src/cli`)
 
 `main.ts` has the client's commands (`ask`, `assistants`, `computer`, `status`, `open`) apart from the managing ones
-(`start`, `stop`, `restart`, `logs`, `uninstall`). `ask` posts to the assistant's main thread and follows its events
+(`start`, `stop`, `restart`, `logs`, `restore`, `uninstall`). `backup` asks the igor that runs; `restore` works without one. `ask` posts to the assistant's main thread and follows its events
 like the web app, with the same reducer; the answer is on stdout, everything else on stderr. Approvals are asked on
 the terminal and can be answered anywhere. Text from assistants is printed without control characters. Exit codes:
 0 fine, 1 failed, 2 used wrongly, 3 igor isn't running, 130 interrupted.

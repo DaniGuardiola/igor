@@ -46,7 +46,7 @@ function moveIn(from: string) {
   const { viewPort, streamPort, image } = computer
   // the same synced folder, in the home of who is here now
   const [was, is] = [`${path.dirname(from)}/`, `${path.dirname(paths.home)}/`]
-  const { folder } = theirs.backups
+  const folder = theirs.backups?.folder ?? ''
   const backups = { folder: folder.startsWith(was) ? is + folder.slice(was.length) : folder }
   fs.writeFileSync(file, JSON.stringify({ ...theirs, backups, port, computer: { ...theirs.computer, viewPort, streamPort, image } }, null, 2))
 }
