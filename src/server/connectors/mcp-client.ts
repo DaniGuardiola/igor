@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontex
 import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { ElicitRequestSchema, ErrorCode, McpError, ResultSchema, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
+import { SIGNED_OUT } from '../../plugin/protocol'
 import type { Logger } from '../log'
 import type { DeadlineControl } from '../tools/registry'
 import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/types'
@@ -76,9 +77,6 @@ export const CALL_META_KEY = 'igor/call'
 
 /** The service wants the owner to sign in (again). */
 export class SignedOutError extends Error {}
-
-/** what the host of a plugin with code answers when the plugin threw SignedOut */
-const HOST_SIGNED_OUT = -32010
 
 type ActiveCall = { token: string; ctx: ToolContext; pause(): () => void }
 
@@ -382,7 +380,7 @@ export class McpConnection {
 
   private why(e: unknown, timeoutMs = 0): Error {
     if (e instanceof SignedOutError) return e // said by the start it waited for
-    const signedOut = e instanceof UnauthorizedError || (e instanceof StreamableHTTPError && e.code === 401) || (e instanceof McpError && e.code === HOST_SIGNED_OUT)
+    const signedOut = e instanceof UnauthorizedError || (e instanceof StreamableHTTPError && e.code === 401) || (e instanceof McpError && e.code === SIGNED_OUT)
     if (!signedOut) return new Error(this.humanize(e, timeoutMs))
     // one that was replaced has nothing to say about the sign-in there is now
     if (!this.disposed) this.o.onSignedOut?.()

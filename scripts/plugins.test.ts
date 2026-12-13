@@ -18,9 +18,6 @@ const who = ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.com']
 const git = (cwd: string, ...args: string[]) => execFileSync('git', [...who, ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const commit = (dir: string, message = 'more') => (git(dir, 'add', '-A'), git(dir, 'commit', '--allow-empty', '-qm', message), git(dir, 'rev-parse', 'HEAD'))
 
-/** the sandbox comes with the plugin host; on other systems there's none */
-const sandbox = !fs.existsSync(path.join(ROOT, 'src/plugin/sandbox.sb')) && 'needs the sandbox'
-
 // ---------------------------------------------------------------------------------------------
 // The rules
 // ---------------------------------------------------------------------------------------------
@@ -138,7 +135,7 @@ test('what `new` makes passes the rules and the formatter', { timeout: 60_000 },
   assert.throws(() => create('x', 'python', root), /server .* or code/)
 })
 
-test('it starts in the sandbox with the tools it says, and its tests run there', { skip: sandbox, timeout: 60_000 }, async () => {
+test('it starts in the sandbox with the tools it says, and its tests run there', { timeout: 60_000 }, async () => {
   assert.deepEqual(await starts(packFolder(folder())), [])
   const [notSaid, notThere] = await starts(packFolder(folder({ tools: { low_tide: 'read' } })))
   assert.match(notSaid, /Not in igor\.json.*high_tide/)
