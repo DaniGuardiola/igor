@@ -21,6 +21,7 @@ import { EmptyChat, Suggestions } from '../../../src/chat/empty-chat'
 import { ReplyTo } from '../../../src/chat/message-frame'
 import { ThreadList } from '../../../src/chat/thread-list'
 import { LAST_CHAT } from '../../../src/host'
+import { askToNotify, lookAt } from '../../../src/notifications'
 import { Reconnecting } from '../../../src/reconnecting'
 
 export default function ChatPage() {
@@ -35,7 +36,9 @@ export default function ChatPage() {
   }, [moved, isNobody])
   useFocusEffect(
     useCallback(() => {
-      if (agent) host.store.set(LAST_CHAT, agent.slug)
+      if (!agent) return
+      host.store.set(LAST_CHAT, agent.slug)
+      return lookAt(agent.mainThreadId)
     }, [agent]),
   )
   return (
@@ -73,7 +76,11 @@ function Chat({ agent }: { agent: Agent }) {
   const insets = useSafeAreaInsets()
   const composer = useRef<ComposerHandle>(null)
   const [dock, setDock] = useState(DOCK + insets.bottom)
-  const ask = { agent, onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
+  const send = (...message: Parameters<typeof thread.send>) => {
+    thread.send(...message)
+    askToNotify()
+  }
+  const ask = { agent, onSend: send, onType: (text: string) => composer.current?.setText(text) }
   const running = state.running && !isHello(state)
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
   // nobody has answered their hello yet
@@ -123,7 +130,7 @@ function Chat({ agent }: { agent: Agent }) {
                 threadId={agent.mainThreadId}
                 running={running}
                 placeholder={running ? `Add something for ${agent.name}…` : `Message ${agent.name}`}
-                onSend={thread.send}
+                onSend={send}
                 onStop={() => void thread.interrupt()}
               />
             </View>
