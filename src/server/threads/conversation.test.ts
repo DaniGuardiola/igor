@@ -840,6 +840,9 @@ test('a scheduled task cut off by a restart is not run again; Sam is told once w
       cut.map((t) => runs(t).map((r) => r.status)),
       [['interrupted'], ['interrupted']],
     )
+    // a chat that was open all along sees the turn end, too
+    const last = k2.s.threads.eventsAfter(cut[0], 0).at(-1)!
+    assert.deepEqual((last.data as { value: unknown }).value, { runId: `stale-${cut[0]}`, status: 'interrupted' })
   } finally {
     await k2.dispose()
   }

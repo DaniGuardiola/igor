@@ -312,6 +312,8 @@ export function createConversation(
             parts: [{ type: 'text', text: 'igor restarted while this was running, so it stopped. Send it again if it still matters.' }],
             source: 'system',
           })
+          // whoever saw it start sees it end
+          for (const r of stale) if (r.thread_id === threadId) custom(threadId, r.id, IgorEvent.run, { runId: r.id, status: 'interrupted' })
         }
         tellCutOff(stale)
         log.info(`marked ${stale.length} unfinished runs as interrupted`)
