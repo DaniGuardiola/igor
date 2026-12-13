@@ -2,13 +2,14 @@
 // tools for them. A 15 s tick fires due schedules and expires watches; watches listen to connector
 // events and only start a model run when one matches.
 import { randomBytes } from 'node:crypto'
+import type { Manifest } from '@shared/plugin'
 import type { Agent, Schedule, Todo, Watch } from '@shared/types'
 import { bus } from '../bus'
 import { getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, SchedulerService, Services } from '../services'
 import { errorResult, text, type ToolDef, type ToolResult } from '../tools/types'
-import { example, keysHelp, matches, SOURCES, validateMatch } from './match'
+import { keysHelp, matches, validateMatch } from './match'
 import { formatLocal, localParts, nextCronRun, parseLocalTime, parseWhen } from './time'
 import { ownerName, ownerTimezone } from '../owner'
 
@@ -82,6 +83,10 @@ export const schedulerStore = {
   },
   listWatches(agentId: string): Watch[] {
     return (getDb().prepare("SELECT * FROM watch WHERE agent_id = ? AND status = 'active' ORDER BY created_at DESC").all(agentId) as Row[]).map(toWatch)
+  },
+  /** somebody waits for something of this connector */
+  isWatched(source: string): boolean {
+    return getDb().prepare("SELECT 1 FROM watch WHERE source = ? AND status = 'active' LIMIT 1").get(source) !== undefined
   },
   cancelWatch(id: string): boolean {
     const ok = Number(getDb().prepare("UPDATE watch SET status = 'cancelled' WHERE id = ? AND status = 'active'").run(id).changes) > 0
@@ -241,15 +246,18 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
   function onEvent(e: ConnectorEvent) {
     if (stopped) return
     let rows: Row[]
+    let spec: Manifest['watch']
     try {
+      spec = s.connectors.watchable([e.source])[0]?.watch
       rows = getDb().prepare("SELECT * FROM watch WHERE status = 'active' AND source = ?").all(e.source) as Row[]
     } catch (err) {
       log.error('watch lookup failed', err)
       return
     }
+    if (!spec) return
     for (const w of rows.map(toWatch)) {
       if (w.expiresAt && Date.parse(w.expiresAt) <= Date.now()) continue
-      if (!matches(w.match, e)) continue
+      if (!matches(spec, w.match, e)) continue
       const p = pending.get(w.id)
       if (p) {
         clearTimeout(p.timer)
@@ -298,8 +306,8 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       },
     })
     const selfContained = `It runs later in a fresh background run that sees none of this conversation: write the task as a complete note (who, what, names, numbers, addresses, links, ids, ${who}'s exact words when they matter).`
-    // watch sources this agent has connectors for (a connector's events are its id)
-    const sources = Object.keys(SOURCES).filter((src) => agent.connectors?.includes(src))
+    const watchable = s.connectors.watchable(agent.connectors)
+    const sources = watchable.map((w) => w.id)
     const ownSchedule = (id: unknown) => {
       const r = getDb()
         .prepare('SELECT * FROM schedule WHERE id = ? AND agent_id = ?')
@@ -374,7 +382,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       def({
         name: 'watch',
         effect: 'write',
-        description: `Wait for a new message and act when it arrives (no polling). Set it up before sending something that expects a reply. Sources and match keys (case-insensitive substrings; all given keys must match): ${sources.map((src) => `${src} = ${SOURCES[src].name}: ${keysHelp(src)}; e.g. ${example(src)}`).join(' | ')}. It fires once (a burst arrives together). ${selfContained} Relay only what changes something or needs ${who}.`,
+        description: `Wait for a new message and act when it arrives (no polling). Set it up before sending something that expects a reply. Sources and match keys (case-insensitive substrings; all given keys must match): ${watchable.map((w) => `${w.id} = ${w.watch.what}: ${keysHelp(w.watch)}; e.g. ${JSON.stringify(w.watch.example)}`).join(' | ')}. It fires once (a burst arrives together). ${selfContained} Relay only what changes something or needs ${who}.`,
         inputSchema: {
           type: 'object',
           properties: {
@@ -391,8 +399,9 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         describe: (a) => `Watch ${a?.source}: ${a?.description}`,
         run(a) {
           const source = String(a.source ?? '')
-          if (!sources.includes(source)) throw new Error(`Watch one of: ${sources.join(', ')}.`)
-          const match = validateMatch(source, a.match)
+          const spec = watchable.find((w) => w.id === source)?.watch
+          if (!spec) throw new Error(`Watch one of: ${sources.join(', ')}.`)
+          const match = validateMatch(source, spec, a.match)
           const task = String(a.task ?? '').trim()
           const description = String(a.description ?? '')
             .trim()
@@ -406,9 +415,11 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
           const id = newId('w')
           const expires = new Date(Date.now() + hours * 3600_000)
           const onTimeout = typeof a.on_timeout === 'string' && a.on_timeout.trim() ? a.on_timeout.trim() : null
+          const first = !schedulerStore.isWatched(source)
           getDb()
             .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, on_timeout, expires_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)")
             .run(id, agent.id, source, description, JSON.stringify(match), task, onTimeout, expires.toISOString(), now())
+          if (first) s.connectors.watching(source)
           changed(agent.id)
           return text(`Watching (${id}) for ${description}, until ${formatLocal(expires, zone)}${onTimeout ? ', with a timeout task' : ''}.`)
         },
