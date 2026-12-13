@@ -31,6 +31,8 @@ export function jwt(app: App, now = Date.now()) {
   return `${head}.${body}.${sign('RSA-SHA256', Buffer.from(`${head}.${body}`), key).toString('base64url')}`
 }
 
+export const tooOften = (retryAt: string) => new BankError(`The bank was asked too often. Wait until ${retryAt} before you ask again.`, 'RATE_LIMITED', retryAt)
+
 const CONSENT_OVER = new Set(['EXPIRED_SESSION', 'REVOKED_SESSION', 'CLOSED_SESSION', 'SESSION_DOES_NOT_EXIST', 'ASPSP_PSU_ACTION_REQUIRED', 'ASPSP_ACCOUNT_NOT_ACCESSIBLE'])
 const IN_WORDS: Record<string, string> = {
   NO_ACCOUNTS_ADDED: 'No accounts are linked to the application at Enable Banking.',
@@ -67,7 +69,7 @@ export async function call(app: App, path: string, signal: AbortSignal, send?: {
     const after = res.headers.get('retry-after') ?? ''
     const until = /^\d+$/.test(after) ? Date.now() + Number(after) * 1000 : Date.parse(after)
     const retryAt = new Date(Number.isFinite(until) ? Math.max(Date.now() + 1000, until) : Date.now() + 60_000).toISOString()
-    throw new BankError(`The bank was asked too often. Wait until ${retryAt} before you ask again.`, 'RATE_LIMITED', retryAt)
+    throw tooOften(retryAt)
   }
   if (CONSENT_OVER.has(code)) throw new BankError('The bank’s consent is over.', 'RECONNECT_REQUIRED')
   // of an application it doesn't know it says only 403

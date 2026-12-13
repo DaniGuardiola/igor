@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { type App, BankError, call } from './api'
+import { type App, BankError, call, tooOften } from './api'
 
 export interface Account {
   uid: string
@@ -18,6 +18,8 @@ export interface Bank {
   /** when the consent ends */
   expiresAt: string
   needsReconnect?: boolean
+  /** it was asked too often, and answers again then */
+  retryAt?: string
 }
 interface Cursor {
   bankId: string
@@ -32,7 +34,6 @@ interface Cursor {
 interface StoreData {
   app?: App
   banks: Bank[]
-  retryAt?: string
   cursors?: Record<string, Cursor>
 }
 
@@ -115,19 +116,20 @@ export class Banking {
 
   private async readAccount(bankId: string, accountId: string, what: string) {
     const b = await this.bankOf(bankId, accountId)
-    const { app, retryAt } = await this.store.read()
+    const { app } = await this.store.read()
     if (!app) throw new BankError('No bank is connected.', 'KEY_REFUSED')
-    if (retryAt && Date.parse(retryAt) > Date.now()) throw new BankError(`The bank was asked too often. Wait until ${retryAt} before you ask again.`, 'RATE_LIMITED', retryAt)
+    if (b.retryAt && Date.parse(b.retryAt) > Date.now()) throw tooOften(b.retryAt)
+    const note = (what: Partial<Bank>) =>
+      this.store.update((s) => {
+        s.banks = s.banks.map((x) => (x.sessionId === b.sessionId ? { ...x, ...what } : x))
+      })
     try {
       return await call(app, `/accounts/${encodeURIComponent(accountId)}/${what}`, this.signal)
     } catch (e) {
       const { code, retryAt } = e as BankError
-      if (code === 'RATE_LIMITED') await this.store.update((s) => void (s.retryAt = retryAt))
+      if (code === 'RATE_LIMITED') await note({ retryAt })
       if (code !== 'RECONNECT_REQUIRED') throw e
-      await this.store.update((s) => {
-        const cur = s.banks.find((x) => x.id === bankId && x.sessionId === b.sessionId)
-        if (cur) cur.needsReconnect = true
-      })
+      await note({ needsReconnect: true })
       throw this.over(b)
     }
   }

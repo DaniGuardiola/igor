@@ -291,7 +291,9 @@ test('no internet isn’t the key’s fault; an application that’s gone is, an
   delete is.says['/application']
   await sam.store.update((d) => void (d.app!.id = 'another'))
   await assert.rejects(Promise.resolve(plugin.check!(sam.igor)), SignedOut)
-  const steps = await sam.connect(file, { choice: 'FI' }, { choice: 'Other Bank' }, () => ({ address: `${BACK}?code=c&state=${is.state}` }))
+  is.aspsps.push(...Array.from({ length: 9 }, (_, i) => aspsp(`Bank ${i}`)))
+  const choose = (step: Step) => (assert.equal(step.choices![0].id, 'country', 'nobody finds it under that many'), { choice: 'Other Bank' })
+  const steps = await sam.connect(file, { choice: 'FI' }, choose, () => ({ address: `${BACK}?code=c&state=${is.state}` }))
   assert.equal(steps[0].error, 'Enable Banking doesn’t take this key.')
   assert.deepEqual(
     (await sam.store.read()).banks.map((b) => b.aspsp.name),
@@ -314,7 +316,9 @@ test('what banks refuse is said without what they sent', async (t) => {
   await assert.rejects(sam.tool('get_balances', ask), wait)
   assert.equal(is.asked.length, n, 'it isn’t asked again before that')
   assert.equal((await plugin.check!(sam.igor))!.account, 'Example Bank, Other Bank', 'which isn’t a reason to sign in again')
-  await sam.store.update((d) => void delete d.retryAt)
+  is.says['/accounts/old/balances'] = () => Response.json({ balances: [] })
+  assert.deepEqual((await sam.tool('get_balances', { ...ask, bankId: 'Other Bank' })).balances, [], 'another bank goes on')
+  await sam.store.update((d) => void delete d.banks[0].retryAt)
 
   is.says['/accounts/old/balances'] = fails(401, 'EXPIRED_SESSION')
   await assert.rejects(sam.tool('get_balances', ask), (e: Error) => !(e instanceof SignedOut) && /^Example Bank doesn’t let igor in any more.*Ask Sam/.test(e.message) && !e.message.includes('FI00'))

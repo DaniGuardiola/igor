@@ -57,7 +57,6 @@ export async function connect(igor: Connecting): Promise<void> {
       await store.update((s) => {
         if (s.app?.id !== is.app.id) s.banks = []
         s.app = is.app
-        delete s.retryAt
         const next = { ...bank, id: old?.id ?? bank.id }
         s.banks = old ? s.banks.map((b) => (b.id === old.id ? next : b)) : [...s.banks, next]
       })
@@ -147,7 +146,9 @@ async function find(igor: Connecting, { app, countries }: Application, renew: Ba
       continue
     }
     const choices = banks.map((b) => ({ id: b.name, label: b.name })).sort((a, b) => a.label.localeCompare(b.label, 'en'))
-    const { choice } = await igor.ask({ title: 'Your bank', choices: all.length > 1 ? [...choices, { id: 'country', label: 'Another country' }] : choices })
+    const other = all.length > 1 ? [{ id: 'country', label: 'Another country' }] : []
+    // the end of a long list is far away
+    const { choice } = await igor.ask({ title: 'Your bank', choices: choices.length > 8 ? [...other, ...choices] : [...choices, ...other] })
     const bank = banks.find((b) => b.name === choice)
     if (bank) return bank
     error = undefined
