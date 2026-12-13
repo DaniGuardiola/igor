@@ -82,11 +82,6 @@
     translate: 0 -3px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .animate-typing {
-    animation: none;
-  }
-}
 
 @keyframes pulse-dot {
   0%,
@@ -97,6 +92,61 @@
   50% {
     opacity: 0.45;
     transform: scale(0.8);
+  }
+}
+
+@keyframes glow {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-typing,
+  .animate-pulse,
+  .animate-pulse-dot {
+    animation: none;
+  }
+  /* it still says that something goes on */
+  .animate-spin {
+    animation: glow 2.4s ease-in-out infinite;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: var(--muted-foreground);
+    --border-strong: var(--muted-foreground);
+    --input: var(--muted-foreground);
+    @variant light {
+      --muted-foreground: oklch(0.38 0.01 80);
+      --subtle-foreground: oklch(0.38 0.01 80);
+    }
+    @variant dark {
+      --muted-foreground: oklch(0.82 0.008 80);
+      --subtle-foreground: oklch(0.82 0.008 80);
+    }
+  }
+}
+
+/* The system's own colours: shadows and backgrounds aren't drawn, so what was said with them has a line. */
+@media (forced-colors: active) {
+  :focus-visible,
+  :has(> :focus-visible):is(label) {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+  [data-switch] {
+    outline: 1px solid ButtonText;
+    > * {
+      background: ButtonText;
+    }
+    [aria-checked='true'] > & {
+      background: Highlight;
+    }
+  }
+  :is([aria-checked='true']:not([role='switch']), [aria-selected='true'], [aria-pressed='true'], [aria-current='page']):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 

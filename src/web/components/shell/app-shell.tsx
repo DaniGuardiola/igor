@@ -12,6 +12,7 @@ import { OwnerPrompt } from '../owner-prompt'
 import { Sheet } from '../ui/dialog'
 import { LoadError } from '../ui/misc'
 import { Button } from '../ui/button'
+import { Announcer } from './announcer'
 import { focusTitle, ShellContext, useShell } from './context'
 import { MenuButton, NavContent } from './nav'
 import { Palette } from './palette'
@@ -88,6 +89,7 @@ export function AppShell() {
       <Reconnecting className={cn('fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30', !sidebarHidden && 'lg:hidden')} />
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <OwnerPrompt />
+      <Announcer />
     </ShellContext.Provider>
   )
 }

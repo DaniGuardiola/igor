@@ -1,12 +1,14 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowDown, Upload } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { Agent } from '@shared/types'
 import { api } from '@client/api'
 import type { FileToSee } from '@client/files'
 import { wordsOf } from '@client/quote'
-import { isHello, isMine } from '@client/timeline'
+import { formatMoment } from '@client/format'
+import { useAgents } from '@client/queries'
+import { isHello, isMine, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
 import { ChatItem } from '@screens/chat/item'
 import { Button } from '../ui/button'
@@ -94,9 +96,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
               <ReplyTo value={actions}>
                 {state.hasMore ? <More loading={thread.loadingOlder} /> : null}
                 {items.map((item) => (
-                  <div key={item.key} data-id={'message' in item && item.message ? item.message.id : undefined}>
-                    <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} />
-                  </div>
+                  <One key={item.key} item={item} thread={thread} agent={agent} />
                 ))}
                 {end}
                 {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
@@ -165,6 +165,24 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
     </Viewer>
   )
 }
+
+/** One thing in the chat. A message is an article with its writer and time for a name, so a screen reader goes from one to the next. */
+const One = memo(
+  ({ item, thread, agent }: { item: TimelineItem; thread: ThreadController; agent: Agent }) => {
+    const agents = useAgents().data
+    const isSaid = item.kind === 'user' || item.kind === 'assistant'
+    const who = item.kind === 'assistant' ? agent.name : item.kind === 'user' && !isMine(item.message) ? (agents?.find((a) => a.id === item.message.fromAgent)?.name ?? '') : 'You'
+    return (
+      <div
+        data-id={'message' in item && item.message ? item.message.id : undefined}
+        {...(isSaid ? { role: 'article', 'aria-label': `${who}, ${formatMoment(item.at)}` } : item.kind === 'pending' ? { role: 'article', 'aria-label': who } : {})}
+      >
+        <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} />
+      </div>
+    )
+  },
+  (a, b) => a.item === b.item && a.agent === b.agent && a.thread.id === b.thread.id,
+)
 
 /** `?m=` is a message to go to, once: a reload is at the end again. A component of its own: its effect is there before the chat starts to load, so it loads that part only. */
 function FromAddress({ goTo }: Pick<ThreadController, 'goTo'>) {
