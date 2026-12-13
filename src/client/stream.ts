@@ -95,6 +95,7 @@ export function openStream(o: StreamOptions): Stream {
   }
   const again = () => {
     failures = 0
+    o.onStatus?.('reconnecting')
     void connect()
   }
 

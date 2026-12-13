@@ -72,8 +72,8 @@ export class ApiError extends Error {
 }
 
 const unreachable = () => new ApiError('Can’t reach igor', 0)
-/** it isn't that igor said no: it said nothing */
-export const isUnreachable = (e: unknown) => e instanceof ApiError && e.status === 0
+/** it isn't that igor said no: it said nothing, or not in time */
+export const isUnreachable = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 408)
 
 /** where a path of igor's is, for pictures, files and links */
 export const apiUrl = (path: string) => host.address + path

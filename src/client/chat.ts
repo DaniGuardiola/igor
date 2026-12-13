@@ -6,7 +6,7 @@ import type { ThreadEvent } from '@shared/types'
 import { api, humanError } from './api'
 import { whenBack } from './connection'
 import { host } from './host'
-import { openStream, type Stream, type StreamStatus } from './stream'
+import { openStream, type Stream } from './stream'
 
 const PAGE = 40
 /** away for longer: the messages are read again, instead of everything that happened meanwhile */
@@ -27,7 +27,6 @@ export interface ChatView {
   state: ThreadState
   /** on its way to igor, or not back from it yet */
   pending: PendingMessage[]
-  streamStatus: StreamStatus
   loadError: string | null
   loadingOlder: boolean
 }
@@ -39,7 +38,7 @@ export interface ChatOptions {
 }
 
 export class Chat {
-  private view: ChatView = { state: emptyThread, pending: [], streamStatus: 'connecting', loadError: null, loadingOlder: false }
+  private view: ChatView = { state: emptyThread, pending: [], loadError: null, loadingOlder: false }
   private watchers = new Set<() => void>()
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
@@ -148,7 +147,6 @@ export class Chat {
         if (this.isStale || away > AWAY) await this.readAgain()
         return api.streamPath(this.id, this.seq)
       },
-      onStatus: (streamStatus) => this.set({ streamStatus }),
       onEvent: (data, name) => {
         if (name === 'reset') {
           this.isStale = true

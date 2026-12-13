@@ -1,6 +1,7 @@
 // Instead of a page that broke. The rest of the app around it stays.
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { reach } from '@web/lib/reach'
 import { isMissingPart, mayReload } from '@web/lib/stale'
 import { Button } from '../ui/button'
 import { Spinner } from '../ui/spinner'
@@ -14,12 +15,6 @@ const storage = () => {
   }
 }
 
-const answers = () =>
-  fetch('/api/health', { cache: 'no-store' }).then(
-    (res) => res.ok,
-    () => false,
-  )
-
 export function PageError(props: ErrorComponentProps) {
   const [broken, setBroken] = useState(() => !isMissingPart(props.error))
   return broken ? <Broken {...props} /> : <Missing setBroken={setBroken} />
@@ -32,9 +27,9 @@ function Missing({ setBroken }: { setBroken: (broken: boolean) => void }) {
     let next: ReturnType<typeof setTimeout>
     let left = false
     const look = async () => {
-      const isBack = await answers()
+      const now = await reach()
       if (left) return
-      if (!isBack) {
+      if (now === 'away') {
         setIsAway(true)
         next = setTimeout(look, 2_000)
       } else if (mayReload(storage())) location.reload()
