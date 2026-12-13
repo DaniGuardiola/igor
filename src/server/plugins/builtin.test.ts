@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
-import { Manifest } from '@shared/plugin'
+import { effectIn, Manifest } from '@shared/plugin'
 import { paths } from '../config'
 import { builtin, json, readLinked, ready, writeLinked, writeValues, type ConnectorDef, type NativeTool } from '../connectors/common'
 import { createConnectors } from '../connectors/connectors'
@@ -42,6 +42,20 @@ for (const def of BUILTINS)
 test('both mail plugins say the same about the mailbox they share', () => {
   const [mail, email] = ['mail', 'email'].map((id) => builtinById.get(id)!.manifest!)
   assert.deepEqual([email.tools, email.watch], [mail.tools, mail.watch])
+})
+
+test('what speaks for the owner or is gone for good says so', () => {
+  const asks = {
+    mail: { send: 'external', reply: 'external', forward: 'external' },
+    email: { send: 'external', reply: 'external', forward: 'external' },
+    beeper: { send_message: 'external', edit_message: 'external', start_chat: 'external', react: 'external', delete_message: 'destructive' },
+    calendar: { delete_event: 'destructive', delete_calendar: 'off' },
+    drive: { share: 'external', share_link: 'external' },
+  }
+  for (const [id, tools] of Object.entries(asks)) {
+    const is = builtinById.get(id)!.manifest!
+    assert.deepEqual(Object.fromEntries(Object.keys(tools).map((name) => [name, effectIn(is, name)])), tools, id)
+  }
 })
 
 /** a built-in of the test's own, gone when it ends */
