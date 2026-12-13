@@ -1,6 +1,7 @@
 // The conversation actor: one queue per thread, at most one brain run per thread, a global cap on
 // concurrent runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
 import { nanoid } from 'nanoid'
+import { cleanToolName } from '@shared/fold'
 import type { Agent, BrainId, BrainStatus, Message, MessagePart, MessageSource, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
@@ -10,7 +11,7 @@ import { bus } from '../bus'
 import { getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
-import { cleanToolName, RunFold } from './fold'
+import { RunFold } from './fold'
 import { problem, shortError, soThat } from './problem'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
@@ -1051,7 +1052,11 @@ export function createConversation(
 
   function deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message {
     const message = s.threads.addMessage({ threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null })
-    custom(threadId, m.runId ?? null, IgorEvent.message, message)
+    // sent from the turn that goes here: it stands where it was sent
+    const run = actors.get(threadId)?.run
+    const isInside = m.role === 'assistant' && !!run && run.id === m.runId
+    if (isInside) run.fold.interject(message.id)
+    custom(threadId, m.runId ?? null, isInside ? IgorEvent.sent : IgorEvent.message, message)
     const thread = s.threads.get(threadId)
     if (thread) {
       s.threads.setStatus(threadId, thread.status) // bumps updated_at + publishes thread.changed

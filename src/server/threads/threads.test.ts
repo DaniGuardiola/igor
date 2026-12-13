@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getDb } from '../db'
 import { compactEvent, ftsQuery } from './threads'
-import { RunFold, cleanToolName, summarizeResult } from './fold'
+import { cleanToolName } from '@shared/fold'
+import { resultText } from '@shared/tool-result'
+import { RunFold } from './fold'
 
 test('event seq increases per thread and survives pruning and a restart', async () => {
   const k = makeServices()
@@ -149,7 +151,7 @@ test('the fold builds ordered parts and finds the final text', () => {
     { type: 'tool', toolCallId: 'c1', name: 'search', args: '{"q":"ana"}', status: 'done', result: '2 emails' },
     { type: 'tool', toolCallId: 'c2', name: 'pay', args: '{"amount":5}', status: 'denied', result: 'Denied by Sam' },
     { type: 'text', text: 'found 2' },
-    { type: 'tool', toolCallId: 'c3', name: 'react', args: '', status: 'done', result: undefined },
+    { type: 'tool', toolCallId: 'c3', name: 'react', args: '', status: 'done' },
   ])
   assert.equal(f.finalText(), '', 'nothing written after the last tool call')
   f.add({ type: 'TEXT_MESSAGE_CONTENT', messageId: 'm9', delta: 'all set' })
@@ -161,8 +163,9 @@ test('tool names and results are cleaned for display', () => {
   assert.equal(cleanToolName('mcp__igor__send_to_user'), 'send_to_user')
   assert.equal(cleanToolName('mcp__proton_mail__search'), 'search')
   assert.equal(cleanToolName('WebSearch'), 'WebSearch')
-  assert.equal(summarizeResult([{ type: 'text', text: 'a' }, { type: 'image' }]), 'a [image]')
-  assert.equal(summarizeResult('x'.repeat(400)).length, 300)
+  assert.equal(resultText([{ type: 'text', text: 'a' }, { type: 'image' }]), 'a\n[image]')
+  assert.equal(resultText('one\n  two\n'), 'one\n  two', 'its lines stay')
+  assert.ok(resultText('x'.repeat(50_000)).length < 5000)
 })
 
 test('streamed text and args keep only their delta, not the running total', () => {

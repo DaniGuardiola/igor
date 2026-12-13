@@ -104,7 +104,7 @@ const DELTA_ONLY: Record<string, string> = {
 }
 
 /** CUSTOM events that carry a whole stored Message: the web treats them as the message itself. */
-const FULL_MESSAGE_EVENTS = new Set<string>([IgorEvent.message, IgorEvent.userMessage])
+const FULL_MESSAGE_EVENTS = new Set<string>([IgorEvent.message, IgorEvent.sent, IgorEvent.userMessage])
 
 /**
  * Strip what the log doesn't need (raw provider payloads, inline image data, running totals next to

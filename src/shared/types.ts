@@ -88,7 +88,7 @@ export type MessagePart =
     }
   /** a card in a reply: one button that navigates inside the app */
   | ActionPart
-  /** this message came here, mid-turn (from the owner or another assistant). Maybe only the next turn took it. */
+  /** this message came here, mid-turn: from the owner or another assistant (maybe only the next turn took it), or sent by this one */
   | { type: 'interjection'; messageId: string }
 
 /** How a call of a connector's tool reads in the chat. */
@@ -665,7 +665,10 @@ export interface MatrixAccount {
 /** Names of igor CUSTOM AG-UI events */
 export const IgorEvent = {
   userMessage: 'igor.user_message',
+  /** a Message: what a turn came to (it takes the place of what was streamed), or one from outside of any */
   message: 'igor.message',
+  /** a Message the turn that goes on sent meanwhile (send_to_user): it stands where it was sent */
+  sent: 'igor.sent',
   approval: 'igor.approval',
   run: 'igor.run',
   activity: 'igor.activity',

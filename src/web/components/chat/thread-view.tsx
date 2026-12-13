@@ -64,9 +64,9 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
   )
   const actions = useMemo(() => ({ reply: (to: Parameters<ComposerHandle['reply']>[0]) => composer.current?.reply(to), agentName: agent.name }), [composer, agent.name])
   const last = useMemo(() => {
-    const mine = [...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].findLast(isMine)
+    const mine = state.messages.findLast(isMine)
     return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
-  }, [state.messages, state.live?.interjections, pending])
+  }, [state.messages, pending])
   const running = state.running && !isHello(state)
 
   return (

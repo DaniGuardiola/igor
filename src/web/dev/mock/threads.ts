@@ -26,7 +26,7 @@ interface ThreadLog {
   messages: Message[]
   outcomes: Record<string, TurnOutcome>
   /** the turn that's going, and what it has so far */
-  running: { abort(): void; parts: MessagePart[] } | null
+  running: { runId: string; abort(): void; parts: MessagePart[] } | null
 }
 
 export let threads = new Map<string, ThreadLog>()
@@ -46,7 +46,7 @@ function log(threadId: string): ThreadLog {
     const task = taskById(threadId)
     t = { events: [], listeners: new Set(), messages: task ? taskTalk(task) : said(threadId), outcomes: {}, running: null }
     // one that was going when the mock started: until it's stopped
-    if (task?.lastRun?.status === 'running') t.running = { parts: [], abort: () => stopped(task) }
+    if (task?.lastRun?.status === 'running') t.running = { runId: `r-${task.id}`, parts: [], abort: () => stopped(task) }
     threads.set(threadId, t)
   }
   return t
@@ -92,8 +92,12 @@ function main(agent: Agent): Thread {
 
 /** Put a message in a chat, as it comes there. */
 export function say(threadId: string, m: Message) {
-  log(threadId).messages.push(m)
-  custom(threadId, m.runId, m.role === 'user' ? 'igor.user_message' : 'igor.message', m)
+  const { messages, running } = log(threadId)
+  messages.push(m)
+  // sent on the way by the turn that goes, as opposed to what that comes to
+  const isSent = m.role === 'assistant' && running?.runId === m.runId && running.parts !== m.parts
+  if (isSent) running.parts.push({ type: 'interjection', messageId: m.id })
+  custom(threadId, m.runId, m.role === 'user' ? 'igor.user_message' : isSent ? 'igor.sent' : 'igor.message', m)
   const agent = agentOf(threadId)
   if (agent) appEvent({ type: 'thread.changed', threadId, agentId: agent.id })
 }
@@ -239,7 +243,7 @@ export async function run(threadId: string, agent: Agent, text: string | null) {
   const { signal } = ctrl
   const runId = nid('r')
   const parts: MessagePart[] = []
-  const turn = (t.running = { parts, abort: () => ctrl.abort() })
+  const turn = (t.running = { runId, parts, abort: () => ctrl.abort() })
   const came = (status: 'running' | 'done' | 'stopped') => {
     if (!task) return
     const now = new Date().toISOString()

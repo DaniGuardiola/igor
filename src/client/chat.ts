@@ -94,7 +94,7 @@ export class Chat {
   private apply(actions: ThreadAction[], change: Partial<ChatView> = {}) {
     const state = actions.reduce(threadReducer, this.view.state)
     // what igor has isn't on its way any more
-    const here = new Set([...state.messages, ...(state.live?.interjections ?? []).map((i) => i.message)].map((m) => m.id))
+    const here = new Set(state.messages.map((m) => m.id))
     this.set({ ...change, state })
     if (this.view.pending.some((p) => here.has(p.id))) this.setPending(this.view.pending.filter((p) => !here.has(p.id)))
   }
@@ -310,8 +310,8 @@ export class Chat {
 
   /** the owner looks at the end of it */
   markRead = () => {
-    const { messages, live, hasNewer } = this.view.state
-    const at = [...messages, ...(live?.interjections ?? []).map((i) => i.message)].findLast((m) => m.role !== 'user' && m.parts.length && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
+    const { messages, hasNewer } = this.view.state
+    const at = messages.findLast((m) => m.role !== 'user' && m.parts.length && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
     if (!this.o.isMain || hasNewer || at <= this.readAt) return
     const before = this.readAt
     this.readAt = at
