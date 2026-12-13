@@ -2,18 +2,10 @@
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '@client/api'
-import { isMissingPart, mayReload } from '@web/lib/stale'
+import { isMissingPart, mayReload, session } from '@web/lib/stale'
 import { Button } from '../ui/button'
 import { Spinner } from '../ui/spinner'
 import { Logo } from './logo'
-
-const storage = () => {
-  try {
-    return sessionStorage
-  } catch {
-    return null
-  }
-}
 
 export function PageError(props: ErrorComponentProps) {
   const [broken, setBroken] = useState(() => !isMissingPart(props.error))
@@ -36,7 +28,7 @@ function Missing({ setBroken }: { setBroken: (broken: boolean) => void }) {
       if (away) {
         setIsAway(true)
         next = setTimeout(look, 2_000)
-      } else if (mayReload(storage())) location.reload()
+      } else if (mayReload(session())) location.reload()
       else setBroken(true)
     }
     void look()
