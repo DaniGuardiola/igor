@@ -4,7 +4,7 @@ import type { MessagesPage } from '@shared/api'
 import { NotRunningError, request, stream, type Connection } from '@shared/client'
 import { emptyThread, isHiddenTool, threadReducer, type ThreadState } from '@shared/thread-reducer'
 import { describeTool } from '@shared/tool-labels'
-import { actionPath, IgorEvent, type Agent, type Approval, type Message, type MessagePart, type ServiceStatus, type ThreadEvent } from '@shared/types'
+import { actionPath, IgorEvent, type ActionPart, type Agent, type Approval, type Message, type MessagePart, type ServiceStatus, type ThreadEvent } from '@shared/types'
 import { askYesNo, canAsk, CliError, dim, plain } from './terminal'
 
 /** What `--json` prints, one object per line; "end" is the last. */
@@ -124,10 +124,12 @@ export class Answer {
         if (isHiddenTool(p.name)) continue
         const { label, detail } = describeTool(p)
         this.emit({ type: 'tool', name: p.name, label, detail, status: p.status })
-      } else if (p.type === 'action') {
-        this.emit({ type: 'link', title: p.title, url: this.web + actionPath(p, this.slug) })
-      }
+      } else if (p.type === 'action') this.link(p)
     }
+  }
+
+  private link(p: ActionPart) {
+    this.emit({ type: 'link', title: p.title, url: this.web + actionPath(p, this.slug) })
   }
 
   private write(text: string, isNew: boolean) {
@@ -137,19 +139,32 @@ export class Answer {
   }
 
   private message(m: Message) {
+    // what a background task says meanwhile is no answer; and a takeover has an event of its own
+    if (m.taskId || m.parts.some((p) => p.type === 'action' && p.action === 'take_over')) return
     const text = m.parts
       .map((p) => (p.type === 'text' ? p.text : ''))
       .filter(Boolean)
       .join('\n\n')
-    if (m.role === 'system') return void (text && this.emit({ type: 'notice', text }))
+    if (m.role === 'system') {
+      if (text) this.emit({ type: 'notice', text })
+      for (const p of m.parts) if (p.type === 'action') this.link(p)
+      return
+    }
     if (m.role !== 'assistant') return
     // the whole turn, stored: what streamed is said already. Otherwise a tool sent it while the turn goes on.
-    if (m.runId === this.run && m.parts.some((p) => p.type !== 'file') && (!this.state.live || this.text.endsWith(text))) return this.say(m.parts, true)
+    if (m.runId === this.run && m.parts.some((p) => p.type !== 'file') && (!this.state.live || this.text.endsWith(text)))
+      return this.say(
+        // where the owner wrote in between isn't one of the parts that streamed
+        m.parts.filter((p) => p.type !== 'interjection'),
+        true,
+      )
     if (text) this.write(text, true)
     for (const p of m.parts) if (p.type === 'file') this.emit({ type: 'file', id: p.fileId, name: p.name, mime: p.mime, size: p.size, url: `${this.web}/api/files/${p.fileId}` })
   }
 
   private approval(a: Approval) {
+    // a background task's asks in the chat, too
+    if (a.runId !== this.run) return
     if (this.approvals.get(a.id) === a.status) return
     this.approvals.set(a.id, a.status)
     this.emit({ type: 'approval', id: a.id, title: a.title, detail: a.detail, effect: a.effect, status: a.status })
