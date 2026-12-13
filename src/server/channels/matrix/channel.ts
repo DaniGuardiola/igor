@@ -70,7 +70,6 @@ const MAX_TAPS = 50
 const ROOM_SYNC_TIMEOUT_MS = 30_000
 const PROFILE_TIMEOUT_MS = 60_000
 /** CUSTOM event the `react` tool appends: { messageId, emoji, runId } (igor-tools.ts) */
-const REACTION_EVENT = IgorEvent.reaction
 
 /** an owner-facing message not fully on Matrix yet (kept across restarts) */
 interface PendingMessage {
@@ -684,13 +683,14 @@ export class MatrixChannel {
     if (t) t.lastAt = Date.now()
     const data = ev.data as { type?: string; name?: string; value?: any }
     if (data?.type !== 'CUSTOM') return
-    if (data.name === REACTION_EVENT && threadId === this.mainThreadId) this.reactToOwner(data.value)
+    if (data.name === IgorEvent.reaction && threadId === this.mainThreadId) this.reactToOwner(data.value)
     if (data.name === IgorEvent.run && threadId === this.mainThreadId) {
       const status = data.value?.status
       // a private turn (a helper's result, another assistant) may end with nothing for the owner
       if (status === 'running') this.privateRun = !!data.value?.private
       if (status === 'running' && this.privateRun) this.typingOff()
-      else if (status === 'running') this.typingOn()
+      // they only reacted: nothing to see until it says something
+      else if (status === 'running' && !data.value?.quiet) this.typingOn()
       else if (status === 'done' || status === 'error' || status === 'interrupted') {
         this.typingOff()
         this.clearEyes()
@@ -700,18 +700,16 @@ export class MatrixChannel {
   }
 
   /**
-   * The assistant reacted (react tool) to the owner's latest message: mirror it on Matrix when that
-   * message came from Matrix. A turn from the web shows the reaction there only.
+   * The assistant reacted (react tool) to a message of the owner's: mirror it on Matrix when that
+   * message came from there. What the app sent shows it there only, and so do the owner's own.
    */
-  private reactToOwner(value: { messageId?: unknown; emoji?: unknown } | undefined) {
-    const messageId = typeof value?.messageId === 'string' ? value.messageId : ''
-    const emoji = typeof value?.emoji === 'string' ? value.emoji : ''
-    if (!messageId || !emoji) return
+  private reactToOwner({ messageId, emojis }: { messageId: string; emojis: string[] }) {
     const row = this.deps.db.prepare('SELECT source, external_id FROM message WHERE id = ?').get(messageId) as { source: string; external_id: string | null } | undefined
     const target = row?.source === 'matrix' ? row.external_id : null
     if (!target) return
     this.clearEyes() // the reaction is the sign of life
-    this.outbox.push({ label: `reaction ${emoji}`, send: () => this.react(target, emoji, `react-${seenKey(`${target} ${emoji}`).slice(0, 32)}`).then(() => {}) })
+    // sent again it's still one: the same transaction id
+    for (const emoji of emojis) this.outbox.push({ label: `reaction ${emoji}`, send: () => this.react(target, emoji, `react-${seenKey(`${target} ${emoji}`).slice(0, 32)}`).then(() => {}) })
   }
 
   // ── outbound ──────────────────────────────────────────────────────────────

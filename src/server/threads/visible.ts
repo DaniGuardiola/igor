@@ -1,8 +1,9 @@
 // What the owner can see of a message, as plain words: for a chat's last line, what is unread and the search.
-import type { MessagePart, SearchHit } from '@shared/types'
+import type { Message, MessagePart, ReplyPart, SearchHit } from '@shared/types'
 
 const LINE = 140
 const EXCERPT = 120
+const QUOTE = 200
 const MAX_WORDS = 12
 
 /** SQL: the owner can see something of the message `m` */
@@ -37,9 +38,10 @@ export function oneLine(parts: MessagePart[], max = LINE): string {
     if (p.type === 'file') return [p.name]
     return p.type === 'action' ? [p.action === 'take_over' ? `${p.title}: ${p.note}` : p.title] : []
   })
-  const text = plain(visibleText(parts)) || rest.join(', ').replace(/\s+/g, ' ')
-  return text.length <= max ? text : `${start(text, max - 1)}…`
+  return clip(plain(visibleText(parts)) || rest.join(', ').replace(/\s+/g, ' '), max)
 }
+
+export const clip = (text: string, max: number): string => (text.length <= max ? text : `${start(text, max - 1)}…`)
 
 /** not half an emoji */
 const start = (text: string, length: number) =>
@@ -47,6 +49,17 @@ const start = (text: string, length: number) =>
     .slice(0, length)
     .replace(/[\uD800-\uDBFF]$/, '')
     .trimEnd()
+
+/** A message as an assistant reads of it: "#Qm2v8c" */
+export const called = (id: string) => `#${id.slice(0, REF)}`
+export const REF = 6
+
+/** What an answer to it keeps of a message. `piece`: what's meant, when it isn't all of it. null: there's nothing to see in it */
+export function replyPart(m: Message, piece?: string): ReplyPart | null {
+  const text = (piece && clip(plain(piece), QUOTE)) || oneLine(m.parts, QUOTE)
+  const mine = m.role === 'user' && (m.source === 'web' || m.source === 'matrix')
+  return text && m.role !== 'system' ? { type: 'reply', messageId: m.id, mine, text } : null
+}
 
 /** What a message comes to, for a notification: what it says after its last step, line by line. `max`: bytes as JSON */
 export function summary(parts: MessagePart[], max: number): string {

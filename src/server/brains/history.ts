@@ -9,7 +9,12 @@ export function recentMessages(threads: Pick<ThreadsService, 'messages'>, thread
   // what igor said to the owner isn't part of it; what only the assistant reads (a helper's report) is
   const list = threads.messages(threadId, { limit: LIMIT }).messages.filter((m) => m.role !== 'system' || m.context)
   return list.slice(0, list.findLastIndex((m) => m.role === 'assistant') + 1).flatMap((m) => {
-    const text = [m.context, ...m.parts.map((p) => (p.type === 'text' ? p.text : ''))].filter(Boolean).join('\n').trim()
+    const said = m.parts.map((p) => {
+      if (p.type === 'reply') return `[answers: "${p.text}"]`
+      if (p.type === 'reaction') return `[${m.role === 'assistant' ? 'they' : 'you'} reacted ${p.emoji}]`
+      return p.type === 'text' ? p.text : ''
+    })
+    const text = [m.context, ...said].filter(Boolean).join('\n').trim()
     if (!text) return []
     return [{ role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const), text: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}…` : text }]
   })

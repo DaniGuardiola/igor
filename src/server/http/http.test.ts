@@ -513,6 +513,26 @@ test('posting a message streams the run live and the stream cleans up after itse
   assert.equal((await api('POST', `/api/threads/${thread}/interrupt`)).json.ok, true)
 })
 
+test('answering a message and reacting to it', async () => {
+  const thread = `/api/threads/${agent.mainThreadId}/messages`
+  const { messages } = (await api('GET', thread)).json
+  const [mine, theirs] = [messages.find((m: { role: string }) => m.role === 'user'), messages.find((m: { role: string }) => m.role === 'assistant')]
+  const react = (id: string, body: unknown) => api('PUT', `${thread}/${id}/reaction`, body)
+  const on = await react(theirs.id, { emoji: '❤', on: true })
+  assert.deepEqual([on.json.id, on.json.parts.at(-1)], [theirs.id, { type: 'reaction', emoji: '❤️' }])
+  assert.deepEqual((await react(theirs.id, { emoji: '❤️', on: false })).json.parts, theirs.parts)
+  for (const [id, body] of [
+    [mine.id, { emoji: '👍', on: true }],
+    ['nope', { emoji: '👍', on: true }],
+    [theirs.id, { emoji: 'ok', on: true }],
+    [theirs.id, { emoji: '👍' }],
+  ] as const)
+    assert.equal((await react(id, body)).status, 400, JSON.stringify(body))
+  const posted = await api('POST', thread, { text: 'this one', replyTo: { id: theirs.id } })
+  assert.partialDeepStrictEqual(posted.json.parts[0], { type: 'reply', messageId: theirs.id, mine: false })
+  await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId), 3000, 'the answer')
+})
+
 test('the same message sent twice is one message', async () => {
   const thread = `/api/threads/${agent.mainThreadId}/messages`
   const count = async () => (await api('GET', thread)).json.messages.filter((m: any) => m.role === 'user').length

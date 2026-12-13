@@ -4,11 +4,11 @@ import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thr
 import { SEARCH_PAGE, type TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent } from '../brains/types'
-import type { Services, ThreadsService } from '../services'
+import { ReactionError, type Services, type ThreadsService } from '../services'
 import { bus } from '../bus'
 import { getDb, now, tx } from '../db'
 import { logger } from '../log'
-import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchText, searchWords } from './visible'
+import { excerpt, IS_VISIBLE, oneLine, REF, searchQuery, searchText, searchWords } from './visible'
 
 const log = logger('threads')
 
@@ -21,6 +21,7 @@ const MAX_EVENT_STRING = 20_000
 const AROUND = 30
 /** nobody counts further than this ("99+") */
 const MANY = 100
+const MAX_REACTIONS = 12
 /** the newest runs of one schedule or watch */
 const RUNS_OF_ONE = 20
 
@@ -380,6 +381,36 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       if (!externalId) return null
       const row = db().prepare(`${MESSAGE} WHERE m.external_id = ? LIMIT 1`).get(externalId) as MessageRow | undefined
       return row ? rowToMessage(row) : null
+    },
+
+    findByRef(threadId, ref) {
+      const start = ref.trim().replace(/^#/, '')
+      if (start.length < REF) return null
+      const row = db()
+        .prepare(
+          `${MESSAGE} WHERE m.thread_id = ? AND substr(m.id, 1, ?) = ? AND (m.role = 'assistant' OR (m.role = 'user' AND m.source IN ('web', 'matrix')))
+            ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`,
+        )
+        .get(threadId, start.length, start) as MessageRow | undefined
+      return row ? rowToMessage(row) : null
+    },
+
+    latestOfOwner(threadId) {
+      const row = db().prepare(`${MESSAGE} WHERE m.thread_id = ? AND m.role = 'user' AND m.source IN ('web', 'matrix') ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`).get(threadId) as
+        | MessageRow
+        | undefined
+      return row ? rowToMessage(row) : null
+    },
+
+    react(message, emoji, on) {
+      const emojis = message.parts.flatMap((p) => (p.type === 'reaction' ? [p.emoji] : []))
+      if (emojis.includes(emoji) === on) return message
+      if (on && emojis.length >= MAX_REACTIONS) throw new ReactionError('That’s enough reactions.')
+      const after = on ? [...emojis, emoji] : emojis.filter((e) => e !== emoji)
+      const parts: MessagePart[] = [...message.parts.filter((p) => p.type !== 'reaction'), ...after.map((e) => ({ type: 'reaction' as const, emoji: e }))]
+      db().prepare('UPDATE message SET parts = ? WHERE id = ?').run(JSON.stringify(parts), message.id)
+      this.appendEvent(message.threadId, null, { type: 'CUSTOM', name: IgorEvent.reaction, value: { messageId: message.id, emojis: after } })
+      return { ...message, parts }
     },
 
     sent(threadId) {

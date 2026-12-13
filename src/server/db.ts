@@ -273,6 +273,11 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   -- email watches had two names for the same thing
   UPDATE watch SET match = replace(match, '"subjectContains":', '"subject":');
   `,
+  /* 13 */ `
+  -- what stands for a message where else the owner talks to igor (Matrix): each event that carries it, and those of the owner's reactions to it (emoji)
+  CREATE TABLE channel_event (event_id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE, emoji TEXT);
+  CREATE INDEX channel_event_message ON channel_event(message_id);
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */

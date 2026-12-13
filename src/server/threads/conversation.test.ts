@@ -53,7 +53,7 @@ test('a web message runs the brain and stores the folded reply', async () => {
       'the reply goes everywhere the owner talks to it',
     )
     // input header
-    assert.match(k.brain.stats.inputs[0].text, /^\[web · \w{3} \d{1,2} \w{3} \d{2}:\d{2}\]\nhello there$/)
+    assert.match(k.brain.stats.inputs[0].text, /^\[web · \w{3} \d{1,2} \w{3} \d{2}:\d{2} · #[\w-]{6}\]\nhello there$/)
   } finally {
     await k.dispose()
   }

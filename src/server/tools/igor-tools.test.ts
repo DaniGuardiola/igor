@@ -12,6 +12,7 @@ const { home } = await prepareHome()
 const { openDb, getDb } = await import('../db')
 const { igorTools, memoryPathFor, askBudget } = await import('./igor-tools')
 const { readMemory, writeMemory } = await import('../memory')
+const { createThreads } = await import('../threads/threads')
 openDb()
 
 const agent = testAgent()
@@ -19,6 +20,8 @@ const other: Agent = { ...agent, id: 'agent-otto', slug: 'otto', name: 'Otto', m
 const events: { threadId: string; ev: AguiEvent }[] = []
 const s = stubServices(agent, home, events)
 s.agents.list = () => [agent, other]
+const { findByRef, latestOfOwner, react } = createThreads(s)
+Object.assign(s.threads, { findByRef, latestOfOwner, react })
 const delivered: { threadId: string; m: any }[] = []
 const posted: { threadId: string; msg: any }[] = []
 const tasks: any[] = []
@@ -63,44 +66,62 @@ test('send_to_user delivers into the main thread with push and marks the run as 
   assert.equal((await call('send_to_user', { text: '  ' })).isError, true)
 })
 
-test("react stores the reaction on Sam's latest message and emits igor.reaction with its id", async () => {
-  const db = getDb()
-  const t = '2026-12-06T10:00:0'
-  db.prepare("INSERT OR IGNORE INTO agent (id, slug, name, model, created_at) VALUES ('ag-react', 'ag-react', 'R', 'm', ?)").run(t + '0Z')
-  db.prepare("INSERT INTO thread (id, agent_id, kind, created_at, updated_at) VALUES ('task-thread-x', 'ag-react', 'main', ?, ?)").run(t + '0Z', t + '0Z')
-  const add = (id: string, role: string, source: string, at: string, external: string | null = null) =>
-    db
-      .prepare('INSERT INTO message (id, thread_id, role, parts, source, run_id, external_id, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)')
-      .run(id, 'task-thread-x', role, JSON.stringify([{ type: 'text', text: id }]), source, external, t + at + 'Z')
+const db = getDb()
+const day = '2026-12-06T10:00:0'
+db.prepare("INSERT OR IGNORE INTO agent (id, slug, name, model, created_at) VALUES ('ag-react', 'ag-react', 'R', 'm', ?)").run(day + '0Z')
+const addThread = (id: string) => db.prepare("INSERT INTO thread (id, agent_id, kind, created_at, updated_at) VALUES (?, 'ag-react', 'main', ?, ?)").run(id, day + '0Z', day + '0Z')
+const add = (threadId: string, id: string, role: string, source: string, at: string) =>
+  db
+    .prepare('INSERT INTO message (id, thread_id, role, parts, source, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, threadId, role, JSON.stringify([{ type: 'text', text: `this is ${id}` }]), source, day + at + 'Z')
+const partsOf = (id: string) => JSON.parse((db.prepare('SELECT parts FROM message WHERE id = ?').get(id) as { parts: string }).parts)
 
+test("react stores the reaction on Sam's message, the latest or the one that's named, and says which it has now", async () => {
+  addThread('task-thread-x')
   // nothing from Sam yet: the model is told to answer in text
-  const none = await call('react', { emoji: '👍' })
-  assert.equal(none.isError, true)
+  assert.equal((await call('react', { emoji: '👍' })).isError, true)
 
-  add('u1', 'user', 'web', '1')
-  add('u2', 'user', 'matrix', '2', '$ev2')
-  add('a1', 'assistant', 'matrix', '3')
-  add('s1', 'user', 'schedule', '4') // not Sam
+  add('task-thread-x', 'user-one', 'user', 'web', '1')
+  add('task-thread-x', 'user-two', 'user', 'matrix', '2')
+  add('task-thread-x', 'assistant-one', 'assistant', 'matrix', '3')
+  add('task-thread-x', 'schedule-one', 'user', 'schedule', '4') // not Sam
   const before = events.length
-  const r = await call('react', { emoji: '👍' })
-  assert.equal(r.isError, undefined)
-  const ev = events.at(-1)!
+  assert.equal((await call('react', { emoji: '👍' })).isError, undefined)
   assert.equal(events.length, before + 1)
-  assert.equal(ev.threadId, 'task-thread-x')
-  assert.equal(ev.ev.name, 'igor.reaction')
-  assert.deepEqual(ev.ev.value, { messageId: 'u2', emoji: '👍', runId: 'run-1' })
-  const parts = () => JSON.parse((db.prepare("SELECT parts FROM message WHERE id = 'u2'").get() as { parts: string }).parts)
-  assert.deepEqual(parts(), [
-    { type: 'text', text: 'u2' },
-    { type: 'reaction', emoji: '👍' },
-  ])
-  await call('react', { emoji: '👍' }) // same emoji again: stored once
-  await call('react', { emoji: '❤️' })
-  assert.deepEqual(parts().slice(1), [
+  assert.equal(events.at(-1)!.threadId, 'task-thread-x')
+  assert.deepEqual([events.at(-1)!.ev.name, events.at(-1)!.ev.value], ['igor.reaction', { messageId: 'user-two', emojis: ['👍'] }])
+  await call('react', { emoji: '👍' }) // same emoji again: stored and said once
+  assert.equal(events.length, before + 1)
+  await call('react', { emoji: '❤' })
+  assert.deepEqual(events.at(-1)!.ev.value, { messageId: 'user-two', emojis: ['👍', '❤️'] })
+  assert.deepEqual(partsOf('user-two'), [
+    { type: 'text', text: 'this is user-two' },
     { type: 'reaction', emoji: '👍' },
     { type: 'reaction', emoji: '❤️' },
   ])
-  assert.equal((await call('react', { emoji: 'thumbs up please' })).isError, true)
+  for (const emoji of ['thumbs up please', 'a', '👍👍', '']) assert.equal((await call('react', { emoji })).isError, true, emoji)
+
+  await call('react', { emoji: '😂', message: '#user-o' })
+  assert.deepEqual(partsOf('user-one').at(-1), { type: 'reaction', emoji: '😂' })
+  for (const message of ['#nobody', '#assist', '#schedu', '#user']) assert.equal((await call('react', { emoji: '😂', message })).isError, true, message)
+})
+
+test('send_to_user answers a message of the main chat, and sends nothing when there is no such message', async () => {
+  addThread(agent.mainThreadId)
+  add(agent.mainThreadId, 'k3J9xa-_77', 'user', 'web', '5')
+  add(agent.mainThreadId, 'Qm2v8cxxxx', 'assistant', 'web', '6')
+  await call('send_to_user', { text: 'Yes.', reply_to: '#k3J9xa' })
+  assert.deepEqual(delivered.at(-1)!.m.parts, [
+    { type: 'reply', messageId: 'k3J9xa-_77', mine: true, text: 'this is k3J9xa-_77' },
+    { type: 'text', text: 'Yes.' },
+  ])
+  await call('send_to_user', { text: 'About this:', reply_to: 'Qm2v8c' })
+  assert.deepEqual(delivered.at(-1)!.m.parts[0], { type: 'reply', messageId: 'Qm2v8cxxxx', mine: false, text: 'this is Qm2v8cxxxx' })
+  const before = delivered.length
+  const r = await call('send_to_user', { text: 'Hm', reply_to: '#user-o' })
+  assert.match(txt(r), /no message #user-o .*Nothing was sent/)
+  assert.equal(r.isError, true)
+  assert.equal(delivered.length, before)
 })
 
 test('memory paths: own memory, shared memory, never another agent', () => {

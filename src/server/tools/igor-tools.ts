@@ -2,56 +2,23 @@
 // Descriptions are part of the prompt: keep them short and exact.
 import fs from 'node:fs'
 import path from 'node:path'
-import { IgorEvent, type Agent, type MessagePart } from '@shared/types'
+import { asEmoji } from '@shared/emoji'
+import type { Agent, MessagePart } from '@shared/types'
 import { bus } from '../bus'
 import { fileToSend } from '../computer/send-file'
 import { paths } from '../config'
 import { fileAt, getFile, type StoredFile } from '../files'
-import { getDb } from '../db'
 import { deleteMemory, listMemory, memoryExists, readMemory, removeLines, replaceSection, searchMemory, writeMemory } from '../memory'
 import type { Services } from '../services'
 import { withTimeout } from '../timeout'
 import { errorResult, text, type ToolContext, type ToolDef } from './types'
 import { ownerName } from '../owner'
 import { agentFolder } from '../agents/folder'
+import { called, replyPart } from '../threads/visible'
 import { selfTools } from './self-tools'
 
 /** the owner profile's "about" (see owner.ts) */
 const USER_FILE = 'shared/USER.md'
-
-// ── reactions ───────────────────────────────────────────────────────────────
-/**
- * CUSTOM thread event of the `react` tool, value `ReactionEventValue`. The reaction is also stored
- * on the message as a `{ type: 'reaction', emoji }` part (so a reload shows it). Matrix mirrors it
- * from the main thread's event stream when the message came from Matrix (channels/matrix/channel.ts).
- */
-export const REACTION_EVENT = IgorEvent.reaction
-export interface ReactionEventValue {
-  /** the owner's message that got the reaction */
-  messageId: string
-  emoji: string
-  runId: string
-}
-
-/** Add an emoji reaction to the owner's latest message in a thread. Returns the message id, or null if there is none. */
-export function reactToLatest(threadId: string, emoji: string): string | null {
-  const db = getDb()
-  const row = db.prepare("SELECT id, parts FROM message WHERE thread_id = ? AND role = 'user' AND source IN ('web', 'matrix') ORDER BY created_at DESC, rowid DESC LIMIT 1").get(threadId) as
-    | { id: string; parts: string }
-    | undefined
-  if (!row) return null
-  let parts: { type: string; emoji?: string }[]
-  try {
-    parts = JSON.parse(row.parts)
-  } catch {
-    parts = []
-  }
-  if (!parts.some((p) => p.type === 'reaction' && p.emoji === emoji)) {
-    parts.push({ type: 'reaction', emoji })
-    db.prepare('UPDATE message SET parts = ? WHERE id = ?').run(JSON.stringify(parts), row.id)
-  }
-  return row.id
-}
 
 /** A file id, or a path inside igor's files folder (registered on the fly). */
 function resolveFile(ref: string, threadId: string, name?: string): StoredFile | string {
@@ -108,7 +75,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'send_to_user',
       origin: 'igor',
       effect: 'external',
-      description: `Send ${owner} a message and/or files. Files can be sent in any turn, including ones they started. Text is the only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message, so send just the files.`,
+      description: `Send ${owner} a message and/or files. Files can be sent in any turn, including ones they started. Text is the only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message, so send just the files. With reply_to it answers one message of the chat: for several at once, or an older one; then end with no text.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -118,6 +85,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
             items: { type: 'string' },
             description: "igor file ids or paths on your computer (igor's files, agents and shared folders, /config/…, /tmp/…; relative = your workspace). Max 100 MB each.",
           },
+          reply_to: { type: 'string', description: 'A message\'s id, like "#k3J9xa". Only when it isn\'t clear what you answer.' },
         },
         additionalProperties: false,
       },
@@ -126,7 +94,15 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const body = str(args.text).trim()
         const refs: string[] = Array.isArray(args.files) ? args.files.map((r: unknown) => str(r).trim()).filter(Boolean) : []
         if (!body && !refs.length) return errorResult('Nothing to send: give text or files.')
-        const parts: MessagePart[] = body ? [{ type: 'text', text: body }] : []
+        const parts: MessagePart[] = []
+        const replyTo = str(args.reply_to).trim()
+        if (replyTo) {
+          const message = s.threads.findByRef(ctx.mainThreadId, replyTo)
+          const reply = message && replyPart(message)
+          if (!reply) return errorResult(`There is no message ${replyTo} in the chat with ${owner}. Nothing was sent.`)
+          parts.push(reply)
+        }
+        if (body) parts.push({ type: 'text', text: body })
         for (const ref of refs) {
           let f = resolveFile(ref, ctx.threadId)
           if (typeof f === 'string') {
@@ -139,28 +115,31 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
         }
         const msg = deliverToOwner(ctx, parts)
-        return text(`Sent to ${owner} (message ${msg.id}).`)
+        return text(`Sent to ${owner} (${called(msg.id)}).`)
       },
     },
     {
       name: 'react',
       origin: 'igor',
       effect: 'write',
-      description: `React to ${owner}'s latest message with one emoji (👍, ❤️, 😂, …). A reaction fully answers thanks/ok/done when you owe them nothing more; then end with no text.`,
+      description: `React to a message of ${owner}'s with one emoji (👍, ❤️, 😂, …). A reaction fully answers thanks/ok/done when you owe them nothing more; then end with no text.`,
       inputSchema: {
         type: 'object',
-        properties: { emoji: { type: 'string', description: 'A single emoji.' } },
+        properties: {
+          emoji: { type: 'string', description: 'A single emoji.' },
+          message: { type: 'string', description: 'The message\'s id, like "#k3J9xa"; default: the latest.' },
+        },
         required: ['emoji'],
         additionalProperties: false,
       },
       async run(args, ctx) {
-        const emoji = str(args.emoji).trim()
-        if (!emoji || emoji.length > 16 || /[\p{L}\p{N}]{3,}/u.test(emoji)) return errorResult('emoji must be a single emoji, like 👍.')
-        const messageId = reactToLatest(ctx.threadId, emoji)
-        if (!messageId) return errorResult(`There is no message from ${owner} here to react to. Answer in text instead.`)
-        const value: ReactionEventValue = { messageId, emoji, runId: ctx.runId }
-        s.threads.appendEvent(ctx.threadId, ctx.runId, { type: 'CUSTOM', name: REACTION_EVENT, value, timestamp: Date.now() })
-        return text(`Reacted ${emoji} to ${owner}'s latest message.`)
+        const emoji = asEmoji(str(args.emoji))
+        if (!emoji) return errorResult('emoji must be a single emoji, like 👍.')
+        const ref = str(args.message).trim()
+        const message = ref ? s.threads.findByRef(ctx.threadId, ref) : s.threads.latestOfOwner(ctx.threadId)
+        if (message?.role !== 'user') return errorResult(`There is no message ${ref ? `${ref} ` : ''}from ${owner} here to react to. Answer in text instead.`)
+        s.threads.react(message, emoji, true)
+        return text(`Reacted ${emoji} to ${ref || `${owner}'s latest message`}.`)
       },
     },
     {

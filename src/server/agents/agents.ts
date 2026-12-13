@@ -11,6 +11,7 @@ import { bus } from '../bus'
 import { paths, settings, writeAtomic } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
+import { forgetReactions } from '../threads/reactions'
 import { logger } from '../log'
 import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
 import { builtinById } from '../plugins/builtin'
@@ -760,6 +761,7 @@ export function createAgents(s: Services): AgentsService {
           d.prepare('DELETE FROM message_fts WHERE thread_id = ?').run(t)
           d.prepare('DELETE FROM event WHERE thread_id = ?').run(t)
           d.prepare('DELETE FROM run WHERE thread_id = ?').run(t)
+          forgetReactions(t)
         }
         d.prepare('DELETE FROM agent WHERE id = ?').run(id) // cascades threads, messages, schedules, watches, todos, aliases
       })

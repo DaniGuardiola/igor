@@ -7,7 +7,7 @@ import { bus } from '../../bus'
 import { errMsg } from '../../connectors/common'
 import { getFile } from '../../files'
 import { follow } from '../../push'
-import type { Services, Span } from '../../services'
+import { ReactionError, type Services, type Span } from '../../services'
 import { runStartSeq } from '../../threads/threads'
 import { frame, sseResponse } from '../sse'
 import { agentOr404, HttpError, json, madeId, threadOr404 } from './common'
@@ -16,6 +16,7 @@ const postMessageSchema = z.object({
   id: madeId.optional(),
   text: z.string().max(100_000, 'That’s too long for one message.').default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
+  replyTo: z.object({ id: z.string().max(64), text: z.string().max(100_000).optional() }).optional(),
 })
 
 export function threadRoutes(api: Hono, s: Services) {
@@ -52,7 +53,19 @@ export function threadRoutes(api: Hono, s: Services) {
     const input = await json(c.req, postMessageSchema)
     if (!input.text.trim() && !input.fileIds?.length) throw new HttpError(400, 'The message is empty.')
     for (const f of input.fileIds ?? []) if (!getFile(f)) throw new HttpError(400, 'An attachment is missing; upload it again.')
-    return c.json(await s.conversation.post(id, { id: input.id, text: input.text, fileIds: input.fileIds, source: 'web' }))
+    return c.json(await s.conversation.post(id, { ...input, source: 'web' }))
+  })
+  api.put('/threads/:id/messages/:messageId/reaction', async (c) => {
+    const { id } = threadOr404(s, c.req.param('id'))
+    const { emoji, on } = await json(c.req, z.object({ emoji: z.string().max(64), on: z.boolean() }))
+    const messageId = c.req.param('messageId')
+    if (s.threads.findMessage(messageId)?.threadId !== id) throw new HttpError(400, 'That message is gone.')
+    try {
+      return c.json(s.conversation.react(messageId, emoji, on, 'web'))
+    } catch (e) {
+      if (e instanceof ReactionError) throw new HttpError(400, e.message)
+      throw e
+    }
   })
   api.post('/threads/:id/interrupt', async (c) => {
     await s.conversation.interrupt(threadOr404(s, c.req.param('id')).id)

@@ -29,7 +29,7 @@ import type {
   ToolWords,
 } from '@shared/types'
 import type { Manifest } from '@shared/plugin'
-import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, MessagesPage, UpdateAgentInput } from '@shared/api'
+import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, MessagesPage, ReplyTo, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
 import type { Brain } from './brains/types'
 import type { ToolContext, ToolDef, ToolResult } from './tools/types'
@@ -95,6 +95,11 @@ export interface ThreadsService {
   addMessage(m: NewMessage): Message
   findMessage(id: string): Message | null
   findByExternalId(externalId: string): Message | null
+  /** the one an assistant means with "#Qm2v8c" (or without the #, or the whole id): the owner's or its own, the newest */
+  findByRef(threadId: string, ref: string): Message | null
+  latestOfOwner(threadId: string): Message | null
+  /** put a reaction on a message, or take it off (ReactionError: it has too many). The same message back: it was so already */
+  react(message: Message, emoji: string, on: boolean): Message
   /** what a task sent into other chats, oldest first */
   sent(threadId: string): Message[]
   /** append to the thread's event log + publish on the bus */
@@ -137,6 +142,8 @@ export interface IncomingMessage {
   fromAgent?: string
   /** ids of uploaded files (file table) */
   fileIds?: string[]
+  /** a message of the same thread; one that isn't is left out */
+  replyTo?: ReplyTo
   source: MessageSource
   /** e.g. matrix event id (dedupe) */
   externalId?: string
@@ -151,9 +158,17 @@ export interface Outbound {
   kind: 'reply' | 'push'
 }
 
+/** said to the owner as it is */
+export class ReactionError extends Error {}
+
 export interface ConversationService {
   /** Deliver a message from the owner (or a system source) into a thread: starts a run or steers the live one. */
   post(threadId: string, msg: IncomingMessage): Promise<Message>
+  /**
+   * The owner's reaction to something an assistant said, or it's taken back. The assistant hears of it with its next turn;
+   * an answer (👍, ❌ …) to what was said last starts that turn. ReactionError: it can't be.
+   */
+  react(messageId: string, emoji: string, on: boolean, source: 'web' | 'matrix'): Message
   /** Start a background task thread for an agent and run `task` in it. Returns the thread id. */
   startTask(agentId: string, opts: { title: string; task: string; context?: string; from: NonNullable<Thread['from']>; parentThreadId?: string | null }): Promise<string>
   /** What failed, once more: a task from its first message, a chat from what the owner wrote last. Throws when it runs, or there's nothing to do again. */
