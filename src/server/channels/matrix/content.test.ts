@@ -39,9 +39,9 @@ test('edits, empty bodies, locations and state events are ignored', () => {
   assert.equal(mapInbound({ ...msg({}), type: 'm.room.member' }, OWNER).kind, 'ignore')
 })
 
-test('replies drop the legacy fallback but keep what was quoted', () => {
+test('replies: the legacy fallback is told apart from what was said', () => {
   const r = mapInbound(msg({ msgtype: 'm.text', body: '> <@bot:matrix.org> Want me to book it?\n> It is $40\n\nyes please', 'm.relates_to': { 'm.in_reply_to': { event_id: '$q' } } }), OWNER)
-  assert.deepEqual(r, { kind: 'text', text: '(replying to: "Want me to book it? It is $40")\nyes please', replyTo: '$q', answer: 'yes please' })
+  assert.deepEqual(r, { kind: 'text', text: 'yes please', replyTo: '$q', quoted: 'Want me to book it?\nIt is $40' })
   assert.deepEqual(stripReplyFallback('no quote here'), { text: 'no quote here', quoted: null })
 })
 
@@ -50,15 +50,21 @@ test('a reply to an approval with a legacy fallback still reads as a yes', () =>
   const r = mapInbound(msg({ msgtype: 'm.text', body, 'm.relates_to': { 'm.in_reply_to': { event_id: '$ap' } } }), OWNER)
   assert.equal(r.kind, 'text')
   if (r.kind !== 'text') return
-  assert.equal(r.answer, 'yes')
   assert.equal(r.replyTo, '$ap')
-  assert.equal(parseApprovalAnswer(r.text), null) // the quote note would hide it
-  assert.equal(parseApprovalAnswer(r.answer!), true)
+  assert.equal(parseApprovalAnswer(r.text), true)
 })
 
 test('replies without a fallback (new clients) keep their text and target', () => {
   const r = mapInbound(msg({ msgtype: 'm.text', body: 'ok', 'm.relates_to': { 'm.in_reply_to': { event_id: '$q' } } }), OWNER)
   assert.deepEqual(r, { kind: 'text', text: 'ok', replyTo: '$q' })
+})
+
+test('pictures, files and voice notes answer a message, too', () => {
+  const relates = { 'm.relates_to': { 'm.in_reply_to': { event_id: '$q' } } }
+  for (const msgtype of ['m.image', 'm.file', 'm.audio']) {
+    const r = mapInbound(msg({ msgtype, body: 'x', url: 'mxc://s/x', ...relates }), OWNER)
+    assert.equal(r.kind === 'media' && r.replyTo, '$q', msgtype)
+  }
 })
 
 test('images map to media with caption only when filename differs from body', () => {
@@ -88,6 +94,14 @@ test('owner reactions map to reaction events', () => {
   const r = mapInbound({ event_id: '$r', type: 'm.reaction', sender: OWNER, content: { 'm.relates_to': { rel_type: 'm.annotation', event_id: '$a', key: '✅' } } }, OWNER)
   assert.deepEqual(r, { kind: 'reaction', target: '$a', key: '✅' })
   assert.equal(mapInbound({ type: 'm.reaction', sender: OWNER, content: {} }, OWNER).kind, 'ignore')
+})
+
+test('a redaction says what it takes away next to its content, or in it (room version 11)', () => {
+  const redaction = (extra: object, sender = OWNER) => mapInbound({ event_id: '$x', type: 'm.room.redaction', sender, content: {}, ...extra }, OWNER)
+  assert.deepEqual(redaction({ redacts: '$r' }), { kind: 'redaction', target: '$r' })
+  assert.deepEqual(redaction({ content: { redacts: '$r' } }), { kind: 'redaction', target: '$r' })
+  assert.equal(redaction({}).kind, 'ignore')
+  assert.equal(redaction({ redacts: '$r' }, '@bot:matrix.org').kind, 'ignore')
 })
 
 test('approval answers: yes/no words and emoji, nothing else', () => {

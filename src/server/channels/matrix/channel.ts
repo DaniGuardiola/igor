@@ -23,16 +23,20 @@ import {
   type IEvent,
   type Room,
 } from 'matrix-js-sdk'
-import type { Approval, MatrixAccount, ThreadEvent } from '@shared/types'
+import { asEmoji } from '@shared/emoji'
+import { emptyTurn, fold, type Turn } from '@shared/fold'
+import type { Approval, MatrixAccount, Message, ReplyPart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
-import type { Outbound, Services } from '../../services'
+import { ReactionError, type Outbound, type Services } from '../../services'
 import type { DB } from '../../db'
 import { kvGet, kvSet } from '../../db'
 import { bus, type AppEvent } from '../../bus'
 import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
+import { replyPart } from '../../threads/visible'
+import { eventIdOf, forgetEvent, messageIdOf, noteEvent, reactionOf } from '../events'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
-import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, type Inbound } from './content'
+import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, stripReplyFallback, type Answers, type Inbound } from './content'
 import { sharedPath } from '../../shared-folders'
 import { withTimeout } from '../../timeout'
 import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, TooLargeError } from './media'
@@ -58,6 +62,9 @@ export type ChannelState = 'connecting' | 'connected' | 'signed_out' | 'error' |
 /** An error retrying won't fix (drop the outgoing item). */
 class PermanentError extends Error {}
 
+/** The server won't say anything else when it's asked again. */
+const isRefused = (err: unknown) => err instanceof MatrixError && !!err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500 && err.httpStatus !== 429
+
 const EYES_AFTER_MS = 20_000
 const RECOVERY_POLL_MS = 30_000
 const TYPING_REFRESH_MS = 10_000
@@ -69,7 +76,6 @@ const TRANSCRIBE_TIMEOUT_MS = 120_000
 const MAX_TAPS = 50
 const ROOM_SYNC_TIMEOUT_MS = 30_000
 const PROFILE_TIMEOUT_MS = 60_000
-/** CUSTOM event the `react` tool appends: { messageId, emoji, runId } (igor-tools.ts) */
 
 /** an owner-facing message not fully on Matrix yet (kept across restarts) */
 interface PendingMessage {
@@ -77,6 +83,7 @@ interface PendingMessage {
   roomId: string
   text: string
   fileIds: string[]
+  reply?: ReplyPart
 }
 
 interface ApprovalLink {
@@ -85,6 +92,9 @@ interface ApprovalLink {
   /** the bot's own ✅/❌ reaction events (redacted once the approval is closed) */
   reactions: string[]
 }
+
+/** Apps show the message it answers themselves: its words in front went with Matrix 1.13 */
+const inReplyTo = (eventId?: string) => (eventId ? { 'm.relates_to': { 'm.in_reply_to': { event_id: eventId } } } : {})
 
 export class MatrixChannel {
   state: ChannelState = 'off'
@@ -99,6 +109,8 @@ export class MatrixChannel {
   private room: string
   /** the main chat's turn in progress is private (a helper's result…): no typing for it */
   private privateRun = false
+  /** a reaction of theirs started the turn in progress: no typing until there's something in it */
+  private quiet: Turn | null = null
   private readonly owner: string
   private readonly bot: string
   private readonly server: string
@@ -149,7 +161,7 @@ export class MatrixChannel {
     this.closedApprovals = kvGet<{ approvalId: string; eventId: string }[]>(this.closedApprovalsKey) ?? []
     this.outbox = createOutbox({
       ready: () => this.state === 'connected' && !!this.session,
-      isPermanent: (err) => err instanceof PermanentError || (err instanceof MatrixError && !!err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500 && err.httpStatus !== 429),
+      isPermanent: (err) => err instanceof PermanentError || isRefused(err),
       onDrop: (item, why) => log.warn(`${this.id}: dropped outgoing ${item.label}: ${why}`),
     })
     this.setTyping = typingSender((t) => (this.session && this.room ? this.session.client.sendTyping(this.room, t, 30_000) : Promise.resolve()))
@@ -302,7 +314,7 @@ export class MatrixChannel {
     )
     for (const t of this.connTimers) t.unref()
     this.pollInbound()
-    if (this.deps.s.conversation.isRunning(this.mainThreadId) && !this.privateRun) this.typingOn()
+    if (this.deps.s.conversation.isRunning(this.mainThreadId) && !this.privateRun && !this.quiet) this.typingOn()
     // Close approval messages left open (e.g. expired by a restart) so they stop inviting an answer.
     this.deps.s.approvals.pending(this.agentId) // expires approvals left over from a previous process
     this.onApprovalsChanged()
@@ -457,12 +469,47 @@ export class MatrixChannel {
     const read = new Set(Object.keys(content).filter((id) => content[id]['m.read']?.[this.owner]))
     const events = room.getLiveTimeline().getEvents()
     for (let i = events.findLastIndex((e) => read.has(e.getId()!)); i >= 0; i--) {
-      // a message's parts go out as igor-<its id>, igor-<its id>-f0…
-      const id = /^igor-(.+)/.exec(events[i].getUnsigned().transaction_id ?? events[i].getTxnId() ?? '')?.[1]
-      const { threads } = this.deps.s
-      const message = id && (threads.findMessage(id) ?? threads.findMessage(id.replace(/-f\d+$/, '')))
-      if (message) return threads.markRead(message.threadId, message.createdAt)
+      const message = this.sentAs(events[i].getUnsigned().transaction_id ?? events[i].getTxnId())
+      if (message) return this.deps.s.threads.markRead(message.threadId, message.createdAt)
     }
+  }
+
+  /** A message's parts go out as igor-<its id>, igor-<its id>-f0… */
+  private sentAs(txnId?: string): Message | null {
+    const id = /^igor-(.+)/.exec(txnId ?? '')?.[1]
+    const { threads } = this.deps.s
+    return id ? (threads.findMessage(id) ?? threads.findMessage(id.replace(/-f\d+$/, ''))) : null
+  }
+
+  /** What an event of the room is in igor: one of its messages, or the owner's */
+  private async messageOf(eventId: string): Promise<Message | null> {
+    const { threads } = this.deps.s
+    const known = messageIdOf(this.deps.db, eventId)
+    const message = known ? threads.findMessage(known) : threads.findByExternalId(eventId)
+    if (message) return message
+    // sent before igor noted its events: the server still knows what it was sent as
+    const sent = this.sentAs((await this.fetchEvent(eventId))?.getUnsigned().transaction_id)
+    if (sent) noteEvent(this.deps.db, eventId, sent.id)
+    return sent
+  }
+
+  /** null: it isn't in the room */
+  private async fetchEvent(eventId: string): Promise<MatrixEvent | null> {
+    const { client } = this.requireSession()
+    try {
+      const event = new MatrixEvent({ ...(await client.fetchRoomEvent(this.room, eventId)), room_id: this.room })
+      await client.decryptEventIfNeeded(event)
+      return event
+    } catch (e) {
+      if (isRefused(e)) return null
+      throw e
+    }
+  }
+
+  private async wordsOf(eventId: string): Promise<string> {
+    const event = await this.fetchEvent(eventId)
+    const body = event && !event.isDecryptionFailure() ? event.getContent().body : ''
+    return typeof body === 'string' ? stripReplyFallback(body).text : ''
   }
 
   /** Admit one history event. Throws to retry later (cursor stays before it). */
@@ -475,7 +522,7 @@ export class MatrixChannel {
     try {
       await session.client.decryptEventIfNeeded(event)
       if (event.isDecryptionFailure()) throw new Error("the message couldn't be decrypted (missing keys)")
-      const inbound = mapInbound({ event_id: eventId, type: event.getType(), sender: event.getSender(), content: event.getContent() }, this.owner)
+      const inbound = mapInbound({ event_id: eventId, type: event.getType(), sender: event.getSender(), redacts: raw.redacts, content: event.getContent() }, this.owner)
       await this.admit(inbound, eventId, event)
     } catch (e) {
       const first = this.poison.get(eventId) ?? Date.now()
@@ -502,23 +549,31 @@ export class MatrixChannel {
       case 'ignore':
         return
       case 'reaction': {
+        const link = this.approvals.find((a) => a.eventId === inbound.target)
+        if (!link && !this.closedApprovals.some((c) => c.eventId === inbound.target)) return this.reacted(eventId, inbound.target, inbound.key)
         const answer = parseApprovalAnswer(inbound.key)
         if (answer === null) return
-        const link = this.approvals.find((a) => a.eventId === inbound.target)
         if (link && this.approvalOpen(link.approvalId)) s.approvals.resolve(link.approvalId, answer, 'matrix')
-        else if (link || this.closedApprovals.some((c) => c.eventId === inbound.target)) this.alreadyClosed(inbound.target, eventId)
+        else this.alreadyClosed(inbound.target, eventId)
+        return
+      }
+      case 'redaction': {
+        const reaction = reactionOf(this.deps.db, inbound.target)
+        if (!reaction) return
+        if (reaction.isLast) s.conversation.react(reaction.messageId, reaction.emoji, false, 'matrix')
+        forgetEvent(this.deps.db, inbound.target)
         return
       }
       case 'video':
         this.sendNotice('I can’t watch videos yet. Send an image, a voice note or text instead.', `video-${seenKey(eventId).slice(0, 32)}`)
         return
       case 'text': {
-        const answer = parseApprovalAnswer(inbound.answer ?? inbound.text)
+        const answer = parseApprovalAnswer(inbound.text)
         if (answer !== null && this.answerApproval(inbound.replyTo, answer, eventId)) {
           this.readReceipt(event)
           return
         }
-        await this.post(eventId, event, inbound.text, [])
+        await this.post(eventId, event, inbound, inbound.text, [])
         return
       }
       case 'media': {
@@ -545,7 +600,7 @@ export class MatrixChannel {
           const transcript = (await withTimeout(s.transcription.transcribe(saved.path, inbound.mime), TRANSCRIBE_TIMEOUT_MS, 'transcription')).trim()
           text = `🎙️ ${transcript || '(silence)'}`
         }
-        await this.post(eventId, event, text, [saved.id])
+        await this.post(eventId, event, inbound, text, [saved.id])
         return
       }
     }
@@ -599,10 +654,35 @@ export class MatrixChannel {
     this.sendNotice('That file is too big for me (10 MB max). Could you send a smaller one?', `large-${seenKey(eventId).slice(0, 32)}`)
   }
 
-  private async post(eventId: string, event: MatrixEvent, text: string, fileIds: string[]) {
+  /** The owner's reaction to a message. Nothing, unless it's an emoji on one of the assistant's. */
+  private async reacted(eventId: string, target: string, key: string) {
+    const emoji = asEmoji(key)
+    const message = emoji && (await this.messageOf(target))
+    if (!message) return
+    try {
+      this.deps.s.conversation.react(message.id, emoji, true, 'matrix')
+    } catch (e) {
+      if (e instanceof ReactionError) return
+      throw e
+    }
+    noteEvent(this.deps.db, eventId, message.id, emoji)
+  }
+
+  private async post(eventId: string, event: MatrixEvent, { replyTo, quoted }: Answers, text: string, fileIds: string[]) {
     const { s } = this.deps
     if (!s.threads.findByExternalId(eventId)) {
-      await withTimeout(s.conversation.post(this.mainThreadId, { text, fileIds, source: 'matrix', externalId: eventId }), POST_TIMEOUT_MS, 'posting the message')
+      const answered = replyTo ? await this.messageOf(replyTo) : null
+      const isShown = answered && replyPart(answered)
+      if (replyTo && !isShown) {
+        // an approval, a notice of igor's …: what it says has to do
+        const words = quoted ?? (await this.wordsOf(replyTo))
+        if (words) text = `(replying to: "${oneLine(words, 200)}")\n${text}`
+      }
+      await withTimeout(
+        s.conversation.post(this.mainThreadId, { text, fileIds, ...(isShown ? { replyTo: { id: answered.id } } : {}), source: 'matrix', externalId: eventId }),
+        POST_TIMEOUT_MS,
+        'posting the message',
+      )
     }
     this.readReceipt(event)
     this.scheduleEyes(eventId)
@@ -682,15 +762,22 @@ export class MatrixChannel {
     const t = this.taps.get(threadId)
     if (t) t.lastAt = Date.now()
     const data = ev.data as { type?: string; name?: string; value?: any }
+    if (this.quiet && threadId === this.mainThreadId) {
+      this.quiet = fold(this.quiet, data)
+      if (this.quiet.parts.some((p) => p.type !== 'thinking')) {
+        this.quiet = null
+        this.typingOn()
+      }
+    }
     if (data?.type !== 'CUSTOM') return
     if (data.name === IgorEvent.reaction && threadId === this.mainThreadId) this.reactToOwner(data.value)
     if (data.name === IgorEvent.run && threadId === this.mainThreadId) {
       const status = data.value?.status
       // a private turn (a helper's result, another assistant) may end with nothing for the owner
       if (status === 'running') this.privateRun = !!data.value?.private
+      this.quiet = status === 'running' && data.value?.quiet ? emptyTurn : null
       if (status === 'running' && this.privateRun) this.typingOff()
-      // they only reacted: nothing to see until it says something
-      else if (status === 'running' && !data.value?.quiet) this.typingOn()
+      else if (status === 'running' && !this.quiet) this.typingOn()
       else if (status === 'done' || status === 'error' || status === 'interrupted') {
         this.typingOff()
         this.clearEyes()
@@ -708,8 +795,9 @@ export class MatrixChannel {
     const target = row?.source === 'matrix' ? row.external_id : null
     if (!target) return
     this.clearEyes() // the reaction is the sign of life
-    // sent again it's still one: the same transaction id
-    for (const emoji of emojis) this.outbox.push({ label: `reaction ${emoji}`, send: () => this.react(target, emoji, `react-${seenKey(`${target} ${emoji}`).slice(0, 32)}`).then(() => {}) })
+    // the others went out when they came
+    const emoji = emojis.at(-1)
+    if (emoji) this.outbox.push({ label: `reaction ${emoji}`, send: () => this.react(target, emoji, `react-${seenKey(`${target} ${emoji}`).slice(0, 32)}`).then(() => {}) })
   }
 
   // ── outbound ──────────────────────────────────────────────────────────────
@@ -721,7 +809,8 @@ export class MatrixChannel {
     const text = [outboundText(o.message.parts), actionLines(o.message.parts, this.deps.publicUrl(), slug)].filter(Boolean).join('\n\n')
     const fileIds = outboundFiles(o.message.parts).map((f) => f.fileId)
     if (!text && !fileIds.length) return
-    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds }
+    const reply = o.message.parts.find((p) => p.type === 'reply')
+    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds, reply }
     kvSet(this.pendingKey, [...this.pending().filter((x) => x.messageId !== p.messageId), p].slice(-200))
     this.deliver(p)
   }
@@ -729,9 +818,34 @@ export class MatrixChannel {
   /** Queue a message's parts; it is forgotten once the last one is sent or dropped. Same txn ids on a resend, so Matrix posts each once. */
   private deliver(p: PendingMessage) {
     const parts: { label: string; send(): Promise<void> }[] = []
-    if (p.text) parts.push({ label: `message ${p.messageId}`, send: () => this.sendText(p.text, `igor-${p.messageId}`).then(() => {}) })
-    p.fileIds.forEach((fileId, i) => parts.push({ label: `file ${fileId}`, send: () => this.sendFile(fileId, `igor-${p.messageId}-f${i}`) }))
+    const txnId = `igor-${p.messageId}`
+    const note = (eventId: string) => noteEvent(this.deps.db, eventId, p.messageId)
+    if (p.text)
+      parts.push({
+        label: `message ${p.messageId}`,
+        send: async () => {
+          const { to, quote } = await this.answered(p.reply)
+          note(await this.sendText([quote, p.text].filter(Boolean).join('\n\n'), txnId, to))
+        },
+      })
+    p.fileIds.forEach((fileId, i) =>
+      parts.push({
+        label: `file ${fileId}`,
+        send: async () => {
+          const { to, quote } = await this.answered(i || p.text ? undefined : p.reply)
+          if (quote) note(await this.sendText(quote, txnId))
+          note(await this.sendFile(fileId, `${txnId}-f${i}`, to))
+        },
+      }),
+    )
     parts.forEach((part, i) => this.outbox.push({ ...part, keep: true, done: i === parts.length - 1 ? () => this.forgetPending(p.messageId) : undefined }))
+  }
+
+  /** The event of the message that `reply` answers, or its words when it isn't in the room (they wrote it in the app). */
+  private async answered(reply?: ReplyPart): Promise<{ to?: string; quote?: string }> {
+    if (!reply) return {}
+    const to = eventIdOf(this.deps.db, reply.messageId)
+    return to && (await this.fetchEvent(to)) ? { to } : { quote: `> ${reply.text}` }
   }
 
   /** Messages a previous run didn't get out; never into another room than the one they were for. */
@@ -862,9 +976,9 @@ export class MatrixChannel {
     return eventId
   }
 
-  private async sendText(text: string, txnId: string) {
+  private async sendText(text: string, txnId: string, replyTo?: string) {
     await this.checkDM()
-    return this.sendOnce({ msgtype: MsgType.Text, ...formattedMessage(text) }, txnId)
+    return this.sendOnce({ msgtype: MsgType.Text, ...formattedMessage(text), ...inReplyTo(replyTo) }, txnId)
   }
 
   private async editText(eventId: string, text: string, txnId: string) {
@@ -878,7 +992,7 @@ export class MatrixChannel {
     return this.sendOnce({ 'm.relates_to': { rel_type: RelationType.Annotation, event_id: eventId, key } }, txnId, EventType.Reaction)
   }
 
-  private async sendFile(fileId: string, txnId: string) {
+  private async sendFile(fileId: string, txnId: string, replyTo?: string) {
     const row = this.deps.db.prepare('SELECT name, mime, size, path FROM file WHERE id = ?').get(fileId) as { name: string; mime: string; size: number; path: string } | undefined
     if (!row) throw new PermanentError(`file ${fileId} not found`)
     const file = sharedPath(row.path) ?? ''
@@ -888,15 +1002,14 @@ export class MatrixChannel {
     )
     if (size < 0) throw new PermanentError(`file ${row.name} is missing on disk`)
     if (size > MAX_OUTBOUND_BYTES) {
-      await this.sendText(`(I couldn’t attach ${row.name}: it’s larger than 50 MB.)`, `${txnId}-too-large`)
-      return
+      return this.sendText(`(I couldn’t attach ${row.name}: it’s larger than 50 MB.)`, `${txnId}-too-large`, replyTo)
     }
     await this.checkDM()
     const session = this.requireSession()
     const encrypted = encryptAttachment(await readFile(file))
     const upload = await session.client.uploadContent(encrypted.ciphertext, { type: 'application/octet-stream', includeFilename: false })
     const msgtype = row.mime.startsWith('image/') ? MsgType.Image : row.mime.startsWith('audio/') ? MsgType.Audio : row.mime.startsWith('video/') ? MsgType.Video : MsgType.File
-    await this.sendOnce({ msgtype, body: row.name, filename: row.name, info: { mimetype: row.mime, size }, file: { ...encrypted.file, url: upload.content_uri } }, txnId)
+    return this.sendOnce({ msgtype, body: row.name, filename: row.name, info: { mimetype: row.mime, size }, file: { ...encrypted.file, url: upload.content_uri }, ...inReplyTo(replyTo) }, txnId)
   }
 
   /**
