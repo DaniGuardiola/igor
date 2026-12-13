@@ -9,11 +9,16 @@ import { setHost, type Store } from '@client/host'
 import { Phone } from '../modules/phone'
 import { say } from './toast'
 
+let isForgetting = false
+/** It's forgotten. What still goes on until the app has started anew doesn't write any of it down again. */
+let isGone = false
+
 const open = (name: string) => {
   const db = new SQLiteStorage(name)
   const store: Store = {
     get: (key) => db.getItemSync(key),
     set(key, value) {
+      if (isGone) return
       if (value === null) db.removeItemSync(key)
       else db.setItemSync(key, value)
     },
@@ -32,6 +37,7 @@ let igor = Phone.igor()
 const watchers = new Set<() => void>()
 /** The one this phone is connected to. `id`: the number it knows the phone by, null until it gave one. */
 export function setIgor(next: { address: string; id: string | null }) {
+  if (isForgetting) return
   Phone.connect(next)
   igor = next
   for (const fn of watchers) fn()
@@ -60,7 +66,6 @@ addNetworkStateListener(({ type, isConnected }) => {
   if (before && network && network !== before) wake()
 })
 
-let isForgetting = false
 /** Forgets this igor, and starts anew at the connect screen. `problem`: what it says there. */
 export async function forget(problem: string | null = null) {
   if (!igor || isForgetting) return
@@ -72,6 +77,7 @@ export async function forget(problem: string | null = null) {
   store.clear()
   store.set(LEFT.address, address)
   store.set(LEFT.problem, problem)
+  isGone = true
   await reloadAppAsync()
 }
 
