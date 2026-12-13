@@ -58,7 +58,7 @@ export function resolveMemoryPath(rel: string): { rel: string; abs: string; scop
 /** The same for one to read or write: a link that leads out is refused. */
 function resolveNote(rel: string) {
   const r = resolveMemoryPath(rel)
-  if (!sharedPath(r.abs)) throw new MemoryPathError(OUTSIDE)
+  if (!sharedPath(path.join(paths.home, r.rel))) throw new MemoryPathError(OUTSIDE)
   return r
 }
 

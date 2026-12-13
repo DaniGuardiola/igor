@@ -311,10 +311,11 @@ export function createAgents(s: Services): AgentsService {
       out.push({ url: `/avatars/${param}`, current: param === current, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
     }
     for (const ext of Object.keys(AVATAR_MIME)) {
-      const legacy = path.join(dirOfFolder(folder), `avatar.${ext}`)
-      if (!fs.existsSync(legacy) || !LEGACY_AVATAR_PATH.test(`${folder}.${ext}`)) continue
-      const st = fs.statSync(legacy)
-      out.push({ url: `/avatars/${folder}.${ext}`, current: current === `${folder}.${ext}`, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
+      const param = `${folder}.${ext}`
+      const file = avatarFile(param)
+      if (!file) continue
+      const st = fs.statSync(file.path)
+      out.push({ url: `/avatars/${param}`, current: param === current, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
     }
     return out
       .sort((a, b) => b.t - a.t || b.url.localeCompare(a.url))

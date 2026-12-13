@@ -1,5 +1,5 @@
 import { makeServices } from './threads/testkit'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,7 +40,11 @@ test('a link in a shared folder never leads igor to the rest of its home', async
     link(path.join(paths.shared, 'memory', 'one.md'), secret)
     link(path.join(dir, 'memory'), paths.secrets)
     link(path.join(dir, 'avatars'), paths.secrets)
-    assert.doesNotMatch(prompt(), /made-up/)
+    link(path.join(dir, 'avatar.png'), path.join(paths.secrets, 'u-1.png'))
+    const said = mock.method(console, 'log', () => {})
+    for (let i = 0; i < 2; i++) assert.doesNotMatch(prompt(), /made-up/)
+    said.mock.restore()
+    assert.equal(said.mock.calls.filter((c) => /WARN .*agents\/ada\/AGENTS\.md leads out of /.test(String(c.arguments[0]))).length, 1, 'the log says why, once')
     assert.equal(agents.readInstructions(ada.id), '')
     assert.equal(ownerAbout(), '')
     assert.equal(avatarFile('ada/u-1.png'), null)

@@ -125,6 +125,9 @@ you can edit whenever you like), which provider and model they think with, when 
 [Matrix](phone.md#matrix) account, their memory, and what they see: word for word what they were given the last time they answered. A
 choice counts at once. What you type waits for **Save**, or ⌘S.
 
+Instructions and notes are files in `~/.igor/agents` and `~/.igor/shared`. They can be links to each other, but not to files elsewhere on
+your Mac: igor leaves such a link alone, as the assistants' computer could have made it, and its log says so.
+
 Drag them into the order you like, or press Alt with ↑ or ↓ on one.
 
 Assistants can hand each other things: say one plans your week and another keeps the inboxes
