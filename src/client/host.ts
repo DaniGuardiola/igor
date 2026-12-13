@@ -11,6 +11,8 @@ export interface Host {
   onAwake(fn: (awake: boolean) => void): () => void
   /** says that something went wrong, for a moment */
   error(message: string): void
+  /** says what was just done, with a way back for six seconds */
+  undo(message: string, back: () => void): void
   /** small things this device remembers */
   store: { get(key: string): string | null; set(key: string, value: string | null): void }
 }

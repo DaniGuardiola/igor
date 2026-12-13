@@ -104,6 +104,7 @@ beforeEach(async () => {
       return () => {}
     },
     error: (m) => void told.push(m),
+    undo() {},
     store: { get: (key) => store.get(key) ?? null, set: (key, value) => void (value === null ? store.delete(key) : store.set(key, value)) },
   })
   globalThis.fetch = (async (url: string, init: RequestInit) => {

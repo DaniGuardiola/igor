@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Agent, MessageSource, Thread } from '@shared/types'
 import { api } from '@client/api'
 import { keys, useTasks } from '@client/queries'
+import { lasted } from '@client/tasks'
 import { Icon, Link, Spinner, Text, View, type IconType } from '@ui'
 import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, Square, Users } from '@ui/icons'
 import { Done, Line, Quiet } from './line'
@@ -54,11 +55,6 @@ export function TaskLabel({ id, source }: { id: string; source: MessageSource })
   return <Label source={source} text={useTaskTitle(id)} href={taskPath(useChatAgent(), id)} />
 }
 
-const took = (from: string, to: string) => {
-  const s = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 1000))
-  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`
-}
-
 /** A helper, where the assistant started it: what it's on, and how it went. */
 export function HelperRow({ task }: { task: Thread }) {
   const run = task.lastRun
@@ -82,7 +78,7 @@ export function HelperRow({ task }: { task: Thread }) {
           : run.status === 'stopped'
             ? 'stopped'
             : run.startedAt && run.endedAt
-              ? took(run.startedAt, run.endedAt)
+              ? lasted(Date.parse(run.endedAt) - Date.parse(run.startedAt))
               : null
   return (
     <Link href={taskPath(useChatAgent(), task.id)} className="-mx-2 max-w-full self-start rounded-lg px-2 py-1 transition-colors hover:bg-accent/70">
