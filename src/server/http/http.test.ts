@@ -489,6 +489,9 @@ test('files upload, download with safe headers, and the size cap', async () => {
   assert.equal(up.status, 200)
   assert.equal(file.name, 'Bill (march).pdf')
   assert.equal(file.size, 3)
+  // a phone can't put every letter in the name of a part
+  form.append('name', 'Año nuevo.pdf')
+  assert.equal((await (await fetch(base + '/api/files', { method: 'POST', body: form, headers: K })).json()).name, 'Año nuevo.pdf')
   const down = await fetch(base + `/api/files/${file.id}`, { headers: K })
   assert.equal(down.headers.get('content-type'), 'application/pdf')
   assert.match(down.headers.get('content-disposition')!, /^inline; filename\*=UTF-8''Bill%20\(march\)\.pdf$/)

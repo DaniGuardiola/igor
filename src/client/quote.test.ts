@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { quote, withQuote, wordsOf } from './quote'
+import { joinWords, quote, withQuote, wordsOf } from './quote'
 
 test('a quote is the start of what was said', () => {
   const cases: [string, string][] = [
@@ -25,4 +25,10 @@ test('only what a person sees of a message is copied or quoted', () => {
   const file = { type: 'file', fileId: 'f', name: 'bill.pdf', mime: 'application/pdf', size: 1 } as const
   assert.equal(wordsOf([{ type: 'thinking', text: 'hm' }, { type: 'text', text: 'note', private: true }, file, { type: 'text', text: 'Here. ' }]), 'Here.')
   assert.equal(wordsOf([file]), 'bill.pdf')
+})
+
+test('words go after the others, and under a quote', () => {
+  assert.equal(joinWords('Tell Sam ', 'I’m late'), 'Tell Sam I’m late')
+  assert.equal(joinWords('', 'I’m late'), 'I’m late')
+  assert.equal(joinWords('> Book it?', 'yes'), '> Book it?\n\nyes')
 })

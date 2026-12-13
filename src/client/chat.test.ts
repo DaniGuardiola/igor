@@ -4,6 +4,7 @@ import type { Approval, Message, ThreadEvent } from '@shared/types'
 import { Chat, chatFor } from './chat'
 import { backAgain, connection, setConnection } from './connection'
 import { host, setHost } from './host'
+import { bring } from './kept'
 
 // ---- an igor with one chat ------------------------------------------------------------------------
 
@@ -12,7 +13,12 @@ let log: ThreadEvent[]
 let seq: number
 let isRunning: boolean
 let approvals: Approval[]
-let posts: { id: string; text: string }[]
+let posts: { id: string; text: string; fileIds?: string[] }[]
+/** what came as a file, and what a voice note has in it */
+let uploads: string[]
+let words: string
+/** the files on this phone */
+let onPhone: Map<string, Blob>
 let readTo: string[]
 let isUp: boolean
 let answersGetLost: boolean
@@ -90,6 +96,12 @@ beforeEach(async () => {
   isRunning = false
   approvals = []
   posts = []
+  uploads = []
+  words = 'water the plants'
+  onPhone = new Map([
+    ['file:///kept/1', new Blob(['1'])],
+    ['file:///kept/2', new Blob(['2'])],
+  ])
   readTo = []
   isUp = true
   answersGetLost = false
@@ -109,6 +121,7 @@ beforeEach(async () => {
     undo() {},
     removed() {},
     cache: null,
+    file: (uri) => onPhone.get(uri) ?? null,
     store: { get: (key) => store.get(key) ?? null, set: (key, value) => void (value === null ? store.delete(key) : store.set(key, value)) },
   })
   globalThis.fetch = (async (url: string, init: RequestInit) => {
@@ -117,6 +130,11 @@ beforeEach(async () => {
     if (u.pathname.endsWith('/stream')) return new Response(stream(Number(u.searchParams.get('after')), init.signal!), { headers: { 'content-type': 'text/event-stream' } })
     if (u.pathname === '/api/approvals') return Response.json(approvals.filter((a) => a.status === 'pending'))
     if (u.pathname === '/api/computer') return Response.json({ takeover: null })
+    if (init.body instanceof FormData) {
+      const name = String(init.body.get('name') ?? (init.body.get('file') as File).name)
+      uploads.push(name)
+      return Response.json(u.pathname === '/api/transcribe' ? { text: words } : { id: `igor-${uploads.length}`, name, mime: 'image/jpeg', size: 1 })
+    }
     if (init.method === 'POST') {
       const p = JSON.parse(init.body as string) as { id: string; text: string; at?: string }
       if (u.pathname.endsWith('/read')) return Response.json({ ok: !!readTo.push(p.at!) })
@@ -481,4 +499,53 @@ test('the main chat also has the OKs its background tasks wait for', async () =>
   chat = new Chat('t', { agentId: 'a', isMain: true })
   await open()
   assert.equal(chat.look().state.approvals.length, 1)
+})
+
+const photo = (id: string, n: number) => ({ id, name: `Día ${n}.jpg`, mime: 'image/jpeg', size: 1, uri: `file:///kept/${n}` })
+const voice = { ...photo('v', 2), name: 'Voice note.m4a', mime: 'audio/mp4', isVoice: true }
+
+test('what this phone has goes to igor before the message, also after a restart', async () => {
+  await open()
+  isUp = false
+  chat.send('look', [photo('a', 1), voice])
+  await settle()
+  leave()
+  chat = new Chat('t', { agentId: 'a' })
+  assert.deepEqual([chat.look().pending[0].status, chat.look().pending[0].files.length], ['waiting', 2])
+  isUp = true
+  await open()
+  await pass(100)
+  assert.deepEqual(uploads, ['Día 1.jpg', 'Voice note.m4a'])
+  assert.deepEqual([posts.map((p) => [p.text, p.fileIds]), chat.look().pending], [[['look water the plants', ['igor-1']]], []])
+})
+
+test('a file that’s on its way already when the message is sent goes once', async () => {
+  await open()
+  const file = photo('b', 1)
+  void bring(file)
+  chat.send('', [file])
+  await pass(100)
+  assert.deepEqual([uploads.length, posts.map((p) => p.fileIds)], [1, [['igor-1']]])
+})
+
+test('a voice note without words and a file that’s gone wait for the person; nothing else waits for them', async () => {
+  await open()
+  words = ' '
+  chat.send('', [{ ...voice, id: 'w' }])
+  onPhone.delete('file:///kept/1')
+  chat.send('', [photo('c', 1)])
+  chat.send('next')
+  await pass(100)
+  assert.deepEqual(
+    chat.look().pending.map((p) => p.error),
+    ['Didn’t catch anything in that recording.', 'Día 1.jpg is gone from this phone.'],
+  )
+  assert.deepEqual(
+    posts.map((p) => p.text),
+    ['next'],
+  )
+  words = 'now it did'
+  chat.retry(chat.look().pending[0].id)
+  await pass(100)
+  assert.equal(posts.at(-1)?.text, 'now it did')
 })

@@ -32,7 +32,7 @@ export async function keep(given: { uri: string; name?: string }[]): Promise<Kep
 const FROM = {
   camera: async () => {
     const uri = await Files.photo()
-    return uri ? [{ uri }] : []
+    return uri ? [{ uri, name: 'Photo.jpg' }] : []
   },
   photos: async () =>
     (await launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, orderedSelection: true })).assets?.map((a) => ({ uri: a.uri, name: a.fileName ?? undefined })),
