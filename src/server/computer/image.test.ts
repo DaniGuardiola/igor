@@ -261,7 +261,7 @@ test('no prebuilt image: builds here, then tests and adopts; the old one becomes
   assert.ok(build.includes('--force-rm'))
   assert.ok(f.calls.some((c) => c[0] === 'image' && c[1] === 'prune'))
   // denied (private or missing package) is said, not only logged
-  assert.match(m.state().notice ?? '', /Can't download the prebuilt image from ghcr\.io\/someone\/igor-computer/)
+  assert.match(m.state().notice ?? '', /Can’t download the prebuilt image from ghcr\.io\/someone\/igor-computer/)
 })
 
 test("a tag the registry doesn't have yet is waited for (no build), then built after the grace period", async () => {
@@ -274,7 +274,7 @@ test("a tag the registry doesn't have yet is waited for (no build), then built a
   assert.ok(!did(f, 'build'))
   assert.equal(f.tested.length, 0)
   assert.equal(s.error, null)
-  assert.match(s.notice ?? '', /isn't published yet/)
+  assert.match(s.notice ?? '', /isn’t published yet/)
   // later ticks look again (a cheap manifest check) and keep waiting; the clock runs from the first miss
   now += PUBLISH_GRACE_MS / 2
   s = await m.ensure()
@@ -330,8 +330,8 @@ test('a network error is retried (resuming the pull) before anything is built', 
 
 test('the app never builds an image: it says why there is none and tries again later', async () => {
   for (const [error, says] of [
-    ['dial tcp: lookup ghcr.io: no such host', /Check this Mac's internet connection; igor tries again by itself/],
-    ['manifest unknown', /isn't available to download yet/],
+    ['dial tcp: lookup ghcr.io: no such host', /^It couldn’t be downloaded\. Check this Mac’s internet connection\.$/],
+    ['manifest unknown', /isn’t available for this version/],
   ] as const) {
     const f = fakeDocker()
     f.pullOk = false
@@ -365,7 +365,7 @@ test('fresh install: a failed image is not fetched again on every tick, only aft
   now += 60_000
   const s = await m.ensure()
   assert.equal(f.calls.filter((c) => c[0] === 'pull').length, 1)
-  assert.match(s.error ?? '', /failed its tests/)
+  assert.match(s.error ?? '', /didn’t pass its check/)
   // after the first back-off it tries again; the next back-off is twice as long
   now += FIRST_RETRY_MS
   await m.ensure()
@@ -387,14 +387,14 @@ test('a failing test: the new image is removed, the current one stays, the error
   const s = await m.ensure()
   assert.equal(st.current, 'igor-computer:old')
   assert.ok(!f.images.has('igor-computer:cccccccccccc'))
-  assert.match(s.error ?? '', /failed its tests: FAIL: claude --version/)
+  assert.match(s.error ?? '', /didn’t pass its check/)
   // the next health tick doesn't pull/test again …
   f.calls.length = 0
   f.tested.length = 0
   const again = await m.ensure()
   assert.ok(!did(f, 'pull'))
   assert.equal(f.tested.length, 0)
-  assert.match(again.error ?? '', /failed its tests/)
+  assert.match(again.error ?? '', /didn’t pass its check/)
   // … until forced, or later
   f.testOk = true
   now += RETRY_FAILED_MS + 1
@@ -410,7 +410,7 @@ test('a failing build keeps the current image and says why', async () => {
   const { m, st } = manager(f, { current: 'igor-computer:old', hash: 'dddddddddddd' })
   const s = await m.ensure()
   assert.equal(st.current, 'igor-computer:old')
-  assert.match(s.error ?? '', /building the image failed: ERROR: failed to solve/)
+  assert.match(s.error ?? '', /^It couldn’t be built on this Mac\.$/)
   assert.equal(f.tested.length, 0)
 })
 

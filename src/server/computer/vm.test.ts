@@ -169,7 +169,7 @@ test("the profile is read from igor's own Colima home; a missing one is null", (
 test("a home whose path is too long for the VM's sockets is said before trying", () => {
   assert.equal(socketPathProblem('igor', '/Users/someone-with-a-long-name/.igor/vm'), null)
   const deep = `/Users/me/${'x'.repeat(60)}/vm`
-  assert.match(socketPathProblem('igor', deep)!, /^the path of igor's folder \(\/Users\/me\/x+\) is \d+ characters too long/)
+  assert.match(socketPathProblem('igor', deep)!, /^The path of igor’s folder \(\/Users\/me\/x+\) is \d+ characters too long/)
 })
 
 test("the app's helper scripts: copied by content, writable even from a read-only app, old copies removed", () => {

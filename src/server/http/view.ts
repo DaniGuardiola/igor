@@ -6,6 +6,7 @@
 import { createServer, type Server } from 'node:http'
 import { getRequestListener, type HttpBindings } from '@hono/node-server'
 import { Hono } from 'hono'
+import type { ComputerStatus } from '../../shared/types'
 import { settings } from '../config'
 import { VIEW_PREFIX } from '../computer/proxy'
 import { logger } from '../log'
@@ -24,6 +25,12 @@ export function viewUrlFor(get: HeaderGetter, port = localPort): string | null {
   if (port && isLocalRequest(get)) return `http://${hostName(get('host'))}:${port}${VIEW_PREFIX}`
   const origin = settings().computer.viewOrigin.replace(/\/+$/, '')
   return origin ? `${origin}${VIEW_PREFIX}` : null
+}
+
+/** The live view for the browser that sent this request, or why there's none. */
+export function viewFor(get: HeaderGetter): Pick<ComputerStatus, 'viewUrl' | 'noView'> {
+  const viewUrl = viewUrlFor(get)
+  return { viewUrl, noView: viewUrl ? null : isLocalRequest(get) ? 'port' : 'address' }
 }
 
 /** Only the computer's web client, for requests `authorized` lets in. Nothing of igor (no /api, no web app). */
