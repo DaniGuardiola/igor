@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Animated, Pressable, ScrollView, Text as RNText, View as RNView, type Role } from 'react-native'
-import Reanimated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, useReducedMotion, ZoomIn } from 'react-native-reanimated'
+import Reanimated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
@@ -204,12 +204,19 @@ export const Pill = ({ tone = 'neutral', dot, pulse: pulses, children }: { tone?
 const Moving = withUniwind(Reanimated.View)
 const SOFT = Easing.bezier(0.32, 0.72, 0, 1)
 
-/** Comes in softly. */
-export const Appear = ({ className, children, label, role }: Parameters<typeof View>[0]) => (
-  <Moving entering={FadeInDown.duration(220).withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] })} aria-label={label} role={role} className={box(className)}>
-    {children}
-  </Moving>
-)
+const Soft = withUniwind(Animated.View)
+
+/** Comes in softly. Not with Reanimated's `entering`: in a list on a screen that is just opening it sometimes never ends, and what it was for stays unseen. */
+export function Appear({ className, children, label, role }: Parameters<typeof View>[0]) {
+  const still = useReducedMotion()
+  const [at] = useState(() => new Animated.Value(still ? 1 : 0))
+  useEffect(() => Animated.timing(at, { toValue: 1, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(), [at])
+  return (
+    <Soft aria-label={label} role={role} className={box(className)} style={{ opacity: at, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>
+      {children}
+    </Soft>
+  )
+}
 
 /** A step comes in where the last one was. */
 export const Fading = ({ id, children }: { id: string | number; children: ReactNode }) => <Appear key={id}>{children}</Appear>
