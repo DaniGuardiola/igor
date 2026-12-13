@@ -17,6 +17,7 @@ const ownerSeed: OwnerProfile = {
   timezone: 'Europe/Lisbon',
   about: ABOUT,
   matrixUserId: '@sam:matrix.org',
+  showsWork: false,
 }
 /** the owner's zone until they pick one */
 const ownerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -25,7 +26,7 @@ let owner: OwnerProfile | null = null
 /** The owner with `about` read from shared/USER.md, which memory edits can change too. */
 export const profile = (): OwnerProfile | null => (owner ? { ...owner, about: memory.get('shared/USER.md')?.content.trim() ?? '' } : null)
 export function setMatrixId(matrixUserId: string) {
-  owner = { name: '', timezone: ownerTz, about: '', ...owner, matrixUserId }
+  owner = { name: '', timezone: ownerTz, about: '', showsWork: false, ...owner, matrixUserId }
 }
 
 export function resetSettings(fresh: boolean) {
@@ -144,7 +145,9 @@ export function settingsRoutes(app: Hono) {
       timezone: input.timezone ?? owner?.timezone ?? ownerTz,
       about: (input.about ?? about).trim(),
       matrixUserId: input.matrixUserId === undefined ? (owner?.matrixUserId ?? null) : input.matrixUserId || null,
+      showsWork: input.showsWork ?? !!owner?.showsWork,
     }
+    appEvent({ type: 'profile.changed' })
     // about lives in shared/USER.md, like the real server
     memory.set('shared/USER.md', note('shared/USER.md', owner.about))
     return c.json(owner)

@@ -84,7 +84,7 @@ export function ownerMatrixId(): string | null {
 export function ownerProfile(): OwnerProfile | null {
   const name = (settings().owner?.name ?? '').trim()
   if (!name) return null
-  return { name, timezone: ownerTimezone(), about: ownerAbout(), matrixUserId: ownerMatrixId() }
+  return { name, timezone: ownerTimezone(), about: ownerAbout(), matrixUserId: ownerMatrixId(), showsWork: !!settings().owner?.showsWork }
 }
 
 /** Validate and save the profile. Throws OwnerProfileError with a human message on bad input. */
@@ -135,6 +135,7 @@ export function patchOwnerProfile(input: Partial<OwnerProfileInput>): void {
   }
   const mx = matrixUserId ?? current.matrixUserId
   if (mx !== undefined) owner.matrixUserId = mx
+  if (input.showsWork !== undefined) owner.showsWork = input.showsWork
   updateSettings({ owner })
   if (about !== undefined) {
     fs.mkdirSync(paths.shared, { recursive: true })

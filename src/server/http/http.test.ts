@@ -444,12 +444,12 @@ test('owner profile: unknown until saved, validated, and shown in setup', async 
   assert.equal((await api('PUT', '/api/profile', { name: 'Sam', about: 'x'.repeat(16_001) })).status, 400)
   const saved = await api('PUT', '/api/profile', { name: '  Sam  ', timezone: 'Asia/Tokyo', about: 'Likes trains.' })
   assert.equal(saved.status, 200)
-  assert.deepEqual(saved.json, { name: 'Sam', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null })
+  assert.deepEqual(saved.json, { name: 'Sam', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null, showsWork: false })
   assert.deepEqual((await api('GET', '/api/profile')).json, saved.json)
   assert.deepEqual((await api('GET', '/api/setup')).json.owner, saved.json)
   // a later save without about/timezone keeps them
   const renamed = await api('PUT', '/api/profile', { name: 'Sammy' })
-  assert.deepEqual(renamed.json, { name: 'Sammy', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null })
+  assert.deepEqual(renamed.json, { name: 'Sammy', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null, showsWork: false })
 
   // the owner's Matrix ID: validated, saved, cleared with null
   assert.match((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: 'a@b@c' })).json.error, /doesn’t look like a Matrix ID/)
@@ -457,6 +457,8 @@ test('owner profile: unknown until saved, validated, and shown in setup', async 
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: '@sam:beeper.com' })).json.matrixUserId, '@sam:beeper.com')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy' })).json.matrixUserId, '@sam:beeper.com', 'absent keeps it')
   assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', matrixUserId: null })).json.matrixUserId, null)
+  assert.equal((await api('PUT', '/api/profile', { name: 'Sammy', showsWork: true })).json.showsWork, true)
+  assert.equal((await api('PUT', '/api/profile', { name: 'Sam', timezone: 'Europe/Madrid' })).json.showsWork, true, 'what else is saved doesn’t drop it')
 
   updateSettings({ owner: { name: '', timezone: '' } })
   assert.equal((await api('GET', '/api/profile')).json, null)

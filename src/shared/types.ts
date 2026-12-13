@@ -76,7 +76,8 @@ export type MessagePart =
   | { type: 'text'; text: string; private?: true; problem?: true; retry?: string }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
-  /** an emoji the agent put on this (user) message */
+  | ReplyPart
+  /** on a message of the owner's: the assistant's; on an assistant's: the owner's */
   | { type: 'reaction'; emoji: string }
   | {
       type: 'tool'
@@ -94,6 +95,16 @@ export type MessagePart =
   | ActionPart
   /** this message came here, mid-turn: from the owner or another assistant (maybe only the next turn took it), or sent by this one */
   | { type: 'interjection'; messageId: string }
+
+/** The message this one answers; always the first part. */
+export interface ReplyPart {
+  type: 'reply'
+  messageId: string
+  /** the owner wrote the one it answers */
+  mine: boolean
+  /** how that one begins, on one line */
+  text: string
+}
 
 /** How a call of a connector's tool reads in the chat. */
 export interface ToolWords {
@@ -518,6 +529,8 @@ export interface OwnerProfile {
   about: string
   /** the owner's own Matrix ID (e.g. "@you:beeper.com"): whom the assistants' Matrix accounts DM; null until set */
   matrixUserId: string | null
+  /** the chats show what igor does for an answer, not only what's said */
+  showsWork: boolean
 }
 
 /**
@@ -698,7 +711,7 @@ export const IgorEvent = {
   run: 'igor.run',
   activity: 'igor.activity',
   takeover: 'igor.takeover',
-  /** { messageId, emoji, runId }: the agent reacted to one of the owner's messages */
+  /** { messageId, emojis }: all the reactions there are on a message now */
   reaction: 'igor.reaction',
   /**
    * ActionEventValue: the agent posted an action card (show_action) while the run streams. The final

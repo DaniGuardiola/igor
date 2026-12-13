@@ -2,6 +2,7 @@
 import { micromark } from 'micromark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import { actionPath, type ActionPart, type Approval, type MessagePart } from '@shared/types'
+import { bareEmoji, NO_EMOJI, YES_EMOJI } from '@shared/emoji'
 import type { EncryptedFile } from './media'
 
 // ── outbound formatting ─────────────────────────────────────────────────────
@@ -73,14 +74,13 @@ export function joinUrl(base: string, rel: string): string {
 
 // ── approval answers ────────────────────────────────────────────────────────
 
-const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'ok', 'okay', 'k', 'sure', 'go', 'go ahead', 'do it', 'approve', 'approved', 'allow', 'si', 'sí', 'vale', 'dale', '👍', '✅', '✔', '☑', '👌'])
-const NO = new Set(['no', 'n', 'nope', 'nah', 'deny', 'denied', "don't", 'don’t', 'dont', 'stop', 'cancel', 'reject', '❌', '👎', '🚫', '✖', '❎'])
+const YES = new Set(['yes', 'y', 'yeah', 'yep', 'yup', 'ok', 'okay', 'k', 'sure', 'go', 'go ahead', 'do it', 'approve', 'approved', 'allow', 'si', 'sí', 'vale', 'dale', ...YES_EMOJI])
+const NO = new Set(['no', 'n', 'nope', 'nah', 'deny', 'denied', "don't", 'don’t', 'dont', 'stop', 'cancel', 'reject', ...NO_EMOJI])
 
 function normalizeAnswer(text: string) {
-  return text
+  return bareEmoji(text)
     .trim()
     .toLowerCase()
-    .replace(/[\u{1F3FB}-\u{1F3FF}]|\uFE0F/gu, '') // skin tones, emoji variation selector
     .replace(/[.!\s]+$/u, '')
     .replace(/\s+/g, ' ')
 }

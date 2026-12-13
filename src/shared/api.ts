@@ -106,6 +106,7 @@ export interface OwnerProfileInput {
   about?: string
   /** the owner's Matrix ID ("@you:beeper.com"); absent = keep, null or "" = clear; 400 when malformed */
   matrixUserId?: string | null
+  showsWork?: boolean
   /** `about` as it was when it was opened: 409 when it has changed since */
   aboutWas?: string
 }
@@ -168,6 +169,19 @@ export interface PostMessageInput {
   id?: string
   text: string
   fileIds?: string[]
+  replyTo?: ReplyTo
+}
+
+/** The message of the same chat that's answered. `text`: the piece of it that's meant, when it isn't all of it */
+export interface ReplyTo {
+  id: string
+  text?: string
+}
+
+/** PUT /api/threads/:id/messages/:messageId/reaction: an emoji of the owner's on a message of the assistant's, or off it again */
+export interface ReactionInput {
+  emoji: string
+  on: boolean
 }
 
 export interface UploadedFile {
@@ -247,6 +261,7 @@ export interface UploadedFile {
  *                                   of the log first. Other events: `ready` { lastSeq } (that was all until now), `ping`,
  *                                   and `reset` (what came after <seq> isn't all there: read the messages again)
  * POST   /api/threads/:id/messages  PostMessageInput → Message
+ * PUT    /api/threads/:id/messages/:messageId/reaction  ReactionInput → Message  (400 unless it's one emoji, and on a message of the assistant's)
  * POST   /api/threads/:id/interrupt         → { ok: true }
  *
  * POST   /api/files                 multipart (file) → UploadedFile

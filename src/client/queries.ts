@@ -108,6 +108,29 @@ export function useSaveProfile() {
     },
   })
 }
+
+/** Settings → Show the work. Until igor says so, it isn't shown. */
+export function useShowsWork(): { showsWork: boolean; setShowsWork: (on: boolean) => void } {
+  const { data: profile } = useProfile()
+  const qc = useQueryClient()
+  const put = (showsWork: boolean) => qc.setQueryData(keys.profile, (p: OwnerProfile | null | undefined) => p && { ...p, showsWork })
+  const save = useMutation({
+    mutationKey: ['showsWork'],
+    // one after the other, as it was switched
+    scope: { id: 'showsWork' },
+    mutationFn: (showsWork: boolean) => api.putProfile({ name: profile!.name, showsWork }),
+    onMutate: async (showsWork) => {
+      await qc.cancelQueries({ queryKey: keys.profile })
+      put(showsWork)
+    },
+    onError: (e, showsWork) => {
+      host.error(humanError(e))
+      put(!showsWork)
+    },
+  })
+  return { showsWork: !!profile?.showsWork, setShowsWork: save.mutate }
+}
+
 export const useAgents = () => useQuery(agentsQuery)
 
 /** An assistant by its slug. `moved`: the slug is an old one (it follows the name), and this is the one it has now. */

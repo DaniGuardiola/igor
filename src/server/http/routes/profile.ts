@@ -17,6 +17,7 @@ const profileSchema = z.object({
   about: z.string().max(OWNER_ABOUT_MAX, `"About you" can be up to ${OWNER_ABOUT_MAX} characters.`).optional(),
   aboutWas: z.string().optional(),
   matrixUserId: z.string().max(300).nullable().optional(),
+  showsWork: z.boolean().optional(),
 })
 
 export function profileRoutes(api: Hono) {

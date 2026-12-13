@@ -107,6 +107,7 @@ export interface Settings {
     timezone: string
     /** the owner's own Matrix ID (whom the assistants' Matrix accounts DM); unset = never saved, '' = cleared */
     matrixUserId?: string
+    showsWork?: boolean
   }
 }
 
