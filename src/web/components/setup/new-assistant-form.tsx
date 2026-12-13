@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import type { Agent, BrainId, BrainStatus } from '@shared/types'
 import { AvatarPicker } from '@web/components/avatar-picker'
 import { BrainLogo } from '@web/components/status'
+import type { IconType } from '@web/components/ui'
 import { Button } from '@web/components/ui/button'
 import { Input } from '@web/components/ui/input'
 import { Segmented } from '@web/components/ui/segmented'
@@ -19,6 +20,10 @@ export interface NewAssistant {
   job: string
   picture: string | null
   brain: BrainId | null
+}
+const LOGOS: Record<BrainId, IconType> = {
+  claude: (look) => <BrainLogo id="claude" {...look} />,
+  chatgpt: (look) => <BrainLogo id="chatgpt" {...look} />,
 }
 export const BLANK: NewAssistant = { name: '', job: '', picture: null, brain: null }
 
@@ -75,12 +80,7 @@ export function NewAssistantForm({ first = false, brains, value, onChange }: For
       />
       {brains.length > 1 ? (
         <div className="mt-4 flex justify-center">
-          <Segmented
-            label="Provider"
-            value={brain.id}
-            onChange={(id) => onChange({ ...value, brain: id })}
-            options={brains.map((b) => ({ value: b.id, label: b.name, icon: (look) => <BrainLogo id={b.id} {...look} /> }))}
-          />
+          <Segmented label="Provider" value={brain.id} onChange={(id) => onChange({ ...value, brain: id })} options={brains.map((b) => ({ value: b.id, label: b.name, icon: LOGOS[b.id] }))} />
         </div>
       ) : null}
       <Next>

@@ -1,6 +1,6 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useUnsaved } from '@web/lib/unsaved'
 import { cn } from '@client/format'
@@ -17,15 +17,20 @@ declare class CloseWatcher {
 /** On a phone, Back closes what is on top instead of leaving the page, where the browser can do that. */
 function useBack(open: boolean, close: () => void) {
   const latest = useRef(close)
+  // a watcher works once: when it's still open after that, the next Back needs a new one
+  const [turn, again] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     latest.current = close
   })
   useEffect(() => {
     if (!open || !('CloseWatcher' in window) || !matchMedia('(pointer: coarse)').matches) return
     const watcher = new CloseWatcher()
-    watcher.onclose = () => latest.current()
+    watcher.onclose = () => {
+      latest.current()
+      again()
+    }
     return () => watcher.destroy()
-  }, [open])
+  }, [open, turn])
 }
 
 interface DialogProps {
@@ -48,6 +53,8 @@ interface DialogProps {
 export function Dialog({ open, onOpenChange, title, description, children, footer, className, hideTitle, filled = false, steady = false }: DialogProps) {
   const body = useRef<HTMLDivElement>(null)
   const [asking, setAsking] = useState(false)
+  // it closed by itself meanwhile (what was in it is saved)
+  if (asking && !(open && filled)) setAsking(false)
   const close = () => (filled ? setAsking(true) : onOpenChange(false))
   useUnsaved(open && filled)
   useBack(open && !asking, close)

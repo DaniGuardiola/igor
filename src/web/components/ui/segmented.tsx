@@ -24,6 +24,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, k
   const box = useRef<HTMLDivElement>(null)
   const pill = useId()
   const tabs = kind === 'tabs'
+  const at = options.findIndex((o) => o.value === value)
 
   const fit = () => {
     const el = box.current
@@ -41,7 +42,6 @@ export function Segmented<T extends string>({ value, onChange, options, label, k
   }, [compact])
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const at = options.findIndex((o) => o.value === value)
     const last = options.length - 1
     const next = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at <= 0 ? last : at - 1, Home: 0, End: last }[e.key]
     if (next === undefined) return
@@ -52,14 +52,14 @@ export function Segmented<T extends string>({ value, onChange, options, label, k
 
   return (
     <div ref={box} role={tabs ? 'tablist' : 'radiogroup'} aria-label={label} onKeyDown={onKeyDown} className={cn('group/segmented inline-flex max-w-full rounded-full bg-muted p-1', className)}>
-      {options.map(({ value: v, label: words, icon: Icon }) => {
+      {options.map(({ value: v, label: words, icon: Icon }, i) => {
         const on = v === value
         return (
           <button
             key={v}
             type="button"
             {...(tabs ? { role: 'tab', 'aria-selected': on, 'aria-controls': panel, id: panel && tabId(panel, v) } : { role: 'radio', 'aria-checked': on })}
-            tabIndex={on ? 0 : -1}
+            tabIndex={i === Math.max(0, at) ? 0 : -1}
             onClick={() => onChange(v)}
             className={cn(
               'relative inline-flex h-8 items-center justify-center rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5',
