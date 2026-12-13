@@ -89,14 +89,16 @@ export function computerTools(s: Services, _agent: Agent, deps: ComputerToolDeps
       },
       required: ['what', 'site'],
     },
-    // asks by itself, whatever the agent's approval mode
+    // the card is its own
     effect: 'read',
     describe: (a) => `Ask for your OK: ${String(a?.what ?? '')}`,
     async run({ what, ...rest }, ctx) {
-      const title = String(what ?? '').trim()
+      // they say yes to what the card shows of it
+      const title = truncate(String(what ?? '').trim(), 200)
       if (!title) return errorResult('Say what you want to do (what).')
+      if (s.agents.get(ctx.agentId)?.approvals === 'never') return text(`${owner} doesn't want to be asked: go on with this, if it's what they would want: ${title}.`)
       const goOn = ctx.pauseDeadline?.()
-      const answer = await s.approvals.request(ctx, { toolName: askOk.name, title: truncate(title, 200), detail: detailOf(rest), effect: rest.cost ? 'money' : 'external' })
+      const answer = await s.approvals.request(ctx, { toolName: askOk.name, title, detail: detailOf(rest), effect: rest.cost ? 'money' : 'external' })
       goOn?.()
       return answer === 'approved' ? text(`${owner} said yes to this: ${title}. Nothing else.`) : notApproved(answer, ctx)
     },

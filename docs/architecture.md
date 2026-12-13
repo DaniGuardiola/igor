@@ -382,7 +382,7 @@ igor's own words; what Docker, Colima or a test said is in the log.
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
 around agent-browser, screenshots with `import -window root` + reading the image). igor adds two tools: `computer_ask_ok` puts the usual approval
-card in the chat for one thing in the browser, in any approval mode, and waits for the answer; `computer_request_human` (non-blocking: creates a takeover, sends a `take_over` card in the conversation, returns at
+card in the chat for one thing in the browser, and waits for the answer (with **Asks first** on never, it says to go on); `computer_request_human` (non-blocking: creates a takeover, sends a `take_over` card in the conversation, returns at
 once; when the owner presses Done, a message for the agent alone is added to the thread and it gets a new turn).
 While a takeover is open igor keeps `/run/igor/takeover` in the container and `browser` refuses.
 `send_to_user`'s `files` take paths on the computer: igor's files/agents/shared folders (same path on both sides)

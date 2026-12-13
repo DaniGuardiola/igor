@@ -14,14 +14,14 @@ test('browserSession: agent slug for main thread, suffixed for tasks', () => {
   assert.equal(browserSession(agent, 'abcd-ef01-2345'), 'juniper-abcdef01')
 })
 
-test('an OK for one thing in the browser: a card in the chat, also for an assistant that never asks, and the owner’s answer', async (t) => {
+test('an OK for one thing in the browser: a card in the chat and the owner’s answer, but not for an assistant that never asks', async (t) => {
   updateSettings({ owner: { name: 'Sam' } })
   const k = makeServices()
   t.after(() => k.dispose())
   k.s.approvals = createApprovals(k.s)
   const { id, mainThreadId } = await newAgent(k.s, 'Juniper')
   getDb().prepare("INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES ('r', ?, 'web', 'running', ?)").run(mainThreadId, new Date().toISOString())
-  const agent = await k.s.agents.update(id, { approvals: 'never' })
+  const agent = await k.s.agents.update(id, { approvals: 'always' })
   const ask = computerTools(k.s, agent, { requestTakeover: () => assert.fail() }).find((x) => x.name === 'computer_ask_ok')!
   const cards: Approval[] = []
   let answer: (a: Approval) => void = () => {}
@@ -51,4 +51,11 @@ test('an OK for one thing in the browser: a card in the chat, also for an assist
       ['Buy 2 seats to Porto', 'Site: trains.example.com\nCost: €38', 'money', false],
     ],
   )
+
+  const long = await say({ ...seats, what: `Buy ${'many '.repeat(60)}seats` }, (a) => k.s.approvals.resolve(a.id, true, 'web'))
+  assert.equal(long, `Sam said yes to this: ${cards.at(-1)!.title}. Nothing else.`)
+
+  await k.s.agents.update(id, { approvals: 'never' })
+  assert.match(await say(seats, () => {}), /^Sam doesn't want to be asked: go on/)
+  assert.equal(cards.length, 4)
 })

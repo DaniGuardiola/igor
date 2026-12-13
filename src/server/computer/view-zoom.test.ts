@@ -28,7 +28,6 @@ test('an upright phone starts as high as its page', () => {
 
 test('the view’s page gets the zoom as a script that parses', () => {
   const html = withViewExtras('<html><head></head><body></body></html>')
-  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(script!))
   const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1])
   assert.ok(scripts.some((s) => s.includes('function settle') && s.includes('overlayInput')))
   for (const s of scripts) assert.doesNotThrow(() => new Function(s))
