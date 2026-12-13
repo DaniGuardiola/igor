@@ -10,8 +10,8 @@ interface SwitchProps {
 }
 
 const Look = ({ checked }: { checked: boolean }) => (
-  <span data-switch="" className={cn('flex h-[22px] w-[38px] shrink-0 rounded-full p-[2px] transition-colors duration-200', checked ? 'bg-success' : 'bg-off')}>
-    <span className={cn('size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.2)] transition-transform duration-200 ease-out', checked && 'translate-x-4')} />
+  <span data-switch="" className={cn('flex h-5.5 w-9.5 shrink-0 rounded-full p-0.5 transition-colors duration-200', checked ? 'bg-success' : 'bg-off')}>
+    <span className={cn('size-4.5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.2)] transition-transform duration-200 ease-out', checked && 'translate-x-4')} />
   </span>
 )
 
