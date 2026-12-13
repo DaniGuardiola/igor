@@ -405,6 +405,8 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     firstSeq: (threadId) => (db().prepare('SELECT MIN(seq) AS m FROM event WHERE thread_id = ?').get(threadId) as { m: number | null }).m,
     lastSeq,
 
+    readAt: (id) => (db().prepare('SELECT read_at AS at FROM thread WHERE id = ?').get(id) as { at: string | null } | undefined)?.at ?? null,
+
     markRead(id, at) {
       const thread = db().prepare("SELECT read_at FROM thread WHERE id = ? AND kind = 'main'").get(id) as { read_at: string | null } | undefined
       if (!thread) return

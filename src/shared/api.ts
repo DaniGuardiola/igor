@@ -133,6 +133,8 @@ export interface MessagesPage {
   running: boolean
   /** seq of the last event in the thread log; stream with ?after=lastSeq */
   lastSeq: number
+  /** until when the owner has seen it; null: never, or it isn't a main chat */
+  readAt: string | null
 }
 
 export interface PostMessageInput {

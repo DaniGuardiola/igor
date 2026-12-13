@@ -154,7 +154,7 @@ export function Composer({ threadId, running, placeholder, last, onSend, onStop,
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return
     const isEmpty = !text && !files.length && !reply
-    if (e.key === 'Enter' && !e.shiftKey && !isTouch()) {
+    if (e.key === 'Enter' && !e.shiftKey && (!isTouch() || e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       submit()
     } else if (e.key === 'ArrowUp' && isEmpty && last) {

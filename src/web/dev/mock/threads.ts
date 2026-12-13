@@ -354,6 +354,7 @@ export function threadRoutes(app: Hono) {
       outcomes: t.outcomes,
       running: !!t.running,
       lastSeq: runStart ? runStart.seq - 1 : seq,
+      readAt: readAt[c.req.param('id')] ?? null,
     }
     return c.json(page)
   })

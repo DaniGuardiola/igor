@@ -41,8 +41,6 @@ export function TaskPage() {
 
 function TaskView({ agent, task }: { agent: Agent; task: Thread }) {
   const thread = useThread(task.id, { agentId: agent.id })
-  const { history } = useRouter()
-  const navigate = useNavigate()
   const title = task.title || 'Background task'
   useTitle(title)
   return (

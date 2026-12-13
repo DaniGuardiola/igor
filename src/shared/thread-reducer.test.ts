@@ -36,6 +36,7 @@ const page = (messages: Message[], over: Partial<MessagesPage> = {}): MessagesPa
   hasNewer: false,
   running: false,
   lastSeq: 100,
+  readAt: null,
   ...over,
 })
 

@@ -5,7 +5,7 @@ import type { Agent } from '@shared/types'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import type { ComposerHandle } from '@web/components/chat/composer'
 import { EmptyChat, Suggestions } from '@web/components/chat/empty-chat'
-import { ThreadView } from '@web/components/chat/thread-view'
+import { NEEDS, showCard, ThreadView } from '@web/components/chat/thread-view'
 import { Panel } from '@web/components/panel/panel'
 import { usePanel } from '@web/components/panel/use-panel'
 import { PageHeader } from '@web/components/shell/app-shell'
@@ -77,14 +77,7 @@ function Chat({ agent }: { agent: Agent }) {
   // nobody has answered their hello yet
   const helloOnly = messages.length > 0 && !hasMore && !running && !thread.pending.length && messages.every((m) => m.role === 'assistant')
 
-  const status =
-    activity === 'approval'
-      ? { text: 'Needs your OK', className: 'text-warning-foreground' }
-      : activity === 'hands'
-        ? { text: 'Needs your hands', className: 'text-warning-foreground' }
-        : activity === 'working'
-          ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' }
-          : null
+  const status = activity === 'working' ? { text: thread.state.activity ? `${thread.state.activity}…`.replace(/……$/, '…') : 'Working…', className: 'text-brand-text' } : null
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -115,7 +108,17 @@ function Chat({ agent }: { agent: Agent }) {
           <AgentAvatar className="face" name={agent.name} src={agent.avatar} size={30} status={activity === 'idle' ? null : activity} />
           <div className="min-w-0 leading-tight">
             <h1 className="truncate text-[15px] font-semibold tracking-tight">{agent.name}</h1>
-            <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>{status?.text ?? agent.description}</p>
+            {NEEDS[activity] ? (
+              <button
+                type="button"
+                onClick={() => showCard(thread)}
+                className="block truncate rounded text-[12.5px] text-warning-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                {NEEDS[activity]}
+              </button>
+            ) : (
+              <p className={cn('truncate text-[12.5px] text-muted-foreground transition-colors', status?.className)}>{status?.text ?? agent.description}</p>
+            )}
           </div>
         </PageHeader>
 

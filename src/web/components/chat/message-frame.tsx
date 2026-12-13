@@ -1,6 +1,6 @@
 // What can be done with a message: its buttons at the foot for a mouse and the keyboard, a sheet after a long press for a finger.
 import { Check, Copy, Download, Reply as ReplyIcon, type LucideIcon } from 'lucide-react'
-import { createContext, useContext, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { createContext, useContext, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { api } from '@client/api'
 import { cn, formatMoment } from '@client/format'
@@ -93,21 +93,23 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
         <div className={cn('flex items-center gap-1.5', mine && 'flex-row-reverse')}>
           {foot}
           <div
-            role="group"
+            role="toolbar"
             aria-label="This message"
+            onKeyDown={onArrow}
             className={cn(
-              'flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:hidden',
+              'flex opacity-0 transition-opacity duration-100 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:not-focus-within:sr-only',
               foot ? 'mt-1 h-5 items-center' : cn('absolute -bottom-6 z-10 rounded-lg bg-background', mine ? 'right-1' : '-left-1.5'),
             )}
           >
-            {actions.map((a) => (
-              <Act key={a.label} {...a} small />
+            {actions.map((a, i) => (
+              <Act key={a.label} {...a} small tabIndex={i ? -1 : 0} />
             ))}
           </div>
         </div>
       </div>
       {open === null ? null : (
         <Dialog open={open} onOpenChange={setOpen} title={<span className="text-[14px] font-medium tracking-normal text-muted-foreground">{formatMoment(at)}</span>}>
+          <p className="max-h-[40dvh] overflow-y-auto overscroll-contain pb-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap select-text">{words}</p>
           <div className="-mx-2 flex flex-col">
             {actions.map(({ run, ...a }) => (
               <Act
@@ -126,6 +128,13 @@ export const WebFrame: MessageFrame = ({ parts, mine, from, at, foot, children }
   )
 }
 
+/** One stop for Tab, and the arrows from there. */
+const onArrow = (e: KeyboardEvent<HTMLElement>) => {
+  const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('a, button')]
+  if (by) all[(all.indexOf(document.activeElement as HTMLElement) + by + all.length) % all.length]?.focus()
+}
+
 interface Action {
   label: string
   icon: LucideIcon
@@ -135,7 +144,7 @@ interface Action {
   name?: string
 }
 
-function Act({ label, icon: Icon, run, href, name, small }: Action & { small?: boolean }) {
+function Act({ label, icon: Icon, run, href, name, small, tabIndex }: Action & { small?: boolean; tabIndex?: number }) {
   const look = small ? buttonVariants({ variant: 'quiet', size: 'icon-xs' }) : 'flex h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-[16px] active:bg-accent'
   const inside: ReactNode = (
     <>
@@ -145,14 +154,14 @@ function Act({ label, icon: Icon, run, href, name, small }: Action & { small?: b
   )
   if (href) {
     const link = (
-      <a href={href} download={name} aria-label={small ? label : undefined} onClick={run} className={look}>
+      <a href={href} download={name} aria-label={small ? label : undefined} onClick={run} tabIndex={tabIndex} className={look}>
         {inside}
       </a>
     )
     return small ? <Tooltip label={label}>{link}</Tooltip> : link
   }
   return small ? (
-    <Button variant="quiet" size="icon-xs" aria-label={label} onClick={run}>
+    <Button variant="quiet" size="icon-xs" aria-label={label} onClick={run} tabIndex={tabIndex}>
       {inside}
     </Button>
   ) : (

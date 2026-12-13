@@ -32,6 +32,8 @@ export interface ChatView {
   loadError: string | null
   loadingOlder: boolean
   loadingNewer: boolean
+  /** until when the owner has seen it; null: never, or it isn't a main chat */
+  readAt: string | null
 }
 
 export interface ChatOptions {
@@ -41,7 +43,9 @@ export interface ChatOptions {
 }
 
 export class Chat {
-  private view: ChatView = { state: emptyThread, found: null, pending: [], loadError: null, loadingOlder: false, loadingNewer: false }
+  private view: ChatView = { state: emptyThread, found: null, pending: [], loadError: null, loadingOlder: false, loadingNewer: false, readAt: null }
+  /** where it was read when it was left, if that wasn't its end: the message at the top, and how far it was scrolled out */
+  readonly place: { current: { key: string; by: number } | null } = { current: null }
   private watchers = new Set<() => void>()
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
@@ -51,8 +55,6 @@ export class Chat {
   private leftAt = 0
   /** the message to open at */
   private target: string | null = null
-  /** what igor knows the owner has seen */
-  private readAt = ''
 
   /** what came and isn't shown yet */
   private queue: ThreadAction[] = []
@@ -162,7 +164,7 @@ export class Chat {
       const page = await api.messages(this.id, target ? { around: target } : { limit: PAGE })
       if (visit !== this.visit) return
       this.isLoading = false
-      this.apply([{ type: 'reset', page }])
+      this.apply([{ type: 'reset', page }], { readAt: page.readAt })
       if (target) this.find(target)
       this.seq = page.lastSeq
       if (!page.hasNewer) this.follow()
@@ -202,6 +204,7 @@ export class Chat {
     const page = await api.messages(this.id, { limit: PAGE })
     if (visit !== this.visit) return
     this.queue = [{ type: 'reset', page }]
+    if (page.readAt && page.readAt > (this.view.readAt ?? '')) this.set({ readAt: page.readAt })
     this.seq = page.lastSeq
     this.isStale = false
     this.isCatchingUp = true
@@ -312,11 +315,11 @@ export class Chat {
   markRead = () => {
     const { messages, hasNewer } = this.view.state
     const at = messages.findLast((m) => m.role !== 'user' && m.parts.length && !m.id.startsWith(LIVE_PREFIX))?.createdAt ?? ''
-    if (!this.o.isMain || hasNewer || at <= this.readAt) return
-    const before = this.readAt
-    this.readAt = at
+    const { readAt } = this.view
+    if (!this.o.isMain || hasNewer || at <= (readAt ?? '')) return
+    this.set({ readAt: at })
     // not told: again with the next one
-    api.markRead(this.id, at).catch(() => (this.readAt = before))
+    api.markRead(this.id, at).catch(() => this.set({ readAt }))
   }
 
   private change(id: string, change: Partial<PendingMessage>) {

@@ -103,6 +103,8 @@ export interface ThreadsService {
   /** the oldest one that is still there (they go after two days); null: none */
   firstSeq(threadId: string): number | null
   lastSeq(threadId: string): number
+  /** until when the owner has seen a main thread */
+  readAt(id: string): string | null
   /** the owner has seen a main thread up to then (never goes back) */
   markRead(id: string, at: string): void
   /** what an agent's own past messages say about something, what only it read included */

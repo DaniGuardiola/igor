@@ -28,15 +28,7 @@ const Plain: MessageFrame = ({ mine, foot, children }) => (
   </View>
 )
 
-/** When it was sent; pressed, the whole of it. */
-export function SentAt({ at }: { at: string }) {
-  const [whole, setWhole] = useState(false)
-  return (
-    <Press onPress={() => setWhole((w) => !w)}>
-      <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{whole ? formatMoment(at) : formatClock(at)}</Text>
-    </Press>
-  )
-}
+const SentAt = ({ at }: { at: string }) => <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{formatClock(at)}</Text>
 
 const FOOT = 'h-5 flex-row items-center gap-2'
 
