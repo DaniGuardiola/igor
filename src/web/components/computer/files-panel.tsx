@@ -320,6 +320,11 @@ function Crumbs({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; 
   const parts = path.split('/').filter(Boolean)
   const root = roots.find((r) => r.id === parts[0])
   const labelOf = useFolderLabel()
+  const row = useRef<HTMLOListElement>(null)
+  // where you are is at its end, also after the buttons beside it took some room
+  useEffect(() => {
+    row.current!.scrollLeft = row.current!.scrollWidth
+  })
   const items = [
     { label: 'All files', path: '' },
     ...parts.map((p, i) => {
@@ -328,7 +333,7 @@ function Crumbs({ path, roots, onOpen }: { path: string; roots: FileRootInfo[]; 
     }),
   ]
   return (
-    <ol className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-[13px] whitespace-nowrap scrollbar-none" aria-label="Where you are">
+    <ol ref={row} className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-[13px] whitespace-nowrap scrollbar-none" aria-label="Where you are">
       {items.map((it, i) => {
         const last = i === items.length - 1
         return (
