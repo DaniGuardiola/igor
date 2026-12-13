@@ -29,7 +29,7 @@ export function RestorePage() {
     if (picked) {
       setPicked(null)
       restore.reset()
-    } else void navigate({ href: hasSome ? '/settings/backups' : '/new', viewTransition: true })
+    } else void navigate({ href: hasSome ? '/settings/backups' : '/new', viewTransition: hasSome || { types: ['back'] } })
   }
   const step = restore.data ? 'wait' : picked ? 'open' : 'pick'
   return (
@@ -130,7 +130,7 @@ function Open({ backup: b, hasSome, busy, problem, onRestore }: { backup: FoundB
           {problem}
         </p>
       ) : null}
-      <Next>
+      <Next decision>
         <Button type="submit" size="lg" className="min-w-40" loading={busy} disabled={b.needsKey && !key.trim()}>
           Restore
         </Button>

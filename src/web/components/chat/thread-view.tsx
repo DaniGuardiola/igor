@@ -22,10 +22,12 @@ interface ThreadViewProps {
   threadId: string
   agent: Agent
   empty?: ReactNode
+  /** under the last message */
+  end?: ReactNode
   composerRef?: RefObject<ComposerHandle | null>
 }
 
-export function ThreadView({ thread, threadId, agent, empty, composerRef }: ThreadViewProps) {
+export function ThreadView({ thread, threadId, agent, empty, end, composerRef }: ThreadViewProps) {
   const { state, pending, found, latest, markRead, loadOlder, loadNewer } = thread
   const items = useTimeline(thread, agent.id)
   const isEmpty = state.loaded && items.length === 0
@@ -96,6 +98,7 @@ export function ThreadView({ thread, threadId, agent, empty, composerRef }: Thre
                     <ChatItem item={item} thread={thread} agent={agent} Frame={WebFrame} />
                   </div>
                 ))}
+                {end}
                 {state.hasNewer ? <More loading={thread.loadingNewer} /> : null}
               </ReplyTo>
             )}

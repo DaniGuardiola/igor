@@ -221,6 +221,7 @@ function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn?: () => 
             href={l.url}
             target="_blank"
             rel="noopener noreferrer"
+            data-next={opened ? undefined : ''}
             onClick={() => setTimeout(() => setOpenedOne(l.expiresAt), 300)}
             className={buttonVariants({ variant: opened ? 'outline' : 'primary', size: paste ? 'md' : 'lg' })}
           >
@@ -259,22 +260,49 @@ const Screen = ({ title, detail, children }: { title: string; detail?: string | 
   </>
 )
 
+/** Brought back, it goes by itself: with a paste into the field, or with the button, which does both. */
 function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone: (s: BrainStatus) => void }) {
   const [text, setText] = useState('')
-  const submit = useMutation({ mutationFn: () => api.submitBrainCode(id, text.trim()), onSuccess: onDone, onError: shownHere })
+  const field = useRef<HTMLInputElement>(null)
+  // a refused one is marked, so the next one takes its place
+  const submit = useMutation({ mutationFn: (code: string) => api.submitBrainCode(id, code), onSuccess: onDone, onError: () => field.current?.select() })
+  const send = (code: string) => {
+    if (code.trim() && !submit.isPending) submit.mutate(code.trim())
+  }
+  const paste = async () => {
+    // it can say no
+    const copied = (await navigator.clipboard.readText().catch(() => '')).trim()
+    if (!copied) return field.current?.select()
+    setText(copied)
+    send(copied)
+  }
+  const canPaste = (!text.trim() || submit.isError) && !!navigator.clipboard?.readText
   return (
     <form
       className="space-y-3"
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
-        if (text.trim()) submit.mutate()
+        send(text)
       }}
     >
       <div className="flex gap-2">
         <Input
+          ref={field}
           autoFocus
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            if (submit.isError) submit.reset()
+          }}
+          onPaste={(e) => {
+            const { value, selectionStart, selectionEnd } = e.currentTarget
+            // into the middle of something it's only text
+            if (selectionEnd! - selectionStart! < value.length) return
+            e.preventDefault()
+            const code = e.clipboardData.getData('text')
+            setText(code.trim())
+            send(code)
+          }}
           placeholder={what.placeholder}
           aria-label={what.detail}
           autoComplete="off"
@@ -283,9 +311,15 @@ function Paste({ id, what, onDone }: { id: BrainId; what: typeof ADDRESS; onDone
           spellCheck={false}
           className="min-w-0 flex-1"
         />
-        <Button type="submit" size="lg" loading={submit.isPending} disabled={!text.trim()}>
-          Finish
-        </Button>
+        {canPaste ? (
+          <Button size="lg" onClick={() => void paste()}>
+            Paste
+          </Button>
+        ) : (
+          <Button type="submit" size="lg" loading={submit.isPending} disabled={!text.trim()}>
+            Finish
+          </Button>
+        )}
       </div>
       {submit.error ? <Problem>{humanError(submit.error)}</Problem> : null}
     </form>

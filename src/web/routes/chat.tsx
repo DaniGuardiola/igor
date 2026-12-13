@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 import type { Agent } from '@shared/types'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import type { ComposerHandle } from '@web/components/chat/composer'
-import { EmptyChat } from '@web/components/chat/empty-chat'
+import { EmptyChat, Suggestions } from '@web/components/chat/empty-chat'
 import { ThreadView } from '@web/components/chat/thread-view'
 import { Panel } from '@web/components/panel/panel'
 import { usePanel } from '@web/components/panel/use-panel'
@@ -16,6 +16,7 @@ import { Tooltip } from '@web/components/ui/tooltip'
 import { humanError } from '@client/api'
 import { useAgentBySlug, useAgents, useTasks } from '@client/queries'
 import { groupTasks } from '@client/tasks'
+import { isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
 import { cn } from '@client/format'
 import { useAsks } from '@screens/panel/parts'
@@ -72,7 +73,11 @@ function Chat({ agent }: { agent: Agent }) {
   const composer = useRef<ComposerHandle>(null)
   const tasks = useTasks(agent.id)
   const { needs, working } = groupTasks(tasks.data ?? [], useAsks(agent.id))
-  const activity = threadActivity(thread.state)
+  const activity = isHello(thread.state) ? 'idle' : threadActivity(thread.state)
+  const ask = { onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
+  const { messages, hasMore, running } = thread.state
+  // nobody has answered their hello yet
+  const helloOnly = messages.length > 0 && !hasMore && !running && !thread.pending.length && messages.every((m) => m.role === 'assistant')
 
   const status =
     activity === 'approval'
@@ -116,7 +121,14 @@ function Chat({ agent }: { agent: Agent }) {
           </div>
         </PageHeader>
 
-        <ThreadView thread={thread} threadId={agent.mainThreadId} agent={agent} composerRef={composer} empty={<EmptyChat agent={agent} onPick={(t) => composer.current?.setText(t)} />} />
+        <ThreadView
+          thread={thread}
+          threadId={agent.mainThreadId}
+          agent={agent}
+          composerRef={composer}
+          empty={<EmptyChat agent={agent} {...ask} />}
+          end={helloOnly ? <Suggestions agent={agent} {...ask} className="pt-6" /> : null}
+        />
       </div>
       <Panel agent={agent} place={place} />
     </div>

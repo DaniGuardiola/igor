@@ -49,6 +49,19 @@
   }
 }
 
+@keyframes step-out {
+  to {
+    opacity: 0;
+    translate: calc(-1 * var(--from));
+  }
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: var(--from);
+  }
+}
+
 @keyframes shimmer {
   from {
     background-position: 100% 0;
@@ -306,6 +319,36 @@
 }
 
 /* ---------------------------------------------------------------------------------------------
+   The steps of the first run (components/setup/step-frame.tsx). Their titles are all at the same height, higher up where
+   there's little room: a small window, a phone with its keyboard up.
+   --------------------------------------------------------------------------------------------- */
+.step {
+  padding-top: max(0.5rem, calc(22dvh - 4rem));
+  padding-bottom: 3rem;
+  @media (height < 600px) {
+    padding-top: 0.5rem;
+  }
+  &[data-keyboard] {
+    padding-top: 0.5rem;
+  }
+  /* what leads on is never below the edge, nor under the keyboard (--keyboard: how much that covers) */
+  div[data-next] {
+    position: sticky;
+    bottom: var(--keyboard);
+    z-index: 1;
+    height: auto;
+    min-height: 4.5rem;
+    margin: 1.25rem -1rem 0;
+    padding: 0.75rem 1rem max(1rem, env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--background) 80%, transparent);
+    pointer-events: none;
+    > * {
+      pointer-events: auto;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
    In the first run, what the next screen has, too, goes to its place there while the rest changes around it: the mark, the
    picked provider's logo, the new assistant's face. Browsers that can't do this just change the screen.
    --------------------------------------------------------------------------------------------- */
@@ -324,11 +367,35 @@
 ::view-transition {
   background: var(--background);
 }
-::view-transition-old(root) {
-  animation: fade-out 0.2s ease-out both;
+/* Between steps the new one slides in from where it lies while the last one leaves, and the page is never empty. */
+:root:active-view-transition-type(forward, back) {
+  .step-content {
+    view-transition-name: step-content;
+  }
+  .mark {
+    view-transition-name: none;
+  }
 }
-::view-transition-new(root) {
-  animation: splash-in 0.45s 0.25s ease-out both;
+:root:active-view-transition-type(forward) {
+  --from: 12px;
+}
+:root:active-view-transition-type(back) {
+  --from: -12px;
+}
+::view-transition-old(step-content) {
+  animation: step-out 0.1s ease-in both;
+}
+::view-transition-new(step-content) {
+  animation: step-in 0.22s 0.04s ease-out both;
+}
+/* any other page */
+:root:not(:active-view-transition-type(forward, back)) {
+  &::view-transition-old(root) {
+    animation: fade-out 0.2s ease-out both;
+  }
+  &::view-transition-new(root) {
+    animation: splash-in 0.45s 0.25s ease-out both;
+  }
 }
 ::view-transition-group(mark),
 ::view-transition-group(provider-claude),
@@ -358,19 +425,10 @@
 ::view-transition-old(face):only-child {
   animation: fade-out 0.2s ease-out both;
 }
-/* The bar at the top stays while the page under it changes: the back and close buttons where they are, the dots moving to
-   the next step. */
-.step-back {
-  view-transition-name: step-back;
-}
-.step-close {
-  view-transition-name: step-close;
-}
+/* the dots move to the next step */
 .step-dot {
   view-transition-class: step;
 }
-::view-transition-group(step-back),
-::view-transition-group(step-close),
 ::view-transition-group(*.step) {
   animation-duration: 0.35s;
   animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
@@ -383,8 +441,9 @@
   height: 100%;
 }
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(step-back),
-  ::view-transition-group(step-close),
+  :root:active-view-transition-type(forward, back) {
+    --from: 0px;
+  }
   ::view-transition-group(*.step),
   ::view-transition-group(mark),
   ::view-transition-group(provider-claude),

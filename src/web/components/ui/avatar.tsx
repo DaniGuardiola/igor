@@ -6,6 +6,8 @@ interface AgentAvatarProps {
   src?: string | null
   size?: number
   className?: string
+  /** the name its colour comes from, while that isn't this one: '' has none yet */
+  colorOf?: string
   /** small status dot in the corner */
   status?: 'idle' | keyof typeof DOT | null
 }
@@ -16,9 +18,11 @@ const DOT = {
   hands: { label: 'Needs your hands', look: 'bg-warning' },
 }
 
+const HUE = 'bg-[oklch(0.9_0.05_var(--av-h))] text-[oklch(0.42_0.09_var(--av-h))] dark:bg-[oklch(0.34_0.06_var(--av-h))] dark:text-[oklch(0.9_0.06_var(--av-h))]'
+
 /** The agent's picture, or a soft monogram whose color comes from the name (a sparkle while it has none). */
-export function AgentAvatar({ name, src, size = 32, className, status }: AgentAvatarProps) {
-  const hue = hash(name.toLowerCase()) % 360
+export function AgentAvatar({ name, src, size = 32, className, colorOf = name, status }: AgentAvatarProps) {
+  const hue = hash(colorOf.toLowerCase()) % 360
   const style = {
     width: size,
     height: size,
@@ -38,7 +42,10 @@ export function AgentAvatar({ name, src, size = 32, className, status }: AgentAv
         <span
           aria-hidden="true"
           style={style}
-          className="inline-flex items-center justify-center rounded-full bg-[oklch(0.9_0.05_var(--av-h))] font-semibold tracking-tight text-[oklch(0.42_0.09_var(--av-h))] ring-1 ring-black/5 dark:bg-[oklch(0.34_0.06_var(--av-h))] dark:text-[oklch(0.9_0.06_var(--av-h))] dark:ring-white/10"
+          className={cn(
+            'inline-flex items-center justify-center rounded-full font-semibold tracking-tight ring-1 ring-black/5 transition-colors duration-300 dark:ring-white/10',
+            colorOf.trim() ? HUE : 'bg-brand-soft text-brand-text',
+          )}
         >
           {initials(name)}
         </span>

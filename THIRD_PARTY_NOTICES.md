@@ -24,9 +24,10 @@ environment. Each of those packages keeps its own license.
 
 ## Logos
 
-The logos in `plugins/*/icon.svg` are trademarks of their owners (Proton, Automattic for Beeper, Google) and are there only to show
-what a plugin connects to. igor isn't made or endorsed by any of them. The files for Proton's products and Find Hub come from
-[dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0), Beeper's from its website.
+The logos in `plugins/*/icon.svg` and `public/matrix.svg` are trademarks of their owners (Proton, Automattic for Beeper, Google, The
+Matrix.org Foundation) and are there only to show what igor connects to. igor isn't made or endorsed by any of them. The files for
+Proton's products and Find Hub come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0), Beeper's
+from its website, Matrix's from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0-1.0).
 
 ## The computer image
 

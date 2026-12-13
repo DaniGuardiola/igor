@@ -5,7 +5,7 @@ import { ArrowRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, buttonVariants } from '@web/components/ui/button'
 import { CHOOSE_IGOR, isDesktopApp } from '@web/lib/desktop'
-import { useAgents, useBrains } from '@client/queries'
+import { useAgents, useBrains, useProfile } from '@client/queries'
 import { Frame, Hello, Part, Screen, useKey } from '@web/welcome/frame'
 import { splashSince } from './index-redirect'
 
@@ -26,6 +26,7 @@ export function WelcomePage() {
   }, [drawn])
   // the next screen is there when the mark sets off to it
   useBrains()
+  useProfile()
   useEffect(() => void router.preloadRoute({ to: '/new' }), [router])
   const start = () => void navigate({ to: '/new', viewTransition: true })
   useKey('Enter', (e) => {
