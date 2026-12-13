@@ -4,6 +4,8 @@ import type { Hono } from 'hono'
 import type {
   Agent,
   Approval,
+  BackupPlace,
+  BackupStatus,
   BrainId,
   BrainStatus,
   ComputerStatus,
@@ -11,6 +13,7 @@ import type {
   ConnectorInfo,
   ConnectorTestResult,
   CustomTransport,
+  FoundBackup,
   Message,
   MessagePart,
   MessageSource,
@@ -319,6 +322,25 @@ export interface TranscriptionService {
   transcribe(file: string, mime: string): Promise<string>
 }
 
+export interface BackupsService {
+  status(): BackupStatus
+  /** folders that outlive this machine: synced ones, other disks */
+  places(): Promise<BackupPlace[]>
+  /** make them there from now on, and one at once; `key`: the recovery key, when there wasn't one yet. Throws a BackupError. */
+  setUp(folder: string): Promise<{ status: BackupStatus; key: string | null }>
+  turnOff(): BackupStatus
+  /** make one now; how it goes is in the status */
+  run(): void
+  /** the backups there are, in the usual places or in this folder (or just this file) */
+  found(where?: string): Promise<FoundBackup[]>
+  /** go back to one: it's opened first (a BackupError, and nothing has changed), then igor starts again with it */
+  restore(file: string, key?: string): Promise<{ restarts: boolean }>
+  /** make today's if it isn't there yet, and speak up when none has worked for days */
+  check(): Promise<void>
+  /** `check` now and then */
+  start(): void
+}
+
 export interface SetupService {
   state(): Promise<SetupState>
 }
@@ -335,6 +357,10 @@ export interface Services {
   scheduler: SchedulerService
   matrix: MatrixService
   transcription: TranscriptionService
-  /** stop igor: everything is put down properly, then the process ends. `computer`: turn its VM off, too */
-  stop(o: { computer: boolean }): void
+  backups: BackupsService
+  /**
+   * stop igor: everything is put down properly, then the process ends. `computer`: turn its VM off, too. `restart`: the
+   * system starts it again (in a terminal, nobody does)
+   */
+  stop(o: { computer: boolean; restart?: boolean }): void
 }

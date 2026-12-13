@@ -219,6 +219,9 @@ const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   },
 ]
 
+/** what this igor writes; the database says which one it is in `user_version` */
+export const DATA_VERSION = MIGRATIONS.length
+
 let db: DatabaseSync | null = null
 
 /** An older igor doesn't know what a newer one wrote, and could ruin it. */
@@ -231,12 +234,12 @@ export function openDb(file = paths.db): DatabaseSync {
   db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;')
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-  if (version > MIGRATIONS.length) {
+  if (version > DATA_VERSION) {
     db.close()
     db = null
     throw new NewerDataError()
   }
-  for (let i = version; i < MIGRATIONS.length; i++) {
+  for (let i = version; i < DATA_VERSION; i++) {
     db.exec('BEGIN')
     try {
       const step = MIGRATIONS[i]

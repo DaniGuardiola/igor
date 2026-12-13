@@ -17,6 +17,7 @@ const { createAgents } = await import('../agents/agents')
 const { createConversation } = await import('./conversation')
 const { FakeBrain } = await import('./fake-brain')
 const stubs = await import('./stubs')
+const { createBackups } = await import('../backups/backups')
 
 import type { Services } from '../services'
 import type { Outbound } from '../services'
@@ -42,6 +43,7 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   const matrix = stubs.stubMatrix()
   s.matrix = matrix
   s.transcription = stubs.stubTranscription()
+  s.backups = createBackups(s)
   s.stop = () => {}
   s.tools.addProvider('igor', () => stubs.stubIgorTools(s))
   const outbound: Outbound[] = []
