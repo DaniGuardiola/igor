@@ -14,6 +14,7 @@ import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { RunFold } from './fold'
 import { because, problem } from './problem'
+import { quoted } from './quoted'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
 import { localParts, shortDay } from '../scheduler/time'
@@ -1050,8 +1051,8 @@ export function createConversation(
     if (thread.parentThreadId) {
       // a helper: its result goes back to whoever started it, once its queue is done. A turn of the owner's doesn't tell them
       if (a.queue.length && !a.queue.some((q) => USER_SOURCES.has(triggerOf(q)))) return
-      if (r.status === 'done') reportToParent(thread, 'finished', finalText || (live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.'))
-      else if (r.status === 'error') reportToParent(thread, 'failed', [r.error ?? 'unknown error', finalText].filter(Boolean).join('\n'))
+      if (r.status === 'done') reportToParent(thread, 'finished', finalText ? '' : live.sent ? `it already sent its result to ${ownerName()}.` : 'no result.', finalText)
+      else if (r.status === 'error') reportToParent(thread, 'failed', r.error ?? 'unknown error', finalText)
       else reportToParent(thread, 'was stopped')
       return
     }
@@ -1064,10 +1065,10 @@ export function createConversation(
   }
 
   /** what came of a helper, for the one who started it */
-  function reportToParent(helper: Thread, what: 'finished' | 'failed' | 'was stopped', result?: string) {
+  function reportToParent(helper: Thread, what: 'finished' | 'failed' | 'was stopped', why?: string, report?: string) {
     if (!helper.parentThreadId || !s.threads.get(helper.parentThreadId)) return
     const title = helper.title ? ` (“${helper.title}”)` : ''
-    const context = `Helper ${what}${title}${result ? `: ${result}` : '.'}`
+    const context = `Helper ${what}${title}${why ? `: ${why}` : '.'}${report ? ` Its report ${quoted(report)}` : ''}`
     void post(helper.parentThreadId, { text: '', context, source: 'system' }).catch((e) => log.warn('could not report helper result', e))
   }
 

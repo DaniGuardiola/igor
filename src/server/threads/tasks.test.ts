@@ -151,10 +151,9 @@ test('the owner writes to a helper as its turn ends: whoever started it still he
     await waitFor(() => k.brain.stats.active === 1)
     await k.s.conversation.post(helper, { text: 'business class', source: 'web' })
     await waitFor(() => !k.s.conversation.anyRunning())
-    assert.deepEqual(
-      k.s.threads.messages(agent.mainThreadId).messages.flatMap((m) => m.context ?? []),
-      ['Helper finished (“Flights”): 3 flights'],
-    )
+    const told = k.s.threads.messages(agent.mainThreadId).messages.flatMap((m) => m.context ?? [])
+    assert.equal(told.length, 1)
+    assert.match(told[0], /^Helper finished \(“Flights”\)\.[^]*\n3 flights\n/)
   } finally {
     await k.dispose()
   }

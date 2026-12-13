@@ -575,7 +575,8 @@ test('a helper reports back to its parent thread; that turn is private, so only 
     assert.ok(k.brain.stats.inputs.at(-1)!.text.endsWith(nudgeText()))
     const main = k.s.threads.messages(agent.mainThreadId).messages
     assert.equal(main[0].role, 'system')
-    assert.deepEqual([main[0].parts, main[0].context], [[], 'Helper finished (“Flights”): 3 flights under $100'], 'only for the assistant')
+    assert.deepEqual(main[0].parts, [], 'only for the assistant')
+    assert.match(main[0].context!, /^Helper finished \(“Flights”\)\.[^]*\n3 flights under \$100\n/)
     assert.equal(main.filter((m) => m.role === 'system').length, 1, 'the reminder is never stored')
     // what it wrote to itself is a note, not a reply
     assert.deepEqual(
@@ -977,7 +978,7 @@ test('a takeover note in a helper thread keeps the helper rules: it reports back
       .messages(agent.mainThreadId)
       .messages.filter((m) => m.role === 'system')
       .map((m) => m.context ?? '')
-    assert.ok(main.some((t) => /^Helper finished \(“Flights”\): 3 flights under \$100$/.test(t)))
+    assert.ok(main.some((t) => /^Helper finished \(“Flights”\)\.[^]*\n3 flights under \$100\n/.test(t)))
   } finally {
     await k.dispose()
   }
@@ -1271,7 +1272,7 @@ test('what waited when igor stopped goes on: what the owner wrote, and a helper 
 
   const k2 = makeServices({ brain: { script: (t) => [{ text: t.opts.threadId === helper ? 'Found it.' : 'Yes.' }] } })
   try {
-    await waitFor(() => k2.brain.stats.inputs.some((i) => i.text.includes('Helper finished (“Look it up”): Found it.')), 3000, 'the report')
+    await waitFor(() => k2.brain.stats.inputs.some((i) => /Helper finished \(“Look it up”\)\.[^]*\nFound it\.\n/.test(i.text)), 3000, 'the report')
     await waitFor(() => !k2.s.conversation.anyRunning())
     assert.equal(k2.brain.stats.inputs.filter((i) => i.text.includes('are you there?')).length, 1)
     assert.equal(runs(helper).length, 1)

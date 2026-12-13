@@ -485,6 +485,8 @@ until the owner picks one.
 - A proxy in the environment (`http_proxy`) never sees requests to this machine: Bun would send them there, with the key.
 - What the owner gave a plugin (a key in its settings or its headers) is taken out of everything its program prints and of every error, before
   the log or an assistant gets it (`redact`).
+- What others wrote (the news a watch waited for, a helper's report) is given to an assistant between a start and an end with a random id in
+  them (`threads/quoted.ts`), as information, and the task stands after it. `prompts/base.md` says only the owner gives a go-ahead.
 - Approvals hold for tools. In the computer's browser and shell nothing stops an assistant: not to pay or send there without a yes is an
   instruction (`prompts/base.md`), and `computer_ask_ok` is how it asks.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
