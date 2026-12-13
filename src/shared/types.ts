@@ -481,7 +481,22 @@ export interface MemoryFile {
   updatedAt: string
 }
 
-/** A message that was looked for (GET /api/search) */
+/** What was looked for (GET /api/search) */
+export interface SearchResult {
+  things: FoundThing[]
+  messages: SearchHit[]
+}
+
+/** Something an assistant keeps track of, by its name; `href`: where it is in igor */
+export interface FoundThing {
+  kind: 'todo' | 'schedule' | 'watch' | 'task' | 'note'
+  id: string
+  agentId: string
+  name: string
+  href: string
+}
+
+/** A message with what was looked for in it, or in the name of a file */
 export interface SearchHit {
   threadId: string
   agentId: string

@@ -5,18 +5,21 @@
 // What was said before is in talk.ts; background tasks are in tasks.ts.
 import type { Hono } from 'hono'
 import type { MessagesPage, PostMessageInput, TurnOutcome } from '../../../shared/api'
-import { excerpt, oneLine, searchWords, visibleText } from '../../../server/threads/visible'
-import type { Agent, Message, MessagePart, News, SearchHit, Thread, ThreadEvent } from '../../../shared/types'
+import { findThings } from '../../../server/things'
+import { excerpt, oneLine, searchText, searchWords } from '../../../server/threads/visible'
+import type { Agent, Message, MessagePart, News, SearchHit, SearchResult, Thread, ThreadEvent } from '../../../shared/types'
 import { agents } from './agents'
 import { answeredIn, approvals, askFor } from './approvals'
 import { brainById } from './brains'
 import { CAPTCHA, requestTakeover } from './computer'
 import { wordsOf } from './connectors'
 import { files } from './files'
+import { notesOf } from './memory'
+import { plansOf } from './plans'
 import { profile } from './settings'
 import { appEvent, eventStream, nid, sleep } from './state'
 import { message, READ, said } from './talk'
-import { taskById, taskChanged, taskSent, taskTalk } from './tasks'
+import { taskById, taskChanged, tasks, taskSent, taskTalk } from './tasks'
 
 type Listener = (ev: ThreadEvent) => void
 interface ThreadLog {
@@ -275,7 +278,7 @@ function search(query: string): SearchHit[] {
   return agents
     .flatMap((a) =>
       log(a.mainThreadId).messages.flatMap((m): SearchHit[] => {
-        const found = m.role === 'system' ? null : excerpt(visibleText(m.parts), words)
+        const found = m.role === 'system' ? null : excerpt(searchText(m.parts), words)
         return found ? [{ threadId: m.threadId, agentId: a.id, messageId: m.id, role: m.role as 'user' | 'assistant', at: m.createdAt, excerpt: found }] : []
       }),
     )
@@ -329,7 +332,11 @@ export function threadRoutes(app: Hono) {
     })
     return c.json(news.sort((a, b) => (a.at < b.at ? -1 : 1)))
   })
-  app.get('/api/search', (c) => c.json((c.req.query('q') ?? '').trim().length < 2 ? [] : search(c.req.query('q')!.slice(0, 100))))
+  app.get('/api/search', (c) => {
+    const q = (c.req.query('q') ?? '').trim().slice(0, 100)
+    const has = agents.map((agent) => ({ agent, ...plansOf(agent.id), tasks: tasks.filter((t) => t.agentId === agent.id), notes: notesOf(agent.id, q) }))
+    return c.json((q.length < 2 ? { things: [], messages: [] } : { things: findThings(q, has), messages: search(q) }) satisfies SearchResult)
+  })
   app.get('/api/threads/:id', (c) => {
     const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
     const thread = agent ? main(agent) : taskById(c.req.param('id'))

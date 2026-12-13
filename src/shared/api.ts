@@ -230,7 +230,8 @@ export interface UploadedFile {
  * POST   /api/approvals/:id         { approved: boolean, always?: boolean } → Approval  (always: that tool never asks again; 400 unless
  *                                   it's a yes and `canAlways`)
  *
- * GET    /api/search?q=                     → SearchHit[]      (2 to 100 characters, in every assistant's main chat; newest first, ≤ 30)
+ * GET    /api/search?q=                     → SearchResult     (2 to 100 characters; messages: in every assistant's main chat, newest first, ≤ 30; things: todos, what's
+ *                                   planned, errands and notes, ≤ 20)
  *
  * GET    /api/connectors                    → ConnectorInfo[] (what the owner has: connected, being connected, or their own)
  * GET    /api/plugins                       → PluginInfo[]    (the rest of what there is: built-ins, official ones by name, other people's by name)

@@ -116,6 +116,11 @@ export function resetPlans() {
   todos = todoSeed()
 }
 
+export const plansOf = (agentId: string) => {
+  const mine = <T extends { agentId: string }>(list: T[]) => list.filter((x) => x.agentId === agentId)
+  return { schedules: mine(schedules).filter((s) => s.enabled), watches: mine(watches).filter((w) => w.status === 'active'), todos: mine(todos).filter((t) => !t.done) }
+}
+
 const isDue = (due: unknown) => due === undefined || due === null || (typeof due === 'string' && cleanDue(due, zone()) !== null)
 const isText = (text: unknown) => typeof text === 'string' && !!text.trim() && text.trim().length <= 500
 

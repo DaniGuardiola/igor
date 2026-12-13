@@ -8,7 +8,7 @@ import type { Services, ThreadsService } from '../services'
 import { bus } from '../bus'
 import { getDb, now } from '../db'
 import { logger } from '../log'
-import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchWords, visibleText } from './visible'
+import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchText, searchWords } from './visible'
 
 const log = logger('threads')
 
@@ -90,8 +90,7 @@ const rowToMessage = (r: MessageRow): Message => ({
 /** Plain text of a message's text parts (what the FTS index holds). */
 export function messageText(parts: MessagePart[]): string {
   return parts
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
+    .flatMap((p) => (p.type === 'text' ? [p.text] : p.type === 'file' ? [p.name] : []))
     .join('\n')
     .trim()
 }
@@ -433,7 +432,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       const hits: SearchHit[] = []
       for (const r of rows) {
         // the index has what only the model reads, too
-        const found = excerpt(visibleText(parseParts(r.parts)), words)
+        const found = excerpt(searchText(parseParts(r.parts)), words)
         if (found) hits.push({ threadId: r.thread_id, agentId: r.agent_id, messageId: r.id, role: r.role as SearchHit['role'], at: r.created_at, excerpt: found })
         if (hits.length === MAX_HITS) break
       }

@@ -40,6 +40,9 @@ test('search: every chat, newest first, by whole words and the start of the last
         { text: '.', hit: false },
       ],
     })
+    // by the name of a file
+    write(k, otto.mainThreadId, '', { parts: [{ type: 'file', fileId: 'f', name: 'usage.csv', mime: 'text/csv', size: 1 }] })
+    assert.deepEqual(found(k, 'usage.csv'), ['<usage>.<csv>'])
     // accents and case, either way round; the last word may be unfinished, the others not
     for (const q of ['jose', 'JOSÉ', 'lunch jos', 'José, bistro!', '"corner" (bistro']) assert.equal(found(k, q).length, 1, q)
     for (const q of ['lun with', 'bistro* AND x', 'NOT', '-', '"', '()', '***', '']) assert.deepEqual(found(k, q), [], q)
