@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import list from '@shared/address.json'
-import { answer, complaint, look, typed } from './address'
+import { answer, complaint, look, pageAt, typed } from './address'
 
 const words: Record<string, string> = list.words
 
@@ -52,4 +52,14 @@ test('a certificate that isn’t right, as Android says it', async (t) => {
   })
   const { address, found } = await look('https://igor.example.com:8443', { headers: () => ({}), isOnline: async () => true })
   assert.equal(complaint(address, found), words.unsafe.replace('{name}', 'igor.example.com:8443'))
+})
+
+test('a page of igor’s, and nothing else', () => {
+  const at = (path: string) => pageAt('https://igor.example.com', path)
+  assert.equal(at('/settings/phones?a=1'), 'https://igor.example.com/settings/phones?a=1')
+  assert.equal(at('@evil.com'), 'https://igor.example.com/@evil.com')
+  assert.equal(at('computer'), 'https://igor.example.com/computer')
+  const wrong = ['//evil.com', '/\\evil.com', 'https://evil.com', 'javascript:alert(1)', '/api/service', '/x/../api/phones']
+  const out = ['/cdn-cgi/access/logout', '//igor.example.com//cdn-cgi/access/logout', '/%63dn-cgi/access/logout', '/CDN-CGI/access/logout', '/%']
+  for (const path of [...wrong, ...out]) assert.equal(at(path), null, path)
 })

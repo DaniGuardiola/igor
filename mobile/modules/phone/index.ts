@@ -5,7 +5,7 @@ export const Phone = requireNativeModule<{
   /** the igor this phone is connected to; `id`: the number igor knows the phone by, null until igor gave one */
   igor(): { address: string; id: string | null } | null
   connect(to: { address: string; id: string | null }): void
-  /** forgets igor: address, number, every cookie, and what its pages kept */
+  /** forgets igor: address, number, every cookie, and all that came from there */
   disconnect(): Promise<void>
   /** what lets this phone in at that address: its cookies, and the phone's number at the igor it's connected to */
   headers(address: string): Record<string, string>

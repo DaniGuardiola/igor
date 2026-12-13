@@ -1,6 +1,7 @@
 package boo.igor.phone
 
 import android.webkit.WebStorage
+import android.webkit.WebView
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -31,8 +32,13 @@ class PhoneModule : Module() {
     Function("dropCookies") { address: String? -> Igor.dropCookies(address) }
     AsyncFunction("disconnect") {
       Igor.disconnect(context)
-      // what igor's own pages kept in /web
+      // what igor's own pages kept, and the pictures, files and answers that came along
       WebStorage.getInstance().deleteAllData()
+      WebView(context).run {
+        clearCache(true)
+        destroy()
+      }
+      context.cacheDir.listFiles { file -> file.name != "WebView" }?.forEach { it.deleteRecursively() }
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("scan") { promise: Promise ->

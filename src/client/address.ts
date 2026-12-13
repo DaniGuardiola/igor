@@ -79,3 +79,11 @@ export async function look(address: string, { headers, isOnline }: Looks, hops =
 /** Why igor can't be shown at this address; null when it can, maybe after a sign-in. */
 export const complaint = (address: string, { is }: Found): string | null =>
   is === 'igor' || is === 'signIn' ? null : list.words[is === 'moved' ? 'other' : is].replace('{name}', new URL(address).host)
+
+/** One of igor's pages, at its address; null when that isn't what it is. Any app and any web page can ask the phone's app for one. */
+export function pageAt(address: string, path: string): string | null {
+  const url = orNull(() => new URL(path, `${address}/`))
+  // there is nothing to look at, and a link to /cdn-cgi/access/logout signs the owner out everywhere
+  const isPage = url?.origin === address && orNull(() => !/^\/+(api|cdn-cgi)(\/|$)/i.test(decodeURIComponent(url.pathname)))
+  return isPage ? url.href : null
+}
