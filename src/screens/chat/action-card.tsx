@@ -48,7 +48,7 @@ function useAction(part: ActionPart) {
   return {
     href,
     logo: (connector ?? plugin)?.icon,
-    label: part.target === 'backups' ? 'Open Backups' : fix ? (fix.kind === 'connect' ? fix.label : 'Open') : BUTTON[part.action],
+    label: part.target === 'backups' ? 'Open Backups' : fix ? (fix.kind === 'connect' ? fix.label : 'Open') : connector?.state === 'error' ? 'Open' : BUTTON[part.action],
     done: connector?.state === 'ready' && !fix ? `${connector.name} is connected` : brain?.state === 'ready' && !endsSoon(brain) ? `${brain.name} is signed in` : null,
   }
 }

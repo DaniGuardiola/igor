@@ -231,7 +231,7 @@ If the service runs an MCP server, the plugin is only `igor.json` and an icon. `
     "search": "read",
     "create-project": { "effect": "write", "said": ["Making a project", "Made a project"] },
     "comment": { "effect": "external", "line": "Comment: {body}" },
-    "delete-project": "destructive",
+    "delete-project": { "effect": "destructive", "said": ["Deleting a project", "Deleted a project"] },
     "send-feedback": "off"
   }
 }
@@ -265,13 +265,13 @@ It has to be the service's own server, or one at an address the owner types.
 | `via` | "Through …" on its page, when that isn't its name |
 | `noun` | "Searched …" in the chat, when that isn't its name |
 | `try` | a first thing to ask |
-| `again` | what connecting it once more is for, like "Add or renew a bank". Without it, "Use another account" |
+| `again` | what connecting it once more is for, like "Add or renew a bank". Without it, "Use another account", or "Change…" when it has `fields` |
 | `hosts` | it has code, and up to 10 names it can reach, over https |
 | `server` | `url` and `headers` of an MCP server, with `{field}` for what the owner typed |
 | `oauth` | sign in on the service's page. `scope`: what to ask for. `params`: more for the address of the sign-in page. `own: true`: the owner brings a client ID and secret. `clientId`: one you registered |
 | `fields` | up to one step of questions: `label`, `kind` (`text`, `secret` or `file`), `placeholder`, `help` |
 | `link` | a button beside them: `label`, `url` |
-| `tools` | by name: an effect, `"off"`, or `effect` with more: `label` (what its page calls it), `said` (how the chat calls it, while and after), `line` (what the owner is asked, with `{argument}`s), `about` (instead of the server's own description) |
+| `tools` | by name: an effect, `"off"`, or `effect` with more: `label` (what its page calls it), `said` (how the chat calls it, while and after), `line` (what the owner is asked, with `{argument}`s; without it, what `said` says), `about` (instead of the server's own description). One that asks first needs `said` or `line` |
 | `watch` | for code: `what` it notices ("new holiday"), `every` how many seconds, and what one can `match` on |
 
 The exact rules are in [`src/shared/plugin.ts`](../src/shared/plugin.ts).

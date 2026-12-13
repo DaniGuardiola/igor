@@ -66,7 +66,7 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
     agent_id: 'done',
     source: 'mail',
     description: 'Zoe writes',
-    match: '{"from":"zoe@"}',
+    match: '{"from":"zoe@","subjectContains":"dinner"}',
     task: 'Tell Sam.\n\nAll of it.',
     on_timeout: 'Write Zoe again',
     created_at: '2026-12-01',
@@ -111,7 +111,7 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
   for (const t of db.prepare("SELECT read_at FROM thread WHERE kind = 'main'").all()) assert.ok(Math.abs(Date.now() - Date.parse(String(t.read_at))) < 60_000)
   assert.deepEqual(all("SELECT id, source, source_id FROM thread WHERE kind = 'task'"), ['daily|schedule|s-1', 'fired|watch|w-1', 'late|watch|w-1', 'gone|schedule|s-9', 'helper|helper|'])
   assert.deepEqual(all('SELECT title, paused, next_run_at FROM schedule'), ['|0|2026-12-14T08:00:00.000Z'])
-  assert.deepEqual(all('SELECT status, match, repeat FROM watch'), ['active|{"from":"zoe@"}|0'])
+  assert.deepEqual(all('SELECT status, match, repeat FROM watch'), ['active|{"from":"zoe@","subject":"dinner"}|0'])
 
   const told = Object.fromEntries(
     db

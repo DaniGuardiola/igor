@@ -117,7 +117,7 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
     [['tides', 'acme']],
   )
   const before = (await c.detail('tides'))!
-  assert.deepEqual([before.state, before.by, before.custom, before.tools.map((x) => x.name), before.link!.account], ['disabled', 'acme', false, ['high_tide'], null])
+  assert.deepEqual([before.state, before.by, before.custom, before.tools.map((x) => x.name), before.link!.account, before.link!.again], ['disabled', 'acme', false, ['high_tide'], null, 'Change…'])
   assert.equal(await c.list().then((l) => l.length), 0)
 
   const steps = await connect(igor, 'tides', [
@@ -299,6 +299,18 @@ test('a service’s own server, at an address the owner types', async (t) => {
   assert.equal(await run((await tool(igor, 'house_lights'))!), 'lights at /mcp')
 })
 
+test('a key the owner has to make first is a step of its own', async (t) => {
+  const link = { label: 'Open its setup', url: 'https://example.com/setup' }
+  const igor = await setup(t, pack({ hosts: undefined, server: { url: 'https://mcp.example.com/mcp' }, oauth: { own: true }, link, tools: {} }, { 'index.ts': null }))
+  const [make, type] = (await connect(igor, 'tides', [{ choice: 'made' }])).filter((s) => s.kind === 'ask')
+  assert.deepEqual([make.action, make.fields, make.choices.map((c) => c.label)], [link, [], ['I have them']])
+  assert.deepEqual(
+    type.fields.map((f) => f.label),
+    ['Client ID', 'Client secret'],
+  )
+  await igor.c.cancelConnect('tides')
+})
+
 test('skills are one more tool', async (t) => {
   const skill = '---\nname: boats\ndescription: "Leaving the harbour"\n---\n\nAsk for the draught.\n'
   const igor = await setup(t, pack({ hosts: undefined, tools: {} }, { 'index.ts': null, 'skills/boats/SKILL.md': skill, 'skills/boats/ropes.md': 'Knots.\n' }))
@@ -306,6 +318,7 @@ test('skills are one more tool', async (t) => {
   const [read, ...rest] = await igor.c.tools(['tides'])
   assert.deepEqual([read.name, read.effect, rest], ['tides_skill', 'read', []])
   assert.match(read.description, /boats: Leaving the harbour$/)
+  assert.equal((await igor.c.get('tides'))!.link!.again, null, 'it asks for nothing')
   assert.equal(await run(read, { name: 'boats' }), skill)
   assert.equal(await run(read, { name: 'boats/ropes.md' }), 'Knots.\n')
   assert.equal(await run(read, { name: '../igor.json' }), 'There is only: boats, boats/ropes.md.')
@@ -508,6 +521,47 @@ test('news: only while somebody waits for it, from then on, and nothing twice', 
   c.watchingAgain()
   await waitFor(() => heard.length > 0, 10_000, 'news')
   assert.equal(heard[0].summary, `High water ${then} to ${then + 1}`, 'back, and nothing in between is lost')
+})
+
+test('a service that can’t be looked at: its page says so, and a chat that waits for it, once', async (t) => {
+  const watch = { what: 'high water', every: 3600, match: { place: { in: ['place'], help: 'where' } }, example: { place: 'Brest' } }
+  const body = `watch: async (_, { dir }) => { if (!fs.existsSync(dir + '/well')) throw new Error('The service says 500.'); return { since: 1, events: [] } }, tools: { ${HIGH} },`
+  const igor = await setup(t, v('1.0.0', { watch }, body))
+  const { c, k } = igor
+  await c.start()
+  await newAgent(k.s)
+  await connect(igor, 'tides')
+  const who = await newAgent(k.s)
+  // each hour is a short one
+  const real = setTimeout
+  getDb().exec('DELETE FROM watch')
+  let looks = 0
+  t.mock.method(globalThis, 'setTimeout', ((fn: () => void, ms?: number) => real(fn, ms === 3_600_000 ? (looks++, 30) : ms)) as typeof setTimeout)
+  getDb()
+    .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, repeat, status, created_at) VALUES ('w2', ?, 'tides', 'high water in Brest', '{}', 't', 1, 'active', ?)")
+    .run(who.id, now())
+  const start = now()
+  const why = () => (c.lookedUntil('tides', start) as { why?: string }).why
+  assert.equal(c.lookedUntil('tides', start), false)
+  c.watching('tides')
+  await waitFor(() => looks > 0, 3_000, 'the first look')
+  assert.equal(c.lookedUntil('tides', start), false, 'one that fails is nothing yet')
+  assert.equal((await c.get('tides'))!.state, 'ready')
+  await waitFor(() => looks > 4, 3_000, 'more of them')
+  assert.equal(why(), 'The service says 500.')
+  assert.deepEqual(state(await c.detail('tides')), ['error', 'igor can’t look for anything new: The service says 500.', undefined])
+  assert.deepEqual(
+    k.outbound.map((o) => [o.agentId, o.message.parts]),
+    [[who.id, [{ type: 'action', action: 'open_connector', target: 'tides', title: 'igor can’t look at Tides', note: 'So it isn’t watching for “high water in Brest”.' }]]],
+  )
+
+  fs.writeFileSync(path.join(connectorDir('tides'), 'data/well'), '')
+  await waitFor(() => c.lookedUntil('tides', start) === true, 3_000, 'a look that works')
+  assert.equal(c.lookedUntil('tides', new Date(Date.now() + 60_000).toISOString()), false, 'nobody looked that late')
+  assert.equal((await c.get('tides'))!.state, 'ready')
+  await c.disconnect('tides')
+  assert.equal(why(), 'It isn’t connected.')
+  schedulerStore.cancelWatch('w2')
 })
 
 test('igor starts again: they are there, and one that was never connected isn’t', async (t) => {

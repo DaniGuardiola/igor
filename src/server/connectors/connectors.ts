@@ -10,8 +10,9 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
-import { bareTool, effectIn, labelOf, popularFirst, toolLabel, toolName } from '@shared/plugin'
+import { bareTool, effectIn, labelOf, popularFirst, toolLabel, toolName, type Manifest } from '@shared/plugin'
 import { ownerTimezone } from '../owner'
+import { schedulerStore } from '../scheduler/scheduler'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 import { BUILTINS, builtinById } from '../plugins/builtin'
@@ -68,6 +69,8 @@ const PATIENCE = 3_000
 const DOUBTED_TTL = 60_000
 const WEEK = 7 * 24 * 60 * 60_000
 const ENDINGS_EVERY = 6 * 60 * 60_000
+/** looks for news that fail for this long are worth a word */
+const BLIND_AFTER = 60 * 60_000
 const MAX_DESCRIPTION = 1500
 const NATIVE_DEADLINE = 240_000
 const MCP_TIMEOUT = 120_000
@@ -88,15 +91,6 @@ export function nativeTimeouts(t: { timeoutMs?: number }) {
 }
 
 // ── pure helpers (tested) ──────────────────────────────────────────────────────────────────────
-/** "Proton Pass: view item", plus its main argument when that reads as words. The approval card lists every argument below it. */
-function callLine(connector: string, tool: string, args: unknown): string {
-  const what = mainArg(args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null)
-  return `${connector}: ${tool
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[-_]+/g, ' ')
-    .toLowerCase()}${what ? ` (${what})` : ''}`
-}
-
 /**
  * What a tool does: what the manifest says, else what the server says about it. What says nothing in the owner's own connector
  * counts as speaking for them; in a plugin it's a tool nobody looked at, so it asks, as MCP has it. 'off': not for assistants.
@@ -113,6 +107,16 @@ export function effectOf(def: Pick<ConnectorDef, 'manifest'>, t: Pick<McpTool, '
 function saidOf(def: ConnectorDef, tool: string): { about?: string; line?: string; said?: [string, string] } {
   const t = def.manifest && Object.hasOwn(def.manifest.tools, tool) ? def.manifest.tools[tool] : null
   return t && typeof t === 'object' ? t : {}
+}
+
+const labelIn = (def: ConnectorDef, tool: string) => (def.manifest ? labelOf(def.manifest, tool) : toolLabel(tool))
+
+/** "Todoist: moving a project (Home)": as the chat says it, with its main argument when that reads as words. The approval card lists every argument below it. */
+function callLine(def: ConnectorDef, tool: string, args: unknown): string {
+  const what = mainArg(args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null)
+  const says = saidOf(def, tool).said?.[0] ?? labelIn(def, tool)
+  const isNamed = says.toLowerCase().includes(def.name.toLowerCase())
+  return `${isNamed ? says : `${def.name}: ${says.charAt(0).toLowerCase()}${says.slice(1)}`}${what ? ` (${what})` : ''}`
 }
 
 /** one the owner added themselves may have several tools of the same name behind different starts */
@@ -180,6 +184,12 @@ export function withDeadline(name: string, p: Promise<ToolResult>, signal: Abort
   })
 }
 
+/** what connecting it once more is for; null: it asks for nothing */
+function againOf(m: Manifest | null): string | null {
+  if (m?.again || m?.fields) return m.again ?? 'Change…'
+  return !m || m.builtin || m.hosts || m.oauth ? 'Use another account' : null
+}
+
 /** soonest first */
 const endings = (linked: Linked | null) => (linked?.ends ?? []).map((e) => ({ at: Date.parse(e.on), what: e.what })).sort((a, b) => a.at - b.at)
 
@@ -211,6 +221,17 @@ interface ToolSpec {
   effect: ToolEffect
 }
 
+/** looks for news that failed one after the other, up to the last one. Counted in looks: a Mac that slept didn't fail. */
+interface Blind {
+  since: string
+  why: string
+  looks: number
+  /** the owner was told */
+  told: boolean
+}
+const blindKey = (id: string) => `connector.${id}.blind`
+const isLong = (src: EventSource, b: Blind | null) => !!b && b.looks > 1 && b.looks * src.intervalMs >= BLIND_AFTER
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref())
 
 export function createConnectors(s: Services, catalogue: Catalogue = createCatalogue()): ConnectorsService {
@@ -224,7 +245,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   /** connectors that are looked at for news, each with the next look */
   const pollTimers = new Map<string, NodeJS.Timeout>()
   const pollAborts = new Map<string, AbortController>()
-  const pollFailing = new Map<string, string>()
+  /** when the last look that ended began */
   const lookedAt = new Map<string, number>()
   /** the owner's plugins from the index */
   const plugins = new Map<string, ConnectorDef>()
@@ -452,6 +473,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     } catch (e) {
       log.warn(`${def.id}: starting over failed`, errMsg(e))
     }
+    kvDelete(blindKey(def.id))
     syncPolls()
   }
 
@@ -526,7 +548,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       account: linked?.account ?? null,
       extra: [linked?.extra, until && `until ${dayOf(until.at)}`].filter(Boolean).join(' · ') || null,
       fix,
-      again: def.manifest?.again ?? 'Use another account',
+      again: againOf(def.manifest),
       step: flows.get(def.id)?.step ?? null,
     }
   }
@@ -670,6 +692,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const c = def.mcp ? conns.get(def.id) : undefined
     if (c?.state === 'starting') return { ...base, ...link(), state: 'starting', stateDetail: null }
     if (c?.state === 'error') return { ...base, ...link(), state: 'error', stateDetail: c.lastError }
+    const blind = polled(def) ? kvGet<Blind>(blindKey(def.id)) : null
+    if (blind && isLong(def.events!, blind)) return { ...base, ...link(), state: 'error', stateDetail: `igor can’t look for anything new: ${blind.why}` }
     return { ...base, ...link(), state: 'ready', stateDetail: null, ...ends }
   }
 
@@ -696,7 +720,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     const promised = promisedTools(def)
     const tools: ConnectorTool[] = (list ?? promised).map((t) => ({
       name: t.name,
-      label: def.manifest ? labelOf(def.manifest, t.name) : toolLabel(t.name),
+      label: labelIn(def, t.name),
       description: trimDescription(t.description, UI_DESCRIPTION),
       effect: t.effect,
       policy: pol[t.name] ?? 'default',
@@ -763,7 +787,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
         description: trimDescription(about ?? code.description),
         effect,
         words: wordsOf(def, t.name),
-        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def.name, shortName(def, t.name), args))),
+        describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def, t.name, args))),
       }
       const d = withPolicy(def, t.name, tool, pol[t.name])
       return d ? [d] : []
@@ -819,26 +843,54 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   async function pollOnce(def: ConnectorDef) {
     const src = def.events!
-    const h = await healthOf(def)
-    if (h.state === 'needs_setup') return
+    const began = Date.now()
     const ac = new AbortController()
     pollAborts.set(def.id, ac)
-    const began = Date.now()
+    // it was disconnected, or is looked at afresh
+    const isOver = () => stopped || pollAborts.get(def.id) !== ac
     const deadline = setTimeout(() => ac.abort(), Math.min(src.intervalMs * 2, 120_000))
     try {
+      const h = await healthOf(def)
+      if (isOver()) return
+      if (h.state !== 'ready') throw new Error(h.detail ?? 'It isn’t working right now.')
       await src.poll(emit, ac.signal)
+      if (isOver()) return
       lookedAt.set(def.id, began)
-      if (pollFailing.has(def.id)) log.info(`${def.id} events: working again`)
-      pollFailing.delete(def.id)
+      if (!kvGet(blindKey(def.id))) return
+      log.info(`${def.id} events: working again`)
+      kvDelete(blindKey(def.id))
+      changed()
     } catch (e) {
-      if (pollAborts.get(def.id) !== ac) return // what it looked at is over
-      const m = ac.signal.aborted && !stopped ? 'timed out' : errMsg(e)
-      if (pollFailing.get(def.id) !== m) log.warn(`${def.id} events: ${m}`)
-      pollFailing.set(def.id, m)
+      if (isOver()) return
+      lookedAt.set(def.id, began)
+      couldNotLook(def, src, ac.signal.aborted ? `${def.name} didn’t answer in time.` : errMsg(e))
     } finally {
       clearTimeout(deadline)
       if (pollAborts.get(def.id) === ac) pollAborts.delete(def.id)
     }
+  }
+
+  /** One failed look is nothing. When it goes on, its page says so, and a chat does once if an assistant waits for something there. */
+  function couldNotLook(def: ConnectorDef, src: EventSource, why: string) {
+    const was = kvGet<Blind>(blindKey(def.id))
+    if (was?.why !== why) log.warn(`${def.id} events: ${why}`)
+    const is: Blind = { since: was?.since ?? now(), why: why.slice(0, 300), looks: (was?.looks ?? 0) + 1, told: was?.told ?? false }
+    if (isLong(src, is) && !is.told) is.told = tellBlind(def)
+    kvSet(blindKey(def.id), is)
+    if (isLong(src, is) && !isLong(src, was)) changed()
+  }
+
+  function tellBlind(def: ConnectorDef): boolean {
+    const watches = schedulerStore.watchesOn(def.id)
+    if (!watches.length) return false
+    const what = watches.slice(0, 3).map((w) => `“${w.description}”`)
+    if (watches.length > 3) what.push(`${watches.length - 3} more`)
+    return tellOwner(
+      def.id,
+      `igor can’t look at ${def.name}`,
+      `So it isn’t watching for ${new Intl.ListFormat('en-GB').format(what)}.`,
+      s.agents.list().filter((a) => watches.some((w) => w.agentId === a.id)),
+    )
   }
 
   /** it's connected, has news, and somebody wants to know */
@@ -860,12 +912,21 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     pollTimers.set(id, t)
   }
 
+  function lookNow(id: string) {
+    pollAborts.get(id)?.abort()
+    pollAborts.delete(id)
+    clearTimeout(pollTimers.get(id))
+    if (!stopped) schedulePoll(id, 0)
+  }
+
   /** what is connected and has news is looked at, the rest isn't (any more) */
   function syncPolls() {
     if (stopped) return
     const defs = allDefs().filter(polled)
     for (const [id, t] of pollTimers) {
       if (defs.some((d) => d.id === id)) continue
+      pollAborts.get(id)?.abort()
+      pollAborts.delete(id)
       clearTimeout(t)
       pollTimers.delete(id)
     }
@@ -893,8 +954,8 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   })
 
   /** in the chat of one assistant that uses it, one on Matrix if there is one */
-  function tellOwner(id: string, title: string, note?: string) {
-    const mine = s.agents.list().filter((a) => a.connectors.includes(id))
+  function tellOwner(id: string, title: string, note?: string, agents = s.agents.list()) {
+    const mine = agents.filter((a) => a.connectors.includes(id))
     const who = mine.find((a) => s.matrix.status(a.id)?.roomId) ?? mine[0]
     if (who)
       s.conversation.deliver(who.mainThreadId, { role: 'system', parts: [{ type: 'action', action: 'open_connector', target: id, title, ...(note ? { note } : {}) }], source: 'system', push: true })
@@ -1025,6 +1086,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
     async check(id) {
       const def = defOrThrow(id)
       await checkDef(def, CREATE_CHECK_TIMEOUT)
+      if (kvGet(blindKey(id))) lookNow(id)
       changed()
       return info(def)
     },
@@ -1173,14 +1235,19 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       const news = defById(id)?.events?.onDemand
       // the rest are looked at all the time
       if (!news) return
-      pollAborts.get(id)?.abort()
-      pollAborts.delete(id)
       news.fromNow()
-      clearTimeout(pollTimers.get(id))
-      if (!stopped) schedulePoll(id, 0)
+      kvDelete(blindKey(id))
+      lookNow(id)
     },
     watchingAgain: syncPolls,
-    lookedAt: (id) => lookedAt.get(id) ?? 0,
+
+    lookedUntil(id, at) {
+      const def = defById(id)
+      if (!polled(def)) return { since: null, why: 'It isn’t connected.' }
+      if ((lookedAt.get(id) ?? 0) < Date.parse(at)) return false
+      const blind = kvGet<Blind>(blindKey(id))
+      return blind ? isLong(def.events, blind) && blind : true
+    },
 
     async readyIds() {
       return (await infos()).filter((c) => c.state === 'ready' || c.state === 'starting').map((c) => c.id)

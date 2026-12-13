@@ -76,6 +76,7 @@ const MAIN_ARGS = [
   'title',
   'summary',
   'name',
+  'place',
   'text',
   'message',
   'body',

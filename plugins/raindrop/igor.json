@@ -30,13 +30,25 @@
     "update_tags": "write",
     "create_highlight": "write",
     "update_highlight": "write",
-    "delete_bookmarks": "destructive",
-    "delete_collections": "destructive",
+    "delete_bookmarks": {
+      "effect": "destructive",
+      "said": ["Deleting bookmarks", "Deleted bookmarks"]
+    },
+    "delete_collections": {
+      "effect": "destructive",
+      "said": ["Deleting collections", "Deleted collections"]
+    },
     "merge_collections": {
       "effect": "destructive",
       "said": ["Merging collections", "Merged collections"]
     },
-    "delete_tags": "destructive",
-    "delete_highlights": "destructive"
+    "delete_tags": {
+      "effect": "destructive",
+      "said": ["Deleting tags", "Deleted tags"]
+    },
+    "delete_highlights": {
+      "effect": "destructive",
+      "said": ["Deleting highlights", "Deleted highlights"]
+    }
   }
 }

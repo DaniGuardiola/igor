@@ -22,7 +22,10 @@
     "update_event": "write",
     "create_calendar": "write",
     "update_calendar": "write",
-    "delete_event": "destructive",
+    "delete_event": {
+      "effect": "destructive",
+      "said": ["Deleting an event", "Deleted an event"]
+    },
     "delete_calendar": "off"
   }
 }

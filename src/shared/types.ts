@@ -251,8 +251,8 @@ export interface ConnectorLink {
   extra: string | null
   /** connected, but not working: what puts it right (its button; disconnect: igor stopped it for good). null: nothing to do but try again */
   fix: { kind: 'connect' | 'open' | 'disconnect'; label: string } | null
-  /** what connecting it once more is for, as a button */
-  again: string
+  /** what connecting it once more is for, as a button; null: for nothing */
+  again: string | null
   /** where connecting it stands right now, or why the last try failed */
   step: FlowStep | null
 }

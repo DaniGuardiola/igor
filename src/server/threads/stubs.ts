@@ -156,10 +156,8 @@ export function stubConnectors(): ConnectorsService {
       return []
     },
     watching() {},
-    lookedAt() {
-      return 0
-    },
     watchingAgain() {},
+    lookedUntil: () => true,
     async readyIds() {
       return []
     },

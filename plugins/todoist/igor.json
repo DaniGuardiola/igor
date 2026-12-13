@@ -92,12 +92,18 @@
       "effect": "external",
       "said": ["Commenting", "Commented"]
     },
-    "update-comments": "external",
+    "update-comments": {
+      "effect": "external",
+      "said": ["Changing comments", "Changed comments"]
+    },
     "manage-assignments": {
       "effect": "external",
       "said": ["Assigning tasks", "Assigned tasks"]
     },
-    "set-user-status": "external",
+    "set-user-status": {
+      "effect": "external",
+      "said": ["Setting your status", "Set your status"]
+    },
     "project-move": {
       "effect": "external",
       "said": ["Moving a project", "Moved a project"]
@@ -106,7 +112,10 @@
       "effect": "external",
       "said": ["Exporting a project", "Exported a project"]
     },
-    "update-template": "external",
+    "update-template": {
+      "effect": "external",
+      "said": ["Changing a template", "Changed a template"]
+    },
     "delete-object": {
       "effect": "destructive",
       "line": "Delete a {type} from Todoist",

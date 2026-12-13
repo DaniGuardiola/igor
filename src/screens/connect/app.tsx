@@ -66,9 +66,11 @@ function There({ c, onAgain }: { c: ConnectorInfo; onAgain: () => void }) {
           {open.label}
         </Button>
       ) : null}
-      <Button size={open ? 'sm' : 'lg'} variant={open ? 'quiet' : 'outline'} onPress={onAgain}>
-        {c.link?.again}
-      </Button>
+      {c.link?.again ? (
+        <Button size={open ? 'sm' : 'lg'} variant={open ? 'quiet' : 'outline'} onPress={onAgain}>
+          {c.link.again}
+        </Button>
+      ) : null}
       <Button variant="quiet" size="sm" loading={disconnect.isPending} onPress={() => disconnect.mutate(undefined, { onError: (e) => host.error(humanError(e)) })}>
         Disconnect
       </Button>

@@ -268,6 +268,10 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
           FROM json_each(parts) p WHERE p.value ->> '$.type' IN ('text', 'file')), ''), char(10) || ' ') AS text FROM message
     ) m WHERE m.text <> '' ORDER BY m.n;
   `,
+  /* 12 */ `
+  -- email watches had two names for the same thing
+  UPDATE watch SET match = replace(match, '"subjectContains":', '"subject":');
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */

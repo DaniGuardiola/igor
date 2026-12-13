@@ -100,13 +100,19 @@
       "line": "Comment: {comment_text}",
       "said": ["Commenting", "Commented"]
     },
-    "clickup_update_comment": "external",
+    "clickup_update_comment": {
+      "effect": "external",
+      "said": ["Changing a comment", "Changed a comment"]
+    },
     "clickup_send_chat_message": {
       "effect": "external",
       "line": "Message: {content}",
       "said": ["Sending a message", "Sent a message"]
     },
-    "clickup_update_chat_message": "external",
+    "clickup_update_chat_message": {
+      "effect": "external",
+      "said": ["Changing a message", "Changed a message"]
+    },
     "clickup_react_to_chat_message": {
       "effect": "external",
       "said": ["Reacting to a message", "Reacted to a message"]
@@ -115,7 +121,10 @@
       "effect": "destructive",
       "said": ["Deleting a task", "Deleted a task"]
     },
-    "clickup_delete_comment": "destructive",
+    "clickup_delete_comment": {
+      "effect": "destructive",
+      "said": ["Deleting a comment", "Deleted a comment"]
+    },
     "clickup_merge_tasks": {
       "effect": "destructive",
       "said": ["Merging tasks", "Merged tasks"]

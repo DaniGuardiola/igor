@@ -57,7 +57,13 @@
       "effect": "destructive",
       "said": ["Deleting an event", "Deleted an event"]
     },
-    "delete_contact": "destructive",
-    "delete_note": "destructive"
+    "delete_contact": {
+      "effect": "destructive",
+      "said": ["Deleting a contact", "Deleted a contact"]
+    },
+    "delete_note": {
+      "effect": "destructive",
+      "said": ["Deleting a note", "Deleted a note"]
+    }
   }
 }

@@ -127,7 +127,7 @@ export function resetConnectors(fresh: boolean) {
             ...linkTo(c.id),
             ...(c.state === 'disabled' && { account: null, extra: null }),
             fix: c.state === 'needs_setup' ? { kind: 'connect', label: 'Sign in again' } : c.id === 'bank' ? { kind: 'connect', label: 'Renew' } : null,
-            again: manifests.get(c.id)?.again ?? 'Use another account',
+            again: manifests.get(c.id)?.again ?? (manifests.get(c.id)?.fields ? 'Change…' : 'Use another account'),
             step: null,
           },
         },

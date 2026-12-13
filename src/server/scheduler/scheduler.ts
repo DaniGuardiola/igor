@@ -35,8 +35,6 @@ const REST_MS = 5 * 60_000
  * by a restart in the batching window; start() picks these up again.
  */
 const BATCH_KEY = 'watch.batch.'
-/** a watch whose time is over ends once its connector was looked at after that; one that can't be looked at keeps it this much longer */
-const LAST_LOOK_MS = 24 * 3600_000
 /** the clock went back by more than its own corrections */
 const CLOCK_BACK_MS = 60_000
 type StoredBatch = { events: ConnectorEvent[]; first: number }
@@ -112,6 +110,10 @@ export const schedulerStore = {
   },
   listWatches(agentId: string): Watch[] {
     return (getDb().prepare("SELECT * FROM watch WHERE agent_id = ? AND status = 'active' ORDER BY created_at DESC").all(agentId) as Row[]).map(toWatch)
+  },
+  /** what is waited for of this connector */
+  watchesOn(source: string): Watch[] {
+    return (getDb().prepare("SELECT * FROM watch WHERE source = ? AND status = 'active' ORDER BY created_at").all(source) as Row[]).map(toWatch)
   },
   /** somebody waits for something of this connector */
   isWatched(source: string): boolean {
@@ -313,14 +315,22 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       const expired = (db.prepare("SELECT * FROM watch WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?").all(iso) as Row[]).map(toWatch)
       for (const w of expired) {
         if (stopped) break
-        const over = Date.parse(w.expiresAt!)
-        const looked = s.connectors.lookedAt(w.source) >= over
-        if (pending.has(w.id) || (!looked && t.getTime() < over + LAST_LOOK_MS)) continue
+        if (pending.has(w.id)) continue
+        const looked = s.connectors.lookedUntil(w.source, w.expiresAt!)
+        if (!looked) continue
         if (Number(db.prepare("UPDATE watch SET status = 'expired' WHERE id = ? AND status = 'active'").run(w.id).changes) === 0) continue
         log.info(`watch ${w.id} expired${w.onTimeout ? ', running its timeout task' : ''}`)
         if (w.onTimeout) {
-          const context = `[watch ${w.id} timed out · set ${formatLocal(new Date(w.createdAt), tz())}]\nNothing matching "${w.description}" arrived by ${formatLocal(new Date(over), tz())}${looked ? '' : `, as far as igor knows: it couldn't look at ${w.source} then`}.\n`
-          void start(`watch ${w.id}`, s.conversation.startTask(w.agentId, { title: `No news: ${short(w.description, 50)}`, context, task: w.onTimeout, from: { kind: 'watch', id: w.id } }))
+          const blind = looked === true ? null : looked
+          const by = formatLocal(new Date(w.expiresAt!), tz())
+          const came = blind
+            ? `igor couldn't look at ${w.source}${blind.since ? ` from ${formatLocal(new Date(blind.since), tz())} on` : ''} (${blind.why}), so "${w.description}" may have arrived by ${by} without anybody noticing.`
+            : `Nothing matching "${w.description}" arrived by ${by}.`
+          const context = `[watch ${w.id} timed out · set ${formatLocal(new Date(w.createdAt), tz())}]\n${came}\n`
+          void start(
+            `watch ${w.id}`,
+            s.conversation.startTask(w.agentId, { title: `${blind ? 'Couldn’t look' : 'No news'}: ${short(w.description, 50)}`, context, task: w.onTimeout, from: { kind: 'watch', id: w.id } }),
+          )
         }
         changed(w.agentId)
       }

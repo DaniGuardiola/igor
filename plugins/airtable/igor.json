@@ -91,12 +91,30 @@
       "effect": "external",
       "said": ["Publishing an interface", "Published an interface"]
     },
-    "delete_records_for_table": "destructive",
-    "delete_table": "destructive",
-    "delete_page": "destructive",
-    "delete_interface": "destructive",
-    "delete_automation": "destructive",
-    "delete_skill": "destructive",
+    "delete_records_for_table": {
+      "effect": "destructive",
+      "said": ["Deleting records", "Deleted records"]
+    },
+    "delete_table": {
+      "effect": "destructive",
+      "said": ["Deleting a table", "Deleted a table"]
+    },
+    "delete_page": {
+      "effect": "destructive",
+      "said": ["Deleting a page", "Deleted a page"]
+    },
+    "delete_interface": {
+      "effect": "destructive",
+      "said": ["Deleting an interface", "Deleted an interface"]
+    },
+    "delete_automation": {
+      "effect": "destructive",
+      "said": ["Deleting an automation", "Deleted an automation"]
+    },
+    "delete_skill": {
+      "effect": "destructive",
+      "said": ["Deleting a skill", "Deleted a skill"]
+    },
     "ping": "off",
     "report_missing_capability": "off",
     "list_secrets": "off"

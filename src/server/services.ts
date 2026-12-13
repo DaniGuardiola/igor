@@ -278,10 +278,10 @@ export interface ConnectorsService {
   watchable(ids: string[]): { id: string; watch: NonNullable<Manifest['watch']> }[]
   /** the first watch on it was set: from now on it looks for news, and what was there before isn't news */
   watching(id: string): void
-  /** when its news was last looked at, and it could be (the start of that; 0: not since igor started) */
-  lookedAt(id: string): number
   /** a deleted watch is back: its connector goes on from where it was */
   watchingAgain(): void
+  /** What came there until then was seen. false: not yet (the Mac slept, igor was off, one look failed). Or why it can't be, and since when (null: it isn't connected). */
+  lookedUntil(id: string, at: string): boolean | { since: string | null; why: string }
   /** ids of connectors that are ready (default set for a new agent) */
   readyIds(): Promise<string[]>
   /** subscribe to connector event sources (new mail, new chat message) */
