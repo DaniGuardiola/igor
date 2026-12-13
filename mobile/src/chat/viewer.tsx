@@ -1,10 +1,10 @@
 // The pictures of a chat, each over the whole screen: it grows out of the small one and goes back into it.
 import { Image } from 'expo-image'
 import { StatusBar } from 'expo-status-bar'
-import { createContext, useEffect, useState, useSyncExternalStore } from 'react'
+import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, StyleSheet, useWindowDimensions, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Reanimated, { clamp, Easing, interpolate, useAnimatedStyle, useSharedValue, withDecay, withTiming, type SharedValue } from 'react-native-reanimated'
+import Reanimated, { clamp, Easing, FadeIn, interpolate, useAnimatedStyle, useSharedValue, withDecay, withTiming, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { saveFile, shareFile, type ChatFile } from '../files'
@@ -80,6 +80,8 @@ const MAX = 4
 const DOUBLE = 2.5
 /** a finger that moves more than this isn't tapping */
 const STILL = 12
+/** long enough for a picture that's on this phone */
+const SOON = 200
 const OPEN = { duration: 240, easing: Easing.bezier(0.2, 0, 0, 1) }
 const SNAP = { duration: 220, easing: Easing.out(Easing.cubic) }
 
@@ -110,7 +112,17 @@ function Viewing({ files, at, from, rect }: Opened) {
   const size = useSharedValue({ w, h })
   useEffect(() => size.set({ w, h }), [size, w, h])
 
-  useEffect(() => open.set(withTiming(1, OPEN)), [open])
+  const isGrown = useRef(false)
+  const grow = () => {
+    if (isGrown.current) return
+    isGrown.current = true
+    open.set(withTiming(1, OPEN))
+  }
+  // it starts with the picture in it, if that doesn't take long
+  useEffect(() => {
+    const soon = setTimeout(grow, SOON)
+    return () => clearTimeout(soon)
+  }, [])
   useEffect(() => bar.set(withTiming(hasBar ? 1 : 0, { duration: 150 })), [bar, hasBar])
   // the phone was turned
   useEffect(() => {
@@ -121,6 +133,7 @@ function Viewing({ files, at, from, rect }: Opened) {
   }, [page, offset, current, scale, x, y])
 
   const close = async () => {
+    isGrown.current = true
     home.set(n === at ? await rectOf(from) : null)
     for (const v of [x, y]) v.set(withTiming(0, OPEN))
     scale.set(withTiming(1, OPEN))
@@ -241,7 +254,7 @@ function Viewing({ files, at, from, rect }: Opened) {
           {files.map((f, i) =>
             Math.abs(i - n) > 1 ? null : (
               <View key={i} style={{ position: 'absolute', left: i * page, width: W, height: H }} className="items-center justify-center">
-                <Whole file={f} isOpened={i === at} {...sizeOf(f)} {...{ i, W, H, open, home, current, scale, x, y, drop }} onRatio={() => setSeen((s) => s + 1)} />
+                <Whole file={f} isOpened={i === at} {...sizeOf(f)} {...{ i, W, H, open, home, current, scale, x, y, drop }} onRatio={() => setSeen((s) => s + 1)} onHere={grow} />
               </View>
             ),
           )}
@@ -297,22 +310,29 @@ interface WholeProps {
   y: SharedValue<number>
   drop: SharedValue<number>
   onRatio: () => void
+  onHere: () => void
 }
 
 /** so many more dots than it needs, for a closer look */
 const DETAIL = 2
+/** the corners of a small one */
+const ROUND = 16
 
-function Whole({ file, i, isOpened, w, h, W, H, open, home, current, scale, x, y, drop, onRatio }: WholeProps) {
+function Whole({ file, i, isOpened, w, h, W, H, open, home, current, scale, x, y, drop, onRatio, onHere }: WholeProps) {
   const [state, setState] = useState<'coming' | 'here' | 'gone'>('coming')
   const from = source(file.src)
   const style = useAnimatedStyle(() => {
-    if (i !== current.get()) return { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] }
+    if (i !== current.get()) return { width: w, height: h, borderRadius: 0, opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] }
     const at = open.get()
     const rect = isOpened ? home.get() : null
     const pulled = 1 - Math.min(0.25, Math.abs(drop.get()) / 1600)
     const small = rect ? Math.max(rect.width / w, rect.height / h) : 0.92
     const [toX, toY] = rect ? [rect.x + rect.width / 2 - W / 2, rect.y + rect.height / 2 - H / 2] : [0, 0]
     return {
+      // the small one may show only its middle
+      width: interpolate(at, [0, 1], [rect ? rect.width / small : w, w]),
+      height: interpolate(at, [0, 1], [rect ? rect.height / small : h, h]),
+      borderRadius: interpolate(at, [0, 1], [rect ? ROUND / small : 0, 0]),
       opacity: rect ? 1 : at,
       transform: [
         { translateX: interpolate(at, [0, 1], [toX, x.get()]) },
@@ -322,11 +342,9 @@ function Whole({ file, i, isOpened, w, h, W, H, open, home, current, scale, x, y
     }
   })
   return (
-    <Reanimated.View style={[{ width: w, height: h }, style]}>
+    <Reanimated.View style={[{ alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, style]}>
       {state === 'gone' ? (
-        <View className="flex-1 items-center justify-center gap-3">
-          <Icon of={ImageOff} className="size-7 text-white/60" />
-        </View>
+        <Icon of={ImageOff} className="size-7 text-white/60" />
       ) : (
         <Image
           source={from}
@@ -340,15 +358,18 @@ function Whole({ file, i, isOpened, w, h, W, H, open, home, current, scale, x, y
               onRatio()
             }
             setState('here')
+            if (isOpened) onHere()
           }}
           onError={() => setState('gone')}
-          style={{ position: 'absolute', width: w * DETAIL, height: h * DETAIL, left: (w - w * DETAIL) / 2, top: (h - h * DETAIL) / 2, transform: [{ scale: 1 / DETAIL }] }}
+          style={{ width: w * DETAIL, height: h * DETAIL, transform: [{ scale: 1 / DETAIL }] }}
         />
       )}
       {state === 'coming' ? (
-        <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-          <Spinner className="size-6 text-white/70" />
-        </View>
+        <Reanimated.View entering={FadeIn.delay(400)} pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <View className="flex-1 items-center justify-center">
+            <Spinner className="size-6 text-white/70" />
+          </View>
+        </Reanimated.View>
       ) : null}
     </Reanimated.View>
   )
