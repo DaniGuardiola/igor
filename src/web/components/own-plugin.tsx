@@ -113,13 +113,14 @@ export function AddOwnDialog({ onClose, onDone }: { onClose: () => void; onDone:
                 setError(null)
                 setSettled(false)
               }}
-              // the cursor goes on to what's missing
-              onPaste={() =>
+              // what was typed was for another one, and the cursor goes on to what's missing
+              onPaste={() => {
+                setValues({})
                 setTimeout(() => {
                   setSettled(true)
                   missing.current?.querySelector('input')?.focus()
                 })
-              }
+              }}
               onBlur={() => setSettled(true)}
               {...PLAIN}
               className="field-sizing-content max-h-60 font-mono text-[14px] break-all placeholder:font-sans sm:text-[13px]"

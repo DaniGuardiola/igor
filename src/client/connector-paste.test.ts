@@ -120,7 +120,7 @@ test('what’s only an example inside a command or an address is asked for, too'
   const filled = (text: string, ...typed: string[]) => {
     const s = read(text)
     const t = fillIn(s, Object.fromEntries(s.missing.map((m, i) => [m.mark, typed[i]!])))
-    return t.kind === 'url' ? [t.url, t.headers] : t.args
+    return t.kind === 'url' ? [t.url, t.headers] : t.kind === 'command' && s.missing.length && !t.args.length ? t.command : t.args
   }
   const ask = (text: string, labels: string[], typed: string[], is: unknown) => {
     assert.deepEqual(asked(text), labels, text)
@@ -135,6 +135,30 @@ test('what’s only an example inside a command or an address is asked for, too'
   ask('https://maps.example.com/mcp?apiKey=YOUR_KEY&v=2', ['Key'], ['a&b'], ['https://maps.example.com/mcp?apiKey=a%26b&v=2', {}])
   ask('https://<your-workspace>.example.com/mcp\nX-Key: your-key', ['Workspace', 'X-Key'], ['acme', 'k'], ['https://acme.example.com/mcp', { 'X-Key': 'k' }])
   ask('claude mcp add maps -e URL=https://{region}.example.com -- npx -y mcp-maps', ['Region'], ['eu'], [])
+  ask('node /absolute/path/to/server/build/index.js', ['index.js'], ['/srv/index.js'], ['/srv/index.js'])
+  ask('npx -y @acme/mcp-files /Users/username/Desktop', ['Folder'], ['/a'], ['/a'])
+  ask('A=1 /path/to/mcp-notes', ['Mcp notes'], ['/bin/mcp-notes'], '/bin/mcp-notes')
+  // a key may have been copied with how it starts, and an address instead of a name
+  for (const typed of ['k1', 'fc-k1']) ask('npx -y mcp-maps --key fc-YOUR_API_KEY', ['API key'], [typed], ['--key', 'fc-k1'])
+  ask('npx -y mcp-maps --key "sk-..."', ['Key'], ['sk-1'], ['--key', 'sk-1'])
+  for (const typed of ['home.example:8123', 'http://home.example:8123/']) ask('http://<your-home>/api/mcp', ['Home'], [typed], ['http://home.example:8123/api/mcp', {}])
+  ask('{"mcpServers":{"maps":{"url":"<YOUR_MCP_URL>"}}}', ['Mcp URL'], ['https://maps.example.com/mcp'], ['https://maps.example.com/mcp', {}])
+  // "${AUTH}" is the variable beside it, and a variable can be JSON
+  const env = (block: object, typed: string) => {
+    const s = read(JSON.stringify({ maps: { command: 'npx', ...block } }))
+    const t = fillIn(s, { [s.missing[0]!.mark]: typed })
+    return [s.missing.length, t.kind === 'npm' && t.args, t.kind === 'npm' && t.env]
+  }
+  assert.deepEqual(env({ args: ['mcp-remote', 'https://a.example/mcp', '--header', 'Authorization:${AUTH}'], env: { AUTH: 'Bearer <token>' } }, 'k'), [
+    1,
+    ['https://a.example/mcp', '--header', 'Authorization:${AUTH}'],
+    { AUTH: 'Bearer k' },
+  ])
+  assert.deepEqual(env({ args: ['mcp-maps'], env: { HEADERS: '{"Authorization": "Bearer ntn_****", "Version": "1"}' } }, 'ntn_k'), [
+    1,
+    [],
+    { HEADERS: '{"Authorization": "Bearer ntn_k", "Version": "1"}' },
+  ])
   // the same one twice is one question
   ask('npx -y mcp-maps --in {team} --out {team}', ['Team'], ['a'], ['--in', 'a', '--out', 'a'])
   // these are meant as they are

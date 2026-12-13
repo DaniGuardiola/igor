@@ -114,13 +114,17 @@ interface Missing {
 }
 
 /** a whole variable or header that's only there to be replaced */
-const PLACEHOLDER = /^(<.*>|\$\{.+\}|\$\w+|\{\{?.+\}?\}|\[.+\]|x{3,}|\*{3,}|\.{3}|…|(your|my)[-_ ].+|.*[-_]here)$/i
-/** "<YOUR_KEY>", "${TOKEN}", "{api_key}", "[TOKEN]", "your-api-key", "token_here", "sk-xxxx", "/path/to/files": the same in the middle of something longer */
-const INSIDE = /<[a-z][^<>]*>|\$\{[^}]+\}|\{\{[^}]+\}\}|\{[a-z_][\w -]*\}|\[[a-z][a-z0-9]*[_ -][\w -]*\]|\byour[-_][\w-]+|\b[a-z][\w-]*[-_]here\b|[\w-]*x{4,}[\w-]*|\*{4,}|\/path\/to\/[^\s"':]*/gi
+const PLACEHOLDER = /^(<.*>|\$\{.+\}|\$\w+|\{\{?[^{}":]+\}?\}|\[[^"]+\]|x{3,}|\*{3,}|\.{3}|…|(your|my)[-_ ].+|.*[-_]here)$/i
+/** "<YOUR_KEY>", "${TOKEN}", "{api_key}", "[TOKEN]", "your-api-key", "token_here", "sk-xxxx", "sk-...", "/path/to/files": the same in the middle of something longer */
+const INSIDE =
+  /<[a-z][^<>]*>|\$\{[^}]+\}|\{\{[^}]+\}\}|\{[a-z_][\w -]*\}|\[[a-z][a-z0-9]*[_ -][\w -]*\]|\byour[-_][\w-]+|\b[a-z][\w-]*[-_]here\b|[\w-]*x{4,}[\w-]*|\*{4,}|[\w-]*[-_](?:\.{3}|…)|(?:~|\/absolute|\/full)?\/path\/to\/[^\s"':]*|\/Users\/(?:your)?username\b[^\s"':]*/gi
 const WORDS = /^\W+|\W+$|^(<|\$\{|\{)?(your|my)[-_ ]|[-_ ]here$/gi
 
-/** Takes what's only an example out of what was pasted, and says what to ask for. */
-function marker() {
+/** "/path/to/notes" → "Folder", "/path/to/build/index.js" → "index.js" */
+const ofPath = (path: string) => /[^/]+\.\w+$/.exec(path)?.[0]
+
+/** Takes what's only an example out of what was pasted, and says what to ask for. `env`: "${KEY}" means one of these */
+function marker(env: string[] = []) {
   const missing: Missing[] = []
   const known = new Map<string, string>()
   const mark = (label: string, isSecret = true) => {
@@ -131,10 +135,11 @@ function marker() {
   /** `before`: the flag or the name it comes after */
   const inside = (text: string, before = '') =>
     text.replace(INSIDE, (found) => {
-      const isPath = found.startsWith('/path/to/')
-      const label = spoken(isPath ? before || 'folder' : found.replace(WORDS, '').replace(WORDS, '')) || spoken(before) || 'Key'
+      if (env.some((key) => found === `\${${key}}`)) return found
+      const isPath = /^~?\//.test(found)
+      const label = isPath ? (ofPath(found) ?? spoken(before || 'folder')) : spoken(found.replace(WORDS, '').replace(WORDS, '')) || spoken(before) || 'Key'
       // the same one twice is asked for once, but two folders are two
-      const it = (!isPath && known.get(found)) || mark(/x{4}/i.test(label) ? spoken(before) || 'Key' : label, !isPath)
+      const it = (!isPath && known.get(found)) || mark(/x{4}|\.{3}|…/i.test(found) ? spoken(before) || 'Key' : label, !isPath)
       known.set(found, it)
       return it
     })
@@ -187,11 +192,11 @@ function nameOfSite(url: URL): string {
 }
 
 function setup(p: PastedSetup): Setup | { error: string } {
-  const { inside, pairs, missing } = marker()
+  const { inside, pairs, missing } = marker(p.kind === 'command' ? p.env.map(([key]) => key) : [])
   if (p.kind === 'url') {
     const url = inside(p.url)
     try {
-      const is = new URL(unmark(url, () => 'x'))
+      const is = new URL(unmark(url.replace(/^\0/, 'https://$&'), () => 'x'))
       if (!/^https?:$/.test(is.protocol)) throw new Error()
       return { name: p.name ? title(p.name) : nameOfSite(is), transport: { kind: 'url', url, headers: pairs(p.headers) }, missing }
     } catch {
@@ -199,10 +204,11 @@ function setup(p: PastedSetup): Setup | { error: string } {
     }
   }
   const env = pairs(p.env)
+  const command = inside(p.command, p.command.split('/').pop())
   const args = p.args.map((a, i) => inside(a, /^--?([a-z][\w-]*)/i.exec(a)?.[1] ?? /^--?([a-z][\w-]*)$/i.exec(p.args[i - 1] ?? '')?.[1]))
-  const npm = fromNpx(p.command, args)
+  const npm = fromNpx(command, args)
   const name = p.name ? title(p.name) : nameOfCommand(p.command, p.args)
-  return { name, transport: npm ? { kind: 'npm', ...npm, env } : { kind: 'command', command: p.command, args, env }, missing }
+  return { name, transport: npm ? { kind: 'npm', ...npm, env } : { kind: 'command', command, args, env }, missing }
 }
 
 const ADDRESS = /^https?:\/\//i
@@ -274,9 +280,16 @@ const unmark = (text: string, by: (mark: string) => string) => text.replace(/\0\
 /** with what was typed for the missing ones, by their marks */
 export function fillIn({ transport: t }: Setup, typed: Record<string, string>): CustomTransport {
   const value = (mark: string) => (typed[mark] ?? '').trim()
-  // "Bearer" may have been copied, too
-  const put = (text: string) => unmark(text, value).replace(/^(Bearer|Token|Basic) \1 /i, '$1 ')
+  // how it starts ("Bearer ", "fc-") may have been copied, too
+  const put = (text: string) =>
+    text.replace(/((?:Bearer|Token|Basic) |[a-z]+[-_])?(\0\d+\0)/gi, (_, start: string = '', mark: string) => {
+      const v = value(mark)
+      return v.toLowerCase().startsWith(start.toLowerCase()) ? v : start + v
+    })
   const all = (pairs: Record<string, string | null>) => Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, put(v ?? '')]))
-  if (t.kind === 'url') return { ...t, url: unmark(t.url, (m) => encodeURIComponent(value(m))), headers: all(t.headers) }
-  return { ...t, args: t.args.map(put), env: all(t.env) }
+  if (t.kind !== 'url') return { ...t, ...(t.kind === 'command' ? { command: put(t.command) } : {}), args: t.args.map(put), env: all(t.env) }
+  // where the site goes, somebody may paste its whole address
+  const [, scheme = '', site, rest] = /^(https?:\/\/)?([^/?#]*)([\s\S]*)$/i.exec(t.url)!
+  const bare = (v: string) => (scheme ? v.replace(/^https?:\/\//i, '') : v).replace(/\/+$/, '')
+  return { ...t, url: scheme + unmark(site!, (m) => bare(value(m))) + unmark(rest!, (m) => encodeURIComponent(value(m))), headers: all(t.headers) }
 }
