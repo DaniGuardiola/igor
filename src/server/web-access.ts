@@ -48,16 +48,25 @@ function team(text: string): string {
   return `https://${host}`
 }
 
+function tag(text: string): string {
+  if (!/^[0-9a-f]{64}$/i.test(text)) throw new WebAccessError('The audience tag is 64 letters and digits. Copy it from the Access application, where it is called Application Audience (AUD) Tag.')
+  return text.toLowerCase()
+}
+
+function viewAddress(text: string, publicUrl: string): string {
+  const url = address(text, "The screen's address")
+  if (url === publicUrl) throw new WebAccessError("The screen needs an address of its own, so that nothing in the assistants' computer can act as igor.")
+  return url
+}
+
 /** What somebody typed, as igor needs it. Throws with what to fix. */
 export function cleanRemoteAccess(input: RemoteAccess): RemoteAccess {
   const [publicUrl, teamDomain, aud, viewUrl] = [input.publicUrl, input.teamDomain, input.aud, input.viewUrl].map((v) => v.trim())
   if (!publicUrl && !teamDomain && !aud && !viewUrl) return { publicUrl, teamDomain, aud, viewUrl }
   const missing = [!publicUrl && "igor's address", !teamDomain && 'the team domain', !aud && 'the audience tag'].filter(Boolean)
   if (missing.length) throw new WebAccessError(`Still missing: ${missing.join(' and ')}. Without Cloudflare Access igor lets nobody in from outside.`)
-  if (!/^[0-9a-f]{64}$/i.test(aud)) throw new WebAccessError('The audience tag is 64 letters and digits. Copy it from the Access application, where it is called Application Audience (AUD) Tag.')
-  const clean = { publicUrl: address(publicUrl, "igor's address"), teamDomain: team(teamDomain), aud: aud.toLowerCase(), viewUrl: viewUrl && address(viewUrl, "The screen's address") }
-  if (clean.viewUrl === clean.publicUrl) throw new WebAccessError("The screen needs an address of its own, so that nothing in the assistants' computer can act as igor.")
-  return clean
+  const igor = address(publicUrl, "igor's address")
+  return { publicUrl: igor, teamDomain: team(teamDomain), aud: tag(aud), viewUrl: viewUrl && viewAddress(viewUrl, igor) }
 }
 
 /** Counts at once: nothing has to be restarted. */
@@ -75,41 +84,65 @@ export function saveRemoteAccess(input: RemoteAccess): WebAccess {
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>
 
+const ask = (get: Fetch, url: string) => get(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { accept: 'text/html' } })
+
 /**
- * Asks the addresses like a stranger would. Access answers a stranger itself, with its sign-in page for this
- * very application; that says everything except whether the tunnel reaches igor, which the first visit does.
+ * Asks an address like a stranger would. Access answers a stranger itself, with its sign-in page, whose address names the
+ * team and this very application. That says everything except whether the tunnel reaches igor, which the first visit does.
  */
+async function signInAt(url: string, get: Fetch): Promise<{ host: string; team: string; aud: string }> {
+  const host = new URL(url).hostname
+  let res: Response
+  try {
+    res = await ask(get, url)
+  } catch {
+    throw new WebAccessError(`${host} doesn't answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.`)
+  }
+  void res.body?.cancel()
+  let to: URL | null = null
+  try {
+    to = new URL(res.headers.get('location') ?? '', url)
+  } catch {}
+  if (!to?.pathname.startsWith('/cdn-cgi/access/login')) throw new WebAccessError(`Cloudflare Access isn't in front of ${host}. Add it to your Access application. igor lets nobody in without it.`)
+  return { host, team: to.origin, aud: to.searchParams.get('kid') ?? '' }
+}
+
+async function guarded(url: string, r: Pick<RemoteAccess, 'teamDomain' | 'aud'>, get: Fetch): Promise<{ host: string; team: string; aud: string }> {
+  const at = await signInAt(url, get)
+  if (r.teamDomain && at.team !== r.teamDomain) throw new WebAccessError(`${at.host} asks for a sign-in with another team: ${new URL(at.team).hostname}.`)
+  if (r.aud && at.aud && at.aud !== r.aud) throw new WebAccessError(`${at.host} belongs to another Access application than this audience tag.`)
+  return at
+}
+
+/**
+ * igor's address is all it takes: the sign-in page in front of it names the team and the application. Gives all the values
+ * as igor needs them (`aud` is empty when it has to be asked for). Throws with what to fix.
+ */
+export async function lookAtRemoteAccess(input: Omit<RemoteAccess, 'teamDomain'>, get: Fetch = fetch): Promise<RemoteAccess> {
+  const publicUrl = address(input.publicUrl.trim(), "igor's address")
+  const viewUrl = input.viewUrl.trim() && viewAddress(input.viewUrl.trim(), publicUrl)
+  const aud = input.aud.trim() && tag(input.aud.trim())
+  const at = await guarded(publicUrl, { teamDomain: '', aud }, get)
+  const r = { publicUrl, teamDomain: team(at.team), aud: aud || (at.aud && tag(at.aud)), viewUrl }
+  if (viewUrl) await guarded(viewUrl, r, get)
+  return r
+}
+
+/** Does what's saved work? */
 export async function checkRemoteAccess(r: RemoteAccess = remoteAccess(), get: Fetch = fetch): Promise<WebAccessCheck[]> {
   if (!r.publicUrl) return [{ ok: false, text: 'igor has no address on the web yet.' }]
-  const ask = (url: string) => get(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { accept: 'text/html' } })
-  const guarded = async (url: string, what: string): Promise<WebAccessCheck> => {
-    const host = new URL(url).hostname
-    let res: Response
-    try {
-      res = await ask(url)
-    } catch {
-      return { ok: false, text: `${host} doesn't answer. Is the name set up for your tunnel in Cloudflare? A new one takes a few minutes.` }
-    }
-    void res.body?.cancel()
-    let to: URL | null = null
-    try {
-      to = new URL(res.headers.get('location') ?? '', url)
-    } catch {}
-    if (!to?.pathname.startsWith('/cdn-cgi/access/login')) {
-      return { ok: false, text: `Cloudflare Access isn't in front of ${host}. Add it to your Access application. igor lets nobody in without it.` }
-    }
-    if (to.origin !== r.teamDomain) return { ok: false, text: `${host} asks for a sign-in with another team (${to.hostname}) than the one above.` }
-    const aud = to.searchParams.get('kid')
-    if (aud && aud !== r.aud) return { ok: false, text: `${host} belongs to another Access application than the audience tag above.` }
-    return { ok: true, text: `${what} is at ${host}, behind your Cloudflare sign-in.` }
-  }
+  const check = (url: string, what: string) =>
+    guarded(url, r, get).then(
+      ({ host }) => ({ ok: true, text: `${what} is at ${host}, behind your Cloudflare sign-in.` }),
+      (e: Error) => ({ ok: false, text: e.message }),
+    )
   const keys = async (): Promise<WebAccessCheck | null> => {
     try {
-      const res = await ask(`${r.teamDomain}/cdn-cgi/access/certs`)
+      const res = await ask(get, `${r.teamDomain}/cdn-cgi/access/certs`)
       if (res.ok && Array.isArray(((await res.json()) as { keys?: unknown }).keys)) return null
     } catch {}
     return { ok: false, text: `Cloudflare doesn't know the team ${new URL(r.teamDomain).hostname}, or igor can't reach it now.` }
   }
-  const [team, igor, view] = await Promise.all([keys(), guarded(r.publicUrl, 'igor'), r.viewUrl ? guarded(r.viewUrl, "The computer's screen") : null])
-  return [team, igor, view].filter((c) => c !== null)
+  const [known, igor, view] = await Promise.all([keys(), check(r.publicUrl, 'igor'), r.viewUrl ? check(r.viewUrl, "The computer's screen") : null])
+  return [known, igor, view].filter((c) => c !== null)
 }

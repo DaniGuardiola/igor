@@ -252,6 +252,7 @@ export const api = {
   restoreBackup: (file: string, key?: string) => request<{ restarts: boolean }>('/api/backups/restore', { method: 'POST', body: { file, key }, timeout: 30 * 60_000 }),
   webAccess: () => request<WebAccess>('/api/web-access'),
   saveWebAccess: (remote: RemoteAccess) => request<WebAccess>('/api/web-access', { method: 'PUT', body: remote }),
+  lookAtWebAccess: (remote: Omit<RemoteAccess, 'teamDomain'>) => request<RemoteAccess>('/api/web-access/look', { body: remote, timeout: 30_000 }),
   checkWebAccess: () => request<WebAccessCheck[]>('/api/web-access/check', { method: 'POST', timeout: 30_000 }),
 
   matrixAccounts: () => request<MatrixAccount[]>('/api/matrix/accounts'),

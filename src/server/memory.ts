@@ -13,7 +13,7 @@ import { paths } from './config'
 import { agentFolder } from './agents/folder'
 
 const MAX_FILE_BYTES = 256 * 1024
-const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u
+const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]*$/u
 
 export class MemoryPathError extends Error {}
 
@@ -79,28 +79,33 @@ function safeRealpath(p: string): string | null {
   }
 }
 
-function titleOf(abs: string, rel: string): string {
-  try {
-    const fd = fs.openSync(abs, 'r')
-    try {
-      const buf = Buffer.alloc(512)
-      const n = fs.readSync(fd, buf, 0, 512, 0)
-      const head = buf.subarray(0, n).toString('utf8')
-      const m = head.match(/^\s*#\s+(.+)$/m)
-      if (m) return m[1].trim().slice(0, 120)
-    } finally {
-      fs.closeSync(fd)
-    }
-  } catch {}
-  return path.posix.basename(rel).replace(/\.md$/i, '')
-}
+const plain = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
 
-function info(rel: string, abs: string, scope: 'shared' | 'agent'): MemoryFile {
+/** One note for a list. With `words`, only when they are all in it, and then with the line that has the first of them. */
+function info(rel: string, abs: string, scope: 'shared' | 'agent', words: string[] = []): MemoryFile | null {
   const st = fs.statSync(abs)
-  return { path: rel, scope, title: titleOf(abs, rel), size: st.size, updatedAt: st.mtime.toISOString() }
+  const text = fs.readFileSync(abs, 'utf8')
+  const title =
+    text
+      .match(/^\s*#\s+(.+)$/m)?.[1]
+      .trim()
+      .slice(0, 120) ?? path.posix.basename(rel).replace(/\.md$/i, '')
+  const all = plain(`${title}\n${text}`)
+  if (!words.every((w) => all.includes(w))) return null
+  const lines = text
+    .split('\n')
+    .filter((l) => !/^\s*#+\s/.test(l))
+    .map((l) => l.replace(/^\s*([-*+>]\s+)?/, '').trim())
+    .filter(Boolean)
+  const line = (words.length && lines.find((l) => plain(l).includes(words[0]!))) || lines[0] || ''
+  return { path: rel, scope, title, line: line.slice(0, 200), size: st.size, updatedAt: st.mtime.toISOString() }
 }
 
-function walk(relDir: string, scope: 'shared' | 'agent', out: MemoryFile[], depth = 0) {
+function walk(relDir: string, scope: 'shared' | 'agent', words: string[], out: MemoryFile[], depth = 0) {
   if (depth > 4) return
   const absDir = path.join(root, relDir)
   let entries: fs.Dirent[]
@@ -112,22 +117,23 @@ function walk(relDir: string, scope: 'shared' | 'agent', out: MemoryFile[], dept
   for (const e of entries) {
     if (e.name.startsWith('.')) continue
     const rel = `${relDir}/${e.name}`
-    if (e.isDirectory()) walk(rel, scope, out, depth + 1)
+    if (e.isDirectory()) walk(rel, scope, words, out, depth + 1)
     else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
       try {
-        out.push(info(rel, path.join(root, rel), scope))
+        const note = info(rel, path.join(root, rel), scope, words)
+        if (note) out.push(note)
       } catch {}
     }
   }
 }
 
-/** Shared memory + the agent's own notes, shared first, then by path. */
-export function listMemory(agent: Pick<Agent, 'slug'> & { id?: string }): MemoryFile[] {
-  const dirs = memoryDirs(agent)
+/** Shared memory + the agent's own notes (null: only what's shared), shared first, then by path. `query`: the ones with all its words in them. */
+export function listMemory(agent: (Pick<Agent, 'slug'> & { id?: string }) | null, query = ''): MemoryFile[] {
+  const words = plain(query).split(/\s+/).filter(Boolean)
   const shared: MemoryFile[] = []
   const own: MemoryFile[] = []
-  walk(dirs.shared, 'shared', shared)
-  walk(dirs.agent, 'agent', own)
+  walk('shared', 'shared', words, shared)
+  if (agent) walk(memoryDirs(agent).agent, 'agent', words, own)
   const byPath = (a: MemoryFile, b: MemoryFile) => a.path.localeCompare(b.path)
   return [...shared.sort(byPath), ...own.sort(byPath)]
 }
@@ -148,7 +154,31 @@ export function writeMemory(rel: string, content: string): MemoryFile {
   const tmp = `${r.abs}.${process.pid}.${Date.now()}.tmp`
   fs.writeFileSync(tmp, content.endsWith('\n') || content === '' ? content : content + '\n')
   fs.renameSync(tmp, r.abs)
-  return info(r.rel, r.abs, r.scope)
+  return info(r.rel, r.abs, r.scope)!
+}
+
+/** "Café in Porto" → "cafe-in-porto", in any alphabet */
+const fileName = (title: string) =>
+  [
+    ...title
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+      .replace(/^[-\p{M}]+|-+$/gu, ''),
+  ]
+    .slice(0, 48)
+    .join('')
+    .replace(/-$/, '') || 'note'
+
+/** A new note with that title, in a file of its own: never one that is there already. */
+export function createMemory(dir: string, title: string): MemoryFile {
+  const heading = title.replace(/\s+/g, ' ').trim()
+  for (let i = 1; ; i++) {
+    const rel = `${dir}/${fileName(heading)}${i > 1 ? `-${i}` : ''}.md`
+    if (!memoryExists(rel)) return writeMemory(rel, `# ${heading}\n\n`)
+  }
 }
 
 export function deleteMemory(rel: string): void {
