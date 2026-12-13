@@ -135,16 +135,38 @@ async function contents(dir = ''): Promise<string[]> {
   return all
 }
 
+/** Every file in these, by its path in the home; a folder that can't be read counts as one. */
+async function filesIn(names: string[]): Promise<string[]> {
+  const all: string[] = []
+  for (const rel of names) {
+    const at = path.join(paths.home, rel)
+    const st = await fs.promises.lstat(at).catch(() => null)
+    if (st?.isFile() || st?.isSymbolicLink()) all.push(rel)
+    if (!st?.isDirectory()) continue
+    const within = await fs.promises.readdir(at).catch(() => null)
+    if (within) for (const f of await filesIn(within.map((n) => path.join(rel, n)))) all.push(f)
+    else all.push(`${rel}/`)
+  }
+  return all
+}
+
+/** Which of these files an opened backup doesn't have, although they are still in the home (tar only mentions it). */
+export function missingFrom(opened: string, files: string[]): string[] {
+  const isIn = (dir: string, rel: string) => !!fs.lstatSync(path.join(dir, rel), { throwIfNoEntry: false })
+  return files.filter((rel) => (rel.endsWith('/') || !isIn(opened, rel)) && isIn(paths.home, rel))
+}
+
 /**
  * Write igor's home as it is now to `file`. The database comes first, by SQLite's own means, and the files after it, so what it
  * speaks of is there. `scratch` is an empty folder; what is in it already goes into the backup, too (WORKSPACE).
  */
-export async function writeBackup(o: { db: DatabaseSync; key: string; file: string; scratch: string }): Promise<{ said: string }> {
+export async function writeBackup(o: { db: DatabaseSync; key: string; file: string; scratch: string }): Promise<{ said: string; files: string[] }> {
   await copyDatabase(o.db, path.join(o.scratch, 'igor.db'))
   const manifest: Manifest = { home: paths.home }
   await fs.promises.writeFile(path.join(o.scratch, MANIFEST), JSON.stringify(manifest))
   const made = await fs.promises.readdir(o.scratch)
   const rest = (await contents()).filter((n) => !made.includes(n))
+  const files = await filesIn(rest)
   const inside = (names: string[]) => names.map((n) => `./${n}`)
   const { child, ended } = tar(['-czf', '-', '-C', o.scratch, ...inside(made), '-C', paths.home, ...inside(rest)], ['ignore', 'pipe', 'pipe'])
   try {
@@ -156,10 +178,10 @@ export async function writeBackup(o: { db: DatabaseSync; key: string; file: stri
     child.kill()
     throw e
   }
-  // 1: a file changed or went while it was read. What matters is whether the backup opens.
+  // 1: a file changed or went while it was read, or couldn't be. What matters is what's in the backup (missingFrom).
   const { code, said } = await ended
   if (code !== 0 && code !== 1) throw new BackupError(`The backup didn’t finish: ${said || `tar ended with ${code}`}`)
-  return { said }
+  return { said, files }
 }
 
 const DAMAGED = 'This backup is damaged, or isn’t one of igor’s.'

@@ -247,6 +247,32 @@ test('a folder that is gone, can’t be written to, or is full: it says why, and
   assert.deepEqual(backups(), before)
 })
 
+test('a file that can’t be read: the backup is made, says what it is without, and older ones stay', async () => {
+  const config = path.join(paths.connectors, 'mail/config.json')
+  const closed = path.join(paths.agents, 'juniper/closed')
+  write(path.join(closed, 'a.txt'), 'a')
+  const old = Array.from({ length: 10 }, (_, i) => path.join(folder, nameFor(key, new Date(Date.now() - (400 + i) * DAY))))
+  for (const file of old) fs.writeFileSync(file, 'old')
+  const before = backups()
+  const make = async () => {
+    k.s.backups.run()
+    await done()
+    return k.s.backups.status()
+  }
+  fs.chmodSync(config, 0)
+  const one = await make()
+  assert.match(one.error!, /^igor can’t read .*mail\/config\.json, so the last backup is without it\.$/)
+  assert.ok(Date.now() - Date.parse(one.last!.at) < 60_000)
+  fs.chmodSync(closed, 0)
+  assert.match((await make()).error!, /^igor can’t read .* and \d more, so the last backup is without them\.$/)
+  for (const n of before) assert.ok(backups().includes(n), n)
+  fs.chmodSync(config, 0o600)
+  fs.chmodSync(closed, 0o700)
+  assert.equal((await make()).error, null)
+  assert.ok(!fs.existsSync(old.at(-1)!), 'now the oldest can go')
+  for (const file of old) fs.rmSync(file, { force: true })
+})
+
 test('a disk that fills up: it says so, and leaves nothing behind', async () => {
   const before = backups()
   // the real thing up to what the system says once the disk is full
@@ -317,7 +343,7 @@ test('one notice when they keep failing, in a chat', async () => {
   assert.equal(notices().length, 1)
   const card = notices()[0] as ActionPart
   assert.equal(actionPath(card, 'x'), '/settings/backups')
-  assert.match(card.title, /^No backup since \w+day,? \d+ \w+$/)
+  assert.match(card.title, /^No complete backup since \w+day,? \d+ \w+$/)
   assert.match(card.note!, /^Can’t reach/)
   fs.renameSync(`${folder}-away`, folder)
   await tick()

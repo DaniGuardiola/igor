@@ -1,8 +1,10 @@
 // igor's own backups: one a day, to a folder that outlives this Mac, each opened again before it counts.
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
 import type { ActionPart, BackupStatus } from '@shared/types'
 import { bus } from '../bus'
 import { IS_SERVICE, paths, readSecret, settings, updateSettings, writeSecret } from '../config'
@@ -10,7 +12,7 @@ import { getDb, kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import { ownerTimezone } from '../owner'
 import type { BackupsService, Services } from '../services'
-import { BackupError, explain, nameFor, newKey, openBackup, parseName, readKey, tagOf, tooOld, WORKSPACE, WrongKeyError, writeBackup } from './archive'
+import { BackupError, explain, missingFrom, nameFor, newKey, openBackup, parseName, readKey, short, tagOf, tooOld, WORKSPACE, WrongKeyError, writeBackup } from './archive'
 import { FOLDER, found, KEY, placeOf, places, wholePath } from './places'
 import { prepareRestore } from './restore'
 
@@ -28,6 +30,12 @@ interface State {
   /** the owner knows */
   told: boolean
 }
+/** also when a folder in it, from an assistant, is closed to everybody */
+async function discard(dir: string) {
+  if (fs.existsSync(dir)) await promisify(execFile)('chmod', ['-R', 'u+rwx', dir]).catch(() => {})
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
 const NEW: State = { last: null, triedAt: 0, error: null, since: 0, told: false }
 
 /** A new day, for a backup, begins at three in the morning. One that failed is tried again every hour. */
@@ -75,17 +83,27 @@ export function createBackups(s: Services): BackupsService {
     const file = path.join(folder, nameFor(key, new Date()))
     const partial = `${file}.partial`
     try {
-      fs.rmSync(scratch, { recursive: true, force: true })
+      await discard(scratch)
       for (const dir of [made, check]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       // not made again here: an empty folder where a disk should be would fill this Mac's
       await fs.promises.access(folder)
       await exportWorkspace(path.join(made, WORKSPACE))
-      const { said } = await writeBackup({ db: getDb(), key, file: partial, scratch: made })
+      const { said, files } = await writeBackup({ db: getDb(), key, file: partial, scratch: made })
       if (said) log.warn(`while making a backup: ${said}`)
       await openBackup(partial, key, check)
+      const missing = missingFrom(check, files)
       await fs.promises.rename(partial, file)
       const { size } = await fs.promises.stat(file)
-      save({ last: { at: new Date().toISOString(), sizeBytes: size }, error: null, since: Date.now(), told: false })
+      const last = { at: new Date().toISOString(), sizeBytes: size }
+      // better than none, but the ones before stay: they may have what this one hasn't
+      if (missing.length) {
+        log.warn(`the backup is without ${missing.length} file(s): ${missing.slice(0, 20).join(', ')}`)
+        return save({
+          last,
+          error: `igor can’t read ${short(path.join(paths.home, missing[0]!))}${missing.length > 1 ? ` and ${missing.length - 1} more` : ''}, so the last backup is without ${missing.length > 1 ? 'them' : 'it'}.`,
+        })
+      }
+      save({ last, error: null, since: Date.now(), told: false })
       log.info(`backed up to ${file}`)
       await clean(folder, tagOf(key)).catch((e) => log.warn("couldn't delete old backups", e))
     } catch (e) {
@@ -93,7 +111,7 @@ export function createBackups(s: Services): BackupsService {
       log.warn('the backup failed', e)
       await fs.promises.rm(partial, { force: true }).catch(() => {})
     } finally {
-      fs.rmSync(scratch, { recursive: true, force: true })
+      await discard(scratch)
     }
   }
 
@@ -123,7 +141,7 @@ export function createBackups(s: Services): BackupsService {
     const agent = agents.find((a) => s.matrix.status(a.id)?.roomId) ?? agents[0]
     if (!agent) return
     const date = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: ownerTimezone() }).format(since)
-    const card: ActionPart = { type: 'action', action: 'open_settings', target: 'backups', title: `No backup since ${date}`, note: error }
+    const card: ActionPart = { type: 'action', action: 'open_settings', target: 'backups', title: `No complete backup since ${date}`, note: error }
     s.conversation.deliver(agent.mainThreadId, { role: 'system', parts: [card], source: 'system', push: true })
     save({ told: true })
   }

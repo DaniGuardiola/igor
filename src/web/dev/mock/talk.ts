@@ -145,7 +145,7 @@ const wren = (): Message[] => [
     role: 'system',
     source: 'system',
     createdAt: ago(26 * 60),
-    parts: [{ type: 'action', action: 'open_settings', target: 'backups', title: 'No backup since Monday 7 December', note: 'Can’t reach “Backup disk”.' }],
+    parts: [{ type: 'action', action: 'open_settings', target: 'backups', title: 'No complete backup since Monday 7 December', note: 'Can’t reach “Backup disk”.' }],
   }),
   you(5 * 60, 'which phone plan should i get? mine ends this month'),
   them(5 * 60 - 4, COMPARISON),

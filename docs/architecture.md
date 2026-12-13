@@ -437,7 +437,8 @@ until the owner picks one.
   session that goes back a day loses messages, so on another Mac each account is signed in to again. Of the computer there are
   the assistants' working folders (`/config/workspace`), when it runs.
 - **One counts when it opens.** It is written as `….partial`, decrypted and unpacked, its database checked
-  (`PRAGMA quick_check`), and only then gets its name, and older ones go: kept are all of the last week, and the last of each of
+  (`PRAGMA quick_check`), and only then gets its name. When a file isn't in it, because igor can't read it, Settings names that file and
+  no older backup goes. Otherwise kept are all of the last week, and the last of each of
   7 days and of 4 weeks. A part of the name says which key opens it, so igors that share a folder leave each other's alone.
 - **When it doesn't work** it's tried again every hour, Settings says why, and after three days a chat does, once. A folder that is
   gone is never made again: it could be an unplugged disk's, and would fill this one.
