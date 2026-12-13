@@ -25,6 +25,8 @@ export interface ToolContext {
   signal: AbortSignal
   /** the run only waits for the owner now: another one may work meanwhile. Returns what to call when it goes on. */
   pause?(): () => void
+  /** stops the clock of the call it was given to (an MCP server waits for the owner's OK, say). Returns what to call when it goes on. */
+  pauseDeadline?(): () => void
   /** mark that this run delivered something to the owner (send_to_user) */
   markSent(): void
   /** short live progress line shown in the UI ("Searching mail") */
@@ -49,8 +51,6 @@ export interface ToolDef {
   run(args: any, ctx: ToolContext): Promise<ToolResult>
   /** per-call timeout (default 120 s) */
   timeoutMs?: number
-  /** don't show live activity lines for this tool */
-  quiet?: boolean
   /**
    * the owner's per-tool choice: 'ask' always asks first (whatever the agent's approval mode),
    * 'allow' never asks, unless the agent asks before everything; unset = decided by effect and mode

@@ -8,7 +8,8 @@ import { paths } from '../../config'
 import { MAX_UPLOAD_BYTES, getFile, saveFile, toUploaded } from '../../files'
 import type { Services } from '../../services'
 import { fileResponse } from '../static'
-import { HttpError, json, notFound, uploadedFile, uploadLimit, withTimeout } from './common'
+import { withTimeout } from '../../timeout'
+import { HttpError, json, notFound, uploadedFile, uploadLimit } from './common'
 
 /** what a browser can show; the rest it only saves */
 const SHOWN = /^(image\/(png|jpe?g|gif|webp|heic)|application\/pdf|audio\/|video\/|text\/)/

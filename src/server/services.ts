@@ -42,8 +42,6 @@ export interface UpdateOptions {
    * self-edit tools), 'system' (default: igor itself, e.g. a removed connector)
    */
   by?: 'owner' | 'agent' | 'system'
-  /** what a new picture is: drawn by the assistant or uploaded (default) */
-  avatarKind?: 'drawn' | 'uploaded'
 }
 
 export interface AgentsService {

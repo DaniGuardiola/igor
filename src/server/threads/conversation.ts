@@ -7,6 +7,7 @@ import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import type { ToolContext } from '../tools/types'
 import type { ConversationService, IncomingMessage, Outbound, Services } from '../services'
 import { bus } from '../bus'
+import { TimeoutError, withTimeout } from '../timeout'
 import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
@@ -115,33 +116,6 @@ interface SessionEntry {
   session: BrainSession
   busy: boolean
   idleTimer: NodeJS.Timeout | null
-}
-
-class TimeoutError extends Error {}
-
-/** Resolve or reject within `ms`. If `p` settles late with a value, `onLate` cleans it up. */
-function withTimeout<T>(p: Promise<T>, ms: number, what: string, onLate?: (v: T) => void): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    let done = false
-    const t = setTimeout(() => {
-      done = true
-      reject(new TimeoutError(`${what} took too long`))
-    }, ms)
-    p.then(
-      (v) => {
-        if (done) return onLate?.(v)
-        done = true
-        clearTimeout(t)
-        resolve(v)
-      },
-      (e) => {
-        if (done) return
-        done = true
-        clearTimeout(t)
-        reject(e)
-      },
-    )
-  })
 }
 
 /** A run's place among those that work. */
@@ -267,7 +241,7 @@ function describeError(e: unknown, brain: BrainId): string {
   const name = brainName(brain)
   const msg = e instanceof Error ? e.message : String(e)
   if (diskFull(e)) return DISK_FULL
-  if (e instanceof TimeoutError) return `${name} didn’t respond in time (${msg}). Try again in a moment.`
+  if (e instanceof TimeoutError) return `${name} didn’t respond in time.`
   // brains already phrase their errors for people ("Claude is signed out — …"): keep those as they are
   if (/^(claude|chatgpt|codex)\b/i.test(msg)) return msg.slice(0, 500)
   return `${name} hit a problem: ${msg.slice(0, 500)}`

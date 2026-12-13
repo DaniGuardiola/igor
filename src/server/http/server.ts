@@ -16,6 +16,7 @@ import { avatarFile } from '../agents/agents'
 import { MatrixAccountError } from '../channels/matrix/errors'
 import { createSetup } from '../setup'
 import { logger } from '../log'
+import { TimeoutError } from '../timeout'
 import { noteVisit } from '../web-access'
 import { type AccessVerifier, authenticate, createAccessVerifier, hasAccessToken, fromElsewhere, isLocalRequest, isViewHost, LOCAL_KEY_COOKIE, localKey, sameOrigin } from './auth'
 import { apiRoutes } from './routes'
@@ -46,6 +47,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     }
     let status = 500
     if (err instanceof HttpError) status = err.status
+    else if (err instanceof TimeoutError) status = 503
     else if (err instanceof MatrixAccountError) status = err.status
     else if (err instanceof MemoryPathError) status = 400
     else if (/not found\.?$/i.test(err.message)) status = 404
@@ -108,8 +110,8 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     await next()
   })
 
-  // /avatars/<folder>/<file> (and the older /avatars/<slug>.<ext>). SVGs are sanitized when saved; the
-  // CSP keeps one opened on its own from loading or running anything anyway.
+  // /avatars/<folder>/<file> (and the older /avatars/<slug>.<ext>). The CSP keeps an
+  // SVG opened on its own from loading or running anything.
   app.get('/avatars/*', (c) => {
     const a = avatarFile(c.req.path.slice('/avatars/'.length))
     if (!a || !fs.existsSync(a.path)) return c.text('Not found', 404)

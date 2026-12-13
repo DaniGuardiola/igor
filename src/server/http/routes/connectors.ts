@@ -8,7 +8,8 @@ import { cameBack } from '../../plugins/oauth'
 import type { Services } from '../../services'
 import { backPage } from '../back-page'
 import { PICTURE_HEADERS } from '../static'
-import { homeOf, HttpError, json, notFound, stepNumber, withTimeout } from './common'
+import { withTimeout } from '../../timeout'
+import { homeOf, HttpError, json, notFound, stepNumber } from './common'
 
 // Connectors: shapes and generous size caps here; the connectors service checks the details and
 // answers with messages the owner can act on (ConnectorInputError → 400).

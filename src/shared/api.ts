@@ -51,7 +51,7 @@ export interface CreateAgentInput {
   /** attach a Matrix account (MatrixAccount.id) */
   matrixBotId?: string
   /**
-   * data: URL (png/jpeg/webp/gif, or image/svg+xml — sanitized server-side, ≤ 64 KB), a URL path from
+   * data: URL (png/jpeg/webp/gif), a URL path from
    * GET /api/agents/:id/avatars (reuse an earlier picture, e.g. one the assistant drew), or null (monogram)
    */
   avatar?: string | null
@@ -64,11 +64,10 @@ export interface UpdateAgentInput extends Partial<Omit<CreateAgentInput, 'matrix
   matrixBotId?: string | null
 }
 
-/** A picture this assistant has had (uploaded by the owner or drawn by the assistant as SVG) */
+/** A picture this assistant has had */
 export interface AgentAvatarOption {
   /** URL path under /avatars/ (pass it back as UpdateAgentInput.avatar to use it again) */
   url: string
-  kind: 'drawn' | 'uploaded'
   current: boolean
   createdAt: string
 }
@@ -193,7 +192,7 @@ export interface UploadedFile {
  *                                    connectors/Matrix is told to the assistant at its next turn;
  *                                    `matrixBotId: null` detaches; an empty name is a 400)
  * DELETE /api/agents/:id                    → { ok: true }
- * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12; incl. SVGs it drew)
+ * GET    /api/agents/:id/avatars            → AgentAvatarOption[] (newest first, ≤ 12)
  * GET    /api/agents/:id/tasks?of=<id>      → Thread[]            (background tasks, newest first; `of`: the last runs of that schedule or watch)
  * GET    /api/agents/:id/schedules          → Schedule[]          (enabled ones, as list_schedules sees them, and paused ones)
  * GET    /api/agents/:id/watches            → Watch[]             (active ones)
@@ -335,9 +334,8 @@ export interface UploadedFile {
  */
 /**
  * Assistant tools for changing itself (origin igor, effect 'write', no approval). Names for tool labels:
- *   update_profile      { name?, description?, avatar?: { svg } | { file } | null }
- *   update_instructions { instructions }                  (its full AGENTS.md, ≤ 20k chars)
- *   set_owner_profile   { name?, timezone?, about? }      (writes OwnerProfile; publishes profile.changed)
+ *   update_profile      { name?, description?, avatar?: { file } | null }
+ *   set_owner_profile   { name?, timezone? }              (writes OwnerProfile; publishes profile.changed)
  *   show_action         { action, target?, title, note? } (an ActionPart in the reply + igor.action event;
  *                                                          the web shows the card, not the tool step)
  * Changes made by these tools publish `agents.changed`.

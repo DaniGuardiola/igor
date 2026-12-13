@@ -1,5 +1,5 @@
-// An assistant's tools for itself: its own profile (name, description, picture), its instructions,
-// the owner's profile, and action cards that point the owner to a place in the app.
+// An assistant's tools for itself: its own profile (name, description, picture),
+// the owner's name and timezone, and action cards that point the owner to a place in the app.
 // All are igor-internal writes (no approval). Descriptions are part of the prompt: short and exact.
 import fs from 'node:fs'
 import type { Agent } from '@shared/types'
@@ -9,12 +9,10 @@ import { bus } from '../bus'
 import { checkLocalFile } from '../connectors/common'
 import { OwnerProfileError, ownerName, patchOwnerProfile } from '../owner'
 import { mimeForFile } from '../agents/agents'
-import { SvgError, sanitizeSvg } from '../agents/svg'
 import { TOOL_ACTION_KINDS } from '@shared/types'
 import { BRAIN_IDS, normalizeAction } from './action'
 import { errorResult, text, type ToolDef } from './types'
 
-export const INSTRUCTIONS_MAX = 20_000
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Up to five connections with a word of `wanted` in their name, or in what they are. */
@@ -38,9 +36,8 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       name: 'update_profile',
       origin: 'igor',
       effect: 'write',
-      quiet: true,
       description:
-        'Change your own name, one-line description or picture; the owner sees it at once. avatar: {"svg": "<svg …>"} to draw your picture (simple and friendly: bold shapes and colours on a square viewBox, no text), {"file": "/absolute/path.png"} for an image file igor has, or null for just your initial.',
+        'Change your own name, one-line description or picture; the owner sees it at once. avatar: {"file": "/absolute/path.png"} (square; one you draw is made in your computer), or null for just your initial.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -48,7 +45,8 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
           description: { type: 'string', description: 'One line on what you do (up to 300 characters).' },
           avatar: {
             type: ['object', 'null'],
-            properties: { svg: { type: 'string', description: 'SVG markup, up to 64 KB.' }, file: { type: 'string', description: 'Absolute path of a PNG, JPEG, GIF, WebP or SVG.' } },
+            properties: { file: { type: 'string', description: 'PNG, JPEG, GIF or WebP' } },
+            required: ['file'],
             additionalProperties: false,
           },
         },
@@ -71,19 +69,11 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
           patch.description = d
           said.push('description')
         }
-        let kind: 'drawn' | 'uploaded' = 'drawn'
         if (args && 'avatar' in args) {
           const av = args.avatar
           if (av === null) {
             patch.avatar = null
             said.push('picture removed')
-          } else if (av && typeof av === 'object' && typeof av.svg === 'string') {
-            try {
-              patch.avatar = `data:image/svg+xml;base64,${Buffer.from(sanitizeSvg(av.svg)).toString('base64')}`
-            } catch (e) {
-              return errorResult(e instanceof SvgError ? e.message : `That SVG didn't work: ${errMsg(e)}`)
-            }
-            said.push('new picture')
           } else if (av && typeof av === 'object' && typeof av.file === 'string') {
             let real: string
             try {
@@ -92,15 +82,14 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
               return errorResult(errMsg(e))
             }
             const mime = mimeForFile(real)
-            if (!mime) return errorResult('The picture must be a PNG, JPEG, GIF, WebP or SVG file.')
+            if (!mime) return errorResult('The picture must be a PNG, JPEG, GIF or WebP file.')
             patch.avatar = `data:${mime};base64,${fs.readFileSync(real).toString('base64')}`
-            kind = 'uploaded'
             said.push('new picture')
-          } else return errorResult('avatar must be {"svg": "…"}, {"file": "/path"} or null.')
+          } else return errorResult('avatar must be {"file": "/path"} or null.')
         }
         if (!said.length) return errorResult('Nothing to change: give a name, description or avatar.')
         try {
-          await s.agents.update(agent.id, patch, { by: 'agent', avatarKind: kind })
+          await s.agents.update(agent.id, patch, { by: 'agent' })
         } catch (e) {
           return errorResult(errMsg(e))
         }
@@ -108,52 +97,24 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       },
     },
     {
-      name: 'update_instructions',
-      origin: 'igor',
-      effect: 'write',
-      quiet: true,
-      description:
-        'Replace your instructions (your AGENTS.md: role, what good looks like, voice) with a new full version. Written about you in second person, naming no one. Read them first in your system prompt; keep what still applies.',
-      inputSchema: {
-        type: 'object',
-        properties: { instructions: { type: 'string', description: `The whole new text, markdown, up to ${INSTRUCTIONS_MAX} characters.` } },
-        required: ['instructions'],
-        additionalProperties: false,
-      },
-      describe: () => 'Update instructions',
-      async run(args) {
-        const body = String(args?.instructions ?? '').trim()
-        if (!body) return errorResult('instructions are empty.')
-        if (body.length > INSTRUCTIONS_MAX) return errorResult(`instructions are too long (${INSTRUCTIONS_MAX} characters max).`)
-        try {
-          await s.agents.update(agent.id, { instructions: body }, { by: 'agent' })
-        } catch (e) {
-          return errorResult(errMsg(e))
-        }
-        return text('Instructions saved. They apply from your next conversation; follow them from now on.')
-      },
-    },
-    {
       name: 'set_owner_profile',
       origin: 'igor',
       effect: 'write',
-      quiet: true,
       description:
-        "Save the owner's profile, shared by all their assistants: the name they want to be called, their timezone (IANA, like Europe/Madrid; it's already set: don't ask about it, and change it only when they mention another) and about (the full About text; it replaces what's there, so keep what still applies).",
+        "Save the name the owner wants to be called, or their timezone (IANA, like Europe/Madrid; it's already set: change it only when they mention another). Anything else about them goes in memory.",
       inputSchema: {
         type: 'object',
         properties: {
           name: { type: 'string' },
           timezone: { type: 'string' },
-          about: { type: 'string' },
         },
         additionalProperties: false,
       },
       describe: (a) => `Save your profile${a?.name ? `: ${String(a.name).slice(0, 60)}` : ''}`,
       async run(args) {
-        const input: { name?: string; timezone?: string; about?: string } = {}
-        for (const k of ['name', 'timezone', 'about'] as const) if (typeof args?.[k] === 'string') input[k] = args[k]
-        if (!Object.keys(input).length) return errorResult('Nothing to save: give a name, timezone or about.')
+        const input: { name?: string; timezone?: string } = {}
+        for (const k of ['name', 'timezone'] as const) if (typeof args?.[k] === 'string') input[k] = args[k]
+        if (!Object.keys(input).length) return errorResult('Nothing to save: give a name or a timezone.')
         if (input.timezone !== undefined && !input.timezone.trim()) return errorResult('timezone is empty.')
         try {
           patchOwnerProfile(input)
@@ -168,7 +129,6 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       name: 'show_action',
       origin: 'igor',
       effect: 'write',
-      quiet: true,
       description:
         'Put a card in your reply with a button that opens a place in igor, where the owner does the rest: open_connector (target: a plugin, by id or name), add_connector (the plugins; target: what to look for, one word like "calendar"), sign_in_brain (target: claude or chatgpt), and the others. When a plugin would help, show it right away instead of asking whether to; speak of “the card”, not of where it is.',
       inputSchema: {

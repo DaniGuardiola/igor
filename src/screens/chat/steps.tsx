@@ -124,7 +124,7 @@ function ToolStep({ part }: { part: Extract<MessagePart, { type: 'tool' }> }) {
   )
 }
 
-/** Long arguments (a drawn SVG picture, a whole instructions file) stay readable in the step list. */
+/** Long arguments (a whole file) stay readable in the step list. */
 function clipArg(s: string, max = 600): string {
   return s.length > max ? `${s.slice(0, max)}… (${Math.round(s.length / 1000)}k characters)` : s
 }

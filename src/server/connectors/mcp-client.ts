@@ -13,7 +13,6 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { ElicitRequestSchema, ErrorCode, McpError, ResultSchema, type ElicitResult, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { SIGNED_OUT } from '../../plugin/protocol'
 import type { Logger } from '../log'
-import type { DeadlineControl } from '../tools/registry'
 import type { JsonSchema, ToolContent, ToolContext, ToolResult } from '../tools/types'
 import { spawnGroup, stopChild } from './proc'
 
@@ -197,7 +196,7 @@ export class McpConnection {
           clearTimeout(timer)
           timer = null
         }
-        const resumeOuter = (ctx as ToolContext & DeadlineControl).pauseDeadline?.() ?? (() => {})
+        const resumeOuter = ctx.pauseDeadline?.() ?? (() => {})
         let resumed = false
         return () => {
           if (resumed) return

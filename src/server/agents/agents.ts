@@ -17,7 +17,6 @@ import { builtinById } from '../plugins/builtin'
 import { localParts } from '../scheduler/time'
 import { agentFolder } from './folder'
 import { MatrixAccountError } from '../channels/matrix/errors'
-import { SVG_MAX_BYTES, sanitizeSvg } from './svg'
 
 const log = logger('agents')
 
@@ -155,19 +154,18 @@ export function formatNow(timezone: string, d = new Date()): string {
 }
 
 // ── avatars ──────────────────────────────────────────────────────────────────
-// Pictures live in agents/<folder>/avatars/<kind>-<stamp>.<ext> (d = drawn by the assistant,
-// u = uploaded) and are served at /avatars/<folder>/<file>. The URL never changes on a rename.
-// Older agents may still have agents/<slug>/avatar.<ext> at /avatars/<slug>.<ext>.
+// Pictures live in agents/<folder>/avatars/u-<stamp>.<ext> and are served at /avatars/<folder>/<file>. The URL
+// never changes on a rename. Older agents may still have agents/<slug>/avatar.<ext> at /avatars/<slug>.<ext>, and
+// SVGs they drew (d-<stamp>.svg), which were cleaned when they were saved.
 
 const AVATAR_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
-  'image/svg+xml': 'svg',
 }
 
-export const AVATAR_MIME: Record<string, string> = Object.fromEntries(Object.entries(AVATAR_EXT).map(([m, e]) => [e, m]))
+const AVATAR_MIME: Record<string, string> = { ...Object.fromEntries(Object.entries(AVATAR_EXT).map(([m, e]) => [e, m])), svg: 'image/svg+xml' }
 
 const AVATAR_PATH = /^([a-z0-9-]+)\/([du]-[a-z0-9]+)\.(png|jpg|gif|webp|svg)$/
 const LEGACY_AVATAR_PATH = /^([a-z0-9-]+)\.(png|jpg|gif|webp|svg)$/
@@ -207,14 +205,10 @@ function looksLike(ext: string, b: Buffer): boolean {
   }
 }
 
-/** An image to save as an avatar, checked: { ext, bytes } (SVGs rebuilt by the sanitizer). */
+/** An image to save as an avatar, checked: { ext, bytes } */
 export function avatarImage(mime: string, bytes: Buffer): { ext: string; bytes: Buffer } {
   const ext = AVATAR_EXT[mime.toLowerCase()]
-  if (!ext) throw new Error('The picture must be a PNG, JPEG, GIF, WebP or SVG image.')
-  if (ext === 'svg') {
-    if (bytes.byteLength > SVG_MAX_BYTES) throw new Error(`The SVG is too big (${SVG_MAX_BYTES / 1024} KB max).`)
-    return { ext, bytes: Buffer.from(sanitizeSvg(bytes.toString('utf8'))) }
-  }
+  if (!ext) throw new Error('The picture must be a PNG, JPEG, GIF or WebP image.')
   if (bytes.byteLength > AVATAR_MAX_BYTES) throw new Error('The picture is too large (5 MB max).')
   if (!looksLike(ext, bytes)) throw new Error(`That file isn't a ${ext.toUpperCase()} image.`)
   return { ext, bytes }
@@ -223,7 +217,7 @@ export function avatarImage(mime: string, bytes: Buffer): { ext: string; bytes: 
 /** Extension → mime for a picture file an assistant points at. */
 export function mimeForFile(file: string): string | null {
   const ext = path.extname(file).toLowerCase().replace('.', '').replace('jpeg', 'jpg')
-  return AVATAR_MIME[ext] ?? null
+  return Object.keys(AVATAR_EXT).find((m) => AVATAR_EXT[m] === ext) ?? null
 }
 
 // ── notes for the next turn ──────────────────────────────────────────────────
@@ -311,13 +305,13 @@ export function createAgents(s: Services): AgentsService {
       } catch {
         continue
       }
-      out.push({ url: `/avatars/${param}`, kind: name.startsWith('d-') ? 'drawn' : 'uploaded', current: param === current, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
+      out.push({ url: `/avatars/${param}`, current: param === current, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
     }
-    for (const ext of Object.values(AVATAR_EXT)) {
+    for (const ext of Object.keys(AVATAR_MIME)) {
       const legacy = path.join(dirOfFolder(folder), `avatar.${ext}`)
       if (!fs.existsSync(legacy) || !LEGACY_AVATAR_PATH.test(`${folder}.${ext}`)) continue
       const st = fs.statSync(legacy)
-      out.push({ url: `/avatars/${folder}.${ext}`, kind: 'uploaded', current: current === `${folder}.${ext}`, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
+      out.push({ url: `/avatars/${folder}.${ext}`, current: current === `${folder}.${ext}`, createdAt: st.mtime.toISOString(), t: st.mtimeMs })
     }
     return out
       .sort((a, b) => b.t - a.t || b.url.localeCompare(a.url))
@@ -342,7 +336,7 @@ export function createAgents(s: Services): AgentsService {
    * The avatar to store for `agent`: undefined keeps `current`, null/'' clears it, a /avatars/ URL of
    * one of its own pictures picks that one again, a data: URL saves a new picture.
    */
-  function saveAvatar(folder: string, avatar: string | null | undefined, current: string | null, kind: 'drawn' | 'uploaded'): string | null {
+  function saveAvatar(folder: string, avatar: string | null | undefined, current: string | null): string | null {
     if (avatar === undefined) return current
     if (avatar === null || avatar === '') return null
     if (avatar.startsWith('/avatars/')) {
@@ -358,7 +352,7 @@ export function createAgents(s: Services): AgentsService {
     const img = avatarImage(m[1], raw)
     const dir = path.join(dirOfFolder(folder), 'avatars')
     fs.mkdirSync(dir, { recursive: true })
-    const name = `${kind === 'drawn' ? 'd' : 'u'}-${Date.now().toString(36)}${shortId().slice(0, 3)}`.toLowerCase()
+    const name = `u-${Date.now().toString(36)}${shortId().slice(0, 3)}`.toLowerCase()
     fs.writeFileSync(path.join(dir, `${name}.${img.ext}`), img.bytes)
     const param = `${folder}/${name}.${img.ext}`
     pruneAvatars(folder, param)
@@ -609,7 +603,7 @@ export function createAgents(s: Services): AgentsService {
         throw new MatrixAccountError(`${other?.name ?? 'Another assistant'} already uses that Matrix account.`, 409)
       }
     }
-    next.avatar = saveAvatar(folder, patch.avatar, agent.avatar, opts.avatarKind ?? 'uploaded')
+    next.avatar = saveAvatar(folder, patch.avatar, agent.avatar)
 
     // the slug follows the name; the old one stays as an alias (old links keep working)
     let slug = agent.slug
@@ -712,7 +706,7 @@ export function createAgents(s: Services): AgentsService {
         const instructions = input.instructions?.trim()
         writeAtomic(path.join(dir, 'AGENTS.md'), instructions ? instructions + '\n' : defaultInstructions(name, description))
         // a new agent has nothing to clear: null/'' mean "no pick"
-        avatar = input.avatar ? saveAvatar(slug, input.avatar, null, 'uploaded') : null
+        avatar = input.avatar ? saveAvatar(slug, input.avatar, null) : null
       } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true })
         throw e

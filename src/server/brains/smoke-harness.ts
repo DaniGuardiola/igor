@@ -73,7 +73,7 @@ export function dummyTools(): ToolDef[] {
       origin: 'test',
       effect: 'read',
       description: 'Wait the given number of seconds, then return "waited".',
-      ...({ timeoutMs: 11 * 60_000 } as object), // ToolDefExtras: allow the 6-minute smoke call
+      timeoutMs: 11 * 60_000, // the 6-minute smoke call
       inputSchema: { type: 'object', properties: { seconds: { type: 'number' } }, required: ['seconds'] },
       async run(args, ctx) {
         const ms = Math.min(Number(args.seconds) || 1, 600) * 1000

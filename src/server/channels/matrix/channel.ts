@@ -33,7 +33,8 @@ import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
 import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, type Inbound } from './content'
-import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, svgToPng, TooLargeError } from './media'
+import { withTimeout } from '../../timeout'
+import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, TooLargeError } from './media'
 import { createOutbox, sleep } from './outbox'
 import { fileCheckpoint, messageRecovery } from './recovery'
 import { seenKey, seenStore, type SeenStore } from './seen'
@@ -946,21 +947,9 @@ export class MatrixChannel {
       log.warn(`${this.id}: the agent's avatar file is missing (${avatar})`)
       return ''
     }
-    let data: Buffer = await readFile(file.path)
-    let type = file.mime
-    let name = path.basename(file.path)
-    if (type === 'image/svg+xml') {
-      // Matrix apps don't show SVG avatars: send a PNG of it (none if this Mac can't draw one)
-      const png = await svgToPng(file.path)
-      if (!png) {
-        log.info(`${this.id}: couldn't turn the SVG avatar into a PNG; the bot shows no picture`)
-        return ''
-      }
-      data = png
-      type = 'image/png'
-      name = name.replace(/\.svg$/, '.png')
-    }
-    const upload = await this.requireSession().client.uploadContent(data as Buffer<ArrayBuffer>, { type, name })
+    // one it drew, from when they could be SVGs: Matrix apps don't show those
+    if (file.mime === 'image/svg+xml') return ''
+    const upload = await this.requireSession().client.uploadContent((await readFile(file.path)) as Buffer<ArrayBuffer>, { type: file.mime, name: path.basename(file.path) })
     kvSet(this.avatarKey, { source: avatar, uri: upload.content_uri })
     return upload.content_uri
   }
@@ -975,15 +964,4 @@ export class MatrixChannel {
     if (this.state === 'connected' && this.membership === 'leave') return { state: 'left', detail: 'You left the chat.' }
     return { state: this.state, detail: this.detail }
   }
-}
-
-export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let t: ReturnType<typeof setTimeout>
-  return Promise.race([
-    p,
-    new Promise<never>((_, reject) => {
-      t = setTimeout(() => reject(new Error(`${what} timed out`)), ms)
-      t.unref()
-    }),
-  ]).finally(() => clearTimeout(t))
 }

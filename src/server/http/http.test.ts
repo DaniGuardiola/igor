@@ -666,20 +666,19 @@ test('a new assistant says hello, is edited and renamed; pictures and Matrix acc
   assert.equal(k.s.threads.messages(made.mainThreadId).messages[0].role, 'assistant')
 
   assert.equal((await api('PATCH', `/api/agents/${made.id}`, { name: '' })).status, 400)
-  const svg = `data:image/svg+xml;base64,${Buffer.from('<svg viewBox="0 0 4 4"><rect width="4" height="4" fill="teal"/><script>alert(1)</script></svg>').toString('base64')}`
-  const named = await api('PATCH', `/api/agents/${made.id}`, { name: 'Mo', avatar: svg, matrixBotId: null })
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const named = await api('PATCH', `/api/agents/${made.id}`, { name: 'Mo', avatar: png, matrixBotId: null })
   assert.equal(named.status, 200)
   assert.equal(named.json.agent.slug, 'mo')
   const pic = await fetch(base + named.json.agent.avatar, { headers: K })
   assert.equal(pic.status, 200)
-  assert.equal(pic.headers.get('content-type'), 'image/svg+xml')
+  assert.equal(pic.headers.get('content-type'), 'image/png')
   assert.equal(pic.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
   assert.equal(pic.headers.get('x-content-type-options'), 'nosniff')
-  assert.doesNotMatch(await pic.text(), /script/)
   const avatars = await api('GET', `/api/agents/${made.id}/avatars`)
   assert.deepEqual(
-    avatars.json.map((a: any) => [a.url, a.kind, a.current]),
-    [[named.json.agent.avatar, 'uploaded', true]],
+    avatars.json.map((a: any) => [a.url, a.current]),
+    [[named.json.agent.avatar, true]],
   )
   assert.equal((await api('GET', '/api/agents/nope/avatars')).status, 404)
 
