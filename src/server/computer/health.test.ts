@@ -1,9 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { bakeInto, bakeLine, describeSession, disksOf, listedNames, packagesWritable, parseInventory, parseSessionList, parseStatus, sessionsOf, summarize, type SessionLookup } from './health'
+import { describeSession, disksOf, parseInventory, parseSessionList, parseStatus, sessionsOf, summarize, type SessionLookup } from './health'
 import type { ComputerImageStatus } from '@shared/types'
 
 const GB = 1024 ** 3
@@ -103,7 +100,7 @@ test("sessions name their assistant and thread; the owner's terminals are not li
   assert.equal(describeSession('something-else', look).kind, 'other')
 })
 
-test('inventory: extras with where they bake into, and whether they already are', () => {
+test('inventory: what was installed on top, and what it hides', () => {
   const inv = JSON.stringify({
     generatedAt: '2026-12-06T03:00:00Z',
     apt: [{ name: 'cowsay', version: '3.03', installedOn: '2026-12-01' }],
@@ -115,34 +112,12 @@ test('inventory: extras with where they bake into, and whether they already are'
     pipx: [],
     localBin: [{ name: 'claude', modifiedOn: '2026-12-02', shadows: '/usr/local/bin/claude' }],
   })
-  const lists = { apt: '# x\njq\n', uv: 'yt-dlp==2026.12.6 # pinned\n', npm: 'tsx@4.0.0\n' }
-  const { items, generatedAt } = parseInventory(inv, lists)
+  const { items, generatedAt } = parseInventory(inv)
   assert.equal(generatedAt, '2026-12-06T03:00:00Z')
   const by = Object.fromEntries(items.map((i) => [i.name, i]))
-  assert.equal(by.cowsay.bakeInto, 'apt')
-  assert.equal(by['yt-dlp'].baked, true)
-  assert.equal(by.ruff.baked, false)
-  assert.equal(by['@scope/tool'].bakeInto, 'npm')
-  assert.equal(by.claude.bakeInto, null)
+  assert.deepEqual(by.cowsay, { kind: 'apt', name: 'cowsay', version: '3.03', date: '2026-12-01', shadows: null })
+  assert.equal(by['@scope/tool'].kind, 'npm')
   assert.equal(by.claude.shadows, '/usr/local/bin/claude')
-  assert.equal(bakeLine({ kind: 'npm', name: '@scope/tool', version: '1.2.3' }), '@scope/tool@1.2.3')
-  assert.equal(bakeLine({ kind: 'pipx', name: 'black', version: '24.1' }), 'black==24.1')
-  assert.equal(bakeLine({ kind: 'apt', name: 'bad;name', version: null }), null)
-  assert.deepEqual([...listedNames('@scope/tool@1.2.3\ntsx@4\n', 'npm')], ['@scope/tool', 'tsx'])
-})
-
-test('baking adds one line to the right package list, once', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-pkgs-'))
-  for (const l of ['apt', 'uv', 'npm']) fs.writeFileSync(path.join(dir, `${l}.txt`), `# ${l}\njq`)
-  assert.equal(packagesWritable(dir), true)
-  assert.deepEqual(bakeInto(dir, { kind: 'apt', name: 'cowsay', version: '3' }), { file: 'computer/packages/apt.txt', line: 'cowsay', added: true })
-  assert.equal(fs.readFileSync(path.join(dir, 'apt.txt'), 'utf8'), '# apt\njq\ncowsay\n')
-  assert.equal(bakeInto(dir, { kind: 'apt', name: 'cowsay', version: '3' }).added, false)
-  bakeInto(dir, { kind: 'uv', name: 'ruff', version: '0.9.0' })
-  assert.match(fs.readFileSync(path.join(dir, 'uv.txt'), 'utf8'), /\nruff==0\.9\.0\n$/)
-  assert.throws(() => bakeInto(dir, { kind: 'bin', name: 'x', version: null }), /can't be baked/)
-  fs.chmodSync(path.join(dir, 'npm.txt'), 0o444)
-  assert.equal(packagesWritable(dir), false)
 })
 
 test('caches are measured as a folder and warn past the tidy threshold', () => {

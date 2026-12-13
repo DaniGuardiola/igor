@@ -335,7 +335,6 @@ export interface ComputerPanels {
   stopSession(session: string): Promise<void>
   stopProcess(pid: number): Promise<void>
   clearCaches(): Promise<{ freedBytes: number }>
-  bake(kind: import('@shared/types').InstalledExtra['kind'], name: string): Promise<import('@shared/api').BakeResult>
   files: import('./computer/files').FilesService
   history: import('./computer/history').History
   /** a terminal WebSocket (the HTTP server already checked the owner's auth and the origin) */

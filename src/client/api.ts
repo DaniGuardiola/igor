@@ -3,7 +3,6 @@ import type {
   AgentAvatarOption,
   AgentDetail,
   AgentSees,
-  BakeResult,
   BrainLogin,
   ComputerHealth,
   FileContent,
@@ -292,7 +291,6 @@ export const api = {
   stopSession: (session: string) => request<{ ok: true }>(`/api/computer/sessions/${enc(session)}/stop`, { method: 'POST', timeout: 30_000 }),
   stopProcess: (pid: number) => request<{ ok: true }>(`/api/computer/processes/${pid}/stop`, { method: 'POST', timeout: 30_000 }),
   clearCaches: () => request<{ freedBytes: number }>('/api/computer/caches/clear', { method: 'POST', timeout: 120_000 }),
-  bakeExtra: (kind: InstalledExtra['kind'], name: string) => request<BakeResult>('/api/computer/extras/bake', { body: { kind, name } }),
 
   fileRoots: () => request<FileRootInfo[]>('/api/computer/files/roots'),
   files: (path: string) => request<FileListing>(`/api/computer/files${q({ path })}`, { timeout: 30_000 }),

@@ -871,10 +871,6 @@ export interface InstalledExtra {
   date: string | null
   /** a baked tool of the same name this one hides (bin), e.g. "/usr/local/bin/claude" */
   shadows: string | null
-  /** computer/packages/<list>.txt it can be baked into; null: can't be baked (a loose binary) */
-  bakeInto: 'apt' | 'uv' | 'npm' | null
-  /** already in that list (baked, or waiting for the next image) */
-  baked: boolean
 }
 
 export interface ComputerHealth {
@@ -899,8 +895,6 @@ export interface ComputerHealth {
   extras: {
     generatedAt: string | null
     items: InstalledExtra[]
-    /** the igor checkout's computer/packages is writable: show "Bake into image" */
-    bakeable: boolean
   }
   chores: {
     lastTidyAt: string | null

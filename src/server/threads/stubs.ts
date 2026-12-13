@@ -254,7 +254,6 @@ export function stubPanels(): ComputerPanels {
     stopSession: none,
     stopProcess: none,
     clearCaches: none,
-    bake: none,
     files: createFiles({
       workspace: {
         exec: async () => ({ code: 1, stdout: '', stderr: 'no such container', timedOut: false, aborted: false }),
