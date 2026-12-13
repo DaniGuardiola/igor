@@ -1024,10 +1024,12 @@ export function createConversation(
 
     retry(threadId) {
       if (s.threads.get(threadId)?.kind !== 'task') throw new Error('Only a task can be tried again.')
-      if (actors.has(threadId)) throw new Error('It’s still going.')
+      const going = actors.get(threadId)
+      if (going?.run || going?.queue.length) throw new Error('It’s still going.')
+      const last = db().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(threadId) as { status: string } | undefined
       const first = db().prepare('SELECT id FROM message WHERE thread_id = ? ORDER BY created_at, rowid LIMIT 1').get(threadId) as { id: string } | undefined
       const message = first && s.threads.findMessage(first.id)
-      if (!message) throw new Error('There’s nothing to try again.')
+      if (!message || last?.status === 'done') throw new Error('There’s nothing to try again.')
       const a = actorFor(threadId)
       a.queue.push({ message, files: [], kind: 'message' })
       pump(a)

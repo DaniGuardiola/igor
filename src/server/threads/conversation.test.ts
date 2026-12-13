@@ -393,7 +393,8 @@ test('a task that failed can be tried again, but not while it runs', async () =>
     ok = true
     k.s.conversation.retry(t)
     assert.throws(() => k.s.conversation.retry(t), /still going/)
-    await waitFor(() => runs(t).some((r) => r.status === 'done'))
+    await waitFor(() => runs(t).some((r) => r.status === 'done') && !k.s.conversation.isRunning(t))
+    assert.throws(() => k.s.conversation.retry(t), /nothing to try again/)
     assert.throws(() => k.s.conversation.retry(agent.mainThreadId), /Only a task/)
   } finally {
     await k.dispose()
@@ -930,6 +931,10 @@ test('a task the owner stopped before it started is not picked up by a restart',
   assert.deepEqual(k.s.conversation.waiting(stopped), { for: null })
   await k.s.conversation.interrupt(stopped)
   assert.equal(k.s.conversation.waiting(stopped), null)
+  // tried again while it still has no turn, then stopped for good
+  k.s.conversation.retry(stopped)
+  assert.deepEqual(k.s.conversation.waiting(stopped), { for: null })
+  await k.s.conversation.interrupt(stopped)
   await k.dispose()
 
   const k2 = makeServices()
@@ -937,7 +942,7 @@ test('a task the owner stopped before it started is not picked up by a restart',
     await sleep(300)
     assert.deepEqual(
       runs(stopped).map((r) => r.status),
-      ['interrupted'],
+      ['interrupted', 'interrupted'],
     )
   } finally {
     await k2.dispose()
