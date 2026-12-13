@@ -290,11 +290,11 @@ test('igor’s own requests to a plugin, and what it asks back', async () => {
   const asked: unknown[] = []
   const c = plugin((question) => {
     asked.push(question, c.busy)
-    return { place: 'Brest' }
+    return { place: 'Brest', chart: 'new', chartName: 'brest.txt', choice: 'new' }
   })
   assert.equal(c.busy, 0)
-  assert.deepEqual(await c.request('igor/connect', {}, new AbortController().signal), { value: { account: 'Brest', values: { place: 'Brest' } } })
-  assert.deepEqual(asked, [{ step: { title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] } }, 1])
+  assert.deepEqual(await c.request('igor/connect', {}, new AbortController().signal), { value: { account: 'Brest', extra: 'new', values: { place: 'Brest' } } })
+  assert.deepEqual(asked.slice(0, 2), [{ step: { title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] } }, 1])
   assert.equal(c.busy, 0)
   await c.stop()
 })

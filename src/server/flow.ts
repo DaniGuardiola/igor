@@ -79,7 +79,7 @@ export class Flow implements ConnectFlow {
       detail: s.detail ?? null,
       progress: s.progress ?? null,
       action: s.action ? { label: s.action.label, url: 'url' in s.action ? s.action.url : null } : null,
-      fields: (s.fields ?? []).map((f) => (s.error && f.kind === 'text' && !f.value && this.typed[f.key] ? { ...f, value: this.typed[f.key] } : f)),
+      fields: (s.fields ?? []).map((f) => (s.error && f.kind === 'text' && f.value === undefined && this.typed[f.key] ? { ...f, value: this.typed[f.key] } : f)),
       choices: s.choices ?? [],
       error: s.error ?? null,
     }

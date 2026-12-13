@@ -60,14 +60,25 @@ async function host(options?: Parameters<typeof launch>[1], answers: Record<stri
 
 test('connects: asks, asks again, says what it does, waits for the owner', async () => {
   const data = path.join(tmp, 'tides')
-  let p = await host({ data }, [{ place: 'nowhere' }, { place: 'Brest' }])
+  let p = await host({ data }, [{ place: 'nowhere' }, { place: 'Brest' }, { chart: 'old\nnew', chartName: 'brest.txt' }, { choice: 'new' }])
   const linked = await p.request('igor/connect')
-  assert.deepEqual(linked, { account: 'Brest', values: { place: 'Brest' } })
+  assert.deepEqual(linked, { account: 'Brest', extra: 'new', values: { place: 'Brest' } })
   const where = { title: 'Where?', fields: [{ key: 'place', label: 'Place', kind: 'text' }] }
   assert.deepEqual(p.said, [
     ['ask', where],
     ['ask', { ...where, error: "There's no sea there." }],
-    ['working', { title: 'Looking for Brest', progress: 0.5 }],
+    ['ask', { title: 'Its chart', fields: [{ key: 'chart', label: 'Chart', kind: 'file' }] }],
+    [
+      'ask',
+      {
+        title: 'Which harbour?',
+        choices: [
+          { id: 'old', label: 'old harbour' },
+          { id: 'new', label: 'new harbour' },
+        ],
+      },
+    ],
+    ['working', { title: 'Looking for new in brest.txt', progress: 0.5 }],
     ['you', { step: { title: 'Say yes there', action: { label: 'Open Tides', url: 'https://example.com' } } }],
   ])
   await p.close()

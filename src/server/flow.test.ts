@@ -97,5 +97,7 @@ test('asked again because something was wrong, what was typed is still there (a 
     f.step!.fields.map((x) => x.value),
     ['sam', undefined],
   )
+  void f.ask({ title: 'Sign in', fields: [{ ...fields[0], value: '' }], error: 'Not right.' }).catch(() => {})
+  assert.equal(f.step!.fields[0].value, '', 'unless it is to start empty')
   f.stop()
 })

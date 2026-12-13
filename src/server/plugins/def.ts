@@ -55,6 +55,8 @@ const CHECK_LIMIT = 20_000
 const WATCH_EVERY = 300
 /** of one look; of more than that only the last ones are news */
 const MAX_EVENTS = 100
+/** the banks of a big country */
+const MAX_CHOICES = 3_000
 
 // ── what its code says ──
 const Account = z
@@ -84,7 +86,7 @@ const Asking: z.ZodType<Step> = z.object({
     .optional(),
   choices: z
     .array(z.object({ id: z.string().min(1).max(200), label: z.string().min(1).max(200) }))
-    .max(300)
+    .max(MAX_CHOICES)
     .optional(),
   error: z.string().max(500).optional(),
 })
@@ -244,6 +246,7 @@ export function offeredDef(e: IndexEntry, catalogue: Catalogue): ConnectorDef {
     health: async () => ready,
     async connect(flow) {
       flow.working(`Getting ${name}`)
+      const isNew = !fs.existsSync(connectorDir(id))
       try {
         const p = installed.prepare(e, await catalogue.fetchPack(e, flow.signal))
         const { save, ...is } = await connectVersion(flow, p, {})
@@ -252,7 +255,8 @@ export function offeredDef(e: IndexEntry, catalogue: Catalogue): ConnectorDef {
         return is
       } catch (err) {
         installed.discard(id)
-        fs.rmSync(connectorDir(id), { recursive: true, force: true })
+        // what was there before isn't this try's to throw away
+        if (isNew) fs.rmSync(connectorDir(id), { recursive: true, force: true })
         throw err
       }
     },
