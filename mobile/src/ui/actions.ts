@@ -9,7 +9,6 @@ import { shareAsync } from 'expo-sharing'
 import { openBrowserAsync } from 'expo-web-browser'
 import { host } from '@client/host'
 import { send } from '@client/send'
-import { Press, type Box } from './base'
 
 /** A place in igor without its address: '/a/juniper'. Another site's stays as it is. */
 const pathOf = (url: string) => (url.startsWith(`${host.address}/`) ? url.slice(host.address.length) : url)
@@ -24,10 +23,8 @@ export function go(path: string) {
 }
 export const back = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
-/** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
-export const Link = ({ href, download, ...rest }: Box & { href: string; download?: string }) => <Press onPress={() => (download ? void hand(href, download) : follow(href))} {...rest} />
-
-async function hand(href: string, name: string) {
+/** Opens a file of igor's in the app for its kind, under that name. Without one it can be shared. */
+export async function hand(href: string, name: string) {
   try {
     // not downloadFileAsync: it goes wherever a redirect leads, and takes along what lets this phone in
     const res = await send(pathOf(href))

@@ -124,22 +124,23 @@ const ON = 'text-foreground'
 
 /** Two to four things side by side, and one of them is it. */
 export function Segmented<T extends string>({ value, onChange, options, label }: OneOf<T>) {
-  const [width, setWidth] = useState(0)
-  const each = width / options.length
-  const at = options.findIndex((o) => o.value === value)
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: withTiming(at * each, SOFT) }] }))
+  // each is as wide as what it says, and what's left is shared
+  const [places, setPlaces] = useState<Record<string, { x: number; width: number }>>({})
+  const at = places[value]
+  const thumb = useAnimatedStyle(() => ({ width: withTiming(at?.width ?? 0, SOFT), transform: [{ translateX: withTiming(at?.x ?? 0, SOFT) }] }))
   return (
     <RNView accessibilityRole="radiogroup" accessibilityLabel={label} className="rounded-full bg-muted p-1">
-      <RNView className="flex-row" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-        {width ? <Moving style={[{ width: each }, slide]} className="absolute inset-y-0 rounded-full bg-card shadow-soft" /> : null}
+      <RNView className="flex-row">
+        {at ? <Moving style={thumb} className="absolute inset-y-0 rounded-full bg-card shadow-soft" /> : null}
         {options.map((o) => (
           <Pressable
             key={o.value}
+            onLayout={({ nativeEvent: { layout } }) => setPlaces((was) => ({ ...was, [o.value]: { x: layout.x, width: layout.width } }))}
             onPress={() => onChange(o.value)}
             hitSlop={{ top: 8, bottom: 8 }}
             accessibilityRole="radio"
             accessibilityState={{ checked: o.value === value }}
-            className="h-8 flex-1 flex-row items-center justify-center gap-1.5 px-2"
+            className="h-8 min-w-14 shrink grow flex-row items-center justify-center gap-1.5 px-2"
           >
             {o.icon ? <Icon of={o.icon} className={cn('size-3.5', o.value === value ? ON : OFF)} /> : null}
             <Words className={cn('shrink text-[13px] font-medium', o.value === value ? ON : OFF)}>{o.label}</Words>

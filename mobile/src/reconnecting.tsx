@@ -1,7 +1,7 @@
 import Reanimated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
-import { Button, Text, View } from '@ui'
+import { Button, Text, View } from './ui/base'
 import { signInAgain } from './connect'
 
 const Fade = withUniwind(Reanimated.View)

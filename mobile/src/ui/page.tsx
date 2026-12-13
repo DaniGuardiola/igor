@@ -102,8 +102,7 @@ export function Unsaved({ typed }: { typed: boolean }) {
     <Confirm
       open={!!leaving}
       onClose={() => setLeaving(null)}
-      title="Discard your changes?"
-      text="What you changed here isn’t saved yet."
+      title="Discard?"
       action="Discard"
       destructive
       onConfirm={() => {
@@ -209,7 +208,7 @@ export const Options = <T extends string>({ value, onChange, options, label }: O
       <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityState={{ checked: o.value === value }} className={cn(ROW, 'active:bg-accent/60')}>
         {o.icon}
         <RowText title={o.label} detail={o.detail} />
-        <Icon of={Check} className={cn('size-[18px] text-brand-text', o.value !== value && 'opacity-0')} strokeWidth={2.5} />
+        <RNView className="size-[18px]">{o.value === value ? <Icon of={Check} className="size-[18px] text-brand-text" strokeWidth={2.5} /> : null}</RNView>
       </Pressable>
     ))}
   </RNView>

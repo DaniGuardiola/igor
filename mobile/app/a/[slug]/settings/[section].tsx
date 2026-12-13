@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router'
+import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { useState, type ReactNode } from 'react'
 import { useAgentDetail } from '@client/queries'
 import { Asks } from '@screens/agent-settings/asks'
@@ -25,13 +25,14 @@ const SECTIONS: Record<string, { title: string; body: (detail: AgentDetail) => R
 }
 
 export default function AgentSection() {
-  const { section, note } = useLocalSearchParams<{ section: string; note?: string }>()
+  const { slug, section, note } = useLocalSearchParams<{ slug: string; section: string; note?: string }>()
   const { agent, trouble } = useRouteAgent()
   const detail = useAgentDetail(agent?.id)
   const at = SECTIONS[section]
+  if (!at) return <Redirect href={{ pathname: '/a/[slug]/settings', params: { slug } }} />
   return (
-    <Page title={note ? 'Note' : at?.title} icon={agent ? <Avatar name={agent.name} src={agent.avatar} size={28} /> : null}>
-      {note ? <Note path={note} onGone={back} /> : (trouble ?? <Detail of={detail}>{(d) => at?.body(d)}</Detail>)}
+    <Page title={note ? 'Note' : at.title} icon={agent ? <Avatar name={agent.name} src={agent.avatar} size={28} /> : null}>
+      {note ? <Note path={note} onGone={back} /> : (trouble ?? <Detail of={detail}>{(d) => at.body(d)}</Detail>)}
     </Page>
   )
 }

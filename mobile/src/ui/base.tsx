@@ -4,7 +4,7 @@ import Reanimated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion
 import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
-import { openWeb } from './actions'
+import { follow, hand, openWeb } from './actions'
 
 export interface Box {
   className?: string
@@ -79,6 +79,9 @@ export const Press = ({ className, children, label, onPress, onLongPress, disabl
     {children}
   </Pressable>
 )
+
+/** Goes to a place in igor or on the web, or opens a file in the app for its kind, under the name in `download`. Without one it can be shared. */
+export const Link = ({ href, download, ...rest }: Box & { href: string; download?: string }) => <Press onPress={() => (download ? void hand(href, download) : follow(href))} {...rest} />
 
 export type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
 

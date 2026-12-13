@@ -17,7 +17,8 @@ import { API } from '@shared/api'
 import { Button, Text } from '@ui'
 import { putOnList } from '../src/connect'
 import { useIgor } from '../src/host'
-import { SignIn, useIsSigningIn } from '../src/igor-page'
+import { SignIn } from '../src/igor-page'
+import { useAsked } from '../src/sign-in'
 import { Toasts } from '../src/toast'
 
 // back leads home from wherever the app was opened
@@ -26,7 +27,7 @@ export const unstable_settings = { anchor: 'index' }
 export default function Layout() {
   const background = useCSSVariable('--color-background') as string
   const isConnected = !!useIgor()
-  const isSigningIn = useIsSigningIn()
+  const isSigningIn = !!useAsked()
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: background }}>
       <KeyboardProvider>

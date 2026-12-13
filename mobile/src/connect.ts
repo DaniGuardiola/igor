@@ -6,7 +6,7 @@ import { api } from '@client/api'
 import { host } from '@client/host'
 import { Phone } from '../modules/phone'
 import { forget, getIgor, LEFT, setIgor, wake } from './host'
-import { signIn } from './igor-page'
+import { signIn } from './sign-in'
 
 const looks = { headers: Phone.headers, isOnline: async () => !!(await getNetworkStateAsync()).isConnected }
 

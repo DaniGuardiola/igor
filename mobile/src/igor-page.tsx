@@ -3,7 +3,7 @@
 // such as the screen of the computer the assistants control, could talk to the app with it.
 import { router, type Href } from 'expo-router'
 import { openBrowserAsync } from 'expo-web-browser'
-import { useEffect, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import { BackHandler, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Reanimated, { Easing, SlideInDown, SlideOutDown } from 'react-native-reanimated'
@@ -15,6 +15,7 @@ import { host } from '@client/host'
 import { back, Button, Spinner, Text } from '@ui'
 import { X } from '@ui/icons'
 import { Phone } from '../modules/phone'
+import { useAsked, type Asked } from './sign-in'
 
 const Moving = withUniwind(Reanimated.View)
 
@@ -43,40 +44,9 @@ function Web(props: WebViewProps & { ref?: Ref<WebView> }) {
 
 // ---- the sign-in ------------------------------------------------------------------------------------
 
-let asked: { address: string; done: (isIn: boolean) => void } | null = null
-const watchers = new Set<() => void>()
-const set = (next: typeof asked) => {
-  asked = next
-  for (const fn of watchers) fn()
-}
-const watch = (fn: () => void) => {
-  watchers.add(fn)
-  return () => void watchers.delete(fn)
-}
-
-/** Opens the sign-in in front of this address. True: there is a new cookie for it, and `then` is done. Never by a link: it forgets the sign-in there was. */
-export function signIn(address: string, then?: () => Promise<void>): Promise<boolean> {
-  asked?.done(false)
-  // so a cookie there means a new one; the team's stay, and where its session goes on nothing has to be typed
-  Phone.dropCookies(address)
-  return new Promise((resolve) =>
-    set({
-      address,
-      done: async (isIn) => {
-        // a wrong account isn't remembered
-        if (!isIn) Phone.dropCookies()
-        else await then?.()
-        set(null)
-        resolve(isIn)
-      },
-    }),
-  )
-}
-export const useIsSigningIn = () => useSyncExternalStore(watch, () => !!asked)
-
 /** Over everything, while it's asked for */
 export function SignIn() {
-  const now = useSyncExternalStore(watch, () => asked)
+  const now = useAsked()
   return now ? (
     <Moving key={now.address} entering={SlideInDown.duration(300).easing(SOFT)} exiting={SlideOutDown.duration(220).easing(SOFT)} className="absolute inset-0 bg-background">
       <Door {...now} />
@@ -85,7 +55,7 @@ export function SignIn() {
 }
 const SOFT = Easing.bezier(0.32, 0.72, 0, 1)
 
-function Door({ address, done }: NonNullable<typeof asked>) {
+function Door({ address, done }: Asked) {
   const insets = useSafeAreaInsets()
   const [site, setSite] = useState(new URL(address).host)
   const isOver = useRef(false)

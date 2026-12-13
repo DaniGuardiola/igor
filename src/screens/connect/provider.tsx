@@ -156,7 +156,9 @@ function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn: () => v
   /** the sign-in whose page didn't come back */
   const [lost, setLost] = useState<string | null>(null)
   const l = (start.going && login.data) || null
-  const opened = !!l && openedOne === l.expiresAt
+  /** which one it is, for as long as it lasts */
+  const it = l?.expiresAt ?? ''
+  const opened = !!l && openedOne === it
 
   // it's over: signed in, or it was cancelled somewhere else (igor started anew, say)
   const over = start.going && login.data === null && !key
@@ -173,11 +175,11 @@ function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn: () => v
 
   if (key) return <Key brain={brain} onBack={() => setKey(false)} onSaved={onSignedIn} />
 
-  const error = start.error ? start.error : l?.state === 'failed' ? (l.error ?? 'That didn’t work.') : login.error ? humanError(login.error) : null
-  const bring = !l || !opened || l.state !== 'waiting' ? null : !l.returns ? PASTE[id] : lost === l.expiresAt ? ADDRESS : null
+  const error = start.error ? start.error : l?.state === 'failed' ? (l?.error ?? 'That didn’t work.') : login.error ? humanError(login.error) : null
+  const bring = !l || !opened || l.state !== 'waiting' ? null : !l.returns ? PASTE[id] : lost === it ? ADDRESS : null
   const open = () => {
-    host.store.set(OPENED, l!.expiresAt)
-    setTimeout(() => setOpenedOne(l!.expiresAt), 300)
+    host.store.set(OPENED, it)
+    setTimeout(() => setOpenedOne(it), 300)
   }
   return (
     <Step title={l?.state === 'finishing' ? 'Almost there' : `Connect ${brain.name}`} detail={bring?.detail}>
@@ -199,7 +201,7 @@ function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn: () => v
           {opened && !bring ? (
             <>
               <Waiting />
-              <Other onPress={() => setLost(l.expiresAt)}>The page didn’t load</Other>
+              <Other onPress={() => setLost(it)}>The page didn’t load</Other>
             </>
           ) : null}
         </>
