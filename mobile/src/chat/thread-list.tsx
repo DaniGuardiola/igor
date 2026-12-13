@@ -5,7 +5,7 @@ import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { View } from 'react-native'
 import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
-import Reanimated, { FadeIn, FadeOut, useAnimatedStyle, useReducedMotion, type SharedValue } from 'react-native-reanimated'
+import Reanimated, { FadeIn, FadeOut, useAnimatedStyle, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
@@ -18,12 +18,10 @@ import { ArrowDown } from '@ui/icons'
 import { Selectable } from '@ui/markdown'
 import { PhoneFrame } from './message-frame'
 
-/** where a message that was sent goes, under the header */
-const UNDER_TOP = 8
 /** under the last message */
 const END = 16
-/** of a message that's longer, this much stays in view over its answer */
-const SHOWN = 160
+/** a message may fill this much of the room; of a longer one only its end stays in view over the answer */
+const SHOWN = 0.6
 /** how far down "Reconnecting…" comes (../reconnecting.tsx): a message alone up there stands under it */
 const PILL = 28
 /** what was looked for stands this far from the top */
@@ -37,18 +35,20 @@ interface ThreadListProps {
   thread: ThreadController
   agent: Agent
   /** the composer's height: the messages end above it */
-  inset: SharedValue<number>
+  dock: number
   /** how much of that goes when the keyboard comes */
   keyboardOffset: number
   /** under the last message */
   end?: ReactElement | null
 }
 
-export function ThreadList({ thread, agent, inset, keyboardOffset, end }: ThreadListProps) {
+export function ThreadList({ thread, agent, dock, keyboardOffset, end }: ThreadListProps) {
   const { state, pending, found, latest, markRead, loadOlder, loadNewer } = thread
   const items = useTimeline(thread, agent.id)
   const list = useRef<LegendListRef>(null)
   const calm = useReducedMotion()
+  const inset = useSharedValue(dock)
+  useLayoutEffect(() => inset.set(dock), [inset, dock])
   const turns = useMemo(() => inTurns(items), [items])
   const indexOf = (id: string) => turns.findIndex((t) => t.items.some((i) => is(i, id)))
 
@@ -81,6 +81,11 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
     const opened = KeyboardEvents.addListener('keyboardDidShow', () => keepEnd())
     return () => opened.remove()
   }, [])
+  // now and then it misses that the composer is a line higher
+  useEffect(() => {
+    const soon = setTimeout(() => keepEnd(), 200)
+    return () => clearTimeout(soon)
+  }, [dock])
 
   const toEnd = async () => {
     await latest()
@@ -95,11 +100,17 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
   const [rising, setRising] = useState<string>()
   const isRising = !!rising || (!!sent && sent !== top?.id)
   useLayoutEffect(() => {
-    if (!sent) return
-    const covered = inset.get() + Math.max(0, KeyboardController.state().height - keyboardOffset)
-    setTop({ id: sent, height: list.current!.getState().scrollLength - covered - END - UNDER_TOP })
-    setRising(sent)
-  }, [sent, inset, keyboardOffset])
+    if (sent && sent !== top?.id) setRising(sent)
+  }, [sent, top])
+  useEffect(() => {
+    if (!rising) return
+    // by then the composer is as high as one line again
+    const soon = setTimeout(() => {
+      const covered = inset.get() + Math.max(0, KeyboardController.state().height - keyboardOffset)
+      setTop({ id: rising, height: list.current!.getState().scrollLength - covered - END })
+    }, 50)
+    return () => clearTimeout(soon)
+  }, [rising, inset, keyboardOffset])
   const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
 
   // ---- what was looked for ----
@@ -197,7 +208,8 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent'> {
 
 const TurnRow = memo(
   function TurnRow({ turn, thread, agent, height, onReady, found, onFound }: TurnRowProps) {
-    const [over, setOver] = useState(0)
+    const [said, setSaid] = useState(0)
+    const over = Math.max(0, said - height * SHOWN)
     const isUnderPill = useConnection() !== 'here' && !!height && turn.items.length === 1
     const isReady = useRef(false)
     const ys = useRef(new Map<string, number>())
@@ -224,7 +236,7 @@ const TurnRow = memo(
           <View
             key={item.key}
             onLayout={({ nativeEvent: { layout } }) => {
-              if (!i) setOver(Math.max(0, layout.height - SHOWN))
+              if (!i) setSaid(layout.height)
               ys.current.set(item.key, layout.y)
               look()
             }}
@@ -249,7 +261,7 @@ const More = ({ loading }: { loading: boolean }) => <View className="h-10 items-
 const Moving = withUniwind(Reanimated.View)
 
 /** the way to the end, over the composer */
-function Jump({ isNew, onPress, inset, keyboardOffset }: { isNew: boolean; onPress: () => void } & Pick<ThreadListProps, 'inset' | 'keyboardOffset'>) {
+function Jump({ isNew, onPress, inset, keyboardOffset }: { isNew: boolean; onPress: () => void; inset: SharedValue<number>; keyboardOffset: number }) {
   const above = useAnimatedStyle(() => ({ paddingBottom: inset.get() + 8 }))
   return (
     <KeyboardStickyView offset={{ opened: keyboardOffset }} pointerEvents="box-none" style={{ position: 'absolute', bottom: 0, alignSelf: 'center' }}>

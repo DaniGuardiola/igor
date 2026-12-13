@@ -43,7 +43,7 @@ export default function Connect() {
   return (
     <KeyboardAwareScrollView
       keyboardShouldPersistTaps="handled"
-      bottomOffset={96}
+      bottomOffset={152}
       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, paddingHorizontal: 24 }}
     >
       <View className="w-full max-w-[400px] self-center">

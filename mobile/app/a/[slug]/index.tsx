@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
-import Animated, { FadeIn, useSharedValue } from 'react-native-reanimated'
+import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
@@ -72,7 +72,7 @@ function Chat({ agent }: { agent: Agent }) {
 
   const insets = useSafeAreaInsets()
   const composer = useRef<ComposerHandle>(null)
-  const dock = useSharedValue(DOCK + insets.bottom)
+  const [dock, setDock] = useState(DOCK + insets.bottom)
   const ask = { agent, onSend: thread.send, onType: (text: string) => composer.current?.setText(text) }
   const running = state.running && !isHello(state)
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
@@ -92,7 +92,7 @@ function Chat({ agent }: { agent: Agent }) {
           <ThreadList
             thread={thread}
             agent={agent}
-            inset={dock}
+            dock={dock}
             keyboardOffset={insets.bottom}
             end={
               helloOnly ? (
@@ -110,8 +110,11 @@ function Chat({ agent }: { agent: Agent }) {
             <Spinner />
           </Animated.View>
         )}
+        {/* what's said goes under the header and the composer without an edge */}
+        <View pointerEvents="none" className="absolute inset-x-0 top-0 h-4 bg-linear-to-b from-background to-background/0" />
         <KeyboardStickyView offset={{ opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
-          <View onLayout={(e) => dock.set(e.nativeEvent.layout.height)} style={{ paddingBottom: insets.bottom + 8 }} className="bg-background px-3 pt-1">
+          <View pointerEvents="none" className="absolute inset-x-0 -top-4 h-4 bg-linear-to-t from-background to-background/0" />
+          <View onLayout={(e) => setDock(e.nativeEvent.layout.height)} style={{ paddingBottom: insets.bottom + 8 }} className="bg-background px-3 pt-1">
             <View className="w-full max-w-[640px] self-center">
               <Composer
                 ref={composer}

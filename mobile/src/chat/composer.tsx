@@ -24,6 +24,7 @@ interface ComposerProps {
 }
 
 const Moving = withUniwind(Reanimated.View)
+const Stop = ({ color }: { color?: string }) => <Square size={14} color={color} fill={color} />
 
 /** Where the owner writes. What's in it stays on this phone until it's sent. */
 export function Composer({ threadId, running, placeholder, onSend, onStop, ref }: ComposerProps) {
@@ -93,7 +94,7 @@ export function Composer({ threadId, running, placeholder, onSend, onStop, ref }
         />
         <View className="p-[7px]">
           {running && !canSend ? (
-            <Button size="icon" icon={stopping ? undefined : Square} loading={stopping} label="Stop" onPress={stop} />
+            <Button size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} />
           ) : (
             <Button size="icon" icon={ArrowUp} label="Send" onPress={send} disabled={!canSend} />
           )}
