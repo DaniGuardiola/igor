@@ -81,7 +81,8 @@ export interface ThreadsService {
   listTasks(agentId: string, limit?: number): Thread[]
   setStatus(id: string, status: Thread['status']): void
   messages(threadId: string, opts?: { before?: string; limit?: number }): { messages: Message[]; hasMore: boolean }
-  addMessage(m: Omit<Message, 'id' | 'createdAt'> & { externalId?: string | null }): Message
+  addMessage(m: Omit<Message, 'id' | 'createdAt'> & { id?: string; externalId?: string | null }): Message
+  findMessage(id: string): Message | null
   findByExternalId(externalId: string): Message | null
   /** append to the thread's event log + publish on the bus */
   appendEvent(threadId: string, runId: string | null, ev: AguiEvent): ThreadEvent
@@ -93,6 +94,8 @@ export interface ThreadsService {
 
 // ── conversation (the actor that runs brains) ───────────────────────────────
 export interface IncomingMessage {
+  /** its id, when the app that sends it made one (dedupe) */
+  id?: string
   text: string
   /** ids of uploaded files (file table) */
   fileIds?: string[]

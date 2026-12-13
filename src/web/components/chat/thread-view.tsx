@@ -192,7 +192,7 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
                   })}
                   {state.running && !state.live ? <WorkingIndicator activity={state.activity} /> : null}
                   {pending.map((p) => (
-                    <PendingBubble key={p.tempId} p={p} onRetry={() => thread.retry(p.tempId)} onDiscard={() => thread.discard(p.tempId)} />
+                    <PendingBubble key={p.id} p={p} onRetry={() => thread.retry(p.id)} onDiscard={() => thread.discard(p.id)} />
                   ))}
                 </div>
               </>

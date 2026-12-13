@@ -435,6 +435,19 @@ test('posting a message streams the run live and the stream cleans up after itse
   assert.equal((await api('POST', `/api/threads/${thread}/interrupt`)).json.ok, true)
 })
 
+test('the same message sent twice is one message', async () => {
+  const thread = `/api/threads/${agent.mainThreadId}/messages`
+  const count = async () => (await api('GET', thread)).json.messages.filter((m: any) => m.role === 'user').length
+  const before = await count()
+  const body = { id: 'm1abc234-x7k2p9', text: 'only once' }
+  const [a, b] = await Promise.all([api('POST', thread, body), api('POST', thread, body)])
+  assert.equal(a.json.id, body.id)
+  assert.deepEqual(b.json, a.json)
+  assert.equal(await count(), before + 1)
+  for (const id of ['short', 'With-Capitals', 'x'.repeat(65), '../../../etc']) assert.equal((await api('POST', thread, { id, text: 'x' })).status, 400, id)
+  await waitFor(() => !k.s.conversation.isRunning(agent.mainThreadId), 5000, 'the answer')
+})
+
 test('app events stream and unsubscribe', async () => {
   const before = (bus as any).ee.listenerCount('app')
   const got = readSse('/api/events', (fs) => fs.some((f) => f.data?.type === 'agents.changed'))

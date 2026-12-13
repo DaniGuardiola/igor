@@ -2,7 +2,7 @@
 // Mount it keyed by threadId; everything it opens is closed on unmount.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { UploadedFile } from '@shared/api'
-import type { Message, ThreadEvent } from '@shared/types'
+import type { ThreadEvent } from '@shared/types'
 import { api, humanError } from './api'
 import { host } from './host'
 import { openStream, type Stream, type StreamStatus } from './stream'
@@ -11,13 +11,12 @@ import { emptyThread, threadReducer } from '@shared/thread-reducer'
 const PAGE = 40
 
 export interface PendingMessage {
-  tempId: string
+  /** the message's, from the start */
+  id: string
   text: string
   files: UploadedFile[]
   status: 'sending' | 'failed' | 'sent'
   error?: string
-  /** the stored message once the server accepted it */
-  message?: Message
   createdAt: string
 }
 
@@ -131,36 +130,24 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
     return ids
   }, [state.messages, state.live?.interjections])
 
-  const visiblePending = useMemo(() => pending.filter((p) => !(p.message && knownIds.has(p.message.id))), [pending, knownIds])
+  const visiblePending = useMemo(() => pending.filter((p) => !knownIds.has(p.id)), [pending, knownIds])
 
   // Drop pending entries once the stream delivered them.
   useEffect(() => {
-    if (pending.some((p) => p.message && knownIds.has(p.message.id))) {
-      setPending((list) => list.filter((p) => !(p.message && knownIds.has(p.message.id))))
-    }
+    if (pending.some((p) => knownIds.has(p.id))) setPending((list) => list.filter((p) => !knownIds.has(p.id)))
   }, [knownIds, pending])
-
-  // If the stream is slow or down, show the accepted message anyway after a moment.
-  useEffect(() => {
-    const sent = pending.filter((p) => p.status === 'sent' && p.message)
-    if (sent.length === 0) return
-    const t = setTimeout(() => {
-      for (const p of sent) dispatch({ type: 'upsertMessage', message: p.message! })
-    }, 6000)
-    return () => clearTimeout(t)
-  }, [pending])
 
   const sendPending = useCallback(
     async (p: PendingMessage) => {
-      setPending((list) => list.map((x) => (x.tempId === p.tempId ? { ...x, status: 'sending', error: undefined } : x)))
+      setPending((list) => list.map((x) => (x.id === p.id ? { ...x, status: 'sending', error: undefined } : x)))
       try {
-        const message = await api.postMessage(threadId, { text: p.text, fileIds: p.files.map((f) => f.id) })
+        const message = await api.postMessage(threadId, { id: p.id, text: p.text, fileIds: p.files.map((f) => f.id) })
         const live = stateRef.current.live
         // While a turn is live, wait for the stream so the message lands where the agent took it.
         if (!live || live.status !== 'running') dispatch({ type: 'upsertMessage', message })
-        setPending((list) => list.map((x) => (x.tempId === p.tempId ? { ...x, status: 'sent', message } : x)))
+        setPending((list) => list.map((x) => (x.id === p.id ? { ...x, status: 'sent' } : x)))
       } catch (e) {
-        setPending((list) => list.map((x) => (x.tempId === p.tempId ? { ...x, status: 'failed', error: humanError(e) } : x)))
+        setPending((list) => list.map((x) => (x.id === p.id ? { ...x, status: 'failed', error: humanError(e) } : x)))
       }
     },
     [threadId],
@@ -169,7 +156,7 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
   const send = useCallback(
     (text: string, files: UploadedFile[] = []) => {
       const p: PendingMessage = {
-        tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
         text,
         files,
         status: 'sending',
@@ -182,15 +169,15 @@ export function useThread(threadId: string, opts: { agentId?: string; isMain?: b
   )
 
   const retry = useCallback(
-    (tempId: string) => {
-      const p = pending.find((x) => x.tempId === tempId)
+    (id: string) => {
+      const p = pending.find((x) => x.id === id)
       if (p) void sendPending(p)
     },
     [pending, sendPending],
   )
 
-  const discard = useCallback((tempId: string) => {
-    setPending((list) => list.filter((x) => x.tempId !== tempId))
+  const discard = useCallback((id: string) => {
+    setPending((list) => list.filter((x) => x.id !== id))
   }, [])
 
   const interrupt = useCallback(async () => {

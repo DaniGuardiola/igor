@@ -13,7 +13,7 @@ import { serve } from '@hono/node-server'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { ACCOUNTS, Flow, FlowStopped, LINKS, makeFlows, newLogin } from './mock-connect'
-import type { AgentAvatarOption, BrainLogin, CreateAgentInput, OwnerProfileInput, UpdateAgentInput } from '../../shared/api'
+import type { AgentAvatarOption, BrainLogin, CreateAgentInput, OwnerProfileInput, PostMessageInput, UpdateAgentInput } from '../../shared/api'
 import { npmPackage } from '../../shared/npm'
 import type {
   Agent,
@@ -630,8 +630,10 @@ app.get('/api/threads/:id/stream', (c) => {
 })
 app.post('/api/threads/:id/messages', async (c) => {
   const id = c.req.param('id')
-  const { text, fileIds } = (await c.req.json()) as { text: string; fileIds?: string[] }
+  const { id: messageId, text, fileIds } = (await c.req.json()) as PostMessageInput
   const t = log(id)
+  const before = t.messages.find((m) => m.id === messageId)
+  if (before) return c.json(before)
   const agent = agents.find((a) => a.mainThreadId === id)
   if (!agent) return c.json({ error: 'No such thread.' }, 404)
   const parts: MessagePart[] = []
@@ -640,7 +642,7 @@ app.post('/api/threads/:id/messages', async (c) => {
     if (f) parts.push({ type: 'file', fileId: fid, name: f.name, mime: f.mime, size: f.bytes.length })
   }
   if (text) parts.push({ type: 'text', text })
-  const message: Message = { id: nid('m'), threadId: id, role: 'user', parts, source: 'web', runId: null, createdAt: new Date().toISOString() }
+  const message: Message = { id: messageId ?? nid('m'), threadId: id, role: 'user', parts, source: 'web', runId: null, createdAt: new Date().toISOString() }
   t.messages.push(message)
   custom(id, null, 'igor.user_message', message)
   const brain = data.brains.find((b) => b.id === agent.brain)

@@ -81,6 +81,8 @@ export interface MessagesPage {
 }
 
 export interface PostMessageInput {
+  /** the message's id, when the app makes it (8 to 64 of a-z, 0-9 and -): sent again with the same one, it's still one message */
+  id?: string
   text: string
   fileIds?: string[]
 }
