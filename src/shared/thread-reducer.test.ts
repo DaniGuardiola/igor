@@ -384,6 +384,7 @@ test('malformed action events are ignored', () => {
   assert.equal(s.live?.parts.length ?? 0, 0)
   assert.ok(isHiddenTool('show_action'))
   assert.ok(isHiddenTool('mcp__igor__show_action'))
+  assert.ok(isHiddenTool('ToolSearch'))
   assert.ok(!isHiddenTool('update_profile'))
 })
 
