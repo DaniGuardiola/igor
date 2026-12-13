@@ -25,6 +25,8 @@ const END = 16
 const SHOWN = 160
 /** what was looked for stands this far from the top */
 const LOOKED_AT = 120
+/** these are always drawn: the way back to the end is short */
+const LAST = { bottom: 3 }
 /** this near to the end, it stays there */
 const NEAR = 0.1
 
@@ -69,7 +71,9 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
 
   const toEnd = async () => {
     await latest()
-    void list.current?.scrollToEnd({ animated: !calm })
+    const now = list.current?.getState()
+    // from far off there's nothing to see on the way
+    if (now) void list.current?.scrollToEnd({ animated: !calm && now.contentLength - now.scroll < 4 * now.scrollLength })
   }
 
   // ---- what they just sent rises to the top ----
@@ -117,6 +121,7 @@ export function ThreadList({ thread, agent, inset, keyboardOffset, end }: Thread
         extraData={[thread, agent, top, found]}
         estimatedItemSize={300}
         drawDistance={600}
+        alwaysRender={LAST}
         alignItemsAtEnd
         recycleItems={false}
         {...(opensAt !== null && opensAt >= 0 ? { initialScrollIndex: { index: opensAt, viewOffset: LOOKED_AT } } : { initialScrollAtEnd: true })}
