@@ -47,18 +47,26 @@ export function zoomByTouch() {
   let input: HTMLElement
   let fit: Fit = { width: 0, height: 0, pageWidth: 0, pageHeight: 0 }
   let at: Place = { scale: 1, x: 0, y: 0 }
+  /** where the picture is in its box */
+  let own = { x: 0, y: 0 }
 
   const show = (p: Place, smoothly = false) => {
     at = settle(p, fit)
     box.style.transition = smoothly && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .2s ease-out' : ''
-    box.style.transform = `translate(${at.x - input.offsetLeft * at.scale}px,${at.y - input.offsetTop * at.scale}px) scale(${at.scale})`
+    box.style.transform = `translate(${at.x - own.x * at.scale}px,${at.y - own.y * at.scale}px) scale(${at.scale})`
   }
 
   /** the last tap, as a part of the picture: what's typed goes there */
   let tapped: { x: number; y: number } | null = null
   const measure = () => {
     const was = fit
-    fit = { width: input.offsetWidth, height: input.offsetHeight, pageWidth: innerWidth, pageHeight: innerHeight }
+    // where it is by itself, to the fraction: half a pixel off is a black line once it's four times as big
+    box.style.transition = ''
+    box.style.transform = 'none'
+    const { left, top, width, height } = input.getBoundingClientRect()
+    const around = box.getBoundingClientRect()
+    own = { x: left - around.left, y: top - around.top }
+    fit = { width, height, pageWidth: innerWidth, pageHeight: innerHeight }
     if (!fit.width || !fit.height) return
     // another phone's side up, or the first picture: from the start. Only lower or higher: the keyboard
     if (fit.pageWidth !== was.pageWidth || fit.pageHeight === was.pageHeight || !was.width) return show({ scale: fit.pageHeight > fit.pageWidth ? closeUp(fit) : 1, x: 0, y: 0 })
