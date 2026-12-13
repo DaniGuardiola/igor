@@ -365,7 +365,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         p.timer = setTimeout(() => void flush(w.id), Math.max(restOf(w), Math.min(quiet, p.first + maxWait - Date.now())))
         saveBatch(w.id, { events: p.events, first: p.first })
       } else {
-        log.info(`watch ${w.id} matched: ${e.summary.slice(0, 100)}`)
+        log.info(`watch ${w.id} matched ${e.source}/${e.kind}`)
         const first = Date.now()
         pending.set(w.id, { watch: w, events: [e], first, timer: setTimeout(() => void flush(w.id), Math.max(restOf(w), quiet)) })
         saveBatch(w.id, { events: [e], first })
