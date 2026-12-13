@@ -64,8 +64,11 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
     }
   }, [letGo])
 
+  /** the end was asked for while it isn't here */
+  const isAwaited = useRef(false)
   const toEnd = useCallback((how: ScrollBehavior = 'instant') => {
     const el = scroller.current!
+    if (now.current.hasNewer) return void (isAwaited.current = true)
     stuck.current = true
     el.scrollTo({ top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : how })
   }, [])
@@ -94,6 +97,12 @@ export function useScroll({ end, hasNewer, found, onEnd }: Scrolled) {
     const glow = { backgroundColor: 'var(--brand-soft)', boxShadow: '0 0 0 8px var(--brand-soft)', borderRadius: '4px' }
     lit.animate([glow, { ...glow, offset: 0.6 }, { backgroundColor: 'transparent', boxShadow: '0 0 0 8px transparent', borderRadius: '4px' }], 1800)
   }, [isLoaded, found, toEnd])
+
+  useLayoutEffect(() => {
+    if (hasNewer || !isAwaited.current) return
+    isAwaited.current = false
+    toEnd()
+  }, [hasNewer, toEnd])
 
   // What was the first message stays where it is when there are others before it.
   const first = useRef<{ id: string; at: number } | null>(null)

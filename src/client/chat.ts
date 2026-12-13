@@ -48,6 +48,8 @@ export class Chat {
   private stream: Stream | null = null
   /** one per time it's shown: what an earlier one asked for doesn't count any more */
   private visit = {}
+  /** the messages are being read anew: more of the ones that are here has no use */
+  private isLoading = false
   private leftAt = 0
   /** the message to open at */
   private target: string | null = null
@@ -143,6 +145,7 @@ export class Chat {
     this.show()
     this.leftAt = Date.now()
     this.visit = {}
+    this.isLoading = false
     // it opens at its end the next time
     this.view = { ...this.view, found: null }
   }
@@ -154,17 +157,20 @@ export class Chat {
     this.stream?.close()
     this.stream = null
     this.queue = []
+    this.isLoading = true
     this.set({ loadError: null })
     void this.askWaiting()
     try {
       const page = await api.messages(this.id, target ? { around: target } : { limit: PAGE })
       if (visit !== this.visit) return
+      this.isLoading = false
       this.apply([{ type: 'reset', page }])
       if (target) this.find(target)
       this.seq = page.lastSeq
       if (!page.hasNewer) this.follow()
     } catch (e) {
       if (visit !== this.visit) return
+      this.isLoading = false
       if (target && e instanceof ApiError && e.status === 404) {
         this.target = null
         host.error('That message is gone.')
@@ -273,7 +279,7 @@ export class Chat {
 
   loadOlder = async () => {
     const { state, loadingOlder } = this.view
-    if (loadingOlder || !state.hasMore || !state.messages.length) return
+    if (this.isLoading || loadingOlder || !state.hasMore || !state.messages.length) return
     const visit = this.visit
     this.set({ loadingOlder: true })
     try {
@@ -288,7 +294,7 @@ export class Chat {
 
   loadNewer = async () => {
     const { state, loadingNewer } = this.view
-    if (loadingNewer || !state.hasNewer) return
+    if (this.isLoading || loadingNewer || !state.hasNewer) return
     const visit = this.visit
     this.set({ loadingNewer: true })
     try {

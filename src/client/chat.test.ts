@@ -366,10 +366,12 @@ test('it goes back to now without a gap, also when the message arrives before th
     return ask(url, init)
   }) as typeof fetch
   chat.send('hello')
+  // the list is scrolled to its end meanwhile
+  void chat.loadNewer()
   await pass(100)
   letGo()
   await pass(100)
-  assert.deepEqual(shown(), [...names(61, 100), posts[0].id])
+  assert.deepEqual([shown(), chat.look().state.hasNewer, streams.length], [[...names(61, 100), posts[0].id], false, 1])
 })
 
 test('what couldn’t be sent is still there after a reload, until it’s sent or thrown away', async () => {

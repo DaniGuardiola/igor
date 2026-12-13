@@ -125,7 +125,10 @@ export function ThreadView({ thread, threadId, agent, readOnly, empty, composerR
                 className="pointer-events-auto shadow-float"
                 aria-label={isNew ? 'Jump to latest, there’s something new' : 'Jump to latest'}
                 tooltip="Jump to latest"
-                onClick={() => (state.hasNewer ? void latest().then(() => toEnd()) : toEnd('smooth'))}
+                onClick={() => {
+                  void latest()
+                  toEnd('smooth')
+                }}
               >
                 <ArrowDown />
                 {isNew ? <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background bg-brand" /> : null}
