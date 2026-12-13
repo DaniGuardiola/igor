@@ -177,9 +177,29 @@ export function pullThroughApi(
   })
 }
 
+/**
+ * How many seconds a download still takes, at its speed over the last 20: shorter, and a download that comes in bursts
+ * says something else every second. null until that's known.
+ */
+export function pullClock() {
+  let startedAt: number | null = null
+  const seen: { at: number; bytes: number }[] = []
+  return (p: PullProgress, at: number): number | null => {
+    // what was here already counts as done at once, in the first moment
+    startedAt ??= at
+    if (at - startedAt < 1_000) return null
+    seen.push({ at, bytes: p.doneBytes })
+    while (seen.length > 2 && at - seen[1].at >= 20_000) seen.shift()
+    const ms = at - seen[0].at
+    const bytes = p.doneBytes - seen[0].bytes
+    if (!p.totalBytes || p.unpacking || ms < 5_000 || bytes <= 0) return null
+    return Math.round((Math.max(0, p.totalBytes - p.doneBytes) * ms) / bytes / 1_000)
+  }
+}
+
 /** "1.1 of 2.4 GB" */
 export function pullText(p: PullProgress): string {
-  if (p.unpacking) return 'unpacking'
+  if (p.unpacking) return 'Unpacking it'
   const gb = (n: number) => (n / 1e9).toFixed(1)
   return p.totalBytes ? `${gb(Math.min(p.doneBytes, p.totalBytes))} of ${gb(p.totalBytes)} GB` : `${gb(p.doneBytes)} GB so far`
 }

@@ -11,7 +11,7 @@ import { getDb } from '../db'
 import { createScheduler } from '../scheduler/scheduler'
 import { settings, updateSettings } from '../config'
 import { startHttp } from './server'
-import { startLocalView, viewUrlFor } from './view'
+import { startLocalView, viewFor, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { signInLink, takeCode } from './sign-in-link'
@@ -234,6 +234,7 @@ test('the live view is not served on igor’s host', async () => {
 })
 
 test('on this Mac the live view has a port of its own, with the local key', async () => {
+  const from = (host: string) => (name: string) => (name === 'host' ? host : undefined)
   const view = (await startLocalView(k.s, 0))!
   const port = (view.address() as AddressInfo).port
   const get = async (p: string, headers: Record<string, string> = {}) => (await fetch(`http://127.0.0.1:${port}${p}`, { headers, redirect: 'manual' })).status
@@ -251,6 +252,7 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     const st = (host: string, extra = {}) => api('GET', '/api/computer', undefined, { host, ...extra }).then((r) => r.json.viewUrl)
     assert.equal(await st('localhost:7420'), `http://localhost:${port}/computer/`)
     assert.equal(await st('igor.example.org', { ...NOKEY, 'cf-access-jwt-assertion': await signToken() }), `https://${VIEW}/computer/`)
+    assert.equal(viewFor(from('localhost:7420')).noView, null)
 
     // a taken port costs the Screen tab, not igor
     assert.equal(await startLocalView(k.s, port), null)
@@ -264,6 +266,8 @@ test('on this Mac the live view has a port of its own, with the local key', asyn
     null,
     'nothing to embed, instead of a page that is not there',
   )
+  assert.equal(viewFor(from('localhost:7420')).noView, 'port')
+  assert.equal(viewFor(from('igor.example.org')).noView, 'address')
   updateSettings({ computer: { viewOrigin: `https://${VIEW}` } })
 })
 

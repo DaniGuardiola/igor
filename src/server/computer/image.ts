@@ -4,7 +4,8 @@
 // when idle). Docker is injected, so the decisions are tested without it.
 import type { RunOptions, RunResult } from './docker'
 import { IMAGE_NAME } from './image-hash'
-import { pullText, type PullProgress } from './pull'
+import { pullClock, pullText, type PullProgress } from './pull'
+import { LOG_SAYS_WHY } from './vm'
 
 /** local repository of the computer images: igor-computer:<sha12>, igor-computer:previous */
 export const LOCAL_REPO = IMAGE_NAME
@@ -45,6 +46,8 @@ export interface ImageState {
   progress: string | null
   /** how much of the download is done, 0–1; null when that isn't known */
   fraction: number | null
+  /** how long the download still takes */
+  secondsLeft: number | null
   /** why the last attempt failed (shown until an attempt succeeds) */
   error: string | null
   /** something the owner should know that isn't a failure (waiting for the prebuilt image, can't pull it) */
@@ -206,14 +209,14 @@ export function testFailure(stdout: string, stderr = ''): string {
 
 export function createImageManager(d: ImageDeps) {
   const now = () => d.now?.() ?? Date.now()
-  const state: ImageState = { current: d.getCurrent(), desired: null, previous: false, phase: 'idle', progress: null, fraction: null, error: null, notice: null, heldBack: null }
+  const state: ImageState = { current: d.getCurrent(), desired: null, previous: false, phase: 'idle', progress: null, fraction: null, secondsLeft: null, error: null, notice: null, heldBack: null }
   let job: Promise<ImageState> | null = null
   const repo = () => (typeof d.imageRepo === 'function' ? d.imageRepo() : d.imageRepo)
   const sleep = (ms: number) => (d.sleep ? d.sleep(ms) : new Promise<void>((r) => setTimeout(r, ms)))
 
   const set = (patch: Partial<ImageState>) => {
-    // the fraction belongs to one progress line
-    Object.assign(state, 'progress' in patch ? { fraction: null, ...patch } : patch)
+    // these belong to one progress line
+    Object.assign(state, 'progress' in patch ? { fraction: null, secondsLeft: null, ...patch } : patch)
     d.onChange()
   }
 
@@ -222,13 +225,14 @@ export function createImageManager(d: ImageDeps) {
     let shownAt = 0
     let shown = ''
     let logged = 0
+    const clock = pullClock()
     return (p: PullProgress) => {
       const text = pullText(p)
       if (text === shown || (now() - shownAt < PROGRESS_EVERY_MS && !p.unpacking)) return
       shownAt = now()
       shown = text
-      const fraction = p.totalBytes ? Math.min(1, p.doneBytes / p.totalBytes) : null
-      set({ progress: text, fraction })
+      const fraction = p.totalBytes && !p.unpacking ? Math.min(1, p.doneBytes / p.totalBytes) : null
+      set({ progress: text, fraction, secondsLeft: clock(p, now()) })
       const quarter = Math.floor((fraction ?? 0) * 4)
       if (p.unpacking) d.log.info('downloaded the computer image; unpacking it')
       else if (quarter > logged) {
@@ -266,7 +270,7 @@ export function createImageManager(d: ImageDeps) {
       const detail = r.timedOut ? 'the download timed out' : lastLine(r.stderr || r.stdout)
       if (why === 'network' && attempt < PULL_ATTEMPTS && !d.stopping?.()) {
         d.log.info(`pulling ${remote} failed (${detail}); trying again`)
-        set({ progress: `retrying (${detail.slice(0, 80)})` })
+        set({ progress: 'Trying the download again' })
         await sleep(attempt * 20_000)
         continue
       }
@@ -288,7 +292,10 @@ export function createImageManager(d: ImageDeps) {
       set({ notice: null })
       return { error: null, pulled: true }
     }
-    if (d.canBuild === false) return { error: downloadFailure(p.why, p.detail), pulled: false }
+    if (d.canBuild === false) {
+      d.log.warn(`couldn't download the computer image (${p.why}): ${p.detail}`)
+      return { error: downloadFailure(p.why, p.detail), pulled: false }
+    }
     const remote = remoteRef(repo(), hash)
     if (p.why === 'missing') {
       let u = d.store.get<Unpublished>(K_UNPUBLISHED)
@@ -300,7 +307,7 @@ export function createImageManager(d: ImageDeps) {
       if (!force && left > 0) {
         d.log.info(`${remote} isn't published yet; waiting for it (building it here in ${Math.ceil(left / 60_000)} min if it doesn't come)`)
         set({
-          notice: `The prebuilt image for this version isn't published yet (it is built after each change); igor waits for it, and builds it on this Mac if it hasn't come in ${formatMinutes(left)}.`,
+          notice: `The prebuilt image for this version isn’t published yet (it is built after each change); igor waits for it, and builds it on this Mac if it hasn’t come in ${formatMinutes(left)}.`,
         })
         return 'wait'
       }
@@ -309,7 +316,7 @@ export function createImageManager(d: ImageDeps) {
     } else if (p.why === 'denied') {
       d.log.warn(`can't pull ${remote} (${p.detail}): the package is private or doesn't exist; building it here`)
       set({
-        notice: `Can't download the prebuilt image from ${repo()} (access denied: the package is private, or nothing is published there), so it is built on this Mac. Make the package public, or set computer.imageRepo in settings.json to where your images are published.`,
+        notice: `Can’t download the prebuilt image from ${repo()} (access denied: the package is private, or nothing is published there), so it is built on this Mac. Make the package public, or set computer.imageRepo in settings.json to where your images are published.`,
       })
     } else {
       d.log.info(`no prebuilt image (${p.why}: ${p.detail}); building it here`)
@@ -336,7 +343,8 @@ export function createImageManager(d: ImageDeps) {
       },
     })
     if (r.code === 0) return null
-    return `building the image failed: ${lastLine(r.stderr || r.stdout)}`
+    d.log.warn(`building ${tag} failed: ${lastLine(r.stderr || r.stdout)}`)
+    return 'It couldn’t be built on this Mac.'
   }
 
   async function test(tag: string, quick: boolean): Promise<string | null> {
@@ -354,7 +362,8 @@ export function createImageManager(d: ImageDeps) {
       { quick },
     )
     if (r.code === 0) return null
-    return `the new image failed its tests: ${testFailure(r.stdout, r.stderr)}`
+    d.log.warn(`${tag} failed its tests: ${testFailure(r.stdout, r.stderr)}`)
+    return 'It didn’t pass its check.'
   }
 
   async function prune(keep: string[]) {
@@ -446,8 +455,8 @@ export function createImageManager(d: ImageDeps) {
       set({ phase: 'checking', progress: null })
       job = check(force)
         .catch((e) => {
-          const error = e instanceof Error ? e.message : String(e)
-          set({ error })
+          d.log.warn(`the computer image couldn't be checked: ${e instanceof Error ? e.message : String(e)}`)
+          set({ error: LOG_SAYS_WHY })
           return { ...state }
         })
         .finally(() => {
@@ -488,9 +497,10 @@ export type ImageManager = ReturnType<typeof createImageManager>
 
 /** why there's no image, where it can only be downloaded */
 export function downloadFailure(why: PullFailure, detail: string): string {
-  if (why === 'network') return `the computer couldn't be downloaded (${detail}). Check this Mac's internet connection; igor tries again by itself.`
-  if (why === 'missing') return "the computer for this version of igor isn't available to download yet. igor tries again by itself."
-  return `the computer couldn't be downloaded: ${detail}`
+  if (why === 'network') return 'It couldn’t be downloaded. Check this Mac’s internet connection.'
+  if (why === 'missing') return 'It isn’t available for this version of igor yet.'
+  if (/no space left on device/i.test(detail)) return 'There isn’t enough free space to download it.'
+  return 'It couldn’t be downloaded.'
 }
 
 function formatMinutes(ms: number): string {

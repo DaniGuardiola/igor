@@ -8,7 +8,7 @@ import type { FileVersion } from '@shared/types'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button } from '@web/components/ui/button'
 import { Confirm } from '@web/components/ui/dialog'
-import { Empty, Skeleton } from '@web/components/ui/misc'
+import { Empty, LoadError, Skeleton } from '@web/components/ui/misc'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@client/api'
 import { keys, useAgents } from '@client/queries'
@@ -29,18 +29,8 @@ export function FileHistoryView({ path, onReverted }: { path: string; onReverted
         <Skeleton className="h-12" />
       </div>
     )
-  if (history.error)
-    return (
-      <Empty title="Couldn't load the history" className="pt-16">
-        {humanError(history.error)}
-      </Empty>
-    )
-  if (!history.data?.available || versions.length === 0)
-    return (
-      <Empty icon={<History />} title="No history yet" className="pt-16">
-        Changes show up here about half a minute after they're made.
-      </Empty>
-    )
+  if (history.error) return <LoadError text={humanError(history.error)} onRetry={() => void history.refetch()} loading={history.isFetching} className="h-full justify-center" />
+  if (!history.data?.available || versions.length === 0) return <Empty icon={<History />} title="No history yet" className="h-full justify-center" />
   const selected = versions.find((v) => v.commit === commit) ?? versions[0]
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
@@ -131,7 +121,7 @@ function VersionDiff({ path, version, latest, onReverted }: { path: string; vers
         open={confirm}
         onOpenChange={setConfirm}
         title="Go back to this version?"
-        description="The file gets this version's text. What's there now stays in the history, so you can come back to it."
+        description="What’s there now stays in the history."
         confirmLabel="Go back"
         loading={busy}
         onConfirm={revert}

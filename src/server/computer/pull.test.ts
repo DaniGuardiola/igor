@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { classifyPullError } from './image'
-import { layerSizes, parseRef, pullText, pullThroughApi, PullTracker, type PullProgress } from './pull'
+import { layerSizes, parseRef, pullClock, pullText, pullThroughApi, PullTracker, type PullProgress } from './pull'
 
 const A = 'aaaaaaaaaaaa'
 const B = 'bbbbbbbbbbbb'
@@ -97,4 +97,27 @@ test('pullThroughApi streams progress; failures read like the CLI’s', async ()
   daemon.closeAllConnections()
   await new Promise((r) => daemon.close(r))
   fs.rmSync(dir, { recursive: true })
+})
+
+test('the time left is the average of the last 20 seconds: it goes down evenly while a throttled download comes in bursts', () => {
+  const left = pullClock()
+  const totalBytes = 2.4e9
+  const at = (doneBytes: number, s: number, unpacking = false) => left({ doneBytes, totalBytes, unpacking }, s * 1_000)
+  // a retry: half of it is here from the first moment, and says nothing about the speed
+  let done = 1.2e9
+  assert.equal(at(0, 0), null)
+  const said: number[] = []
+  // 5 MB/s, all of it in one second of every four
+  for (let s = 1; s <= 120; s++) {
+    if (s % 4 === 0) done += 20e6
+    const n = at(done, s)
+    if (s < 6) assert.equal(n, null, 'too early to tell')
+    else if (s > 20) said.push(n! - (totalBytes - done) / 5e6)
+  }
+  assert.ok(Math.max(...said.map(Math.abs)) < 40, `within 40 s of ~220 (${Math.max(...said.map(Math.abs))})`)
+  // twice as slow: there within 20 seconds
+  for (let s = 121; s <= 145; s++) at((done += 2.5e6), s)
+  assert.ok(Math.abs(at((done += 2.5e6), 146)! - (totalBytes - done) / 2.5e6) < 20)
+  assert.equal(at(totalBytes, 147, true), null)
+  assert.equal(pullClock()({ doneBytes: 1e9, totalBytes: null, unpacking: false }, 0), null)
 })

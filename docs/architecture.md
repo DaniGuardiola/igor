@@ -343,7 +343,12 @@ Desktop streamed by Selkies on container port 3000, `SUBFOLDER=/computer/`, prox
 WebSocket) on an origin of its own (`http/view.ts`): `http://localhost:7430/computer/` on the Mac
 (`computer.viewPort`, with the local key) and `https://<computer.viewHost>/computer/` behind Access.
 Whoever watches, the screen stays 1440x900 at 96 DPI. Selkies' own drawer is off; igor adds a keyboard and a
-paste button to its page on touch screens (`computer/view-extras.ts`).
+paste button to its page on touch screens (`computer/view-extras.ts`), and zoom: two fingers are igor's, one finger is
+Selkies' (`computer/view-zoom.ts`). That scales Selkies' container with a CSS transform, which works because its client
+reads where the picture is on the page for every touch.
+
+A start that failed is `ComputerStatus.failed` with the reason in `detail`, until the owner or a later try gets further. The reasons are
+igor's own words; what Docker, Colima or a test said is in the log.
 
 The agent works in the computer natively (its harness runs there: shell, files, the `browser` wrapper
 around agent-browser, screenshots with `import -window root` + reading the image). igor adds one tool:

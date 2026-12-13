@@ -25,14 +25,14 @@ export function computerRoutes(api: Hono, s: Services) {
     try {
       return c.json(withView(c, await s.computer.rollback()))
     } catch (e) {
-      throw new HttpError(409, (e as Error)?.message || "Couldn't go back to the previous computer image.")
+      throw new HttpError(409, (e as Error)?.message || 'Couldn’t go back to the previous computer image.')
     }
   })
   api.post('/computer/apply-vm-config', async (c) => {
     try {
       return c.json(withView(c, await s.computer.applyVmConfig()))
     } catch (e) {
-      throw new HttpError(409, (e as Error)?.message || "Couldn't apply the VM settings.")
+      throw new HttpError(409, (e as Error)?.message || 'Couldn’t apply the VM settings.')
     }
   })
   api.get('/takeovers/:token', (c) => {

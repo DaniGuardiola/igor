@@ -1,160 +1,151 @@
-import { Tooltip } from '@web/components/ui/tooltip'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useParams } from '@tanstack/react-router'
-import { Check, ChevronDown, ChevronUp, Hand, Keyboard, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useState } from 'react'
+import { Link, useCanGoBack, useParams, useRouter } from '@tanstack/react-router'
+import { motion } from 'motion/react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import type { Takeover } from '@shared/types'
+import type { Agent, Takeover } from '@shared/types'
+import { ComputerSetupCard } from '@web/components/computer/computer-setup'
+import { LiveView, NoView, useAboveKeyboard } from '@web/components/computer/view'
 import { AgentAvatar } from '@web/components/ui/avatar'
 import { Button, buttonVariants } from '@web/components/ui/button'
-import { NO_VIEW, VIEW_FRAME } from '@web/components/computer/view'
 import { Reconnecting } from '@web/components/shell/reconnecting'
-import { Logo } from '@web/components/shell/logo'
 import { LoadError } from '@web/components/ui/misc'
-import { useThemeColor } from '@web/lib/theme'
 import { api, ApiError, humanError } from '@client/api'
+import { cn } from '@client/format'
 import { keys, useAgents, useComputer } from '@client/queries'
+import { useTitle } from '@web/lib/title'
 import { Splash } from './index-redirect'
 
-/** Full-screen live view for lending a hand (the link sent on Matrix). Built for phones first. */
+/** The computer's screen to lend an assistant a hand: from the chat, or from a link sent elsewhere. Made for phones first. */
 export function TakeoverPage() {
+  useTitle('Take over')
   const { token } = useParams({ from: '/takeover/$token' })
-  const qc = useQueryClient()
   const takeover = useQuery({ queryKey: keys.takeover(token), queryFn: () => api.takeover(token), refetchInterval: 10_000 })
-  const computer = useComputer()
   const agents = useAgents()
-  const [busy, setBusy] = useState<'done' | 'cant' | null>(null)
-  const [collapsed, setCollapsed] = useState(false)
-  const [finished, setFinished] = useState<Takeover['status'] | null>(null)
-
-  const gone = takeover.error instanceof ApiError && takeover.error.status === 404
-  useThemeColor(takeover.data && !gone && !finished ? '#0e0e0e' : null)
-
-  if (gone) return <Finished title="This link doesn’t work anymore" body={humanError(takeover.error)} />
-  if (!takeover.data && takeover.error)
-    return (
-      <div className="flex min-h-dvh flex-col justify-center">
-        <LoadError text={humanError(takeover.error)} onRetry={takeover.refetch} loading={takeover.isFetching} />
-      </div>
-    )
-  if (!takeover.data) return <Splash />
-
+  const [answered, setAnswered] = useState<'done' | 'cant' | null>(null)
   const t = takeover.data
-  const agent = agents.data?.find((a) => a.id === t.agentId)
+  const agent = agents.data?.find((a) => a.id === t?.agentId)
   const name = agent?.name ?? 'Your assistant'
-  const status = finished ?? t.status
 
-  if (status === 'done' || status === 'cancelled') {
-    return (
-      <Finished
-        title={status === 'done' ? `Thanks. ${name} takes it from here.` : 'This takeover is over'}
-        body={status === 'done' ? 'You can close this page.' : `${name} doesn't need your hands anymore.`}
-        agent={agent ? { name: agent.name, avatar: agent.avatar, slug: agent.slug } : undefined}
-      />
+  if (answered) return <Answered how={answered} name={name} agent={agent} />
+  if (!t)
+    return !takeover.error ? (
+      <Splash />
+    ) : takeover.error instanceof ApiError && takeover.error.status === 404 ? (
+      <Ending title="This link doesn’t work anymore" />
+    ) : (
+      <LoadError text={humanError(takeover.error)} onRetry={() => void takeover.refetch()} loading={takeover.isFetching} className="h-dvh justify-center" />
     )
-  }
+  if (t.status === 'done' || t.status === 'cancelled') return <Ending title={`${name} doesn’t need you here anymore`} agent={agent} />
+  return <AtTheComputer takeover={t} token={token} name={name} agent={agent} onAnswered={setAnswered} />
+}
 
-  const finish = async (outcome: 'done' | 'cant') => {
-    setBusy(outcome)
+function AtTheComputer({ takeover: t, token, name, agent, onAnswered }: { takeover: Takeover; token: string; name: string; agent: Agent | undefined; onAnswered: (how: 'done' | 'cant') => void }) {
+  const qc = useQueryClient()
+  const { data: c, error, refetch, isFetching } = useComputer(5_000)
+  const [busy, setBusy] = useState<'done' | 'cant' | null>(null)
+  const [whole, setWhole] = useState(false)
+  const aboveKeyboard = useAboveKeyboard()
+  const viewUrl = c?.state === 'running' ? c.viewUrl : null
+
+  const finish = async (how: 'done' | 'cant') => {
+    setBusy(how)
     try {
-      const updated = await api.finishTakeover(token, outcome)
-      qc.setQueryData(keys.takeover(token), updated)
+      qc.setQueryData(keys.takeover(token), await api.finishTakeover(token, how))
       void qc.invalidateQueries({ queryKey: keys.computer })
-      setFinished(updated.status === 'requested' || updated.status === 'active' ? 'done' : updated.status)
+      onAnswered(how)
     } catch (e) {
       toast.error(humanError(e))
-    } finally {
       setBusy(null)
     }
   }
 
-  // The live view lives on its own origin (ComputerStatus.viewUrl, absolute).
-  const viewUrl = computer.data?.viewUrl || null
-
   return (
-    <div className="below-lights fixed inset-0 flex flex-col bg-[#0e0e0e]">
-      {viewUrl ? (
-        <iframe src={viewUrl} title="The assistants' computer" className="min-h-0 w-full flex-1 border-0" {...VIEW_FRAME} />
-      ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-[14px] text-white/60">
-          <p className="max-w-md px-6 text-center">{computer.error ? humanError(computer.error) : computer.data ? NO_VIEW : 'Connecting to the computer…'}</p>
-        </div>
-      )}
-      <Reconnecting className="absolute inset-x-0 bottom-[max(16px,env(safe-area-inset-bottom))]" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-[max(10px,env(safe-area-inset-top))]">
-        <motion.div
-          layout
-          initial={{ y: -20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="pointer-events-auto w-full max-w-[560px] overflow-hidden rounded-[22px] border border-white/10 bg-[oklch(0.2_0.004_80/0.88)] text-white shadow-pop backdrop-blur-xl"
+    // the bar is where the hand is: below for a thumb, above with a mouse
+    <div className="below-lights fixed inset-0 flex flex-col bg-background pointer-coarse:flex-col-reverse" style={aboveKeyboard}>
+      <div className="flex shrink-0 items-center gap-2 border-y border-t-transparent bg-background px-3 py-2 pointer-coarse:border-t-border pointer-coarse:border-b-transparent pointer-coarse:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <button
+          type="button"
+          aria-expanded={whole}
+          onClick={() => setWhole(!whole)}
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left text-[13.5px] leading-snug outline-none focus-visible:ring-[3px] focus-visible:ring-ring pointer-coarse:min-h-11"
         >
-          <div className="flex items-center gap-3 px-3 py-2.5">
-            <AgentAvatar name={name} src={agent?.avatar} size={30} />
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 text-[13.5px] font-semibold">
-                <Hand className="size-3.5 text-[oklch(0.78_0.12_50)]" /> {name} needs your hands
-              </p>
-              {collapsed ? null : <p className="text-[13px] leading-snug text-white/70">{t.reason}</p>}
-            </div>
-            <Tooltip label={collapsed ? 'Show details' : 'Make smaller'}>
-              <button
-                type="button"
-                aria-label={collapsed ? 'Show details' : 'Make smaller'}
-                onClick={() => setCollapsed((c) => !c)}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
-              >
-                {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
-              </button>
-            </Tooltip>
+          <AgentAvatar name={name} src={agent?.avatar} size={28} />
+          <span className={cn('min-w-0 flex-1', whole ? 'max-h-[30dvh] overflow-y-auto break-words' : 'truncate')}>{t.reason}</span>
+        </button>
+        <Button variant="ghost" onClick={() => void finish('cant')} loading={busy === 'cant'} disabled={!!busy} className="shrink-0 text-muted-foreground pointer-coarse:h-11">
+          Can’t
+        </Button>
+        <Button onClick={() => void finish('done')} loading={busy === 'done'} disabled={!!busy} className="shrink-0 pointer-coarse:h-11">
+          Done
+        </Button>
+      </div>
+      <div className={cn('relative min-h-0 flex-1 pointer-coarse:mt-[env(safe-area-inset-top)]', viewUrl && 'bg-[#101010]')}>
+        {viewUrl ? (
+          <LiveView url={viewUrl} />
+        ) : c?.state === 'running' ? (
+          <NoView status={c} />
+        ) : c ? (
+          <div className="flex h-full items-center justify-center px-4">
+            <ComputerSetupCard status={c} className="w-full max-w-sm" />
           </div>
-          <AnimatePresence initial={false}>
-            {collapsed ? null : (
-              <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
-                <div className="flex items-center gap-2 border-t border-white/10 px-3 py-2.5">
-                  <p className="hidden flex-1 items-center gap-1.5 text-[12px] text-white/55 sm:flex">
-                    <Keyboard className="size-3.5" /> Click into the view to type.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-white/80 hover:bg-white/10 hover:text-white max-sm:flex-1"
-                    onClick={() => finish('cant')}
-                    loading={busy === 'cant'}
-                    disabled={!!busy}
-                  >
-                    {busy === 'cant' ? null : <X />} Can't do it
-                  </Button>
-                  <Button size="sm" className="bg-white text-[#1a1a19] hover:bg-white/90 max-sm:flex-1" onClick={() => finish('done')} loading={busy === 'done'} disabled={!!busy}>
-                    {busy === 'done' ? null : <Check strokeWidth={2.5} />} Done
-                  </Button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+        ) : error ? (
+          <LoadError text={humanError(error)} onRetry={() => void refetch()} loading={isFetching} className="h-full justify-center" />
+        ) : null}
+        <Reconnecting className="absolute inset-x-0 bottom-4" />
       </div>
     </div>
   )
 }
 
-function Finished({ title, body, agent }: { title: string; body: string; agent?: { name: string; avatar: string | null; slug: string } }) {
+/** Thanks, and back to where you came from; a link from elsewhere ends here. */
+function Answered({ how, name, agent }: { how: 'done' | 'cant'; name: string; agent: Agent | undefined }) {
+  const router = useRouter()
+  const canGoBack = useCanGoBack()
+  // only as it was when the page opened: going back changes it
+  const [back] = useState(canGoBack)
+  useEffect(() => {
+    if (!back) return
+    const t = setTimeout(() => router.history.back(), how === 'done' ? 1_500 : 0)
+    return () => clearTimeout(t)
+  }, [back, how, router])
+  if (back && how === 'cant') return null
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-      {agent ? <AgentAvatar name={agent.name} src={agent.avatar} size={56} /> : <Logo className="size-12" />}
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 text-[15px] text-muted-foreground">{body}</p>
-      </div>
-      {agent ? (
-        <Link to="/a/$slug" params={{ slug: agent.slug }} className={buttonVariants({ variant: 'outline' })}>
-          Back to {agent.name}
-        </Link>
-      ) : (
-        <Link to="/" className={buttonVariants({ variant: 'outline' })}>
-          Open igor
-        </Link>
-      )}
+    <Ending title={back ? undefined : how === 'done' ? `Thanks. ${name} takes it from here.` : `Alright. ${name} knows.`} agent={agent}>
+      {how === 'done' ? (
+        <svg viewBox="0 0 64 64" className="size-16 text-success" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Done">
+          <motion.circle cx="32" cy="32" r="28" strokeWidth="3" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: 'easeOut' }} />
+          <motion.path
+            d="M21 33l8 8 15-17"
+            strokeWidth="4"
+            initial={{ pathLength: 0, opacity: 0 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={{ duration: 0.25, delay: 0.2, ease: 'easeOut' }}
+          />
+        </svg>
+      ) : undefined}
+    </Ending>
+  )
+}
+
+function Ending({ title, agent, children }: { title?: string; agent?: Agent; children?: ReactNode }) {
+  return (
+    <div role="status" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
+      {children ?? (agent ? <AgentAvatar name={agent.name} src={agent.avatar} size={56} /> : null)}
+      {title ? (
+        <>
+          <h1 className="text-[22px] font-semibold tracking-tight text-balance">{title}</h1>
+          {agent ? (
+            <Link to="/a/$slug" params={{ slug: agent.slug }} className={buttonVariants({ variant: 'outline' })}>
+              Open the chat
+            </Link>
+          ) : (
+            <Link to="/" className={buttonVariants({ variant: 'outline' })}>
+              Open igor
+            </Link>
+          )}
+        </>
+      ) : null}
     </div>
   )
 }

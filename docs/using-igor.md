@@ -102,10 +102,13 @@ The assistants have their own Linux desktop with Chrome, signed in to whatever y
 They use it for whatever no connector covers: booking forms, shops, portals.
 
 - When they hit something only you can do (a captcha, a code on your phone, a login), you get a
-  link. Open it, do the bit, press Done, and they carry on. To open it from your phone, set up
-  [a web address](phone.md#a-web-address).
+  link. Open it, do the bit, press **Done**, and they carry on. **Can't** tells them to find another way. To open it
+  from your phone, set up [a web address](phone.md#a-web-address).
+- On a phone, two fingers zoom the screen and move it around, and tapping twice goes in or back out. The two buttons in the
+  corner type and paste.
 - You can watch or use the computer any time from the Computer page: its screen, a terminal, its
-  files (with the history of every change) and its health.
+  files (with the history of every change) and its health, where its updates are.
+- The first start downloads 2.4 GB. If the computer couldn't start, the page says why, and **Try again** goes on from there.
 - They never buy, pay or send anything as you in the browser without your go-ahead for that
   exact thing.
 

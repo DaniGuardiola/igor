@@ -93,6 +93,7 @@ import {
   socketPathProblem,
   type VmConfig,
   vmDifferences,
+  LOG_SAYS_WHY,
   vmFailure,
   vmMemoryGiB,
 } from './vm'
@@ -127,6 +128,12 @@ export function nightlyWindow(at: Date, timeZone: string): { inWindow: boolean; 
 
 /** A failure with a message fit for the owner / the agent. */
 class ComputerError extends Error {}
+
+/** what a program said is for the log: the owner can't do anything with it */
+function unexplained(said: string): ComputerError {
+  log.warn(said)
+  return new ComputerError(LOG_SAYS_WHY)
+}
 
 const TOOLS_MISSING = IS_APP
   ? 'Part of igor is missing from this app. Download igor again and replace the one you have.'
@@ -189,6 +196,7 @@ export function createComputer(s: Services): ComputerService {
   let phase = ''
   /** the part of the start/update in progress that `phase` belongs to */
   let step: ComputerSetupStep = 'vm'
+  /** why the last start or update failed: until the next one downloads something or has it running, or the owner asks again */
   let lastError: string | null = null
   let cdpOk = false
   let cdpFailures = 0
@@ -249,8 +257,15 @@ export function createComputer(s: Services): ComputerService {
   /** the start/update in progress, for the progress shown while igor is set up */
   const setup = (): ComputerSetup => {
     if (step !== 'download') return { step, fraction: null, progress: null, secondsLeft: null }
-    const img = images.state()
-    return { step: SETUP_STEPS[img.phase], fraction: img.fraction, progress: img.progress, secondsLeft: null }
+    const { phase, fraction, progress, secondsLeft } = images.state()
+    return { step: SETUP_STEPS[phase], fraction, progress, secondsLeft }
+  }
+
+  /** the next part of a start or update */
+  const enter = (next: ComputerSetupStep, what: string) => {
+    step = next
+    phase = what
+    changed()
   }
 
   /** the download through Docker's API (it says how far it is), or with the CLI where that can't work */
@@ -278,7 +293,10 @@ export function createComputer(s: Services): ComputerService {
     getCurrent: () => settings().computer.image,
     setCurrent: (tag) => updateSettings({ computer: { image: tag } }),
     store: { get: kvGet, set: kvSet },
-    onChange: changed,
+    onChange: () => {
+      if (ensuring && images.state().phase !== 'checking' && images.state().phase !== 'idle') lastError = null
+      changed()
+    },
     log,
   })
 
@@ -367,22 +385,20 @@ export function createComputer(s: Services): ComputerService {
     const profile = settings().computer.colimaProfile
     if (toolsMissing()) throw new ComputerError(TOOLS_MISSING)
     const tooLong = socketPathProblem(profile)
-    if (tooLong) throw new ComputerError(`The computer can't start: ${tooLong}`)
+    if (tooLong) throw new ComputerError(tooLong)
     const existing = readProfileConfig(profile)
     let r
     if (!existing) {
       // fresh install: create the VM, sized for this Mac, sharing only igor's folders
       const want = desiredVmConfig()
-      phase = `Creating the Linux VM (${want.cpus} CPUs, ${want.memoryGiB} GiB)`
-      changed()
+      enter('vm', `Creating the Linux VM (${want.cpus} CPUs, ${want.memoryGiB} GiB)`)
       ensureMountDirs(want.mounts)
       log.info(`creating colima profile ${profile}: ${want.cpus} CPUs, ${want.memoryGiB} GiB memory, ${want.diskGiB} GiB disk`)
       r = await startVm(colimaCreateArgs(profile, want), 15 * 60_000)
       // the VM's system as downloaded (300 MB); it is on the VM's disk now, and only another new VM would want it
       if (r.code === 0) fs.rmSync(path.join(paths.cache, 'colima'), { recursive: true, force: true })
     } else {
-      phase = 'Starting the Linux VM'
-      changed()
+      enter('vm', 'Starting the Linux VM')
       ensureMountDirs(existing.mounts.filter((m) => m.location.startsWith(paths.home)))
       log.info(`docker context ${dockerContext()} is down; starting colima ${profile}`)
       r = await startVm(['start', profile], 5 * 60_000)
@@ -395,18 +411,16 @@ export function createComputer(s: Services): ComputerService {
       }
     }
     if (r.code !== 0) throw vmProblem(r)
-    if (!(await dockerUp())) throw new ComputerError(`The computer's VM started but Docker in it doesn't answer.`)
+    if (!(await dockerUp())) throw unexplained("the computer's VM started, but Docker in it doesn't answer")
   }
 
   /** stop the VM and start it with `want` */
   async function restartVm(profile: string, have: VmConfig, want: VmConfig) {
-    phase = 'Restarting the Linux VM with its new settings'
-    step = 'vm'
-    changed()
+    enter('vm', 'Restarting the Linux VM with its new settings')
     ensureMountDirs(want.mounts)
     log.info(`applying colima ${profile} settings: ${vmDifferences(have, want).join('; ')}`)
     const stop = await colima(['stop', profile], { timeoutMs: 5 * 60_000 })
-    if (stop.code !== 0) throw new ComputerError(`The computer's VM did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
+    if (stop.code !== 0) throw unexplained(`the computer's VM did not stop: ${lastLine(stop.stderr || stop.stdout)}`)
     cdpOk = false
     const start = await startVm(colimaApplyArgs(profile, want, have), 15 * 60_000)
     if (start.code !== 0) throw vmProblem(start)
@@ -456,7 +470,7 @@ export function createComputer(s: Services): ComputerService {
     lastImageCheck = Date.now()
     const st = await images.ensure(retry)
     const got = await imageId(settings().computer.image)
-    if (!got) throw new ComputerError(`The computer image isn't ready: ${st.error ?? st.notice ?? 'unknown error'}`)
+    if (!got) throw new ComputerError(st.error ?? st.notice ?? LOG_SAYS_WHY)
     return got
   }
 
@@ -514,12 +528,12 @@ export function createComputer(s: Services): ComputerService {
     if (!info || info === 'docker-down' || info.config !== configHash()) return false
     const port = stream().port
     if (screenMoves >= 2 || !(await moveStreamPort())) {
-      screenProblem = "The computer works, but its screen doesn't answer"
+      screenProblem = 'Its screen doesn’t answer'
       return false
     }
     screenMoves++
     screenAt = null
-    screenProblem = "The computer's screen can't be shown yet: another program uses its port, so it moves to another one when the computer isn't in use"
+    screenProblem = 'Its screen moves to another port once the computer isn’t in use: another program has the one it uses'
     log.warn(`port ${port} isn't the computer's screen; taking ${stream().port}`)
     changed()
     return true
@@ -527,9 +541,7 @@ export function createComputer(s: Services): ComputerService {
 
   async function createContainer() {
     await shareFolders()
-    phase = 'Creating the computer'
-    step = 'start'
-    changed()
+    enter('start', 'Creating the computer')
     // bind sources must exist, or docker refuses the mount
     installRuntime()
     for (const b of binds()) fs.mkdirSync(b.source, { recursive: true })
@@ -539,7 +551,7 @@ export function createComputer(s: Services): ComputerService {
       else await sleep(300)
     }
     const r = await docker(['run', ...runArgs(settings().computer.image)], { timeoutMs: 120_000, env: containerSecrets() })
-    if (r.code !== 0) throw new ComputerError(`Couldn't start the computer container: ${lastLine(r.stderr)}`)
+    if (r.code !== 0) throw unexplained(`could not start the computer's container: ${lastLine(r.stderr)}`)
     pruneRuntimes()
     markUp()
   }
@@ -549,9 +561,7 @@ export function createComputer(s: Services): ComputerService {
 
   async function recreate(why: string) {
     log.info(`recreating the computer container (${why}); the volumes are kept`)
-    phase = 'Updating the computer'
-    step = 'start'
-    changed()
+    enter('start', 'Updating the computer')
     await docker(['rm', '-f', container()], { timeoutMs: 60_000 })
     await createContainer()
   }
@@ -570,7 +580,7 @@ export function createComputer(s: Services): ComputerService {
       const alive = await cdpAlive()
       if (alive === 'gone') {
         upSeenAt = 0
-        throw new ComputerError('The computer stopped while it was starting.')
+        throw new ComputerError('It stopped while it was starting.')
       }
       if (alive) return true
       await sleep(2_000)
@@ -585,7 +595,7 @@ export function createComputer(s: Services): ComputerService {
     await ensureDocker()
     phase = 'Checking the computer image'
     const info = await inspectContainer()
-    if (info === 'docker-down') throw new ComputerError('Docker stopped answering while starting the computer.')
+    if (info === 'docker-down') throw unexplained('Docker stopped answering while starting the computer')
     // before the image: its test needs the folders too
     if (info?.status !== 'running') await shareFolders()
     // null = no tested image yet: the container there is keeps running while the first one is made
@@ -595,19 +605,15 @@ export function createComputer(s: Services): ComputerService {
     if (decision === 'create') await createContainer()
     else if (decision === 'recreate') await recreate('new image or settings')
     else if (decision === 'start' || (decision === 'wait' && info?.status !== 'running')) {
-      phase = 'Starting the computer'
-      step = 'start'
-      changed()
+      enter('start', 'Starting the computer')
       const r = await docker(['start', container()], { timeoutMs: 60_000 })
-      if (r.code !== 0) throw new ComputerError(`Couldn't start the computer container: ${lastLine(r.stderr)}`)
+      if (r.code !== 0) throw unexplained(`could not start the computer's container: ${lastLine(r.stderr)}`)
     }
     // harnesses can start now; Chrome (the browser, not the brains) may take a while longer
     markUp()
-    phase = 'Waiting for Chrome'
-    step = 'start'
-    changed()
+    enter('start', 'Waiting for Chrome')
     cdpOk = await waitForChrome(120_000)
-    if (!cdpOk) throw new ComputerError('The computer is up but Chrome is not answering yet.')
+    if (!cdpOk) throw new ComputerError('Its browser doesn’t answer.')
     cdpFailures = 0
     if ((await settleScreen(20_000)) && !busyReason()) {
       await recreate('another port for its screen')
@@ -626,6 +632,7 @@ export function createComputer(s: Services): ComputerService {
         const first = !upReached
         upReached = true
         upSeenAt = Date.now()
+        lastError = null
         r()
         if (!first) return
         // the brains' sign-ins can be read (and done) now
@@ -670,10 +677,9 @@ export function createComputer(s: Services): ComputerService {
     let ok = true
     await exclusive(async () => {
       await recreate('update ready and the computer is idle')
-      phase = 'Waiting for Chrome'
-      changed()
+      enter('start', 'Waiting for Chrome')
       cdpOk = await waitForChrome(120_000)
-      if (!cdpOk) throw new ComputerError('The computer was updated but Chrome is not answering yet.')
+      if (!cdpOk) throw new ComputerError('Its browser doesn’t answer since the update.')
       await settleScreen(20_000)
     }).catch(() => {
       ok = false
@@ -703,6 +709,10 @@ export function createComputer(s: Services): ComputerService {
 
   /** start the computer if needed; `retryImage` (the owner's Start) retries a failed image now */
   function ensureRunning(opts: { retryImage?: boolean } = {}): Promise<void> {
+    if (opts.retryImage) {
+      lastError = null
+      changed()
+    }
     return exclusive(() => doEnsure(!!opts.retryImage))
   }
 
@@ -1138,15 +1148,15 @@ export function createComputer(s: Services): ComputerService {
       if (!st.image?.updateReady) throw new ComputerError('There is no update waiting.')
       const busy = ensuring ? 'the computer is starting or updating' : images.busy() ? 'a new image is being made' : openTakeover() ? 'a takeover is open' : workReason()
       if (busy) throw new ComputerError(`Not now: ${busy}. It updates by itself once the computer is idle.`)
-      const applied = await applyPendingUpdate(true)
-      if (!applied) throw new ComputerError(lastError ?? "The update couldn't be applied right now.")
+      // why it failed is in the status
+      if (!(await applyPendingUpdate(true)) && !lastError) throw new ComputerError('The update couldn’t be applied right now.')
       return service.status()
     },
 
     async stopSession(session) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(session) || isTerminalSession(session)) throw new ComputerError('Not an assistant session.')
       const r = await killSession(session)
-      if (r.code !== 0) throw new ComputerError(`Couldn't stop it: ${lastLine(r.stderr || r.stdout)}`)
+      if (r.code !== 0) throw new ComputerError(`Couldn’t stop it: ${lastLine(r.stderr || r.stdout)}`)
       changed()
     },
 
@@ -1155,20 +1165,20 @@ export function createComputer(s: Services): ComputerService {
       if (!raw?.longLived.some((p) => p.pid === pid)) throw new ComputerError('That process was not found.')
       const script = `kill -TERM ${pid} 2>/dev/null || exit 0; for i in $(seq 1 50); do kill -0 ${pid} 2>/dev/null || exit 0; sleep 0.1; done; kill -KILL ${pid} 2>/dev/null; exit 0`
       const r = await exec(['bash', '-c', script], { user: 'root', cwd: '/', timeoutMs: 20_000 })
-      if (r.code !== 0) throw new ComputerError(`Couldn't stop it: ${lastLine(r.stderr || r.stdout)}`)
+      if (r.code !== 0) throw new ComputerError(`Couldn’t stop it: ${lastLine(r.stderr || r.stdout)}`)
     },
 
     async clearCaches() {
-      if (!(await isUp())) throw new ComputerError("The computer isn't running.")
+      if (!(await isUp())) throw new ComputerError('The computer isn’t running.')
       const busy = choreRunning ? 'a maintenance chore is running' : images.busy() ? 'a new image is being made' : workReason()
       if (busy) throw new ComputerError(`Not now: ${busy}. Try again once it is done.`)
       const r = await exec(['bash', '-c', CLEAR_CACHES_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 10 * 60_000 })
-      if (r.code !== 0) throw new ComputerError(`Couldn't clear the caches: ${lastLine(r.stderr || r.stdout)}`)
+      if (r.code !== 0) throw new ComputerError(`Couldn’t clear the caches: ${lastLine(r.stderr || r.stdout)}`)
       return { freedBytes: parseFreed(r.stdout) }
     },
 
     async bake(kind, name): Promise<BakeResult> {
-      if (!canBake()) throw Object.assign(new ComputerError("igor's checkout can't be changed from here."), { status: 403 })
+      if (!canBake()) throw Object.assign(new ComputerError('igor’s checkout can’t be changed from here.'), { status: 403 })
       let items = parseInventory(await readInventory(true), packageLists()).items
       if (!items.some((i) => i.kind === kind && i.name === name)) {
         await regenInventory(null, true)
@@ -1192,8 +1202,8 @@ export function createComputer(s: Services): ComputerService {
         file: res.file,
         line: res.line,
         note: res.added
-          ? `Added to ${res.file} in igor's checkout. A new computer image with it is being built on this Mac now, tested, and used once the computer is idle; until then nothing changes. From now on this Mac builds its own computer images instead of using the prebuilt ones, also after igor updates (undo the line to go back).`
-          : `It's already in ${res.file}: the next computer image has it.`,
+          ? `Added to ${res.file} in igor’s checkout. A new computer image with it is being built on this Mac now, tested, and used once the computer is idle; until then nothing changes. From now on this Mac builds its own computer images instead of using the prebuilt ones, also after igor updates (undo the line to go back).`
+          : `It’s already in ${res.file}: the next computer image has it.`,
       }
     },
 
@@ -1206,7 +1216,7 @@ export function createComputer(s: Services): ComputerService {
   const service: ComputerService = {
     async status(): Promise<ComputerStatus> {
       // viewUrl depends on where the request comes from: routes.ts fills it in (http/view.ts)
-      const base = { failed: false, viewUrl: null, noView: null, takeover: openTakeover() }
+      const base = { detail: null, failed: false, viewUrl: null, noView: null, takeover: openTakeover() }
       const extra = async (info: Awaited<ReturnType<typeof inspectContainer>> | null) => {
         const img = images.state()
         let updateReady = false
@@ -1231,16 +1241,14 @@ export function createComputer(s: Services): ComputerService {
           vm: { restartNeeded: changes.length > 0, changes },
         }
       }
-      if (ensuring) return { state: 'starting', detail: phaseText() || 'Starting', setup: setup(), ...base, ...(await extra(null)) }
+      // one that tries again by itself after a failure (the health tick, every minute) may end like the last one: that stays until it gets further
+      if (ensuring && !lastError) return { state: 'starting', setup: setup(), ...base, ...(await extra(null)) }
       if (statusCache && Date.now() - statusCache.at < 5_000) return { ...statusCache.value, takeover: base.takeover }
       let value: ComputerStatus
       const info = await inspectContainer()
-      if (info === 'docker-down') {
-        value = toolsMissing() ? { state: 'unavailable', detail: TOOLS_MISSING, ...base } : { state: 'stopped', detail: lastError ?? "The computer's VM isn't running.", ...base }
-      } else if (!info) value = { state: 'stopped', detail: lastError ?? "The computer hasn't been created yet.", ...base }
-      else if (info.status !== 'running') value = { state: 'stopped', detail: lastError ?? `The computer is ${info.status}.`, ...base }
-      else if (!cdpOk) value = { state: 'starting', detail: lastError ?? 'Chrome is starting', ...base }
-      else value = { state: 'running', detail: screenProblem, ...base }
+      if (info && info !== 'docker-down' && info.status === 'running' && cdpOk) value = { ...base, state: 'running', detail: screenProblem }
+      else if (info === 'docker-down' && toolsMissing()) value = { ...base, state: 'unavailable', failed: true, detail: TOOLS_MISSING }
+      else value = { ...base, state: info && info !== 'docker-down' && info.status === 'running' && !lastError ? 'starting' : 'stopped', failed: !!lastError, detail: lastError }
       if (info !== 'docker-down') Object.assign(value, await extra(info))
       statusCache = { at: Date.now(), value }
       return value
