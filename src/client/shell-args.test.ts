@@ -25,9 +25,9 @@ test('backslashes escape outside quotes', () => {
 
 test('reports an unclosed quote but still guesses', () => {
   const r = splitArgs(`--name "half open`)
-  assert.equal(r.error, "A double quote isn't closed.")
+  assert.equal(r.error, 'A double quote isn’t closed.')
   assert.deepEqual(r.args, ['--name', 'half open'])
-  assert.equal(splitArgs(`'x`).error, "A single quote isn't closed.")
+  assert.equal(splitArgs(`'x`).error, 'A single quote isn’t closed.')
   assert.equal(splitArgs('fine').error, null)
 })
 
@@ -38,7 +38,7 @@ test('quotes only when needed and round-trips', () => {
   assert.equal(quoteArg(''), `''`)
   for (const args of [
     ['-y', '@modelcontextprotocol/server-everything'],
-    ['--root', '/Users/sam/My Notes', "it's", 'say "hi" $HOME', ''],
+    ['--root', '/Users/sam/My Notes', 'it’s', 'say "hi" $HOME', ''],
   ]) {
     assert.deepEqual(splitArgs(joinArgs(args)).args, args)
   }

@@ -18,7 +18,7 @@ export async function backup(c: Connection, o: { to?: string }): Promise<void> {
   if (o.to !== undefined) {
     const folder = o.to.startsWith('~') ? o.to : path.resolve(o.to)
     const { key } = await request<{ key: string | null }>(c, '/api/backups', { method: 'PUT', body: { folder } })
-    if (key) print(`Recovery key: ${key}\nKeep it somewhere else. Without it nobody can open your backups, and it isn't shown again.\n`)
+    if (key) print(`Recovery key: ${key}\nKeep it somewhere else. Without it nobody can open your backups, and it isn’t shown again.\n`)
   } else {
     if (!(await request<BackupStatus>(c, '/api/backups')).folder) throw new CliError(`There is no folder for backups yet. Choose one: ${COMMAND} backup --to <folder>`, 2)
     await request(c, '/api/backups/run', { method: 'POST' })
@@ -52,10 +52,10 @@ export async function restore(which: string | undefined, o: { yes: boolean }): P
   }
   if (lockHome()) {
     finishRestore()
-    return print(`It's back. Start igor with "${COMMAND} start".`)
+    return print(`It’s back. Start igor with "${COMMAND} start".`)
   }
   const running = await service.ask()
-  if (running && !running.background) return print("It's ready. Stop the igor that runs in a terminal and start it again: it comes back with it.")
+  if (running && !running.background) return print('It’s ready. Stop the igor that runs in a terminal and start it again: it comes back with it.')
   await during('Starting igor with it…', () => service.restart())
-  print("It's back, and igor is running.")
+  print('It’s back, and igor is running.')
 }

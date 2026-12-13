@@ -42,7 +42,7 @@ enum Mover {
             while others.contains(where: { !$0.isTerminated }), Date() < deadline { RunLoop.current.run(mode: .default, before: Date() + 0.1) }
             try move(here, to: there)
         } catch {
-            tell("igor couldn't be moved", "\(error.localizedDescription)\n\nYou can drag it to Applications yourself, and open it there.", on: nil)
+            tell("igor couldn’t be moved", "\(error.localizedDescription)\n\nYou can drag it to Applications yourself, and open it there.", on: nil)
             if place == .impossible { NSApp.terminate(nil) }
             return place == .impossible
         }

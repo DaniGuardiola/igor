@@ -225,7 +225,7 @@ export function checkLocalFile(p: unknown, maxBytes = 25_000_000): string {
     }
   })
   if (!roots.some((r) => real === r || real.startsWith(r + path.sep))) {
-    throw new Error(`Can only use files from igor's files folder (${paths.files}) or a temp folder; ${p} is outside them.`)
+    throw new Error(`Can only use files from igor’s files folder (${paths.files}) or a temp folder; ${p} is outside them.`)
   }
   const st = fs.statSync(real)
   if (!st.isFile()) throw new Error(`${p} is not a file.`)
@@ -250,9 +250,9 @@ export async function fetchWithTimeout(url: string | URL, init: RequestInit & { 
   try {
     return await fetch(url, { redirect: 'error', ...rest, signal })
   } catch (e) {
-    if ((e as Error).name === 'TimeoutError') throw new Error(`${what} didn't answer within ${Math.round(timeoutMs / 1000)}s.`)
+    if ((e as Error).name === 'TimeoutError') throw new Error(`${what} didn’t answer within ${Math.round(timeoutMs / 1000)}s.`)
     if ((e as Error).name === 'AbortError') throw new Error('Stopped.')
-    throw new Error(`Couldn't reach ${what}.`)
+    throw new Error(`Couldn’t reach ${what}.`)
   }
 }
 
@@ -260,10 +260,10 @@ export async function fetchWithTimeout(url: string | URL, init: RequestInit & { 
 export function explainNpm(lines: string[], pkg?: string): string | null {
   const text = lines.filter((l) => /^npm (error|err!)|^error: (GET http|\w+ downloading |No version matching|could not determine)/i.test(l)).join('\n')
   if (!text) return null
-  if (/\bE404\b|^error: GET .* 404$/m.test(text)) return pkg ? `There's no package called ${npmName(pkg)} on npm. Check its name.` : "npm doesn't have that package. Check its name."
-  if (/\bETARGET\b|No (matching )?version/i.test(text)) return pkg ? `${npmName(pkg)} has no version like that on npm: ${pkg}.` : "npm doesn't have that version of the package."
-  if (/could not determine executable/i.test(text)) return `${pkg ?? 'That package'} isn't something that can be run. Check its docs for the package of its MCP server.`
+  if (/\bE404\b|^error: GET .* 404$/m.test(text)) return pkg ? `There’s no package called ${npmName(pkg)} on npm. Check its name.` : 'npm doesn’t have that package. Check its name.'
+  if (/\bETARGET\b|No (matching )?version/i.test(text)) return pkg ? `${npmName(pkg)} has no version like that on npm: ${pkg}.` : 'npm doesn’t have that version of the package.'
+  if (/could not determine executable/i.test(text)) return `${pkg ?? 'That package'} isn’t something that can be run. Check its docs for the package of its MCP server.`
   if (/\b(ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH)\b|^error: \w+ downloading /m.test(text))
-    return "npm couldn't be reached to download it. Check this Mac's internet connection."
+    return 'npm couldn’t be reached to download it. Check this Mac’s internet connection.'
   return null
 }

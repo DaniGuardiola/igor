@@ -83,7 +83,7 @@ export function connectorRoutes(api: Hono, s: Services) {
     const current = await s.connectors.get(id)
     if (!current) throw notFound('Plugin')
     const editing = edit.name !== undefined || edit.description !== undefined || edit.transport !== undefined
-    if (editing && !current.custom) throw new HttpError(400, `${current.name} is built in: its name, description and how it runs can't be changed.`)
+    if (editing && !current.custom) throw new HttpError(400, `${current.name} is built in: its name, description and how it runs can’t be changed.`)
     if (editing) await connectorCall(s.connectors.update(id, edit), 30_000, 'Saving the plugin')
     if (enabled !== undefined) await connectorCall(s.connectors.setEnabled(id, enabled), 30_000, 'Changing the plugin')
     const d = await withTimeout(s.connectors.detail(id), 20_000, 'Loading the plugin')

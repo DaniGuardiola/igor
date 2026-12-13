@@ -16,7 +16,7 @@ export function CopyButton({ text, what }: { text: string | (() => string); what
       await navigator.clipboard.writeText(typeof text === 'string' ? text : text())
       setCopied(true)
     } catch {
-      toast.error(`Couldn't copy. Press and hold the ${what} to select it.`)
+      toast.error(`Couldn’t copy. Press and hold the ${what} to select it.`)
     }
   }
   return (

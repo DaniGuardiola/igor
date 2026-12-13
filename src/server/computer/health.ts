@@ -227,7 +227,7 @@ export function packagesWritable(dir: string): boolean {
 export function bakeInto(dir: string, e: Pick<InstalledExtra, 'kind' | 'name' | 'version'>): { file: string; line: string; added: boolean } {
   const list = bakeListOf(e.kind)
   const line = bakeLine(e)
-  if (!list || !line) throw new Error("This one can't be baked into the image (only apt, uv, pipx and npm installs can).")
+  if (!list || !line) throw new Error('This one can’t be baked into the image (only apt, uv, pipx and npm installs can).')
   const file = path.join(dir, `${list}.txt`)
   const text = fs.readFileSync(file, 'utf8')
   const rel = `computer/packages/${list}.txt`

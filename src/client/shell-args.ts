@@ -45,7 +45,7 @@ export function splitArgs(input: string): SplitResult {
     }
   }
   if (inToken) args.push(cur)
-  return { args, error: quote ? `A ${quote === '"' ? 'double' : 'single'} quote isn't closed.` : null }
+  return { args, error: quote ? `A ${quote === '"' ? 'double' : 'single'} quote isn’t closed.` : null }
 }
 
 const SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/

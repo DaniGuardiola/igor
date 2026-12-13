@@ -50,18 +50,18 @@ test('each kind has what it needs, and nothing it does not say', () => {
 
 test('what can not be in a folder', () => {
   const bad: [RegExp, Parameters<typeof folder>[1]][] = [
-    [/^package\.json can't/, { 'package.json': '{}' }],
-    [/^\.npmrc can't/, { '.npmrc': '' }],
-    [/^lib\/\.x\.ts can't/, { 'lib/.x.ts': '' }],
-    [/^skills\/a\/run\.ts can't/, { 'skills/a/run.ts': '' }],
-    [/^a\/b\/c\/d\/e\/f\.ts can't/, { 'a/b/c/d/e/f.ts': '' }],
-    [/^a b\.ts can't/, { 'a b.ts': '' }],
-    [/^icon\.svg isn't text/, { 'icon.svg': Buffer.from([0x89, 0x50, 0xff]) }],
+    [/^package\.json can’t/, { 'package.json': '{}' }],
+    [/^\.npmrc can’t/, { '.npmrc': '' }],
+    [/^lib\/\.x\.ts can’t/, { 'lib/.x.ts': '' }],
+    [/^skills\/a\/run\.ts can’t/, { 'skills/a/run.ts': '' }],
+    [/^a\/b\/c\/d\/e\/f\.ts can’t/, { 'a/b/c/d/e/f.ts': '' }],
+    [/^a b\.ts can’t/, { 'a b.ts': '' }],
+    [/^icon\.svg isn’t text/, { 'icon.svg': Buffer.from([0x89, 0x50, 0xff]) }],
     [/Windows/, { 'README.md': 'a\r\nb' }],
-    [/can't be seen/, { 'index.ts': `const admin = false /*${String.fromCodePoint(0x202e)} */` }],
-    [/can't be seen/, { 'README.md': 'a\0b' }],
+    [/can’t be seen/, { 'index.ts': `const admin = false /*${String.fromCodePoint(0x202e)} */` }],
+    [/can’t be seen/, { 'README.md': 'a\0b' }],
     // zero width, a tag that only a model reads, a variation selector, a letter that looks like nothing
-    ...[0x200b, 0xfeff, 0xe0041, 0xe0100, 0xfe01, 0x3164].map((c): [RegExp, Parameters<typeof folder>[1]] => [/can't be seen/, { 'README.md': `a${String.fromCodePoint(c)}b` }]),
+    ...[0x200b, 0xfeff, 0xe0041, 0xe0100, 0xfe01, 0x3164].map((c): [RegExp, Parameters<typeof folder>[1]] => [/can’t be seen/, { 'README.md': `a${String.fromCodePoint(c)}b` }]),
     [/^README\.md is too big/, { 'README.md': 'x'.repeat(500_000) }],
     [/bigger than 400 KB/, { 'README.md': 'x'.repeat(390_000), 'a.ts': 'x'.repeat(20_000) }],
     [/more than 60/, Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`a${i}.ts`, '']))],
@@ -88,7 +88,7 @@ test('a pack somebody made by hand can not write anywhere else, or be another on
   const good = { 'igor.json': JSON.stringify(tides), 'icon.svg': ICON, 'index.ts': '' }
   made(good)()
   for (const name of ['../x.ts', 'a/../../x.ts', '/tmp/x.ts', './x.ts', 'installed.json', '.x.ts', 'a\\x.ts', 'index.test.ts', 'x.ts\n'])
-    assert.throws(made({ ...good, [name]: '' }), /can't be part of a plugin/, name)
+    assert.throws(made({ ...good, [name]: '' }), /can’t be part of a plugin/, name)
   assert.throws(made({ ...good, 'INDEX.ts': '' }), /same name/)
   assert.throws(made({ ...good, 'a.ts': 1 }), /isn’t a plugin/)
   assert.throws(made(null), /isn’t a plugin/)

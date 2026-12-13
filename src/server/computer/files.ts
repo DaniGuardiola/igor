@@ -79,8 +79,8 @@ function readableName(p: string): boolean {
 export function checkNewName(name: string): string {
   const n = String(name ?? '').normalize('NFC')
   if (!readableName(n)) throw new FileOpError(400, 'That name has characters a file name cannot have.')
-  if (n.startsWith('.')) throw new FileOpError(400, "Names can't start with a dot.")
-  if (n !== n.trim()) throw new FileOpError(400, "Names can't start or end with a space.")
+  if (n.startsWith('.')) throw new FileOpError(400, 'Names can’t start with a dot.')
+  if (n !== n.trim()) throw new FileOpError(400, 'Names can’t start or end with a space.')
   return n
 }
 
@@ -278,7 +278,7 @@ function wsError(r: RunResult, what: string): FileOpError {
       .split('\n')
       .pop() || 'unknown error'
   if (r.timedOut) return new FileOpError(503, `The computer took too long to ${what}.`)
-  if (/no such container|is not running|cannot connect/i.test(r.stderr)) return new FileOpError(503, "The computer isn't running.")
+  if (/no such container|is not running|cannot connect/i.test(r.stderr)) return new FileOpError(503, 'The computer isn’t running.')
   switch (r.code) {
     case 3:
       return new FileOpError(404, 'Not found.')
@@ -287,9 +287,9 @@ function wsError(r: RunResult, what: string): FileOpError {
     case 5:
       return new FileOpError(409, 'Something with that name is already there.')
     case 6:
-      return new FileOpError(400, why === 'not a folder' ? "That's not a folder." : why === 'not a file' ? "That's not a file." : `Can't ${what}: ${why}.`)
+      return new FileOpError(400, why === 'not a folder' ? 'That’s not a folder.' : why === 'not a file' ? 'That’s not a file.' : `Can’t ${what}: ${why}.`)
     default:
-      return new FileOpError(400, `Couldn't ${what}: ${why}.`)
+      return new FileOpError(400, `Couldn’t ${what}: ${why}.`)
   }
 }
 
@@ -380,12 +380,12 @@ export function createFiles(deps: FilesDeps) {
       try {
         fs.rmSync(tmp, { force: true })
       } catch {}
-      throw new FileOpError(400, `Couldn't save it: ${(e as Error).message}`)
+      throw new FileOpError(400, `Couldn’t save it: ${(e as Error).message}`)
     }
   }
 
   function requireFolderWritable(dir: TreePath) {
-    if (!folderWritable(dir)) throw new FileOpError(403, dir.inTrash ? "Things can't be added to the trash." : "New things can't be made here.")
+    if (!folderWritable(dir)) throw new FileOpError(403, dir.inTrash ? 'Things can’t be added to the trash.' : 'New things can’t be made here.')
   }
 
   const service = {
@@ -397,7 +397,7 @@ export function createFiles(deps: FilesDeps) {
         path: id,
         absPath: inComputer(id) ? COMPUTER_DIRS[id] : hostRootDir(id),
         available: inComputer(id) ? up : true,
-        detail: inComputer(id) && !up ? "The computer isn't running." : null,
+        detail: inComputer(id) && !up ? 'The computer isn’t running.' : null,
         trashPath: `${id}/${TRASH}`,
         history: !!deps.historyFor?.(id),
       }))
@@ -412,7 +412,7 @@ export function createFiles(deps: FilesDeps) {
       let entries: FileEntry[] = []
       let truncated = false
       if (inComputer(t.root)) {
-        if (!(await ws.isUp().catch(() => false))) throw new FileOpError(503, "The computer isn't running.")
+        if (!(await ws.isUp().catch(() => false))) throw new FileOpError(503, 'The computer isn’t running.')
         let r: RunResult
         try {
           r = await wsRun(t.root, ['list', computerPath(t)], 'list it')
@@ -432,7 +432,7 @@ export function createFiles(deps: FilesDeps) {
         const abs = hostPath(t)
         let dirents: fs.Dirent[]
         try {
-          if (!fs.statSync(abs).isDirectory()) throw new FileOpError(400, "That's not a folder.")
+          if (!fs.statSync(abs).isDirectory()) throw new FileOpError(400, 'That’s not a folder.')
           dirents = fs.readdirSync(abs, { withFileTypes: true })
         } catch (e) {
           if (e instanceof FileOpError) throw e
@@ -471,7 +471,7 @@ export function createFiles(deps: FilesDeps) {
     async readText(raw: string): Promise<FileContent> {
       const t = parseTreePath(raw)
       const entry = await stat(t)
-      if (entry.kind !== 'file') throw new FileOpError(400, "That's a folder.")
+      if (entry.kind !== 'file') throw new FileOpError(400, 'That’s a folder.')
       if (entry.size > FILE_TEXT_MAX_BYTES) throw new FileOpError(413, 'This file is too big to open here (2 MB at most). Download it instead.')
       let buf: Buffer
       if (inComputer(t.root)) {
@@ -479,7 +479,7 @@ export function createFiles(deps: FilesDeps) {
         buf = r.bytes ?? Buffer.alloc(0)
       } else buf = fs.readFileSync(hostPath(t))
       if (buf.length > FILE_TEXT_MAX_BYTES) throw new FileOpError(413, 'This file is too big to open here (2 MB at most). Download it instead.')
-      if (!looksLikeText(buf)) throw new FileOpError(415, "This isn't a text file. Download it to open it.")
+      if (!looksLikeText(buf)) throw new FileOpError(415, 'This isn’t a text file. Download it to open it.')
       const preview = entry.preview === 'none' ? 'text' : entry.preview
       return { entry: { ...entry, preview, editable: !t.inTrash && (preview === 'text' || preview === 'markdown') }, content: buf.toString('utf8') }
     },
@@ -487,7 +487,7 @@ export function createFiles(deps: FilesDeps) {
     /** Writes a text file (creates it when missing). `expectedModifiedAt`: refuse when it changed since. */
     async writeText(raw: string, content: string, expectedModifiedAt?: string | null): Promise<FileEntry> {
       const t = parseTreePath(raw)
-      if (!t.parts.length || t.inTrash) throw new FileOpError(403, "That can't be changed here.")
+      if (!t.parts.length || t.inTrash) throw new FileOpError(403, 'That can’t be changed here.')
       const data = Buffer.from(content, 'utf8')
       if (data.length > FILE_TEXT_MAX_BYTES) throw new FileOpError(413, 'That is too long to save here (2 MB at most).')
       let before: FileEntry | null = null
@@ -509,7 +509,7 @@ export function createFiles(deps: FilesDeps) {
         return row ? makeEntry(t, 'file', row.size, row.mtimeMs) : wsStat(t)
       }
       const abs = hostPath(t)
-      if (!fs.existsSync(path.dirname(abs))) throw new FileOpError(404, "That folder doesn't exist.")
+      if (!fs.existsSync(path.dirname(abs))) throw new FileOpError(404, 'That folder doesn’t exist.')
       writeHostAtomic(abs, data)
       changed(t.path)
       return hostStat(t)
@@ -522,7 +522,7 @@ export function createFiles(deps: FilesDeps) {
     async openRead(raw: string): Promise<{ entry: FileEntry; body: ReadableStream; mime: string }> {
       const t = parseTreePath(raw)
       const entry = await stat(t)
-      if (entry.kind !== 'file') throw new FileOpError(400, "That's a folder.")
+      if (entry.kind !== 'file') throw new FileOpError(400, 'That’s a folder.')
       const mime = mimeOf(entry.name)
       if (inComputer(t.root)) return { entry, mime, body: wsStream(t.root, ['cat', computerPath(t)], [0]) }
       return { entry, mime, body: Readable.toWeb(fs.createReadStream(hostPath(t))) as unknown as ReadableStream }
@@ -532,7 +532,7 @@ export function createFiles(deps: FilesDeps) {
     async openTar(raw: string): Promise<{ name: string; body: ReadableStream }> {
       const t = parseTreePath(raw)
       const entry = await stat(t)
-      if (entry.kind !== 'dir') throw new FileOpError(400, "That's not a folder.")
+      if (entry.kind !== 'dir') throw new FileOpError(400, 'That’s not a folder.')
       const name = `${entry.name}.tar.gz`
       // tar's exit 1: a file changed while it was read (the archive is still whole)
       if (inComputer(t.root)) return { name, body: wsStream(t.root, ['tar', computerPath(t)], [0, 1]) }
@@ -580,13 +580,13 @@ export function createFiles(deps: FilesDeps) {
         return row ? makeEntry(t, kind, row.size, row.mtimeMs) : wsStat(t)
       }
       const abs = hostPath(t)
-      if (!fs.existsSync(path.dirname(abs))) throw new FileOpError(404, "That folder doesn't exist.")
+      if (!fs.existsSync(path.dirname(abs))) throw new FileOpError(404, 'That folder doesn’t exist.')
       try {
         if (kind === 'dir') fs.mkdirSync(abs)
         else fs.writeFileSync(abs, '', { flag: 'wx' })
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new FileOpError(409, 'Something with that name is already there.')
-        throw new FileOpError(400, `Couldn't make it: ${(e as Error).message}`)
+        throw new FileOpError(400, `Couldn’t make it: ${(e as Error).message}`)
       }
       if (kind === 'file') changed(t.path)
       return hostStat(t)
@@ -597,10 +597,10 @@ export function createFiles(deps: FilesDeps) {
       const a = parseTreePath(rawFrom)
       const b = parseTreePath(rawTo)
       if (a.root !== b.root) throw new FileOpError(400, 'Things can only be moved within the same folder tree.')
-      if (!entryMovable(a) || a.inTrash) throw new FileOpError(403, "That can't be renamed.")
+      if (!entryMovable(a) || a.inTrash) throw new FileOpError(403, 'That can’t be renamed.')
       requireFolderWritable(parentOf(b))
       checkNewName(b.parts[b.parts.length - 1])
-      if (b.path === a.path || b.path.startsWith(`${a.path}/`)) throw new FileOpError(400, "Something can't be moved into itself.")
+      if (b.path === a.path || b.path.startsWith(`${a.path}/`)) throw new FileOpError(400, 'Something can’t be moved into itself.')
       if (inComputer(a.root)) {
         const r = await wsRun(a.root, ['rename', computerPath(a), computerPath(b)], 'rename it')
         const row = parseWsRows(r.stdout)[0]
@@ -614,7 +614,7 @@ export function createFiles(deps: FilesDeps) {
         throw new FileOpError(404, 'Not found.')
       }
       if (fs.existsSync(to) && from.toLowerCase() !== to.toLowerCase()) throw new FileOpError(409, 'Something with that name is already there.')
-      if (!fs.existsSync(path.dirname(to))) throw new FileOpError(404, "That folder doesn't exist.")
+      if (!fs.existsSync(path.dirname(to))) throw new FileOpError(404, 'That folder doesn’t exist.')
       fs.renameSync(from, to)
       changed(a.path, b.path)
       return hostStat(b)
@@ -623,7 +623,7 @@ export function createFiles(deps: FilesDeps) {
     /** Moves to the root's .trash (inside the trash: deletes for good). Returns where it went. */
     async trash(raw: string): Promise<string> {
       const t = parseTreePath(raw)
-      if (!entryMovable(t)) throw new FileOpError(403, "That can't be deleted.")
+      if (!entryMovable(t)) throw new FileOpError(403, 'That can’t be deleted.')
       if (inComputer(t.root)) {
         const r = await wsRun(t.root, ['trash', computerPath(t)], 'delete it')
         const dest = r.stdout.trim()
@@ -649,7 +649,7 @@ export function createFiles(deps: FilesDeps) {
       try {
         fs.renameSync(abs, path.join(trashDir, name))
       } catch (e) {
-        throw new FileOpError(400, `Couldn't move it to the trash: ${(e as NodeJS.ErrnoException).code ?? 'error'}.`)
+        throw new FileOpError(400, `Couldn’t move it to the trash: ${(e as NodeJS.ErrnoException).code ?? 'error'}.`)
       }
       try {
         fs.writeFileSync(path.join(trashDir, ORIGINS, name), t.parts.join('/'))
@@ -664,7 +664,7 @@ export function createFiles(deps: FilesDeps) {
      */
     async restore(raw: string): Promise<FileEntry> {
       const t = parseTreePath(raw)
-      if (!t.inTrash || t.parts.length !== 2) throw new FileOpError(400, "That isn't in the trash.")
+      if (!t.inTrash || t.parts.length !== 2) throw new FileOpError(400, 'That isn’t in the trash.')
       const trashName = t.parts[1]
       const rootT: TreePath = { root: t.root, parts: [], path: t.root, inTrash: false }
       const fallback = untrashedName(trashName)
@@ -716,7 +716,7 @@ export function createFiles(deps: FilesDeps) {
       } catch {
         dest = join(rootT, fallback)
       }
-      if (!folderWritable(parentOf(dest))) throw new FileOpError(409, "The assistant it belonged to is gone, so it can't go back. Download it instead.")
+      if (!folderWritable(parentOf(dest))) throw new FileOpError(409, 'The assistant it belonged to is gone, so it can’t go back. Download it instead.')
       const parentAbs = hostPath(parentOf(dest))
       dest = join(
         parentOf(dest),
@@ -732,7 +732,7 @@ export function createFiles(deps: FilesDeps) {
     async emptyTrash(root: FileRoot): Promise<void> {
       if (!ROOT_IDS.includes(root)) throw new FileOpError(404, 'No such folder.')
       if (inComputer(root)) {
-        if (!(await ws.isUp().catch(() => false))) throw new FileOpError(503, "The computer isn't running.")
+        if (!(await ws.isUp().catch(() => false))) throw new FileOpError(503, 'The computer isn’t running.')
         await wsRun(root, ['trash', `${COMPUTER_DIRS[root]}/${TRASH}`], 'empty the trash').catch((e) => {
           if (!(e instanceof FileOpError && e.status === 404)) throw e
         })

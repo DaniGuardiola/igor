@@ -27,7 +27,7 @@ export function brainRoutes(api: Hono, s: Services) {
     try {
       return await withTimeout(p, ms, what)
     } catch (e) {
-      throw e instanceof HttpError || e instanceof TimeoutError ? e : new HttpError(status, (e as Error)?.message || `${what} didn't work.`)
+      throw e instanceof HttpError || e instanceof TimeoutError ? e : new HttpError(status, (e as Error)?.message || `${what} didn’t work.`)
     }
   }
   api.get('/brains/:id/login', (c) => c.json(loginFor(c, brainOf(c).signIn.current())))
@@ -51,7 +51,7 @@ export function brainRoutes(api: Hono, s: Services) {
   api.put('/brains/:id/key', async (c) => {
     const { key } = await json(c.req, z.object({ key: z.string().trim().min(1, 'Paste the key.').max(500) }))
     const brain = brainOf(c)
-    if (!brain.signIn.useKey) throw new HttpError(404, "This provider doesn't take a key here.")
+    if (!brain.signIn.useKey) throw new HttpError(404, 'This provider doesn’t take a key here.')
     await signInCall(brain.signIn.useKey(key), 30_000, 'Trying the key', 400)
     return c.json(await withTimeout(brain.status(), 30_000, 'Checking the key'))
   })

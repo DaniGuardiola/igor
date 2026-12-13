@@ -19,13 +19,13 @@ export async function step(run: Runner, what: string, command: string, args: str
   try {
     r = await run(command, args, opts)
   } catch (e) {
-    throw new Error(`${what} didn't work: ${errMsg(e)}`)
+    throw new Error(`${what} didn’t work: ${errMsg(e)}`)
   }
   if (r.code !== 0) {
     const why = explainNpm(r.stderr.split('\n'))
-    if (why) throw new Error(`${what} didn't work: ${why}`)
+    if (why) throw new Error(`${what} didn’t work: ${why}`)
     const tail = (r.stderr.trim() || r.stdout.trim()).split('\n').filter(Boolean).slice(-3).join(' ').slice(-400)
-    throw new Error(`${what} didn't work${tail ? `: ${tail}` : '.'}`)
+    throw new Error(`${what} didn’t work${tail ? `: ${tail}` : '.'}`)
   }
   return r
 }
@@ -63,10 +63,10 @@ export const download: Download = async (src, dir, signal) => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   try {
     const res = await fetchWithTimeout(`https://codeload.github.com/${src.repo}/tar.gz/${src.commit}`, { timeoutMs: 300_000, what: 'GitHub', signal })
-    if (!res.ok) throw new Error(`Downloading didn't work: GitHub answered ${res.status}.`)
+    if (!res.ok) throw new Error(`Downloading didn’t work: GitHub answered ${res.status}.`)
     fs.writeFileSync(archive, Buffer.from(await res.arrayBuffer()), { mode: 0o600 })
     await step(realRunner, 'Unpacking', '/usr/bin/tar', ['-xzf', archive, '--strip-components', '1', '-C', dir], { timeoutMs: 60_000, signal })
-    if (gitTree(dir) !== src.tree) throw new Error("The download isn't the expected version.")
+    if (gitTree(dir) !== src.tree) throw new Error('The download isn’t the expected version.')
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true })
     throw e

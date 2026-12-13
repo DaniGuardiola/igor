@@ -489,7 +489,7 @@ export class MatrixChannel {
       // A message that keeps failing must not block everything after it.
       log.error(`${this.id}: giving up on ${eventId}`, e)
       const when = raw.origin_server_ts ? new Date(raw.origin_server_ts).toTimeString().slice(0, 5) : 'earlier'
-      this.sendNotice(`I couldn't take one of your messages (sent ${when}): ${oneLine((e as Error).message, 160)}. Could you send it again?`, `poison-${seenKey(eventId).slice(0, 32)}`)
+      this.sendNotice(`I couldn’t take one of your messages (sent ${when}): ${oneLine((e as Error).message, 160)}. Could you send it again?`, `poison-${seenKey(eventId).slice(0, 32)}`)
     }
     this.poison.delete(eventId)
     this.mediaCache.delete(eventId)
@@ -510,7 +510,7 @@ export class MatrixChannel {
         return
       }
       case 'video':
-        this.sendNotice("I can't watch videos yet. Send an image, a voice note or text instead.", `video-${seenKey(eventId).slice(0, 32)}`)
+        this.sendNotice('I can’t watch videos yet. Send an image, a voice note or text instead.', `video-${seenKey(eventId).slice(0, 32)}`)
         return
       case 'text': {
         const answer = parseApprovalAnswer(inbound.answer ?? inbound.text)
@@ -539,7 +539,7 @@ export class MatrixChannel {
         let text = inbound.caption
         if (inbound.media === 'audio') {
           if (!s.transcription.available()) {
-            this.sendNotice("I can't listen to voice notes right now (transcription isn't set up). Could you type it?", `voice-${seenKey(eventId).slice(0, 32)}`)
+            this.sendNotice('I can’t listen to voice notes right now (transcription isn’t set up). Could you type it?', `voice-${seenKey(eventId).slice(0, 32)}`)
             return
           }
           const transcript = (await withTimeout(s.transcription.transcribe(saved.path, inbound.mime), TRANSCRIBE_TIMEOUT_MS, 'transcription')).trim()
@@ -888,7 +888,7 @@ export class MatrixChannel {
     )
     if (size < 0) throw new PermanentError(`file ${row.name} is missing on disk`)
     if (size > MAX_OUTBOUND_BYTES) {
-      await this.sendText(`(I couldn't attach ${row.name}: it's larger than 50 MB.)`, `${txnId}-too-large`)
+      await this.sendText(`(I couldn’t attach ${row.name}: it’s larger than 50 MB.)`, `${txnId}-too-large`)
       return
     }
     await this.checkDM()

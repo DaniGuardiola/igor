@@ -350,7 +350,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
   function noLongerAllowed(id: string, tool: string, life: number): string | null {
     const def = defById(id)
     if (!def || (lives.get(id) ?? 0) !== life) return 'This plugin was removed, so this was not done.'
-    if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : "isn't connected any more"}, so this was not done.`
+    if (!enabled(id)) return `${def.name} ${isCustom(def) ? 'is turned off' : 'isn’t connected any more'}, so this was not done.`
     const why = pulled(id)
     if (why) return `${def.name} was stopped, so this was not done: ${why}`
     if (policies(id)[tool] === 'off') return `This ${def.name} action is turned off, so it was not done.`
@@ -514,7 +514,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   const connectable = (id: string): ConnectorDef => {
     const def = defOrThrow(id)
-    if (!def.connect) throw new ConnectorInputError(`${def.name} isn't connected this way.`)
+    if (!def.connect) throw new ConnectorInputError(`${def.name} isn’t connected this way.`)
     return def
   }
 
@@ -547,7 +547,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
           await conn(def).listTools(signal)
         } catch (e) {
           // still starting (a first download can take minutes): it shows as that until it's up or has failed
-          if (!signal?.aborted || conn(def).state !== 'starting') h = broken(signal?.aborted ? `${def.name} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
+          if (!signal?.aborted || conn(def).state !== 'starting') h = broken(signal?.aborted ? `${def.name} didn’t answer within ${Math.round(timeoutMs! / 1000)} seconds.` : errMsg(e))
         }
       }
     } catch (e) {
@@ -795,7 +795,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       return {
         ok: false,
         tools: [],
-        error: ac.signal.aborted ? `${name} didn't answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
+        error: ac.signal.aborted ? `${name} didn’t answer within ${Math.round(limit / 1000)} seconds.${downloads(t) ? ' It may still be downloading: try again in a moment.' : ''}` : errMsg(e),
         // with a key in its headers it's the key that's wrong
         signIn: e instanceof SignedOutError && signsIn(t),
       }
@@ -957,7 +957,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     async setEnabled(id, on) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is connected or it isn't: connect or disconnect it instead.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is connected or it isn’t: connect or disconnect it instead.`)
       writeEnabled(id, on)
       if (!on) void dropConnection(id)
       bump(id)
@@ -1030,7 +1030,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     async update(id, patch) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin: its name, description and how it runs can't be changed.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin: its name, description and how it runs can’t be changed.`)
       const row = getRow(id)!
       const name = patch.name !== undefined ? checkName(patch.name) : row.name
       const description = patch.description !== undefined ? checkDescription(patch.description) : row.description
@@ -1119,7 +1119,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
     async remove(id) {
       const def = defOrThrow(id)
-      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin and can't be removed; you can disconnect it instead.`)
+      if (!isCustom(def)) throw new ConnectorInputError(`${def.name} is a plugin and can’t be removed; you can disconnect it instead.`)
       stopConnect(id)
       tx(() => {
         getDb().prepare('DELETE FROM custom_connector WHERE id = ?').run(id)

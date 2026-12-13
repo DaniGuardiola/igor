@@ -190,7 +190,7 @@ async function claim() {
     await separatePorts()
     return !(await isTaken(settings().port))
   }
-  await hold(free, () => `Another program uses port ${settings().port}, which is igor's. Quit that program, or choose another "port" in ${paths.settings}.`)
+  await hold(free, () => `Another program uses port ${settings().port}, which is igor’s. Quit that program, or choose another "port" in ${paths.settings}.`)
 }
 
 ensureHome()

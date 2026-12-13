@@ -105,7 +105,7 @@ final class MainWindow: NSObject {
         fill(window.contentView!, with: welcome.view)
         welcome.onFailedLoad = { [weak self] in
             self?.stopChoosing()
-            self?.cover.show(title: "igor can't start", detail: "Some of its own files are missing. Download igor again.", log: "", buttons: [])
+            self?.cover.show(title: "igor can’t start", detail: "Some of its own files are missing. Download igor again.", log: "", buttons: [])
         }
         self.welcome = welcome
         describeWindow()
@@ -489,7 +489,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         if (error as NSError).code == NSURLErrorCancelled { return }
-        tell("The file couldn't be saved", error.localizedDescription, on: main?.window)
+        tell("The file couldn’t be saved", error.localizedDescription, on: main?.window)
     }
 
     // MARK: What pages ask for
@@ -540,7 +540,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     func webView(_ view: WKWebView, runBeforeUnloadConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = "Leave this page?"
-        alert.informativeText = "What you changed here isn't saved."
+        alert.informativeText = "What you changed here isn’t saved."
         alert.addButton(withTitle: "Stay")
         alert.addButton(withTitle: "Leave")
         show(alert, on: view.window) { completionHandler($0 == .alertSecondButtonReturn) }

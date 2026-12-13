@@ -47,7 +47,7 @@ export function fileRoutes(api: Hono, s: Services) {
     return c.json({ isSetUp: s.transcription.available() })
   })
   api.post('/transcribe', uploadLimit, async (c) => {
-    if (!s.transcription.available()) throw new HttpError(503, "Voice notes aren't set up yet: they need a key, in Settings under Voice notes.")
+    if (!s.transcription.available()) throw new HttpError(503, 'Voice notes aren’t set up yet: they need a key, in Settings under Voice notes.')
     const f = await uploadedFile(c)
     const ext = path.extname(f.name || '') || '.webm'
     const tmp = path.join(paths.files, `.transcribe-${nanoid(10)}${ext.replace(/[^.\w]/g, '')}`)

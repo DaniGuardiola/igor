@@ -116,8 +116,8 @@ test('pictures: kept in a history, reusable, and only the agent’s own', async 
     )
     // pick the drawing again by its URL
     assert.equal((await k.s.agents.update(a.id, { avatar: drawn })).avatar, drawn)
-    await assert.rejects(k.s.agents.update(b.id, { avatar: drawn }), /isn't one of this assistant's/)
-    await assert.rejects(k.s.agents.update(a.id, { avatar: 'data:image/png;base64,AAAA' }), /isn't a PNG/)
+    await assert.rejects(k.s.agents.update(b.id, { avatar: drawn }), /isn’t one of this assistant’s/)
+    await assert.rejects(k.s.agents.update(a.id, { avatar: 'data:image/png;base64,AAAA' }), /isn’t a PNG/)
     await assert.rejects(k.s.agents.update(a.id, { avatar: 'data:image/svg+xml,<svg/>' }), /must be a PNG, JPEG, GIF or WebP/)
     // no more than 12 kept, the current one always
     for (let i = 0; i < 14; i++) await k.s.agents.update(a.id, { avatar: png }, { by: 'agent' })

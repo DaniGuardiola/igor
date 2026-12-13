@@ -81,7 +81,7 @@ test('request timeout gives a human message and restarts a wedged server', async
   const c = conn({ requestTimeoutMs: 300 })
   const r = await c.callTool('slow', { ms: 5000 }, ctx())
   assert.equal(r.isError, true)
-  assert.match(textOf(r), /didn't answer within 1s/)
+  assert.match(textOf(r), /didn’t answer within 1s/)
   await sleep(50)
   assert.equal(c.running, false, 'stopped after the timeout')
   assert.equal(textOf(await c.callTool('echo', { text: 'ok' }, ctx())), 'echo: ok')
@@ -192,14 +192,14 @@ test('without an elicitation handler, requests are declined', async () => {
 test('a launch error surfaces as the call result', async () => {
   const c = conn({
     launch: () => {
-      throw new Error("Thing isn't installed.")
+      throw new Error('Thing isn’t installed.')
     },
   })
   const r = await c.callTool('echo', { text: 'x' }, ctx())
   assert.equal(r.isError, true)
-  assert.equal(textOf(r), "Thing isn't installed.")
+  assert.equal(textOf(r), 'Thing isn’t installed.')
   assert.equal(c.state, 'error')
-  await assert.rejects(c.listTools(), /isn't installed/)
+  await assert.rejects(c.listTools(), /isn’t installed/)
 })
 
 test('a server that stops instead of answering: its own words, or plain ones', async () => {
@@ -367,11 +367,11 @@ test('a server’s own words when it refuses, and plain ones for a page or nobod
   assert.equal(await says(`${at}/rpc`), 'Bad request')
   assert.equal(await says(`${at}/oauth`), 'Your admin switched it off')
   assert.equal(await says(`${at}/empty`), 'Fixture answered 500.')
-  assert.equal(await says(`${at}/page`), "Fixture isn't at that address.")
-  assert.equal(await says(`${at}/none`), "Fixture isn't at that address.")
+  assert.equal(await says(`${at}/page`), 'Fixture isn’t at that address.')
+  assert.equal(await says(`${at}/none`), 'Fixture isn’t at that address.')
   assert.equal(await says(`${at}/site`), 'Something else answered instead of Fixture.')
   assert.equal(await says(`${at}/moved`), 'Fixture is at https://home.example.com now.')
   server.close()
-  assert.equal(await says(`${at}/off`), "Couldn't reach Fixture. Is the app running?")
-  assert.equal(await says('http://nobody.invalid/mcp'), "Couldn't reach Fixture.")
+  assert.equal(await says(`${at}/off`), 'Couldn’t reach Fixture. Is the app running?')
+  assert.equal(await says('http://nobody.invalid/mcp'), 'Couldn’t reach Fixture.')
 })

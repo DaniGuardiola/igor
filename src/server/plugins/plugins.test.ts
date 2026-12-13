@@ -173,7 +173,7 @@ test('one with code: offered, asked for, connected, used, signed out, gone', asy
   await c.disconnect('tides')
   assert.deepEqual([gone.state, gone.link!.account], ['disabled', null])
   assert.deepEqual([fs.existsSync(connectorDir('tides')), installed.get('tides'), kvGet('connector.tools.tides')], [false, null, null])
-  assert.match(await run(held), /isn't connected any more/)
+  assert.match(await run(held), /isn’t connected any more/)
   assert.ok((await c.plugins()).some((p) => p.id === 'tides'))
 })
 

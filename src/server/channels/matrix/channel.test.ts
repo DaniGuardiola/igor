@@ -250,8 +250,8 @@ test('video gets a polite refusal; transcription unavailable gets a notice, no p
     await t.ch.handle(ev('$8', { msgtype: 'm.audio', body: 'voice', url: 'mxc://matrix.org/a' }))
     await settle()
     assert.equal(t.posts.length, 0)
-    assert.match(t.sent[0].content.body, /can't watch videos/)
-    assert.match(t.sent[1].content.body, /can't listen to voice notes/)
+    assert.match(t.sent[0].content.body, /can’t watch videos/)
+    assert.match(t.sent[1].content.body, /can’t listen to voice notes/)
     await t.ch.stop()
   } finally {
     globalThis.fetch = original
@@ -267,7 +267,7 @@ test('a message that keeps failing is retried, then given up with a notice so la
   t.ch.poison.set('$9', Date.now() - 11 * 60_000)
   await t.ch.handle(ev('$9', { msgtype: 'm.text', body: 'hi' }))
   await settle()
-  assert.match(t.sent[0].content.body, /couldn't take one of your messages/)
+  assert.match(t.sent[0].content.body, /couldn’t take one of your messages/)
   assert.equal(t.ch.seen.has('$9'), true)
   await t.ch.stop()
 })

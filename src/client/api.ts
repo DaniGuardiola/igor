@@ -102,7 +102,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
   if (res.status >= 502 && body === undefined) return unreachable()
   if (!detail) {
     if (res.status === 401 || res.status === 403) detail = 'You are signed out. Reload the page to sign in again.'
-    else if (res.status === 404) detail = "That doesn't exist anymore."
+    else if (res.status === 404) detail = 'That doesn’t exist anymore.'
     else if (res.status === 413) detail = 'That file is too big.'
     else detail = `Something went wrong (${res.status}).`
   }

@@ -113,7 +113,7 @@ function checkArgs(args: string[] = []): string[] {
   for (const a of args) {
     if (typeof a !== 'string') throw new ConnectorInputError('Each argument should be text.')
     if (a.length > LIMITS.arg) throw new ConnectorInputError(`Each argument can be up to ${LIMITS.arg} characters.`)
-    if (a.includes('\0')) throw new ConnectorInputError("An argument can't contain that character.")
+    if (a.includes('\0')) throw new ConnectorInputError('An argument can’t contain that character.')
   }
   return [...args]
 }
@@ -122,8 +122,8 @@ const checkEnv = (env: Record<string, string | null> | undefined, saved: SavedTr
   entries(env, saved && saved.kind !== 'url' ? saved.env : undefined, {
     plural: 'environment variables',
     keyRe: ENV_KEY,
-    badKey: (k) => `"${k}" can't be used as an environment variable name: use letters, digits and _, not starting with a digit.`,
-    badValue: (k, v) => (v.includes('\0') ? `The value of ${k} can't contain that character.` : null),
+    badKey: (k) => `"${k}" can’t be used as an environment variable name: use letters, digits and _, not starting with a digit.`,
+    badValue: (k, v) => (v.includes('\0') ? `The value of ${k} can’t contain that character.` : null),
   })
 
 /**
@@ -141,7 +141,7 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
     const command = typeof input.command === 'string' ? input.command.trim() : ''
     if (!command) throw new ConnectorInputError('Enter the command to run.')
     if (command.length > LIMITS.command) throw new ConnectorInputError(`The command can be up to ${LIMITS.command} characters.`)
-    if (command.includes('\0')) throw new ConnectorInputError("The command can't contain that character.")
+    if (command.includes('\0')) throw new ConnectorInputError('The command can’t contain that character.')
     return { kind: 'command', command, args: checkArgs(input.args), env: checkEnv(input.env, saved) }
   }
   if (input.kind === 'url') {
@@ -159,7 +159,7 @@ export function resolveTransport(input: CustomTransport, saved: SavedTransport |
     const headers = entries(input.headers, saved?.kind === 'url' ? saved.headers : undefined, {
       plural: 'headers',
       keyRe: HEADER_KEY,
-      badKey: (k) => `"${k}" can't be used as a header name: use letters, digits, - or _, and no spaces.`,
+      badKey: (k) => `"${k}" can’t be used as a header name: use letters, digits, - or _, and no spaces.`,
       badValue: (k, v) => (/[\r\n\0]/.test(v) ? `The value of ${k} has to be on one line.` : null),
     })
     return { kind: 'url', url, headers }
@@ -208,11 +208,11 @@ export const getRow = (id: string): CustomRow | null => (getDb().prepare('SELECT
 /** The program a command transport runs, or a human reason it can't be found. */
 export function resolveCommand(command: string): { bin: string } | { error: string } {
   const c = expandHome(command.trim())
-  if (c.includes('/') && !path.isAbsolute(c)) return { error: `Use the full path of the program (starting with /), or just its name: "${command}" isn't either.` }
+  if (c.includes('/') && !path.isAbsolute(c)) return { error: `Use the full path of the program (starting with /), or just its name: "${command}" isn’t either.` }
   const bin = resolveBin(c)
   if (bin) return { bin }
-  if (/\s/.test(c) && !path.isAbsolute(c)) return { error: `Can't find a program called "${command}". Put only the program in Command and the rest in Arguments.` }
-  return { error: `Can't find "${command}" on this Mac. Check it's installed, or use its full path.` }
+  if (/\s/.test(c) && !path.isAbsolute(c)) return { error: `Can’t find a program called "${command}". Put only the program in Command and the rest in Arguments.` }
+  return { error: `Can’t find "${command}" on this Mac. Check it’s installed, or use its full path.` }
 }
 
 /** programs that fetch the server they run */

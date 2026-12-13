@@ -209,7 +209,7 @@ export function avatarImage(mime: string, bytes: Buffer): { ext: string; bytes: 
   const ext = AVATAR_EXT[mime.toLowerCase()]
   if (!ext) throw new Error('The picture must be a PNG, JPEG, GIF or WebP image.')
   if (bytes.byteLength > AVATAR_MAX_BYTES) throw new Error('The picture is too large (5 MB max).')
-  if (!looksLike(ext, bytes)) throw new Error(`That file isn't a ${ext.toUpperCase()} image.`)
+  if (!looksLike(ext, bytes)) throw new Error(`That file isn’t a ${ext.toUpperCase()} image.`)
   return { ext, bytes }
 }
 
@@ -342,7 +342,7 @@ export function createAgents(s: Services): AgentsService {
       if (avatar === current) return current
       const param = avatarParam(avatar)
       const own = param.startsWith(`${folder}/`) || param.startsWith(`${folder}.`)
-      if (!own || !avatarFile(param)) throw new Error("That picture isn't one of this assistant's.")
+      if (!own || !avatarFile(param)) throw new Error('That picture isn’t one of this assistant’s.')
       return `/avatars/${param}`
     }
     const m = /^data:([a-z0-9.+/-]+)(;charset=[\w-]+)?(;base64)?,(.*)$/is.exec(avatar)
@@ -631,7 +631,7 @@ export function createAgents(s: Services): AgentsService {
       } catch (e) {
         log.warn(`could not attach matrix bot ${patch.matrixBotId}`, e)
         if (e instanceof MatrixAccountError) throw e
-        throw new Error(`Couldn't connect the Matrix account: ${e instanceof Error ? e.message : String(e)}`)
+        throw new Error(`Couldn’t connect the Matrix account: ${e instanceof Error ? e.message : String(e)}`)
       }
     } else if (patch.matrixBotId === null) {
       await s.matrix.detach(id)
