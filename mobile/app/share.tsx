@@ -26,7 +26,7 @@ function Shared() {
   const [open, setOpen] = useState(!!given)
 
   const choose = ({ agent }: AssistantNow) => {
-    if (!given) return
+    if (!given || !open) return
     setOpen(false)
     put(agent.mainThreadId, given.text, [])
     void asKept(given.copies, (f) => put(agent.mainThreadId, '', [f]))
