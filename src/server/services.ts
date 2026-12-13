@@ -52,6 +52,8 @@ export interface AgentsService {
   /** creates db row, main thread, agents/<folder>/AGENTS.md + memory/ */
   create(input: CreateAgentInput): Promise<Agent>
   update(id: string, patch: UpdateAgentInput, opts?: UpdateOptions): Promise<Agent>
+  /** the order they're listed in */
+  order(ids: string[]): Agent[]
   remove(id: string): Promise<void>
   readInstructions(id: string): string
   /** the agent's pictures, newest first (≤ 12) */
@@ -101,6 +103,8 @@ export interface ThreadsService {
   /** the oldest one that is still there (they go after two days); null: none */
   firstSeq(threadId: string): number | null
   lastSeq(threadId: string): number
+  /** until when the owner has seen a main thread */
+  readAt(id: string): string | null
   /** the owner has seen a main thread up to then (never goes back) */
   markRead(id: string, at: string): void
   /** what an agent's own past messages say about something, what only it read included */
@@ -334,7 +338,6 @@ export interface ComputerPanels {
   stopSession(session: string): Promise<void>
   stopProcess(pid: number): Promise<void>
   clearCaches(): Promise<{ freedBytes: number }>
-  bake(kind: import('@shared/types').InstalledExtra['kind'], name: string): Promise<void>
   files: import('./computer/files').FilesService
   history: import('./computer/history').History
   /** a terminal WebSocket (the HTTP server already checked the owner's auth and the origin) */

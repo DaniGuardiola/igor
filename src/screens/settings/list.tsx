@@ -1,6 +1,6 @@
 // Settings: what there is, and how each is now. One thing a screen; the ids are in older links, too.
 import type { ReactNode } from 'react'
-import { accountLine, isConnected } from '@client/brains'
+import { isConnected } from '@client/brains'
 import { useBrains, useMatrixAccounts, usePhones, useProfile, useService, useVoiceNotes } from '@client/queries'
 import { BrainLogo, Row, Text, View } from '@ui'
 import { Globe, MessageSquare, Mic, Smartphone, Sparkles, User } from '@ui/icons'
@@ -24,11 +24,10 @@ export function SettingsList({ children }: { children?: ReactNode }) {
       </Row>
       <Row href="/settings/brains" icon={<RowIcon of={Sparkles} />} title="Providers">
         {brains.length ? (
-          <View className="min-w-0 flex-row items-center gap-2">
+          <View className="flex-row items-center gap-2">
             {brains.map((b) => (
               <BrainLogo key={b.id} id={b.id} className="size-4 shrink-0" />
             ))}
-            {brains.length === 1 ? <Text className="min-w-0 truncate text-[13.5px] text-muted-foreground">{accountLine(brains[0]!)}</Text> : null}
           </View>
         ) : (
           <Text className={VALUE}>None</Text>

@@ -10,7 +10,6 @@ import type {
   FileHistory,
   FileListing,
   FileRootInfo,
-  InstalledExtra,
   MatrixSetup,
   CreateAgentInput,
   MessagesPage,
@@ -46,7 +45,7 @@ import type {
   PluginInfo,
   RemoteAccess,
   Schedule,
-  SearchHit,
+  SearchResult,
   ServiceStatus,
   SetupState,
   Takeover,
@@ -171,6 +170,7 @@ export const api = {
   agent: (id: string) => request<AgentDetail>(`/api/agents/${enc(id)}`),
   createAgent: (input: CreateAgentInput) => request<Agent>('/api/agents', { body: input, timeout: 60_000 }),
   agentAvatars: (id: string) => request<AgentAvatarOption[]>(`/api/agents/${enc(id)}/avatars`),
+  orderAgents: (order: string[]) => request<Agent[]>('/api/agents', { method: 'PATCH', body: { order } }),
   updateAgent: (id: string, input: UpdateAgentInput) => request<AgentDetail>(`/api/agents/${enc(id)}`, { method: 'PATCH', body: input }),
   deleteAgent: (id: string) => request<{ ok: true }>(`/api/agents/${enc(id)}`, { method: 'DELETE' }),
   /** `of`: the runs of one schedule or watch */
@@ -196,7 +196,7 @@ export const api = {
   /** the owner has seen it up to then */
   markRead: (threadId: string, at: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/read`, { body: { at } }),
   retry: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/retry`, { method: 'POST' }),
-  search: (query: string, after?: string, signal?: AbortSignal) => request<SearchHit[]>(`/api/search${q({ q: query, after })}`, { signal }),
+  search: (query: string, after?: string, signal?: AbortSignal) => request<SearchResult>(`/api/search${q({ q: query, after })}`, { signal }),
   postMessage: (threadId: string, input: PostMessageInput) => request<Message>(`/api/threads/${enc(threadId)}/messages`, { body: input }),
   interrupt: (threadId: string) => request<{ ok: true }>(`/api/threads/${enc(threadId)}/interrupt`, { method: 'POST' }),
   streamPath: (threadId: string, after: number) => `/api/threads/${enc(threadId)}/stream${q({ after })}`,
@@ -291,7 +291,6 @@ export const api = {
   stopSession: (session: string) => request<{ ok: true }>(`/api/computer/sessions/${enc(session)}/stop`, { method: 'POST', timeout: 30_000 }),
   stopProcess: (pid: number) => request<{ ok: true }>(`/api/computer/processes/${pid}/stop`, { method: 'POST', timeout: 30_000 }),
   clearCaches: () => request<{ freedBytes: number }>('/api/computer/caches/clear', { method: 'POST', timeout: 120_000 }),
-  bakeExtra: (kind: InstalledExtra['kind'], name: string) => request<{ ok: true }>('/api/computer/extras/bake', { body: { kind, name } }),
 
   fileRoots: () => request<FileRootInfo[]>('/api/computer/files/roots'),
   files: (path: string) => request<FileListing>(`/api/computer/files${q({ path })}`, { timeout: 30_000 }),

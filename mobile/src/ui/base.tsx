@@ -156,11 +156,13 @@ interface ButtonProps extends ButtonLook {
   href?: string
   /** for the browser, where Enter presses it */
   leads?: boolean
+  /** one of several, and whether it's this one */
+  pressed?: boolean
   loading?: boolean
   disabled?: boolean
 }
 
-export function Button({ variant, size, icon, children, label, onPress, href, loading, disabled }: ButtonProps) {
+export function Button({ variant, size, icon, children, label, onPress, href, pressed, loading, disabled }: ButtonProps) {
   const text = buttonText({ variant, size })
   const off = disabled || loading
   const press = () => {
@@ -174,7 +176,7 @@ export function Button({ variant, size, icon, children, label, onPress, href, lo
       hitSlop={8}
       accessibilityRole={href ? 'link' : 'button'}
       accessibilityLabel={label}
-      accessibilityState={{ disabled: off, busy: loading }}
+      accessibilityState={{ disabled: off, busy: loading, selected: pressed }}
       className={cn(buttonBox({ variant, size }), 'max-w-full active:opacity-80', off && 'opacity-45')}
     >
       {loading ? <Spinner className={cn(text, 'size-4')} /> : null}

@@ -40,10 +40,10 @@ const LIGHT: ITheme = {
   brightWhite: '#b4b1a9',
 }
 const DARK: ITheme = {
-  background: '#23221f',
+  background: '#1a1917',
   foreground: '#e9e7e2',
   cursor: '#e09a72',
-  cursorAccent: '#23221f',
+  cursorAccent: '#1a1917',
   selectionBackground: '#4a3b31',
   scrollbarSliderBackground: '#45433f99',
   scrollbarSliderHoverBackground: '#55534ecc',
@@ -84,7 +84,8 @@ function socketUrl() {
   return `${proto}//${location.host}/api/computer/terminal`
 }
 
-export function TerminalPanel({ active }: { active: boolean }) {
+/** `onLeave`: Escape and then Tab, the keyboard's way out, as Tab alone is the terminal's */
+export function TerminalPanel({ active, onLeave }: { active: boolean; onLeave: () => void }) {
   const host = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
   const ws = useRef<WebSocket | null>(null)
@@ -100,6 +101,8 @@ export function TerminalPanel({ active }: { active: boolean }) {
   const restRef = useRef<(state?: Conn) => void>(() => {})
   const activeRef = useRef(active)
   activeRef.current = active
+  const leaveRef = useRef(onLeave)
+  leaveRef.current = onLeave
   ctrlRef.current = ctrl
   const dark = useIsDark()
   const [touch] = useState(coarsePointer)
@@ -112,7 +115,7 @@ export function TerminalPanel({ active }: { active: boolean }) {
       fontFamily: MONO,
       fontSize: window.matchMedia('(max-width: 640px)').matches ? 12.5 : 13.5,
       lineHeight: 1.15,
-      cursorBlink: true,
+      cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       scrollback: 5000,
       theme: document.documentElement.classList.contains('dark') ? DARK : LIGHT,
       allowProposedApi: false,
@@ -122,6 +125,20 @@ export function TerminalPanel({ active }: { active: boolean }) {
     t.open(el)
     term.current = t
     fit.current = f
+    t.textarea?.setAttribute('aria-description', 'Escape, then Tab leaves the terminal')
+    let escaped = false
+    t.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || e.key === 'Shift') return true
+      if (e.key === 'Tab' && escaped) {
+        escaped = false
+        e.preventDefault()
+        leaveRef.current()
+        return false
+      }
+      escaped = e.key === 'Escape'
+      // the app's (⌘K)
+      return !e.metaKey || e.key.toLowerCase() !== 'k'
+    })
     // xterm measures the cell size once: measure again when the web font has arrived
     void document.fonts?.load(`${t.options.fontSize}px 'Geist Mono Variable'`).then(() => {
       if (term.current !== t) return
@@ -261,7 +278,8 @@ export function TerminalPanel({ active }: { active: boolean }) {
       } catch {
         // not laid out yet
       }
-      term.current?.focus()
+      // the arrows go on from one tab to the next
+      if (!document.activeElement?.matches('[role=tab]:focus-visible')) term.current?.focus()
     })
     return () => cancelAnimationFrame(id)
   }, [active])
@@ -281,7 +299,7 @@ export function TerminalPanel({ active }: { active: boolean }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={cn('relative min-h-0 flex-1 overflow-hidden rounded-2xl border shadow-soft', dark ? 'bg-[#23221f]' : 'bg-white')}>
+      <div className={cn('relative min-h-0 flex-1 overflow-hidden rounded-2xl border bg-card shadow-soft')}>
         <div ref={host} className="absolute inset-0 px-3 py-2" onClick={() => term.current?.focus()} />
         {conn === 'full' || conn === 'resting' ? (
           <div className="absolute inset-x-3 top-3 flex justify-center">

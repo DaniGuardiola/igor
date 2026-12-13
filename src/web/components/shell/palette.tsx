@@ -1,16 +1,36 @@
 // ⌘K: everything there is to go to, and what was said.
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, type NavigateOptions } from '@tanstack/react-router'
 import { Command } from 'cmdk'
-import { Activity, CalendarClock, CheckSquare, FolderOpen, Hand, Layers, Monitor, Moon, Play, Plug, Plus, Search, Settings, Settings2, SquareTerminal, Sun, SunMoon } from 'lucide-react'
+import {
+  Activity,
+  CalendarClock,
+  CheckSquare,
+  Eye,
+  FolderOpen,
+  Hand,
+  Layers,
+  Monitor,
+  Moon,
+  NotebookPen,
+  Play,
+  Plug,
+  Plus,
+  Search,
+  Settings,
+  Settings2,
+  SquareTerminal,
+  Sun,
+  SunMoon,
+} from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { useAssistants, useOpenTakeover } from '@client/attention'
 import { api, humanError } from '@client/api'
 import { cn, formatWhen } from '@client/format'
 import { needsYou, usePlugins } from '@client/plugins'
-import { keys, tasksQuery, useComputer, useConnectors, useSearch } from '@client/queries'
+import { keys, useComputer, useConnectors, useSearch } from '@client/queries'
 import { ConnectorIcon } from '@screens/icons'
 import { useAgentSlug } from '@web/lib/attention'
 import { find, type Findable } from '@web/lib/find'
@@ -36,6 +56,7 @@ const ITEM =
 const GROUP = '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-subtle-foreground'
 const PANEL_ICON = { background: <Layers />, later: <CalendarClock />, todos: <CheckSquare /> }
 const COMPUTER_ICON = { screen: <Monitor />, terminal: <SquareTerminal />, files: <FolderOpen />, health: <Activity /> }
+const THING_ICON = { todo: <CheckSquare />, schedule: <CalendarClock />, watch: <Eye />, task: <Layers />, note: <NotebookPen /> }
 const THEMES = [
   ['system', 'Match the system', <SunMoon key="s" />],
   ['light', 'Light', <Sun key="l" />],
@@ -77,12 +98,14 @@ export function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (
 function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>; onGo: (leaves: boolean) => void }) {
   const [query, setQuery] = useState('')
   const typed = query.trim()
-  const { needs, assistants, pages, rest, openChat } = useEntries(onGo)
+  const { needs, assistants, pages, rest, openChat, openThing } = useEntries(onGo)
   const found = find([...needs, ...assistants, ...pages, ...rest], typed)
 
   const asked = useSettled(typed, 150)
   const search = useSearch(asked)
-  const said = typed.length >= 2 ? (search.data?.pages.flat() ?? []).flatMap((hit) => ({ hit, agent: assistants.find((a) => a.agent.id === hit.agentId)?.agent })) : []
+  const results = typed.length >= 2 ? (search.data?.pages ?? []) : []
+  const things = results[0]?.things ?? []
+  const said = results.flatMap((p) => p.messages).flatMap((hit) => ({ hit, agent: assistants.find((a) => a.agent.id === hit.agentId)?.agent }))
   const looking = typed.length >= 2 && (asked !== typed || search.isFetching)
 
   return (
@@ -103,11 +126,27 @@ function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>
         </span>
       </div>
       <Command.List className="max-h-[min(50dvh,26rem)] scroll-py-2 overflow-y-auto p-2 scrollbar-thin">
-        {typed && !found.length && !said.length && !looking ? (
+        {typed && !found.length && !things.length && !said.length && !looking ? (
           <p className="px-3 py-6 text-center text-[14px] text-muted-foreground">{search.error ? humanError(search.error) : 'Nothing found'}</p>
         ) : null}
         {typed ? (
-          found.map((e) => <Item key={e.key} entry={e} />)
+          <>
+            {found.map((e) => (
+              <Item key={e.key} entry={e} />
+            ))}
+            {things.map((t) => (
+              <Item
+                key={`${t.kind} ${t.id}`}
+                entry={{
+                  key: `${t.kind} ${t.id}`,
+                  name: t.name,
+                  about: t.kind === 'note' && t.id.startsWith('shared/') ? 'Everybody' : assistants.find((a) => a.agent.id === t.agentId)?.name,
+                  icon: THING_ICON[t.kind],
+                  go: openThing(t.href),
+                }}
+              />
+            ))}
+          </>
         ) : (
           <>
             <Group heading="Needs you" entries={needs} />
@@ -120,7 +159,7 @@ function Everything({ input, onGo }: { input: RefObject<HTMLInputElement | null>
             {said.map(({ hit, agent }) =>
               agent ? (
                 <Command.Item key={hit.messageId} value={hit.messageId} className={cn(ITEM, 'h-auto min-h-10 py-2 pointer-coarse:h-auto')} onSelect={() => openChat(agent.slug, hit.messageId)}>
-                  <AgentAvatar name={agent.name} src={agent.avatar} size={22} />
+                  <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={22} />
                   <span className="line-clamp-2 min-w-0 flex-1 leading-snug text-muted-foreground">
                     {hit.excerpt.map((piece, i) =>
                       piece.hit ? (
@@ -182,7 +221,6 @@ function useEntries(onGo: (leaves: boolean) => void) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const people = useAssistants()
-  const tasks = useQueries({ queries: people.map((a) => tasksQuery(a.agent.id)) })
   const connectors = useConnectors().data ?? []
   const plugins = usePlugins().data ?? []
   const computer = useComputer().data
@@ -206,7 +244,7 @@ function useEntries(onGo: (leaves: boolean) => void) {
       { to: '/a/$slug', params: { slug }, search: message ? { m: message } : {} },
       matchMedia('(pointer: coarse)').matches ? focusTitle : () => document.querySelector<HTMLElement>('main textarea[aria-label="Message"]')?.focus(),
     )
-  const face = ({ agent }: (typeof people)[number]) => <AgentAvatar name={agent.name} src={agent.avatar} size={22} />
+  const face = ({ agent }: (typeof people)[number]) => <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={22} />
   // theirs, the one you're with first
   const mine = people.toSorted((a, b) => Number(b.agent.slug === here) - Number(a.agent.slug === here))
 
@@ -244,18 +282,6 @@ function useEntries(onGo: (leaves: boolean) => void) {
         ]
       : []),
     ...COMPUTER.map((t) => ({ key: t.id, name: t.name, words: t.words, about: 'Computer', icon: COMPUTER_ICON[t.id], go: to({ to: '/computer', search: { tab: t.id } }) })),
-    ...people.flatMap((a, i) =>
-      (tasks[i].data ?? [])
-        .filter((t) => t.status === 'running')
-        .map((t) => ({
-          key: `t ${t.id}`,
-          name: t.title || 'Background task',
-          words: `${a.agent.name} task running`,
-          about: `${a.agent.name} is on it`,
-          icon: face(a),
-          go: to({ to: '/a/$slug/t/$threadId', params: { slug: a.agent.slug, threadId: t.id } }),
-        })),
-    ),
     ...mine.flatMap((a) => [
       ...PANELS.map((p) => ({
         key: `${p.id} ${a.agent.id}`,
@@ -302,7 +328,7 @@ function useEntries(onGo: (leaves: boolean) => void) {
       },
     })),
   ]
-  return { needs, assistants, pages, rest, openChat }
+  return { needs, assistants, pages, rest, openChat, openThing: (href: string) => to({ href }) }
 }
 
 /** What it was when it last stayed the same for `ms`. */

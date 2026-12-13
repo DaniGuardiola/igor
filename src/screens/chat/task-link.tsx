@@ -24,11 +24,11 @@ export function useTaskTitle(id: string): string | undefined {
 }
 
 const SOURCE: Partial<Record<MessageSource, { label: string; icon: IconType }>> = {
-  matrix: { label: 'via Matrix', icon: MessageSquare },
-  schedule: { label: 'scheduled', icon: CalendarClock },
-  watch: { label: 'from a watch', icon: Eye },
-  agent: { label: 'from another assistant', icon: Users },
-  takeover: { label: 'after the takeover', icon: Hand },
+  matrix: { label: 'Matrix', icon: MessageSquare },
+  schedule: { label: 'Schedule', icon: CalendarClock },
+  watch: { label: 'Watch', icon: Eye },
+  agent: { label: 'Another assistant', icon: Users },
+  takeover: { label: 'The computer', icon: Hand },
 }
 
 /** Where a message comes from. `href`: it can be looked at. */

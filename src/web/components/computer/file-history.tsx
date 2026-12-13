@@ -68,7 +68,7 @@ const whoLabel = (who: string) => (who === 'you' ? 'You' : who === 'auto' ? 'Sav
 function Who({ who }: { who: string }) {
   const agents = useAgents()
   const agent = agents.data?.find((a) => a.name.trim().toLowerCase() === who.toLowerCase())
-  if (agent) return <AgentAvatar name={agent.name} src={agent.avatar} size={26} />
+  if (agent) return <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={26} />
   const Icon = who === 'you' ? User : who === 'auto' ? Wand2 : Bot
   return (
     <span className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">

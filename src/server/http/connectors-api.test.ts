@@ -92,16 +92,16 @@ async function connectTides() {
   while ((await connectors.get('tides'))!.link!.step) await new Promise((r) => setTimeout(r, 10))
 }
 
-test('nothing is connected by itself; what can be is listed apart, in its order', async () => {
+test('nothing is connected by itself; what can be is listed apart, what most people have first', async () => {
   assert.deepEqual((await api('GET', '/api/connectors')).json, [])
   const r = await api<PluginInfo[]>('GET', '/api/plugins')
   assert.equal(r.status, 200)
   assert.deepEqual(
     r.json.map((p) => p.id),
-    ['email', 'mail', 'calendar', 'beeper', 'drive', 'pass', 'findhub', 'dry', 'tides'],
+    ['email', 'beeper', 'mail', 'calendar', 'drive', 'pass', 'findhub', 'dry', 'tides'],
   )
   assert.deepEqual(
-    { ...r.json[2], icon: '' },
+    { ...r.json[3], icon: '' },
     { id: 'calendar', name: 'Proton Calendar', description: 'Events and invitations in Proton Calendar.', icon: '', category: 'calendar', by: null, unofficial: true },
   )
   for (const p of r.json.slice(0, 7)) {

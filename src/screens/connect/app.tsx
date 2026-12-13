@@ -103,7 +103,7 @@ export function Finish({ c, onDone }: { c: ConnectorInfo; onDone: () => void }) 
             <Pop key={a.id} order={i}>
               <Press checked={on} onPress={() => toggle(a.id)} className="w-24 items-center gap-2 rounded-2xl py-2">
                 <View className={cn('relative rounded-full border-2 p-0.5 transition-colors', on ? 'border-brand' : 'border-transparent')}>
-                  <Avatar name={a.name} src={a.avatar} size={56} />
+                  <Avatar name={a.name} src={a.avatar} colorOf={a.folder} size={56} />
                   {on ? (
                     <Pop className="absolute -right-0.5 -bottom-0.5">
                       <View className="size-6 items-center justify-center rounded-full border-2 border-background bg-brand">

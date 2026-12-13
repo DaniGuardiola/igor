@@ -148,7 +148,7 @@ export const useSearch = (query: string) =>
     queryKey: keys.search(query),
     queryFn: ({ signal, pageParam }) => api.search(query, pageParam, signal),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.length < SEARCH_PAGE ? undefined : last.at(-1)!.messageId),
+    getNextPageParam: (last) => (last.messages.length < SEARCH_PAGE ? undefined : last.messages.at(-1)!.messageId),
     enabled: query.length >= 2,
     placeholderData: keepPreviousData,
   })

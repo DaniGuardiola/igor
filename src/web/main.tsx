@@ -43,11 +43,11 @@ function App() {
         offset={TOASTS}
         mobileOffset={TOASTS}
         theme={dark ? 'dark' : 'light'}
-        closeButton
         toastOptions={{
           classNames: {
             toast: '!rounded-2xl !border-border !bg-popover !text-popover-foreground !shadow-pop !font-sans',
             description: '!text-muted-foreground',
+            actionButton: '!h-8 !rounded-full !border !border-solid !border-border !bg-card !px-3.5 !text-[13px] !font-medium !text-foreground',
           },
         }}
       />

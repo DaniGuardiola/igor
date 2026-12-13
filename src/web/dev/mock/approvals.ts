@@ -19,14 +19,16 @@ const MAIL = {
   detail: 'To: riley@example.com\nSubject: Re: Friday\n\nSure! Friday at 21:00 works. I booked Corner Bistro for two, see you there.',
   effect: 'external',
   canAlways: true,
+  words: { doing: 'Sending an email', done: 'Sent an email', from: 'mail' },
 } as const
 /** one that always has to ask */
-const TRANSFER = {
-  toolName: 'bank_transfer_draft',
-  title: 'Prepare a transfer of $64.32 to Example Energy',
-  detail: 'To: Example Energy\nAmount: $64.32\nNote: November bill',
+const RIDE = {
+  toolName: 'rides_book',
+  title: 'Book a ride for $14.20',
+  detail: 'To: 12 Main Street\nPrice: $14.20\nAt: 9:30',
   effect: 'money',
   canAlways: false,
+  words: null,
 } as const
 
 /** it shows in the chat it's from, and one from a task in the main chat, too */
@@ -42,7 +44,7 @@ export function askFor(agent: Agent, threadId: string, o: { runId?: string; sign
     agentId: agent.id,
     threadId,
     runId: o.runId ?? null,
-    ...(o.money ? TRANSFER : MAIL),
+    ...(o.money ? RIDE : MAIL),
     status: 'pending',
     always: false,
     createdAt: new Date().toISOString(),
@@ -80,7 +82,7 @@ export function approvalRoutes(app: Hono) {
     if (entry.approval.status !== 'pending') return c.json(entry.approval)
     if (always) {
       const tool = connectors.flatMap((x) => x.tools).find((t) => t.name === entry.approval.toolName)
-      if (!approved || !entry.approval.canAlways || !tool) return c.json({ error: 'This one always has to ask.' }, 400)
+      if (!approved || !entry.approval.canAlways || !tool) return c.json({ error: 'This one is asked every time.' }, 400)
       tool.policy = 'allow'
       appEvent({ type: 'connectors.changed' })
     }

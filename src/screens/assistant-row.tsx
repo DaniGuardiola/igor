@@ -15,7 +15,7 @@ export function AssistantRow({ of: { agent, thread, status, unread }, now }: { o
   const said = last ? `${last.role === 'user' ? 'You: ' : ''}${last.text}` : agent.description
   return (
     <View className="min-w-0 flex-1 flex-row items-center gap-3">
-      <Avatar name={agent.name} src={agent.avatar} size={36} status={status} />
+      <Avatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={36} status={status === 'idle' && thread?.working ? 'working' : status} />
       <View className="min-w-0 flex-1">
         <View className="flex-row items-baseline gap-2">
           <Text className={cn('min-w-0 flex-1 truncate text-[14px]', unread ? 'font-bold' : 'font-medium')}>{agent.name}</Text>

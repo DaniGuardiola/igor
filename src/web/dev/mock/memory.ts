@@ -71,6 +71,12 @@ export function resetMemory(fresh: boolean) {
 /** the folder of an assistant's notes */
 const folderOf = (agentId: string) => `agents/${agentById(agentId)?.slug ?? ''}/memory/`
 
+/** the shared ones and their own, with this in them */
+export const notesOf = (agentId: string | undefined, query: string) =>
+  [...memory.values()]
+    .filter((m) => (m.file.scope === 'shared' || (agentId && m.file.path.startsWith(folderOf(agentId)))) && m.content.toLowerCase().includes(query.toLowerCase()))
+    .map((m) => ({ ...m.file, line: lineWith(m.content, query.toLowerCase()) }))
+
 export function memoryRoutes(app: Hono) {
   /** An assistant writes in a note meanwhile (?path=, or “About you”): POST /__mock/remember?text=… */
   app.post('/__mock/remember', (c) => {
@@ -81,20 +87,18 @@ export function memoryRoutes(app: Hono) {
   })
   app.get('/api/memory', (c) => {
     const { agentId, q } = c.req.query()
-    const words = (q ?? '').toLowerCase()
-    const notes = [...memory.values()].filter((m) => (m.file.scope === 'shared' || (agentId && m.file.path.startsWith(folderOf(agentId)))) && m.content.toLowerCase().includes(words))
-    return c.json(notes.map((m) => ({ ...m.file, line: lineWith(m.content, words) })))
+    return c.json(notesOf(agentId, q ?? ''))
   })
   app.get('/api/memory/file', (c) => {
     const m = memory.get(c.req.query('path') ?? '')
     return m ? c.json({ path: m.file.path, content: m.content }) : c.json({ error: 'No such note.' }, 404)
   })
   app.post('/api/memory/file', async (c) => {
-    const { title, scope, agentId } = (await c.req.json()) as NewMemoryFile
+    const { title, text = '', scope, agentId } = (await c.req.json()) as NewMemoryFile
     const folder = scope === 'shared' ? 'shared/memory/' : folderOf(agentId ?? '')
     let path = `${folder}${slug(title)}.md`
     for (let i = 2; memory.has(path); i++) path = `${folder}${slug(title)}-${i}.md`
-    const m = note(path, `# ${title.trim()}\n\n`)
+    const m = note(path, `# ${title.trim()}\n\n${text}`)
     memory.set(path, m)
     return c.json(m.file, 201)
   })

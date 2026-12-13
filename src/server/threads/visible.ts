@@ -11,6 +11,9 @@ export const IS_VISIBLE = `EXISTS (SELECT 1 FROM json_each(m.parts) p WHERE p.va
 
 export const visibleText = (parts: MessagePart[]): string => parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 
+/** … and the names of its files */
+export const searchText = (parts: MessagePart[]): string => [visibleText(parts), ...parts.flatMap((p) => (p.type === 'file' ? [p.name] : []))].filter(Boolean).join('\n')
+
 const MARKS: [RegExp, string][] = [
   // fences; links and images; quotes, headings and lists; what's bold, struck or code; what's in italics
   [/^\s*(?:```|~~~).*$/gm, ''],

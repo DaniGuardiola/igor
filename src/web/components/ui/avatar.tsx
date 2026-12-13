@@ -1,12 +1,12 @@
 import { Sparkles } from 'lucide-react'
-import { cn, hash, initials } from '@client/format'
+import { cn, hueOf, initials } from '@client/format'
 
 interface AgentAvatarProps {
   name: string
   src?: string | null
   size?: number
   className?: string
-  /** the name its colour comes from, while that isn't this one: '' has none yet */
+  /** where its colour comes from, when that isn't the name: '' has none yet */
   colorOf?: string
   /** small status dot in the corner */
   status?: 'idle' | keyof typeof DOT | null
@@ -22,12 +22,11 @@ const HUE = 'bg-[oklch(0.9_0.05_var(--av-h))] text-[oklch(0.42_0.09_var(--av-h))
 
 /** The agent's picture, or a soft monogram whose color comes from the name (a sparkle while it has none). */
 export function AgentAvatar({ name, src, size = 32, className, colorOf = name, status }: AgentAvatarProps) {
-  const hue = hash(colorOf.toLowerCase()) % 360
   const style = {
     width: size,
     height: size,
     fontSize: Math.round(size * 0.42),
-    '--av-h': hue,
+    '--av-h': hueOf(colorOf),
   } as React.CSSProperties
   return (
     <span className={cn('relative inline-flex shrink-0', className)} style={{ width: size, height: size }}>

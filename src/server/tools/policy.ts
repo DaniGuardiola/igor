@@ -11,9 +11,9 @@ const INTERNAL_ORIGINS = new Set(['igor', 'scheduler'])
 
 /**
  * The owner's "ask" on a tool wins over everything. Then, by mode:
- * always: everything that changes something outside igor asks, also what they once said "Always" to on a card.
+ * always: everything that changes something outside igor asks, also what they said never to ask about on a card.
  * never: nothing asks.
- * smart (default): what they said "Always" to never asks; read/write neither; external asks only in background
+ * smart (default): what they said so about never asks; read/write neither; external asks only in background
  *   runs (not started by a fresh message from the owner); money/destructive always ask.
  */
 export function needsApproval(tool: Pick<ToolDef, 'name' | 'origin' | 'effect' | 'approval'>, mode: ApprovalMode, userInitiated: boolean): boolean {

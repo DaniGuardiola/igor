@@ -39,6 +39,8 @@ export interface Thread {
   status: ThreadStatus
   /** main: messages the owner hasn't seen (100: or more) */
   unread: number
+  /** main: how many of its background tasks are going */
+  working: number
   /** main: the last thing said, one line */
   last: { text: string; at: string; role: 'user' | 'assistant' } | null
   /** task: what started it; `id`: the schedule's or watch's */
@@ -57,6 +59,8 @@ export interface TaskRun {
   waitingFor: string | null
   error: string | null
   sentToUser: boolean
+  /** a plugin changed something, or sent it */
+  acted: boolean
   startedAt: string | null
   endedAt: string | null
 }
@@ -88,7 +92,7 @@ export type MessagePart =
     }
   /** a card in a reply: one button that navigates inside the app */
   | ActionPart
-  /** this message came here, mid-turn (from the owner or another assistant). Maybe only the next turn took it. */
+  /** this message came here, mid-turn: from the owner or another assistant (maybe only the next turn took it), or sent by this one */
   | { type: 'interjection'; messageId: string }
 
 /** How a call of a connector's tool reads in the chat. */
@@ -172,10 +176,12 @@ export interface Approval {
   /** details shown when expanded (the full args, rendered readably) */
   detail: string
   effect: ToolEffect
-  /** "always" can be the answer */
+  /** "never ask again" can be the answer */
   canAlways: boolean
+  /** how a plugin's tool is said ("Sending an email"); null: one of igor's own */
+  words: ToolWords | null
   status: 'pending' | 'approved' | 'denied' | 'expired'
-  /** the answer was "always" */
+  /** the answer was "never ask again" */
   always: boolean
   createdAt: string
   resolvedAt: string | null
@@ -477,7 +483,22 @@ export interface MemoryFile {
   updatedAt: string
 }
 
-/** A message that was looked for (GET /api/search) */
+/** What was looked for (GET /api/search) */
+export interface SearchResult {
+  things: FoundThing[]
+  messages: SearchHit[]
+}
+
+/** Something an assistant keeps track of, by its name; `href`: where it is in igor */
+export interface FoundThing {
+  kind: 'todo' | 'schedule' | 'watch' | 'task' | 'note'
+  id: string
+  agentId: string
+  name: string
+  href: string
+}
+
+/** A message with what was looked for in it, or in the name of a file */
 export interface SearchHit {
   threadId: string
   agentId: string
@@ -550,7 +571,7 @@ export interface Phone {
 /** Something for an app to tell its person while they aren't looking at igor (GET /api/news) */
 export interface News {
   id: string
-  /** an approval is gone once it is answered, a message once it is read */
+  /** an approval is gone once it is answered, a message once it is read (a todo whose time has come, once it's done) */
   kind: 'approval' | 'message'
   /** the assistant's name */
   from: string
@@ -665,7 +686,10 @@ export interface MatrixAccount {
 /** Names of igor CUSTOM AG-UI events */
 export const IgorEvent = {
   userMessage: 'igor.user_message',
+  /** a Message: what a turn came to (it takes the place of what was streamed), or one from outside of any */
   message: 'igor.message',
+  /** a Message the turn that goes on sent meanwhile (send_to_user): it stands where it was sent */
+  sent: 'igor.sent',
   approval: 'igor.approval',
   run: 'igor.run',
   activity: 'igor.activity',
@@ -850,10 +874,6 @@ export interface InstalledExtra {
   date: string | null
   /** a baked tool of the same name this one hides (bin), e.g. "/usr/local/bin/claude" */
   shadows: string | null
-  /** computer/packages/<list>.txt it can be baked into; null: can't be baked (a loose binary) */
-  bakeInto: 'apt' | 'uv' | 'npm' | null
-  /** already in that list (baked, or waiting for the next image) */
-  baked: boolean
 }
 
 export interface ComputerHealth {
@@ -878,8 +898,6 @@ export interface ComputerHealth {
   extras: {
     generatedAt: string | null
     items: InstalledExtra[]
-    /** the igor checkout's computer/packages is writable: show "Bake into image" */
-    bakeable: boolean
   }
   chores: {
     lastTidyAt: string | null

@@ -2,7 +2,7 @@ import { memo, useState, type ComponentType, type ReactNode } from 'react'
 import type { Message, MessagePart } from '@shared/types'
 import { toBlocks } from '@client/blocks'
 import type { PendingMessage } from '@client/chat'
-import { cn, formatClock, formatMoment } from '@client/format'
+import { cn, formatClock } from '@client/format'
 import { asTyped } from '@client/markdown'
 import { oneLine } from '@client/quote'
 import { isMine } from '@client/timeline'
@@ -28,15 +28,7 @@ const Plain: MessageFrame = ({ mine, foot, children }) => (
   </View>
 )
 
-/** When it was sent; pressed, the whole of it. */
-export function SentAt({ at }: { at: string }) {
-  const [whole, setWhole] = useState(false)
-  return (
-    <Press onPress={() => setWhole((w) => !w)}>
-      <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{whole ? formatMoment(at) : formatClock(at)}</Text>
-    </Press>
-  )
-}
+const SentAt = ({ at }: { at: string }) => <Text className="text-[11.5px] text-subtle-foreground tabular-nums">{formatClock(at)}</Text>
 
 const FOOT = 'h-5 flex-row items-center gap-2'
 
@@ -132,7 +124,9 @@ const Foot = ({ at }: { at: string }) => (
   </View>
 )
 
-export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; onRetry: () => void; onDiscard: () => void }) {
+/** `onEdit`: for one that was refused */
+export function PendingBubble({ p, onRetry, onEdit, onDiscard }: { p: PendingMessage; onRetry: () => void; onEdit?: () => void; onDiscard: () => void }) {
+  const isRetry = !p.refused || !onEdit
   return (
     <Appear className="items-end">
       <View className={MINE}>
@@ -144,9 +138,9 @@ export function PendingBubble({ p, onRetry, onDiscard }: { p: PendingMessage; on
           <>
             <Icon of={AlertCircle} className="size-3.5 shrink-0 text-destructive" strokeWidth={2} />
             <Text className="min-w-0 shrink truncate text-[12.5px] text-destructive">{p.error ?? 'Not sent'}</Text>
-            <Press onPress={onRetry} className="flex-row items-center gap-1">
-              <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} />
-              <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">Retry</Text>
+            <Press onPress={isRetry ? onRetry : onEdit} className="flex-row items-center gap-1">
+              {isRetry ? <Icon of={RotateCcw} className="size-3 text-destructive" strokeWidth={2} /> : null}
+              <Text className="text-[12.5px] font-medium text-destructive underline-offset-2 hover:underline">{isRetry ? 'Retry' : 'Edit'}</Text>
             </Press>
             <Press onPress={onDiscard} label="Discard">
               <Icon of={X} className="size-3.5 text-subtle-foreground hover:text-foreground" strokeWidth={2} />

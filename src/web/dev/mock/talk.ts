@@ -1,5 +1,6 @@
 // What was said before the mock started: a long chat, one that answers with every kind of thing, and one with news.
 import type { Message, MessagePart } from '../../../shared/types'
+import { wordsOf } from './connectors'
 import { ago, day, nid } from './state'
 
 export const message = (threadId: string, m: Pick<Message, 'role' | 'parts'> & Partial<Omit<Message, 'threadId'>>): Message => ({
@@ -22,6 +23,7 @@ export const called = (name: string, args: unknown, result: string, status: 'don
   type: 'tool',
   toolCallId: nid('c'),
   name,
+  words: wordsOf(name),
   args: JSON.stringify(args),
   result,
   status,
@@ -51,7 +53,7 @@ const juniper = (): Message[] => [
   them(30 * DAY, 'Reminder: the dentist is tomorrow at 10:00, at Bright Smile Dental. Bring the X-rays from last time.', { source: 'schedule' }),
   you(26 * 60, 'can you find the electricity bill from november and file it'),
   them(26 * 60 - 1, [
-    called('mail_query', { query: 'from:example-energy november bill' }, '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32'),
+    called('mail_search', { query: 'from:example-energy november bill' }, '1 mail: "Your November bill" (2 Dec), PDF attached, $64.32'),
     called('drive_upload', { path: 'Finance/2026/Electricity 2026-11.pdf' }, 'Uploaded'),
     text('Filed it in Drive under **Finance/2026** as "Electricity 2026-11.pdf". It\'s **$64.32**, charged to your bank account on 5 Dec.'),
   ]),
@@ -59,7 +61,7 @@ const juniper = (): Message[] => [
   you(25 * 60, 'find a hotel near the venue, and check if riley is coming'),
   you(25 * 60 - 1, 'something quiet, please', { id: 'm-quiet' }),
   them(25 * 60 - 3, [
-    called('mail_query', { query: 'from:riley weekend' }, '1 mail: "Count me in!"'),
+    called('mail_search', { query: 'from:riley weekend' }, '1 mail: "Count me in!"'),
     text('Riley is coming. I’ve sent a helper to look at hotels.'),
     { type: 'interjection', messageId: 'm-quiet' },
     called('memory_append', { path: 'travel.md', text: 'Likes quiet hotels' }, 'Saved'),
@@ -91,6 +93,18 @@ const juniper = (): Message[] => [
     ],
     { source: 'matrix' },
   ),
+  you(30, 'remind me to call the dentist tomorrow at 6, and tell the landlord the meter says 48213'),
+  them(29, [
+    { type: 'thinking', text: 'Two things: a reminder, and a mail to the landlord.' },
+    called('schedule', { title: 'Call the dentist', task: 'Remind Sam to call the dentist.', when: `${day(1)}T18:00` }, 'Scheduled s2: runs tomorrow 18:00.'),
+    text('I’ll remind you tomorrow at 18:00.'),
+    called(
+      'mail_send',
+      { to: 'landlord@example.com', subject: 'Meter reading', body: 'Hello,\n\nthe meter says 48213 as of today.\n\nKind regards,\nSam' },
+      `Sent.\nMessage-ID <${crypto.randomUUID()}@example.com>`,
+    ),
+    text('And the landlord has the meter reading.'),
+  ]),
   them(12, "Reminder: the car's inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?", { source: 'schedule' }),
 ]
 

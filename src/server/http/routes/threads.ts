@@ -13,7 +13,7 @@ import { agentOr404, HttpError, json, madeId, threadOr404 } from './common'
 
 const postMessageSchema = z.object({
   id: madeId.optional(),
-  text: z.string().max(100_000).default(''),
+  text: z.string().max(100_000, 'That’s too long for one message.').default(''),
   fileIds: z.array(z.string().max(64)).max(16).optional(),
 })
 
@@ -42,7 +42,7 @@ export function threadRoutes(api: Hono, s: Services) {
       to: before ?? ((page.hasNewer && page.messages.at(-1)?.createdAt) || '9999'),
       runIds: page.messages.flatMap((m) => m.runId ?? []),
     }
-    const body: MessagesPage = { ...page, approvals: s.approvals.over(thread, span), outcomes: s.threads.outcomes(id, span), running, lastSeq }
+    const body: MessagesPage = { ...page, approvals: s.approvals.over(thread, span), outcomes: s.threads.outcomes(id, span), running, lastSeq, readAt: s.threads.readAt(id) }
     return c.json(body)
   })
   api.get('/threads/:id/sent', (c) => c.json(s.threads.sent(threadOr404(s, c.req.param('id')).id)))

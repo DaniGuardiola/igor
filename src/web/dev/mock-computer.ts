@@ -305,11 +305,11 @@ function resetHealth() {
     heldBack: null,
   }
   const extras: InstalledExtra[] = [
-    { kind: 'apt', name: 'tesseract-ocr', version: '5.3.0-2', date: '2026-11-28', shadows: null, bakeInto: 'apt', baked: false },
-    { kind: 'apt', name: 'gnumeric', version: '1.12.55-1', date: '2026-12-02', shadows: null, bakeInto: 'apt', baked: true },
-    { kind: 'uv', name: 'yt-dlp', version: '2026.11.20', date: '2026-11-30', shadows: null, bakeInto: 'uv', baked: false },
-    { kind: 'npm', name: 'svgo', version: '4.0.1', date: '2026-12-04', shadows: null, bakeInto: 'npm', baked: false },
-    { kind: 'bin', name: 'claude', version: '2.4.1', date: '2026-12-05', shadows: '/usr/local/bin/claude', bakeInto: null, baked: false },
+    { kind: 'apt', name: 'tesseract-ocr', version: '5.3.0-2', date: '2026-11-28', shadows: null },
+    { kind: 'apt', name: 'gnumeric', version: '1.12.55-1', date: '2026-12-02', shadows: null },
+    { kind: 'uv', name: 'yt-dlp', version: '2026.11.20', date: '2026-11-30', shadows: null },
+    { kind: 'npm', name: 'svgo', version: '4.0.1', date: '2026-12-04', shadows: null },
+    { kind: 'bin', name: 'claude', version: '2.4.1', date: '2026-12-05', shadows: '/usr/local/bin/claude' },
   ]
   health = {
     summary: '',
@@ -353,7 +353,7 @@ function resetHealth() {
     ],
     image,
     canUpdateNow: false,
-    extras: { generatedAt: ago(12), items: extras, bakeable: true },
+    extras: { generatedAt: ago(12), items: extras },
     chores: {
       lastTidyAt: ago(60 * 24 * 3),
       lastError: null,
@@ -460,13 +460,6 @@ export function registerComputerMock(app: Hono, agentName: (id: string) => strin
     cache.usedBytes = 0
     for (const d of health.disks) if (d.id !== 'vm') d.freeBytes += freed
     return c.json({ freedBytes: freed })
-  })
-  app.post('/api/computer/extras/bake', async (c) => {
-    const { kind, name } = (await c.req.json()) as { kind: InstalledExtra['kind']; name: string }
-    const x = health.extras.items.find((i) => i.kind === kind && i.name === name)
-    if (!x || !x.bakeInto) return c.json({ error: "A loose program can't be baked into the image." }, 400)
-    x.baked = true
-    return c.json({ ok: true })
   })
 
   app.get('/api/computer/files/roots', (c) => c.json(rootInfo()))

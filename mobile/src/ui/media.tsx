@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Modal, Pressable, Text as RNText, View as RNView } from 'react-native'
 import { Path, Svg } from 'react-native-svg'
 import { useUniwind, withUniwind } from 'uniwind'
-import { cn, formatDuration, hash, initials } from '@client/format'
+import { cn, formatDuration, hueOf, initials } from '@client/format'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
 import { Button, Dot, Glyph, Text } from './base'
@@ -54,7 +54,7 @@ export function Picture({ src, name, inRow }: { src: string; name: string; inRow
 }
 
 /** A recording: play, stop, how far it is. */
-export function Sound({ src }: { src: string }) {
+export function Sound({ src, name }: { src: string; name: string }) {
   const player = useAudioPlayer(source(src))
   const { playing, currentTime, duration, didJustFinish } = useAudioPlayerStatus(player)
   const toggle = async () => {
@@ -63,12 +63,17 @@ export function Sound({ src }: { src: string }) {
     player.play()
   }
   return (
-    <RNView className="h-12 w-72 max-w-full flex-row items-center gap-3 self-start rounded-full bg-muted pr-4 pl-1.5">
-      <Button size="icon" icon={playing ? Pause : Play} label={playing ? 'Pause' : 'Play'} onPress={() => void toggle()} />
-      <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
-        <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+    <RNView className="w-80 max-w-full flex-row items-center gap-3 rounded-xl border border-border bg-card py-2.5 pr-4 pl-3">
+      <Button size="icon" variant="secondary" icon={playing ? Pause : Play} label={`${playing ? 'Pause' : 'Play'} ${name}`} onPress={() => void toggle()} />
+      <RNView className="min-w-0 flex-1 gap-1.5">
+        <Text className="truncate text-[14px] font-medium">{name}</Text>
+        <RNView className="flex-row items-center gap-3">
+          <RNView className="h-1 flex-1 overflow-hidden rounded-full bg-border-strong">
+            <RNView className="h-full bg-brand" style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }} />
+          </RNView>
+          <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
+        </RNView>
       </RNView>
-      <Text className="text-[12px] text-muted-foreground tabular-nums">{formatDuration((playing ? currentTime : duration) * 1000)}</Text>
     </RNView>
   )
 }
@@ -79,7 +84,7 @@ interface AvatarProps {
   name: string
   src?: string | null
   size?: number
-  /** the name its colour comes from, while that isn't this one: '' has none yet */
+  /** where its colour comes from, when that isn't the name: '' has none yet */
   colorOf?: string
   status?: 'idle' | keyof typeof STATUS | null
 }
@@ -87,7 +92,7 @@ interface AvatarProps {
 /** The assistant's picture, or its letter in a colour that comes from the name (a sparkle while it has none). */
 export function Avatar({ name, src, size = 32, colorOf = name, status }: AvatarProps) {
   const dark = useUniwind().theme === 'dark'
-  const h = hash(colorOf.toLowerCase()) % 360
+  const h = hueOf(colorOf)
   const color = (l: number, c: number) => formatHex({ mode: 'oklch', l, c, h })
   const colored = !!colorOf.trim()
   const round = { width: size, height: size, borderRadius: size }

@@ -667,6 +667,15 @@ export function createAgents(s: Services): AgentsService {
     get,
     update,
 
+    order(ids) {
+      // one that isn't in it (made meanwhile) stays after them
+      const rest = list().filter((a) => !ids.includes(a.id))
+      const set = db().prepare('UPDATE agent SET position = ? WHERE id = ?')
+      ;[...ids, ...rest.map((a) => a.id)].forEach((id, i) => set.run(i, id))
+      bus.publish({ type: 'agents.changed' })
+      return list()
+    },
+
     getBySlug(slug) {
       const row = (db().prepare(`${SELECT_AGENT} WHERE a.slug = ?`).get(slug) ?? db().prepare(`${SELECT_AGENT} WHERE a.id = (SELECT agent_id FROM agent_alias WHERE slug = ?)`).get(slug)) as
         | AgentRow

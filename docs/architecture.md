@@ -203,7 +203,7 @@ Besides brain events, igor emits `CUSTOM` events:
 
 `GET /api/search` looks through every main thread with the index `recall` uses (`message_fts`: text and context), then keeps
 only messages where the owner can see the words (`threads/visible.ts`). It finds 30 at a time, newest first. `messages?around=<id>` is the page with a hit, `after` the ones
-that follow.
+that follow. `things.ts` finds what has a name: todos, schedules, watches, errands, notes and files.
 
 ## Connecting things (`src/server/flow.ts`)
 
@@ -282,7 +282,7 @@ One registry of `ToolDef`s (see `tools/types.ts`): igor's own tools + every enab
 tools, namespaced `<connector>_<tool>` (e.g. `mail_query`). Each tool has an **effect**:
 `read` | `write` (reversible, internal) | `external` (speaks for the owner / leaves the house) | `money` |
 `destructive`. Approval policy (per agent). `never` asks nothing. `always` asks for everything that changes something
-outside igor, also what got an "Always" on a card. `smart`, the default:
+outside igor, also what a card was told never to ask about. `smart`, the default:
 
 - `read`, `write`: never ask.
 - `external`: ask only when the run was not started by a fresh message from the owner (scheduled/watch/
@@ -292,7 +292,7 @@ outside igor, also what got an "Always" on a card. `smart`, the default:
 Approvals block inside the tool call, emit `igor.approval`, appear inline in the web chat, also a background task's (and as a
 Matrix message when a bot is connected: reply ✅/❌ or yes/no), and resolve on the first answer
 (after 30 min without one it isn't done, which is no "no": a background task is then
-unfinished, says so in the chat and can be tried again). "Always" on a card (`canAlways`) sets that connector tool's policy to `allow` and then says yes; it
+unfinished, says so in the chat and can be tried again). "Never ask before …" on a card (`always`, where it `canAlways`) sets that connector tool's policy to `allow` and then says yes; it
 isn't there for `money`, `destructive` or igor's own tools.
 A denied call returns a result starting `Not approved:` (matched by `DENIED_RE` in
 `src/shared/tool-result.ts`, so the UI shows it as denied whatever the owner is called).
@@ -570,7 +570,7 @@ what makes it the window's own (below); `Look.swift` the cover shown while igor 
 moves the app to Applications; `Updates.swift` is Sparkle, which holds an update while `GET /api/service` says this Mac's igor is busy;
 `Notices.swift` tells the person what happened while they weren't looking: an assistant waits for their OK, or wrote by
 itself. It asks `GET /api/news` (`http/news.ts`) every few seconds, so the service needn't know who listens: what waits for
-an OK and what is unread, without the answers to the owner's own turns. What is gone from it was read or answered somewhere. macOS
+an OK, what is unread, without the answers to the owner's own turns, and todos whose time has come. What is gone from it was read or answered somewhere. macOS
 asks for permission only once there is something to tell.
 
 Nobody may have the app open for weeks, so the server opens it once a day with `--look-for-update` (`lookForUpdates` in

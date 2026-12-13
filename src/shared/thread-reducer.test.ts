@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { MessagesPage } from '@shared/api'
-import type { Approval, Message, ThreadEvent } from '@shared/types'
+import type { Approval, Message, MessagePart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { emptyThread, isHiddenTool, LIVE_PREFIX, threadActivity, threadReducer, type ThreadState } from './thread-reducer'
 
@@ -36,6 +36,7 @@ const page = (messages: Message[], over: Partial<MessagesPage> = {}): MessagesPa
   hasNewer: false,
   running: false,
   lastSeq: 100,
+  readAt: null,
   ...over,
 })
 
@@ -139,9 +140,7 @@ test('a message sent during a run shows inside the live turn, then lands in the 
   s = apply(s, ev('RUN_STARTED'), ev('TOOL_CALL_START', { toolCallId: 'c', toolCallName: 'calendar_search' }))
   const steer = msg({ id: 'steer', createdAt: new Date(Date.now() + 1000).toISOString() })
   s = apply(s, custom('igor.user_message', steer))
-  assert.equal(s.messages.length, 0)
-  assert.equal(s.live?.interjections.length, 1)
-  assert.equal(s.live?.interjections[0].at, 1)
+  assert.deepEqual(s.live?.parts.at(-1), { type: 'interjection', messageId: 'steer' })
   const final = msg({ role: 'assistant', runId: 'r1', createdAt: new Date(Date.now() + 5000).toISOString() })
   s = apply(s, custom('igor.message', final), ev('RUN_FINISHED'))
   assert.deepEqual(
@@ -211,13 +210,6 @@ test('a new run retires an unfinished live turn as a temporary message', () => {
   assert.equal(s.live?.runId, 'r2')
 })
 
-test('content events for a run already stored are ignored (replay after reconnect)', () => {
-  const stored = msg({ role: 'assistant', runId: 'r1' })
-  let s = loaded([stored])
-  s = apply(s, ev('RUN_STARTED'), ev('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'dup' }))
-  assert.equal(s.live, null)
-})
-
 test('a content event without RUN_STARTED (joined mid-run) starts a live turn', () => {
   let s = loaded([], true)
   s = apply(s, ev('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'mid' }))
@@ -260,87 +252,43 @@ test('prepend adds older messages without duplicates', () => {
   )
 })
 
-// --- tool deliveries mid-run (send_file, send_to_user, computer_request_human) ----------------
+// --- what a turn sends meanwhile (send_to_user, computer_request_human) -------------------------
 
-test('a message a tool delivers mid-run shows inside the live turn and the run keeps streaming', () => {
-  let s = loaded()
-  s = apply(
-    s,
+test('a message sent mid-run stands where it was sent, and the run goes on, also after a reload', () => {
+  const sent = msg({ role: 'assistant', runId: 'r1', parts: [{ type: 'file', fileId: 'f1', name: 'a.pdf', mime: 'application/pdf', size: 1 }], createdAt: '2026-12-06T08:00:00.000Z' })
+  const did = () => [
     ev('RUN_STARTED'),
     ev('TEXT_MESSAGE_CONTENT', { messageId: 'a', delta: 'Sending it.' }),
-    ev('TEXT_MESSAGE_END', { messageId: 'a' }),
-    ev('TOOL_CALL_START', { toolCallId: 'c1', toolCallName: 'send_file' }),
-    ev('TOOL_CALL_END', { toolCallId: 'c1' }),
-  )
-  const delivered = msg({ role: 'assistant', runId: 'r1', parts: [{ type: 'file', fileId: 'f1', name: 'a.pdf', mime: 'application/pdf', size: 1 }] })
-  s = apply(s, custom('igor.message', delivered))
-  // the live turn is still there, with the delivery where it happened
-  assert.equal(s.live?.status, 'running')
-  assert.equal(s.live?.parts.length, 2)
-  assert.deepEqual(
-    s.live?.interjections.map((i) => [i.at, i.message.id]),
-    [[2, delivered.id]],
-  )
-  // later events of the same run still stream
-  s = apply(s, ev('TOOL_CALL_RESULT', { toolCallId: 'c1', content: 'sent' }), ev('TEXT_MESSAGE_CONTENT', { messageId: 'b', delta: 'Done.' }))
-  assert.equal(s.live?.parts.length, 3)
-  assert.equal(s.live?.pendingFold, null)
-  // RUN_FINISHED, then the folded message (with the tool step), then igor.run
-  const final = msg({
-    role: 'assistant',
-    runId: 'r1',
-    parts: [
-      { type: 'text', text: 'Sending it.' },
-      { type: 'tool', toolCallId: 'c1', name: 'send_file', args: '', status: 'done', result: 'sent' },
-      { type: 'text', text: 'Done.' },
-    ],
-  })
-  s = apply(s, ev('RUN_FINISHED'), custom('igor.message', final), custom('igor.run', { runId: 'r1', status: 'done' }))
-  assert.equal(s.live, null)
-  assert.deepEqual(
-    s.messages.map((m) => m.id),
-    [delivered.id, final.id],
-  )
-  // replayed content of the finished run is ignored
-  s = apply(s, ev('TEXT_MESSAGE_CONTENT', { messageId: 'z', delta: 'late' }))
-  assert.equal(s.live, null)
+    ev('TOOL_CALL_START', { toolCallId: 'c1', toolCallName: 'send_to_user' }),
+    custom('igor.sent', sent),
+    ev('TOOL_CALL_RESULT', { toolCallId: 'c1', content: 'sent' }),
+    ev('TEXT_MESSAGE_CONTENT', { messageId: 'b', delta: 'Done.' }),
+  ]
+  const parts: MessagePart[] = [
+    { type: 'text', text: 'Sending it.' },
+    { type: 'tool', toolCallId: 'c1', name: 'send_to_user', args: '', status: 'done', result: 'sent' },
+    { type: 'interjection', messageId: sent.id },
+    { type: 'text', text: 'Done.' },
+  ]
+  for (const start of [loaded(), loaded([sent], true)]) {
+    seq = 100
+    let s = apply(start, ...did())
+    assert.equal(s.live?.status, 'running')
+    assert.deepEqual(s.live?.parts, parts)
+    const final = msg({ role: 'assistant', runId: 'r1', parts })
+    s = apply(s, ev('RUN_FINISHED'), custom('igor.message', final), custom('igor.run', { runId: 'r1', status: 'done' }))
+    assert.equal(s.live, null)
+    assert.deepEqual(
+      s.messages.map((m) => m.id),
+      [sent.id, final.id],
+    )
+  }
 })
 
-test('a tool-less final message before RUN_FINISHED still replaces the live turn when the run ends', () => {
-  let s = loaded()
-  s = apply(s, ev('RUN_STARTED'), ev('TEXT_MESSAGE_CONTENT', { messageId: 'a', delta: 'hi' }))
-  const final = msg({ role: 'assistant', runId: 'r1', parts: [{ type: 'text', text: 'hi' }] })
-  s = apply(s, custom('igor.message', final), custom('igor.run', { runId: 'r1', status: 'error', error: 'boom' }))
-  assert.equal(s.live, null)
-  assert.deepEqual(
-    s.messages.map((m) => m.id),
-    [final.id],
-  )
-  assert.equal(s.outcomes.r1?.status, 'error')
-})
-
-test('a final message carrying the run tool steps replaces the live turn even before RUN_FINISHED', () => {
-  let s = loaded()
-  s = apply(s, ev('RUN_STARTED'), ev('TOOL_CALL_START', { toolCallId: 'c1', toolCallName: 'mail_query' }))
-  const final = msg({ role: 'assistant', runId: 'r1', parts: [{ type: 'tool', toolCallId: 'c1', name: 'mail_query', args: '', status: 'done' }] })
-  s = apply(s, custom('igor.message', final))
-  assert.equal(s.live, null)
-  assert.equal(s.messages.length, 1)
-})
-
-test('after a reload mid-run, a delivered message in the page does not close the run', () => {
-  const delivered = msg({ role: 'assistant', runId: 'r1', parts: [{ type: 'text', text: 'Here is the link' }] })
-  let s = loaded([delivered], true)
-  s = apply(s, ev('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'more' }))
+test('what a background task sends to the chat doesn’t touch the turn that goes on there', () => {
+  const s = apply(loaded(), ev('RUN_STARTED'), ev('TEXT_MESSAGE_CONTENT', { messageId: 'a', delta: 'Looking' }), custom('igor.message', msg({ role: 'assistant', runId: 'task' }), 'task'))
   assert.equal(s.live?.runId, 'r1')
-  assert.equal(s.live?.parts.length, 1)
-})
-
-test('a run finished in the page (thread idle) ignores replayed content', () => {
-  const stored = msg({ role: 'assistant', runId: 'r1', parts: [{ type: 'text', text: 'Here is the link' }] })
-  let s = loaded([stored], false)
-  s = apply(s, ev('TEXT_MESSAGE_CONTENT', { messageId: 'x', delta: 'dup' }))
-  assert.equal(s.live, null)
+  assert.equal(s.messages.length, 1)
 })
 
 test('text uses TEXT_MESSAGE_CONTENT deltas only, never accumulated content', () => {

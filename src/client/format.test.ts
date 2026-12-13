@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatAgo, formatClock, formatDue, formatRelative, formatWhen } from './format'
+import { formatAgo, formatClock, formatDue, formatRelative, formatWhen, hueOf } from './format'
 
 // Sunday, on this computer's clock
 const now = new Date(2026, 11, 13, 15, 30).getTime()
@@ -33,4 +33,10 @@ test('when a todo is due', () => {
   const said = ['2026-12-13', '2026-12-13T18:00', '2026-12-14', '2026-12-12', '2026-12-18', 'soon', '2026-12-11'].map((due) => formatDue(due, zone, now))
   assert.doesNotMatch(said.pop()!, /Friday/)
   assert.deepEqual(said, ['Today', `Today ${formatClock(at(13, 18))}`, 'Tomorrow', 'Yesterday', 'Friday', 'soon'])
+})
+
+test('an assistant keeps the colour of the name they were made with', () => {
+  assert.equal(hueOf('wren'), hueOf('Wren'))
+  assert.equal(hueOf('otto-the-second'), hueOf('Otto the Second'))
+  assert.notEqual(hueOf('Wren'), hueOf('Otto'))
 })

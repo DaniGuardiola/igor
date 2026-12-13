@@ -1,5 +1,34 @@
-// How a TOOL_CALL_RESULT event says it failed or was turned down. Shared by the server fold
-// (stored messages) and the web reducer (live turn) so both show the same status.
+// What a TOOL_CALL_RESULT event says: in words, and whether it failed or was turned down.
+
+/** enough to read, and a long chat still fits in memory */
+const MAX_RESULT = 4000
+
+/** A result in words: text as it is, or what's in its content parts. */
+export function resultText(content: unknown): string {
+  const text = textOf(content).trim()
+  return text.length > MAX_RESULT ? `${text.slice(0, MAX_RESULT)}…` : text
+}
+
+function textOf(content: unknown): string {
+  if (content === undefined || content === null) return ''
+  if (Array.isArray(content))
+    return content
+      .map((p: { type?: string; text?: unknown } | null) => (p?.type === 'text' ? String(p.text ?? '') : p?.type ? `[${p.type}]` : ''))
+      .filter(Boolean)
+      .join('\n')
+  if (typeof content !== 'string') return JSON.stringify(content)
+  // in an envelope: MCP's {"content":[{"type":"text","text":"…"}]}, or the {"error":"…"} TanStack gives a failed ChatGPT call
+  if (content.startsWith('{') && (content.includes('"content"') || content.includes('"error"'))) {
+    try {
+      const v = JSON.parse(content)
+      if (Array.isArray(v?.content)) return textOf(v.content)
+      if (typeof v?.error === 'string' && Object.keys(v).length === 1) return v.error
+    } catch {
+      /* not JSON */
+    }
+  }
+  return content
+}
 
 /**
  * Start of the tool result a denied approval returns (tools/registry.ts). Matched loosely so a
@@ -17,18 +46,5 @@ export function isToolError(ev: Record<string, unknown>): boolean {
   return ev.state === 'output-error' || tanstack.state === 'output-error' || ev.isError === true || meta.isError === true || !!meta.error || !!ev.error
 }
 
-/** Did the owner turn this call down? (`summary` is summarizeResult of the content) */
-export function isToolDenied(ev: Record<string, unknown>, summary: string): boolean {
-  const meta = (ev.metadata ?? {}) as Record<string, unknown>
-  if (meta.denied || DENIED_RE.test(summary)) return true
-  // a raw `{"error": "…"}` body (the web reducer passes unsummarized content)
-  if (summary.trimStart().startsWith('{')) {
-    try {
-      const err = (JSON.parse(summary) as { error?: unknown }).error
-      return typeof err === 'string' && DENIED_RE.test(err)
-    } catch {
-      /* not JSON */
-    }
-  }
-  return false
-}
+/** Did the owner turn this call down? `result`: its resultText */
+export const isToolDenied = (ev: Record<string, unknown>, result: string): boolean => !!((ev.metadata ?? {}) as Record<string, unknown>).denied || DENIED_RE.test(result)

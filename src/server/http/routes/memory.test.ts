@@ -38,6 +38,8 @@ test('a new note takes a file of its own, in any alphabet', async () => {
 
   const shared = await newNote('Travel', 'shared')
   assert.equal(shared.json.path, 'shared/memory/travel.md')
+  const written = await ask('POST', '/api/memory/file', { title: 'Wine', text: 'Vinho verde.', scope: 'shared' })
+  assert.equal(await read(written.json.path), '# Wine\n\nVinho verde.\n')
   assert.equal((await newNote('  ')).status, 400)
   assert.equal((await ask('POST', '/api/memory/file', { title: 'x', scope: 'agent' })).status, 400)
   assert.equal((await ask('POST', '/api/memory/file', { title: 'x', scope: 'agent', agentId: 'nobody' })).status, 404)

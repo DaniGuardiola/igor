@@ -33,7 +33,7 @@ test('a task is waiting, running, done, stopped or failed, and the app hears of 
     const broken = await start('broken')
     const long = await start('long')
     const never = await start('fine')
-    assert.deepEqual(run(broken), { status: 'waiting', waitingFor: null, error: null, sentToUser: false, startedAt: null, endedAt: null })
+    assert.deepEqual(run(broken), { status: 'waiting', waitingFor: null, error: null, sentToUser: false, acted: false, startedAt: null, endedAt: null })
     await waitFor(() => run(long)?.status === 'running')
     await k.s.conversation.interrupt(never)
     await k.s.conversation.interrupt(long)

@@ -8,6 +8,8 @@ import { cn } from '@client/format'
 import { StepTitle } from './step-frame'
 
 interface PickProviderProps {
+  /** who'll think with it */
+  name: string
   brains: BrainStatus[]
   /** the one the assistant will think with, when there's more than one it could be */
   used?: BrainId
@@ -16,7 +18,7 @@ interface PickProviderProps {
   onUse?: (brain: BrainId) => void
 }
 
-export function PickProvider({ brains, used, onOpen, onUse }: PickProviderProps) {
+export function PickProvider({ name, brains, used, onOpen, onUse }: PickProviderProps) {
   // only the one that goes to the next screen is named for the transition (styles.css)
   const [leaving, setLeaving] = useState<BrainId | null>(null)
   const pick = (b: BrainStatus) => {
@@ -26,7 +28,7 @@ export function PickProvider({ brains, used, onOpen, onUse }: PickProviderProps)
   }
   return (
     <>
-      <StepTitle>Connect a provider</StepTitle>
+      <StepTitle>What should {name} think with?</StepTitle>
       <div className="mt-7 grid grid-cols-2 gap-3 sm:mt-8 sm:gap-4">
         {brains.map((b) => (
           <button

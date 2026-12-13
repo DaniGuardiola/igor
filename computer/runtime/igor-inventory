@@ -2,7 +2,7 @@
 # igor-inventory: what the agents installed on top of the image, in /config/.igor/inventory.json
 # (apt extras, ~/.local/bin, uv tools, npm globals, pipx; apt packages still waiting to be reinstalled
 # after an upgrade are in /config/.igor/apt-pending.txt). Run once a day by svc-igor-status as the
-# desktop user; igor's Health panel lists it and offers "Bake into image" for each entry.
+# desktop user; igor's Health panel lists it.
 set -u
 OUT=/config/.igor/inventory.json
 mkdir -p /config/.igor

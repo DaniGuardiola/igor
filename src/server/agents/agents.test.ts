@@ -22,6 +22,22 @@ test('slugs are readable and unique', async () => {
   }
 })
 
+test('they are listed in the order they were put in, and a new one comes last', async () => {
+  const k = makeServices()
+  try {
+    const make = (name: string) => k.s.agents.create({ name, description: '', instructions: '', brain: 'claude' })
+    const ids = [(await make('One')).id, (await make('Two')).id, (await make('Three')).id]
+    const listed = () => k.s.agents.list().flatMap((a) => (/^(One|Two|Three|Four)$/.test(a.name) ? [a.name] : []))
+    k.s.agents.order([ids[2]!, 'gone', ids[0]!])
+    assert.deepEqual(listed(), ['Three', 'One', 'Two'])
+    await make('Four')
+    k.s.agents.order([ids[1]!, ids[2]!, ids[0]!])
+    assert.deepEqual(listed(), ['Two', 'Three', 'One', 'Four'])
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('create writes files, the main thread, defaults and the avatar', async () => {
   const k = makeServices()
   try {

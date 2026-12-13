@@ -8,7 +8,7 @@ import { BRIEFING, called, message, text } from './talk'
 import { run } from './threads'
 
 const DAY = 24 * 60
-const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, startedAt: null, endedAt: null }
+const DONE: TaskRun = { status: 'done', waitingFor: null, error: null, sentToUser: true, acted: false, startedAt: null, endedAt: null }
 
 /** one that began `min` minutes ago and took `took` */
 function task(id: string, title: string, from: Thread['from'], min: number, over: Partial<TaskRun> = {}, took = 1): Thread {
@@ -22,6 +22,7 @@ function task(id: string, title: string, from: Thread['from'], min: number, over
     parentThreadId: from?.kind === 'helper' ? 't-juniper' : null,
     status: lastRun.status === 'running' ? 'running' : lastRun.status === 'error' ? 'error' : 'idle',
     unread: 0,
+    working: 0,
     last: null,
     from,
     lastRun,
@@ -63,7 +64,7 @@ export function taskTalk(t: Thread): Message[] {
   const brief = message(t.id, { id: `${t.id}-0`, role: 'user', source, createdAt: at, parts: [text(briefOf(t))], context: HEADER[t.from!.kind] })
   const answer = (parts: Message['parts']) => message(t.id, { id: `${t.id}-1`, role: 'assistant', source, runId: `r-${t.id}`, createdAt: r.endedAt ?? at, parts })
   const note = (words: string) => ({ type: 'text', text: words, private: true }) as const
-  const looked = [called('calendar_list_events', { day: 'today' }, '2 events'), called('mail_query', { query: 'is:unread newer_than:1d' }, '14 unread, 2 important')]
+  const looked = [called('calendar_list_events', { day: 'today' }, '2 events'), called('mail_search', { query: 'is:unread newer_than:1d' }, '14 unread, 2 important')]
   if (r.status === 'waiting' || r.status === 'running') return [brief]
   if (r.status === 'stopped') return [brief, answer([...looked.slice(1), note('Two offers so far; the third site is slow.')])]
   if (r.status === 'error')

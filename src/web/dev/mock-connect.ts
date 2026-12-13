@@ -8,20 +8,19 @@ import type { BrainAccount, BrainId, ConnectorLink, FlowStep } from '../../share
 
 const ME = 'sam@proton.me'
 
-/** what each is reached through, and who is connected in the "normal" scenario */
-export const LINKS: Record<string, Pick<ConnectorLink, 'via' | 'account' | 'extra'>> = {
-  email: { via: 'IMAP', account: 'sam@example.com', extra: 'Example Mail' },
-  mail: { via: 'Proton Mail Bridge', account: ME, extra: null },
-  calendar: { via: 'proton-cal', account: ME, extra: '3 calendars' },
-  beeper: { via: 'the Beeper app', account: 'sam@example.com', extra: 'WhatsApp, Signal and Telegram' },
-  drive: { via: 'Proton’s Drive CLI', account: ME, extra: null },
-  pass: { via: 'Proton’s Pass CLI', account: ME, extra: null },
-  bank: { via: 'Enable Banking', account: 'Example Bank, Other Bank', extra: 'until 18 December' },
-  findhub: { via: 'GoogleFindMyTools', account: 'sam@example.com', extra: null },
-  linear: { via: 'Linear', account: null, extra: null },
-  weather: { via: 'Open-Meteo', account: 'Lisbon, Portugal', extra: null },
-  tides: { via: 'Tides', account: 'Porto', extra: null },
-  rides: { via: 'Rides', account: 'sam@example.com', extra: null },
+/** who is connected */
+export const LINKS: Record<string, Partial<Pick<ConnectorLink, 'via' | 'account' | 'extra'>>> = {
+  email: { account: 'sam@example.com', extra: 'Example Mail' },
+  mail: { account: ME },
+  calendar: { account: ME, extra: '3 calendars' },
+  beeper: { account: 'sam@example.com', extra: 'WhatsApp, Signal and Telegram' },
+  drive: { account: ME },
+  pass: { account: ME },
+  bank: { account: 'Example Bank, Other Bank', extra: 'until 18 December' },
+  findhub: { account: 'sam@example.com' },
+  weather: { account: 'Lisbon, Portugal' },
+  tides: { via: 'Tides', account: 'Porto' },
+  rides: { via: 'Rides', account: 'sam@example.com' },
 }
 
 function makeFlows(speed: number) {

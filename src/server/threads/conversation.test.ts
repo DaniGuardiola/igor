@@ -476,6 +476,22 @@ test('a background task that writes text without sending gets one nudge, and its
   }
 })
 
+test('what a plugin changed counts as done, also after the nudge', async () => {
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ tool: 'mail_send', args: { to: 'ana@example.com' } }, { text: 'answered Ana' }] : []) } })
+  const words = { doing: 'Sending an email', done: 'Sent an email', from: 'mail' }
+  k.s.tools.addProvider('mail', () => [
+    { name: 'mail_send', origin: 'mail', description: 'Send', inputSchema: { type: 'object' }, effect: 'external', words, run: async () => ({ content: [{ type: 'text', text: 'Sent.' }] }) },
+  ])
+  try {
+    const agent = await newAgent(k.s)
+    const threadId = await k.s.conversation.startTask(agent.id, { title: 'Answer Ana', task: 'answer', from: { kind: 'schedule', id: null } })
+    await waitFor(() => runs(threadId).length === 2 && !k.s.conversation.isRunning(threadId))
+    assert.partialDeepStrictEqual(k.s.threads.get(threadId)?.lastRun, { status: 'done', sentToUser: false, acted: true })
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('a nudged task that replies with nothing stays quiet', async () => {
   const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'nothing new' }] : []) } })
   try {

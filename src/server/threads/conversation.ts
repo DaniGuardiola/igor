@@ -1,6 +1,7 @@
 // The conversation actor: one queue per thread, at most one brain run per thread, a global cap on
 // concurrent background runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
 import { nanoid } from 'nanoid'
+import { cleanToolName } from '@shared/fold'
 import type { Agent, BrainId, BrainStatus, Message, MessagePart, MessageSource, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
@@ -11,7 +12,7 @@ import { TimeoutError, withTimeout } from '../timeout'
 import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
-import { cleanToolName, RunFold } from './fold'
+import { RunFold } from './fold'
 import { because, problem } from './problem'
 import { redactSecrets, seesKey, type StoredSees } from '../agents/sees'
 import { ownerName, ownerTimezone } from '../owner'
@@ -114,6 +115,8 @@ interface SessionEntry {
   key: string
   brain: BrainId
   session: BrainSession
+  /** its plugins' tools that change something, or send it */
+  acts: Set<string>
   busy: boolean
   idleTimer: NodeJS.Timeout | null
 }
@@ -502,6 +505,10 @@ export function createConversation(
     db().prepare(`INSERT INTO run (id, thread_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)`).run(id, threadId, trigger, now())
   }
 
+  function keepActed(id: string, threadId: string) {
+    db().prepare('UPDATE run SET acted = coalesce((SELECT acted FROM run WHERE thread_id = ? AND id != ? ORDER BY started_at DESC, rowid DESC LIMIT 1), 0) WHERE id = ?').run(threadId, id, id)
+  }
+
   /** The run is over, and its thread free. On a full disk that can't be written: again until it can, or it would go on for ever. */
   function endRun(id: string, threadId: string, status: 'done' | 'error' | 'interrupted', error: string | null) {
     try {
@@ -660,7 +667,8 @@ export function createConversation(
       'starting the brain',
       (late) => void late.close().catch(() => {}),
     )
-    const entry: SessionEntry = { threadId: thread.id, key, brain: agent.brain, session, busy: false, idleTimer: null }
+    const acts = new Set(tools.filter((t) => t.words && t.effect !== 'read').map((t) => t.name))
+    const entry: SessionEntry = { threadId: thread.id, key, brain: agent.brain, session, acts, busy: false, idleTimer: null }
     sessions.set(thread.id, entry)
     return entry
   }
@@ -806,6 +814,8 @@ export function createConversation(
     }
     insertRun(runId, thread.id, trigger)
     setWaits(batch, false)
+    // it goes on with what the last one did
+    if (isNudge || batch[0].message.source === 'takeover') keepActed(runId, thread.id)
     a.run = live
     s.threads.setStatus(thread.id, 'running')
     custom(thread.id, runId, IgorEvent.run, { runId, status: 'running', ...(isPrivate(thread, live) ? { private: true } : {}) })
@@ -971,6 +981,11 @@ export function createConversation(
     }
     // igor is stopping: the next start ends it and tells whoever should hear (recoverCutOff)
     const cutOff = stopping && status === 'interrupted'
+    try {
+      if (parts.some((p) => p.type === 'tool' && p.status === 'done' && entry?.acts.has(p.name))) db().prepare('UPDATE run SET acted = 1 WHERE id = ?').run(runId)
+    } catch (e) {
+      log.warn('could not store that the run did something', e)
+    }
     custom(thread.id, runId, IgorEvent.run, { runId, status, at: now(), ...(error ? { error } : {}) })
     a.run = null
     if (cutOff) return
@@ -1116,7 +1131,11 @@ export function createConversation(
 
   function deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message {
     const message = s.threads.addMessage({ threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null })
-    custom(threadId, m.runId ?? null, IgorEvent.message, message)
+    // sent from the turn that goes here: it stands where it was sent
+    const run = actors.get(threadId)?.run
+    const isInside = m.role === 'assistant' && !!run && run.id === m.runId
+    if (isInside) run.fold.interject(message.id)
+    custom(threadId, m.runId ?? null, isInside ? IgorEvent.sent : IgorEvent.message, message)
     const thread = s.threads.get(threadId)
     if (thread) {
       s.threads.setStatus(threadId, thread.status) // bumps updated_at + publishes thread.changed

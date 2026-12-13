@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bareTool, effectIn, labelOf, Manifest, more, toolLabel, toolName } from './plugin'
+import { bareTool, effectIn, labelOf, Manifest, more, popularFirst, toolLabel, toolName } from './plugin'
 
 type Input = Record<string, unknown>
 const server: Input = {
@@ -152,4 +152,8 @@ test('a name that starts with its own plugin reads without it', () => {
   assert.equal(bareTool('homeassistant', 'homeassistant__GetLiveContext'), 'GetLiveContext')
   assert.equal(bareTool('homeassistant', 'intent__HassTurnOn'), 'TurnOn')
   assert.equal(bareTool('homeassistant', 'calendar__get_events'), 'get_events')
+})
+
+test('what most people have is offered first, the rest stays as it was', () => {
+  assert.deepEqual(['drive', 'mail', 'bank', 'email', 'beeper'].sort(popularFirst), ['email', 'beeper', 'mail', 'drive', 'bank'])
 })

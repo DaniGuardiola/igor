@@ -57,7 +57,6 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
   v.agent('named', 'Bo', 'assistant-1', 1)
   v.agent('nameless', ' ', 'assistant-2', 1)
   for (const t of ['t-done', 't-named', 't-nameless']) {
-    v.add('message_fts', { text: 'hello', message_id: t, thread_id: t })
     v.add('event', { thread_id: t, seq: 1, type: 'RUN_STARTED', data: '{}', created_at: '2026-12-01' })
     v.add('run', { id: `r-${t}`, thread_id: t, trigger: 'web', status: 'done', started_at: '2026-12-01' })
   }
@@ -73,6 +72,7 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
     created_at: '2026-12-01',
   })
   v.say('plain', 't-done', 'user', 'web', 'Helper finished? Tell me.')
+  v.add('message', { id: 'sent', thread_id: 't-done', role: 'user', source: 'web', parts: '[{"type":"file","fileId":"f","name":"timetable.pdf"}]', created_at: '2026-12-01' })
   v.say('error', 't-done', 'system', 'system', 'Claude is signed out.')
   v.say('helped', 't-done', 'system', 'system', 'Helper finished (“Find a hotel”): Casa Azul')
   v.say('took-over', 't-done', 'user', 'takeover', 'Sam finished on the computer: done (you had asked: Solve the captcha). Take a fresh snapshot.')
@@ -103,7 +103,10 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
       .map((r) => Object.values(r).join('|'))
   assert.deepEqual(all('SELECT id, name, folder FROM agent'), ['done|Ada|ada', 'named|Bo|assistant-1'])
   assert.deepEqual(fs.readdirSync(paths.agents).sort(), ['ada', 'assistant-1'])
-  for (const of of ["id FROM thread WHERE kind = 'main'", 'thread_id FROM message_fts', 'thread_id FROM event', 'thread_id FROM run']) assert.deepEqual(all(`SELECT ${of}`), ['t-done', 't-named'], of)
+  for (const of of ["id FROM thread WHERE kind = 'main'", 'thread_id FROM event', 'thread_id FROM run']) assert.deepEqual(all(`SELECT ${of}`), ['t-done', 't-named'], of)
+  // every message can be looked for, with the names of its files
+  assert.deepEqual(all("SELECT message_id FROM message_fts WHERE message_fts MATCH 'ferry'"), ['asked'])
+  assert.deepEqual(all("SELECT message_id, thread_id FROM message_fts WHERE message_fts MATCH 'timetable'"), ['sent|t-done'])
   // what's there counts as read
   for (const t of db.prepare("SELECT read_at FROM thread WHERE kind = 'main'").all()) assert.ok(Math.abs(Date.now() - Date.parse(String(t.read_at))) < 60_000)
   assert.deepEqual(all("SELECT id, source, source_id FROM thread WHERE kind = 'task'"), ['daily|schedule|s-1', 'fired|watch|w-1', 'late|watch|w-1', 'gone|schedule|s-9', 'helper|helper|'])
@@ -118,6 +121,7 @@ test('version 5: nothing is lost, and it reads as if it had been written today',
   )
   assert.deepEqual(told, {
     plain: ['Helper finished? Tell me.', null, null],
+    sent: [null, null, null],
     error: ['Claude is signed out.', null, null],
     helped: [null, 'Helper finished (“Find a hotel”): Casa Azul', null],
     'took-over': [null, 'Sam finished on the computer: done (you had asked: Solve the captcha). Take a fresh snapshot.', null],

@@ -8,6 +8,8 @@ import { createTakeovers } from '../computer/takeover'
 import { computerTools } from '../computer/tools'
 import { getDb } from '../db'
 import { news } from '../http/news'
+import { ownerTimezone } from '../owner'
+import { schedulerStore } from '../scheduler/scheduler'
 import { plain } from './visible'
 
 type Kit = ReturnType<typeof makeServices>
@@ -283,6 +285,35 @@ test('a hand needed on the computer: one card, news until it had one, and not fr
     await idle(k, t)
   } finally {
     getDb().exec("DELETE FROM run WHERE id = 'r-hand'")
+    await k.dispose()
+  }
+})
+
+test('a todo whose time has come is news until it is done, and the main chat counts the tasks that go', async () => {
+  const k = makeServices({ brain: { script: () => [{ wait: 150 }, { text: 'Done.' }] } })
+  try {
+    const agent = await newAgent(k.s, 'Juniper')
+    k.s.threads.markRead(agent.mainThreadId, later())
+    const due = (ms: number) => new Date(Date.now() + ms).toLocaleString('sv', { timeZone: ownerTimezone() }).slice(0, 16).replace(' ', 'T')
+    const { id } = schedulerStore.addTodo(agent.id, { text: 'Parcel', due: due(-120_000) })
+    for (const [text, at] of [
+      ['Later', due(3600_000)],
+      ['Long ago', due(-3 * 86_400_000)],
+      ['Any time today', due(0).slice(0, 10)],
+    ])
+      schedulerStore.addTodo(agent.id, { text, due: at })
+    assert.deepEqual(
+      news(k.s).map((n) => [n.from, n.text, n.path]),
+      [['Juniper', 'Parcel', `/a/${agent.slug}?panel=todos`]],
+    )
+    schedulerStore.updateTodo(id, { done: true })
+    assert.deepEqual(news(k.s), [])
+
+    const task = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'x', from: { kind: 'schedule', id: 'f' } })
+    await waitFor(() => k.s.threads.get(agent.mainThreadId)!.working === 1)
+    await idle(k, task)
+    assert.equal(k.s.threads.get(agent.mainThreadId)!.working, 0)
+  } finally {
     await k.dispose()
   }
 })

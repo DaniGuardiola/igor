@@ -8,7 +8,7 @@ import type { Services, ThreadsService } from '../services'
 import { bus } from '../bus'
 import { getDb, now, tx } from '../db'
 import { logger } from '../log'
-import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchWords, visibleText } from './visible'
+import { excerpt, IS_VISIBLE, oneLine, searchQuery, searchText, searchWords } from './visible'
 
 const log = logger('threads')
 
@@ -89,8 +89,7 @@ const rowToMessage = (r: MessageRow): Message => ({
 /** Plain text of a message's text parts (what the FTS index holds). */
 export function messageText(parts: MessagePart[]): string {
   return parts
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
+    .flatMap((p) => (p.type === 'text' ? [p.text] : p.type === 'file' ? [p.name] : []))
     .join('\n')
     .trim()
 }
@@ -103,7 +102,7 @@ const DELTA_ONLY: Record<string, string> = {
 }
 
 /** CUSTOM events that carry a whole stored Message: the web treats them as the message itself. */
-const FULL_MESSAGE_EVENTS = new Set<string>([IgorEvent.message, IgorEvent.userMessage])
+const FULL_MESSAGE_EVENTS = new Set<string>([IgorEvent.message, IgorEvent.sent, IgorEvent.userMessage])
 
 /**
  * Strip what the log doesn't need (raw provider payloads, inline image data, running totals next to
@@ -222,6 +221,8 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
         .get(threadId, readAt ?? '') as { n: number }
     ).n
 
+  const working = (agentId: string): number => (db().prepare("SELECT COUNT(*) AS n FROM thread WHERE agent_id = ? AND kind = 'task' AND status = 'running'").get(agentId) as { n: number }).n
+
   /** the last thing the owner or the assistant said, or what went wrong since */
   function last(threadId: string): Thread['last'] {
     const row = db()
@@ -236,16 +237,16 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
 
   function lastRun(threadId: string): TaskRun | null {
     const waiting = s.conversation?.waiting(threadId)
-    if (waiting) return { status: 'waiting', waitingFor: waiting.for, error: null, sentToUser: false, startedAt: null, endedAt: null }
+    if (waiting) return { status: 'waiting', waitingFor: waiting.for, error: null, sentToUser: false, acted: false, startedAt: null, endedAt: null }
     const r = db()
       .prepare(
-        `SELECT status, error, sent_to_user AS sent, started_at AS startedAt, ended_at AS endedAt FROM run
+        `SELECT status, error, sent_to_user AS sent, acted, started_at AS startedAt, ended_at AS endedAt FROM run
           WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
       )
-      .get(threadId) as { status: 'running' | 'done' | 'error' | 'interrupted'; error: string | null; sent: number; startedAt: string; endedAt: string | null } | undefined
+      .get(threadId) as { status: 'running' | 'done' | 'error' | 'interrupted'; error: string | null; sent: number; acted: number; startedAt: string; endedAt: string | null } | undefined
     if (!r) return null
     const { status, startedAt, endedAt } = r
-    return { status: status === 'interrupted' ? 'stopped' : status, waitingFor: null, error: status === 'error' ? r.error : null, sentToUser: !!r.sent, startedAt, endedAt }
+    return { status: status === 'interrupted' ? 'stopped' : status, waitingFor: null, error: status === 'error' ? r.error : null, sentToUser: !!r.sent, acted: !!r.acted, startedAt, endedAt }
   }
 
   const toThread = (r: ThreadRow): Thread => ({
@@ -255,7 +256,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     title: r.title,
     parentThreadId: r.parent_thread_id,
     status: r.status as Thread['status'],
-    ...(r.kind === 'main' ? { unread: unread(r.id, r.read_at), last: last(r.id), lastRun: null } : { unread: 0, last: null, lastRun: lastRun(r.id) }),
+    ...(r.kind === 'main' ? { unread: unread(r.id, r.read_at), working: working(r.agent_id), last: last(r.id), lastRun: null } : { unread: 0, working: 0, last: null, lastRun: lastRun(r.id) }),
     from: r.source ? { kind: r.source as TaskOrigin, id: r.source_id } : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -404,6 +405,8 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     firstSeq: (threadId) => (db().prepare('SELECT MIN(seq) AS m FROM event WHERE thread_id = ?').get(threadId) as { m: number | null }).m,
     lastSeq,
 
+    readAt: (id) => (db().prepare('SELECT read_at AS at FROM thread WHERE id = ?').get(id) as { at: string | null } | undefined)?.at ?? null,
+
     markRead(id, at) {
       const thread = db().prepare("SELECT read_at FROM thread WHERE id = ? AND kind = 'main'").get(id) as { read_at: string | null } | undefined
       const newest = newestMessage(id)
@@ -436,7 +439,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
           continue
         }
         // the index has what only the model reads, too
-        const found = excerpt(visibleText(parseParts(r.parts)), words)
+        const found = excerpt(searchText(parseParts(r.parts)), words)
         if (found) hits.push({ threadId: r.thread_id, agentId: r.agent_id, messageId: r.id, role: r.role as SearchHit['role'], at: r.created_at, excerpt: found })
         if (hits.length === SEARCH_PAGE) break
       }

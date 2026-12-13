@@ -6,7 +6,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 import type { BrainStatus, MatrixAccount } from '@shared/types'
 import { ComputerSetupCard, useComputerSetup } from '@web/components/computer/computer-setup'
 import { ComputerRing } from '@web/components/setup/computer-ring'
-import { AppsToConnect, ConnectList, ConnectRow } from '@web/components/setup/connect-list'
+import { AppsToConnect, type AppsPlace, ConnectList, ConnectRow } from '@web/components/setup/connect-list'
 import { ConnectProvider, stopSignIn } from '@web/components/setup/connect-provider'
 import { ConnectApp, Connected, ConnectMatrix, Emblem, IconTile, stopConnecting } from '@web/components/setup/connect-screen'
 import { PickProvider } from '@web/components/setup/pick-provider'
@@ -33,7 +33,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
   usePlugins()
   useMatrixAccounts()
   const [assistant, setAssistant] = useNewAssistant()
-  const [apps, setApps] = useState<string[]>([])
+  const [apps] = useState<AppsPlace>({ order: [], all: false, opened: null })
   const make = useMakeAssistant()
   const isMaking = make.isPending || make.isSuccess
   const step = stepFor(search.step ?? 'you', profile?.name ?? '', assistant.name)
@@ -46,6 +46,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
       search: { ...(to !== 'you' && { step: to }), ...(what && { open: what }) },
       // the list it was opened from, not one more page to go back through
       replace: back && to === step,
+      resetScroll: !(back && to === step),
       viewTransition: { types: [back ? 'back' : 'forward'] },
     })
   const list = () => go(step, undefined, true)
@@ -84,7 +85,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
         open ? (
           <App key={open} id={open} onDone={list} />
         ) : (
-          <Connections order={apps} onOrder={setApps} onOpen={(id) => go(step, id)} onNext={next} />
+          <Connections place={apps} onOpen={(id) => go(step, id)} onNext={next} />
         )
       ) : step === 'channels' ? (
         open ? (
@@ -103,7 +104,7 @@ export function FirstRun({ brains }: { brains: BrainStatus[] }) {
         />
       ) : (
         <>
-          <PickProvider brains={brains} used={connected.length > 1 ? used?.id : undefined} onUse={(id) => setAssistant({ brain: id })} onOpen={(id) => go(step, id)} />
+          <PickProvider name={assistant.name.trim()} brains={brains} used={connected.length > 1 ? used?.id : undefined} onUse={(id) => setAssistant({ brain: id })} onOpen={(id) => go(step, id)} />
           <ComputerTrouble />
           <Next>
             {used ? (

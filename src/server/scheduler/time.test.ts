@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleanDue, describeWhen, formatLocal, localParts, looksLikeCron, nextCronRun, parseLocalTime, parseWhen, tzOffsetMs, validateCron } from './time'
+import { describeWhen } from '@shared/rhythm'
+import { cleanDue, formatLocal, localParts, looksLikeCron, nextCronRun, parseLocalTime, parseWhen, tzOffsetMs, validateCron } from './time'
 
 const TZ = 'Europe/Paris'
 

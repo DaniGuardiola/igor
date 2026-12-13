@@ -1,15 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import type { Agent, Schedule, Watch } from '@shared/types'
-import { cn, formatAgo, formatRelative, inClock } from '@client/format'
+import { cn, formatRelative, inClock } from '@client/format'
 import { planActions } from '@client/plans'
 import { useConnectors, useSchedules, useTasks, useWatches } from '@client/queries'
 import { isGoing } from '@client/tasks'
 import { useNow } from '@client/use-now'
-import { Button, Empty, Icon, Press, Swipe, SwitchRow, Text, View } from '@ui'
+import { Button, Empty, Icon, Press, Swipe, Switch, Text, View } from '@ui'
 import { CalendarClock, ChevronRight, Play, Repeat, Trash2 } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
-import { Group, Loaded, ROW, TaskRow, useAsks } from './parts'
+import { Asked, Group, Loaded, ROW, TaskRow, useAsks } from './parts'
 
 const ICON = 'size-[18px] shrink-0 text-muted-foreground'
 const SMALL_ICON = 'size-4 shrink-0 text-muted-foreground'
@@ -17,7 +17,9 @@ const line = (...parts: (string | null | false | undefined)[]) => parts.filter(B
 
 const whenOf = (s: Schedule, now: number) => {
   if (!s.recurring) return capital(formatRelative(s.nextRunAt ?? s.when, now))
-  return line(s.rhythm && inClock(s.rhythm), s.paused ? 'Paused' : s.nextRunAt && `next ${formatRelative(s.nextRunAt, now)}`)
+  // at one hour, which it says already
+  const isDayOnly = s.rhythm.match(/\d:\d\d/g)?.length === 1
+  return line(s.rhythm && inClock(s.rhythm), s.paused ? 'Paused' : s.nextRunAt && `next ${formatRelative(s.nextRunAt, now, isDayOnly)}`)
 }
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -30,7 +32,7 @@ function useSource() {
   }
 }
 const untilOf = (w: Watch, now: number) => {
-  if (w.repeat) return line('Every time', w.lastFiredAt && `last ${formatAgo(w.lastFiredAt, now)}`)
+  if (w.repeat) return line('Every time', w.lastFiredAt && `last ${formatRelative(w.lastFiredAt, now, true)}`)
   return w.expiresAt ? `until ${formatRelative(w.expiresAt, now)}` : null
 }
 
@@ -127,26 +129,19 @@ export function PlanView({ agent, plan, onGone }: { agent: Agent; plan: Plan; on
         <Fact icon={<ConnectorIcon name={sourceOf(watch).logo} className={SMALL_ICON} />}>{line(sourceOf(watch).name, untilOf(watch, now))}</Fact>
       ) : null}
 
-      {schedule?.recurring ? (
-        <View className="overflow-hidden rounded-2xl border border-border bg-card">
-          <SwitchRow title={schedule.paused ? 'Paused' : 'On'} checked={!schedule.paused} onChange={(on) => void plans.setSchedule(schedule, on)} />
-        </View>
-      ) : null}
-      <View className={cn('flex-row gap-2', !schedule && '-ml-3')}>
-        {schedule ? (
+      {schedule ? (
+        <View className="flex-row items-center justify-between gap-3">
+          {schedule.recurring ? (
+            <View className="flex-row items-center gap-2.5">
+              <Switch label="On" checked={!schedule.paused} onChange={(on) => void plans.setSchedule(schedule, on)} />
+              <Text className="text-[14px]">{schedule.paused ? 'Paused' : 'On'}</Text>
+            </View>
+          ) : null}
           <Button variant="outline" size="sm" icon={Play} onPress={run} loading={starting} disabled={going}>
             {going ? 'Running' : 'Run now'}
           </Button>
-        ) : null}
-        <Button variant="destructive-ghost" size="sm" icon={Trash2} onPress={remove}>
-          Delete
-        </Button>
-      </View>
-
-      <View className="gap-4">
-        <Text className="text-[14.5px] leading-relaxed break-words whitespace-pre-wrap">{(schedule ?? watch)!.task}</Text>
-        {watch?.onTimeout ? <Text className="text-[13.5px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{`If nothing comes: ${watch.onTimeout}`}</Text> : null}
-      </View>
+        </View>
+      ) : null}
 
       {runs.data?.length ? (
         <View className="-mx-3">
@@ -157,6 +152,14 @@ export function PlanView({ agent, plan, onGone }: { agent: Agent; plan: Plan; on
           </Group>
         </View>
       ) : null}
+
+      <Asked text={[(schedule ?? watch)!.task, watch?.onTimeout && `If nothing comes: ${watch.onTimeout}`].filter(Boolean).join('\n\n')} />
+
+      <View className="-ml-3 flex-row">
+        <Button variant="quiet" size="sm" icon={Trash2} onPress={remove}>
+          Delete
+        </Button>
+      </View>
     </View>
   )
 }

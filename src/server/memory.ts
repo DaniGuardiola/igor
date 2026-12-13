@@ -167,11 +167,11 @@ const fileName = (title: string) =>
     .replace(/-$/, '') || 'note'
 
 /** A new note with that title, in a file of its own: never one that is there already. */
-export function createMemory(dir: string, title: string): MemoryFile {
+export function createMemory(dir: string, title: string, text = ''): MemoryFile {
   const heading = title.replace(/\s+/g, ' ').trim()
   for (let i = 1; ; i++) {
     const rel = `${dir}/${fileName(heading)}${i > 1 ? `-${i}` : ''}.md`
-    if (!memoryExists(rel)) return writeMemory(rel, `# ${heading}\n\n`)
+    if (!memoryExists(rel)) return writeMemory(rel, `# ${heading}\n\n${text}`)
   }
 }
 

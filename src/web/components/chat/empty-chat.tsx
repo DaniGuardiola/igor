@@ -21,7 +21,7 @@ export function EmptyChat(props: AskProps) {
   const { agent } = props
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex min-h-[55dvh] flex-col items-center justify-center px-2 text-center">
-      <AgentAvatar name={agent.name} src={agent.avatar} size={64} />
+      <AgentAvatar name={agent.name} src={agent.avatar} colorOf={agent.folder} size={64} />
       <h2 className="mt-4 max-w-full truncate text-[22px] font-semibold tracking-tight">{agent.name}</h2>
       <Missing agent={agent} />
       <Suggestions {...props} className="mt-6 justify-center" />

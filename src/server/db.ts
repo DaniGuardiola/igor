@@ -257,6 +257,17 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   ALTER TABLE run DROP COLUMN mem_peak_bytes;
   ALTER TABLE run DROP COLUMN mem_peak_delta_bytes;
   `,
+  /* 11 */ `
+  ALTER TABLE run ADD COLUMN acted INTEGER NOT NULL DEFAULT 0;         -- a plugin changed something, or sent it
+  -- the names of files can be looked for, too
+  DELETE FROM message_fts;
+  INSERT INTO message_fts (text, message_id, thread_id)
+    SELECT m.text, m.id, m.thread_id FROM (
+      SELECT id, thread_id, rowid AS n, trim(coalesce(context || char(10), '') || coalesce((
+        SELECT group_concat(CASE p.value ->> '$.type' WHEN 'text' THEN p.value ->> '$.text' ELSE p.value ->> '$.name' END, char(10))
+          FROM json_each(parts) p WHERE p.value ->> '$.type' IN ('text', 'file')), ''), char(10) || ' ') AS text FROM message
+    ) m WHERE m.text <> '' ORDER BY m.n;
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */

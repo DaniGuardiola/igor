@@ -103,6 +103,8 @@ export interface TodoPatch extends Partial<Omit<NewTodo, 'id'>> {
 /** A new note: igor finds it a file name from its title */
 export interface NewMemoryFile {
   title: string
+  /** what's under it */
+  text?: string
   scope: MemoryFile['scope']
   /** agent scope: whose */
   agentId?: string
@@ -135,6 +137,8 @@ export interface MessagesPage {
   running: boolean
   /** seq of the last event in the thread log; stream with ?after=lastSeq */
   lastSeq: number
+  /** until when the owner has seen it; null: never, or it isn't a main chat */
+  readAt: string | null
 }
 
 export interface PostMessageInput {
@@ -159,7 +163,7 @@ export interface UploadedFile {
  *
  * GET    /api/setup                         → SetupState
  * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
- * GET    /api/news                          → News[]           (what waits for the person's OK, and what assistants wrote to them by themselves; oldest first)
+ * GET    /api/news                          → News[]           (what waits for the person's OK, what assistants wrote to them by themselves, and the todos whose time has come; oldest first)
  * PATCH  /api/service          { startsAtLogin: boolean } → ServiceStatus
  * POST   /api/service/stop     { computer: boolean } → { ok: true }  (igor answers, then stops; `computer`: its VM too)
  * POST   /api/service/sign-in-link          → { url }          (opens igor signed in, in a browser on its own machine;
@@ -189,6 +193,7 @@ export interface UploadedFile {
  * PUT    /api/profile            OwnerProfileInput → OwnerProfile   (409 ChangedMeanwhile with `aboutWas`)
  * GET    /api/agents                        → Agent[]
  * POST   /api/agents             CreateAgentInput → Agent (201)
+ * PATCH  /api/agents             { order: string[] } → Agent[]   (their ids, as they're to be listed)
  * GET    /api/agents/:id                    → AgentDetail
  * PATCH  /api/agents/:id         UpdateAgentInput → AgentDetail
  *                                   (each manual change of name/description/avatar/instructions/brain/model/
@@ -232,7 +237,8 @@ export interface UploadedFile {
  * POST   /api/approvals/:id         { approved: boolean, always?: boolean } → Approval  (always: that tool never asks again; 400 unless
  *                                   it's a yes and `canAlways`)
  *
- * GET    /api/search?q=&after=              → SearchHit[]      (2 to 100 characters, in every assistant's main chat; newest first, SEARCH_PAGE at a time; after: the last one's messageId)
+ * GET    /api/search?q=&after=              → SearchResult     (2 to 100 characters; messages: in every assistant's main chat, newest first, SEARCH_PAGE at a time; after: the
+ *                                   last one's messageId; things: todos, what's planned, errands and notes, ≤ 20, only without after)
  *
  * GET    /api/connectors                    → ConnectorInfo[] (what the owner has: connected, being connected, or their own)
  * GET    /api/plugins                       → PluginInfo[]    (the rest of what there is: built-ins, official ones by name, other people's by name)
@@ -295,8 +301,6 @@ export interface UploadedFile {
  * POST   /api/computer/sessions/:session/stop → { ok: true }    (stops a live assistant process; igor-run --kill)
  * POST   /api/computer/processes/:pid/stop  → { ok: true }      (TERM, then KILL after 5 s; 404 when gone)
  * POST   /api/computer/caches/clear         → { freedBytes: number }  (empties /cache; 409 while an assistant works)
- * POST   /api/computer/extras/bake  { kind: InstalledExtra['kind']; name: string } → { ok: true }
- *                                             (403 when the checkout isn't writable; 400 for a loose binary)
  *
  * Files (tree paths "<root>/<rel>", see FileRoot; every path is confined to its root, symlinks included):
  * GET    /api/computer/files/roots          → FileRootInfo[]
@@ -327,7 +331,7 @@ export interface UploadedFile {
  * GET    /api/memory/file?path=<path>       → { path: string; content: string }
  * PUT    /api/memory/file           { path: string; content: string; was?: string } → MemoryFile  (`was`: the text it was opened with; 409
  *                                   ChangedMeanwhile when that isn't what's there any more)
- * POST   /api/memory/file           NewMemoryFile → MemoryFile (201; empty but for its title)
+ * POST   /api/memory/file           NewMemoryFile → MemoryFile (201)
  * DELETE /api/memory/file?path=<path>       → { ok: true }
  *
  * GET    /api/events                        → text/event-stream of AppEvent (global "something changed")

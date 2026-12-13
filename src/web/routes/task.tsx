@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { ChevronRight, RotateCcw, Square } from 'lucide-react'
 import { useState } from 'react'
 import type { Agent, Thread } from '@shared/types'
@@ -41,16 +41,11 @@ export function TaskPage() {
 
 function TaskView({ agent, task }: { agent: Agent; task: Thread }) {
   const thread = useThread(task.id, { agentId: agent.id })
-  const { history } = useRouter()
-  const navigate = useNavigate()
   const title = task.title || 'Background task'
   useTitle(title)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader
-        onBack={() => (history.canGoBack() ? history.back() : void navigate({ to: '/a/$slug', params: { slug: agent.slug }, search: { panel: 'background' }, replace: true }))}
-        actions={<TaskActions agent={agent} task={task} />}
-      >
+      <PageHeader back={`/a/${encodeURIComponent(agent.slug)}?panel=background`} actions={<TaskActions agent={agent} task={task} />}>
         <div className="min-w-0 leading-tight">
           <TaskTitle agent={agent} task={task} title={title} />
           <When task={task} />

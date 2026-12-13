@@ -36,12 +36,10 @@ import { CLEAR_CACHES_SCRIPT, emptyChores, imagesToPrune, nextChore, parseFreed,
 import { WORKSPACE as WORKSPACE_BACKUP } from '../backups/archive'
 import { createFiles } from './files'
 import {
-  bakeInto,
   disksOf,
   INVENTORY_FILE,
   isTerminalSession,
   longLivedOf,
-  packagesWritable,
   parseInventory,
   parseSessionList,
   parseStatus,
@@ -951,8 +949,8 @@ export function createComputer(s: Services): ComputerService {
   }
 
   let inventoryCache: { at: number; text: string } | null = null
-  async function readInventory(force = false): Promise<string> {
-    if (!force && inventoryCache && Date.now() - inventoryCache.at < 5 * 60_000) return inventoryCache.text
+  async function readInventory(): Promise<string> {
+    if (inventoryCache && Date.now() - inventoryCache.at < 5 * 60_000) return inventoryCache.text
     const r = await exec(['cat', INVENTORY_FILE], { timeoutMs: 15_000, cwd: '/', head: 2_000_000, tail: 0 })
     inventoryCache = { at: Date.now(), text: r.code === 0 ? r.stdout : '' }
     return inventoryCache.text
@@ -965,10 +963,10 @@ export function createComputer(s: Services): ComputerService {
   const INVENTORY_STALE_MS = 10 * 60_000
   let inventoryRegen: Promise<void> | null = null
   let inventoryRegenAt = 0
-  function regenInventory(generatedAt: string | null, force = false): Promise<void> {
+  function regenInventory(generatedAt: string | null): Promise<void> {
     if (inventoryRegen) return inventoryRegen
     const age = generatedAt ? Date.now() - Date.parse(generatedAt) : Infinity
-    if (!force && (age < INVENTORY_STALE_MS || Date.now() - inventoryRegenAt < INVENTORY_STALE_MS)) return Promise.resolve()
+    if (age < INVENTORY_STALE_MS || Date.now() - inventoryRegenAt < INVENTORY_STALE_MS) return Promise.resolve()
     inventoryRegenAt = Date.now()
     inventoryRegen = exec([`${RUNTIME_MOUNT}/igor-inventory`], { timeoutMs: 60_000, cwd: '/' })
       .then((r) => {
@@ -980,19 +978,6 @@ export function createComputer(s: Services): ComputerService {
         inventoryRegen = null
       })
     return inventoryRegen
-  }
-  const PACKAGES_DIR = path.join(IMAGE_DIR, 'packages')
-  /** the owner can add tools to the image: only in a checkout, whose images this Mac can build */
-  const canBake = () => !IS_APP && packagesWritable(PACKAGES_DIR)
-  const packageLists = () => {
-    const read = (l: string) => {
-      try {
-        return fs.readFileSync(path.join(PACKAGES_DIR, `${l}.txt`), 'utf8')
-      } catch {
-        return ''
-      }
-    }
-    return { apt: read('apt'), uv: read('uv'), npm: read('npm') }
   }
 
   const lookup: SessionLookup = {
@@ -1085,7 +1070,7 @@ export function createComputer(s: Services): ComputerService {
       const { summary, level } = summarize({ state: st.state, detail: st.detail, raw, disks, image: st.image })
       let inventory = { generatedAt: null as string | null, items: [] as InstalledExtra[] }
       if (raw) {
-        inventory = parseInventory(await readInventory().catch(() => ''), packageLists())
+        inventory = parseInventory(await readInventory().catch(() => ''))
         // a stale list is made again in the background: the next look has it
         void regenInventory(inventory.generatedAt).then(() => {
           if (!inventoryCache) changed()
@@ -1105,7 +1090,7 @@ export function createComputer(s: Services): ComputerService {
         longLived: longLivedOf(raw),
         image: st.image ?? null,
         canUpdateNow: !!st.image?.updateReady && !ensuring && !images.busy() && !openTakeover() && !workReason(),
-        extras: { generatedAt: inventory.generatedAt, items: inventory.items, bakeable: canBake() },
+        extras: { generatedAt: inventory.generatedAt, items: inventory.items },
         chores: { lastTidyAt: c.lastTidyAt, lastError: c.lastError },
       }
     },
@@ -1142,29 +1127,6 @@ export function createComputer(s: Services): ComputerService {
       const r = await exec(['bash', '-c', CLEAR_CACHES_SCRIPT], { user: 'root', cwd: '/', timeoutMs: 10 * 60_000 })
       if (r.code !== 0) throw new ComputerError(`Couldn’t clear the caches: ${lastLine(r.stderr || r.stdout)}`)
       return { freedBytes: parseFreed(r.stdout) }
-    },
-
-    async bake(kind, name) {
-      if (!canBake()) throw Object.assign(new ComputerError('igor’s checkout can’t be changed from here.'), { status: 403 })
-      let items = parseInventory(await readInventory(true), packageLists()).items
-      if (!items.some((i) => i.kind === kind && i.name === name)) {
-        await regenInventory(null, true)
-        items = parseInventory(await readInventory(true), packageLists()).items
-      }
-      const item = items.find((i) => i.kind === kind && i.name === name)
-      if (!item) throw Object.assign(new ComputerError('That install was not found in the computer.'), { status: 404 })
-      let res
-      try {
-        res = bakeInto(PACKAGES_DIR, item)
-      } catch (e) {
-        throw Object.assign(new ComputerError((e as Error).message), { status: 400 })
-      }
-      inventoryCache = null
-      if (res.added) {
-        log.info(`baked ${kind} ${name} into ${res.file}`)
-        refreshImage(true)
-        changed()
-      }
     },
 
     files,

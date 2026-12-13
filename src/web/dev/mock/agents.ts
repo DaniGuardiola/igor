@@ -171,6 +171,12 @@ export function agentRoutes(app: Hono) {
       })()
     return c.json(agent)
   })
+  app.patch('/api/agents', async (c) => {
+    const { order } = (await c.req.json()) as { order: string[] }
+    agents = agents.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    appEvent({ type: 'agents.changed' })
+    return c.json(agents)
+  })
   app.get('/api/agents/:id', (c) => {
     const a = agentById(c.req.param('id'))
     return a ? c.json(detail(a)) : c.json({ error: 'No such assistant.' }, 404)

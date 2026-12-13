@@ -1,7 +1,7 @@
 // Approvals: a tool call that needs the owner's OK waits here until they answer on the web or Matrix,
 // the run is stopped, or 30 minutes pass. Meanwhile the run doesn't count as one that's working.
 import { nanoid } from 'nanoid'
-import type { Approval, ToolEffect } from '@shared/types'
+import type { Approval, ToolEffect, ToolWords } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { bus } from '../bus'
 import { getDb, now } from '../db'
@@ -36,9 +36,9 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
   let orphansExpired = false
 
   /** a tool of something connected can be let through for good; money and what can't be undone never, nor for one that asks before everything */
-  const canAlways = (r: Row) => r.effect !== 'money' && r.effect !== 'destructive' && s.agents.get(r.agent_id)?.approvals !== 'always' && !!s.connectors.words(r.tool_name)
+  const canAlways = (r: Row, words: ToolWords | null) => r.effect !== 'money' && r.effect !== 'destructive' && s.agents.get(r.agent_id)?.approvals !== 'always' && !!words
 
-  const toApproval = (r: Row): Approval => ({
+  const toApproval = (r: Row, words = s.connectors.words(r.tool_name)): Approval => ({
     id: r.id,
     agentId: r.agent_id,
     threadId: r.thread_id,
@@ -47,7 +47,8 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
     title: r.title,
     detail: r.detail,
     effect: r.effect as ToolEffect,
-    canAlways: canAlways(r),
+    canAlways: canAlways(r, words),
+    words,
     status: r.status as Approval['status'],
     always: r.always === 1,
     createdAt: r.created_at,
@@ -164,7 +165,7 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
       const rows = (agentId
         ? getDb().prepare("SELECT * FROM approval WHERE status = 'pending' AND agent_id = ? ORDER BY created_at").all(agentId)
         : getDb().prepare("SELECT * FROM approval WHERE status = 'pending' ORDER BY created_at").all()) as unknown as Row[]
-      return rows.map(toApproval)
+      return rows.map((r) => toApproval(r))
     },
 
     over(thread, { from, to, runIds }) {
@@ -176,7 +177,7 @@ export function createApprovals(s: Services, opts: { timeoutMs?: number } = {}):
               AND (created_at BETWEEN ? AND ? OR run_id IN (SELECT value FROM json_each(?))) ORDER BY created_at`,
         )
         .all(of, from, to, JSON.stringify(runIds)) as unknown as Row[]
-      return rows.map(toApproval)
+      return rows.map((r) => toApproval(r))
     },
 
     latestPending(agentId: string) {

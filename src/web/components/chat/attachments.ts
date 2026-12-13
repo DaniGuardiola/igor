@@ -19,6 +19,16 @@ export interface Attachment {
   error: string | null
 }
 
+const attached = (f: UploadedFile): Attachment => ({
+  key: f.id,
+  name: f.name,
+  size: f.size,
+  mime: f.mime,
+  preview: f.mime.startsWith('image/') ? api.fileUrl(f.id) : null,
+  uploaded: f,
+  error: null,
+})
+
 class Attachments {
   private list: Attachment[]
   private files = new Map<string, File>()
@@ -27,15 +37,7 @@ class Attachments {
   private count = 0
 
   constructor(private threadId: string) {
-    this.list = readDraft(threadId).files.map((f) => ({
-      key: f.id,
-      name: f.name,
-      size: f.size,
-      mime: f.mime,
-      preview: f.mime.startsWith('image/') ? api.fileUrl(f.id) : null,
-      uploaded: f,
-      error: null,
-    }))
+    this.list = readDraft(threadId).files.map(attached)
   }
 
   look = () => this.list
@@ -83,6 +85,7 @@ class Attachments {
     this.let(key)
     this.set(this.list.filter((a) => a.key !== key))
   }
+  restore = (files: UploadedFile[]) => this.set([...files.map(attached), ...this.list])
   clear = () => {
     for (const a of this.list) this.let(a.key)
     this.set([])
@@ -104,5 +107,5 @@ export function useAttachments(threadId: string) {
     all.set(threadId, it)
     return it
   }, [threadId])
-  return { files: useSyncExternalStore(of.watch, of.look), add: of.add, upload: of.upload, remove: of.remove, clear: of.clear }
+  return { files: useSyncExternalStore(of.watch, of.look), add: of.add, upload: of.upload, remove: of.remove, restore: of.restore, clear: of.clear }
 }

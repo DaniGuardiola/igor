@@ -37,7 +37,7 @@ const ICON: Record<ActionKind, IconType> = {
   take_over: Hand,
 }
 
-/** where the card leads, what its button says, and whether that's done already: what ends soon isn't */
+/** where the card leads, what its button says, and what is so now, when it's done already: what ends soon isn't */
 function useAction(part: ActionPart) {
   const href = actionPath(part, useChatAgent().slug)
   const is = (p: { id: string }) => part.action === 'open_connector' && p.id === part.target
@@ -49,15 +49,9 @@ function useAction(part: ActionPart) {
     href,
     logo: (connector ?? plugin)?.icon,
     label: part.target === 'backups' ? 'Open Backups' : fix ? (fix.kind === 'connect' ? fix.label : 'Open') : BUTTON[part.action],
-    isDone: (connector?.state === 'ready' && !fix) || (brain?.state === 'ready' && !endsSoon(brain)),
+    done: connector?.state === 'ready' && !fix ? `${connector.name} is connected` : brain?.state === 'ready' && !endsSoon(brain) ? `${brain.name} is signed in` : null,
   }
 }
-
-const DoneLine = ({ href, children }: { href: string; children: string }) => (
-  <Link href={href} className="max-w-full self-start">
-    <Line icon={<Done />}>{children}</Line>
-  </Link>
-)
 
 function Go({ part }: { part: ActionPart }) {
   const { href, label } = useAction(part)
@@ -76,10 +70,15 @@ function Go({ part }: { part: ActionPart }) {
 const CARD = 'w-full max-w-md gap-2.5 rounded-2xl border bg-card p-3 shadow-soft sm:flex-row sm:items-center sm:gap-3'
 
 export function ActionCard({ part }: { part: ActionPart }) {
-  const { href, logo, isDone } = useAction(part)
+  const { href, logo, done } = useAction(part)
   // one that's open has its card at the end of the chat (timeline.ts)
   if (part.action === 'take_over') return <Line icon={<Quiet of={Hand} />}>{['Asked for your hands', part.note].filter(Boolean).join(' · ')}</Line>
-  if (isDone) return <DoneLine href={href}>{part.title}</DoneLine>
+  if (done)
+    return (
+      <Link href={href} className="max-w-full self-start">
+        <Line icon={<Done />}>{done}</Line>
+      </Link>
+    )
   const icon = 'size-[18px] text-foreground/80'
   return (
     <Appear className={`${CARD} border-border`}>
@@ -105,9 +104,9 @@ export function ProblemCard({ text, action, again, isNow = false }: { text: stri
 }
 
 function Fixable({ text, action, then }: { text: string; action: ActionPart; then: ReactNode }) {
-  const { href, isDone } = useAction(action)
-  if (!isDone) return <Problem text={text} button={<Go part={action} />} />
-  return then ? <Problem text={text} button={then} /> : <DoneLine href={href}>{text}</DoneLine>
+  const { href, done } = useAction(action)
+  if (!done) return <Problem text={text} button={<Go part={action} />} />
+  return then ? <Problem text={text} button={then} /> : <Solved text={`${text.replace(/\.$/, '')} · ${done} again`} href={href} />
 }
 
 function TryAgain({ id }: { id: string }) {
@@ -120,6 +119,16 @@ function TryAgain({ id }: { id: string }) {
     </View>
   )
 }
+
+/** It did go wrong, and wouldn't now. */
+const Solved = ({ text, href }: { text: string; href: string }) => (
+  <Link href={href} className="max-w-full flex-row items-start gap-2 self-start">
+    <View className="h-5 w-4 shrink-0 items-center justify-center">
+      <Quiet of={AlertCircle} />
+    </View>
+    <Text className="min-w-0 shrink text-[14px] leading-5 text-muted-foreground">{text}</Text>
+  </Link>
+)
 
 const Problem = ({ text, button }: { text: string; button?: ReactNode }) => (
   <Appear className={`${CARD} border-warning/35`}>

@@ -158,7 +158,7 @@ function Faces({ agents }: { agents: Agent[] }) {
     <View className="flex-row" label={agents.map((a) => a.name).join(', ')} role="group">
       {agents.slice(0, 3).map((a, i) => (
         <View key={a.id} className={cn('rounded-full border-2 border-card', i > 0 && '-ml-2')}>
-          <Avatar name={a.name} src={a.avatar} size={22} />
+          <Avatar name={a.name} src={a.avatar} colorOf={a.folder} size={22} />
         </View>
       ))}
     </View>

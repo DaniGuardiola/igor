@@ -12,7 +12,8 @@ import { logger } from '../log'
 import type { ConnectorEvent, SchedulerService, Services } from '../services'
 import { errorResult, text, type ToolDef, type ToolResult } from '../tools/types'
 import { keysHelp, matches, validateMatch } from './match'
-import { cleanDue, describeWhen, formatLocal, nextCronRun, parseWhen } from './time'
+import { describeWhen } from '@shared/rhythm'
+import { cleanDue, formatLocal, nextCronRun, parseWhen } from './time'
 import { ownerName, ownerTimezone } from '../owner'
 
 const log = logger('scheduler')

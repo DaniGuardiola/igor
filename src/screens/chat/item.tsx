@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import type { Agent, Approval } from '@shared/types'
+import type { PendingMessage } from '@client/chat'
 import type { TimelineItem } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
 import { View } from '@ui'
@@ -13,6 +14,8 @@ interface ItemProps {
   thread: ThreadController
   agent: Agent
   Frame?: MessageFrame
+  /** back to where it was written */
+  onEdit?: (message: PendingMessage) => void
 }
 
 /** One thing in a chat, whatever list it is in, with the space before it. What can be done in the chat (`thread`) is the same as long as the chat is. */
@@ -34,7 +37,7 @@ function gap(item: TimelineItem): string {
   return 'pt-6'
 }
 
-function Item({ item, thread, agent, Frame }: ItemProps) {
+function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
   const card = (a: Approval) => <ApprovalCard key={a.id} approval={a} threadId={thread.id} onResolve={(ok, always) => thread.resolveApproval(a.id, ok, always)} />
   switch (item.kind) {
     case 'day':
@@ -70,6 +73,19 @@ function Item({ item, thread, agent, Frame }: ItemProps) {
     case 'hello':
       return <Hello name={agent.name} src={agent.avatar} />
     case 'pending':
-      return <PendingBubble p={item.pending} onRetry={() => thread.retry(item.pending.id)} onDiscard={() => thread.discard(item.pending.id)} />
+      return (
+        <PendingBubble
+          p={item.pending}
+          onRetry={() => thread.retry(item.pending.id)}
+          onEdit={
+            onEdit &&
+            (() => {
+              thread.discard(item.pending.id)
+              onEdit(item.pending)
+            })
+          }
+          onDiscard={() => thread.discard(item.pending.id)}
+        />
+      )
   }
 }

@@ -10,7 +10,7 @@ import { bus } from '../bus'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
 import { logger } from '../log'
 import type { ConnectorEvent, ConnectorsService, Services } from '../services'
-import { bareTool, effectIn, labelOf, toolLabel, toolName } from '@shared/plugin'
+import { bareTool, effectIn, labelOf, popularFirst, toolLabel, toolName } from '@shared/plugin'
 import { ownerTimezone } from '../owner'
 import { mainArg, normalizeToolName, toolWords } from '@shared/tool-labels'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
@@ -934,6 +934,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       const builtins = allDefs().filter((d) => builtinById.has(d.id))
       return [...builtins, ...offered()]
         .filter((d) => !had(d))
+        .sort((a, b) => popularFirst(a.id, b.id))
         .map((d): PluginInfo => ({
           id: d.id,
           name: d.name,
