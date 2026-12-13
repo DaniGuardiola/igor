@@ -64,7 +64,8 @@ export const keys = {
 }
 
 export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.setup })
-export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: api.agents })
+// every header asks for them: one that comes with "can't reach igor" mustn't start the wait over
+export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: api.agents, retryOnMount: false })
 export const threadQuery = (id: string) => queryOptions({ queryKey: keys.thread(id), queryFn: () => api.thread(id), staleTime: 5_000 })
 export const approvalsQuery = (agentId: string) => queryOptions({ queryKey: keys.approvals(agentId), queryFn: () => api.approvals(agentId) })
 /** `of`: the runs of one schedule or watch */
