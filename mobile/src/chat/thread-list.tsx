@@ -1,14 +1,13 @@
-// A chat's messages. It opens at its end and stays there while it grows, until the person scrolls up. What they send goes to the
-// top, and the answer fills the space under it.
+// A chat's messages, as in texting: it opens at its end and stays there while it grows, until the person scrolls up. What they
+// send brings them back down to it.
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
-import { useWindowDimensions, View } from 'react-native'
-import { KeyboardController, KeyboardEvents, KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
-import Reanimated, { FadeIn, FadeOut, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated'
+import { View } from 'react-native'
+import { KeyboardController, KeyboardEvents, KeyboardStickyView } from 'react-native-keyboard-controller'
+import Reanimated, { FadeIn, FadeOut, useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
 import type { PendingMessage } from '@client/chat'
-import { useConnection } from '@client/connection'
 import { host } from '@client/host'
 import { nearest, newest, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
@@ -21,10 +20,6 @@ import { Found, PhoneFrame } from './message-frame'
 
 /** under the last message */
 const END = 16
-/** a message may fill this much of the room; of a longer one only its end stays in view over the answer */
-const SHOWN = 0.6
-/** how far down "Reconnecting…" comes (../reconnecting.tsx): a message alone up there stands under it */
-const PILL = 28
 /** what was looked for stands this far from the top */
 const LOOKED_AT = 120
 /** these are always drawn: the way back to the end is short */
@@ -59,14 +54,6 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   }, [unknown])
   const covered = useSharedValue(dock + unknown)
   useLayoutEffect(() => covered.set(dock + unknown), [covered, dock, unknown])
-  // the keyboard first takes the space that's still empty under an answer, so what's said stays where it is
-  const { height: keyboard, progress } = useReanimatedKeyboardAnimation()
-  const empty = useSharedValue(0)
-  const keyboardBefore = useSharedValue(0)
-  const inset = useDerivedValue(() => {
-    const up = -keyboard.get() - keyboardOffset * progress.get()
-    return covered.get() - Math.min(empty.get(), Math.max(0, up - keyboardBefore.get()))
-  })
   const turns = useMemo(() => inTurns(items), [items])
   /** it may be one that isn't shown */
   const to = found && nearest(items, state.messages, found)
@@ -97,7 +84,7 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   }, [isFollowing, inFront, markRead, state.messages])
 
   // coming back to the app with the keyboard open, the list hears of it too late
-  const keepEnd = useEffectEvent(() => void (isFollowing && !isRising && !isSeeking && list.current?.scrollToEnd({ animated: false })))
+  const keepEnd = useEffectEvent(() => void (isFollowing && !isSeeking && list.current?.scrollToEnd({ animated: false })))
   useEffect(() => {
     const opened = KeyboardEvents.addListener('keyboardDidShow', () => keepEnd())
     return () => opened.remove()
@@ -116,30 +103,14 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
     if (now) void list.current?.scrollToEnd({ animated: !calm && now.contentLength - now.scroll < 4 * now.scrollLength })
   }
 
-  // ---- what they just sent rises to the top ----
+  // ---- what they send brings them down to it ----
   const sent = pending.findLast((p) => p.status === 'sending')?.id
-  const [top, setTop] = useState<{ id: string; height: number; width: number }>()
-  // of a phone held the other way the room is another
-  const { width } = useWindowDimensions()
-  const [rising, setRising] = useState<string>()
-  const isRising = !!rising || (!!sent && sent !== top?.id)
-  useLayoutEffect(() => {
-    if (sent && sent !== top?.id) setRising(sent)
-  }, [sent, top])
+  const toSent = useEffectEvent(() => void toEnd())
   useEffect(() => {
-    if (!rising || !isLoaded) return
-    // by then the composer is as high as one line again
-    const soon = setTimeout(() => {
-      const up = Math.max(0, KeyboardController.state().height - keyboardOffset)
-      keyboardBefore.set(up)
-      setTop({ id: rising, height: list.current!.getState().scrollLength - dock - up - END, width })
-    }, 50)
-    return () => clearTimeout(soon)
-  }, [rising, isLoaded, dock, keyboardOffset, keyboardBefore, width])
-  useLayoutEffect(() => {
-    if (top?.width !== width) empty.set(0)
-  }, [top, width, empty])
-  const rise = () => void list.current?.scrollToEnd({ animated: !calm }).then(() => setRising(undefined))
+    // once it's drawn
+    const soon = sent && setTimeout(toSent, 50)
+    return () => void (soon && clearTimeout(soon))
+  }, [sent])
 
   // ---- what was looked for ----
   // Where it is comes out on the way there, as what's around it is measured: it goes there until that stays the same.
@@ -196,25 +167,22 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
             thread={thread}
             agent={agent}
             onEdit={onEdit}
-            height={item.key === top?.id && top.width === width ? top.height : 0}
-            onReady={rise}
-            onEmpty={(height) => empty.set(height)}
             found={to && item.items.some((i) => i.key === to.key) ? found : null}
             target={to}
             onFound={(y) => (inTurn.current = { in: found, y })}
           />
         )}
-        extraData={[thread, agent, top, width, found]}
+        extraData={[thread, agent, found]}
         estimatedItemSize={300}
         drawDistance={600}
         alwaysRender={LAST}
         alignItemsAtEnd
         recycleItems={false}
         initialScrollAtEnd
-        maintainScrollAtEnd={!state.hasNewer && !isRising && !isSeeking}
+        maintainScrollAtEnd={!state.hasNewer && !isSeeking}
         maintainScrollAtEndThreshold={NEAR}
         maintainVisibleContentPosition
-        contentInsetEndAdjustment={inset}
+        contentInsetEndAdjustment={covered}
         keyboardOffset={keyboardOffset}
         onLoad={() => setLoaded(true)}
         onContentSizeChange={(_, height) => setTall(height)}
@@ -232,12 +200,12 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
         keyboardShouldPersistTaps="handled"
         scrollsChildToFocus={false}
       />
-      {isFollowing || isRising || isSeeking ? null : <Jump isNew={!state.hasNewer && seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
+      {isFollowing || isSeeking ? null : <Jump isNew={!state.hasNewer && seen !== last} onPress={() => void toEnd()} dock={dock} keyboardOffset={keyboardOffset} />}
     </Selectable>
   )
 }
 
-/** What somebody says and what it leads to: one row, so the space an answer grows into is part of it and nothing around it moves. */
+/** What somebody says and what it leads to: one row. */
 interface Turn {
   key: string
   items: TimelineItem[]
@@ -259,11 +227,6 @@ function inTurns(items: TimelineItem[]): Turn[] {
 
 interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent' | 'onEdit'> {
   turn: Turn
-  /** at least */
-  height: number
-  onReady: () => void
-  /** how much of it there's nothing in */
-  onEmpty: (height: number) => void
   /** it's in this turn */
   found: object | null
   target: ReturnType<typeof nearest>
@@ -271,11 +234,7 @@ interface TurnRowProps extends Pick<ThreadListProps, 'thread' | 'agent' | 'onEdi
 }
 
 const TurnRow = memo(
-  function TurnRow({ turn, thread, agent, onEdit, height, onReady, onEmpty, found, target, onFound }: TurnRowProps) {
-    const [said, setSaid] = useState(0)
-    const over = Math.max(0, said - height * SHOWN)
-    const isUnderPill = useConnection() !== 'here' && !!height && turn.items.length === 1
-    const isReady = useRef(false)
+  function TurnRow({ turn, thread, agent, onEdit, found, target, onFound }: TurnRowProps) {
     const ys = useRef(new Map<string, number>())
     const shown = useRef<typeof found>(null)
     const look = () => {
@@ -287,41 +246,24 @@ const TurnRow = memo(
     }
     useEffect(look)
     return (
-      <View
-        className="w-full max-w-[640px] self-center px-4"
-        style={{ minHeight: height && height + over, paddingTop: isUnderPill ? PILL : 0 }}
-        onLayout={({ nativeEvent: { layout } }) => {
-          if (!height || isReady.current || layout.height < height - 1) return
-          isReady.current = true
-          onReady()
-        }}
-      >
-        <View onLayout={(e) => height && onEmpty(Math.max(0, height + over - e.nativeEvent.layout.height))}>
-          {turn.items.map((item, i) => (
-            <View
-              key={item.key}
-              onLayout={({ nativeEvent: { layout } }) => {
-                if (!i) setSaid(layout.height)
-                ys.current.set(item.key, layout.y)
-                look()
-              }}
-            >
-              <Found value={target?.isIt && target.key === item.key ? found : null}>
-                <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} onEdit={onEdit} />
-              </Found>
-            </View>
-          ))}
-        </View>
+      <View className="w-full max-w-[640px] self-center px-4">
+        {turn.items.map((item) => (
+          <View
+            key={item.key}
+            onLayout={({ nativeEvent: { layout } }) => {
+              ys.current.set(item.key, layout.y)
+              look()
+            }}
+          >
+            <Found value={target?.isIt && target.key === item.key ? found : null}>
+              <ChatItem item={item} thread={thread} agent={agent} Frame={PhoneFrame} onEdit={onEdit} />
+            </Found>
+          </View>
+        ))}
       </View>
     )
   },
-  (a, b) =>
-    a.height === b.height &&
-    a.found === b.found &&
-    a.agent === b.agent &&
-    a.thread.id === b.thread.id &&
-    a.turn.items.length === b.turn.items.length &&
-    a.turn.items.every((item, i) => item === b.turn.items[i]),
+  (a, b) => a.found === b.found && a.agent === b.agent && a.thread.id === b.thread.id && a.turn.items.length === b.turn.items.length && a.turn.items.every((item, i) => item === b.turn.items[i]),
 )
 
 const More = ({ loading }: { loading: boolean }) => <View className="h-10 items-center justify-center">{loading ? <Spinner /> : null}</View>
