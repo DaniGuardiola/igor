@@ -109,6 +109,10 @@ test('signed out until somebody signs in, for which no computer is needed; then 
   assert.equal(await models(), 'gpt-6.1-sol,gpt-7-luna')
   assert.equal((await brain.status()).state, 'ready')
   assert.equal((await brain.status()).defaultModel, 'gpt-6.1-sol')
+  assert.deepEqual(
+    (await brain.status()).models.map((m) => m.name),
+    ['GPT-6.1 Sol', 'GPT-7 Luna'],
+  )
 })
 
 test('first turn sends recent history, calls an igor tool through the bridge, reports the session', async () => {

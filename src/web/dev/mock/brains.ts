@@ -27,8 +27,8 @@ const brains: BrainStatus[] = [
     detail: 'ChatGPT’s sign-in stopped working. Sign in again to keep using it.',
     account: null,
     models: [
-      { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra' },
-      { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
     ],
     defaultModel: 'gpt-6.3-astra',
   },

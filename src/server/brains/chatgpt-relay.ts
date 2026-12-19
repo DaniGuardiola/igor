@@ -43,13 +43,16 @@ export function readFailure(status: number, body: string): ModelFailure {
   return { status, code, message }
 }
 
+/** GPT-6.3 Astra for 'GPT-6.3-Astra': OpenAI's names for people have a hyphen there, or a space */
+const readable = (name: string) => name.replace(/(?<=-.*)-/g, ' ')
+
 /** The models this account has (Codex's catalog, which only this kind of sign-in gets), in OpenAI's order. */
 export async function listModels(token: string, api = OPENAI_API): Promise<{ models: { id: string; name: string }[] } | { failure: ModelFailure }> {
   const res = await fetch(`${api}/models`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(15_000) })
   const body = await res.text()
   if (!res.ok) return { failure: readFailure(res.status, body) }
   const all = (JSON.parse(body) as { models?: { slug?: string; display_name?: string; visibility?: string }[] }).models ?? []
-  return { models: all.filter((m) => m.slug && m.visibility === 'list').map((m) => ({ id: m.slug!, name: m.display_name || m.slug! })) }
+  return { models: all.filter((m) => m.slug && m.visibility === 'list').map((m) => ({ id: m.slug!, name: readable(m.display_name || m.slug!) })) }
 }
 
 /** The same stream, except that one that breaks off just ends: Codex sees that it isn't complete and asks again. */
