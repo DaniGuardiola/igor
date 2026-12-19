@@ -309,7 +309,7 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         }
         db.prepare('UPDATE schedule SET next_run_at = ?, last_run_at = ?, enabled = ? WHERE id = ?').run(next, iso, next ? 1 : 0, r.id)
         const late = t.getTime() - Date.parse(r.nextRunAt!) > 5 * 60_000
-        log.info(`firing schedule ${r.id}${late ? ' (late)' : ''}: ${short(r.task)}`)
+        log.info(`firing schedule ${r.id}${late ? ' (late)' : ''}`)
         void start(`schedule ${r.id}`, startSchedule(s, r, late ? `It was due at ${formatLocal(new Date(r.nextRunAt!), tz())}; igor was offline, so this runs late.` : undefined))
         changed(r.agentId)
       }
