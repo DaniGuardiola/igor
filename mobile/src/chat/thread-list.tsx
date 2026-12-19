@@ -107,9 +107,8 @@ export function ThreadList({ thread, agent, dock, keyboardOffset, end, onEdit }:
   const sent = pending.findLast((p) => p.status === 'sending')?.id
   const toSent = useEffectEvent(() => void toEnd())
   useEffect(() => {
-    // once it's drawn
-    const soon = sent && setTimeout(toSent, 50)
-    return () => void (soon && clearTimeout(soon))
+    // once it's drawn, also when it was sent sooner than that
+    if (sent) setTimeout(toSent, 50)
   }, [sent])
 
   // ---- what was looked for ----
