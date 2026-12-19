@@ -31,6 +31,8 @@ const AVATAR_HISTORY = 12
 
 const BRAINS: BrainId[] = ['claude', 'chatgpt']
 const HELLO = 'agents.hello'
+/** else it's guessed from where they live */
+const NOT_WRITTEN = " They haven't written to you yet: use the language of their words about what you're for, or else English."
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh']
 const APPROVALS: ApprovalMode[] = ['smart', 'always', 'never']
 
@@ -529,7 +531,7 @@ export function createAgents(s: Services): AgentsService {
     const wrote = unread(agent)
     const others = list().filter((a) => a.id !== agent.id)
     const lines = [
-      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello in two or three short sentences: your name and one concrete thing you could do for them right away, given what you're for and what you can use. Offer it, don't start it, and don't list features or explain the app.]`,
+      `[${ownerName()} just made you${others.length ? '' : ', their first assistant,'} and is looking at this chat now. Say hello in two or three short sentences: your name and one concrete thing you could do for them right away, given what you're for and what you can use. Offer it, don't start it, and don't list features or explain the app.${wrote.length ? '' : NOT_WRITTEN}]`,
       ...(wrote.length ? [`[You couldn't reply until now. They already wrote:\n${wrote.map((t) => `> ${t.slice(0, 500)}`).join('\n')}\nAnswer that instead of offering something.]`] : []),
       ...plugins,
     ]
