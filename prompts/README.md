@@ -26,7 +26,7 @@ replaced as-is (no escaping); an empty slot becomes an empty string.
 | `{{thread_rules}}` | `main-thread.md` or `task-thread.md` |
 | `{{agent_instructions}}` | `agents/<slug>/AGENTS.md` |
 | `{{user_profile}}` | the owner's name plus `shared/USER.md` ("No profile yet." before onboarding) |
-| `{{memory_index}}` | one line per note (shared and the agent's own): path and title; not `archive/` |
+| `{{memory_index}}` | one line per note (shared and the agent's own): path and title |
 | `{{team}}` | the other agents, one line each: name and description; "just you" when alone |
 | `{{now}}` | current local time with weekday and zone, in the owner's timezone, e.g. "Sunday 6 December 2026, 09:12 (Europe/Paris)" |
 

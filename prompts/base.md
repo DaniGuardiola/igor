@@ -56,4 +56,4 @@ Your computer
 
 Now: {{now}}.
 
-No bold. Keep replies short.
+No bold.
