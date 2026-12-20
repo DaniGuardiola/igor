@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { customAlphabet, nanoid } from 'nanoid'
 import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort } from '@shared/types'
-import type { AgentAvatarOption, CreateAgentInput, UpdateAgentInput } from '@shared/api'
+import { AGENT_NAME_MAX, type AgentAvatarOption, type CreateAgentInput, type UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
 import { paths, settings, writeAtomic } from '../config'
@@ -579,7 +579,7 @@ export function createAgents(s: Services): AgentsService {
     validate(patch)
     const folder = agentFolder(agent)
     const next = { ...agent }
-    if (patch.name !== undefined) next.name = patch.name.trim().slice(0, 60)
+    if (patch.name !== undefined) next.name = patch.name.trim().slice(0, AGENT_NAME_MAX)
     if (patch.description !== undefined) next.description = patch.description.trim().slice(0, 300)
     if (patch.brain !== undefined && patch.brain !== agent.brain) {
       next.brain = patch.brain
@@ -694,7 +694,7 @@ export function createAgents(s: Services): AgentsService {
     async create(input) {
       validate(input)
       if (!input.name?.trim()) throw new Error('The agent needs a name.')
-      const name = input.name.trim().slice(0, 60)
+      const name = input.name.trim().slice(0, AGENT_NAME_MAX)
       const description = (input.description ?? '').trim().slice(0, 300)
       const brain: BrainId = input.brain ?? 'claude'
       const connectors = input.connectors ?? (await readyConnectors())

@@ -1,7 +1,7 @@
 // An assistant's settings: who they are, changed right there, and a row for everything else with how it is now.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import type { AgentDetail } from '@shared/api'
+import { AGENT_NAME_MAX, type AgentDetail } from '@shared/api'
 import type { ApprovalMode } from '@shared/types'
 import { api } from '@client/api'
 import { keys, useBrains, useConnectors, useMemory } from '@client/queries'
@@ -18,7 +18,6 @@ import { PictureButton } from './picture'
 export const ASKS: Record<ApprovalMode, string> = { smart: 'When it matters', always: 'Always', never: 'Never' }
 
 const VALUE = 'text-[13.5px] text-muted-foreground'
-const NAME_MAX = 40
 const FOR_MAX = 300
 
 /** `onGone`: they're deleted */
@@ -97,7 +96,7 @@ function Who({ detail: { agent }, children }: { detail: AgentDetail; children: R
       <View className="flex-row items-start gap-4 py-4">
         <PictureButton agent={agent} />
         <View className="min-w-0 flex-1 gap-2">
-          <Input value={name.text} onChange={(v) => name.set(v.slice(0, NAME_MAX))} label="Name" onSubmit={submit} className="font-medium" />
+          <Input value={name.text} onChange={(v) => name.set(v.slice(0, AGENT_NAME_MAX))} label="Name" onSubmit={submit} className="font-medium" />
           <TextArea value={job.text} onChange={(v) => job.set(v.replaceAll('\n', ' ').slice(0, FOR_MAX))} label="What they’re for" placeholder="What for?" className="min-h-11 py-2 leading-normal" />
         </View>
       </View>

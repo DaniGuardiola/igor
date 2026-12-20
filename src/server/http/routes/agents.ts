@@ -1,7 +1,7 @@
 // The assistants.
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { AgentDetail } from '@shared/api'
+import { AGENT_NAME_MAX, type AgentDetail } from '@shared/api'
 import { logger } from '../../log'
 import type { Services } from '../../services'
 import { agentOr404, json } from './common'
@@ -12,7 +12,7 @@ const brain = z.enum(['claude', 'chatgpt'])
 const effort = z.enum(['low', 'medium', 'high', 'xhigh'])
 const approvals = z.enum(['smart', 'always', 'never'])
 const createAgentSchema = z.object({
-  name: z.string().trim().min(1, 'The agent needs a name.').max(60),
+  name: z.string().trim().min(1, 'The agent needs a name.').max(AGENT_NAME_MAX),
   description: z.string().max(300).default(''),
   instructions: z.string().max(100_000).default(''),
   brain: brain.default('claude'),
@@ -32,7 +32,7 @@ const updateAgentSchema = createAgentSchema
   .omit({ hello: true })
   .partial()
   .extend({
-    name: z.string().trim().min(1, 'The agent needs a name.').max(60).optional(),
+    name: z.string().trim().min(1, 'The agent needs a name.').max(AGENT_NAME_MAX).optional(),
     description: z.string().max(300).optional(),
     instructions: z.string().max(100_000).optional(),
     brain: brain.optional(),

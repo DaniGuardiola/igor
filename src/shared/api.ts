@@ -452,6 +452,8 @@ export type {
   Watch,
 }
 
+/** longest name an assistant can have */
+export const AGENT_NAME_MAX = 60
 /** WebSocket path of the Computer page's terminal (same origin) */
 export const TERMINAL_PATH = '/api/computer/terminal'
 /** largest upload into the Files tree, per file */

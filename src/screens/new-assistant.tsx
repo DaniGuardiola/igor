@@ -1,4 +1,5 @@
 // Who a new assistant is: a face, a name, what they're for, and which model they think with.
+import { AGENT_NAME_MAX } from '@shared/api'
 import type { BrainId, BrainStatus } from '@shared/types'
 import { modelFor, type NewAssistant } from '@client/new-assistant'
 import { Choose, Input, Segmented, View, type IconType } from '@ui'
@@ -25,7 +26,7 @@ export function NewAssistantFields({ value: { name, job, picture, brain, model }
       <Input
         autoFocus
         value={name}
-        onChange={(v) => onChange({ name: v.slice(0, 60) })}
+        onChange={(v) => onChange({ name: v.slice(0, AGENT_NAME_MAX) })}
         onSubmit={onSubmit}
         label="Their name"
         placeholder="Name"
