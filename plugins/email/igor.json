@@ -31,6 +31,8 @@
       "said": ["Drafting an email", "Drafted an email"]
     },
     "move": "write",
+    "create_folder": "write",
+    "label": "write",
     "trash": "write",
     "mark": "write"
   },

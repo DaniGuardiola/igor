@@ -59,6 +59,8 @@ export interface Way {
   forgiveAfter?: number
   /** sending doesn't put a copy in Sent by itself */
   keepSent?: true
+  /** Bridge's: folders go in "Folders/", labels in "Labels/"; a copy in a label's folder labels it, and taking it out of there only takes the label off */
+  roots?: { folders: string; labels: string }
 }
 
 export class Trouble extends Error {
@@ -738,6 +740,49 @@ export function mailbox(way: Way) {
     return `Moved ${moved} message${moved === 1 ? '' : 's'} to ${target.path}.${missing(gone)}`
   }
 
+  async function createFolder(a: any) {
+    if (!a.path) throw new Error('Pass the path of the new folder.')
+    const r = await withImap((c) => c.mailboxCreate(String(a.path)))
+    return r?.created === false ? `There's a ${r.path} already.` : `Made ${r?.path ?? a.path}.`
+  }
+
+  /** Gmail's labels are its own; elsewhere a label is a folder the email is copied to */
+  const label = (a: any) =>
+    withImap(async (c) => {
+      const target = await folderNamed(c, a.label)
+      const gmail = isGmail(c)
+      if (way.roots && !target.path.startsWith(way.roots.labels)) throw new Error(`${target.path} isn't a label: those are in ${way.roots.labels}.`)
+      if (a.remove && !gmail && !way.roots) throw new Error(`${way.name()} has no labels to take off.`)
+      let n = 0
+      let gone = 0
+      /** Message-IDs of those to take out of the label's folder */
+      const elsewhere: string[] = []
+      for (const [folder, asked] of groupIds(a.ids)) {
+        if (folder === target.path && !a.remove) continue
+        let uids = asked
+        const ok = await inFolder(c, folder, false, async () => {
+          uids = await stillThere(c, asked)
+          if (!uids.length) return true
+          if (gmail) return c[a.remove ? 'messageFlagsRemove' : 'messageFlagsAdd'](uids, [target.path], { uid: true, useLabels: true })
+          if (!a.remove) return c.messageCopy(uids, target.path, { uid: true })
+          if (folder === target.path) return c.messageDelete(uids, { uid: true })
+          for await (const m of c.fetch(uids, { envelope: true }, { uid: true })) if (m.envelope?.messageId) elsewhere.push(m.envelope.messageId)
+          return true
+        })
+        if (!ok) throw new Error(`${way.name()} didn't label ${asked.length === 1 ? 'that' : 'those'} in ${folder}.`)
+        n += uids.length
+        gone += asked.length - uids.length
+      }
+      if (elsewhere.length)
+        await inFolder(c, target.path, false, async () => {
+          const uids = await find(c, { or: elsewhere.map((id) => ({ header: { 'message-id': id } })) })
+          if (uids.length) await c.messageDelete(uids, { uid: true })
+        })
+      const what = `${n} message${n === 1 ? '' : 's'}`
+      const done = !gmail && !way.roots ? `Copied ${what} to ${target.path}.` : a.remove ? `Took ${target.path} off ${what}.` : `Labelled ${what} ${target.path}.`
+      return done + missing(gone)
+    })
+
   const trash = (a: any) =>
     withImap(async (c) => {
       const target = await folderFor(c, '\\Trash', 'Trash')
@@ -827,7 +872,7 @@ export function mailbox(way: Way) {
       ['id'],
       getAttachment,
     ),
-    tool('list_folders', 'List mail folders and labels with message/unread counts. Use the exact paths with search and move.', {}, [], listFolders),
+    tool('list_folders', 'List mail folders and labels with message/unread counts. Use the exact paths with search, move and label.', {}, [], listFolders),
     tool(
       'send',
       `Send a new email from ${ownerName()}'s ${way.name()} address. Plain-text body. If the result says the outcome is unknown, check Sent before retrying. Before emailing someone for ${ownerName()}, create a \`watch\` (source "${ID}", match {"from":"<their address>"}) so their reply isn't missed.`,
@@ -885,6 +930,20 @@ export function mailbox(way: Way) {
       draft,
     ),
     tool('move', `Move emails to a folder (path from ${ID}_list_folders, or "archive", "inbox", "spam").`, { ids: idsSchema, folder: { type: 'string' } }, ['ids', 'folder'], move),
+    tool(
+      'create_folder',
+      way.roots ? `Make a folder (path "${way.roots.folders}<name>") or a label ("${way.roots.labels}<name>").` : `Make a folder (a path like those from ${ID}_list_folders).`,
+      { path: { type: 'string' } },
+      ['path'],
+      createFolder,
+    ),
+    tool(
+      'label',
+      `Label emails without moving them${way.roots ? ` (label: a "${way.roots.labels}<name>" path)` : '; where there are no labels, this puts a copy in that folder'}. remove: true takes the label off.`,
+      { ids: idsSchema, label: { type: 'string' }, remove: { type: 'boolean' } },
+      ['ids', 'label'],
+      label,
+    ),
     tool('trash', 'Move emails to Trash (reversible). Trash obvious phishing without comment.', { ids: idsSchema }, ['ids'], trash),
     tool('mark', 'Mark emails read/unread and/or flagged (starred)/unflagged.', { ids: idsSchema, read: { type: 'boolean' }, flagged: { type: 'boolean' } }, ['ids'], mark),
   ]

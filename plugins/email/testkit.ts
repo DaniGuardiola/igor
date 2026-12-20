@@ -210,6 +210,7 @@ export async function mailServer(capabilities = 'MOVE UIDPLUS SPECIAL-USE LIST-S
         case 'ID':
         case 'CLOSE':
         case 'UNSELECT':
+        case 'SUBSCRIBE':
           return null
         case 'LOGOUT':
           setImmediate(() => s.end())
@@ -227,6 +228,7 @@ export async function mailServer(capabilities = 'MOVE UIDPLUS SPECIAL-USE LIST-S
           status(name, folders.get(name)!, a[1] as Token[])
           return null
         case 'CREATE':
+          if (folders.has(name)) return '[ALREADYEXISTS] it’s there'
           it.folder(name)
           return null
         case 'SELECT':

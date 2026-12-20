@@ -60,7 +60,14 @@ async function atBridge<T>(enter: (at: Place) => Promise<T>): Promise<T> {
 }
 
 // Bridge shows the owner each wrong login: no `forgiveAfter`
-const box = mailbox({ id: ID, name: () => 'Proton Mail', account, enter: atBridge, refused: () => REFUSED })
+const box = mailbox({
+  id: ID,
+  name: () => 'Proton Mail',
+  account,
+  enter: atBridge,
+  refused: () => REFUSED,
+  roots: { folders: 'Folders/', labels: 'Labels/' },
+})
 
 const deepCheck = () => box.check().catch(healthAfter)
 

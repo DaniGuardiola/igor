@@ -13,10 +13,11 @@ import type { ConnectorInfo } from '@shared/types'
 import { apps } from '@server/open-browser'
 import type { ConnectorsService } from '@server/services'
 import { findBridge, mac } from './bridge'
-import { readValues } from '@server/connectors/common'
+import { readValues, ready } from '@server/connectors/common'
 import { createConnectors } from '@server/connectors/connectors'
 import { mail } from '.'
-import { imapClient, type Place } from './box'
+import { imapClient, mailbox, type Place } from './box'
+import { mailServer } from '../email/testkit'
 
 interface Cert {
   key: string
@@ -292,4 +293,41 @@ test('closed, offline and refused are told apart, and a refused login isn’t tr
   password = 'right'
   await connectors.connect('mail', 'http://localhost:7420')
   assert.equal((await until((x) => x.state === 'ready' && !x.link!.step)).link!.account, 'sam@example.com')
+})
+
+test('folders and labels are made where Bridge has them, and labelling leaves the email where it is', async () => {
+  const server = await mailServer()
+  const at = { imap: { host: 'localhost', port: server.ports.imap, ssl: true }, smtp: null, certificate: server.certificate }
+  const me = { address: 'sam@example.com', user: server.user, password: server.password }
+  const box = mailbox({ id: 'mail', name: () => 'Proton Mail', account: () => me, enter: (fn) => fn(at), refused: () => ready, roots: { folders: 'Folders/', labels: 'Labels/' } })
+  const run = async (name: string, args: unknown) => {
+    const r = await box
+      .tools()
+      .find((t) => t.name === name)!
+      .run(args, {} as never)
+    return (r.content[0] as { text: string }).text
+  }
+  try {
+    assert.match(box.tools().find((t) => t.name === 'create_folder')!.description, /"Labels\/<name>"/)
+    assert.equal(await run('create_folder', { path: 'Labels/Later' }), 'Made Labels/Later.')
+    assert.equal(await run('create_folder', { path: 'Labels/Later' }), "There's a Labels/Later already.")
+    server.folder('Folders/Trips')
+    for (const subject of ['Flight', 'Hotel']) server.add(`Subject: ${subject}\r\nMessage-ID: <${subject}@x>\r\n\r\nHi\r\n`)
+    assert.equal(await run('label', { ids: ['INBOX:1', 'INBOX:2'], label: 'later' }), 'Labelled 2 messages Labels/Later.')
+    assert.deepEqual(
+      [server.subjects('INBOX'), server.subjects('Labels/Later')],
+      [
+        ['Flight', 'Hotel'],
+        ['Flight', 'Hotel'],
+      ],
+    )
+    assert.match(await run('label', { ids: ['INBOX:1'], label: 'Folders/Trips' }), /isn't a label/)
+    // by its id in the inbox, and by its own in the label
+    assert.equal(await run('label', { ids: ['INBOX:1'], label: 'Labels/Later', remove: true }), 'Took Labels/Later off 1 message.')
+    assert.equal(await run('label', { ids: ['Labels/Later:2'], label: 'Labels/Later', remove: true }), 'Took Labels/Later off 1 message.')
+    assert.deepEqual([server.subjects('INBOX'), server.subjects('Labels/Later')], [['Flight', 'Hotel'], []])
+  } finally {
+    await box.stop()
+    await server.close()
+  }
 })
