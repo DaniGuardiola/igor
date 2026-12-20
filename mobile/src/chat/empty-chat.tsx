@@ -23,7 +23,7 @@ export function EmptyChat(props: AskProps) {
       </Text>
       {!brain || brain.state === 'ready' ? null : brain.state === 'signed_out' ? (
         <View className="mt-6">
-          <Button size="lg" onPress={() => go('/settings/providers')}>
+          <Button size="lg" onPress={() => go(`/settings/connect/${brain.id}`)}>
             {`Connect ${brain.name}`}
           </Button>
         </View>
