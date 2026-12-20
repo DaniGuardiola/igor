@@ -102,11 +102,11 @@ function main(agent: Agent): Thread {
 }
 
 /** Put a message in a chat, as it comes there. */
-export function say(threadId: string, m: Message) {
+export function say(threadId: string, m: Message, isEnd = false) {
   const { messages, running } = log(threadId)
   messages.push(m)
   // sent on the way by the turn that goes, as opposed to what that comes to
-  const isSent = m.role === 'assistant' && running?.runId === m.runId && running.parts !== m.parts
+  const isSent = m.role === 'assistant' && running?.runId === m.runId && !isEnd
   if (isSent) running.parts.push({ type: 'interjection', messageId: m.id })
   custom(threadId, m.runId, m.role === 'user' ? 'igor.user_message' : isSent ? 'igor.sent' : 'igor.message', m)
   const agent = agentOf(threadId)
@@ -302,7 +302,7 @@ export async function run(threadId: string, agent: Agent, text: string | null, q
     })
   }
   const finish = (how: 'done' | 'interrupted') => {
-    if (parts.length) say(threadId, message(threadId, { role: 'assistant', parts: asPieces(parts), source: task?.from?.kind === 'schedule' ? 'schedule' : 'web', runId }))
+    if (parts.length) say(threadId, message(threadId, { role: 'assistant', parts: asPieces(parts), source: task?.from?.kind === 'schedule' ? 'schedule' : 'web', runId }), true)
     emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: how === 'done' ? 'success' : 'cancelled' } })
     if (how === 'done') custom(threadId, runId, 'igor.run', { runId, status: how })
     else interrupted(threadId, runId)
