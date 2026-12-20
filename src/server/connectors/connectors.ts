@@ -840,8 +840,6 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
 
   // ── event sources ──
   function emit(e: ConnectorEvent) {
-    // not what it says: that's somebody's message
-    log.debug(`event ${e.source}/${e.kind}`)
     for (const fn of listeners) {
       try {
         fn(e)

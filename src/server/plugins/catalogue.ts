@@ -176,6 +176,7 @@ export function createCatalogue(o: CatalogueOptions = {}): Catalogue {
 
   let lastLook = 0
   let looking: Promise<void> | null = null
+  let said = ''
   async function look() {
     lastLook = Date.now()
     const res = await fetchWithTimeout(`${base}/index.json`, { timeoutMs: 15_000, what: 'GitHub', headers: kept?.etag ? { 'If-None-Match': kept.etag } : {} })
@@ -207,7 +208,12 @@ export function createCatalogue(o: CatalogueOptions = {}): Catalogue {
     async refresh(force = false) {
       if (!force && Math.abs(Date.now() - lastLook) < FRESH_MS) return
       looking ??= look()
-        .catch((e) => log.warn(`couldn't look for plugins: ${errMsg(e)}`))
+        .then(() => void (said = ''))
+        .catch((e) => {
+          // the same again isn't news
+          if (errMsg(e) !== said) log.warn(`couldn't look for plugins: ${errMsg(e)}`)
+          said = errMsg(e)
+        })
         .finally(() => (looking = null))
       await looking
     },

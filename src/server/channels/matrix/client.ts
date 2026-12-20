@@ -17,7 +17,7 @@ import { matrixFetch } from './fetch'
 const log = logger('matrix-sdk')
 
 /** Lines the SDK logs at warn level all day long that mean nothing for us. */
-const NOISE = [/Missing default global override push rule/i, /AbortError/i, /sync.*abort/i, /Unable to introspect the access token/i]
+const NOISE = [/default global \w+ push rule/i, /AbortError/i, /sync.*abort/i, /Unable to introspect the access token/i]
 function sdkLine(level: 'warn' | 'error', args: unknown[]) {
   const text = args
     .map((a) => (a instanceof Error ? a.message : typeof a === 'string' ? a : safe(a)))

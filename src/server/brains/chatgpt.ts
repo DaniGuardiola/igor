@@ -433,6 +433,8 @@ export class ChatgptSession implements BrainSession {
         modelOptions: thread ? { sessionId: thread } : {},
         abortController: ac,
         middleware: [withSandbox(sandbox), withLoopbackBridge],
+        // what went wrong igor logs itself, redacted, in its own lines
+        debug: false,
       }) as AsyncIterable<AguiEvent>
       for await (const ev of stream) yield ev
     } finally {

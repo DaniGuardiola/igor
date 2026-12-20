@@ -90,6 +90,18 @@ test('without internet, or with nonsense, the last good one stays, also after a 
   assert.deepEqual(createCatalogue({ base: 'http://127.0.0.1:1', own: { app: tempDir() } }).entries(), [], 'what came from elsewhere is not from here')
 })
 
+test('the same failure to look is told once', async (t) => {
+  const { hub, look } = await setup(t)
+  const lines: string[] = []
+  const print = console.log
+  t.after(() => (console.log = print))
+  console.log = (line: string) => void lines.push(line)
+  const c = look({ base: `${hub.url}/nowhere` })
+  await c.refresh(true)
+  await c.refresh(true)
+  assert.equal(lines.filter((l) => l.includes('GitHub answered 404')).length, 1)
+})
+
 test('one that is broken, from a later igor, or in the way of a built-in is left out; the others stay', async (t) => {
   const { hub, look } = await setup(t)
   const good = entry(one)
