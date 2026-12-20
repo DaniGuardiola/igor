@@ -52,7 +52,6 @@ src/
     main.ts          boot + wiring (createX(deps) for every module)
     config.ts        paths (IGOR_HOME=~/.igor), ports, settings file
     owner.ts         the owner's profile: ownerProfile(), ownerName(fallback), ownerTimezone()
-    setup.ts         what onboarding/setup needs (SetupState)
     db.ts            node:sqlite + schema/migrations
     bus.ts           in-process event bus (thread events, app events)
     flow.ts          connecting something step by step (see "Connecting things")
@@ -121,7 +120,6 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   agent's remember/forget). `about` is optional and left alone when missing; the web sends it only
   when the owner edited it, with the text it was when they began. Is the file another by now, the answer is a 409 with
   what it says (`ChangedMeanwhile`), so a save never overwrites what the agents added. Notes are saved the same way.
-  `GET /api/setup` carries it as `owner`.
 - Server helpers: `ownerName(fallback = 'the user')` for prompts, tool descriptions and results;
   `ownerTimezone()` for "now" in prompts, schedules, the brains' `TZ` and the computer. Tool
   providers run per session, so descriptions pick up a renamed owner on the next session.
@@ -133,8 +131,7 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
 - The Matrix owner (who a bot talks to) is `OwnerProfile.matrixUserId` (asked when the first account is added, and in
   Settings → Matrix); each channel row's `config.ownerUserId` follows it, never a default.
 - Web: the first run asks for the name in a step of its own (`routes/first-run.tsx`) and saves the browser's timezone
-  with it; when assistants exist but no name is saved, the app asks
-  once per visit in a small dialog (`components/owner-prompt.tsx`).
+  with it.
 
 ## Data model (see `src/server/db.ts` for the authoritative schema)
 

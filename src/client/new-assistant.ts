@@ -39,7 +39,6 @@ export function useMakeAssistant() {
       forget(KEY)
       // before the refetch lands, or the first run starts over
       qc.setQueryData(keys.agents, (list: Agent[] | undefined) => [...(list ?? []).filter((a) => a.id !== agent.id), agent])
-      void qc.invalidateQueries({ queryKey: keys.setup })
     },
   })
 }

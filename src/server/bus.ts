@@ -13,7 +13,7 @@ export type AppEvent =
   | { type: 'computer.changed' }
   | { type: 'approvals.changed'; agentId: string }
   | { type: 'brains.changed' }
-  /** the owner's profile was saved (refresh /api/setup and /api/profile) */
+  /** the owner's profile was saved (refresh /api/profile) */
   | { type: 'profile.changed' }
   | { type: 'backups.changed' }
   /** one was added or taken off */

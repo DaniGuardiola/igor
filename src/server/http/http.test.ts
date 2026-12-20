@@ -278,7 +278,7 @@ test('the live view host serves only the live view, behind Access', async () => 
   assert.equal(root.status, 302)
   assert.equal(root.headers.location, '/computer/')
   // nothing of igor there
-  for (const p of ['/api/agents', '/api/setup', '/agents/juniper', '/avatars/x.png', '/assets/index.js', '/nope/abc']) {
+  for (const p of ['/api/agents', '/agents/juniper', '/avatars/x.png', '/assets/index.js', '/nope/abc']) {
     const r = await api('GET', p, undefined, signed)
     assert.equal(r.status, 404, p)
   }
@@ -430,12 +430,6 @@ test('agents: create, read, update, list tasks', async () => {
   assert.deepEqual((await api('GET', `/api/agents/${agent.id}/schedules`)).json, [])
   assert.deepEqual((await api('GET', `/api/agents/${agent.id}/watches`)).json, [])
   assert.deepEqual((await api('GET', `/api/agents/${agent.id}/todos`)).json, [])
-  const setup = await api('GET', '/api/setup')
-  assert.equal(setup.json.hasAgents, true)
-  assert.equal(setup.json.brains.length, 2)
-  // exactly the setup contract
-  assert.deepEqual(Object.keys(setup.json).sort(), ['brains', 'connectors', 'hasAgents', 'owner'])
-  assert.equal(setup.json.owner, null)
 })
 
 test('cancelling a schedule from the drawer is the same as from chat', async () => {
@@ -457,7 +451,7 @@ test('cancelling a schedule from the drawer is the same as from chat', async () 
   assert.equal((await api('DELETE', '/api/schedules/nope')).status, 404)
 })
 
-test('owner profile: unknown until saved, validated, and shown in setup', async () => {
+test('owner profile: unknown until saved, validated', async () => {
   assert.ok((await api('GET', '/api/timezones')).json.includes('Asia/Tokyo'))
   assert.equal((await api('GET', '/api/profile')).json, null)
   assert.equal((await api('PUT', '/api/profile', { name: '   ' })).status, 400)
@@ -468,7 +462,6 @@ test('owner profile: unknown until saved, validated, and shown in setup', async 
   assert.equal(saved.status, 200)
   assert.deepEqual(saved.json, { name: 'Sam', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null, showsWork: false })
   assert.deepEqual((await api('GET', '/api/profile')).json, saved.json)
-  assert.deepEqual((await api('GET', '/api/setup')).json.owner, saved.json)
   // a later save without about/timezone keeps them
   const renamed = await api('PUT', '/api/profile', { name: 'Sammy' })
   assert.deepEqual(renamed.json, { name: 'Sammy', timezone: 'Asia/Tokyo', about: 'Likes trains.', matrixUserId: null, showsWork: false })

@@ -96,7 +96,7 @@ function Remove({ account, onClose }: { account: MatrixAccount; onClose: () => v
     mutationFn: () => api.removeMatrixAccount(account.id),
     onSuccess: () => {
       qc.setQueryData(keys.matrixAccounts, (list: MatrixAccount[] | undefined) => list?.filter((a) => a.id !== account.id))
-      for (const key of [keys.matrixAccounts, keys.agents, ['agent'], keys.setup]) void qc.invalidateQueries({ queryKey: key })
+      for (const key of [keys.matrixAccounts, keys.agents, ['agent']]) void qc.invalidateQueries({ queryKey: key })
       onClose()
     },
   })

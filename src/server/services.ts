@@ -20,7 +20,6 @@ import type {
   NewConnector,
   PluginInfo,
   SearchHit,
-  SetupState,
   Takeover,
   Thread,
   ThreadEvent,
@@ -423,10 +422,6 @@ export interface BackupsService {
   check(): Promise<void>
   /** `check` now and then */
   start(): void
-}
-
-export interface SetupService {
-  state(): Promise<SetupState>
 }
 
 export interface Services {

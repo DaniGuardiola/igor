@@ -3,22 +3,20 @@ import { useState, type CSSProperties } from 'react'
 import { Logo } from '@web/components/shell/logo'
 import { LoadError } from '@web/components/ui/misc'
 import { humanError } from '@client/api'
-import { useAgents, useSetup } from '@client/queries'
+import { useAgents } from '@client/queries'
 import { readLocal } from '@web/lib/storage'
 
 export const LAST_AGENT_KEY = 'igor.lastAgent'
 
 /** "/" → the welcome on first run, otherwise the assistant you used last. */
 export function IndexRedirect() {
-  const setup = useSetup()
   const agents = useAgents()
-  if (!setup.data || !agents.data) {
-    const error = setup.error ?? agents.error
-    if (!error) return <Splash />
+  if (!agents.data) {
+    if (!agents.error) return <Splash />
     return (
       <div className="flex h-dvh flex-col items-center justify-center">
         <Logo className="size-10" />
-        <LoadError text={humanError(error)} onRetry={() => void Promise.all([setup.refetch(), agents.refetch()])} loading={setup.isFetching || agents.isFetching} className="py-4" />
+        <LoadError text={humanError(agents.error)} onRetry={() => void agents.refetch()} loading={agents.isFetching} className="py-4" />
       </div>
     )
   }

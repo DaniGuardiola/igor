@@ -10,7 +10,6 @@ import { useAgentSlug } from '@web/lib/attention'
 import { isMac, useDesktopCommand } from '@web/lib/desktop'
 import { isPhoneApp } from '@web/lib/phone'
 import { readLocal, writeLocal } from '@web/lib/storage'
-import { OwnerPrompt } from '../owner-prompt'
 import { Sheet } from '../ui/dialog'
 import { LoadError } from '../ui/misc'
 import { Button } from '../ui/button'
@@ -91,7 +90,6 @@ export function AppShell() {
       </div>
       <Reconnecting className={cn('fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30', !sidebarHidden && 'lg:hidden')} />
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <OwnerPrompt />
       <Announcer />
     </ShellContext.Provider>
   )

@@ -14,7 +14,6 @@ import { DISK_FULL, diskFull } from '../db'
 import type { Services } from '../services'
 import { avatarFile } from '../agents/agents'
 import { MatrixAccountError } from '../channels/matrix/errors'
-import { createSetup } from '../setup'
 import { logger } from '../log'
 import { TimeoutError } from '../timeout'
 import { noteVisit } from '../web-access'
@@ -102,7 +101,7 @@ export function createApp(s: Services, opts: AppOptions = {}) {
     await next()
   })
 
-  app.route('/api', apiRoutes(s, createSetup(s)))
+  app.route('/api', apiRoutes(s))
 
   // the live view is never served on igor's host; exact /computer is the web app's Computer page
   app.use('/computer/*', async (c, next) => {

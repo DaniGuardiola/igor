@@ -683,15 +683,6 @@ export interface WebAccessCheck {
   text: string
 }
 
-export interface SetupState {
-  /** true once there is an assistant */
-  hasAgents: boolean
-  /** the owner's profile, or null until onboarding saved a name */
-  owner: OwnerProfile | null
-  brains: BrainStatus[]
-  connectors: ConnectorInfo[]
-}
-
 /** A Matrix account the owner added for their assistants (one assistant per account). */
 export interface MatrixAccount {
   /** channel id (what UpdateAgentInput.matrixBotId takes) */

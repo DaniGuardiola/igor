@@ -231,7 +231,7 @@ function Remove({ c, open, onClose }: { c: ConnectorDetail; open: boolean; onClo
       qc.setQueryData(keys.connectors, (list: ConnectorInfo[] | undefined) => list?.filter((x) => x.id !== c.id))
       await navigate({ to: '/plugins', replace: true, ignoreBlocker: true })
       qc.removeQueries({ queryKey: keys.connector(c.id) })
-      for (const queryKey of [keys.connectors, keys.agents, ['agent'], keys.setup]) void qc.invalidateQueries({ queryKey })
+      for (const queryKey of [keys.connectors, keys.agents, ['agent']]) void qc.invalidateQueries({ queryKey })
     } catch (e) {
       toast.error(humanError(e))
       setBusy(false)

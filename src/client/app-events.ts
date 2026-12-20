@@ -12,7 +12,6 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
   switch (ev.type) {
     case 'agents.changed':
       inv(keys.agents)
-      inv(keys.setup)
       inv(['agent'])
       inv(['avatars'])
       inv(keys.matrixAccounts)
@@ -31,7 +30,6 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       inv(keys.connectors)
       inv(['connector'])
       inv(keys.plugins)
-      inv(keys.setup)
       break
     case 'computer.changed':
       inv(keys.computer)
@@ -39,14 +37,12 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       inv(keys.fileRoots)
       // whether Claude is signed in is read from the computer: it can be answered once that's up
       inv(keys.brains)
-      inv(keys.setup)
       break
     case 'approvals.changed':
       inv(keys.approvals(ev.agentId))
       break
     case 'brains.changed':
       inv(keys.brains)
-      inv(keys.setup)
       inv(['brainLogin'])
       break
     case 'backups.changed':
@@ -57,7 +53,6 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
       break
     case 'profile.changed':
       inv(keys.profile)
-      inv(keys.setup)
       inv(keys.memoryFile('shared/USER.md'))
       inv(['memory'])
       break

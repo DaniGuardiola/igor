@@ -123,7 +123,6 @@ function Delete({ id, name, onGone }: { id: string; name: string; onGone: () => 
     mutationFn: () => api.deleteAgent(id),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: keys.agents })
-      void qc.invalidateQueries({ queryKey: keys.setup })
       onGone()
     },
   })

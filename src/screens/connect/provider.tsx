@@ -165,7 +165,6 @@ function SignIn({ brain, onSignedIn }: { brain: BrainStatus; onSignedIn: () => v
   const ended = useEffectEvent(async () => {
     const list = await api.brains().catch(() => null)
     if (list) qc.setQueryData(keys.brains, list)
-    void qc.invalidateQueries({ queryKey: keys.setup })
     if (list?.find((b) => b.id === id)?.account) onSignedIn()
     else if (!calledOff.has(id)) start.again()
   })

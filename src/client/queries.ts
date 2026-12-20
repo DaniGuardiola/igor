@@ -1,7 +1,7 @@
 // Query keys and hooks for lists and metadata. The open thread's messages live in useThread, not here.
 import { keepPreviousData, QueryCache, QueryClient, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { SEARCH_PAGE } from '@shared/api'
-import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile, SetupState } from '@shared/types'
+import type { Agent, BrainId, BrainStatus, ConnectorDetail, ConnectorInfo, OwnerProfile } from '@shared/types'
 import { api, humanError, isUnreachable } from './api'
 import { host } from './host'
 import { saved } from './saving'
@@ -31,7 +31,6 @@ export const queryClient = new QueryClient({
 })
 
 export const keys = {
-  setup: ['setup'] as const,
   profile: ['profile'] as const,
   timezones: ['timezones'] as const,
   agents: ['agents'] as const,
@@ -70,7 +69,6 @@ export const keys = {
   voiceNotes: ['voiceNotes'] as const,
 }
 
-export const setupQuery = queryOptions({ queryKey: keys.setup, queryFn: api.setup })
 // every header asks for them: one that comes with "can't reach igor" mustn't start the wait over
 export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: api.agents, retryOnMount: false })
 export const threadQuery = (id: string) => queryOptions({ queryKey: keys.thread(id), queryFn: () => api.thread(id), staleTime: 5_000 })
@@ -78,7 +76,6 @@ export const approvalsQuery = (agentId: string) => queryOptions({ queryKey: keys
 /** `of`: the runs of one schedule or watch */
 export const tasksQuery = (agentId: string, of?: string) => queryOptions({ queryKey: keys.tasks(agentId, of), queryFn: () => api.tasks(agentId, of) })
 
-export const useSetup = () => useQuery(setupQuery)
 export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: api.getProfile })
 
 /** All timezones igor knows, and the `current` one */
@@ -100,8 +97,6 @@ export function useSaveProfile() {
     },
     onSuccess: (profile) => {
       qc.setQueryData(keys.profile, profile)
-      qc.setQueryData(keys.setup, (s: SetupState | undefined) => (s ? { ...s, owner: profile } : s))
-      void qc.invalidateQueries({ queryKey: keys.setup })
       // USER.md is the "about" text: the memory views show it too
       void qc.invalidateQueries({ queryKey: ['memory'] })
       void qc.invalidateQueries({ queryKey: ['memoryFile'] })
@@ -224,14 +219,12 @@ export function storeConnector(qc: QueryClient, info: ConnectorInfo | ConnectorD
   })
   if ('tools' in info) qc.setQueryData(keys.connector(info.id), info)
   else qc.setQueryData(keys.connector(info.id), (d: ConnectorDetail | undefined) => (d ? { ...d, ...info } : d))
-  void qc.invalidateQueries({ queryKey: keys.setup })
 }
 
 /** Put a fresh copy of one provider everywhere it shows. */
 export function storeBrain(qc: QueryClient, status: BrainStatus) {
   qc.setQueryData<BrainStatus[]>(keys.brains, (list) => list?.map((b) => (b.id === status.id ? status : b)))
   void qc.invalidateQueries({ queryKey: keys.brains })
-  void qc.invalidateQueries({ queryKey: keys.setup })
 }
 
 export function useConnectorToggle() {

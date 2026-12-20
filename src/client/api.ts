@@ -48,7 +48,6 @@ import type {
   Schedule,
   SearchResult,
   ServiceStatus,
-  SetupState,
   Takeover,
   Thread,
   Todo,
@@ -143,7 +142,6 @@ const enc = encodeURIComponent
 export const newId = () => `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
 
 export const api = {
-  setup: () => request<SetupState>('/api/setup'),
   timezones: () => request<string[]>('/api/timezones'),
   getProfile: () => request<OwnerProfile | null>('/api/profile'),
   putProfile: (input: OwnerProfileInput) => request<OwnerProfile>('/api/profile', { method: 'PUT', body: input }),

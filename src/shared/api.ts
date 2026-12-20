@@ -18,7 +18,6 @@ import type {
   Message,
   OwnerProfile,
   Schedule,
-  SetupState,
   Takeover,
   Thread,
   Todo,
@@ -199,7 +198,6 @@ export interface UploadedFile {
  * Who isn't let in gets a 401 with a `code`, which is how an app knows that it is igor who says no: `sign-in`, or `removed`
  * for a phone that was taken off the list. No answer ever leads somewhere else: apps send along what lets them in.
  *
- * GET    /api/setup                         → SetupState
  * GET    /api/service                       → ServiceStatus    (version, machine, addresses, working, busy)
  * GET    /api/news                          → News[]           (what waits for the person's OK, what assistants wrote to them by themselves, and the todos whose time has come; oldest first)
  * PATCH  /api/service          { startsAtLogin: boolean } → ServiceStatus
@@ -448,7 +446,6 @@ export type {
   Message,
   OwnerProfile,
   Schedule,
-  SetupState,
   Takeover,
   Thread,
   Todo,
