@@ -1,6 +1,6 @@
 // Beeper: chats across networks through Beeper Desktop's built-in MCP server (Streamable HTTP,
-// bearer token), plus a no-model event source that polls Beeper's message search for new
-// messages from others.
+// bearer token) and its API for marking chats read, plus a no-model event source that polls
+// Beeper's message search for new messages from others.
 import fs from 'node:fs'
 import path from 'node:path'
 import { kvDelete, kvGet, kvSet } from '@server/db'
@@ -8,10 +8,10 @@ import type { ConnectFlow } from '@server/flow'
 import { logger } from '@server/log'
 import { apps } from '@server/open-browser'
 import type { ConnectorEvent } from '@server/services'
-import type { ToolResult } from '@server/tools/types'
+import { text, type ToolResult } from '@server/tools/types'
 import { getThrough, openApp } from '@server/connectors/app-steps'
 import { approve } from '@server/connectors/approve'
-import { broken, builtin, closed, downloadDir, errMsg, fetchWithTimeout, readValues, ready, safeFileName, signedOut, type Health, type Linked } from '@server/connectors/common'
+import { broken, builtin, closed, downloadDir, errMsg, fetchWithTimeout, readValues, ready, safeFileName, signedOut, type Health, type Linked, type NativeTool } from '@server/connectors/common'
 import { ownerName } from '@server/owner'
 import icon from './icon.svg' with { type: 'text' }
 import manifest from './igor.json'
@@ -84,8 +84,15 @@ class Refused extends Error {
   }
 }
 
-async function get<T>(at: URL, token: string, path: string, timeoutMs = 2500, signal?: AbortSignal): Promise<T> {
-  const res = await fetchWithTimeout(new URL(path, at), { headers: { Authorization: `Bearer ${token}` }, timeoutMs, what: 'Beeper', signal })
+/** a GET, or with `body` a POST */
+async function call<T>(at: URL, token: string, path: string, { body, timeoutMs = 2500, signal }: { body?: object; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
+  const res = await fetchWithTimeout(new URL(path, at), {
+    ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    timeoutMs,
+    what: 'Beeper',
+    signal,
+  })
   if (res.status === 401) throw new Refused()
   if (!res.ok) throw new Error(`Beeper couldn’t answer that (${res.status}).`)
   return (await res.json()) as T
@@ -94,7 +101,7 @@ async function get<T>(at: URL, token: string, path: string, timeoutMs = 2500, si
 /** what its person calls a chat */
 async function chatName(id: unknown): Promise<string> {
   const token = savedToken()
-  const chat = base && token && (await get<{ title?: string }>(base, token, `/v1/chats/${encodeURIComponent(String(id))}`).catch(() => null))
+  const chat = base && token && (await call<{ title?: string }>(base, token, `/v1/chats/${encodeURIComponent(String(id))}`).catch(() => null))
   return (chat && chat.title) || 'a chat'
 }
 
@@ -134,7 +141,7 @@ export function linkedFrom(accounts: BeeperAccount[], access: Access): Linked {
 async function letIn(at: URL, token: string): Promise<Health> {
   // only a no counts: an older Beeper may not have these
   const ask = <T>(path: string) =>
-    get<T>(at, token, path).catch((e) => {
+    call<T>(at, token, path).catch((e) => {
       if (e instanceof Refused) throw e
       log.debug(`${path}: ${errMsg(e)}`)
       return null
@@ -371,7 +378,7 @@ async function pollBeeper(emit: (e: ConnectorEvent) => void, signal: AbortSignal
     kvSet(CHECKPOINT_KEY, { since: new Date(now).toISOString(), seen: [] })
     return
   }
-  const next = await pollMessages(cp, now, (q) => get<SearchPage>(at, token, `/v1/messages/search?${q}`, 15_000, signal), emit)
+  const next = await pollMessages(cp, now, (q) => call<SearchPage>(at, token, `/v1/messages/search?${q}`, { timeoutMs: 15_000, signal }), emit)
   kvSet(CHECKPOINT_KEY, next)
 }
 
@@ -397,6 +404,33 @@ export function copyDownload(r: ToolResult, dest: () => string = () => downloadD
   }
 }
 
+/** where igor asks it, with what */
+function reach() {
+  const token = savedToken()
+  if (!token) throw new Refused()
+  if (!base) throw new Error(WRONG.closed.detail!)
+  return { at: base, token }
+}
+
+/** Beeper's MCP server can't do this, its API can */
+const markRead: NativeTool = {
+  name: 'mark_read',
+  description: 'Mark a chat read, up to messageID if given. read false marks it unread.',
+  inputSchema: {
+    type: 'object',
+    properties: { chatID: { type: 'string' }, messageID: { type: 'string' }, read: { type: 'boolean' } },
+    required: ['chatID'],
+    additionalProperties: false,
+  },
+  describe: async (a) => `Mark ${await chatName(a?.chatID)} ${a?.read === false ? 'unread' : 'read'}`,
+  async run(a) {
+    const { at, token } = reach()
+    const how = a.read === false ? 'unread' : 'read'
+    await call(at, token, `/v1/chats/${encodeURIComponent(String(a.chatID))}/${how}`, { body: a.messageID ? { messageID: String(a.messageID) } : {}, timeoutMs: 15_000 })
+    return text(`Marked ${how}.`)
+  },
+}
+
 export const beeper = builtin(manifest, icon, {
   health,
   connect,
@@ -408,10 +442,8 @@ export const beeper = builtin(manifest, icon, {
   },
   mcp: {
     launch() {
-      const token = savedToken()
-      if (!token) throw new Refused()
-      if (!base) throw new Error(WRONG.closed.detail!)
-      return { transport: 'http', url: new URL('/v0/mcp', base).toString(), headers: { Authorization: `Bearer ${token}` } }
+      const { at, token } = reach()
+      return { transport: 'http', url: new URL('/v0/mcp', at).toString(), headers: { Authorization: `Bearer ${token}` } }
     },
     timeoutMs: 120_000,
     transform: { download_attachment: (r) => copyDownload(r) },
@@ -428,5 +460,6 @@ export const beeper = builtin(manifest, icon, {
       react: async (a) => `React ${a?.reactionKey ?? ''} to a message in ${await chatName(a?.chatID)}`,
     },
   },
+  native: { tools: () => [markRead] },
   events: { intervalMs: 30_000, poll: pollBeeper },
 })

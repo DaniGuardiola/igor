@@ -39,6 +39,8 @@ let challenge = ''
 let hold: Promise<void> | null = null
 let asked = 0
 const opened: string[] = []
+/** chats marked read or unread, with what was sent */
+const marked: string[] = []
 
 before(async () => {
   k = makeServices()
@@ -50,6 +52,7 @@ before(async () => {
     if (state === 'closed') return void req.socket.destroy()
     if (state === 'off') return send({ message: 'Beeper Client API is disabled', code: 'disabled' }, 404)
     const right = good.some((t) => req.headers.authorization === `Bearer ${t}`)
+    if (req.method === 'POST' && /^\/v1\/chats\/[^/]+\/(un)?read$/.test(req.url!)) return right ? send({ id: marked.push(`${decodeURIComponent(req.url!)} ${body}`) }) : send({}, 401)
     switch (req.url) {
       case '/v1/info':
         return send({ app: { bundle_id: 'com.automattic.beeper.desktop' } })
@@ -261,4 +264,16 @@ test('a check that was still running when it was disconnected doesn’t bring th
   hold = null
   assert.equal((await looking).state, 'disabled')
   assert.equal(readLinked('beeper'), null)
+})
+
+test('a chat can be marked read, up to a message, or unread', async () => {
+  await connected()
+  const [tool] = beeper.native!.tools()
+  const run = (args: object) => tool.run(args, {} as never)
+  await run({ chatID: '!a:beeper.com' })
+  await run({ chatID: '!a:beeper.com', messageID: '42' })
+  assert.deepEqual((await run({ chatID: '!a:beeper.com', read: false })).content, [{ type: 'text', text: 'Marked unread.' }])
+  assert.deepEqual(marked, ['/v1/chats/!a:beeper.com/read {}', '/v1/chats/!a:beeper.com/read {"messageID":"42"}', '/v1/chats/!a:beeper.com/unread {}'])
+  good = []
+  await assert.rejects(run({ chatID: '!a:beeper.com' }), /doesn’t let igor in/)
 })

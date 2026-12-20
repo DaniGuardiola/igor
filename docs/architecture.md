@@ -338,7 +338,7 @@ backoff, stopped after 15 min idle.
 | `calendar` | [proton-cal](https://github.com/cheeseandcereal/proton-cal) (unofficial), its MCP server | `proton-cal login`, answered by the flow; the password isn't kept |
 | `drive` | Proton's [Drive CLI](https://proton.me/download/drive/cli/index.html), one process per call, one at a time | its own link to Proton's page |
 | `pass` | Proton's [Pass CLI](https://protonpass.github.io/pass-cli/) behind [a community MCP server](https://github.com/hesreallyhim/proton-pass-community-mcp) with igor's write policy | its own link to Proton's page |
-| `beeper` | Beeper Desktop's MCP server, over HTTP | an OAuth token, after a yes in Beeper (`approve.ts`) |
+| `beeper` | Beeper Desktop's MCP server, over HTTP, and its API for marking chats read | an OAuth token, after a yes in Beeper (`approve.ts`) |
 | `bank` | Enable Banking, read-only. Not built in: its code (`plugins/bank`) runs in the sandbox | the key file of the owner's own application there, then the bank's page, whose last address is pasted |
 | `findhub` | GoogleFindMyTools (unofficial), a Python helper | Google's page in a Chrome window on the Mac |
 

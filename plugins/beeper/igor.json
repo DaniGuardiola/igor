@@ -39,6 +39,7 @@
     },
     "upload_file": "write",
     "archive_chat": "write",
+    "mark_read": "write",
     "set_chat_reminder": "write",
     "clear_chat_reminder": "write",
     "delete_message": {

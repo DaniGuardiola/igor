@@ -20,11 +20,12 @@ for (const def of BUILTINS)
   test(`${def.id}: its tools are the manifest's`, () => {
     const listed = Object.keys(def.manifest!.tools)
     // of an MCP server igor can't know them here, only that nothing is said about others
-    if (def.native)
+    if (def.native && !def.mcp)
       assert.deepEqual(
         def.native.tools().map((t) => t.name),
         listed,
       )
+    for (const t of def.native?.tools() ?? []) assert.ok(listed.includes(t.name), t.name)
     for (const said of [def.mcp?.descriptions, def.mcp?.describe, def.mcp?.transform]) for (const name of Object.keys(said ?? {})) assert.ok(listed.includes(name), name)
     assert.equal(!!def.events, !!def.manifest!.watch)
 
