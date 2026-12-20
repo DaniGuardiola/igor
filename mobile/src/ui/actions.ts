@@ -71,8 +71,8 @@ export async function pickAvatar(): Promise<string | null> {
       .crop({ originX: (picked.width - side) / 2, originY: (picked.height - side) / 2, width: side, height: side })
       .resize({ width: SIZE, height: SIZE })
       .renderAsync()
-    const { base64 } = await square.saveAsync({ base64: true, compress: 0.88, format: SaveFormat.JPEG })
-    return `data:image/jpeg;base64,${base64}`
+    const { base64 } = await square.saveAsync({ base64: true, format: SaveFormat.PNG })
+    return `data:image/png;base64,${base64}`
   } catch {
     host.error('Couldn’t read that image.')
     return null
