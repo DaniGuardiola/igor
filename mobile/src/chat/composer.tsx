@@ -179,16 +179,13 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
           className="max-h-48 min-h-[52px] flex-1 px-2 py-3 font-sans text-[16px] text-foreground"
         />
         <View className="flex-row gap-1 p-[7px]">
+          {canSend ? null : <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={Mic} label="Record a voice note" onPress={() => void record()} />}
+          {running ? <Button variant={canSend ? 'secondary' : 'primary'} size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} /> : null}
           {canSend ? (
             <Moving key="send" entering={ZoomIn.duration(140)}>
               <Button size="icon" icon={ArrowUp} label="Send" onPress={send} />
             </Moving>
-          ) : (
-            <>
-              <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={Mic} label="Record a voice note" onPress={() => void record()} />
-              {running ? <Button size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} /> : null}
-            </>
-          )}
+          ) : null}
         </View>
         {isRecording ? <Recording onEnd={recorded} /> : null}
       </View>
