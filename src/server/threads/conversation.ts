@@ -1064,14 +1064,20 @@ export function createConversation(
     if (a.run) a.run.early = a.run.early.filter((q) => !isOne(q))
   }
 
-  /** A background run failed: tell the owner in the main thread. The same problem pushes at most every few hours; each task is still named. */
+  /** A background run failed: tell the owner in the main thread. The same problem pushes at most every few hours; each task is still named, once until they've seen it. */
   const lastErrorPush = new Map<string, { text: string; at: number }>()
   function reportBackgroundError(agent: Agent, thread: Thread, runId: string, error: string) {
-    if (thread.kind !== 'task' || thread.parentThreadId || !agent.mainThreadId) return // helpers report to their parent
+    const main = agent.mainThreadId
+    if (thread.kind !== 'task' || thread.parentThreadId || !main) return // helpers report to their parent
+    const text = because(`${nameOf(thread)} didn’t finish`, error)
+    const unseen = db()
+      .prepare("SELECT 1 FROM message WHERE thread_id = ? AND role = 'system' AND created_at > ? AND json_extract(parts, '$[0].text') = ?")
+      .get(main, s.threads.readAt(main) ?? '', text)
+    if (unseen) return
     const prev = lastErrorPush.get(agent.id)
     const repeat = !!prev && prev.text === error && Date.now() - prev.at < 6 * 60 * 60_000
     if (!repeat) lastErrorPush.set(agent.id, { text: error, at: Date.now() })
-    deliver(agent.mainThreadId, { role: 'system', parts: problem(because(`${nameOf(thread)} didn’t finish`, error), thread.id), source: 'system', runId, push: !repeat })
+    deliver(main, { role: 'system', parts: problem(text, thread.id), source: 'system', runId, push: !repeat })
   }
 
   /** An OK it asked for in the background that nobody gave or refused: what it was for isn't done. */

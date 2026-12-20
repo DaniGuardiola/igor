@@ -657,6 +657,14 @@ test('a background failure is pushed to Sam once, and every failed task is still
       tasks,
       'and where it went wrong',
     )
+    // the same again: what they haven't seen yet says it already
+    const again = () => k.s.conversation.startTask(agent.id, { title: 'Job 0', task: 'x', from: { kind: 'schedule', id: null } })
+    const t = await again()
+    await waitFor(() => runs(t).length === 1 && !k.s.conversation.isRunning(t))
+    assert.equal(k.s.threads.messages(agent.mainThreadId).messages.length, 2)
+    k.s.threads.markRead(agent.mainThreadId, new Date().toISOString())
+    await again()
+    await waitFor(() => k.s.threads.messages(agent.mainThreadId).messages.length === 3)
   } finally {
     await k.dispose()
   }
