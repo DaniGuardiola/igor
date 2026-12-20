@@ -567,9 +567,9 @@ gave out. Google learns when, and how big.
   phones were told (`push.told`), at each change and after a start; what is gone was read or answered somewhere, and the phones hear that, too.
 - An approval has no "read", so it waits half a minute while somebody has that chat open.
 - The app's Kotlin (`mobile/modules/phone`) draws them and answers from them, without the app: the push wakes it, `PushReceiver`
-  shows one conversation per assistant, and `AnswerReceiver` posts a reply or an OK with the cookies of the sign-in. Only JSON from igor counts as
-  sent: a sign-in page is a 200 as well. A reply that didn't get out stays in the notification as *Not sent* and goes when the app is opened, under
-  the id it had from the start, so it arrives once. A Yes or Don’t is never sent later.
+  shows one conversation per assistant, and `AnswerReceiver` posts a reply, a Mark as read or an OK with the cookies of the sign-in.
+  Only JSON from igor counts as sent: a sign-in page is a 200 as well. A reply that didn't get out stays in the notification as *Not sent*
+  and goes when the app is opened, under the id it had from the start, so it arrives once. A Yes or Don’t is never sent later.
 - Neither receiver can be reached from another app, and a link can't send anything.
 
 Managing the igor of this machine is something else, kept apart: `src/service`, which the command uses and the Mac
