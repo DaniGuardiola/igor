@@ -179,11 +179,11 @@ function startSchedule(s: Services, r: Schedule, note?: string): Promise<string>
   })
 }
 
-/** when its last run was and what it came to */
+/** when its last run was and what it came to; the owner's own turns in its thread aren't it */
 function lastRun(r: Schedule, zone: string): string | null {
-  const run = getDb().prepare('SELECT status, error, sent_to_user AS sent, started_at AS at FROM run WHERE thread_id = ? ORDER BY started_at DESC LIMIT 1').get(lastRunOf(r)) as
-    | { status: string; error: string; sent: number; at: string }
-    | undefined
+  const run = getDb()
+    .prepare("SELECT status, error, sent_to_user AS sent, started_at AS at FROM run WHERE thread_id = ? AND trigger = 'schedule' ORDER BY started_at DESC LIMIT 1")
+    .get(lastRunOf(r)) as { status: string; error: string; sent: number; at: string } | undefined
   if (!run) return null
   const how = run.status === 'error' ? because('it didn’t finish', run.error) : run.status !== 'done' ? 'it was stopped.' : run.sent ? `it told ${owner()}.` : 'it sent nothing.'
   return `${formatLocal(new Date(run.at), zone)}, ${how}`

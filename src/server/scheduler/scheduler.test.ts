@@ -149,16 +149,18 @@ test('a recurring schedule waits for its last run: one at a time, however long t
 test('a recurring run hears how the last one went', async () => {
   await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
   const [row] = schedulerStore.listSchedules('ag1')
-  const ran = (status: string, error: string | null, sent = 0) =>
+  const ran = (status: string, error: string | null, sent = 0, trigger = 'schedule', at = '2026-12-14T08:00:00Z') =>
     getDb()
-      .prepare("INSERT INTO run (id, thread_id, trigger, status, error, sent_to_user, started_at) VALUES (?, ?, 'schedule', ?, ?, ?, '2026-12-14T08:00:00Z')")
-      .run(`r-${Math.random()}`, started.at(-1)!.threadId, status, error, sent)
+      .prepare('INSERT INTO run (id, thread_id, trigger, status, error, sent_to_user, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(`r-${Math.random()}`, started.at(-1)!.threadId, trigger, status, error, sent, at)
   await runNow(s, row)
   assert.doesNotMatch(started[0].reads, /Last run/)
   ran('error', 'It took more than 2 hours, so igor stopped it.')
   await runNow(s, row)
   assert.match(started[1].reads, /\nLast run: .+, it didn’t finish: it took more than 2 hours, so igor stopped it\.\n/)
   ran('done', null, 1)
+  // Sam chatting in its thread afterwards isn't a run of it
+  ran('done', null, 0, 'web', '2026-12-14T09:00:00Z')
   await runNow(s, row)
   assert.match(started[2].reads, /\nLast run: .+, it told the user\.\n/)
 })
