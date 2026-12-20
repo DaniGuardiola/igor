@@ -53,7 +53,7 @@ internal data class News(
       .put("state", state.name).put("shown", shown)
 
   companion object {
-    private val iso get() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    val iso get() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     fun from(o: JSONObject): News {
       val text = { key: String -> if (o.isNull(key)) null else o.getString(key) }
@@ -126,6 +126,9 @@ internal object Notifications {
     val chat = looking
     if (isInFront && chat != null) thread { drop(context) { it.chat == chat && it.kind == "message" } }
   }
+
+  /** When the last of a chat's messages here was said. */
+  fun newest(context: Context, chat: String) = stillShown(context).lastOrNull { it.chat == chat && it.kind == "message" }?.at
 
   @Synchronized
   fun drop(context: Context, which: (News) -> Boolean) {
@@ -233,7 +236,8 @@ internal object Notifications {
       .setContentIntent(PendingIntent.getActivity(context, 0, Faces.open(context, withNumber(last)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     if (last.until != null) builder.setTimeoutAfter(maxOf(1, last.until - System.currentTimeMillis()))
     when (last.kind) {
-      "message", "mine" -> builder.addAction(reply(context, last.chat))
+      "message" -> builder.addAction(reply(context, last.chat)).addAction(read(context, last.chat))
+      "mine" -> builder.addAction(reply(context, last.chat))
       // before Android 12 anybody could press them on a locked phone; and nobody says yes to what they can't see
       "approval" -> if (!hides && Build.VERSION.SDK_INT >= 31 && last.state in listOf(News.State.WAITING, News.State.NOT_SENT)) {
         builder.addAction(decide(context, last.id, "Don’t", false)).addAction(decide(context, last.id, "Yes", true))
@@ -275,6 +279,12 @@ internal object Notifications {
       .setAllowGeneratedReplies(true)
       .build()
 
+  private fun read(context: Context, chat: String) =
+    NotificationCompat.Action.Builder(null, "Mark as read", answer(context, AnswerReceiver.READ, chat, PendingIntent.FLAG_IMMUTABLE))
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+      .setShowsUserInterface(false)
+      .build()
+
   private fun decide(context: Context, id: String, label: String, yes: Boolean) =
     NotificationCompat.Action.Builder(null, label, answer(context, if (yes) AnswerReceiver.YES else AnswerReceiver.NO, id, PendingIntent.FLAG_IMMUTABLE))
       .setAuthenticationRequired(true)
@@ -282,7 +292,7 @@ internal object Notifications {
       .build()
 }
 
-/** Reply, Yes and Don't: straight to igor, also while the app isn't running. */
+/** Reply, Mark as read, Yes and Don't: straight to igor, also while the app isn't running. */
 class AnswerReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val to = intent.data?.schemeSpecificPart ?: return
@@ -290,8 +300,11 @@ class AnswerReceiver : BroadcastReceiver() {
     val pending = goAsync()
     thread {
       try {
-        if (intent.action != REPLY) decide(context, to, intent.action == YES)
-        else if (!text.isNullOrEmpty()) reply(context, Answer(UUID.randomUUID().toString(), to, text))
+        when (intent.action) {
+          REPLY -> if (!text.isNullOrEmpty()) reply(context, Answer(UUID.randomUUID().toString(), to, text))
+          READ -> read(context, to)
+          else -> decide(context, to, intent.action == YES)
+        }
       } finally {
         pending.finish()
       }
@@ -312,6 +325,12 @@ class AnswerReceiver : BroadcastReceiver() {
     Notifications.onUnsent?.invoke()
   }
 
+  private fun read(context: Context, chat: String) {
+    val at = Notifications.newest(context, chat) ?: return
+    // what came meanwhile isn't read
+    if (Igor.ask(context, "POST", "/api/threads/$chat/read", JSONObject().put("at", News.iso.format(at))) != null) Notifications.drop(context) { it.chat == chat && it.kind == "message" && it.at <= at }
+  }
+
   private fun decide(context: Context, id: String, yes: Boolean) {
     Notifications.change(context, id, News.State.SENDING)
     val now = Igor.ask(context, "POST", "/api/approvals/$id", JSONObject().put("approved", yes))
@@ -324,6 +343,7 @@ class AnswerReceiver : BroadcastReceiver() {
 
   companion object {
     const val REPLY = "reply"
+    const val READ = "read"
     const val YES = "yes"
     const val NO = "no"
   }
