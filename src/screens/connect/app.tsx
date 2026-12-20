@@ -1,10 +1,9 @@
 // One plugin being connected: what it is, the step it's at, and at the end as whom and who may use it. A page of its own in the
 // first run, a dialog or a screen anywhere else.
 import { useEffect, useEffectEvent, useState } from 'react'
-import { api, humanError } from '@client/api'
+import { api } from '@client/api'
 import { useConnectApp } from '@client/connecting'
 import { cn } from '@client/format'
-import { host } from '@client/host'
 import { isBroken, isYours, useCheck, useDisconnect, useGive } from '@client/plugins'
 import { useAgents } from '@client/queries'
 import type { ConnectorInfo, PluginInfo } from '@shared/types'
@@ -71,7 +70,7 @@ function There({ c, onAgain }: { c: ConnectorInfo; onAgain: () => void }) {
           {c.link.again}
         </Button>
       ) : null}
-      <Button variant="quiet" size="sm" loading={disconnect.isPending} onPress={() => disconnect.mutate(undefined, { onError: (e) => host.error(humanError(e)) })}>
+      <Button variant="quiet" size="sm" loading={disconnect.isPending} onPress={() => disconnect.mutate()}>
         Disconnect
       </Button>
     </>

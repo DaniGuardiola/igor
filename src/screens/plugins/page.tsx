@@ -1,8 +1,6 @@
 // One plugin: before it's connected what it is and what it can do, and then whose it is, who may use it and when it asks first.
 import { useState } from 'react'
-import { humanError } from '@client/api'
 import { joinArgs } from '@client/shell-args'
-import { host } from '@client/host'
 import { isBroken, isYours, lineOf, updateSays, useCheck, useDisconnect, useGive, useTakeUpdate, useWho, whoseOf } from '@client/plugins'
 import { useConnectorToggle } from '@client/queries'
 import { IconTile } from '@screens/connect/parts'
@@ -98,7 +96,7 @@ function Trouble({ c, onConnect }: PageProps) {
   if (!isBroken(c) && !fix) return null
   const press = () => {
     if (fix?.kind === 'connect') onConnect()
-    else if (fix?.kind === 'disconnect') disconnect.mutate(undefined, { onError: (e) => host.error(humanError(e)) })
+    else if (fix?.kind === 'disconnect') disconnect.mutate()
     else void check(fix?.kind === 'open')
   }
   return (
@@ -172,7 +170,7 @@ function More({ c, onConnect }: PageProps) {
         action="Disconnect"
         destructive
         loading={disconnect.isPending}
-        onConfirm={() => disconnect.mutate(undefined, { onError: (e) => host.error(humanError(e)), onSettled: () => setLeaving(false) })}
+        onConfirm={() => disconnect.mutate(undefined, { onSettled: () => setLeaving(false) })}
       />
     </>
   )
