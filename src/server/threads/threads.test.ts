@@ -6,6 +6,7 @@ import { compactEvent, ftsQuery } from './threads'
 import { cleanToolName } from '@shared/fold'
 import { resultText } from '@shared/tool-result'
 import { RunFold } from './fold'
+import { problem } from './problem'
 
 test('event seq increases per thread and survives pruning and a restart', async () => {
   const k = makeServices()
@@ -72,6 +73,28 @@ test('messages page from newest, return oldest→newest, and are searchable', as
     assert.equal(k.s.threads.recall(agent.id, 'Southside "Clinic" (Tue').length, 1, 'punctuation does not break the query')
     const other = await newAgent(k.s)
     assert.equal(k.s.threads.recall(other.id, 'dentist').length, 0, 'search is per agent')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('recall: every word, else any of them, and not the same schedule task or notice again', async () => {
+  const k = makeServices()
+  try {
+    const agent = await newAgent(k.s)
+    const t = agent.mainThreadId
+    const task = k.s.threads.createTask(agent.id, 'Sweep', null).id
+    const say = (threadId: string, role: 'user' | 'assistant' | 'system', source: string, parts: any[]) => k.s.threads.addMessage({ threadId, role, parts, source: source as any, runId: null })
+    say(task, 'user', 'schedule', [{ type: 'text', text: 'Look for new otter mail' }])
+    say(task, 'system', 'system', problem('The otter sweep didn’t finish'))
+    say(t, 'assistant', 'schedule', [{ type: 'text', text: 'An otter wrote to you' }])
+    assert.deepEqual(
+      k.s.threads.recall(agent.id, 'otter').map((h) => h.snippet),
+      ['An [otter] wrote to you'],
+    )
+    assert.equal(k.s.threads.recall(agent.id, 'otter wrote').length, 1)
+    assert.equal(k.s.threads.recall(agent.id, 'otter badger').length, 1, 'any of the words when not all of them')
+    assert.equal(k.s.threads.recall(agent.id, 'badger').length, 0)
   } finally {
     await k.dispose()
   }

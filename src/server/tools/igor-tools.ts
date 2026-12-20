@@ -12,7 +12,8 @@ import { deleteMemory, listMemory, memoryExists, readMemory, removeLines, replac
 import type { Services } from '../services'
 import { withTimeout } from '../timeout'
 import { errorResult, text, type ToolContext, type ToolDef } from './types'
-import { ownerName } from '../owner'
+import { ownerName, ownerTimezone } from '../owner'
+import { formatLocal } from '../scheduler/time'
 import { agentFolder } from '../agents/folder'
 import { called, replyPart } from '../threads/visible'
 import { selfTools } from './self-tools'
@@ -232,19 +233,10 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           out.push('Memory:')
           for (const n of notes) out.push(`- ${n.path}: ${n.line}`)
         }
-        let past: ReturnType<Services['threads']['recall']> = []
-        // The plain words first (threads.recall may sanitize them itself), then an OR query of terms.
-        for (const query of [q, ftsQuery(q)]) {
-          try {
-            past = s.threads.recall(agent.id, query, 8)
-          } catch {
-            past = []
-          }
-          if (past.length) break
-        }
+        const past = s.threads.recall(agent.id, q, 8)
         if (past.length) {
           out.push('Past messages:')
-          for (const p of past) out.push(`- ${p.createdAt.slice(0, 16).replace('T', ' ')}: ${p.snippet.replace(/\s+/g, ' ').slice(0, 300)}`)
+          for (const p of past) out.push(`- ${formatLocal(new Date(p.createdAt), ownerTimezone())}: ${p.snippet.replace(/\s+/g, ' ').slice(0, 300)}`)
         }
         if (!out.length) {
           const files = listMemory(agent).map((f) => f.path)
@@ -337,14 +329,4 @@ export function askBudget(key: string, now = Date.now()): boolean {
   ts.push(now)
   askLog.set(key, ts)
   return true
-}
-
-/** Turns free words into an FTS5 OR query of quoted terms (FTS syntax errors otherwise). */
-export function ftsQuery(q: string): string {
-  const terms = q
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((t) => t.length >= 2)
-    .slice(0, 12)
-    .map((t) => `"${t}"`)
-  return terms.length ? terms.join(' OR ') : `"${q.replace(/"/g, '')}"`
 }

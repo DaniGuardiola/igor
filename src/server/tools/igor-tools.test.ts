@@ -156,9 +156,11 @@ test('forget: lines or the whole file; USER.md is never deleted', async () => {
 
 test('recall searches memory notes and past messages', async () => {
   writeMemory('agents/smoke/memory/food.md', '# Food\nLoves sushi from Kiku\n')
+  const { updateSettings } = await import('../config')
+  updateSettings({ owner: { timezone: 'Europe/Madrid' } })
   const r = txt(await call('recall', { query: 'sushi' }))
   assert.match(r, /agents\/smoke\/memory\/food\.md: Loves sushi/)
-  assert.match(r, /we talked about sushi/)
+  assert.match(r, /- Tue 1 Dec 11:00: we talked about sushi/, "in the owner's time")
   assert.match(txt(await call('recall', { query: 'zebra' })), /Nothing found/)
 })
 

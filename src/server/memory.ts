@@ -222,8 +222,7 @@ export function removeLines(doc: string, text: string): { doc: string; removed: 
 
 /** Simple term search over an agent's memory files. Returns matching lines with their file. */
 export function searchMemory(agent: Pick<Agent, 'slug'> & { id?: string }, query: string, limit = 12): { path: string; line: string; score: number }[] {
-  const terms = query
-    .toLowerCase()
+  const terms = plain(query)
     .split(/[^\p{L}\p{N}@.+-]+/u)
     .filter((t) => t.length >= 2)
   if (!terms.length) return []
@@ -241,8 +240,8 @@ export function searchMemory(agent: Pick<Agent, 'slug'> & { id?: string }, query
       const line = raw.trim()
       if (!line) continue
       if (line.startsWith('#')) heading = line.replace(/^#+\s*/, '')
-      const low = line.toLowerCase()
-      const ctx = (heading + ' ' + f.title).toLowerCase()
+      const low = plain(line)
+      const ctx = plain(heading + ' ' + f.title)
       let score = 0
       for (const t of terms) {
         if (low.includes(t)) score += 2

@@ -483,26 +483,25 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     },
 
     recall(agentId, query, limit = 10) {
-      const q = ftsQuery(query)
-      if (!q) return []
+      const all = ftsQuery(query)
+      if (!all) return []
+      const any = all.replaceAll('" "', '" OR "')
+      const n = Math.max(1, Math.min(50, limit))
       try {
-        const rows = db()
-          .prepare(
-            `SELECT f.thread_id AS threadId, f.message_id AS messageId,
-                    snippet(message_fts, 0, '[', ']', '…', 16) AS snippet, m.created_at AS createdAt
-               FROM message_fts f
-               JOIN thread t ON t.id = f.thread_id
-               JOIN message m ON m.id = f.message_id
-              WHERE message_fts MATCH ? AND t.agent_id = ?
-              ORDER BY rank LIMIT ?`,
-          )
-          .all(q, agentId, Math.max(1, Math.min(50, limit))) as unknown as {
-          threadId: string
-          messageId: string
-          snippet: string
-          createdAt: string
-        }[]
-        return rows.map((r) => ({ ...r }))
+        // a schedule's own task and igor's notices come again and again: what was said is the rest
+        const find = db().prepare(
+          `SELECT f.thread_id AS threadId, f.message_id AS messageId,
+                  snippet(message_fts, 0, '[', ']', '…', 16) AS snippet, m.created_at AS createdAt
+             FROM message_fts f
+             JOIN thread t ON t.id = f.thread_id
+             JOIN message m ON m.id = f.message_id
+            WHERE message_fts MATCH ? AND t.agent_id = ? AND NOT ${PROBLEM} AND NOT (m.role = 'user' AND m.source = 'schedule')
+            ORDER BY rank LIMIT ?`,
+        )
+        // every word, else any of them
+        const rows = find.all(all, agentId, n)
+        const found = (rows.length || any === all ? rows : find.all(any, agentId, n)) as unknown as { threadId: string; messageId: string; snippet: string; createdAt: string }[]
+        return found.map((r) => ({ ...r }))
       } catch (e) {
         log.warn('recall failed', e)
         return []

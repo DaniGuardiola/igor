@@ -108,9 +108,11 @@ test('removeLines removes matching lines, case-insensitive', () => {
 })
 
 test('searchMemory finds lines by terms', () => {
-  writeMemory('agents/juniper/memory/people.md', '# People\n\n## Ana\nAna phone +1 555 0100\nLikes sushi\n')
+  writeMemory('agents/juniper/memory/people.md', '# People\n\n## Ana\nAna phone +1 555 0100\nLikes sushi at Café Kiku\n')
   const hits = searchMemory(agent, 'ana phone')
   assert.equal(hits[0].path, 'agents/juniper/memory/people.md')
   assert.match(hits[0].line, /\+1 555 0100/)
+  assert.match(searchMemory(agent, 'cafe')[0].line, /Café Kiku/)
+  assert.match(searchMemory(agent, 'CAFÉ')[0].line, /Café Kiku/)
   assert.deepEqual(searchMemory(agent, 'x'), [])
 })
