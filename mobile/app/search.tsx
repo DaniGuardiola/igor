@@ -10,7 +10,7 @@ import { useConnectors, useSearch } from '@client/queries'
 import { ConnectorIcon } from '@screens/icons'
 import type { FoundThing, SearchHit } from '@shared/types'
 import { Avatar, Button, Empty, go, Icon, Input, Press, Text, View } from '@ui'
-import { CalendarClock, CheckSquare, Eye, Layers, Monitor, NotebookPen, Plug, Plus, Settings, Settings2, SunMoon } from '@ui/icons'
+import { CalendarClock, CheckSquare, Eye, Layers, Monitor, NotebookPen, Plug, Plus, Settings, Settings2, Smartphone } from '@ui/icons'
 import { Body, Screen } from '@ui/page'
 
 interface Entry extends Findable {
@@ -157,7 +157,7 @@ function useEntries(): Entry[] {
     ...sections
       .filter((s) => !NOT_HERE.includes(s.id))
       .map((s) => ({ path: `/settings/${s.id}`, name: s.name, words: `settings ${s.words}`, about: 'Settings', icon: <Icon of={Settings} className={ICON} /> })),
-    { path: '/settings/phone', name: 'This phone', words: 'settings appearance theme dark light disconnect', about: 'Settings', icon: <Icon of={SunMoon} className={ICON} /> },
+    { path: '/settings/phone', name: 'This phone', words: 'settings appearance theme dark light disconnect', about: 'Settings', icon: <Icon of={Smartphone} className={ICON} /> },
   ]
 }
 
