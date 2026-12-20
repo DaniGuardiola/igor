@@ -219,9 +219,10 @@ export interface UploadedFile {
  * GET    /api/backups                       → BackupStatus
  * GET    /api/backups/places                → BackupPlace[]    (synced folders and disks of igor's machine)
  * PUT    /api/backups          { folder }   → { status: BackupStatus; key: string | null }  (an "igor backups" folder is made in it;
- *                                              `key`: the recovery key, when it's a new one. It is never sent again)
+ *                                              `key`: the recovery key, when it's a new one)
  * DELETE /api/backups                       → BackupStatus     (off, and the key is forgotten; the backups stay)
  * POST   /api/backups/run                   → BackupStatus     (starts one; how it goes comes as `backups.changed`)
+ * POST   /api/backups/key                   → { key }          (only on igor's machine: 403 through the tunnel, 404 once it's gone)
  * GET    /api/backups/found?where=          → FoundBackup[]    (newest first; `where`: a folder or a backup, else the usual places)
  * POST   /api/backups/restore  { file, key? } → { restarts: boolean }  (400 when it doesn't open; else igor stops, and has it once it
  *                                              starts again: by itself, or by whoever started it in a terminal)

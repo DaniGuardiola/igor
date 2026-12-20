@@ -17,7 +17,7 @@ export function awakeTimeout(fn: () => void, ms: number): () => void {
   let awake = 0
   let last = Date.now()
   const t = setInterval(() => {
-    awake += Math.min(Date.now() - last, 2 * tick)
+    awake += Math.max(0, Math.min(Date.now() - last, 2 * tick))
     last = Date.now()
     if (awake < ms) return
     clearInterval(t)
