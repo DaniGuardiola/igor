@@ -146,6 +146,23 @@ test('a recurring schedule waits for its last run: one at a time, however long t
   assert.equal(started.length, 2)
 })
 
+test('a recurring run hears how the last one went', async () => {
+  await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
+  const [row] = schedulerStore.listSchedules('ag1')
+  const ran = (status: string, error: string | null, sent = 0) =>
+    getDb()
+      .prepare("INSERT INTO run (id, thread_id, trigger, status, error, sent_to_user, started_at) VALUES (?, ?, 'schedule', ?, ?, ?, '2026-12-14T08:00:00Z')")
+      .run(`r-${Math.random()}`, started.at(-1)!.threadId, status, error, sent)
+  await runNow(s, row)
+  assert.doesNotMatch(started[0].reads, /Last run/)
+  ran('error', 'It took more than 2 hours, so igor stopped it.')
+  await runNow(s, row)
+  assert.match(started[1].reads, /\nLast run: .+, it didn’t finish: it took more than 2 hours, so igor stopped it\.\n/)
+  ran('done', null, 1)
+  await runNow(s, row)
+  assert.match(started[2].reads, /\nLast run: .+, it told the user\.\n/)
+})
+
 test('next times set by a clock that was years ahead are put right', async () => {
   await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
   const before = schedulerStore.listSchedules('ag1')[0].nextRunAt

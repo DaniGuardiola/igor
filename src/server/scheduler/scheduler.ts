@@ -13,6 +13,7 @@ import type { ConnectorEvent, SchedulerService, Services } from '../services'
 import { errorResult, text, type ToolDef, type ToolResult } from '../tools/types'
 import { keysHelp, matches, validateMatch } from './match'
 import { quoted } from '../threads/quoted'
+import { because } from '../threads/problem'
 import { describeWhen } from '@shared/rhythm'
 import { cleanDue, formatLocal, nextCronRun, parseWhen } from './time'
 import { ownerName, ownerTimezone } from '../owner'
@@ -168,8 +169,24 @@ function startSchedule(s: Services, r: Schedule, note?: string): Promise<string>
   const zone = tz()
   const created = formatLocal(new Date(r.createdAt), zone)
   const header = r.recurring ? `[recurring schedule ${r.id} · set ${created} · runs "${r.when}" (${zone})]` : `[one-off schedule ${r.id} · set ${created} · for ${formatLocal(new Date(r.when), zone)}]`
+  const last = r.recurring ? lastRun(r, zone) : null
   // the empty line keeps the header and the task apart
-  return s.conversation.startTask(r.agentId, { title: r.title, context: `${header}${note ? `\n(${note})` : ''}\n`, task: r.task, from: { kind: 'schedule', id: r.id } })
+  return s.conversation.startTask(r.agentId, {
+    title: r.title,
+    context: `${header}${last ? `\nLast run: ${last}` : ''}${note ? `\n(${note})` : ''}\n`,
+    task: r.task,
+    from: { kind: 'schedule', id: r.id },
+  })
+}
+
+/** when its last run was and what it came to */
+function lastRun(r: Schedule, zone: string): string | null {
+  const run = getDb().prepare('SELECT status, error, sent_to_user AS sent, started_at AS at FROM run WHERE thread_id = ? ORDER BY started_at DESC LIMIT 1').get(lastRunOf(r)) as
+    | { status: string; error: string; sent: number; at: string }
+    | undefined
+  if (!run) return null
+  const how = run.status === 'error' ? because('it didn’t finish', run.error) : run.status !== 'done' ? 'it was stopped.' : run.sent ? `it told ${owner()}.` : 'it sent nothing.'
+  return `${formatLocal(new Date(run.at), zone)}, ${how}`
 }
 
 /** the thread of the newest run of a schedule or a watch */
