@@ -32,6 +32,9 @@ export function fold(turn: Turn, ev: Record<string, unknown>): Turn {
     case 'TEXT_MESSAGE_CHUNK':
       if ((ev.role && ev.role !== 'assistant') || turn.open === `echo ${str(ev.messageId)}`) return turn
       return write(turn, 'text', str(ev.messageId), str(ev.delta))
+    case 'TEXT_MESSAGE_END':
+      // it's whole, and can be shown; a model may still go on with it (Claude ends each block of a message)
+      return turn.open === `text ${str(ev.messageId)}` ? { ...turn, open: `ended ${turn.open}` } : turn
     case 'REASONING_MESSAGE_CONTENT':
     case 'REASONING_MESSAGE_CHUNK':
       return write(turn, 'thinking', str(ev.messageId), str(ev.delta))
@@ -70,7 +73,7 @@ const BLANK = /^[\s\u200B-\u200D\u2060]*$/
 function write(turn: Turn, type: 'text' | 'thinking', messageId: string, delta: string): Turn {
   const open = `${type} ${messageId}`
   // it begins with its first word: a model that has nothing to say may write an empty line, or a space nobody sees
-  if (turn.open !== open) return BLANK.test(delta) ? turn : { parts: [...turn.parts, { type, text: delta }], open }
+  if (turn.open !== open && turn.open !== `ended ${open}`) return BLANK.test(delta) ? turn : { parts: [...turn.parts, { type, text: delta }], open }
   const at = turn.parts.findLastIndex((p) => p.type === type)
   return { open, parts: turn.parts.map((p, i) => (i === at && p.type === type ? { type, text: p.text + delta } : p)) }
 }

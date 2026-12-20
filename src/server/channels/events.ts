@@ -2,9 +2,15 @@
 // and each of the owner's reactions to one. Their own messages keep their event in `message.external_id`.
 import type { DB } from '../db'
 
-/** `emoji`: it's the owner's reaction to the message. Nothing happens when it's noted already, or the message is gone. */
-export function noteEvent(db: DB, eventId: string, messageId: string, emoji: string | null = null) {
-  db.prepare('INSERT OR IGNORE INTO channel_event (event_id, message_id, emoji) SELECT ?, id, ? FROM message WHERE id = ?').run(eventId, emoji, messageId)
+/** `emoji`: it's the owner's reaction to the message; `part`: the text of it the event carries. Nothing happens when it's noted already, or the message is gone. */
+export function noteEvent(db: DB, eventId: string, messageId: string, emoji: string | null = null, part: number | null = null) {
+  db.prepare('INSERT OR IGNORE INTO channel_event (event_id, message_id, emoji, part) SELECT ?, id, ?, ? FROM message WHERE id = ?').run(eventId, emoji, part, messageId)
+}
+
+/** Which text of igor's message an event carries; undefined: all of it, or it isn't known */
+export function partOf(db: DB, eventId: string): number | undefined {
+  const row = db.prepare('SELECT part FROM channel_event WHERE event_id = ? AND emoji IS NULL').get(eventId) as { part: number | null } | undefined
+  return row?.part ?? undefined
 }
 
 /** The message of igor's that an event carries */

@@ -115,6 +115,10 @@ test('a helper’s report is its result, and the last try counts', () => {
   assert.equal(taskStory(told(brief, failed), [], true).fix?.action, 'sign_in_brain')
   const s = taskStory(told(brief, failed, message('assistant', [says('Casa do Jardim.')], 'r2')), [], true)
   assert.deepEqual(s, { result: [{ text: 'Casa do Jardim.', files: [] }], fix: null, steps: [], answered: [], asked: 'Find a hotel.' })
+  // all its paragraphs
+  const search = calls('web_search', { query: 'hotels' })
+  const three = taskStory(told(brief, message('assistant', [search, says('Found three.'), says('The Ritz is cheapest.')], 'r2')), [], true)
+  assert.deepEqual([three.result, three.steps], [[{ text: 'Found three.\n\nThe Ritz is cheapest.', files: [] }], [search]])
 })
 
 test('a try goes on through a reminder and a takeover, and starts over after a failure', () => {

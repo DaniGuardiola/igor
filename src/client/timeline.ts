@@ -1,5 +1,6 @@
 // What a chat shows, in order: days, messages, the turn that's going, and cards. Last comes what waits for the person.
 import type { ReplyTo, TurnOutcome } from '@shared/api'
+import { pieces, whole } from '@shared/pieces'
 import { reactionsOf } from '@shared/reactions'
 import { asNotes, isQuiet, type LiveTurn, type ThreadState } from '@shared/thread-reducer'
 import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
@@ -79,6 +80,13 @@ const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running
 /** what there is of a message when it looks like texting: not how it got there */
 const isSaid = (p: MessagePart) => p.type !== 'tool' && p.type !== 'thinking' && !(p.type === 'text' && p.private)
 const isWords = (p: MessagePart) => p.type === 'text' && !p.private
+
+/** What of a live turn can be seen: its texts as the messages they'll be stored as, but not the one still being written. */
+function written(live: LiveTurn): MessagePart[] {
+  const at = live.open?.startsWith('text ') ? live.parts.findLastIndex((p) => p.type === 'text') : -1
+  const shown = (text: string, i: number) => (i === at ? whole(text) : pieces(text))
+  return live.parts.flatMap((p, i): MessagePart[] => (p.type !== 'text' ? [p] : shown(p.text, i).map((text) => ({ ...p, text }))))
+}
 
 interface Piece {
   parts: MessagePart[]
@@ -193,19 +201,22 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
       const m = piece.next
       if (m?.role === 'user') pushUser(m, live && n === lastMine)
       else if (m)
-        pushAssistant({
-          key: m.id,
-          at: m.createdAt,
-          showsTime: true,
-          showsSource: showsWork,
-          message: m,
-          parts: shownOf(m.parts),
-          ...ofPart(m, m.parts),
-          live: false,
-          typing: false,
-          approvals: NONE,
-          outcome: null,
-        })
+        // what it sent meanwhile: its texts are messages of their own, too
+        cut(shownOf(m.parts), byId).forEach((said, k) =>
+          pushAssistant({
+            key: k ? `${m.id}-${k}` : m.id,
+            at: m.createdAt,
+            showsTime: true,
+            showsSource: showsWork && !k,
+            message: m,
+            parts: said.parts,
+            ...ofPart(m, said.parts),
+            live: false,
+            typing: false,
+            approvals: NONE,
+            outcome: null,
+          }),
+        )
     })
   }
   /** which text of the message a piece has, and the emoji on that */
@@ -250,7 +261,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   if (s.hasNewer) return grouped(items)
 
   flushOutcomes()
-  if (isHello(s) && !shownOf(s.live?.parts ?? NONE).length) {
+  if (isHello(s) && !shownOf(s.live ? written(s.live) : NONE).length) {
     time = s.live?.startedAt ?? now.toISOString()
     push({ kind: 'hello', key: 'hello' })
   } else if (s.live) pushLive(s.live)
@@ -260,17 +271,20 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
   function pushLive(live: LiveTurn) {
     time = live.startedAt
     // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
-    const parts = shownOf(live.private ? asNotes(live.parts) : live.parts)
+    const seen = written(live)
+    const parts = shownOf(live.private ? asNotes(seen) : seen)
+    /** it writes what isn't shown yet */
+    const writes = live.open?.startsWith('text ') ?? false
     const quiet = isQuiet(s, showsWork)
     const runs = live.status === 'running' && !quiet
     const list = cut(quiet ? parts.filter((p) => p.type !== 'thinking') : parts, byId)
     const tail = list.at(-1)!.parts.at(-1)
     /** a line about what it does stands under it */
-    const isWorking = runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && !!s.activity))
-    // of texting: the piece with the words that come in now, if they do; else there are dots, where the next ones will be
-    const writes = live.open?.startsWith('text ') ? list.findLastIndex((p) => p.parts.some(isWords)) : -1
+    const isWorking = runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && (writes || !!s.activity)))
+    // of texting: dots, where the next words will be, but not right after it said something
     const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)
-    const typing = runs && !showsWork && writes !== list.length - 1 && !waitsForThem
+    const hasSaid = !live.open?.startsWith('text ') && live.parts.at(-1)?.type === 'text'
+    const typing = runs && !showsWork && !waitsForThem && !hasSaid
     if (typing && list.at(-1)!.parts.some(isWords)) list.push({ parts: [], next: null })
     pushTurn(
       list,
@@ -283,7 +297,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         parts,
         reactions: NONE,
         // a call goes on while what was written meanwhile stands below it
-        live: runs && (showsWork ? isEnd || parts.some(isRunning) : n === writes),
+        live: runs && showsWork && (isEnd || parts.some(isRunning)),
         typing: typing && isEnd,
         approvals: isEnd ? answered(live.runId) : NONE,
         outcome: isEnd && !runs ? outcomeOf(live.runId) : null,

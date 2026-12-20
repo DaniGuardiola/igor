@@ -10,6 +10,7 @@ import type { Hono } from 'hono'
 import { SEARCH_PAGE } from '../../../shared/api'
 import type { MessagesPage, PostMessageInput, ReactionInput, TurnOutcome } from '../../../shared/api'
 import { asEmoji, isAnswer } from '../../../shared/emoji'
+import { asPieces } from '../../../shared/pieces'
 import { reactionsOf, toggled, withReactions } from '../../../shared/reactions'
 import { findThings } from '../../../server/things'
 import { excerpt, oneLine, replyPart, searchText, searchWords } from '../../../server/threads/visible'
@@ -301,7 +302,7 @@ export async function run(threadId: string, agent: Agent, text: string | null, q
     })
   }
   const finish = (how: 'done' | 'interrupted') => {
-    if (parts.length) say(threadId, message(threadId, { role: 'assistant', parts, source: task?.from?.kind === 'schedule' ? 'schedule' : 'web', runId }))
+    if (parts.length) say(threadId, message(threadId, { role: 'assistant', parts: asPieces(parts), source: task?.from?.kind === 'schedule' ? 'schedule' : 'web', runId }))
     emit(threadId, runId, 'RUN_FINISHED', { threadId, runId, outcome: { type: how === 'done' ? 'success' : 'cancelled' } })
     if (how === 'done') custom(threadId, runId, 'igor.run', { runId, status: how })
     else interrupted(threadId, runId)

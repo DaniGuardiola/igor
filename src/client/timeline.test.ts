@@ -178,7 +178,7 @@ test('what was said into a turn stands where it came, while it runs, when it end
   const asked = { ...msg('u1', 'user', 0), parts: [text('find a hotel')] }
   const into = { ...msg('u2', 'user', 1), parts: [text('a quiet one')] }
 
-  const live = run(state({ messages: [asked] }), ['RUN_STARTED', {}], says('x', 'Looking.'), custom('igor.user_message', into), says('y', 'Quiet it is.'))
+  const live = run(state({ messages: [asked] }), ['RUN_STARTED', {}], says('x', 'Looking.'), custom('igor.user_message', into), says('y', 'Quiet it is.'), ['TEXT_MESSAGE_END', { messageId: 'y' }])
   const there = ['> find a hotel', 'Looking.', '> a quiet one', 'Quiet it is.']
   assert.deepEqual(order(live), there)
   const keys = buildTimeline(live, { now }).map((i) => i.key)
@@ -354,14 +354,19 @@ test('texting: the dots are where the next message comes, unless it’s coming i
   assert.deepEqual(look(going(null, [])), ['> find a hotel', '…'])
   assert.deepEqual(look(going('thinking t', [thought])), ['> find a hotel', '…'])
   assert.deepEqual(look(going(null, [thought, tool('web_search', 'running')])), ['> find a hotel', '…'])
-  assert.deepEqual(look(going('text m', [tool('web_search'), text('I fou')])), ['> find a hotel', 'I fou'])
+  // what's being written comes when it's whole
+  assert.deepEqual(look(going('text m', [tool('web_search'), text('I fou')])), ['> find a hotel', '…'])
+  assert.deepEqual(look(going('text m', [tool('web_search'), text('I found two.\n\nThe fir')])), ['> find a hotel', 'I found two.', '…'])
+  // a line that has only begun may still be part of what's before it: an item of the same list
+  assert.deepEqual(look(going('text m', [text('Done.\n\n- a\n\n-')])), ['> find a hotel', 'Done.', '…'])
+  assert.deepEqual(look(going('ended text m', [text('Done.\n\n- a\n\n- b')])), ['> find a hotel', 'Done.', '- a\n\n- b'])
   assert.deepEqual(look(going(null, [tool('web_search'), text('I found two.'), tool('bash', 'running')])), ['> find a hotel', 'I found two.', '…'])
   const only = (s: ThreadState) => texting(s).filter((i) => i.kind === 'assistant')
   assert.deepEqual(
     [going(null, []), going('text m', [text('I fou')]), going(null, [text('I found two.'), tool('bash', 'running')])].flatMap(only).map((i) => [i.key, i.live, i.typing]),
     [
       ['run-r1-0', false, true],
-      ['run-r1-0', true, false],
+      ['run-r1-0', false, true],
       ['run-r1-0', false, false],
       ['run-r1-1', false, true],
     ],
@@ -371,13 +376,10 @@ test('texting: the dots are where the next message comes, unless it’s coming i
 
 test('texting: what’s written into a turn has the dots under it', () => {
   const into = { messages: [said('u1', 'user', 0, null, text('find a hotel')), said('u2', 'user', 1, null, text('a quiet one'))] }
-  assert.deepEqual(look(going('text m', [text('Loo'), came('u2')], into)), ['> find a hotel', 'Loo', '> a quiet one', '…'])
-  const then = going('text n', [text('Looking.'), tool('bash'), came('u2'), text('Quiet it')], into)
-  assert.deepEqual(look(then), ['> find a hotel', 'Looking.', '> a quiet one', 'Quiet it'])
-  assert.deepEqual(
-    texting(then).flatMap((i) => (i.kind === 'assistant' ? [i.live] : [])),
-    [false, true],
-  )
+  // what it was writing, it still writes
+  assert.deepEqual(look(going('text m', [text('Loo'), came('u2')], into)), ['> find a hotel', '> a quiet one', '…'])
+  const then = going(null, [text('Looking.'), tool('bash'), came('u2'), text('Quiet it is.')], into)
+  assert.deepEqual(look(then), ['> find a hotel', 'Looking.', '> a quiet one', 'Quiet it is.'])
   // another assistant's isn't there, and cuts nothing
   const others = { messages: [into.messages[0], { ...into.messages[1], fromAgent: 'otto' }] }
   assert.deepEqual(look(going(null, [text('Looking.'), came('u2')], others)), ['> find a hotel', 'Looking.', '…'])
@@ -395,13 +397,22 @@ test('texting: no dots while it waits for them, or in a turn that isn’t theirs
 test('texting: a turn keeps its things when it ends', () => {
   const parts = [thought, tool('web_search'), text('Looking.'), came('u2'), tool('bash'), text('Quiet it is.')]
   const messages = [said('u1', 'user', 0, null, text('find a hotel')), said('u2', 'user', 1, null, text('a quiet one'))]
-  const live = texting(going('text n', parts, { messages }))
+  const live = texting(going(null, parts, { messages }))
   const stored = texting(state({ messages: [...messages, said('a1', 'assistant', 3, 'r1', ...parts)] }))
   const keys = (items: typeof live) => items.map((i) => [i.key, i.kind === 'assistant' && i.parts])
   assert.deepEqual(keys(stored), keys(live))
   // what it sends and then says nothing: its step is hidden, and so is the turn
   const sent = said('d1', 'assistant', 2, 'r1', text('Here.'))
   assert.deepEqual(look(going(null, [tool('send_to_user'), came('d1')], { messages: [...messages, sent] })), ['> find a hotel', '> a quiet one', 'Here.', '…'])
+  // one it sent that says two things is two messages, and what it answers is over the first
+  const two = { ...said('d2', 'assistant', 2, 'r1', { type: 'reply', messageId: 'u2', text: 'a quiet one', mine: true } as MessagePart, text('Booked it.'), text('Want a reminder?')) }
+  const items = texting(going(null, [tool('send_to_user'), came('d2')], { messages: [...messages, two] })).flatMap((i) =>
+    i.kind === 'assistant' && i.message?.id === 'd2' ? [[i.key, i.part, i.parts.map((p) => p.type)]] : [],
+  )
+  assert.deepEqual(items, [
+    ['d2', 1, ['reply', 'text']],
+    ['d2-1', 2, ['text']],
+  ])
   assert.deepEqual(look(state({ messages: [...messages, sent, said('a1', 'assistant', 3, 'r1', tool('send_to_user'), came('d1'))] })), ['> find a hotel', '> a quiet one', 'Here.'])
 })
 
@@ -424,7 +435,7 @@ test('a turn that goes has the room for its time, and then says it', () => {
     assert.deepEqual(time(state({ messages: [msg('u1', 'user', 0), said('a1', 'assistant', 1, 'r1', tool('bash'), text('Boo'))] }), showsWork), [true])
   }
   // the line about what it does stands there
-  assert.deepEqual(time(going('text m', [text('Boo')], { activity: 'Looking' }), true), [false])
+  assert.deepEqual(time(going(null, [text('Boo')], { activity: 'Looking' }), true), [false])
 })
 
 test('what it is doing, under its name', () => {
@@ -447,7 +458,8 @@ test('texting: the first turn is a hello until there are words', () => {
   const first = (open: string | null, ...parts: MessagePart[]) => look(going(open, parts, { messages: [] }))
   assert.deepEqual(first(null), ['[hello]'])
   assert.deepEqual(first(null, thought, tool('recall', 'running')), ['[hello]'])
-  assert.deepEqual(first('text m', thought, text('Hi')), ['Hi'])
+  assert.deepEqual(first('text m', thought, text('Hi')), ['[hello]'])
+  assert.deepEqual(first(null, thought, text('Hi')), ['Hi'])
 })
 
 test('texting: while it’s read, only pages that are there', () => {
@@ -481,7 +493,8 @@ test('what’s new at the end: not the dots, nor what nobody sees', () => {
   const before = is(state({ messages: [said('u1', 'user', 0, null, text('find a hotel'))] }))
   assert.equal(is(going(null, [])), before)
   assert.equal(is(going(null, [tool('bash'), text('Nothing new.')], {}, { private: true })), before)
-  const spoke = is(going('text m', [text('I fou')]))
+  assert.equal(is(going('text m', [text('I fou')])), before, 'it isn’t shown before it’s whole')
+  const spoke = is(going(null, [text('I found it.')]))
   assert.notEqual(spoke, before)
   assert.equal(is(going(null, [text('I found two.'), tool('bash', 'running')])), spoke)
 })

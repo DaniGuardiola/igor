@@ -136,10 +136,11 @@ export function taskStory(told: Told, sent: Message[], isHelper: boolean): TaskS
     .map((m) => ({ text: textOf(m), files: m.parts.filter((p) => p.type === 'file') }))
     .filter((r) => r.text || r.files.length)
   const steps = did.filter(isShown)
-  const report = steps.at(-1)
-  if (isHelper && !live && !result.length && report?.type === 'text' && !report.private) {
-    steps.pop()
-    result.push({ text: report.text, files: [] })
+  // its report: what it wrote after its last step, one paragraph or several
+  const from = steps.findLastIndex((p) => p.type !== 'text' || !!p.private) + 1
+  if (isHelper && !live && !result.length && from < steps.length) {
+    const report = steps.splice(from).flatMap((p) => (p.type === 'text' ? [p.text] : []))
+    result.push({ text: report.join('\n\n'), files: [] })
   }
   return { result, fix, steps: asNotes(steps), answered: approvals.filter((a) => a.status !== 'pending' && runs.has(a.runId)), asked }
 }

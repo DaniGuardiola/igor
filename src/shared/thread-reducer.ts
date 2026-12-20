@@ -3,6 +3,7 @@
 // to the fold and dropped, so memory stays bounded by what is on screen.
 import type { MessagesPage, TurnOutcome } from '@shared/api'
 import { add, closed, emptyTurn, fold, interject, type Turn } from '@shared/fold'
+import { asPieces } from '@shared/pieces'
 import { withReactions } from '@shared/reactions'
 import { ACTION_KINDS, IgorEvent, type ActionPart, type Approval, type Message, type MessagePart, type ReactionPart, type Takeover, type ThreadEvent } from '@shared/types'
 
@@ -293,7 +294,7 @@ function retireLive(s: ThreadState): ThreadState {
     id: LIVE_PREFIX + (live.runId ?? live.startedAt),
     threadId: '',
     role: 'assistant',
-    parts: live.private ? asNotes(live.parts) : live.parts,
+    parts: asPieces(live.private ? asNotes(live.parts) : live.parts),
     source: 'web',
     runId: live.runId,
     taskId: null,

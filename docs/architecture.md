@@ -161,8 +161,9 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
     into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
     next turn, in the order it was written.
   - A `reply` part, always the first, is the message it answers: its id, whose it is and how it begins. A `reaction` part is an
-    emoji of the other side's. A turn can say several things, each in a bubble of its own (on Matrix they're one message): `part` is the
-    place of the one that's meant. Assistants name messages by the first 6 characters of their id, which is in the header of each one the
+    emoji of the other side's. A turn can say several things, each in a bubble of its own (on Matrix too): an assistant's text is stored as
+    one part per paragraph, a list, code or what a line ending in ":" leads into staying whole (`shared/pieces.ts`). The
+    apps show one only once it's whole, never word by word. `part` is the place of the one that's meant. Assistants name messages by the first 6 characters of their id, which is in the header of each one the
     owner wrote (`#k3J9xa`).
   - An assistant hears of the owner's reactions with its next turn in that chat (`threads/reactions.ts`, kept in kv until a turn has
     told it). A yes or no (`isAnswer` in `shared/emoji.ts`) on something the owner hasn't written after starts one at once.

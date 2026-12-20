@@ -1,5 +1,6 @@
 // Thread storage: threads, messages (+ full-text index), and the per-thread AG-UI event log.
 import { nanoid } from 'nanoid'
+import { asPieces } from '@shared/pieces'
 import type { BrainId, Message, MessagePart, SearchHit, TaskOrigin, TaskRun, Thread, ThreadEvent } from '@shared/types'
 import { SEARCH_PAGE, type TurnOutcome } from '@shared/api'
 import { IgorEvent } from '@shared/types'
@@ -361,8 +362,10 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       const before = newestMessage(m.threadId)
       const time = now()
       const createdAt = before && before >= time ? new Date(Date.parse(before) + 1).toISOString() : time
-      const parts = JSON.stringify(m.parts)
-      const text = [m.context, messageText(m.parts)].filter(Boolean).join('\n')
+      // what an assistant says is as many messages as its paragraphs, as it was shown while it went
+      const said = m.role === 'assistant' ? asPieces(m.parts) : m.parts
+      const parts = JSON.stringify(said)
+      const text = [m.context, messageText(said)].filter(Boolean).join('\n')
       tx(() => {
         const d = db()
         d.prepare(

@@ -84,6 +84,9 @@ test('streams text, reasoning and tool steps into one live turn', () => {
   if (t?.type === 'tool') assert.equal(t.status, 'done')
   assert.deepEqual(s.live?.parts[2], { type: 'text', text: 'You have two.' })
   assert.equal(s.lastSeq, seq)
+  // a model may end a block of a message and go on with it: still one text
+  s = apply(s, ev('TEXT_MESSAGE_START', { messageId: 'a1', role: 'assistant' }), ev('TEXT_MESSAGE_CONTENT', { messageId: 'a1', delta: ' Both paid.' }), ev('TEXT_MESSAGE_END', { messageId: 'a1' }))
+  assert.deepEqual(s.live?.parts.slice(2), [{ type: 'text', text: 'You have two. Both paid.' }])
 })
 
 test('igor.message replaces the live turn with the stored message', () => {

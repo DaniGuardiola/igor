@@ -21,14 +21,16 @@ export function formattedMessage(text: string) {
   }
 }
 
-/** Text that should go out for a message: its text parts, joined. Thinking/tool parts and private notes never leave. */
-export function outboundText(parts: MessagePart[]): string {
-  return parts
-    .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text' && !p.private)
-    .map((p) => p.text.trim())
-    .filter(Boolean)
-    .join('\n\n')
+/** The texts that should go out for a message, and their places in it. Thinking/tool parts and private notes never leave. */
+export function outboundTexts(parts: MessagePart[]): { text: string; part: number }[] {
+  return parts.flatMap((p, part) => (p.type === 'text' && !p.private && p.text.trim() ? [{ text: p.text.trim(), part }] : []))
 }
+
+/** All a message says, as one text */
+export const outboundText = (parts: MessagePart[]): string =>
+  outboundTexts(parts)
+    .map((t) => t.text)
+    .join('\n\n')
 
 /**
  * The message's action cards as lines of text with a link into the web app ("Connect your calendar

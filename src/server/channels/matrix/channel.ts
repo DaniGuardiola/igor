@@ -33,9 +33,9 @@ import { bus, type AppEvent } from '../../bus'
 import { logger } from '../../log'
 import { avatarFile } from '../../agents/agents'
 import { replyPart } from '../../threads/visible'
-import { eventIdOf, forgetEvent, messageIdOf, noteEvent, reactionOf } from '../events'
+import { eventIdOf, forgetEvent, messageIdOf, noteEvent, partOf, reactionOf } from '../events'
 import { ChannelError, deviceVerified, openMatrixSession, type MatrixSession } from './client'
-import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundText, parseApprovalAnswer, stripReplyFallback, type Answers, type Inbound } from './content'
+import { actionLines, approvalText, formattedMessage, mapInbound, oneLine, outboundFiles, outboundTexts, parseApprovalAnswer, stripReplyFallback, type Answers, type Inbound } from './content'
 import { sharedPath } from '../../shared-folders'
 import { withTimeout } from '../../timeout'
 import { downloadAttachment, encryptAttachment, MAX_INBOUND_BYTES, MAX_OUTBOUND_BYTES, TooLargeError } from './media'
@@ -80,7 +80,10 @@ const PROFILE_TIMEOUT_MS = 60_000
 interface PendingMessage {
   messageId: string
   roomId: string
+  /** all it says, as one: how it went out before its texts went one by one */
   text: string
+  /** its texts, each an event of its own; `part`: its place in the message, none for the links of its cards */
+  texts?: { text: string; part?: number }[]
   fileIds: string[]
   reply?: ReplyPart
 }
@@ -473,7 +476,7 @@ export class MatrixChannel {
   private sentAs(txnId?: string): Message | null {
     const id = /^igor-(.+)/.exec(txnId ?? '')?.[1]
     const { threads } = this.deps.s
-    return id ? (threads.findMessage(id) ?? threads.findMessage(id.replace(/-f\d+$/, ''))) : null
+    return id ? (threads.findMessage(id) ?? threads.findMessage(id.replace(/-[ft]\d+$/, ''))) : null
   }
 
   /** What an event of the room is in igor: one of its messages, or the owner's */
@@ -655,7 +658,7 @@ export class MatrixChannel {
     const message = emoji && (await this.messageOf(target))
     if (!message) return
     try {
-      this.deps.s.conversation.react(message.id, emoji, true, 'matrix')
+      this.deps.s.conversation.react(message.id, emoji, true, 'matrix', partOf(this.deps.db, target))
     } catch (e) {
       if (e instanceof ReactionError) return
       throw e
@@ -674,7 +677,7 @@ export class MatrixChannel {
         if (words) text = `(replying to: "${oneLine(words, 200)}")\n${text}`
       }
       await withTimeout(
-        s.conversation.post(this.mainThreadId, { text, fileIds, ...(isShown ? { replyTo: { id: answered.id } } : {}), source: 'matrix', externalId: eventId }),
+        s.conversation.post(this.mainThreadId, { text, fileIds, ...(isShown ? { replyTo: { id: answered.id, part: partOf(this.deps.db, replyTo!) } } : {}), source: 'matrix', externalId: eventId }),
         POST_TIMEOUT_MS,
         'posting the message',
       )
@@ -793,11 +796,15 @@ export class MatrixChannel {
   sendMessage(o: Outbound) {
     if (o.kind === 'reply' && !this.room) return // no chat with the owner here yet: nothing to reply in
     const slug = this.deps.s.agents.get(this.agentId)?.slug ?? ''
-    const text = [outboundText(o.message.parts), actionLines(o.message.parts, this.deps.publicUrl(), slug)].filter(Boolean).join('\n\n')
+    const links = actionLines(o.message.parts, this.deps.publicUrl(), slug)
+    // which of its texts an event is only counts when there are several
+    const said = outboundTexts(o.message.parts)
+    const texts = [...(said.length > 1 ? said : said.map(({ text }) => ({ text }))), ...(links ? [{ text: links }] : [])]
+    const text = texts.map((t) => t.text).join('\n\n')
     const fileIds = outboundFiles(o.message.parts).map((f) => f.fileId)
     if (!text && !fileIds.length) return
     const reply = o.message.parts.find((p) => p.type === 'reply')
-    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, fileIds, reply }
+    const p: PendingMessage = { messageId: o.message.id, roomId: this.room, text, texts, fileIds, reply }
     kvSet(this.pendingKey, [...this.pending().filter((x) => x.messageId !== p.messageId), p].slice(-200))
     this.deliver(p)
   }
@@ -806,20 +813,23 @@ export class MatrixChannel {
   private deliver(p: PendingMessage) {
     const parts: { label: string; send(): Promise<void> }[] = []
     const txnId = `igor-${p.messageId}`
-    const note = (eventId: string) => noteEvent(this.deps.db, eventId, p.messageId)
-    if (p.text)
+    const note = (eventId: string, part?: number) => noteEvent(this.deps.db, eventId, p.messageId, null, part)
+    // each text is a message of its own, as in the app (one waiting from before goes as it was)
+    const texts = p.texts ?? (p.text ? [{ text: p.text }] : [])
+    texts.forEach(({ text, part }, i) =>
       parts.push({
-        label: `message ${p.messageId}`,
+        label: `message ${p.messageId}${i ? ` ${i}` : ''}`,
         send: async () => {
-          const { to, quote } = await this.answered(p.reply)
-          note(await this.sendText([quote, p.text].filter(Boolean).join('\n\n'), txnId, to))
+          const { to, quote } = await this.answered(i ? undefined : p.reply)
+          note(await this.sendText([quote, text].filter(Boolean).join('\n\n'), i ? `${txnId}-t${i}` : txnId, to), part)
         },
-      })
+      }),
+    )
     p.fileIds.forEach((fileId, i) =>
       parts.push({
         label: `file ${fileId}`,
         send: async () => {
-          const { to, quote } = await this.answered(i || p.text ? undefined : p.reply)
+          const { to, quote } = await this.answered(i || texts.length ? undefined : p.reply)
           if (quote) note(await this.sendText(quote, txnId))
           note(await this.sendFile(fileId, `${txnId}-f${i}`, to))
         },

@@ -278,6 +278,10 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   CREATE TABLE channel_event (event_id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE, emoji TEXT);
   CREATE INDEX channel_event_message ON channel_event(message_id);
   `,
+  /* 14 */ `
+  -- which of the message's texts the event carries: an assistant's paragraphs go out one by one
+  ALTER TABLE channel_event ADD COLUMN part INTEGER;
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */

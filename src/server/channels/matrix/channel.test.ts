@@ -273,6 +273,32 @@ test('a message that keeps failing is retried, then given up with a notice so la
   await t.ch.stop()
 })
 
+test('outbound: each paragraph is a text of its own, with a txn id of its own', async () => {
+  const t = setup()
+  const message = { id: 'msg2', threadId: 'main1', role: 'assistant' as const, source: 'web' as const, runId: null, createdAt: '' }
+  t.ch.sendMessage({
+    agentId: 'ag1',
+    threadId: 'main1',
+    kind: 'reply',
+    message: {
+      ...message,
+      parts: [
+        { type: 'text', text: 'Done.' },
+        { type: 'text', text: 'Two options:\n\n- a\n- b' },
+      ],
+    },
+  })
+  await settle()
+  assert.deepEqual(
+    t.sent.map((x) => [x.txnId, x.content.body]),
+    [
+      ['igor-msg2', 'Done.'],
+      ['igor-msg2-t1', 'Two options:\n\n- a\n- b'],
+    ],
+  )
+  await t.ch.stop()
+})
+
 test('outbound reply: markdown text with stable txn id, then an encrypted file', async () => {
   const t = setup()
   const path = join(paths.files, 'report.pdf')

@@ -237,6 +237,16 @@ test('a reaction on Matrix is one in the app, written the same; taking it back t
   await t.end()
 })
 
+test('each paragraph is an event, and a reaction or a reply to one is to that one', async () => {
+  const t = await setup({ hi: [{ text: 'Booked the table for 8.\n\nWant a reminder at 7?' }] })
+  await t.write('hi')
+  const [booked, asks] = t.sent()
+  assert.deepEqual([booked.content.body, asks.content.body], ['Booked the table for 8.', 'Want a reminder at 7?'])
+  await t.react(booked.event_id, '😮')
+  assert.deepEqual(reactionsOf(t.last('assistant').parts), [{ type: 'reaction', emoji: '😮', part: 0 }])
+  await t.end()
+})
+
 test('👍 on what it asked is the answer: a turn of theirs from Matrix', async () => {
   const t = await setup({ ...ASKS, 'book it?"': [{ text: 'Booked!' }], 'Booked!"': [] })
   await t.write('hi')

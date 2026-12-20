@@ -1330,7 +1330,7 @@ test('igor was killed in the middle of an answer: what it had said and done stay
       ],
     )
     assert.deepEqual(said[2].parts, [
-      { type: 'text', text: 'Two, and ' },
+      { type: 'text', text: 'Two, and' },
       { type: 'interjection', messageId: also.id },
       { type: 'tool', toolCallId: 'c', name: 'mail_search', args: '', status: 'error', result: 'Stopped' },
     ])
