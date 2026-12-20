@@ -613,6 +613,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc private func toggleSidebar() { main.tellPage("sidebar") }
     @objc private func search() { main.tellPage("search") }
-    @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/DaniGuardiola/igor#readme")!) }
+    @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/DaniGuardiola/igor/blob/main/docs/using-igor.md")!) }
     @objc private func showLogs() { NSWorkspace.shared.activateFileViewerSelecting([home.log]) }
 }
