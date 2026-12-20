@@ -220,15 +220,7 @@ function On({ status: { folder, running, last, error }, onKey, onMove }: { statu
         loading={off.isPending}
         onConfirm={() => off.mutate()}
       />
-      <Confirm
-        open={askedKey}
-        onOpenChange={setAskedKey}
-        title="Show the recovery key?"
-        description={show.error ? humanError(show.error) : undefined}
-        confirmLabel="Show"
-        loading={show.isPending}
-        onConfirm={() => show.mutate()}
-      />
+      <Confirm open={askedKey} onOpenChange={setAskedKey} title="Show the recovery key?" confirmLabel="Show" loading={show.isPending} onConfirm={() => show.mutate()} />
     </div>
   )
 }
