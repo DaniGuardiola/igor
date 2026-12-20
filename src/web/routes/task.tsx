@@ -1,7 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import type { Agent, Thread } from '@shared/types'
-import { humanError } from '@client/api'
+import { ApiError, humanError } from '@client/api'
 import { useAgentBySlug, useAgents, useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
@@ -20,14 +20,21 @@ export function TaskPage() {
   const task = useThreadMeta(threadId)
   if (moved) return <MovedRedirect slug={moved} />
   if (agent && task.data) return <TaskView key={threadId} agent={agent} task={task.data} />
-  const broken = error ? agents : task.error ? task : null
+  const isGone = task.error instanceof ApiError && task.error.status === 404
+  const broken = error ? agents : task.error && !isGone ? task : null
   return (
     <>
       <PageHeader>{null}</PageHeader>
-      {broken ? (
-        <LoadError text={humanError(broken.error)} onRetry={broken.refetch} loading={broken.isFetching} className="pt-24" />
-      ) : !isLoading && !agent ? (
+      {!isLoading && !agent && !error ? (
         <Empty title="No assistant by that name" className="pt-24" />
+      ) : broken ? (
+        <LoadError text={humanError(broken.error)} onRetry={broken.refetch} loading={broken.isFetching} className="pt-24" />
+      ) : isGone ? (
+        <Empty title="This isn’t here any more" className="pt-24">
+          <Link to="/a/$slug" params={{ slug }} search={{ panel: 'background' }} className="underline underline-offset-2">
+            Background
+          </Link>
+        </Empty>
       ) : null}
     </>
   )
