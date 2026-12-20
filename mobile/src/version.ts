@@ -6,7 +6,7 @@ import { useService } from '@client/queries'
 
 export const VERSION = Constants.expoConfig!.version!
 
-const APK = 'https://github.com/DaniGuardiola/igor/releases/latest/download/igor.apk'
+const RELEASES = 'https://github.com/DaniGuardiola/igor/releases'
 
 export function isNewer(version: string, than: string) {
   const [a, b] = [version, than].map((v) => v.split('.').map(Number)) as [number[], number[]]
@@ -20,5 +20,5 @@ export function useNewerVersion(): string | null {
   return there && isNewer(there, VERSION) ? there : null
 }
 
-/** The browser gets it, and Android asks the rest. */
-export const update = () => void openURL(APK).catch(() => host.error('Couldn’t open the browser'))
+/** The browser gets the one for that version, and Android asks the rest. */
+export const update = (version: string) => void openURL(`${RELEASES}/download/v${version}/igor.apk`).catch(() => host.error('Couldn’t open the browser'))

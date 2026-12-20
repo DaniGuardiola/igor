@@ -52,7 +52,7 @@ function Version() {
   const newer = useNewerVersion()
   return (
     <View className={`mt-6 ${LIST}`}>
-      <Row title={newer ? 'Update' : 'Version'} onPress={newer ? update : undefined}>
+      <Row title={newer ? 'Update' : 'Version'} onPress={newer ? () => update(newer) : undefined}>
         {newer ?? VERSION}
       </Row>
     </View>

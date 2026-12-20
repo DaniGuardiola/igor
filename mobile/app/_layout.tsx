@@ -23,6 +23,7 @@ import { SignIn } from '../src/igor-page'
 import { useNotifications } from '../src/notifications'
 import { useAsked } from '../src/sign-in'
 import { Toasts } from '../src/toast'
+import { update } from '../src/version'
 
 // back leads home from wherever the app was opened
 export const unstable_settings = { anchor: 'index' }
@@ -80,7 +81,6 @@ export default function Layout() {
 }
 
 const openEvents = (follow: Parameters<typeof openAppEvents>[0]) => openAppEvents(follow, true)
-const RELEASES = 'https://github.com/DaniGuardiola/igor/releases'
 
 /** What goes on as long as this phone is connected to one; and what to see when it and this app are too far apart. */
 function Igor() {
@@ -97,7 +97,7 @@ function Igor() {
       {igor.api > API ? (
         <>
           <Text className="text-center text-[22px] font-semibold tracking-tight">Update the app</Text>
-          <Button size="lg" href={`${RELEASES}/tag/v${igor.version}`}>
+          <Button size="lg" onPress={() => update(igor.version)}>
             Get it
           </Button>
         </>
