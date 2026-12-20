@@ -291,7 +291,7 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
                   e.target.value = ''
                 }}
               />
-              <Button variant="quiet" size="icon" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
+              <Button variant="quiet" size="icon" aria-label="Attach files" tooltip="Attach" onClick={() => fileInput.current?.click()}>
                 <Paperclip strokeWidth={1.75} />
               </Button>
               {voice.supported ? (
