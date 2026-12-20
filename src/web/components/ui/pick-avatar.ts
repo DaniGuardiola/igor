@@ -13,7 +13,7 @@ async function square(file: File): Promise<string> {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = SIZE
     canvas.getContext('2d')!.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, SIZE, SIZE)
-    return canvas.toDataURL('image/jpeg', 0.88)
+    return canvas.toDataURL('image/png')
   } finally {
     URL.revokeObjectURL(url)
   }
