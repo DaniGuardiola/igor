@@ -98,20 +98,31 @@ test('one-off schedule fires once and is disabled', async () => {
   assert.equal(started.length, 1, 'never fires twice')
 })
 
-test('recurring schedule advances; missed runs collapse; late runs say so', async () => {
+test('recurring schedule advances; missed runs collapse; late runs say why', async () => {
   await call('schedule', { title: 'Plans', task: 'Send Sam the morning rundown: calendar, mail, todos.', when: '0 9 * * *' })
   const [row] = schedulerStore.listSchedules('ag1')
   assert.equal(row.recurring, true)
-  getDb()
-    .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
-    .run(new Date(Date.now() - 3 * 86400_000).toISOString(), row.id)
+  const missed = () =>
+    getDb()
+      .prepare('UPDATE schedule SET next_run_at = ? WHERE id = ?')
+      .run(new Date(Date.now() - 3 * 86400_000).toISOString(), row.id)
+  missed()
   await sched.tick()
   await sleep(5)
   assert.equal(started.length, 1, 'three missed days fire once')
-  assert.match(started[0].reads, /runs late/)
+  assert.match(started[0].reads, /the Mac was asleep, so this runs late/)
   const [after] = schedulerStore.listSchedules('ag1')
   assert.ok(Date.parse(after.nextRunAt!) > Date.now(), 'next run is in the future')
   assert.ok(after.lastRunAt)
+  // igor itself was off: its first tick is the one that finds it
+  missed()
+  sched.stop()
+  const next = createScheduler(s, { tickMs: 3600_000 })
+  next.start()
+  await runs(2)
+  next.stop()
+  sched.start()
+  assert.match(started[1].reads, /igor was offline, so this runs late/)
 })
 
 test('a recurring schedule waits for its last run: one at a time, however long that takes', async () => {

@@ -287,6 +287,8 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
       const t = new Date()
       const iso = t.toISOString()
       if (t.getTime() < lastTick - CLOCK_BACK_MS) moveSchedules()
+      // igor was up and ticking before this: what came due meanwhile, it slept through
+      const wasUp = lastTick > 0
       lastTick = t.getTime()
       const due = (db.prepare('SELECT * FROM schedule WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at').all(iso) as Row[]).map(toSchedule)
       for (const r of due) {
@@ -310,7 +312,10 @@ export function createScheduler(s: Services, opts: { tickMs?: number; batchQuiet
         db.prepare('UPDATE schedule SET next_run_at = ?, last_run_at = ?, enabled = ? WHERE id = ?').run(next, iso, next ? 1 : 0, r.id)
         const late = t.getTime() - Date.parse(r.nextRunAt!) > 5 * 60_000
         log.info(`firing schedule ${r.id}${late ? ' (late)' : ''}`)
-        void start(`schedule ${r.id}`, startSchedule(s, r, late ? `It was due at ${formatLocal(new Date(r.nextRunAt!), tz())}; igor was offline, so this runs late.` : undefined))
+        void start(
+          `schedule ${r.id}`,
+          startSchedule(s, r, late ? `It was due at ${formatLocal(new Date(r.nextRunAt!), tz())}; ${wasUp ? 'the Mac was asleep' : 'igor was offline'}, so this runs late.` : undefined),
+        )
         changed(r.agentId)
       }
       const expired = (db.prepare("SELECT * FROM watch WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?").all(iso) as Row[]).map(toWatch)

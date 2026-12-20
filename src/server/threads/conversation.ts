@@ -9,7 +9,7 @@ import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import { USER_SOURCES, type ToolContext } from '../tools/types'
 import { ReactionError, type ConversationService, type IncomingMessage, type Outbound, type Services } from '../services'
 import { bus } from '../bus'
-import { TimeoutError, withTimeout } from '../timeout'
+import { TimeoutError, awakeTimeout, withTimeout } from '../timeout'
 import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
@@ -885,11 +885,10 @@ export function createConversation(
     let brokenSession = false
     /** the owner's change notes this turn carries: put back if it fails, so the next turn still hears them */
     let notes: Record<string, string> | null = null
-    const limit = setTimeout(() => {
+    const unlimit = awakeTimeout(() => {
       live.overdue = true
       void interruptRun(live, 'time limit')
     }, runTimeLimitMs)
-    limit.unref()
 
     try {
       entry = await acquireSession(thread, agent)
@@ -944,7 +943,7 @@ export function createConversation(
         brokenSession = true
       }
     } finally {
-      clearTimeout(limit)
+      unlimit()
       live.phase = 'finishing'
     }
     if (live.interrupted) status = 'interrupted'
