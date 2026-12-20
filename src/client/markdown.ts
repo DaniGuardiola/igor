@@ -40,6 +40,3 @@ export function asTyped(text: string): string {
 
 /** A picture that isn't igor's own is only a link: nothing is asked for at an address an assistant was tricked into writing. */
 export const withoutPictures = (text: string) => eachLine(text, (line) => inWords(line, /!(?=\[)(?!\[[^\]]*\]\(\/(api\/files|avatars|api\/connectors)\/)/g, ''))
-
-/** While it's being written: without the first line or two of a table that isn't one yet. */
-export const withoutHalfTable = (text: string) => text.replace(/(^|\n\n)\|[^\n]*(\n[\s:|-]*)?$/, '$1')

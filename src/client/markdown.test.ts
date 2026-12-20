@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asTyped, withoutHalfTable, withoutPictures } from './markdown'
+import { asTyped, withoutPictures } from './markdown'
 
 test('what someone typed: every line stays one, and only links, code, lists and quotes mean something', () => {
   const cases: [string, string][] = [
@@ -26,11 +26,4 @@ test('pictures are links, and code that looks like one stays', () => {
   assert.equal(withoutPictures('![x](https://a.example/b.png) ![y][1]'), '[x](https://a.example/b.png) [y][1]')
   assert.equal(withoutPictures('![x](/api/files/1) ![y](/api/service)'), '![x](/api/files/1) [y](/api/service)')
   for (const code of ['`![1]`', '```\nif (![1].length)\n```']) assert.equal(withoutPictures(code), code)
-})
-
-test('a table shows from when it is one', () => {
-  const head = 'Two places:\n\n| Place | Time |'
-  for (const half of [head.slice(0, 18), head, `${head}\n`, `${head}\n|---|-`]) assert.equal(withoutHalfTable(half), 'Two places:\n\n')
-  assert.equal(withoutHalfTable(`${head}\n|---|---|\n| Bis`), `${head}\n|---|---|\n| Bis`)
-  assert.equal(withoutHalfTable('a | b'), 'a | b')
 })

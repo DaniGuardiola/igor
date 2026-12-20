@@ -279,7 +279,7 @@ interface AssistantMessageProps {
   Frame?: MessageFrame
 }
 
-/** What an assistant says, and what it did for it. While it's live the last words come in softly, and before them there are dots. */
+/** What an assistant says, and what it did for it. While it's live, what it says next is dots. */
 export function AssistantMessage({
   message,
   parts,
@@ -324,7 +324,7 @@ export function AssistantMessage({
             ) : b.kind === 'text' ? (
               <View className={WORDS}>
                 <Bubble last={isLast} reply={reply} goTo={goTo}>
-                  <Markdown text={b.text} streaming={live && i === flow.length - 1} />
+                  <Markdown text={b.text} />
                 </Bubble>
               </View>
             ) : (

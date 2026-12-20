@@ -1,8 +1,7 @@
 import { code } from '@streamdown/code'
-import { memo, useRef, useState, type ComponentProps } from 'react'
+import { memo, useRef, type ComponentProps } from 'react'
 import { extractTableDataFromElement, Streamdown, tableDataToMarkdown, type Components } from 'streamdown'
 import { cn } from '@client/format'
-import { withoutHalfTable } from '@client/markdown'
 import { CopyButton } from '../ui/copy-button'
 
 function Link({ href, children }: ComponentProps<'a'>) {
@@ -40,21 +39,17 @@ function Table({ children }: ComponentProps<'table'>) {
 // plain elements: how they look is in prose.css
 const PLAIN = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'hr', 'ul', 'ol', 'li', 'strong', 'thead', 'tbody', 'tr', 'th', 'td'] as const
 
-// Outside the component so Streamdown's per-block memo holds while tokens stream in.
+// Outside the component so Streamdown's memo holds.
 const components = { ...Object.fromEntries(PLAIN.map((tag) => [tag, tag])), a: Link, img: Picture, table: Table } as Components
 const plugins = { code }
 const shikiTheme: ['github-light', 'github-dark'] = ['github-light', 'github-dark']
 const linkSafety = { enabled: false }
 const controls = { code: { download: false } }
 
-export const Markdown = memo(function Markdown({ text, streaming = false, className }: { text: string; streaming?: boolean; className?: string }) {
-  // the other way would draw all of it again when it ends
-  const [mode] = useState<'streaming' | 'static'>(streaming ? 'streaming' : 'static')
+export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
   return (
     <Streamdown
-      mode={mode}
-      isAnimating={streaming}
-      animated={streaming}
+      mode="static"
       plugins={plugins}
       shikiTheme={shikiTheme}
       linkSafety={linkSafety}
@@ -64,7 +59,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
       codeBlockMaxHeight={420}
       className={cn('prose-igor', className)}
     >
-      {streaming ? withoutHalfTable(text) : text}
+      {text}
     </Streamdown>
   )
 })
