@@ -170,6 +170,40 @@ test('delegate starts a task thread with the brief and returns at once', async (
   assert.deepEqual(tasks.at(-1), { agentId: agent.id, title: 'Find flights', task: 'Find MAD→LHR flights on 12 Dec', from: { kind: 'helper', id: null }, parentThreadId: 'task-thread-x' })
 })
 
+test('delegate with a helper id adds to one of its own helpers, as the assistant that started it, and refuses any other thread', async () => {
+  const threads: Record<string, any> = {
+    'helper-1': { id: 'helper-1', kind: 'task', agentId: agent.id, from: { kind: 'helper', id: null } },
+    'helper-otto': { id: 'helper-otto', kind: 'task', agentId: other.id, from: { kind: 'helper', id: null } },
+    'sched-1': { id: 'sched-1', kind: 'task', agentId: agent.id, from: { kind: 'schedule', id: 's' } },
+    [agent.mainThreadId]: { id: agent.mainThreadId, kind: 'main', agentId: agent.id, from: null },
+  }
+  s.threads.get = ((id: string) => threads[id] ?? null) as any
+  try {
+    const r = await call('delegate', { helper: 'helper-1', brief: 'Also say which are refundable' })
+    assert.match(txt(r), /Sent to the helper/)
+    assert.deepEqual(posted.at(-1), {
+      threadId: 'helper-1',
+      msg: { text: 'Also say which are refundable', context: '[from the assistant that started you: more for your brief]', source: 'agent' },
+    })
+    const count = posted.length
+    for (const id of ['helper-otto', 'sched-1', agent.mainThreadId, 'nope']) {
+      const bad = await call('delegate', { helper: id, brief: 'x' })
+      assert.equal(bad.isError, true)
+      assert.match(txt(bad), /not one of your helpers/)
+    }
+    assert.equal((await call('delegate', { helper: 'helper-1', brief: ' ' })).isError, true)
+    assert.equal(posted.length, count)
+
+    const stopped: string[] = []
+    s.conversation.interrupt = async (id: string) => void stopped.push(id)
+    assert.match(txt(await call('delegate', { helper: 'helper-1', stop: true })), /Helper stopped/)
+    assert.equal((await call('delegate', { helper: 'sched-1', stop: true })).isError, true)
+    assert.deepEqual(stopped, ['helper-1'])
+  } finally {
+    s.threads.get = (() => null) as any
+  }
+})
+
 test("ask_agent posts into the other agent's main thread as its own words, and says who it is beside them", async () => {
   const r = await call('ask_agent', { agent: 'otto', message: 'Any mail from the clinic?' })
   assert.match(txt(r), /Delivered to Otto/)

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import type { Thread } from '@shared/types'
 import { bus } from '../bus'
 import { getDb } from '../db'
-import type { FakeStep } from './fake-brain'
+import { echoScript, type FakeStep } from './fake-brain'
 
 const schedule = (id: string) => ({ kind: 'schedule' as const, id })
 const idle = (k: ReturnType<typeof makeServices>, threadId: string) => waitFor(() => !k.s.conversation.isRunning(threadId) && !k.s.conversation.waiting(threadId))
@@ -154,6 +154,40 @@ test('the owner writes to a helper as its turn ends: whoever started it still he
     const told = k.s.threads.messages(agent.mainThreadId).messages.flatMap((m) => m.context ?? [])
     assert.equal(told.length, 1)
     assert.match(told[0], /^Helper finished \(“Flights”\)\.[^]*\n3 flights\n/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('its assistant adds to a helper: into the turn that goes, or it goes on after it finished, and each time it reports back', async () => {
+  const k = makeServices({
+    brain: { script: (t) => (t.input.text.endsWith('find flights') ? [{ wait: 150 }, { text: '3 flights' }] : t.input.text.endsWith('long') ? [{ wait: 5000 }] : echoScript(t)) },
+  })
+  try {
+    const agent = await newAgent(k.s)
+    const main = agent.mainThreadId
+    const ask = async (args: object) => {
+      await k.s.conversation.post(main, { text: `use delegate ${JSON.stringify(args)}`, source: 'web' })
+      await waitFor(() => !k.s.conversation.anyRunning())
+    }
+    const told = () => k.s.threads.messages(main).messages.flatMap((m) => m.context ?? [])
+    const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', from: { kind: 'helper', id: null }, parentThreadId: main })
+    await waitFor(() => k.brain.stats.active === 1)
+    await ask({ helper, brief: 'only refundable' })
+    const steered = k.brain.stats.steerInputs.at(-1)!
+    assert.equal(steered.fromUser, false, "not the owner's words")
+    assert.match(steered.text, /\[from the assistant that started you: more for your brief\]\nonly refundable$/)
+    assert.equal(told().length, 1)
+    assert.match(told()[0], /^Helper finished \(“Flights”\)\.[^]*Also noted: only refundable/)
+
+    await ask({ helper, brief: 'and trains' })
+    assert.equal(told().length, 2)
+    assert.match(told()[1], /^Helper finished \(“Flights”\)\.[^]*You said: and trains/)
+
+    const long = await k.s.conversation.startTask(agent.id, { title: 'Long', task: 'long', from: { kind: 'helper', id: null }, parentThreadId: main })
+    await waitFor(() => k.s.threads.get(long)!.lastRun?.status === 'running')
+    await ask({ helper: long, stop: true })
+    assert.equal(k.s.threads.get(long)!.lastRun!.status, 'stopped')
   } finally {
     await k.dispose()
   }

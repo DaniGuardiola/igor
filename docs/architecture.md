@@ -313,7 +313,7 @@ tools over the per-turn loopback bridge.
 igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer; `reply_to` a message), `react`,
 `remember`, `forget`, `recall` (FTS over memory + past messages), `schedule` / `list_schedules` /
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
-`delegate` (background helper task thread; result comes back to the main thread), `ask_agent` (hand a
+`delegate` (background helper task thread; result comes back to the main thread; with a helper id, more for one of its own helpers, or `stop`), `ask_agent` (hand a
 message to another agent), `update_profile` (the agent's own name, line and picture), `set_owner_profile`, `show_action` (a card
 with one button, like connecting a plugin), `computer_request_human` and `computer_ask_ok` (below).
 

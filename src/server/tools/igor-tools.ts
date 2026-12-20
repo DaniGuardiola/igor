@@ -249,17 +249,18 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'delegate',
       origin: 'igor',
       effect: 'write',
-      description: `Start a background helper for long, independent work (more than ~a minute or many tool calls); its result comes back to you. Until then, end your turn with no text unless part of the answer is ready. The brief must stand alone: goal, ids, facts, links, limits, what to bring back, and ${owner}'s exact words for anything it should get ready to send.`,
+      description: `Start a background helper for long, independent work (more than ~a minute or many tool calls); its result comes back to you. Until then, end your turn with no text unless part of the answer is ready. The brief must stand alone: goal, ids, facts, links, limits, what to bring back, and ${owner}'s exact words for anything it should get ready to send. To add to a helper you started, running or done, give its id: it gets the brief and reports back again.`,
       inputSchema: {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'A few words, shown in the UI.' },
           brief: { type: 'string', description: 'Complete instructions for the helper.' },
+          helper: { type: 'string', description: 'The id from "Helper started (…)", to add to that helper.' },
+          stop: { type: 'boolean', description: 'With helper: stop it instead.' },
         },
-        required: ['title', 'brief'],
         additionalProperties: false,
       },
-      describe: (a) => `Start helper: ${str(a?.title)}`,
+      describe: (a) => (a?.helper ? (a.stop ? 'Stop helper' : 'Add to helper') : `Start helper: ${str(a?.title)}`),
       async run(args, ctx) {
         // Helpers don't start helpers (no runaway trees); they do the work themselves.
         let thread: ReturnType<Services['threads']['get']> = null
@@ -269,6 +270,19 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         if (thread?.kind === 'task' && ctx.trigger === 'agent') return errorResult("You're already a helper: do this part yourself instead of starting another helper.")
         const title = str(args.title).trim().slice(0, 120) || 'Helper'
         const brief = str(args.brief).trim()
+        const helperId = str(args.helper).trim()
+        if (helperId) {
+          const helper = s.threads.get(helperId)
+          if (helper?.kind !== 'task' || helper.agentId !== agent.id || helper.from?.kind !== 'helper') return errorResult(`${helperId} is not one of your helpers.`)
+          if (args.stop === true) {
+            await s.conversation.interrupt(helper.id)
+            return text('Helper stopped.')
+          }
+          if (!brief) return errorResult('brief is empty.')
+          // steered into its turn, or it goes on from where it ended
+          await withTimeout(s.conversation.post(helper.id, { text: brief, context: '[from the assistant that started you: more for your brief]', source: 'agent' }), 15_000, 'reaching the helper')
+          return text("Sent to the helper. Its result will come back to you; don't wait for it.")
+        }
         if (!brief) return errorResult('brief is empty.')
         const id = await withTimeout(s.conversation.startTask(ctx.agentId, { title, task: brief, from: { kind: 'helper', id: null }, parentThreadId: ctx.threadId }), 15_000, 'starting the helper')
         return text(`Helper started (${id}). Its result will come back to you; don't wait for it.`)
