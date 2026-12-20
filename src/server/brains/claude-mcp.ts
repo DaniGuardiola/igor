@@ -5,6 +5,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { RESERVED_IDS } from '@shared/plugin'
+import { getDb } from '../db'
 import { logger } from '../log'
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 
@@ -21,15 +22,35 @@ type Execute = (tool: ToolDef, args: unknown, ctx: ToolContext) => Promise<ToolR
 /** What plugins' tools may take up in every conversation, in characters of JSON: about 15,000 tokens. GitHub's 51 tools take 20,000. */
 const ROOM = 40_000
 
+/** How far back the calls go that put a plugin first */
+const USED_MS = 14 * 24 * 60 * 60_000
+
 /**
  * The plugins that don't fit: Claude sees only the names of their tools, and looks one up when it needs it (its ToolSearch).
- * The small ones go first, so what it uses all the time, mail and the calendar, stays in view.
+ * What the assistant called most goes first, the smaller first when even; one plugin takes half the room at most.
  */
-export function lookedUp(tools: ToolDef[]): Set<string> {
+export function lookedUp(tools: ToolDef[], used = new Map<string, number>()): Set<string> {
   const size = new Map<string, number>()
-  for (const t of tools) if (!RESERVED_IDS.has(t.origin)) size.set(t.origin, (size.get(t.origin) ?? 0) + JSON.stringify(toMcpTool(t)).length)
+  const calls = new Map<string, number>()
+  for (const t of tools) {
+    if (RESERVED_IDS.has(t.origin)) continue
+    size.set(t.origin, (size.get(t.origin) ?? 0) + JSON.stringify(toMcpTool(t)).length)
+    calls.set(t.origin, (calls.get(t.origin) ?? 0) + (used.get(t.name) ?? 0))
+  }
   let room = ROOM
-  return new Set([...size].sort(([, a], [, b]) => a - b).flatMap(([id, n]) => ((room -= n) < 0 ? [id] : [])))
+  const order = [...size].sort(([a, m], [b, n]) => calls.get(b)! - calls.get(a)! || m - n)
+  return new Set(order.flatMap(([id, n]) => (n > Math.min(room, ROOM / 2) ? [id] : ((room -= n), []))))
+}
+
+/** How often each tool was called by an assistant lately, by name */
+export function toolUse(agentId: string): Map<string, number> {
+  const rows = getDb()
+    .prepare(
+      `SELECT p.value ->> '$.name' AS name, COUNT(*) AS n FROM message m JOIN thread t ON t.id = m.thread_id, json_each(m.parts) p
+        WHERE t.agent_id = ? AND m.created_at > ? AND instr(m.parts, '"type":"tool"') AND p.value ->> '$.type' = 'tool' GROUP BY name`,
+    )
+    .all(agentId, new Date(Date.now() - USED_MS).toISOString()) as { name: string; n: number }[]
+  return new Map(rows.map((r) => [r.name, r.n]))
 }
 
 /** MCP `tools/list` entry for a ToolDef. */
@@ -50,10 +71,16 @@ function toMcpTool(t: ToolDef) {
  * An SDK MCP server (`mcpServers: { igor: … }`) serving `tools`. `ctx` returns the context of the run
  * in progress, or null between runs (a call then fails without running).
  */
-export function igorSdkServer(name: string, tools: ToolDef[], execute: Execute, ctx: () => ToolContext | null, heartbeatMs = PROGRESS_HEARTBEAT_MS): McpSdkServerConfigWithInstance {
+export function igorSdkServer(
+  name: string,
+  tools: ToolDef[],
+  execute: Execute,
+  ctx: () => ToolContext | null,
+  later = lookedUp(tools),
+  heartbeatMs = PROGRESS_HEARTBEAT_MS,
+): McpSdkServerConfigWithInstance {
   const server = new Server({ name, version: '0.2.0' }, { capabilities: { tools: {} } })
   const byName = new Map(tools.map((t) => [t.name, t]))
-  const later = lookedUp(tools)
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map((t) => ({ ...toMcpTool(t), ...(later.has(t.origin) ? {} : { _meta: { 'anthropic/alwaysLoad': true } }) })),
   }))

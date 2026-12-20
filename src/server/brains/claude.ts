@@ -22,7 +22,7 @@ import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessi
 import { AsyncQueue } from './queue'
 import { claudeErrorMessage, classifyClaudeCode, classifyText, WAITING_DETAIL, type BrainErrorClass } from './errors'
 import { recentMessages } from './history'
-import { igorSdkServer, lookedUp } from './claude-mcp'
+import { igorSdkServer, lookedUp, toolUse } from './claude-mcp'
 import { askClaude, forgetKey, knownAccount, leavePlan, leaving, planEnded, readKey, rememberPlan, saveKey, signOutThere, tryKey, usePlan, type Asked } from './claude-account'
 import { AuthLogin, type LoginProcess } from './claude-login'
 import { appendStderr, CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, claudeExec, claudeSessionName, redactTokens, stderrText } from './claude-spawn'
@@ -416,7 +416,8 @@ export class ClaudeSession implements BrainSession {
     this.stderrRaw = ''
     const input = new AsyncQueue<SDKUserMessage>()
     // with it on, Claude's own web tools have to be looked up, too
-    const search = lookedUp(this.opts.tools).size > 0
+    const later = lookedUp(this.opts.tools, toolUse(this.opts.agentId))
+    const search = later.size > 0
     const native = search ? [...NATIVE_TOOLS, 'ToolSearch'] : NATIVE_TOOLS
     const options: Options = {
       // the image's pinned CLI, started by spawnProcess inside the computer (never on the Mac)
@@ -439,6 +440,7 @@ export class ClaudeSession implements BrainSession {
           this.opts.tools,
           (t, a, c) => this.s.tools.execute(t, a, c),
           () => this.runCtx,
+          later,
         ),
       },
       includePartialMessages: true,
