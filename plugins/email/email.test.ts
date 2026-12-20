@@ -423,6 +423,7 @@ test('labels: Gmail’s own, and elsewhere a copy that only Gmail and Proton Mai
   server.folder('Trips')
   await connect()
   const m = server.add(mail('Flight'))
+  assert.match((await call('label', { ids: ['INBOX:1'], label: 'inbox' })).text, /INBOX isn't a label/)
   assert.match((await call('label', { ids: ['INBOX:1'], label: 'Trips' })).text, /^Labelled 1 message Trips\./)
   assert.deepEqual([[...m.labels], server.subjects('Trips')], [['Trips'], []])
   assert.match((await call('label', { ids: ['INBOX:1'], label: 'Trips', remove: true })).text, /^Took Trips off 1 message\./)

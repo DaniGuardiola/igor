@@ -751,7 +751,7 @@ export function mailbox(way: Way) {
     withImap(async (c) => {
       const target = await folderNamed(c, a.label)
       const gmail = isGmail(c)
-      if (way.roots && !target.path.startsWith(way.roots.labels)) throw new Error(`${target.path} isn't a label: those are in ${way.roots.labels}.`)
+      if (target.specialUse || (way.roots && !target.path.startsWith(way.roots.labels))) throw new Error(`${target.path} isn't a label${way.roots ? `: those are in ${way.roots.labels}` : ''}.`)
       if (a.remove && !gmail && !way.roots) throw new Error(`${way.name()} has no labels to take off.`)
       let n = 0
       let gone = 0
