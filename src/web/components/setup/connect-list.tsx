@@ -7,7 +7,7 @@ import { useConnectors } from '@client/queries'
 import { IconTile } from '@screens/connect/parts'
 import type { ConnectorInfo } from '@shared/types'
 import { Button } from '@web/components/ui/button'
-import { Skeleton } from '@web/components/ui/misc'
+import { LoadError, Skeleton } from '@web/components/ui/misc'
 
 export const ConnectList = ({ children }: { children: ReactNode }) => <ul className="divide-y overflow-hidden rounded-3xl border bg-card shadow-soft">{children}</ul>
 
@@ -76,8 +76,10 @@ export function AppsToConnect({ place, onOpen }: { place: AppsPlace; onOpen: (id
   const [all, setAll] = useState(place.all)
   const opened = useRef<HTMLLIElement>(null)
   useLayoutEffect(() => void opened.current?.scrollIntoView({ block: 'center' }), [])
-  const error = connectors.error ?? plugins.error
-  if (!connectors.data || !plugins.data) return error ? <p className="text-center text-[14.5px] text-muted-foreground">{humanError(error)}</p> : <Skeleton className="h-100 rounded-3xl" />
+  if (!connectors.data || !plugins.data) {
+    const q = connectors.data ? plugins : connectors
+    return q.error ? <LoadError text={humanError(q.error)} onRetry={() => void q.refetch()} loading={q.isFetching} /> : <Skeleton className="h-100 rounded-3xl" />
+  }
   const had = connectors.data.filter((c) => c.link)
   const rest = plugins.data.filter((p) => !p.by && !had.some((c) => c.id === p.id))
   const ids = steady(
