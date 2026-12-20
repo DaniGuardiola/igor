@@ -244,6 +244,7 @@ export const api = {
   backupPlaces: () => request<BackupPlace[]>('/api/backups/places'),
   setUpBackups: (folder: string) => request<{ status: BackupStatus; key: string | null }>('/api/backups', { method: 'PUT', body: { folder }, timeout: 60_000 }),
   turnOffBackups: () => request<BackupStatus>('/api/backups', { method: 'DELETE' }),
+  backupKey: () => request<{ key: string }>('/api/backups/key', { method: 'POST' }),
   backUpNow: () => request<BackupStatus>('/api/backups/run', { method: 'POST' }),
   foundBackups: (where: string) => request<FoundBackup[]>(`/api/backups/found${where ? `?where=${encodeURIComponent(where)}` : ''}`, { timeout: 60_000 }),
   /** it is fetched (from a synced folder, maybe) and opened first */

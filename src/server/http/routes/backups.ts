@@ -3,6 +3,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { BackupError } from '../../backups/archive'
 import type { Services } from '../../services'
+import { onlyHere } from '../service-api'
 import { HttpError, json } from './common'
 
 export function backupRoutes(api: Hono, s: Services) {
@@ -21,6 +22,12 @@ export function backupRoutes(api: Hono, s: Services) {
     return c.json(await backups(s.backups.setUp(folder)))
   })
   api.delete('/backups', (c) => c.json(s.backups.turnOff()))
+  api.post('/backups/key', (c) => {
+    onlyHere(c)
+    const key = s.backups.key()
+    if (!key) throw new HttpError(404, 'igor’s copy of the recovery key is gone.')
+    return c.json({ key })
+  })
   api.post('/backups/run', (c) => {
     s.backups.run()
     return c.json(s.backups.status())

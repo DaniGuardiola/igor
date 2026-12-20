@@ -411,6 +411,8 @@ export interface BackupsService {
   /** make them there from now on, and one at once; `key`: the recovery key, when there wasn't one yet. Throws a BackupError. */
   setUp(folder: string): Promise<{ status: BackupStatus; key: string | null }>
   turnOff(): BackupStatus
+  /** the recovery key, while igor has it */
+  key(): string | null
   /** make one now; how it goes is in the status */
   run(): void
   /** the backups there are, in the usual places or in this folder (or just this file) */

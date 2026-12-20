@@ -192,6 +192,8 @@ export function createBackups(s: Services): BackupsService {
       return status()
     },
 
+    key: () => readSecret(KEY),
+
     async restore(file, typed) {
       if (restoring) throw new BackupError('igor is restoring a backup already.')
       restoring = true

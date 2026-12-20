@@ -33,11 +33,12 @@ function machineName(): string {
 
 const remoteSchema = z.object({ publicUrl: z.string().max(500), teamDomain: z.string().max(500), aud: z.string().max(500), viewAud: z.string().max(500).default(''), viewUrl: z.string().max(500) })
 
+const isHere = (c: Context) => isLocalRequest((n) => c.req.header(n))
+export const onlyHere = (c: Context) => {
+  if (!isHere(c)) throw new HttpError(403, `This only works on ${machineName()}.`)
+}
+
 export function serviceRoutes(api: Hono, s: Services) {
-  const isHere = (c: Context) => isLocalRequest((n) => c.req.header(n))
-  const onlyHere = (c: Context) => {
-    if (!isHere(c)) throw new HttpError(403, `This only works on ${machineName()}.`)
-  }
   const status = (c: Context): ServiceStatus => {
     const working = s.conversation.anyRunning()
     return {

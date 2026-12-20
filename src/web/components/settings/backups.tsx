@@ -1,7 +1,7 @@
 // Settings → Backups: where they go, how the last one went, and back to one.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { AlertCircle, Check, HardDrive } from 'lucide-react'
+import { AlertCircle, Check, HardDrive, KeyRound } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { ConnectorIcon } from '@screens/icons'
 import { LIST } from '@screens/look'
@@ -18,7 +18,7 @@ import { LoadError, Skeleton } from '@web/components/ui/misc'
 import { Row } from '@web/components/ui/page'
 import { Spinner } from '@web/components/ui/spinner'
 import { api, humanError } from '@client/api'
-import { keys, useBackups } from '@client/queries'
+import { keys, useBackups, useService } from '@client/queries'
 import { useUnsaved } from '@web/lib/unsaved'
 import { formatBytes, formatRelative } from '@client/format'
 
@@ -26,7 +26,6 @@ export function Backups() {
   const qc = useQueryClient()
   const { data: status, error, refetch, isFetching } = useBackups()
   const [moving, setMoving] = useState(false)
-  // shown once: igor doesn't give it again
   const [key, setKey] = useState<string | null>(null)
   useUnsaved(key !== null)
   const setUp = useMutation({
@@ -55,6 +54,7 @@ export function Backups() {
           ) : (
             <On
               status={status}
+              onKey={setKey}
               onMove={() => {
                 setUp.reset()
                 setMoving(true)
@@ -143,7 +143,7 @@ function RecoveryKey({ value, onDone }: { value: string; onDone: () => void }) {
         </code>
         <CopyButton text={value} what="recovery key" />
       </div>
-      <p className="mt-6 text-center text-[13.5px] text-muted-foreground">Only this opens your backups. It isn’t shown again.</p>
+      <p className="mt-6 text-center text-[13.5px] text-muted-foreground">Only this opens your backups.</p>
       <Next>
         <Button size="lg" className="min-w-40" onClick={onDone}>
           I’ve saved it
@@ -153,9 +153,12 @@ function RecoveryKey({ value, onDone }: { value: string; onDone: () => void }) {
   )
 }
 
-function On({ status: { folder, running, last, error }, onMove }: { status: BackupStatus; onMove: () => void }) {
+function On({ status: { folder, running, last, error }, onKey, onMove }: { status: BackupStatus; onKey: (key: string) => void; onMove: () => void }) {
   const qc = useQueryClient()
+  const isHere = useService().data?.machine.here
   const [asked, setAsked] = useState(false)
+  const [askedKey, setAskedKey] = useState(false)
+  const show = useMutation({ mutationFn: api.backupKey, onSuccess: (r) => onKey(r.key) })
   const run = useMutation({ mutationFn: api.backUpNow, onSuccess: (s) => qc.setQueryData(keys.backups, s) })
   const off = useMutation({
     mutationFn: api.turnOffBackups,
@@ -192,6 +195,13 @@ function On({ status: { folder, running, last, error }, onMove }: { status: Back
             Change
           </Button>
         </Row>
+        {isHere ? (
+          <Row icon={<RowIcon of={KeyRound} />} title="Recovery key">
+            <Button variant="quiet" size="sm" onClick={() => setAskedKey(true)}>
+              Show
+            </Button>
+          </Row>
+        ) : null}
       </div>
       <div className="mt-3 flex justify-between">
         <Link to="/restore" className={buttonVariants({ variant: 'quiet', size: 'sm' })}>
@@ -205,10 +215,19 @@ function On({ status: { folder, running, last, error }, onMove }: { status: Back
         open={asked}
         onOpenChange={setAsked}
         title="Turn off backups?"
-        description="The ones you have stay, and open with your recovery key."
+        description="The ones you have stay, but open only with the recovery key you saved."
         confirmLabel="Turn off"
         loading={off.isPending}
         onConfirm={() => off.mutate()}
+      />
+      <Confirm
+        open={askedKey}
+        onOpenChange={setAskedKey}
+        title="Show the recovery key?"
+        description={show.error ? humanError(show.error) : undefined}
+        confirmLabel="Show"
+        loading={show.isPending}
+        onConfirm={() => show.mutate()}
       />
     </div>
   )

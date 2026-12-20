@@ -52,6 +52,7 @@ export function registerBackupsMock(app: Hono, o: { speed: number; changed: () =
     status = OFF
     return c.json(status)
   })
+  app.post('/api/backups/key', (c) => c.json({ key: KEY }))
   app.post('/api/backups/run', (c) => {
     run()
     return c.json(status)

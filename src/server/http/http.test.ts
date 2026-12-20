@@ -9,7 +9,7 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose'
 import { bus, type AppEvent } from '../bus'
 import { getDb, kvGet } from '../db'
 import { createScheduler } from '../scheduler/scheduler'
-import { settings, updateSettings } from '../config'
+import { paths, settings, updateSettings, writeSecret } from '../config'
 import { createApp, startHttp } from './server'
 import { startLocalView, viewFor, viewUrlFor } from './view'
 import { createAccessVerifier, localKey, type AccessVerifier } from './auth'
@@ -240,6 +240,28 @@ test('a sign-in link gives a browser on this Mac its cookie, once, and nobody el
   assert.equal(takeCode(late), false)
   // somebody who is in already just goes on (the link was opened twice)
   assert.equal((await api('GET', url.pathname + url.search, undefined, { host: 'localhost:7420' })).headers.location, '/')
+})
+
+test('the recovery key is shown again only on this Mac', async () => {
+  assert.equal((await api('POST', '/api/backups/key')).status, 404)
+  writeSecret('backup-key', 'K7QM-2XPA-9RDT-HW4C-0VBN-83JE')
+  try {
+    assert.deepEqual((await api('POST', '/api/backups/key')).json, { key: 'K7QM-2XPA-9RDT-HW4C-0VBN-83JE' })
+    assert.deepEqual((await api('POST', '/api/backups/key', undefined, { host: 'localhost:7420' })).json, { key: 'K7QM-2XPA-9RDT-HW4C-0VBN-83JE' })
+    const away: Record<string, string>[] = [
+      { host: 'igor.example.org', ...NOKEY, 'cf-access-jwt-assertion': await signToken() },
+      { host: 'localhost:7420', 'cf-ray': 'abc' },
+      { host: 'igor.example.org' },
+    ]
+    for (const headers of away) {
+      const r = await api('POST', '/api/backups/key', undefined, headers)
+      assert.equal(r.status, 403)
+      assert.doesNotMatch(r.text, /K7QM/)
+    }
+    assert.equal((await api('GET', '/api/backups/key')).status, 404, 'not by a link')
+  } finally {
+    fs.rmSync(path.join(paths.secrets, 'backup-key'), { force: true })
+  }
 })
 
 test('the live view host serves only the live view, behind Access', async () => {
