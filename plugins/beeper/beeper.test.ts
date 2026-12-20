@@ -268,12 +268,16 @@ test('a check that was still running when it was disconnected doesn’t bring th
 
 test('a chat can be marked read, up to a message, or unread', async () => {
   await connected()
-  const [tool] = beeper.native!.tools()
-  const run = (args: object) => tool.run(args, {} as never)
+  const tool = (await connectors.tools(['beeper'])).find((t) => t.name === 'beeper_mark_read')!
+  assert.equal(tool.effect, 'write')
+  assert.equal(await tool.describe!({ chatID: '!a:beeper.com', read: false }), 'Mark a chat unread')
+  const run = (args: object) => tool.run(args, { signal: new AbortController().signal } as never)
   await run({ chatID: '!a:beeper.com' })
   await run({ chatID: '!a:beeper.com', messageID: '42' })
   assert.deepEqual((await run({ chatID: '!a:beeper.com', read: false })).content, [{ type: 'text', text: 'Marked unread.' }])
   assert.deepEqual(marked, ['/v1/chats/!a:beeper.com/read {}', '/v1/chats/!a:beeper.com/read {"messageID":"42"}', '/v1/chats/!a:beeper.com/unread {}'])
   good = []
-  await assert.rejects(run({ chatID: '!a:beeper.com' }), /doesn’t let igor in/)
+  const no = await run({ chatID: '!a:beeper.com' })
+  assert.ok(no.isError)
+  assert.match(JSON.stringify(no.content), /doesn’t let igor in/)
 })
