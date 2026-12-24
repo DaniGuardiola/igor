@@ -9,7 +9,7 @@
 #
 # stdin/stdout/stderr pass straight through and the exit code is the command's. Only the session's
 # own process group is killed: daemons started with `setsid nohup …` have their own and keep running.
-# A bare `claude` or `codex` is always the image's pinned one (/usr/local/bin, matched to igor's SDKs),
+# A bare `claude` or `codex` is always the version igor chose (igor-harness bin: the one it installed, else the image's),
 # never a copy an agent installed into ~/.local/bin.
 set -u
 DIR=/run/igor/sessions
@@ -53,7 +53,7 @@ mkdir -p "$DIR" 2>/dev/null
 # a session name is live once: a leftover with the same name is an orphan of a lost exec
 kill_session "$session"
 export IGOR_SESSION=$session
-case "$1" in claude | codex) [ -x "/usr/local/bin/$1" ] && set -- "/usr/local/bin/$1" "${@:2}" ;; esac
+case "$1" in claude | codex) bin=$("${BASH_SOURCE%/*}/igor-harness" bin "$1") && [ -n "$bin" ] && set -- "$bin" "${@:2}" ;; esac
 
 # setsid makes the inner shell a new session and process group leader (pid = pgid); it records its
 # pid and execs the command, which keeps that pid. setsid -w waits and passes the exit code back.

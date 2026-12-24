@@ -11,4 +11,4 @@ fi
 dir=$(mktemp -d /run/igor/claude-login.XXXXXX) && mkfifo "$dir/link" || exit 1
 { IFS= read -r link < "$dir/link" && printf '\nigor-open %s\n' "$link"; } &
 trap 'kill %1 2>/dev/null; rm -rf "$dir"' EXIT
-IGOR_OPEN_TO=$dir/link BROWSER=$0 /usr/local/bin/claude auth login --claudeai
+IGOR_OPEN_TO=$dir/link BROWSER=$0 "${BASH_SOURCE%/*}/igor-harness" exec claude auth login --claudeai
