@@ -6,7 +6,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { after, beforeEach, test } from 'node:test'
+import { after, afterEach, beforeEach, test } from 'node:test'
 import type { Agent } from '@shared/types'
 import { paths, writeSecret } from '../config'
 import { kvDelete, openDb } from '../db'
@@ -44,8 +44,19 @@ const signedInAs = (email: string | null) => {
 const computer = (up: boolean) => (up ? fs.rmSync(at('down'), { force: true }) : fs.writeFileSync(at('down'), ''))
 const savedKey = path.join(paths.secrets, 'claude-api-key')
 
+/** every brain of a test: what it asks Claude Code for its models is over before the next test */
+const brains: ReturnType<typeof createClaudeBrain>[] = []
+const claudeBrain = (...args: Parameters<typeof createClaudeBrain>) => {
+  const brain = createClaudeBrain(...args)
+  brains.push(brain)
+  return brain
+}
+afterEach(async () => {
+  await Promise.all(brains.splice(0).map((b) => b.probed()))
+})
+
 beforeEach(() => {
-  for (const f of [LOG, savedKey, at('refuses')]) fs.rmSync(f, { force: true })
+  for (const f of [LOG, savedKey, at('refuses'), at('models'), at('hold'), at('probes'), at('prompted')]) fs.rmSync(f, { force: true })
   for (const k of ['claude.plan', 'claude.leave']) kvDelete(k)
   signedInAs(null)
   computer(true)
@@ -129,7 +140,7 @@ test('a turn starts Claude in the computer: a key by name, workspace made once, 
       o?.onStarting?.()
     },
   })
-  const brain = createClaudeBrain(s)
+  const brain = claudeBrain(s)
   const session = await brain.open(openOpts)
   const activity: string[] = []
   const events: AguiEvent[] = []
@@ -185,7 +196,7 @@ test('Claude Code as igor chose it: asked through igor-harness, its version in t
   let switched: (() => void) | null = null
   const software = { name: 'Claude Code', version: '2.1.357', update: null, phase: 'idle', progress: null, error: null, previous: '2.1.337', checkedAt: null } as const
   const harness = { software: () => software, onSwitch: (cli: string, fn: () => void) => cli === 'claude' && (switched = fn) } as unknown as Harness
-  const brain = createClaudeBrain(services().s, { harness })
+  const brain = claudeBrain(services().s, { harness })
   const st = await brain.status()
   assert.deepEqual([st.state, st.software], ['ready', software])
   const auth = calls().find((c) => c.argv.endsWith(' claude auth status --json'))
@@ -197,13 +208,129 @@ test('Claude Code as igor chose it: asked through igor-harness, its version in t
   assert.deepEqual(told, ['brains.changed'])
 })
 
+/** what Claude Code 2.1.357 lists, as the SDK has it from its answer to `initialize` */
+const MODELS = [
+  { value: 'default', displayName: 'Default (recommended)', description: '' },
+  { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus', description: '' },
+  { value: 'claude-opus-5-6', displayName: 'Opus 5.6', description: '' },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet', description: '' },
+  { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku', description: '' },
+]
+const LISTED = [
+  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+]
+/** pids of the processes that were asked for the models (fake-claude-models.mjs) */
+const probes = () => (fs.existsSync(at('probes')) ? fs.readFileSync(at('probes'), 'utf8').trim().split('\n').map(Number) : [])
+const probeSpawns = () => calls().filter((c) => /\/igor-run claude-models-[0-9a-f]{6} claude /.test(c.argv))
+const gone = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch {
+    return true
+  }
+}
+
+test('the models of the Claude Code in use, without a turn: asked once, nothing sent to the model, no process left', async () => {
+  signedInAs('sam@example.com')
+  fs.writeFileSync(at('models'), JSON.stringify(MODELS))
+  fs.writeFileSync(at('hold'), '')
+  const brain = claudeBrain(services().s)
+  const told: string[] = []
+  const off = bus.on((e) => void told.push(e.type))
+  const st = await brain.status()
+  assert.equal(st.state, 'ready')
+  const fallback = st.models
+  assert.deepEqual(
+    fallback.map((m) => m.id),
+    ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'],
+    'until Claude Code answers',
+  )
+  await waitFor(() => probes().length === 1)
+  // more looks meanwhile: still the one
+  assert.deepEqual((await brain.status()).models, fallback)
+  await brain.status()
+  fs.rmSync(at('hold'))
+  await brain.probed()
+  off()
+  assert.ok(told.includes('brains.changed'), 'the picker is told')
+  assert.deepEqual((await brain.status()).models, LISTED)
+  await brain.probed()
+  const spawns = probeSpawns()
+  assert.equal(spawns.length, 1)
+  assert.equal(probes().length, 1)
+  // started as a session's process is: the same flags for Claude Code, under igor-run
+  assert.match(spawns[0].argv, /^--context \S+ exec -i -u abc -w \/config /)
+  for (const kv of ['HOME=/config', 'CLAUDE_CONFIG_DIR=/config/.claude', 'CLAUDE_CODE_NO_MODEL_FALLBACK=1', 'DISABLE_UPDATES=1']) assert.ok(spawns[0].argv.includes(` -e ${kv} `), kv)
+  assert.match(spawns[0].argv, / --permission-mode=dontAsk /)
+  const name = spawns[0].argv.match(/ (claude-models-[0-9a-f]{6}) claude /)![1]
+  assert.ok(
+    calls().some((c) => c.argv.endsWith(`/igor-run --kill ${name}`)),
+    'stopped in the computer',
+  )
+  assert.ok(gone(probes()[0]), 'and gone here')
+  assert.ok(!fs.existsSync(at('prompted')), 'no message went to the model')
+})
+
+test('a probe that found no models is not tried again at once', async () => {
+  signedInAs('sam@example.com')
+  const brain = claudeBrain(services().s)
+  await brain.status()
+  await brain.probed()
+  assert.equal(probes().length, 1)
+  await brain.status()
+  await brain.probed()
+  assert.equal(probes().length, 1)
+  assert.ok(gone(probes()[0]))
+})
+
+test('models asked of a Claude Code or an account that is gone meanwhile are not shown, and are asked again', async () => {
+  signedInAs('sam@example.com')
+  fs.writeFileSync(at('models'), JSON.stringify(MODELS))
+  let switched!: () => void
+  const software = { name: 'Claude Code', version: '2.1.357', update: null, phase: 'idle', progress: null, error: null, previous: '2.1.337', checkedAt: null } as const
+  const harness = { software: () => software, onSwitch: (cli: string, fn: () => void) => cli === 'claude' && (switched = fn) } as unknown as Harness
+  const brain = claudeBrain(services().s, { harness, api: API })
+
+  // another Claude Code while it's asked
+  fs.writeFileSync(at('hold'), '')
+  const fallback = (await brain.status()).models
+  await waitFor(() => probes().length === 1)
+  switched()
+  fs.rmSync(at('hold'))
+  await brain.probed()
+  assert.deepEqual((await brain.status()).models, fallback)
+  await brain.probed()
+  assert.deepEqual((await brain.status()).models, LISTED)
+  assert.equal(probes().length, 2)
+
+  // another account while it's asked
+  switched()
+  fs.writeFileSync(at('hold'), '')
+  assert.deepEqual((await brain.status()).models, fallback)
+  await waitFor(() => probes().length === 3)
+  await brain.signIn.useKey!(KEY)
+  fs.rmSync(at('hold'))
+  await brain.probed()
+  assert.deepEqual((await brain.status()).models, fallback)
+  await brain.probed()
+  assert.deepEqual((await brain.status()).models, LISTED)
+  assert.equal(probes().length, 4)
+  assert.equal(probeSpawns().at(-1)?.keyEnv, KEY, 'the new account’s key, by name')
+  assert.ok(!probeSpawns().some((c) => c.argv.includes(KEY)))
+  assert.ok(probes().every(gone))
+  assert.ok(!fs.existsSync(at('prompted')))
+})
+
 test("when the computer can't run, the turn stops with one clear message and nothing starts", async () => {
   const { s } = services({
     ensureUp: async () => {
       throw new Error('Colima "igor" did not start: disk full')
     },
   })
-  const session = await createClaudeBrain(s).open(openOpts)
+  const session = await claudeBrain(s).open(openOpts)
   const events: AguiEvent[] = []
   for await (const ev of session.send({ text: 'hi' }, { runId: 'r', ctx: ctxOf(new AbortController().signal) })) events.push(ev)
   const end = events[events.length - 1]
@@ -224,7 +351,7 @@ test('stopping while the computer starts ends the turn as interrupted; a steer w
         o?.signal?.addEventListener('abort', () => reject(new Error('stopped.')), { once: true })
       }),
   })
-  const session = await createClaudeBrain(s).open(openOpts)
+  const session = await claudeBrain(s).open(openOpts)
   const events: AguiEvent[] = []
   const done = (async () => {
     for await (const ev of session.send({ text: 'hi' }, { runId: 'r', ctx: ctxOf(ac.signal) })) events.push(ev)
@@ -251,18 +378,18 @@ async function freePort() {
 test('status: whose account it is, also while the computer is down', async () => {
   writeSecret('claude-oauth-token', 'from an earlier build')
   const { s } = services()
-  let brain = createClaudeBrain(s)
+  let brain = claudeBrain(s)
   assert.ok(!fs.existsSync(path.join(paths.secrets, 'claude-oauth-token')))
   assert.deepEqual([(await brain.status()).state, (await brain.status()).account], ['signed_out', null])
 
   signedInAs('sam@example.com')
-  brain = createClaudeBrain(s)
+  brain = claudeBrain(s)
   const account = { kind: 'subscription', label: 'sam@example.com', plan: 'Pro', endsAt: '2030-01-01T00:00:00.000Z' }
   let st = await brain.status()
   assert.deepEqual([st.state, st.account], ['ready', account])
 
   computer(false)
-  brain = createClaudeBrain(s)
+  brain = claudeBrain(s)
   st = await brain.status()
   assert.deepEqual([st.state, st.account], ['waiting', account])
 
@@ -272,7 +399,7 @@ test('status: whose account it is, also while the computer is down', async () =>
   st = await brain.status()
   assert.deepEqual([st.state, st.account, st.detail], ['signed_out', null, 'Your Claude sign-in ended.'])
   computer(false)
-  st = await createClaudeBrain(s).status()
+  st = await claudeBrain(s).status()
   assert.deepEqual([st.state, st.account], ['waiting', null])
 })
 
@@ -280,7 +407,7 @@ test('signing in while signed in: the old account stays until the new one worked
   signedInAs('old@example.com')
   const port = await freePort()
   process.env.FAKE_PORT = String(port)
-  const brain = createClaudeBrain(services().s)
+  const brain = claudeBrain(services().s)
   assert.equal((await brain.status()).account?.label, 'old@example.com')
   await brain.signIn.start()
   await brain.signIn.cancel()
@@ -298,10 +425,10 @@ test('signing in while signed in: the old account stays until the new one worked
 
 test('an API key: tried, kept 0600, instead of the plan; and a plan instead of the key', async () => {
   signedInAs('sam@example.com')
-  const brain = createClaudeBrain(services().s, { api: API })
+  const brain = claudeBrain(services().s, { api: API })
   await assert.rejects(brain.signIn.useKey!('sk-wrong'), /doesn’t work/)
   await assert.rejects(brain.signIn.useKey!('sk-busy'), /right now/)
-  await assert.rejects(createClaudeBrain(services().s, { api: 'http://127.0.0.1:1' }).signIn.useKey!(KEY), /internet/)
+  await assert.rejects(claudeBrain(services().s, { api: 'http://127.0.0.1:1' }).signIn.useKey!(KEY), /internet/)
   assert.equal((await brain.status()).account?.label, 'sam@example.com')
 
   // the computer doesn't have to be up for it
@@ -327,7 +454,7 @@ test('an API key: tried, kept 0600, instead of the plan; and a plan instead of t
 test('signing out while the computer is down: nobody is signed in, and Claude Code is told before anything runs there', async () => {
   signedInAs('sam@example.com')
   const { s } = services()
-  let brain = createClaudeBrain(s)
+  let brain = claudeBrain(s)
   assert.equal((await brain.status()).state, 'ready')
   computer(false)
   await brain.signIn.signOut()
@@ -336,7 +463,7 @@ test('signing out while the computer is down: nobody is signed in, and Claude Co
 
   // also after igor started again
   computer(true)
-  brain = createClaudeBrain(s)
+  brain = claudeBrain(s)
   fs.rmSync(LOG, { force: true })
   const session = await brain.open(openOpts)
   const done = (async () => {
@@ -354,7 +481,7 @@ test('a turn fails for its sign-in: only called signed out when it is, or when i
   signedInAs('sam@example.com')
   fs.writeFileSync(at('refuses'), '')
   process.env.FAKE_PORT = String(await freePort())
-  const brain = createClaudeBrain(services().s)
+  const brain = claudeBrain(services().s)
   const session = await brain.open(openOpts)
   const name = () => (session as unknown as { processName: string }).processName
   let n = 0
@@ -392,7 +519,7 @@ test('a conversation that got too long goes on in a new one that knows its end',
   const { s } = services()
   const said = (role: string, text: string) => ({ role, context: null, parts: [{ type: 'text', text }] })
   s.threads = { messages: () => ({ messages: [said('user', 'The dentist?'), said('assistant', `Tuesday at 10. ${'x'.repeat(9000)}`), said('user', 'hi')] }) } as never
-  const session = await createClaudeBrain(s).open({ ...openOpts, resumeSessionId: '22222222-2222-4222-8222-222222222222' })
+  const session = await claudeBrain(s).open({ ...openOpts, resumeSessionId: '22222222-2222-4222-8222-222222222222' })
   const events: AguiEvent[] = []
   for await (const ev of session.send({ text: 'hi' }, { runId: 'r1', ctx: ctxOf(new AbortController().signal) })) events.push(ev)
   assert.equal(events.at(-1)!.type, 'RUN_FINISHED')
@@ -406,7 +533,7 @@ test('a message right after another account came in: what stops is the old proce
   signedInAs('sam@example.com')
   fs.writeFileSync(at('refuses'), '')
   const { s, busy } = services()
-  const brain = createClaudeBrain(s, { api: API })
+  const brain = claudeBrain(s, { api: API })
   const session = await brain.open(openOpts)
   const name = () => (session as unknown as { processName: string }).processName
   const turn = async () => {

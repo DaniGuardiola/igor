@@ -9,7 +9,7 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { query, type Options, type Query, type SDKMessage, type SDKUserMessage, type SpawnOptions, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
+import { query, type ModelInfo, type Options, type Query, type SDKMessage, type SDKUserMessage, type SpawnOptions, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import { translateSdkStream, type AgentSdkMessage } from '@tanstack/ai-claude-code'
 import type { BrainStatus } from '@shared/types'
 import { bus } from '../bus'
@@ -42,6 +42,8 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const IDLE_GRACE_MS = 5_000
 const CONTROL_TIMEOUT_MS = 10_000
 const KILL_GRACE_MS = 3_000
+/** a model probe that found nothing is tried again on a status check after this */
+const PROBE_RETRY_MS = 5 * 60_000
 /** No message at all from Claude for this long during a turn means it is stuck. */
 const SILENCE_LIMIT_MS = 50 * 60_000
 const WATCHDOG_TICK_MS = 60_000
@@ -61,10 +63,10 @@ export function steerText(input: BrainInput): string {
 }
 
 const FALLBACK_MODELS = [
-  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-  { id: 'claude-fable-5-1', name: 'Claude Fable 5.1' },
+  { id: 'claude-fable-5-2', name: 'Claude Fable 5.2' },
 ]
 
 /**
@@ -110,6 +112,101 @@ async function ensureWorkspace(dir: string): Promise<void> {
   workspaces.add(dir)
 }
 
+/**
+ * What every Claude Code process igor starts gets: the Claude Code igor chose, inside the computer, igor's environment and
+ * nothing of the computer's own setup. A session adds its own.
+ */
+function claudeOptions(cwd: string, spawn: (o: SpawnOptions) => SpawnedProcess): Options {
+  return {
+    // a name only: spawn starts the Claude Code igor chose inside the computer (never on the Mac)
+    pathToClaudeCodeExecutable: CLAUDE_IN_COMPUTER,
+    env: claudeEnv(),
+    cwd,
+    // SDK isolation: no user/project settings, CLAUDE.md or auto memory from the computer's config dir
+    settingSources: [],
+    settings: { autoMemoryEnabled: false, autoDreamEnabled: false },
+    strictMcpConfig: true,
+    // No permission prompts: the computer is the agent's own; igor gates risky tools inside them (approvals).
+    permissionMode: 'dontAsk',
+    spawnClaudeCodeProcess: spawn,
+  }
+}
+
+/**
+ * Claude Code in the computer for the SDK's spawn request: `docker exec -i … igor-run <session> claude <flags>`, with an
+ * API key by name only. Killing the docker client doesn't stop the process inside: igor-run --kill does, on abort and once
+ * the client is gone (whatever the process group still holds: Bash children, the SDK's watchdog).
+ */
+function spawnClaude(o: SpawnOptions, at: { session: string; cwd: string; key: string | null; browserSession: string }): ChildProcess {
+  const plan = claudeExec(o, { ...at, tz: ownerTimezone() })
+  const child = spawnExec(plan.argv, { cwd: plan.cwd, env: plan.env, secretEnv: plan.secretEnv })
+  child.on('error', (e) => log.warn('claude process error', e))
+  const onAbort = () => {
+    void killSession(at.session).catch(() => {})
+    killGroup(child, 'SIGTERM')
+  }
+  o.signal.addEventListener('abort', onAbort, { once: true })
+  child.once('exit', () => {
+    o.signal.removeEventListener('abort', onAbort)
+    void killSession(at.session).catch(() => {})
+  })
+  return child
+}
+
+/** a Claude process is gone for sure: its docker client (killed after a grace), its session in the computer and whatever its group still holds */
+async function endProcess(child: ChildProcess | null, proc: string | null) {
+  if (child && child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise<void>((r) => child.once('exit', () => r()))
+    const t = setTimeout(() => killGroup(child, 'SIGKILL'), KILL_GRACE_MS)
+    await Promise.race([exited, new Promise<void>((r) => setTimeout(r, KILL_GRACE_MS + 2_000))])
+    clearTimeout(t)
+  }
+  if (proc) await withDeadline(killSession(proc), CONTROL_TIMEOUT_MS).catch((e) => log.warn(`igor-run --kill ${proc} failed: ${(e as Error)?.message ?? e}`))
+  if (child?.pid) killGroup(child, 'SIGKILL')
+}
+
+type Model = { id: string; name: string }
+
+/** Claude Code's models as the picker lists them */
+function toModels(list: ModelInfo[]): Model[] {
+  const models = (Array.isArray(list) ? list : [])
+    .filter((m) => m.value && m.value !== 'default')
+    .map((m) => {
+      const id = m.resolvedModel && m.resolvedModel.startsWith('claude-') ? m.resolvedModel : m.value
+      return { id, name: modelName(id, m.displayName || m.value) }
+    })
+  return dedupeModels(models)
+}
+
+/**
+ * The models the Claude Code in use knows, without a turn: a process started as a session's is (minus igor's tools), whose
+ * input never has a message. Claude Code says them in its answer to the SDK's `initialize`, which is all it is sent:
+ * nothing goes to the model. The process is gone when this returns.
+ */
+async function probeModels(signal: AbortSignal): Promise<Model[]> {
+  const session = claudeSessionName('models')
+  let child: ChildProcess | null = null
+  const input = new AsyncQueue<SDKUserMessage>()
+  const abortController = new AbortController()
+  const abort = () => abortController.abort()
+  signal.addEventListener('abort', abort, { once: true })
+  let q: Query | null = null
+  try {
+    q = query({
+      prompt: input,
+      options: { ...claudeOptions('/config', (o) => (child = spawnClaude(o, { session, cwd: '/config', key: readKey(), browserSession: '' })) as unknown as SpawnedProcess), abortController },
+    })
+    return toModels(await withDeadline(q.supportedModels(), CONTROL_TIMEOUT_MS))
+  } finally {
+    signal.removeEventListener('abort', abort)
+    input.end()
+    try {
+      q?.close()
+    } catch {}
+    await endProcess(child, session)
+  }
+}
+
 // ── shared brain-level state ────────────────────────────────────────────────
 interface Health {
   rateLimitedUntil: number
@@ -118,7 +215,7 @@ interface Health {
   /** turns in a row that failed for a sign-in that looks good */
   authFailures: number
   auth: { at: number; state: Asked['state'] } | null
-  models: { id: string; name: string }[] | null
+  models: Model[] | null
 }
 
 /** what a session needs of the sign-in */
@@ -136,7 +233,7 @@ interface SignInCtl {
   works(): void
 }
 
-export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.com', harness }: { api?: string; harness?: Harness } = {}): Brain {
+export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.com', harness }: { api?: string; harness?: Harness } = {}): Brain & { probed(): Promise<void> } {
   // earlier builds kept a token here
   fs.rmSync(path.join(paths.secrets, 'claude-oauth-token'), { force: true })
   const health: Health = { rateLimitedUntil: 0, refused: null, authFailures: 0, auth: null, models: null }
@@ -169,6 +266,38 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
     void Promise.all([...live].map((session) => session.retireIfIdle()))
     publish()
   })
+
+  let probing: Promise<void> | null = null
+  /** no probe before this (one found nothing) */
+  let probeAfter = 0
+  const stopProbe = new AbortController()
+  /**
+   * The models of the Claude Code in use, while nobody knows them yet (since igor started, another Claude Code or account):
+   * one probe at a time, for a brain that's signed in with the computer running (status() says so).
+   */
+  function probe() {
+    if (probing || health.models || Date.now() < probeAfter || stopProbe.signal.aborted) return
+    const of = { generation, binary }
+    probing = (async () => {
+      let models: Model[] = []
+      try {
+        // (just seen running: this only waits for igor's sweep of leftover processes at its start)
+        await s.computer.ensureUp({ signal: stopProbe.signal })
+        await ctl.settle()
+        models = await probeModels(stopProbe.signal)
+      } catch (e) {
+        log.debug('could not ask Claude Code for its models', e)
+      }
+      // asked of an account or Claude Code that's gone meanwhile: the next status check asks again
+      if (of.generation !== generation || of.binary !== binary) return
+      if (!models.length) {
+        probeAfter = Date.now() + PROBE_RETRY_MS
+        return
+      }
+      health.models = models
+      publish()
+    })().finally(() => (probing = null))
+  }
 
   let signingOut: Promise<boolean> | null = null
   /** signs Claude Code out once the owner left its account; false when that has to wait */
@@ -298,6 +427,8 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
       if (state === 'waiting') return { ...base, state: 'waiting', detail: WAITING_DETAIL }
       // no answer says nothing about an account that was there before
       if (!account) return { ...base, state: 'unavailable', detail: 'Claude isn’t answering on the computer.' }
+      // signed in, the computer running: the models of the Claude Code in use, if nobody knows them yet
+      if (!health.models) probe()
       if (health.rateLimitedUntil > Date.now()) {
         return { ...base, state: 'rate_limited', detail: claudeErrorMessage('rate_limit', { timezone: ownerTimezone(), resetsAt: health.rateLimitedUntil }) }
       }
@@ -308,8 +439,10 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
       return new ClaudeSession(s, opts, health, ctl)
     },
     async stop() {
-      await login.stop()
+      stopProbe.abort()
+      await Promise.all([login.stop(), probing])
     },
+    probed: () => probing ?? Promise.resolve(),
   }
 }
 
@@ -444,20 +577,12 @@ export class ClaudeSession implements BrainSession {
     const search = later.size > 0
     const native = search ? [...NATIVE_TOOLS, 'ToolSearch'] : NATIVE_TOOLS
     const options: Options = {
-      // a name only: spawnProcess starts the Claude Code igor chose inside the computer (never on the Mac)
-      pathToClaudeCodeExecutable: CLAUDE_IN_COMPUTER,
+      ...claudeOptions(this.cwd, (o) => this.spawnProcess(o)),
       env: { ...claudeEnv(), ENABLE_TOOL_SEARCH: String(search) },
-      cwd: this.cwd,
       additionalDirectories: [this.agentDir, paths.shared, paths.files, '/config', '/tmp'],
-      // SDK isolation: no user/project settings, CLAUDE.md or auto memory from the computer's config dir
-      settingSources: [],
-      settings: { autoMemoryEnabled: false, autoDreamEnabled: false },
-      strictMcpConfig: true,
       systemPrompt: this.opts.systemPrompt,
       tools: native,
       allowedTools: [...native, `mcp__${MCP_SERVER}`],
-      // No permission prompts: the computer is the agent's own; igor gates risky tools inside them (approvals).
-      permissionMode: 'dontAsk',
       mcpServers: {
         [MCP_SERVER]: igorSdkServer(
           MCP_SERVER,
@@ -472,7 +597,6 @@ export class ClaudeSession implements BrainSession {
       model: this.model,
       effort: this.opts.effort,
       ...(this.sessionId ? { resume: this.sessionId } : {}),
-      spawnClaudeCodeProcess: (o) => this.spawnProcess(o),
     }
     const q = query({ prompt: input, options })
     this.input = input
@@ -480,17 +604,13 @@ export class ClaudeSession implements BrainSession {
     void this.readLoop(q)
   }
 
-  /**
-   * Claude Code in the computer: `docker exec -i … igor-run <session> claude <flags>`, with an API key
-   * by name only. Killing the docker client doesn't stop the process inside: igor-run --kill does.
-   */
+  /** this session's Claude Code in the computer (spawnClaude) */
   private spawnProcess(o: SpawnOptions): SpawnedProcess {
     this.generation = this.signIn.generation()
     this.binary = this.signIn.binary()
     const key = (this.key = readKey())
     const session = claudeSessionName(this.opts.threadId)
-    const plan = claudeExec(o, { session, cwd: this.cwd, key, tz: ownerTimezone(), browserSession: this.browserSession })
-    const child = spawnExec(plan.argv, { cwd: plan.cwd, env: plan.env, secretEnv: plan.secretEnv })
+    const child = spawnClaude(o, { session, cwd: this.cwd, key, browserSession: this.browserSession })
     this.child = child
     this.proc = session
     this.signIn.live.add(this)
@@ -498,7 +618,6 @@ export class ClaudeSession implements BrainSession {
     child.stderr?.on('data', (d: string) => {
       this.stderrRaw = appendStderr(this.stderrRaw, d)
     })
-    child.on('error', (e) => log.warn('claude process error', e))
     child.once('exit', (code, signal) => {
       if (this.child === child) {
         this.child = null
@@ -507,15 +626,7 @@ export class ClaudeSession implements BrainSession {
       // the workspace may have been removed (the process couldn't start in it): check it next time
       if (/chdir|no such file or directory/i.test(this.stderrTail)) workspaces.delete(this.cwd)
       if (code && !this.closed) log.warn(`claude exited with code ${code}${signal ? ` (${signal})` : ''}: ${this.stderrTail.slice(-500).trim()}`)
-      // whatever the process group still holds (Bash children, the SDK's watchdog) goes too
-      void killSession(session).catch(() => {})
     })
-    const onAbort = () => {
-      void killSession(session).catch(() => {})
-      killGroup(child, 'SIGTERM')
-    }
-    o.signal.addEventListener('abort', onAbort, { once: true })
-    child.once('exit', () => o.signal.removeEventListener('abort', onAbort))
     return child as unknown as SpawnedProcess
   }
 
@@ -875,15 +986,7 @@ export class ClaudeSession implements BrainSession {
     try {
       q?.close()
     } catch {}
-    if (child && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((r) => child.once('exit', () => r()))
-      const t = setTimeout(() => killGroup(child, 'SIGKILL'), KILL_GRACE_MS)
-      await Promise.race([exited, new Promise<void>((r) => setTimeout(r, KILL_GRACE_MS + 2_000))])
-      clearTimeout(t)
-    }
-    // The process in the computer and whatever its group still holds (Bash children, the SDK's watchdog).
-    if (proc) await withDeadline(killSession(proc), CONTROL_TIMEOUT_MS).catch((e) => log.warn(`igor-run --kill ${proc} failed: ${(e as Error)?.message ?? e}`))
-    if (child?.pid) killGroup(child, 'SIGKILL')
+    await endProcess(child, proc)
     if (this.child === child) {
       this.child = null
       this.signIn.live.delete(this)
@@ -912,14 +1015,8 @@ export class ClaudeSession implements BrainSession {
     const q = this.q
     if (!q) return
     try {
-      const list = await withDeadline(q.supportedModels(), CONTROL_TIMEOUT_MS)
-      const models = list
-        .filter((m) => m.value && m.value !== 'default')
-        .map((m) => {
-          const id = m.resolvedModel && m.resolvedModel.startsWith('claude-') ? m.resolvedModel : m.value
-          return { id, name: modelName(id, m.displayName || m.value) }
-        })
-      if (models.length && this.current && this.binary === this.signIn.binary()) this.health.models = dedupeModels(models)
+      const models = toModels(await withDeadline(q.supportedModels(), CONTROL_TIMEOUT_MS))
+      if (models.length && this.current && this.binary === this.signIn.binary()) this.health.models = models
     } catch (e) {
       log.debug('could not list Claude models', e)
     }
@@ -934,7 +1031,7 @@ export function modelName(id: string, shown: string): string {
   return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${long}`
 }
 
-function dedupeModels(models: { id: string; name: string }[]) {
+function dedupeModels(models: Model[]) {
   const seen = new Set<string>()
   return models.filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
 }
