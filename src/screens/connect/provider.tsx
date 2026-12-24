@@ -13,6 +13,7 @@ import { BrainLogo, Button, Fading, Input, paste, Progress, Spinner, Text, View 
 import { ExternalLink } from '@ui/icons'
 import { useTyping } from './flow'
 import { Connected, Emblem, Moment, Problem, StepTitle, Waiting } from './parts'
+import { Software } from './software'
 
 /** what to bring back from the page when it can't come back by itself */
 const PASTE: Record<BrainId, { detail: string; placeholder: string }> = {
@@ -79,6 +80,7 @@ export function ConnectProvider({ brain, again = false, onDone }: { brain: Brain
                 <Button variant="quiet" size="sm" loading={signOut.isPending} onPress={() => signOut.mutate()}>
                   Sign out
                 </Button>
+                <Software brain={brain} />
               </>
             )}
           </Connected>

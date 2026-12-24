@@ -1,7 +1,8 @@
 // The providers. Signing in: the page "comes back" after 6 s; from another device, anything with a # (Claude) or a :// (ChatGPT) is right.
+// Claude Code has an update waiting: it downloads for 4 s, checks for 2, and works (POST /__mock/software/fail: it fails once).
 import type { Hono } from 'hono'
 import type { BrainLogin } from '../../../shared/api'
-import type { BrainId, BrainStatus } from '../../../shared/types'
+import type { AgentSoftware, AgentUpdates, BrainId, BrainStatus } from '../../../shared/types'
 import { ACCOUNTS, newLogin } from '../mock-connect'
 import { settingUp } from './computer'
 import { appEvent, sleep } from './state'
@@ -19,6 +20,7 @@ const brains: BrainStatus[] = [
       { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
     ],
     defaultModel: 'claude-opus-5-5',
+    software: software('Claude Code', '2.1.337', '2.1.357'),
   },
   {
     id: 'chatgpt',
@@ -31,8 +33,15 @@ const brains: BrainStatus[] = [
       { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
     ],
     defaultModel: 'gpt-6.3-astra',
+    software: software('Codex', '0.180.0', null),
   },
 ]
+
+function software(name: AgentSoftware['name'], version: string, update: string | null): AgentSoftware {
+  return { name, version, update, phase: 'idle', progress: null, error: null, previous: null, checkedAt: new Date().toISOString() }
+}
+let schedule: AgentUpdates = 'daily'
+let failNext = false
 
 export const brainById = (id: string) => brains.find((b) => b.id === id)
 /** sign-ins on the provider's page that nobody has finished yet */
@@ -100,6 +109,46 @@ export function brainRoutes(app: Hono) {
     appEvent({ type: 'brains.changed' })
     return c.json(b)
   })
+  app.post('/api/brains/check', async (c) => {
+    for (const b of brains) Object.assign(b.software!, { phase: 'checking', error: null })
+    appEvent({ type: 'brains.changed' })
+    await sleep(1_200)
+    for (const b of brains) Object.assign(b.software!, { phase: 'idle', checkedAt: new Date().toISOString() })
+    return c.json(brainsNow())
+  })
+  app.get('/api/brains/updates', (c) => c.json({ schedule }))
+  app.put('/api/brains/updates', async (c) => {
+    schedule = ((await c.req.json()) as { schedule: AgentUpdates }).schedule
+    return c.json({ schedule })
+  })
+  app.post(`${signIn}/update`, async (c) => {
+    const b = brainById(c.req.param('id'))!
+    const sw = b.software!
+    if (!sw.update) return c.json({ error: 'There’s no update.' }, 409)
+    const to = sw.update
+    Object.assign(sw, { phase: 'installing', progress: 'Downloading', error: null })
+    const step = (patch: Partial<AgentSoftware>) => (Object.assign(sw, patch), appEvent({ type: 'brains.changed' }))
+    void sleep(4_000).then(async () => {
+      step({ progress: 'Checking' })
+      await sleep(2_000)
+      if (failNext) {
+        failNext = false
+        return step({ phase: 'failed', progress: null, error: 'The new version didn’t start.' })
+      }
+      step({ phase: 'idle', progress: null, previous: sw.version, version: to, update: null })
+    })
+    return c.json(b)
+  })
+  app.post(`${signIn}/rollback`, async (c) => {
+    const b = brainById(c.req.param('id'))!
+    const sw = b.software!
+    await sleep(800)
+    if (!sw.previous) return c.json({ error: 'There’s no previous version.' }, 409)
+    Object.assign(sw, { version: sw.previous, previous: sw.version, update: sw.version })
+    appEvent({ type: 'brains.changed' })
+    return c.json(b)
+  })
+  app.post('/__mock/software/fail', (c) => c.json({ failNext: (failNext = true) }))
   app.put('/api/brains/claude/key', async (c) => {
     const { key } = (await c.req.json()) as { key: string }
     await sleep(600)

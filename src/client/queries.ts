@@ -48,6 +48,7 @@ export const keys = {
   plugins: ['plugins'] as const,
   brains: ['brains'] as const,
   brainLogin: (id: BrainId) => ['brainLogin', id] as const,
+  agentUpdates: ['agentUpdates'] as const,
   computer: ['computer'] as const,
   computerHealth: ['computerHealth'] as const,
   fileRoots: ['fileRoots'] as const,
@@ -200,6 +201,7 @@ export const useConnector = (id: string) => {
   })
 }
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
+export const useAgentUpdates = () => useQuery({ queryKey: keys.agentUpdates, queryFn: api.agentUpdates })
 export const useComputer = (refetchInterval?: number) => useQuery({ queryKey: keys.computer, queryFn: api.computer, refetchInterval })
 export const useComputerHealth = (refetchInterval?: number) => useQuery({ queryKey: keys.computerHealth, queryFn: api.computerHealth, refetchInterval })
 export const useFileRoots = () => useQuery({ queryKey: keys.fileRoots, queryFn: api.fileRoots })

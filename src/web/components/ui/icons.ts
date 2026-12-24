@@ -48,6 +48,7 @@ export {
   Play,
   Plug,
   Plus,
+  RefreshCw,
   Repeat,
   RotateCcw,
   Search,

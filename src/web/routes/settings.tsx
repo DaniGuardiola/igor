@@ -104,7 +104,7 @@ function ProvidersPage() {
   const [dialog, open] = useProviderDialog()
   return (
     <>
-      <Providers onOpen={(b, again) => open(b, { again })} />
+      <Providers updates onOpen={(b, again) => open(b, { again })} />
       {dialog}
     </>
   )

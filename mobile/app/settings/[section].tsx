@@ -15,7 +15,7 @@ const again = (is: string | false) => (is ? `?again=${encodeURIComponent(is)}` :
 
 const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
   you: { title: 'You', body: () => <You /> },
-  brains: { title: 'Providers', body: () => <Providers onOpen={(b, anew) => go(`/settings/connect/${b.id}${again(anew && '1')}`)} /> },
+  brains: { title: 'Providers', body: () => <Providers updates onOpen={(b, anew) => go(`/settings/connect/${b.id}${again(anew && '1')}`)} /> },
   voice: { title: 'Voice notes', body: () => <VoiceNotes /> },
   matrix: { title: 'Matrix', body: () => <Matrix onConnect={(id) => go(`/settings/connect/matrix${again(id ?? false)}`)} /> },
   phones: { title: 'Phones', body: () => <Phones /> },

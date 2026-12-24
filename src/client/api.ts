@@ -25,6 +25,7 @@ import type {
 } from '@shared/api'
 import type {
   Agent,
+  AgentUpdates,
   Approval,
   BackupPlace,
   BackupStatus,
@@ -231,6 +232,11 @@ export const api = {
   cancelBrainLogin: (id: BrainId) => request<{ ok: true }>(`/api/brains/${id}/login`, { method: 'DELETE' }),
   signOutBrain: (id: BrainId) => request<BrainStatus>(`/api/brains/${id}/logout`, { method: 'POST', timeout: 75_000 }),
   saveBrainKey: (id: BrainId, key: string) => request<BrainStatus>(`/api/brains/${id}/key`, { method: 'PUT', body: { key }, timeout: 45_000 }),
+  checkBrains: () => request<BrainStatus[]>('/api/brains/check', { method: 'POST', timeout: 90_000 }),
+  updateBrain: (id: BrainId) => request<BrainStatus>(`/api/brains/${id}/update`, { method: 'POST', timeout: 5 * 60_000 + 15_000 }),
+  rollbackBrain: (id: BrainId) => request<BrainStatus>(`/api/brains/${id}/rollback`, { method: 'POST', timeout: 5 * 60_000 + 15_000 }),
+  agentUpdates: () => request<{ schedule: AgentUpdates }>('/api/brains/updates'),
+  setAgentUpdates: (schedule: AgentUpdates) => request<{ schedule: AgentUpdates }>('/api/brains/updates', { method: 'PUT', body: { schedule } }),
 
   service: () => request<ServiceStatus>('/api/service'),
   setStartsAtLogin: (startsAtLogin: boolean) => request<ServiceStatus>('/api/service', { method: 'PATCH', body: { startsAtLogin } }),
