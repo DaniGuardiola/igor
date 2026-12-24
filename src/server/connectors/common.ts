@@ -217,7 +217,8 @@ export function checkLocalFile(p: unknown, maxBytes = 25_000_000): string {
   try {
     real = fs.realpathSync(p)
   } catch {
-    throw new Error(`File not found: ${p}`)
+    // the computer's own /tmp isn't this Mac's: what the agent made there is out of reach
+    throw new Error(`File not found: ${p}. Save it in ${paths.files} first, which the computer shares.`)
   }
   const roots = [paths.files, os.tmpdir(), '/tmp', '/private/tmp'].map((r) => {
     try {
