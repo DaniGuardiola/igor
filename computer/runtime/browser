@@ -9,13 +9,33 @@ if [ -e /run/igor/takeover ]; then
   echo "browser: the owner is using the computer right now (a takeover is open). Wait until they hand it back; don't touch the browser or the desktop meanwhile." >&2
   exit 75
 fi
+# Chrome comes with the computer's image; the check only warns about what an agent can't change, and asks Google each time.
+export AGENT_BROWSER_NO_VERSION_CHECK=1
 s=${AGENT_BROWSER_SESSION:-}
 [[ $s =~ ^[A-Za-z0-9_-]{1,128}$ ]] || exec agent-browser --cdp 9222 "$@"
 # One Chrome, several sessions (an assistant, its helpers): each keeps to its own tab. Without the pin, `open` takes
 # whatever tab is in front, another session's or the owner's.
 export AGENT_BROWSER_PIN_TAB=1
-agent-browser --cdp 9222 "$@"
-rc=$?
+case "${1:-}" in
+  open | goto | navigate)
+    # the session's tab was closed (igor closes tabs left idle, a restart loses them): opening a page binds a new one
+    out=$(agent-browser --cdp 9222 "$@" 2>&1)
+    rc=$?
+    if [ $rc -ne 0 ] && [[ $out == *tab_gone* ]]; then
+      shift
+      agent-browser --cdp 9222 tab new "$@"
+      rc=$?
+    elif [ $rc -eq 0 ]; then
+      [ -z "$out" ] || printf '%s\n' "$out"
+    else
+      printf '%s\n' "$out" >&2
+    fi
+    ;;
+  *)
+    agent-browser --cdp 9222 "$@"
+    rc=$?
+    ;;
+esac
 # after a close the session has no tabs (listing would only attach it to some other tab again)
 if [ "${1:-}" = close ]; then rm -f "/run/igor/tabs/$s.json"; exit $rc; fi
 (
