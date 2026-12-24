@@ -26,11 +26,23 @@ export const View = ({ className, children, label, role }: Box & { role?: Extrac
   </RNView>
 )
 
-export const Scroll = ({ className, children, label }: Box) => (
-  <ScrollView className={box(className)} accessibilityLabel={label} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-    {children}
-  </ScrollView>
-)
+/** Padding goes on what scrolls: on the box itself Android cuts the end off. */
+const INSIDE = /^(p[xytblr]?|gap(-[xy])?)-/
+
+export function Scroll({ className, children, label }: Box) {
+  const words = className?.split(/\s+/).filter(Boolean) ?? []
+  return (
+    <ScrollView
+      className={box(words.filter((w) => !INSIDE.test(w)).join(' '))}
+      contentContainerClassName={words.filter((w) => INSIDE.test(w)).join(' ')}
+      accessibilityLabel={label}
+      nestedScrollEnabled
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  )
+}
 
 const InText = createContext(false)
 /** how high a line of a message is (./markdown.tsx) */
