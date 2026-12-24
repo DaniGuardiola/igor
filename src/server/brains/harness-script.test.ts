@@ -2,7 +2,7 @@
 // for the image's binaries and for /proc.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,13 +33,22 @@ function setup() {
     IGOR_HARNESS_PROC: path.join(dir, 'proc'),
     FAKE_NPM_LOG: path.join(dir, 'npm.log'),
   }
+  const runAsync = (args: string[], more: Record<string, string> = {}) =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+      const p = spawn('bash', [SCRIPT, ...args], { env: { ...env, ...more } })
+      let stdout = ''
+      let stderr = ''
+      p.stdout.on('data', (b) => (stdout += b))
+      p.stderr.on('data', (b) => (stderr += b))
+      p.on('close', (code) => resolve({ code, stdout: stdout.trim(), stderr: stderr.trim() }))
+    })
   const run = (args: string[], more: Record<string, string> = {}) => {
     const r = spawnSync('bash', [SCRIPT, ...args], { env: { ...env, ...more }, encoding: 'utf8', timeout: 60_000 })
     return { code: r.status, stdout: r.stdout.trim(), stderr: r.stderr.trim() }
   }
   const status = () => JSON.parse(run(['status']).stdout)
   const npmCalls = () => (fs.existsSync(env.FAKE_NPM_LOG) ? fs.readFileSync(env.FAKE_NPM_LOG, 'utf8').trim().split('\n') : [])
-  return { dir, root, img, run, status, npmCalls, done: () => fs.rmSync(dir, { recursive: true, force: true }) }
+  return { dir, root, img, run, runAsync, status, npmCalls, done: () => fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
 test('without an installed version: the image’s, as the lock file says', () => {
@@ -65,9 +74,10 @@ test('install: npm into a folder of its own, Claude Code’s own binary, steps o
   try {
     const r = h.run(['install', 'claude', '2.1.357'])
     assert.equal(r.code, 0, r.stderr)
-    assert.deepEqual(r.stdout.split('\n'), ['Downloading', 'Checking', 'Installed'])
+    assert.deepEqual(r.stdout.split('\n'), ['Downloading', 'Testing', 'Installed'])
     const call = h.npmCalls()[0]
-    for (const flag of ['install', '--save-exact', '--no-audit', '--no-fund', '--ignore-scripts', '@anthropic-ai/claude-code@2.1.357']) assert.ok(call.includes(flag), call)
+    for (const flag of ['install', '--registry=https://registry.npmjs.org/', '--include=optional', '--save-exact', '--no-audit', '--no-fund', '--ignore-scripts', '@anthropic-ai/claude-code@2.1.357'])
+      assert.ok(call.includes(flag), call)
     assert.match(call, /--prefix \S+\/claude\/\.staging-2\.1\.357-/)
     const bin = path.join(h.root, 'claude/2.1.357/bin/claude')
     assert.equal(fs.readlinkSync(bin), '../node_modules/@anthropic-ai/claude-code-linux-arm64/claude')
@@ -112,6 +122,27 @@ test('install: what doesn’t download or doesn’t run never counts, and leaves
   }
 })
 
+test('install: one igor stopped waiting for finishes after another: one folder, nothing inside it', async () => {
+  const h = setup()
+  try {
+    const go = path.join(h.dir, 'go')
+    const first = h.runAsync(['install', 'codex', '0.180.0'], { FAKE_NPM: 'slow', FAKE_NPM_GO: go })
+    while (!h.npmCalls().length) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(h.run(['install', 'codex', '0.180.0']).code, 0)
+    fs.writeFileSync(go, '')
+    const r = await first
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(r.stdout.split('\n').pop(), 'Installed')
+    assert.deepEqual(fs.readdirSync(path.join(h.root, 'codex')), ['0.180.0'])
+    assert.deepEqual(
+      fs.readdirSync(path.join(h.root, 'codex/0.180.0')).filter((f) => f.startsWith('.')),
+      [],
+    )
+  } finally {
+    h.done()
+  }
+})
+
 test('use: switches at once, remembers the one before, and goes back', () => {
   const h = setup()
   try {
@@ -135,6 +166,24 @@ test('use: switches at once, remembers the one before, and goes back', () => {
     const r = h.run(['use', 'claude', '2.1.999'])
     assert.equal(r.code, 1)
     assert.equal(h.status().claude.current, null)
+  } finally {
+    h.done()
+  }
+})
+
+test('a newer image overtakes an installed version: the image’s runs, and nothing older is switched to', () => {
+  const h = setup()
+  try {
+    h.run(['install', 'claude', '2.1.357'])
+    h.run(['use', 'claude', '2.1.357'])
+    fs.writeFileSync(path.join(h.dir, 'versions.lock'), 'CLAUDE_CODE_VERSION=2.1.370\nCODEX_VERSION=0.172.0\n')
+    assert.equal(h.run(['bin', 'claude']).stdout, path.join(h.img, 'claude'))
+    assert.deepEqual(h.status().claude, { current: null, previous: 'image', image: '2.1.370', installed: ['2.1.357'] })
+    const r = h.run(['use', 'claude', '2.1.357'])
+    assert.equal(r.code, 1)
+    assert.match(r.stderr, /older than the image's/)
+    h.run(['prune', 'claude'])
+    assert.deepEqual(fs.readdirSync(path.join(h.root, 'claude')).sort(), ['previous'])
   } finally {
     h.done()
   }
@@ -179,5 +228,22 @@ test('igor-run and the sign-in start the version igor chose', () => {
     const text = fs.readFileSync(path.join(RUNTIME, f), 'utf8')
     assert.match(text, /igor-harness" (bin|exec)/, f)
     assert.doesNotMatch(text, /\/usr\/local\/bin\/claude/, f)
+  }
+})
+
+test('claude auth: through igor-harness, or the image’s while the computer has the runtime from before it', async () => {
+  const { CLAUDE_COMMAND } = await import('./claude-spawn')
+  const h = setup()
+  try {
+    const runtime = path.join(h.dir, 'runtime')
+    fs.mkdirSync(runtime)
+    const [sh, c, script, name] = CLAUDE_COMMAND
+    const local = script.replace('/opt/igor/runtime', runtime).replace('/usr/local/bin/claude', path.join(h.img, 'claude'))
+    const auth = () => spawnSync(sh, [c, local, name, 'auth', 'status'], { encoding: 'utf8' }).stdout.trim()
+    assert.equal(auth(), '2.1.337 (Claude Code)')
+    fs.writeFileSync(path.join(runtime, 'igor-harness'), '#!/bin/sh\necho "harness $*"\n', { mode: 0o755 })
+    assert.equal(auth(), 'harness exec claude auth status')
+  } finally {
+    h.done()
   }
 })

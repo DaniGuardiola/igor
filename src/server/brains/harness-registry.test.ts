@@ -15,7 +15,10 @@ test('npm: the version behind a tag, and whether it was withdrawn', async () => 
   assert.equal(asked[0].url, 'https://registry.npmjs.org/@openai%2fcodex/latest')
   assert.deepEqual(await r.version('claude', '0.2.109'), { version: '0.2.109', deprecated: true })
   assert.equal(asked[1].url, 'https://registry.npmjs.org/@anthropic-ai%2fclaude-code/0.2.109')
-  await assert.rejects(r.version('claude', '9.9.9'), /404/)
+  // unpublished: withdrawn; a tag npm doesn't have can't be told
+  assert.deepEqual(await r.version('claude', '9.9.9'), { version: '9.9.9', deprecated: true })
+  await assert.rejects(createRegistry(async () => new Response('{}', { status: 404 })).version('claude', 'latest'), /404/)
+  await assert.rejects(createRegistry(async () => new Response('busy', { status: 503 })).version('claude', '2.1.357'), /503/)
 })
 
 test('Claude Code’s manifest: the SDK versions it was tested with; none when there is no manifest yet', async () => {

@@ -188,8 +188,8 @@ test('Claude Code as igor chose it: asked through igor-harness, its version in t
   const brain = createClaudeBrain(services().s, { harness })
   const st = await brain.status()
   assert.deepEqual([st.state, st.software], ['ready', software])
-  assert.ok(calls().some((c) => c.argv.endsWith(' /opt/igor/runtime/igor-harness exec claude auth status --json')))
-  assert.ok(!calls().some((c) => c.argv.includes('/usr/local/bin/claude')))
+  const auth = calls().find((c) => c.argv.endsWith(' claude auth status --json'))
+  assert.ok(auth?.argv.includes(' sh -c h=/opt/igor/runtime/igor-harness; [ -x "$h" ] && exec "$h" exec claude "$@"; exec /usr/local/bin/claude "$@" claude auth'), auth?.argv)
   const told: string[] = []
   const off = bus.on((e) => void told.push(e.type))
   switched!()

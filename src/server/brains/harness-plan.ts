@@ -4,7 +4,8 @@
 // it with igor's Agent SDK (its release manifest lists the SDK versions it was tested with) and it is no older than the
 // one the SDK ships with. The image's own version always counts: it was built and tested with igor. igor installs by
 // itself only a version that has been out for a day, at most once a day or a week, when nobody is busy, and gives up on
-// one that failed twice; asked, it installs the newest one at once.
+// one that failed twice; asked, it installs the newest one at once. A version newer than npm's latest isn't offered (npm
+// took it back). An installed Claude Code that igor's SDK is known not to work with is left for the image's.
 import type { AgentUpdates } from '@shared/types'
 
 export type Cli = 'claude' | 'codex'
@@ -36,6 +37,8 @@ export interface Known {
   installed: Installed
   /** versions seen as npm's latest, by version */
   seen: Record<string, Seen>
+  /** npm's latest as last asked; missing: never asked */
+  latest?: string | null
   /** Claude Code: the SDK versions each version was tested with; missing: not known (yet) */
   tested?: Record<string, string[] | null>
   sdk?: Sdk
@@ -63,8 +66,26 @@ export function compareVersions(a: string, b: string): number {
 /** the version new sessions run */
 export const running = (i: Installed) => i.current ?? i.image
 
-/** the version to go back to: a version, the image's, or none */
-export const previousVersion = (i: Installed) => (i.previous === 'image' ? i.image : i.previous)
+/** igor's SDK is known not to work with this Claude Code: older than the SDK's own, or its manifest doesn't list the SDK */
+function unfit(k: Known, v: string): boolean {
+  if (k.cli !== 'claude' || !k.sdk || v === k.installed.image) return false
+  if (compareVersions(v, k.sdk.claudeCodeVersion) < 0) return true
+  const list = k.tested?.[v]
+  return v !== k.sdk.claudeCodeVersion && Array.isArray(list) && !list.includes(k.sdk.version)
+}
+
+/** the installed version in use must make way for the image's (a newer igor's SDK doesn't work with it) */
+export const outdated = (k: Known) => !!k.installed.current && unfit(k, k.installed.current)
+
+/** the version to go back to: an older one, the image's or newer, that igor still works with; or none */
+export function previousVersion(k: Known): string | null {
+  const i = k.installed
+  const p = i.previous === 'image' ? i.image : i.previous
+  const now = running(i)
+  if (!p || !now || compareVersions(p, now) >= 0) return null
+  if (i.image && compareVersions(p, i.image) < 0) return null
+  return unfit(k, p) ? null : p
+}
 
 /** Works with igor, as far as can be known (never: an unknown manifest, or one without igor's SDK). */
 export function compatible(k: Known, v: string): boolean {
@@ -81,7 +102,8 @@ export function compatible(k: Known, v: string): boolean {
 function candidates(k: Known): string[] {
   const now = running(k.installed)
   const all = new Set([...Object.keys(k.seen), ...(k.installed.image ? [k.installed.image] : [])])
-  return [...all].filter((v) => (!now || compareVersions(v, now) > 0) && compatible(k, v)).sort((a, b) => compareVersions(b, a))
+  const published = (v: string) => v === k.installed.image || !k.latest || compareVersions(v, k.latest) <= 0
+  return [...all].filter((v) => (!now || compareVersions(v, now) > 0) && published(v) && compatible(k, v)).sort((a, b) => compareVersions(b, a))
 }
 
 /** the update to offer (the one "Update" installs): the newest that works with igor */

@@ -1,7 +1,8 @@
 #!/bin/bash
 # igor-harness: the versions of Claude Code and Codex that igor runs. Each version has a folder of its own in /config
-# (it survives image updates), side by side, and `current` points at the one in use. Without one, the image's own
-# (/usr/local/bin) runs: it is the baseline and the fallback. What an agent installs into ~/.local/bin never counts.
+# (it survives image updates), side by side, and `current` points at the one in use. Without one, or when the image
+# brings a newer one (a newer igor may need it), the image's own (/usr/local/bin) runs: it is the baseline and the
+# fallback. What an agent installs into ~/.local/bin never counts.
 #
 #   igor-harness bin <cli>                  the path of the one in use
 #   igor-harness exec <cli> [args…]         runs it
@@ -31,15 +32,33 @@ fail() {
 cli_ok() { case "${1:-}" in claude | codex) ;; *) fail 2 "unknown program '${1:-}'" ;; esac; }
 version_ok() { [[ ${1:-} =~ $VERSION_RE ]] || fail 2 "bad version '${1:-}'"; }
 package() { case $1 in claude) echo @anthropic-ai/claude-code ;; codex) echo @openai/codex ;; esac; }
-# with a time limit where there is one
-limited() { if command -v timeout >/dev/null; then timeout 120 "$@"; else "$@"; fi; }
+# with a time limit (seconds) where there is one
+limited() {
+  local s=$1
+  shift
+  if command -v timeout > /dev/null; then timeout "$s" "$@"; else "$@"; fi
+}
+# x.y.z a is at least b
+at_least() {
+  local IFS=. i a b
+  read -r -a a <<< "$1"
+  read -r -a b <<< "$2"
+  for i in 0 1 2; do
+    ((10#${a[i]} > 10#${b[i]})) && return 0
+    ((10#${a[i]} < 10#${b[i]})) && return 1
+  done
+  return 0
+}
 
-# the version `current` points at, or nothing
+# the version `current` points at, unless the image's is newer; or nothing
 current() {
-  local t
+  local t img
   t=$(readlink "$ROOT/$1/current" 2>/dev/null) || return 0
   t=${t##*/}
-  [[ $t =~ $VERSION_RE ]] && echo "$t"
+  [[ $t =~ $VERSION_RE ]] || return 0
+  img=$(image_version "$1")
+  [ -n "$img" ] && ! at_least "$t" "$img" && return 0
+  echo "$t"
 }
 previous() {
   local p
@@ -56,7 +75,7 @@ image_version() {
   local key v
   case $1 in claude) key=CLAUDE_CODE_VERSION ;; codex) key=CODEX_VERSION ;; esac
   v=$(sed -n "s/^$key=//p" "$LOCK" 2>/dev/null | head -n 1)
-  [ -z "$v" ] && [ -x "$IMAGE_BIN/$1" ] && v=$(limited "$IMAGE_BIN/$1" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+  [ -z "$v" ] && [ -x "$IMAGE_BIN/$1" ] && v=$(limited 120 "$IMAGE_BIN/$1" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
   [[ $v =~ $VERSION_RE ]] && echo "$v"
 }
 installed() {
@@ -103,9 +122,9 @@ LAUNCHER
 # it runs, and says it's that version
 works() {
   local cli=$1 v=$2 dir=$3 out
-  out=$(limited "$dir/bin/$cli" --version 2>&1) || return 1
+  out=$(limited 120 "$dir/bin/$cli" --version 2>&1) || return 1
   case $out in *"$v"*) ;; *) return 1 ;; esac
-  [ "$cli" != codex ] || limited "$dir/bin/codex" features list > /dev/null 2>&1
+  [ "$cli" != codex ] || limited 120 "$dir/bin/codex" features list > /dev/null 2>&1
 }
 
 install() {
@@ -125,20 +144,28 @@ install() {
   STAGE=$(mktemp -d "$dir/.staging-$v-XXXXXX") && chmod 755 "$STAGE" || fail 1 "can't write in $dir"
   trap 'rm -rf "$STAGE"' EXIT
   echo "Downloading"
-  npm install --prefix "$STAGE" --save-exact --no-audit --no-fund --ignore-scripts --loglevel=error "$pkg@$v" >&2 || fail 3 "npm couldn't install $pkg@$v"
-  echo "Checking"
+  # from npm itself, whatever an agent set up in ~/.npmrc (what igor checked is what's installed), within igor's wait
+  limited 900 npm install --prefix "$STAGE" --registry=https://registry.npmjs.org/ --include=optional --save-exact --no-audit --no-fund --ignore-scripts --loglevel=error "$pkg@$v" >&2 || fail 3 "npm couldn't install $pkg@$v"
+  echo "Testing"
   lay_out "$cli" "$STAGE" || fail 4 "$pkg@$v has no program for this computer"
   works "$cli" "$v" "$STAGE" || fail 4 "$pkg@$v doesn't run"
-  mv "$STAGE" "$dir/$v" || fail 1 "can't write in $dir"
-  trap - EXIT
+  if ! move_in "$STAGE" "$dir/$v"; then
+    # another install of it (one igor stopped waiting for) finished first
+    [ -x "$dir/$v/bin/$cli" ] && works "$cli" "$v" "$dir/$v" || fail 1 "can't write in $dir"
+  else
+    trap - EXIT
+  fi
   echo "Installed"
 }
+
+# a folder into place, never into one that's there (GNU mv, or macOS's for the tests)
+move_in() { if mv --version > /dev/null 2>&1; then mv -T "$1" "$2"; else [ ! -e "$2" ] && mv "$1" "$2"; fi; }
 
 # replaces the link `to` with `from` in one step (GNU mv, or macOS's for the tests)
 swap() { if mv --version > /dev/null 2>&1; then mv -Tf "$1" "$2"; else mv -fh "$1" "$2"; fi; }
 
 use() {
-  local cli=$1 v=$2 dir="$ROOT/$1" was
+  local cli=$1 v=$2 dir="$ROOT/$1" was img
   was=$(current "$cli")
   was=${was:-image}
   [ "$v" = "$was" ] && return 0
@@ -147,6 +174,8 @@ use() {
     rm -f "$dir/current" || fail 1 "can't switch"
   else
     [ -x "$dir/$v/bin/$cli" ] || fail 1 "$(package "$cli")@$v isn't installed"
+    img=$(image_version "$cli")
+    [ -z "$img" ] || at_least "$v" "$img" || fail 1 "$(package "$cli")@$v is older than the image's"
     ln -sfn "$v" "$dir/.current-$$" && swap "$dir/.current-$$" "$dir/current" || fail 1 "can't switch"
   fi
   printf '%s\n' "$was" > "$dir/.previous-$$" && mv -f "$dir/.previous-$$" "$dir/previous"
@@ -167,6 +196,8 @@ prune() {
   local cli=$1 cur prev v
   cur=$(current "$cli")
   prev=$(previous "$cli")
+  # one the image overtook
+  [ -n "$cur" ] || rm -f "$ROOT/$cli/current"
   for v in $(ls "$ROOT/$cli" 2> /dev/null | grep -E "$VERSION_RE"); do
     if [ "$v" = "$cur" ] || [ "$v" = "$prev" ] || in_use "$ROOT/$cli/$v"; then continue; fi
     rm -rf "${ROOT:?}/$cli/$v" && echo "Removed $v"

@@ -2,7 +2,8 @@
 // every hour (harness-registry.ts), offers the newest one that works with it (harness-plan.ts) and, unless the owner
 // wants to say when, installs it by itself in a quiet moment, at most once a day or a week. A version is installed into a
 // folder of its own on the /config volume and switched to at once (computer/runtime/igor-harness): what runs keeps its
-// binary, what starts next gets the new one. The one before stays, to go back to.
+// binary, what starts next gets the new one. The one before stays, to go back to. A newer igor whose SDK doesn't work
+// with the installed Claude Code goes back to the image's at once (an older one than the image's never runs anyway).
 import type { AgentSoftware, AgentUpdates } from '@shared/types'
 import sdkPackage from '../../../node_modules/@anthropic-ai/claude-agent-sdk/package.json' with { type: 'json' }
 import { bus } from '../bus'
@@ -11,7 +12,7 @@ import { computerAbsent, exec, RUNTIME_MOUNT, type RunResult } from '../computer
 import { kvGet, kvSet } from '../db'
 import { logger } from '../log'
 import type { Services } from '../services'
-import { autoTarget, compareVersions, isPlain, keepSeen, MAX_FAILURES, offer, previousVersion, running, type Cli, type Installed, type Known, type Sdk, type Seen } from './harness-plan'
+import { autoTarget, compareVersions, isPlain, keepSeen, MAX_FAILURES, offer, outdated, previousVersion, running, type Cli, type Installed, type Known, type Sdk, type Seen } from './harness-plan'
 import { createRegistry, type Registry } from './harness-registry'
 
 const log = logger('harness')
@@ -30,7 +31,7 @@ const FIRST_MS = [2 * 60_000, 5 * 60_000] as const
 const INSTALLED_FRESH_MS = 60_000
 const INSTALL_TIMEOUT_MS = 20 * 60_000
 
-const KV = { installed: 'harness.installed', seen: 'harness.seen', failed: 'harness.failed', auto: 'harness.auto' }
+const KV = { installed: 'harness.installed', seen: 'harness.seen', latest: 'harness.latest', failed: 'harness.failed', auto: 'harness.auto' }
 
 export const SDK: Sdk = { version: sdkPackage.version, claudeCodeVersion: sdkPackage.claudeCodeVersion }
 
@@ -44,7 +45,7 @@ const WORDS = {
   slow: 'The update took too long.',
   other: 'The update didn’t work.',
 }
-const STEPS: Record<string, string> = { Downloading: 'Downloading', Checking: 'Checking' }
+const STEPS: Record<string, string> = { Downloading: 'Downloading', Testing: 'Testing' }
 
 export interface HarnessDeps {
   /** igor-harness in the computer, with these arguments */
@@ -125,7 +126,17 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
   const listeners: Record<Cli, (() => void)[]> = { claude: [], codex: [] }
   let checkedAt: number | null = null
   let nextCheck = 0
+  /** an update or going back: one at a time */
   let job: Promise<void> | null = null
+  /** npm installs in the computer now: it isn't recreated meanwhile (an image update waits) */
+  let installing: Cli | null = null
+  let busyCheckAdded = false
+  /** registered on first use: `s` is filled in after this is made */
+  const watchBusy = () => {
+    if (busyCheckAdded) return
+    busyCheckAdded = true
+    s.computer.addBusyCheck(() => (installing ? `${SOFTWARE_NAMES[installing]} is being updated` : null))
+  }
   let looking: Promise<void> | null = null
   let asking: Promise<boolean> | null = null
   let timers: NodeJS.Timeout[] = []
@@ -134,8 +145,9 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
   const seen = () => kvGet<Partial<Record<Cli, Record<string, Seen>>>>(KV.seen) ?? {}
   const failed = () => kvGet<Partial<Record<Cli, Record<string, number>>>>(KV.failed) ?? {}
   const lastAuto = () => kvGet<Partial<Record<Cli, number>>>(KV.auto) ?? {}
+  const latest = () => kvGet<Partial<Record<Cli, string>>>(KV.latest) ?? {}
 
-  const known = (cli: Cli): Known => ({ cli, installed: state[cli].installed!, seen: seen()[cli] ?? {}, tested, sdk: d.sdk })
+  const known = (cli: Cli): Known => ({ cli, installed: state[cli].installed!, seen: seen()[cli] ?? {}, latest: latest()[cli] ?? null, tested, sdk: d.sdk })
 
   function software(cli: Cli): AgentSoftware {
     const st = state[cli]
@@ -147,7 +159,7 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
       phase: st.phase,
       progress: st.progress,
       error: st.error,
-      previous: i ? previousVersion(i) : null,
+      previous: i ? previousVersion(known(cli)) : null,
       checkedAt: checkedAt ? new Date(checkedAt).toISOString() : null,
     }
   }
@@ -196,15 +208,19 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
     looking ??= (async () => {
       for (const cli of CLIS) {
         try {
-          remember(cli, await d.registry.version(cli, 'latest'))
+          const now = await d.registry.version(cli, 'latest')
+          remember(cli, now)
+          if (isPlain(now.version)) kvSet(KV.latest, { ...latest(), [cli]: now.version })
         } catch (e) {
           log.debug(`couldn't look for a new ${SOFTWARE_NAMES[cli]}: ${(e as Error)?.message ?? e}`)
         }
       }
       await askComputer()
       const all = seen()
-      for (const v of Object.keys(all.claude ?? {})) {
-        if (tested[v] || (d.sdk && compareVersions(v, d.sdk.claudeCodeVersion) <= 0)) continue
+      const claude = state.claude.installed
+      // what's offered, and what's installed (does igor's SDK still work with it?)
+      for (const v of new Set([...Object.keys(all.claude ?? {}), ...(claude ? [claude.current, claude.previous] : [])])) {
+        if (!v || !isPlain(v) || tested[v] || (d.sdk && compareVersions(v, d.sdk.claudeCodeVersion) <= 0)) continue
         try {
           const list = await d.registry.tested(v)
           if (list) tested[v] = list
@@ -219,6 +235,7 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
       kvSet(KV.seen, all)
       checkedAt = d.now()
       changed()
+      if (state.claude.installed && outdated(known('claude')) && !job) await exclusive(toImage).catch((e) => log.warn('switching to the image’s Claude Code failed', e))
     })().finally(() => (looking = null))
     return looking
   }
@@ -228,6 +245,32 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
     const mine = (all[cli] ??= {})
     mine[version] = (mine[version] ?? 0) + 1
     kvSet(KV.failed, all)
+  }
+
+  /** one at a time; refused while another runs */
+  function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    if (job) return Promise.reject(new HarnessError('An update is running.'))
+    let done!: () => void
+    const mine = new Promise<void>((r) => (done = r))
+    job = mine
+    const p = fn()
+    const release = () => {
+      if (job === mine) job = null
+      done()
+    }
+    p.then(release, release)
+    return p
+  }
+
+  /** the installed Claude Code that igor's SDK doesn't work with makes way for the image's (what runs keeps its own) */
+  async function toImage() {
+    const from = state.claude.installed?.current
+    const r = await d.run(['use', 'claude', 'image'], { timeoutMs: 30_000 })
+    if (r.code !== 0) return log.info(`Claude Code ${from} doesn't work with this igor, and the image's couldn't be switched to: ${reasonOf(r)}`)
+    log.info(`Claude Code ${from} doesn't work with this igor: the image's ${state.claude.installed?.image} is in use`)
+    await askComputer()
+    switched('claude')
+    changed()
   }
 
   function triedAuto(cli: Cli) {
@@ -259,27 +302,31 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
       log.info(`${name} didn't install: ${why}`)
       set(cli, { phase: 'failed', progress: null, error: words })
     }
+    if (auto && !isImage) {
+      // withdrawn (or unpublished) meanwhile? then the next round goes for another
+      try {
+        const now = await d.registry.version(cli, version)
+        remember(cli, now)
+        if (now.deprecated) return changed()
+      } catch {
+        return
+      }
+      if (s.computer.busy()) return
+    }
     set(cli, { phase: 'installing', progress: null, error: null })
     if (!isImage) {
-      if (auto) {
-        // withdrawn meanwhile?
-        try {
-          const now = await d.registry.version(cli, version)
-          remember(cli, now)
-          if (now.deprecated) return drop()
-        } catch {
-          return drop()
-        }
-        if (s.computer.busy()) return drop()
-      }
-      const r = await d.run(['install', cli, version], {
-        timeoutMs: INSTALL_TIMEOUT_MS,
-        onData: (chunk, stream) => {
-          if (stream !== 'stdout') return
-          const step = chunk.trim().split('\n').pop()?.trim() ?? ''
-          if (STEPS[step]) set(cli, { progress: STEPS[step] })
-        },
-      })
+      watchBusy()
+      installing = cli
+      const r = await d
+        .run(['install', cli, version], {
+          timeoutMs: INSTALL_TIMEOUT_MS,
+          onData: (chunk, stream) => {
+            if (stream !== 'stdout') return
+            const step = chunk.trim().split('\n').pop()?.trim() ?? ''
+            if (STEPS[step]) set(cli, { progress: STEPS[step] })
+          },
+        })
+        .finally(() => (installing = null))
       if (r.code !== 0) {
         if (computerAbsent(r.stderr)) return auto ? drop() : fail(WORDS.down, 'the computer isn’t running', false)
         log.debug(`igor-harness install ${cli} ${version}:\n${r.stderr.slice(-2_000)}`)
@@ -303,17 +350,19 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
   }
 
   function begin(cli: Cli, version: string, auto: boolean): Promise<void> {
-    const p = install(cli, version, auto).catch((e) => {
-      log.warn(`updating ${SOFTWARE_NAMES[cli]} failed`, e)
-      set(cli, { phase: 'failed', progress: null, error: WORDS.other })
-    })
-    job = p.finally(() => (job = null))
-    return job
+    return exclusive(() =>
+      install(cli, version, auto).catch((e) => {
+        log.warn(`updating ${SOFTWARE_NAMES[cli]} failed`, e)
+        set(cli, { phase: 'failed', progress: null, error: WORDS.other })
+      }),
+    )
   }
 
   async function autoUpdate() {
     const schedule = settings().updates.agents
-    if (schedule === 'manual') return
+    if (schedule === 'manual' || job || s.computer.busy()) return
+    // only while the computer runs (it's never started for this), and by what's in it now
+    if (!(await askComputer())) return
     for (const cli of CLIS) {
       if (job) return
       if (!state[cli].installed) continue
@@ -361,30 +410,30 @@ export function createHarness(s: Services, deps: Partial<HarnessDeps> = {}): Har
       if (job) throw new HarnessError('An update is running.')
       void begin(cli, target, false)
     },
-    async rollback(cli) {
-      if (job) throw new HarnessError('An update is running.')
-      await s.computer.ensureUp()
-      if (!(await askComputer())) throw new HarnessError(WORDS.down)
-      const i = state[cli].installed!
-      const to = i.previous
-      if (!to) throw new HarnessError('There’s no previous version.')
-      const from = running(i)
-      const r = await d.run(['use', cli, to], { timeoutMs: 30_000 })
-      if (r.code !== 0) {
-        log.info(`couldn't go back to the previous ${SOFTWARE_NAMES[cli]}: ${reasonOf(r)}`)
-        throw new HarnessError(computerAbsent(r.stderr) ? WORDS.down : 'Going back didn’t work.')
-      }
-      // what the owner went back from isn't installed by itself again
-      if (from && from !== i.image) {
-        const all = failed()
-        ;(all[cli] ??= {})[from] = MAX_FAILURES
-        kvSet(KV.failed, all)
-      }
-      log.info(`${SOFTWARE_NAMES[cli]} went back to ${to === 'image' ? `the image's ${i.image}` : to}`)
-      await askComputer()
-      switched(cli)
-      set(cli, { phase: 'idle', progress: null, error: null })
-    },
+    rollback: (cli) =>
+      exclusive(async () => {
+        await s.computer.ensureUp()
+        if (!(await askComputer())) throw new HarnessError(WORDS.down)
+        const i = state[cli].installed
+        const to = i && previousVersion(known(cli)) ? i.previous : null
+        if (!i || !to) throw new HarnessError('There’s no previous version.')
+        const from = running(i)
+        const r = await d.run(['use', cli, to], { timeoutMs: 30_000 })
+        if (r.code !== 0) {
+          log.info(`couldn't go back to the previous ${SOFTWARE_NAMES[cli]}: ${reasonOf(r)}`)
+          throw new HarnessError(computerAbsent(r.stderr) ? WORDS.down : 'Going back didn’t work.')
+        }
+        // what the owner went back from isn't installed by itself again
+        if (from && from !== i.image) {
+          const all = failed()
+          ;(all[cli] ??= {})[from] = MAX_FAILURES
+          kvSet(KV.failed, all)
+        }
+        log.info(`${SOFTWARE_NAMES[cli]} went back to ${to === 'image' ? `the image's ${i.image}` : to}`)
+        await askComputer()
+        switched(cli)
+        set(cli, { phase: 'idle', progress: null, error: null })
+      }),
     schedule: () => settings().updates.agents,
     setSchedule(to) {
       updateSettings({ updates: { agents: to } })

@@ -287,13 +287,15 @@ Whoever is signed in stays until the new sign-in worked.
   `computer/runtime/igor-harness`): independent of igor's releases and of the image. Each version is npm-installed into a folder
   of its own on the `/config` volume (`/config/.igor/harness/<cli>/<version>`, uniform `bin/<cli>`), checked (`--version`, and
   `codex features list`) before it counts, and switched to with an atomic `current` link; `previous` remembers the one before.
-  Without one the image's `/usr/local/bin/<cli>` runs: the baseline and the fallback. igor-run, the sign-in, `claude auth` and
+  Without one, or when the image brings a newer one, the image's `/usr/local/bin/<cli>` runs: the baseline and the fallback; an
+  installed Claude Code that a newer igor's SDK is known not to work with (its manifest) goes back to the image's at once.
+  npm installs from registry.npmjs.org whatever `~/.npmrc` says, and the computer isn't recreated meanwhile. igor-run, the sign-in, `claude auth` and
   Codex's command all go through `igor-harness bin|exec`. Running processes keep their binary; after a switch idle Claude
   processes stop and the next turn starts the new one (and its model list). Versions nothing uses are pruned.
   igor asks npm for the latest of each hourly (and on "Check for updates"), from the Mac. A Claude Code version is offered only
   if its release manifest (`downloads.claude.ai/claude-code-releases/<v>/manifest.json`, `sdkCompat.testedWrapperVersions`)
   lists igor's Agent SDK, and never below the SDK's own `claudeCodeVersion`; Codex: npm's latest, not deprecated. Never a
-  downgrade. `settings.updates.agents` (`daily` default, `weekly`, `manual`): by itself igor installs only a version out for a day,
+  downgrade, never newer than npm's latest (an unpublished version counts as withdrawn). "Previous version" only goes back. `settings.updates.agents` (`daily` default, `weekly`, `manual`): by itself igor installs only a version out for a day,
   at most once per period, while nothing is busy (checked again right before switching), and leaves a version that failed twice or
   that the owner went back from; "Update" installs the newest at once. Claude Code never updates itself (`DISABLE_UPDATES=1`),
   nor Codex (`check_for_update_on_startup=false`).

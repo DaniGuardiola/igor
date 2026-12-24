@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import manifest from './fixtures/claude-code-manifest.json' with { type: 'json' }
-import { autoTarget, compareVersions, compatible, keepSeen, offer, previousVersion, running, SOAK_MS, type AutoInput, type Installed, type Known } from './harness-plan'
+import { autoTarget, compareVersions, compatible, keepSeen, offer, outdated, previousVersion, running, SOAK_MS, type AutoInput, type Installed, type Known } from './harness-plan'
 
 const NOW = Date.parse('2026-12-24T12:00:00Z')
 const HOUR = 3_600_000
@@ -29,9 +29,43 @@ test('versions compare by number, and anything else comes first', () => {
 test('what runs: the installed version, else the image’s; previous may be the image’s', () => {
   assert.equal(running(image('2.1.337')), '2.1.337')
   assert.equal(running(image('2.1.337', { current: '2.1.357' })), '2.1.357')
-  assert.equal(previousVersion(image('2.1.337', { current: '2.1.357', previous: 'image' })), '2.1.337')
-  assert.equal(previousVersion(image('2.1.337', { current: '2.1.360', previous: '2.1.357' })), '2.1.357')
-  assert.equal(previousVersion(image('2.1.337')), null)
+  const prev = (i: Installed, more: Partial<Known> = {}) => previousVersion(claude({ installed: i, ...more }))
+  assert.equal(prev(image('2.1.337', { current: '2.1.357', previous: 'image' })), '2.1.337')
+  assert.equal(prev(image('2.1.337', { current: '2.1.360', previous: '2.1.357' })), '2.1.357')
+  assert.equal(prev(image('2.1.337')), null)
+})
+
+test('previous: only an older one igor still works with', () => {
+  const prev = (i: Installed, more: Partial<Known> = {}) => previousVersion(claude({ installed: i, ...more }))
+  // went back: what it went back from is newer (it's the update), not previous
+  assert.equal(prev(image('2.1.337', { previous: '2.1.357' })), null)
+  assert.equal(prev(image('2.1.337', { current: '2.1.350', previous: '2.1.357' })), null)
+  // older than the image's
+  assert.equal(prev(image('2.1.340', { current: '2.1.357', previous: '2.1.338' })), null)
+  // its manifest doesn't list igor's SDK
+  assert.equal(prev(image('2.1.337', { current: '2.1.360', previous: '2.1.357' }), { tested: { '2.1.357': ['0.3.300'] } }), null)
+  // Codex: no manifest to go by
+  assert.equal(previousVersion({ cli: 'codex', installed: image('0.172.0', { current: '0.181.0', previous: '0.180.0' }), seen: {} }), '0.180.0')
+})
+
+test('an installed Claude Code a newer igor’s SDK doesn’t work with makes way for the image’s', () => {
+  const sdk = { version: '0.3.370', claudeCodeVersion: '2.1.370' }
+  // older than the SDK's own
+  assert.ok(outdated(claude({ sdk, installed: image('2.1.370', { current: '2.1.360' }) })))
+  // newer, but its manifest doesn't list the SDK
+  assert.ok(outdated(claude({ sdk, installed: image('2.1.370', { current: '2.1.380' }), tested: { '2.1.380': ['0.3.369'] } })))
+  assert.ok(!outdated(claude({ sdk, installed: image('2.1.370', { current: '2.1.380' }), tested: { '2.1.380': ['0.3.370'] } })))
+  // its manifest isn't known: it stays
+  assert.ok(!outdated(claude({ sdk, installed: image('2.1.370', { current: '2.1.380' }), tested: {} })))
+  assert.ok(!outdated(claude({ installed: image('2.1.337') })))
+  assert.ok(!outdated({ cli: 'codex', installed: image('0.172.0', { current: '0.100.0' }), seen: {} }))
+})
+
+test('newer than npm’s latest (npm took it back): not offered', () => {
+  const k = claude({ seen: { '2.1.357': { firstSeen: ago(2 * 24 * HOUR), deprecated: false } } })
+  assert.equal(offer({ ...k, latest: '2.1.356' }), null)
+  assert.equal(offer({ ...k, latest: '2.1.357' }), '2.1.357')
+  assert.equal(autoTarget(auto({ ...k, latest: '2.1.340' })), null)
 })
 
 test('Claude Code: offered only when Anthropic tested it with igor’s SDK, from the manifest', () => {

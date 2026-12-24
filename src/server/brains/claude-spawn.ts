@@ -6,8 +6,11 @@ import { IGOR_RUN, RUNTIME_MOUNT, USER } from '../computer/docker'
 
 /** what the SDK is told to run: only its flags are kept, and igor-run maps a bare `claude` to the version igor chose */
 export const CLAUDE_IN_COMPUTER = '/usr/local/bin/claude'
-/** Claude Code as igor chose it (computer/runtime/igor-harness), for a command of its own */
-export const CLAUDE_COMMAND = [`${RUNTIME_MOUNT}/igor-harness`, 'exec', 'claude']
+/**
+ * Claude Code as igor chose it (computer/runtime/igor-harness), for a command of its own. The image's while the computer still
+ * has the runtime from before igor-harness (it's recreated in a quiet moment).
+ */
+export const CLAUDE_COMMAND = ['sh', '-c', `h=${RUNTIME_MOUNT}/igor-harness; [ -x "$h" ] && exec "$h" exec claude "$@"; exec ${CLAUDE_IN_COMPUTER} "$@"`, 'claude']
 export const CLAUDE_CONFIG_DIR = '/config/.claude'
 export const KEY_ENV = 'ANTHROPIC_API_KEY'
 
