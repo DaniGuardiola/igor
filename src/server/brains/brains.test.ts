@@ -53,6 +53,10 @@ test('error classification and messages', () => {
   assert.equal(classifyClaudeCode('authentication_failed'), 'auth')
   assert.equal(classifyClaudeCode('rate_limit', 'spend limit reached'), 'quota')
   assert.equal(classifyClaudeCode('rate_limit', 'too many'), 'rate_limit')
+  // what Claude Code calls a server error when the Mac couldn't get to it
+  assert.equal(classifyClaudeCode('server_error', "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)"), 'network')
+  assert.equal(classifyClaudeCode('server_error', 'API Error: Connection lost mid-response. The response above may be incomplete.'), 'network')
+  assert.equal(classifyClaudeCode('server_error', 'API Error: 529 Overloaded'), 'overloaded')
   const o = { timezone: 'Europe/Paris' }
   assert.equal(claudeErrorMessage('auth', o), 'Claude is signed out.')
   assert.match(claudeErrorMessage('auth', { ...o, key: true }), /API key doesn’t work/)

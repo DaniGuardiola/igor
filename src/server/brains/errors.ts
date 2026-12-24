@@ -21,7 +21,7 @@ export function classifyText(text: string): BrainErrorClass {
   // the brain runs in igor's computer: the container (or Docker) is gone. ("OCI runtime exec failed"
   // alone is a command that couldn't start, e.g. a missing binary: not a stopped computer.)
   if (/container [\w.-]+ is (?:not running|restarting)|no such container|cannot connect to the docker daemon|context "[\w-]+" does not exist/i.test(t)) return 'computer'
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|fetch failed|network error|socket hang up/i.test(t)) return 'network'
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|fetch failed|network error|socket hang up|can't reach the api|connection lost/i.test(t)) return 'network'
   return 'unknown'
 }
 
@@ -40,9 +40,10 @@ export function classifyClaudeCode(code: string, text = ''): BrainErrorClass {
       return 'quota'
     case 'rate_limit':
       return classifyText(text) === 'quota' ? 'quota' : 'rate_limit'
+    // Claude Code says server_error when it couldn't get to the API at all: the text says which
     case 'overloaded':
     case 'server_error':
-      return 'overloaded'
+      return classifyText(text) === 'network' ? 'network' : 'overloaded'
     case 'model_not_found':
       return 'model'
     case 'invalid_request':
