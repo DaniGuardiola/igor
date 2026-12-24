@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api, humanError } from '@client/api'
 import { host } from '@client/host'
-import { keys, storeBrain, useBrains } from '@client/queries'
+import { keys, storeBrain, useAgentUpdates, useBrains } from '@client/queries'
 import type { BrainStatus } from '@shared/types'
 import { Appear, Button, Confirm, Text, View } from '@ui'
 import { RefreshCw } from '@ui/icons'
@@ -16,6 +16,16 @@ export function Software({ brain }: { brain: BrainStatus }) {
   const check = useMutation({ mutationFn: api.checkBrains, onSuccess: (list) => qc.setQueryData(keys.brains, list), onError: (e) => host.error(humanError(e)) })
   // said under the button
   const update = useMutation({ mutationFn: () => api.updateBrain(brain.id), onSuccess: (s) => storeBrain(qc, s), onError: () => {} })
+  // with Manual, the update is also the moment to turn on automatic ones: this one now, the next ones by themselves
+  const schedule = useAgentUpdates()
+  const always = useMutation({
+    mutationFn: () => api.setAgentUpdates('daily'),
+    onSuccess: (now) => {
+      qc.setQueryData(keys.agentUpdates, now)
+      update.mutate()
+    },
+    onError: (e) => host.error(humanError(e)),
+  })
   const back = useMutation({
     mutationFn: () => api.rollbackBrain(brain.id),
     onSuccess: (s) => {
@@ -58,10 +68,15 @@ export function Software({ brain }: { brain: BrainStatus }) {
       {installing ? (
         <Waiting>{sw.progress ?? 'Updating'}</Waiting>
       ) : sw.update ? (
-        <Appear>
-          <Button variant="outline" size="sm" disabled={another} onPress={() => update.mutate()}>
+        <Appear className="items-center gap-1">
+          <Button variant="outline" size="sm" disabled={another || always.isPending} onPress={() => update.mutate()}>
             {`Update to ${sw.update}`}
           </Button>
+          {schedule.data?.schedule === 'manual' ? (
+            <Button variant="quiet" size="sm" disabled={another} loading={always.isPending} onPress={() => always.mutate()}>
+              Update automatically
+            </Button>
+          ) : null}
         </Appear>
       ) : null}
       {error && !installing ? <Problem>{error}</Problem> : null}

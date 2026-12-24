@@ -295,7 +295,7 @@ Whoever is signed in stays until the new sign-in worked.
   igor asks npm for the latest of each hourly (and on "Check for updates"), from the Mac. A Claude Code version is offered only
   if its release manifest (`downloads.claude.ai/claude-code-releases/<v>/manifest.json`, `sdkCompat.testedWrapperVersions`)
   lists igor's Agent SDK, and never below the SDK's own `claudeCodeVersion`; Codex: npm's latest, not deprecated. Never a
-  downgrade, never newer than npm's latest (an unpublished version counts as withdrawn). "Previous version" only goes back. `settings.updates.agents` (`daily` default, `weekly`, `manual`): by itself igor installs only a version out for a day,
+  downgrade, never newer than npm's latest (an unpublished version counts as withdrawn). "Previous version" only goes back. `settings.updates.agents` (`manual` default, `daily`, `weekly`; the update button's "Update automatically" sets `daily`): by itself igor installs only a version out for a day,
   at most once per period, while nothing is busy (checked again right before switching), and leaves a version that failed twice or
   that the owner went back from; "Update" installs the newest at once. Claude Code never updates itself (`DISABLE_UPDATES=1`),
   nor Codex (`check_for_update_on_startup=false`).

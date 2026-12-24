@@ -140,7 +140,7 @@ const defaults: Settings = {
     viewOrigin: '',
   },
   backups: { folder: '' },
-  updates: { agents: 'daily' },
+  updates: { agents: 'manual' },
   owner: { name: '', timezone: '' },
 }
 

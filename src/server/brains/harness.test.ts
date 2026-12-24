@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { updateSettings } from '../config'
+import { paths, rereadSettings, savedSettings, updateSettings, writeAtomic } from '../config'
 import { run, type RunResult } from '../computer/docker'
 import { bus } from '../bus'
 import { openDb } from '../db'
@@ -441,7 +441,11 @@ test('the schedule is a setting', async () => {
   await fresh()
   const t = setup()
   try {
-    assert.equal(t.h.schedule(), 'daily')
+    // without the setting: Manual
+    const { updates: _, ...rest } = savedSettings()
+    writeAtomic(paths.settings, JSON.stringify(rest))
+    rereadSettings()
+    assert.equal(t.h.schedule(), 'manual')
     t.h.setSchedule('weekly')
     assert.equal(t.h.schedule(), 'weekly')
   } finally {

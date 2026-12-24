@@ -10,9 +10,9 @@ import { BrainLogo, ChooseRow, Dot, LoadError, Row, Skeleton, Text, View } from 
 import { LIST } from '../look'
 
 const SCHEDULES: { value: AgentUpdates; label: string }[] = [
+  { value: 'manual', label: 'Manual' },
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
-  { value: 'manual', label: 'Manual' },
 ]
 
 /** `onOpen`: `again` wants a new sign-in from one that's signed in. `updates`: the row of when they update (settings). */

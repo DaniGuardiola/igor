@@ -40,7 +40,7 @@ const brains: BrainStatus[] = [
 function software(name: AgentSoftware['name'], version: string, update: string | null): AgentSoftware {
   return { name, version, update, phase: 'idle', progress: null, error: null, previous: null, checkedAt: new Date().toISOString() }
 }
-let schedule: AgentUpdates = 'daily'
+let schedule: AgentUpdates = 'manual'
 let failNext = false
 
 export const brainById = (id: string) => brains.find((b) => b.id === id)
