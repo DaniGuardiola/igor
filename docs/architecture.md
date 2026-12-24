@@ -242,8 +242,8 @@ Whoever is signed in stays until the new sign-in worked.
 
 - **Claude (default)**: `@anthropic-ai/claude-agent-sdk` `query()` in streaming-input mode on the Mac; the CLI process itself
   runs in the computer. `spawnClaudeCodeProcess` (`brains/claude-spawn.ts`) turns the SDK's spawn into `docker exec -i -u abc -w
-  /config/workspace/<slug> … igor-computer igor-run claude-<thread>-<rand> claude <flags>`: the image's pinned CLI (the SDK's
-  paired version), one process group per session, stopped with `igor-run --kill` (killing the docker client doesn't stop it),
+  /config/workspace/<slug> … igor-computer igor-run claude-<thread>-<rand> claude <flags>`: the version igor chose (see
+  "Claude Code and Codex updates" below), one process group per session, stopped with `igor-run --kill` (killing the docker client doesn't stop it),
   `igor-run --kill-all` once when igor starts, before anything can start there (every igor-run start awaits it). The env is
   translated, not passed through (no Mac HOME/PATH/USER; `HOME=/config`, `CLAUDE_CONFIG_DIR=/config/.claude`,
   `AGENT_BROWSER_SESSION`, `TZ`), without anything that would choose another account or server. Native tools `Bash Read Write
@@ -283,6 +283,20 @@ Whoever is signed in stays until the new sign-in worked.
     OpenAI for at most hourly while somebody looks and twice a day otherwise (a sign-in nobody uses ends after 30 days).
   - A Codex thread belongs to the account it was made with. With another one, the conversation goes on in a new thread that
     starts with the recent messages.
+- **Claude Code and Codex updates** (`brains/harness.ts`, `harness-plan.ts`, `harness-registry.ts`,
+  `computer/runtime/igor-harness`): independent of igor's releases and of the image. Each version is npm-installed into a folder
+  of its own on the `/config` volume (`/config/.igor/harness/<cli>/<version>`, uniform `bin/<cli>`), checked (`--version`, and
+  `codex features list`) before it counts, and switched to with an atomic `current` link; `previous` remembers the one before.
+  Without one the image's `/usr/local/bin/<cli>` runs: the baseline and the fallback. igor-run, the sign-in, `claude auth` and
+  Codex's command all go through `igor-harness bin|exec`. Running processes keep their binary; after a switch idle Claude
+  processes stop and the next turn starts the new one (and its model list). Versions nothing uses are pruned.
+  igor asks npm for the latest of each hourly (and on "Check for updates"), from the Mac. A Claude Code version is offered only
+  if its release manifest (`downloads.claude.ai/claude-code-releases/<v>/manifest.json`, `sdkCompat.testedWrapperVersions`)
+  lists igor's Agent SDK, and never below the SDK's own `claudeCodeVersion`; Codex: npm's latest, not deprecated. Never a
+  downgrade. `settings.updates.agents` (`daily` default, `weekly`, `manual`): by itself igor installs only a version out for a day,
+  at most once per period, while nothing is busy (checked again right before switching), and leaves a version that failed twice or
+  that the owner went back from; "Update" installs the newest at once. Claude Code never updates itself (`DISABLE_UPDATES=1`),
+  nor Codex (`check_for_update_on_startup=false`).
 
 ## Tools (`src/server/tools`)
 

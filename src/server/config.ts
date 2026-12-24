@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { AgentUpdates } from '@shared/types'
 
 // Bun sends requests through the proxy of the environment (http_proxy), also those to this very machine: igor's key
 // and connectors' tokens would go to whoever runs it. A proxy has no part in what stays here.
@@ -66,7 +67,7 @@ export interface Settings {
   publicUrl: string
   /** viewAud: the Access application of the screen's address, when it has one of its own; '' = the same as igor's */
   access: { teamDomain: string; aud: string; viewAud: string }
-  /** Claude Code runs inside the computer (the image's pinned CLI), and keeps its sign-in there */
+  /** Claude Code runs inside the computer (the version igor chose: brains/harness.ts), and keeps its sign-in there */
   claude: { defaultModel: string }
   /** ChatGPT (Codex in the computer; its sign-in stays out of there, in secrets/) */
   codex: { defaultModel: string }
@@ -101,6 +102,8 @@ export interface Settings {
   }
   /** where igor's own backups go (backups/backups.ts); empty = none are made */
   backups: { folder: string }
+  /** agents: when Claude Code and Codex in the computer are updated by themselves (brains/harness.ts) */
+  updates: { agents: AgentUpdates }
   /** who igor works for; empty until onboarding (see owner.ts; "about" lives in shared/USER.md) */
   owner: {
     name: string
@@ -137,6 +140,7 @@ const defaults: Settings = {
     viewOrigin: '',
   },
   backups: { folder: '' },
+  updates: { agents: 'daily' },
   owner: { name: '', timezone: '' },
 }
 

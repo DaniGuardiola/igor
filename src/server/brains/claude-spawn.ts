@@ -2,10 +2,12 @@
 // be stopped for sure), the environment translated for the container, and the owner's API key, if they
 // use one, passed by name only. Pure functions: claude.ts does the spawning.
 import { randomBytes } from 'node:crypto'
-import { IGOR_RUN, USER } from '../computer/docker'
+import { IGOR_RUN, RUNTIME_MOUNT, USER } from '../computer/docker'
 
-/** the image's pinned Claude Code (igor-run maps a bare `claude` to it) */
+/** what the SDK is told to run: only its flags are kept, and igor-run maps a bare `claude` to the version igor chose */
 export const CLAUDE_IN_COMPUTER = '/usr/local/bin/claude'
+/** Claude Code as igor chose it (computer/runtime/igor-harness), for a command of its own */
+export const CLAUDE_COMMAND = [`${RUNTIME_MOUNT}/igor-harness`, 'exec', 'claude']
 export const CLAUDE_CONFIG_DIR = '/config/.claude'
 export const KEY_ENV = 'ANTHROPIC_API_KEY'
 
@@ -73,7 +75,7 @@ export interface ClaudeExec {
 /**
  * What to run in the computer for the SDK's spawn request. The SDK asks for its executable (our
  * CLAUDE_IN_COMPUTER) or, for a script, `node <script>`: either way only the flags are kept, and the
- * image's pinned `claude` runs them under igor-run.
+ * `claude` igor chose runs them under igor-run.
  */
 export function claudeExec(
   spawn: { command: string; args: string[]; env: Record<string, string | undefined> },

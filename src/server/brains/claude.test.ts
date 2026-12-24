@@ -12,7 +12,9 @@ import { paths, writeSecret } from '../config'
 import { kvDelete, openDb } from '../db'
 import type { Services } from '../services'
 import type { ToolContext } from '../tools/types'
+import { bus } from '../bus'
 import { addSilence, createClaudeBrain } from './claude'
+import type { Harness } from './harness'
 import type { AguiEvent } from './types'
 
 const KEY = 'sk-ant-api03-TESTKEYTESTKEYTESTKEY-0123456789_ab'
@@ -148,7 +150,8 @@ test('a turn starts Claude in the computer: a key by name, workspace made once, 
   assert.match(spawn.argv, / -e ANTHROPIC_API_KEY /)
   assert.equal(spawn.keyEnv, KEY, 'the docker CLI got the key in its environment')
   assert.match(spawn.argv, /^--context \S+ exec -i -u abc -w \/config\/workspace\/max /)
-  for (const kv of ['HOME=/config', 'CLAUDE_CONFIG_DIR=/config/.claude', 'DISPLAY=:1', 'AGENT_BROWSER_SESSION=max', 'CLAUDE_CODE_NO_MODEL_FALLBACK=1']) assert.ok(spawn.argv.includes(` -e ${kv} `), kv)
+  for (const kv of ['HOME=/config', 'CLAUDE_CONFIG_DIR=/config/.claude', 'DISPLAY=:1', 'AGENT_BROWSER_SESSION=max', 'CLAUDE_CODE_NO_MODEL_FALLBACK=1', 'DISABLE_UPDATES=1'])
+    assert.ok(spawn.argv.includes(` -e ${kv} `), kv)
   assert.ok(!/ -e (PATH|TMPDIR|SHELL)=/.test(spawn.argv), 'nothing of the Mac')
   assert.match(spawn.argv, / --permission-mode=dontAsk /)
   assert.match(spawn.argv, / --tools=Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,TodoWrite /)
@@ -175,6 +178,23 @@ test('a turn starts Claude in the computer: a key by name, workspace made once, 
   assert.notEqual((again as unknown as { processName: string }).processName, name)
   await again.close()
   await d2
+})
+
+test('Claude Code as igor chose it: asked through igor-harness, its version in the status, a switch told', async () => {
+  signedInAs('sam@example.com')
+  let switched: (() => void) | null = null
+  const software = { name: 'Claude Code', version: '2.1.357', update: null, phase: 'idle', progress: null, error: null, previous: '2.1.337', checkedAt: null } as const
+  const harness = { software: () => software, onSwitch: (cli: string, fn: () => void) => cli === 'claude' && (switched = fn) } as unknown as Harness
+  const brain = createClaudeBrain(services().s, { harness })
+  const st = await brain.status()
+  assert.deepEqual([st.state, st.software], ['ready', software])
+  assert.ok(calls().some((c) => c.argv.endsWith(' /opt/igor/runtime/igor-harness exec claude auth status --json')))
+  assert.ok(!calls().some((c) => c.argv.includes('/usr/local/bin/claude')))
+  const told: string[] = []
+  const off = bus.on((e) => void told.push(e.type))
+  switched!()
+  off()
+  assert.deepEqual(told, ['brains.changed'])
 })
 
 test("when the computer can't run, the turn stops with one clear message and nothing starts", async () => {

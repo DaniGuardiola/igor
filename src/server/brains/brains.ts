@@ -5,16 +5,19 @@ import { logger } from '../log'
 import type { BrainsService, Services } from '../services'
 import { createChatgptBrain } from './chatgpt'
 import { createClaudeBrain } from './claude'
+import { createHarness } from './harness'
 import type { Brain } from './types'
 
 const log = logger('brains')
 
 export function createBrains(s: Services): BrainsService {
+  const harness = createHarness(s)
   const brains: Record<BrainId, Brain> = {
-    claude: createClaudeBrain(s),
-    chatgpt: createChatgptBrain(s),
+    claude: createClaudeBrain(s, { harness }),
+    chatgpt: createChatgptBrain(s, { harness }),
   }
   return {
+    harness,
     get(id: BrainId): Brain {
       const b = brains[id]
       if (!b) throw new Error(`Unknown brain "${id}"`)
@@ -41,6 +44,7 @@ export function createBrains(s: Services): BrainsService {
       )
     },
     async stop() {
+      harness.stop()
       await Promise.allSettled((Object.values(brains) as Brain[]).map((b) => b.stop?.()))
     },
   }

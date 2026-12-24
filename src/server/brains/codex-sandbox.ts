@@ -21,13 +21,19 @@ import {
   type SpawnHandle,
   type ToolBridgeProvisioner,
 } from '@tanstack/ai-sandbox'
-import { IGOR_RUN, killSession, shq, spawnExec } from '../computer/docker'
+import { IGOR_RUN, killSession, RUNTIME_MOUNT, shq, spawnExec } from '../computer/docker'
 import { redact } from '../log'
 
 /** Codex's home in the computer: its sessions and model cache, on the /config volume. (No login: see chatgpt-relay.ts.) */
 export const CODEX_HOME = '/config/.codex'
-/** The image's pinned Codex (never a copy an agent installed into ~/.local/bin). */
+/** The image's own Codex: the one that runs when igor installed none (and the old runtime has no igor-harness yet) */
 export const CODEX_BIN = '/usr/local/bin/codex'
+
+/**
+ * How the adapter's shell command starts Codex: the version igor chose (computer/runtime/igor-harness), never a copy an
+ * agent installed into ~/.local/bin. `override`: a path of its own (tests).
+ */
+export const codexCommand = (override?: string) => (override ? shq(override) : `"$(${RUNTIME_MOUNT}/igor-harness bin codex 2>/dev/null || echo ${CODEX_BIN})"`)
 
 /**
  * How the computer reaches the Mac's loopback. Colima (vz) forwards this address to the Mac's

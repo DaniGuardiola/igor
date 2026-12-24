@@ -75,6 +75,7 @@ async function main() {
   await s.connectors.start()
   s.scheduler.start()
   s.computer.start().catch((e) => log.warn('computer did not start', e))
+  s.brains.harness?.start()
   s.matrix.start().catch((e) => log.error('matrix failed to start', e))
   // one whose brain wasn't ready says hello as soon as it is (and any left waiting from before a restart)
   const hellos = () => void s.agents.sayHellos().catch((err) => log.warn('could not say hello', err))

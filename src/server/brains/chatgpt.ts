@@ -22,9 +22,10 @@ import { sharedPath } from '../shared-folders'
 import type { ToolContext, ToolDef } from '../tools/types'
 import { ChatgptAuth, SignedOut } from './chatgpt-auth'
 import { ChatgptRelay, listModels, type ModelFailure } from './chatgpt-relay'
-import { BRIDGE_HOST, CODEX_BIN, CODEX_HOME, dockerSandbox, RELAY_KEY_ENV, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
+import { BRIDGE_HOST, codexCommand, CODEX_HOME, dockerSandbox, RELAY_KEY_ENV, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
 import { chatgptErrorMessage, classifyOpenai, classifyText, computerDownMessage, WAITING_DETAIL, type BrainErrorClass } from './errors'
 import { recentMessages } from './history'
+import type { Harness } from './harness'
 import type { AguiEvent, Brain, BrainInput, BrainSession, OpenSessionOptions } from './types'
 import { ownerTimezone } from '../owner'
 
@@ -50,7 +51,6 @@ const FALLBACK_MODELS = [
   { id: 'gpt-6-luna', name: 'GPT-6 Luna' },
 ]
 
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 const toml = (s: string) => JSON.stringify(s)
 
 /** Codex's own tools: shell (+ unified exec) on, so it works in the computer like Claude does. */
@@ -129,6 +129,8 @@ export interface ChatgptBrainOptions {
   api?: string
   /** how processes start and stop in the computer, the workspace folder and the codex binary; tests run them locally */
   computer?: { deps?: ComputerProcessDeps; workspace?: (slug: string) => string; codex?: string }
+  /** Codex's updates (its version shows in the status) */
+  harness?: Harness
 }
 
 export function createChatgptBrain(s: Services, o: ChatgptBrainOptions = {}): Brain {
@@ -197,6 +199,7 @@ export function createChatgptBrain(s: Services, o: ChatgptBrainOptions = {}): Br
         account: who && { kind: 'subscription' as const, label: who.label, plan: null, endsAt: null },
         models: health.models ?? FALLBACK_MODELS,
         defaultModel: modelOf(health),
+        ...(o.harness && { software: o.harness.software('codex') }),
       }
       if (!who) return { ...base, state: 'signed_out', detail: auth.ended() ? 'ChatGPT signed igor out.' : null }
       if (health.unusable) return { ...base, state: 'unavailable', detail: chatgptErrorMessage('account', {}) }
@@ -411,7 +414,7 @@ export class ChatgptSession implements BrainSession {
     const adapter = codexText(this.model as never, {
       // never 'host': that would copy the Mac's own Codex login in
       authMode: 'api-key',
-      codexExecutable: q(this.computer.codex ?? CODEX_BIN),
+      codexExecutable: codexCommand(this.computer.codex),
       cwd: this.cwd,
       // the computer is the boundary: Codex's shell and patches act freely inside it
       sandboxMode: 'danger-full-access',

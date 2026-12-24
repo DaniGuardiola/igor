@@ -378,7 +378,30 @@ export interface BrainStatus {
   account: BrainAccount | null
   models: { id: string; name: string }[]
   defaultModel: string
+  /** the program it runs in the computer and its updates (not there for a provider without one) */
+  software?: AgentSoftware
 }
+
+/** Claude Code or Codex in the computer: the version that runs, and a newer one that can be had */
+export interface AgentSoftware {
+  name: 'Claude Code' | 'Codex'
+  /** what new sessions run; null until the computer said */
+  version: string | null
+  /** a newer version that works with igor, to update to; null: none */
+  update: string | null
+  /** checking: looking for updates because somebody asked. failed: the last update didn't work (`error` says why) */
+  phase: 'idle' | 'checking' | 'installing' | 'failed'
+  /** the step of an update in progress */
+  progress: string | null
+  error: string | null
+  /** the version before, to go back to; null: none */
+  previous: string | null
+  /** ISO time of the last look for updates */
+  checkedAt: string | null
+}
+
+/** when igor updates Claude Code and Codex by itself (in a quiet moment); manual: only when asked */
+export type AgentUpdates = 'daily' | 'weekly' | 'manual'
 
 export interface BrainAccount {
   /** subscription: their own plan, signed in on the provider's page. key: an API key, paid by use */

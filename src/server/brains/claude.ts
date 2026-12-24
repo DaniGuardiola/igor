@@ -25,6 +25,7 @@ import { recentMessages } from './history'
 import { igorSdkServer, lookedUp, toolUse } from './claude-mcp'
 import { askClaude, forgetKey, knownAccount, leavePlan, leaving, planEnded, readKey, rememberPlan, saveKey, signOutThere, tryKey, usePlan, type Asked } from './claude-account'
 import { AuthLogin, type LoginProcess } from './claude-login'
+import type { Harness } from './harness'
 import { appendStderr, CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, claudeExec, claudeSessionName, redactTokens, stderrText } from './claude-spawn'
 import { ownerName, ownerTimezone } from '../owner'
 
@@ -81,7 +82,9 @@ export function claudeEnv(): Record<string, string> {
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    // igor updates it (harness.ts); `claude update` mustn't either
     DISABLE_AUTOUPDATER: '1',
+    DISABLE_UPDATES: '1',
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: '150000',
     // Fail fast to igor's health handling instead of retrying an outage for minutes.
     CLAUDE_CODE_MAX_RETRIES: '3',
@@ -123,6 +126,8 @@ interface SignInCtl {
   live: Set<ClaudeSession>
   /** counts up with every change of it: a process that started before has the old one */
   generation(): number
+  /** the same for the version of Claude Code in use (harness.ts) */
+  binary(): number
   /** before a process starts: an account the owner left is really gone */
   settle(): Promise<void>
   /** a turn failed for the sign-in of that generation: what that really is */
@@ -131,13 +136,14 @@ interface SignInCtl {
   works(): void
 }
 
-export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.com' } = {}): Brain {
+export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.com', harness }: { api?: string; harness?: Harness } = {}): Brain {
   // earlier builds kept a token here
   fs.rmSync(path.join(paths.secrets, 'claude-oauth-token'), { force: true })
   const health: Health = { rateLimitedUntil: 0, refused: null, authFailures: 0, auth: null, models: null }
   /** sessions with a live process in the computer (they hold off container updates) */
   const live = new Set<ClaudeSession>()
   let generation = 0
+  let binary = 0
   let busyCheckAdded = false
   /** a live process or a sign-in in the computer holds off container updates (registered on first use) */
   const watchBusy = () => {
@@ -155,6 +161,14 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
     publish()
     return stopped
   }
+
+  // another Claude Code: idle processes stop now, busy ones before their next turn, and the models are asked again
+  harness?.onSwitch('claude', () => {
+    binary++
+    health.models = null
+    void Promise.all([...live].map((session) => session.retireIfIdle()))
+    publish()
+  })
 
   let signingOut: Promise<boolean> | null = null
   /** signs Claude Code out once the owner left its account; false when that has to wait */
@@ -240,6 +254,7 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
   const ctl: SignInCtl = {
     live,
     generation: () => generation,
+    binary: () => binary,
     async settle() {
       if (!(await settle()) && !readKey()) throw new Error('Claude couldn’t be signed out of the account you left.')
     },
@@ -270,7 +285,14 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
     async status(): Promise<BrainStatus> {
       const state = health.refused ? 'out' : await ask()
       const account = state === 'out' ? null : knownAccount()
-      const base = { id: 'claude' as const, name: 'Claude', account, models: health.models ?? FALLBACK_MODELS, defaultModel: settings().claude.defaultModel }
+      const base = {
+        id: 'claude' as const,
+        name: 'Claude',
+        account,
+        models: health.models ?? FALLBACK_MODELS,
+        defaultModel: settings().claude.defaultModel,
+        ...(harness && { software: harness.software('claude') }),
+      }
       if (state === 'out') return { ...base, state: 'signed_out', detail: health.refused ?? (planEnded() ? 'Your Claude sign-in ended.' : SIGNED_OUT) }
       if (state === 'missing') return { ...base, state: 'unavailable', detail: 'The computer needs an update.' }
       if (state === 'waiting') return { ...base, state: 'waiting', detail: WAITING_DETAIL }
@@ -343,6 +365,8 @@ export class ClaudeSession implements BrainSession {
   private key: string | null = null
   /** which sign-in the live process has */
   generation = -1
+  /** which version of Claude Code it runs */
+  binary = -1
   /** the context of the run in progress (igor's tools run with it) */
   private runCtx: import('../tools/types').ToolContext | null = null
   /** messages steered in while the turn was still getting the computer ready */
@@ -420,7 +444,7 @@ export class ClaudeSession implements BrainSession {
     const search = later.size > 0
     const native = search ? [...NATIVE_TOOLS, 'ToolSearch'] : NATIVE_TOOLS
     const options: Options = {
-      // the image's pinned CLI, started by spawnProcess inside the computer (never on the Mac)
+      // a name only: spawnProcess starts the Claude Code igor chose inside the computer (never on the Mac)
       pathToClaudeCodeExecutable: CLAUDE_IN_COMPUTER,
       env: { ...claudeEnv(), ENABLE_TOOL_SEARCH: String(search) },
       cwd: this.cwd,
@@ -462,6 +486,7 @@ export class ClaudeSession implements BrainSession {
    */
   private spawnProcess(o: SpawnOptions): SpawnedProcess {
     this.generation = this.signIn.generation()
+    this.binary = this.signIn.binary()
     const key = (this.key = readKey())
     const session = claudeSessionName(this.opts.threadId)
     const plan = claudeExec(o, { session, cwd: this.cwd, key, tz: ownerTimezone(), browserSession: this.browserSession })
@@ -635,8 +660,8 @@ export class ClaudeSession implements BrainSession {
       if (this.closed) setupError = runError(this.model, 'This Claude session was closed.', 'closed')
       else if (this.turn) setupError = runError(this.model, 'Claude is still busy with the previous turn.', 'busy')
       else {
-        // signed out or in again since this process started: it has the old account
-        if (this.q && !this.current) await this.stopProcess()
+        // signed out or in again since this process started: it has the old account. Or it runs the Claude Code before.
+        if (this.q && (!this.current || this.binary !== this.signIn.binary())) await this.stopProcess()
         if (!this.q) {
           // a new process: the computer must be up (started now if it isn't) and the workspace there
           this.preparing = []
@@ -865,7 +890,7 @@ export class ClaudeSession implements BrainSession {
     }
   }
 
-  /** the sign-in changed: stop the process now if no turn is using it (the next turn starts a new one) */
+  /** the sign-in (or Claude Code) changed: stop the process now if no turn is using it (the next turn starts a new one) */
   async retireIfIdle(): Promise<void> {
     if (this.closed || this.turn || this.preparing || !this.q) return
     await this.stopProcess()
@@ -894,7 +919,7 @@ export class ClaudeSession implements BrainSession {
           const id = m.resolvedModel && m.resolvedModel.startsWith('claude-') ? m.resolvedModel : m.value
           return { id, name: modelName(id, m.displayName || m.value) }
         })
-      if (models.length && this.current) this.health.models = dedupeModels(models)
+      if (models.length && this.current && this.binary === this.signIn.binary()) this.health.models = dedupeModels(models)
     } catch (e) {
       log.debug('could not list Claude models', e)
     }

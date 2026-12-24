@@ -196,6 +196,8 @@ export interface ConversationService {
 export interface BrainsService {
   get(id: BrainId): Brain
   status(): Promise<BrainStatus[]>
+  /** updates of Claude Code and Codex in the computer (not there in builds without a computer) */
+  harness?: import('./brains/harness').Harness
   /** stop the brains' background work (sign-ins, checks); shutdown */
   stop(): Promise<void>
 }

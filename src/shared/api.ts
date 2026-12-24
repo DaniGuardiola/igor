@@ -308,6 +308,12 @@ export interface UploadedFile {
  * DELETE /api/brains/:id/login              → { ok: true }      (cancels it)
  * POST   /api/brains/:id/logout             → BrainStatus
  * PUT    /api/brains/claude/key  { key: string } → BrainStatus  (an API key instead of a plan; tried first, never sent back)
+ * POST   /api/brains/check                  → BrainStatus[]    (looks for updates of Claude Code and Codex now; `software` says what's there)
+ * POST   /api/brains/:id/update             → BrainStatus      (installs `software.update` and uses it; returns once it started, brains.changed
+ *                                                                says how it goes; 409 { error } when there's none or one is running)
+ * POST   /api/brains/:id/rollback           → BrainStatus      (back to `software.previous`; 409 { error } when there's none)
+ * GET    /api/brains/updates                → { schedule: AgentUpdates }  (when igor updates them by itself, in a quiet moment)
+ * PUT    /api/brains/updates  { schedule: AgentUpdates } → { schedule: AgentUpdates }
  *
  * GET    /api/matrix/accounts               → MatrixAccount[]
  * GET    /api/matrix/setup                  → MatrixSetup      (adding an account for an assistant, step by step)

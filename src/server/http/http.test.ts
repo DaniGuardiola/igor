@@ -17,7 +17,8 @@ import { noKeyError, unauthorizedPage } from './unauthorized'
 import { signInLink, takeCode } from './sign-in-link'
 import { openStreams } from './sse'
 import { pushKey } from '../push'
-import type { Agent, ThreadEvent } from '@shared/types'
+import type { Agent, AgentUpdates, ThreadEvent } from '@shared/types'
+import { HarnessError, type Harness } from '../brains/harness'
 
 const TEAM = 'https://team.example.cloudflareaccess.com'
 const AUD = 'test-aud'
@@ -728,6 +729,39 @@ test('stubs for approvals, connectors, brains, computer and takeovers answer sen
   assert.equal((await api('GET', '/api/takeovers/x')).status, 404)
   assert.equal((await api('GET', '/api/nope')).status, 404)
   assert.equal((await api('GET', '/computer/')).status, 404, 'the live view is on its own host')
+})
+
+test('Claude Code and Codex updates: looking, updating, going back, and when', async () => {
+  assert.equal((await api('POST', '/api/brains/check')).status, 404, 'a build without a computer has none')
+  const called: string[] = []
+  let schedule: AgentUpdates = 'daily'
+  k.s.brains.harness = {
+    check: async () => void called.push('check'),
+    update: async (cli: string) => {
+      called.push(`update ${cli}`)
+      if (cli === 'codex') throw new HarnessError('There’s no update.')
+    },
+    rollback: async (cli: string) => void called.push(`rollback ${cli}`),
+    schedule: () => schedule,
+    setSchedule: (to: AgentUpdates) => void (schedule = to),
+  } as unknown as Harness
+  try {
+    assert.equal((await api('POST', '/api/brains/check')).json.length, 2)
+    assert.equal((await api('POST', '/api/brains/claude/update')).json.id, 'claude')
+    const none = await api('POST', '/api/brains/chatgpt/update')
+    assert.deepEqual([none.status, none.json.error], [409, 'There’s no update.'])
+    assert.equal((await api('POST', '/api/brains/chatgpt/rollback')).status, 200)
+    assert.equal((await api('POST', '/api/brains/gemini/update')).status, 404)
+    assert.deepEqual(called, ['check', 'update claude', 'update codex', 'rollback codex'])
+    assert.deepEqual((await api('GET', '/api/brains/updates')).json, { schedule: 'daily' })
+    assert.equal((await api('PUT', '/api/brains/updates', { schedule: 'hourly' })).status, 400)
+    assert.deepEqual((await api('PUT', '/api/brains/updates', { schedule: 'manual' })).json, { schedule: 'manual' })
+    assert.equal(schedule, 'manual')
+    // only with igor's key
+    assert.equal((await api('PUT', '/api/brains/updates', { schedule: 'daily' }, { 'x-igor-key': '' })).status, 401)
+  } finally {
+    delete k.s.brains.harness
+  }
 })
 
 test('avatars and the web app are served', async () => {

@@ -2,13 +2,14 @@
 // provider's commands run on this Mac through fixtures/local-computer.ts.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { toolDefinition } from '@tanstack/ai'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
-import { BRIDGE_BIND, BRIDGE_HOST, dockerSandbox, harnessArgv, hideBearer, loopbackBridgeProvisioner, sessionName } from './codex-sandbox'
+import { BRIDGE_BIND, BRIDGE_HOST, codexCommand, dockerSandbox, harnessArgv, hideBearer, loopbackBridgeProvisioner, sessionName } from './codex-sandbox'
 import { localComputer } from './fixtures/local-computer'
 
 const echo = toolDefinition({ name: 'echo', description: 'echo', inputSchema: { type: 'object', properties: {} } }).server(async () => 'hi')
@@ -68,6 +69,25 @@ test('hideBearer moves the bridge token out of the command line into an env var'
   assert.match(r.command, /--config 'mcp_servers\.tanstack\.bearer_token_env_var="IGOR_BRIDGE_TOKEN"'/)
   assert.match(r.command, /--config 'x=1'$/)
   assert.deepEqual(hideBearer('echo hi'), { command: 'echo hi', secretEnv: {} })
+})
+
+test('Codex is the version igor chose (the image’s when there is no igor-harness yet), or a path of its own', () => {
+  const cmd = codexCommand()
+  assert.equal(cmd, '"$(/opt/igor/runtime/igor-harness bin codex 2>/dev/null || echo /usr/local/bin/codex)"')
+  assert.equal(codexCommand("/tmp/fake codex's"), `'/tmp/fake codex'\\''s'`)
+  // what that shell says, with the runtime here and a version installed
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-codex-cmd-'))
+  try {
+    const root = path.join(dir, 'root')
+    fs.mkdirSync(path.join(root, 'codex/0.180.0/bin'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'codex/0.180.0/bin/codex'), '#!/bin/sh\necho "installed $*"\n', { mode: 0o755 })
+    fs.symlinkSync('0.180.0', path.join(root, 'codex/current'))
+    const here = cmd.replace('/opt/igor/runtime', path.join(import.meta.dirname, '../../../computer/runtime'))
+    const r = spawnSync('bash', ['-c', `${here} exec --experimental-json`], { env: { ...process.env, IGOR_HARNESS_ROOT: root }, encoding: 'utf8' })
+    assert.equal(r.stdout.trim(), 'installed exec --experimental-json')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('harness argv: igor-run with the session, creating and entering the cwd first', () => {

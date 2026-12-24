@@ -7,7 +7,7 @@ import { paths, readSecret, writeSecret } from '../config'
 import { computerAbsent, exec } from '../computer/docker'
 import { kvDelete, kvGet, kvSet } from '../db'
 import { logger } from '../log'
-import { CLAUDE_CONFIG_DIR, CLAUDE_IN_COMPUTER, KEY_ENV, redactTokens } from './claude-spawn'
+import { CLAUDE_COMMAND, CLAUDE_CONFIG_DIR, KEY_ENV, redactTokens } from './claude-spawn'
 
 const log = logger('claude')
 
@@ -56,7 +56,7 @@ export function knownAccount(): BrainAccount | null {
 export type Asked = { state: 'in' | 'out' | 'missing' | 'waiting' | 'silent'; plan: BrainAccount | null }
 
 const claudeAuth = (args: string[], key: string | null, timeoutMs: number) =>
-  exec([CLAUDE_IN_COMPUTER, 'auth', ...args, '--json'], { timeoutMs, cwd: '/config', env: { CLAUDE_CONFIG_DIR }, secretEnv: key ? { [KEY_ENV]: key } : undefined })
+  exec([...CLAUDE_COMMAND, 'auth', ...args, '--json'], { timeoutMs, cwd: '/config', env: { CLAUDE_CONFIG_DIR }, secretEnv: key ? { [KEY_ENV]: key } : undefined })
 
 /** Asks Claude Code in the computer who is signed in (with a key: only whether it's there, it takes any key for a good one). */
 export async function askClaude(key: string | null): Promise<Asked> {
