@@ -1,5 +1,5 @@
 // The providers. Signing in: the page "comes back" after 6 s; from another device, anything with a # (Claude) or a :// (ChatGPT) is right.
-// Claude Code has an update waiting: it downloads for 4 s, checks for 2, and works (POST /__mock/software/fail: it fails once).
+// Claude Code has an update waiting: it downloads for 4 s, is tested for 2, and works (POST /__mock/software/fail: it fails once).
 import type { Hono } from 'hono'
 import type { BrainLogin } from '../../../shared/api'
 import type { AgentSoftware, AgentUpdates, BrainId, BrainStatus } from '../../../shared/types'
@@ -129,7 +129,7 @@ export function brainRoutes(app: Hono) {
     Object.assign(sw, { phase: 'installing', progress: 'Downloading', error: null })
     const step = (patch: Partial<AgentSoftware>) => (Object.assign(sw, patch), appEvent({ type: 'brains.changed' }))
     void sleep(4_000).then(async () => {
-      step({ progress: 'Checking' })
+      step({ progress: 'Testing' })
       await sleep(2_000)
       if (failNext) {
         failNext = false
@@ -144,7 +144,8 @@ export function brainRoutes(app: Hono) {
     const sw = b.software!
     await sleep(800)
     if (!sw.previous) return c.json({ error: 'There’s no previous version.' }, 409)
-    Object.assign(sw, { version: sw.previous, previous: sw.version, update: sw.version })
+    // what it went back from is the update again, not a previous version (as the server says)
+    Object.assign(sw, { version: sw.previous, previous: null, update: sw.version })
     appEvent({ type: 'brains.changed' })
     return c.json(b)
   })

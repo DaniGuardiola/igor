@@ -13,8 +13,8 @@ interface Asked {
   onConnected?: () => void
 }
 
-/** `onConnected`: when it's connected, and only then */
-export function useProviderDialog(): [dialog: ReactNode, open: (b: BrainStatus, more?: { again?: boolean; onConnected?: () => void }) => void] {
+/** `onConnected`: when it's connected, and only then. `software`: the dialog also shows what it runs (Settings → Providers). */
+export function useProviderDialog({ software = false }: { software?: boolean } = {}): [dialog: ReactNode, open: (b: BrainStatus, more?: { again?: boolean; onConnected?: () => void }) => void] {
   const qc = useQueryClient()
   const brains = useBrains().data
   const [asked, setAsked] = useState<Asked | null>(null)
@@ -24,7 +24,10 @@ export function useProviderDialog(): [dialog: ReactNode, open: (b: BrainStatus, 
     if (now && isConnected(now)) asked?.onConnected?.()
     setAsked(null)
   }
-  return [asked && brain ? <ProviderDialog brain={brain} again={asked.again} onClose={close} /> : null, (b, { again = false, onConnected } = {}) => setAsked({ id: b.id, again, onConnected })]
+  return [
+    asked && brain ? <ProviderDialog brain={brain} again={asked.again} software={software} onClose={close} /> : null,
+    (b, { again = false, onConnected } = {}) => setAsked({ id: b.id, again, onConnected }),
+  ]
 }
 
 /** `name`: the assistant's it's for. `onAdded`: there's a new account (also when the dialog is closed before it says so) */

@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api, humanError } from '@client/api'
 import { host } from '@client/host'
-import { keys, storeBrain } from '@client/queries'
+import { keys, storeBrain, useBrains } from '@client/queries'
 import type { BrainStatus } from '@shared/types'
 import { Appear, Button, Confirm, Text, View } from '@ui'
 import { RefreshCw } from '@ui/icons'
@@ -25,6 +25,11 @@ export function Software({ brain }: { brain: BrainStatus }) {
     onError: (e) => host.error(humanError(e)),
   })
   const installing = sw?.phase === 'installing' || update.isPending
+  // one update at a time
+  const another = useBrains().data?.some((b) => b.id !== brain.id && b.software?.phase === 'installing')
+  // what the server says now replaces what an earlier press said
+  const { reset } = update
+  useEffect(() => reset(), [sw?.phase, sw?.update, sw?.version, reset])
   // brains.changed says how it goes; this covers a missed one
   useEffect(() => {
     if (!installing) return
@@ -37,13 +42,24 @@ export function Software({ brain }: { brain: BrainStatus }) {
     <View className="mt-4 w-full items-center gap-3">
       <View className="flex-row items-center gap-1">
         <Text className="text-[13px] text-muted-foreground">{`${sw.name} ${sw.version}`}</Text>
-        <Button variant="quiet" size="icon-xs" icon={RefreshCw} label="Check for updates" loading={sw.phase === 'checking' || check.isPending} disabled={installing} onPress={() => check.mutate()} />
+        <Button
+          variant="quiet"
+          size="icon-xs"
+          icon={RefreshCw}
+          label="Check for updates"
+          loading={sw.phase === 'checking' || check.isPending}
+          disabled={installing}
+          onPress={() => {
+            update.reset()
+            check.mutate()
+          }}
+        />
       </View>
       {installing ? (
         <Waiting>{sw.progress ?? 'Updating'}</Waiting>
       ) : sw.update ? (
         <Appear>
-          <Button variant="outline" size="sm" onPress={() => update.mutate()}>
+          <Button variant="outline" size="sm" disabled={another} onPress={() => update.mutate()}>
             {`Update to ${sw.update}`}
           </Button>
         </Appear>

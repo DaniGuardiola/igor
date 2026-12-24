@@ -23,8 +23,8 @@ const PASTE: Record<BrainId, { detail: string; placeholder: string }> = {
 /** it should have come back by itself (igor opened over SSH, say) */
 const ADDRESS = { detail: 'Paste its address here.', placeholder: 'http://localhost…' }
 
-/** `again`: somebody is signed in already, and what's wanted is another account. */
-export function ConnectProvider({ brain, again = false, onDone }: { brain: BrainStatus; again?: boolean; onDone: () => void }) {
+/** `again`: somebody is signed in already, and what's wanted is another account. `software`: what it runs, and its updates (settings). */
+export function ConnectProvider({ brain, again = false, software = false, onDone }: { brain: BrainStatus; again?: boolean; software?: boolean; onDone: () => void }) {
   const qc = useQueryClient()
   const computer = useComputerSetup()
   const [on, setOn] = useState(again || !isConnected(brain))
@@ -80,7 +80,7 @@ export function ConnectProvider({ brain, again = false, onDone }: { brain: Brain
                 <Button variant="quiet" size="sm" loading={signOut.isPending} onPress={() => signOut.mutate()}>
                   Sign out
                 </Button>
-                <Software brain={brain} />
+                {software ? <Software brain={brain} /> : null}
               </>
             )}
           </Connected>

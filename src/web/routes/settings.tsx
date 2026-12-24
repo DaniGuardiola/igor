@@ -101,7 +101,7 @@ function List() {
 }
 
 function ProvidersPage() {
-  const [dialog, open] = useProviderDialog()
+  const [dialog, open] = useProviderDialog({ software: true })
   return (
     <>
       <Providers updates onOpen={(b, again) => open(b, { again })} />

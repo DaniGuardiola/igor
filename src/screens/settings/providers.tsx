@@ -55,7 +55,7 @@ function Updates() {
   if (!schedule.data) return null
   return (
     <View className={`mt-4 ${LIST}`}>
-      <ChooseRow title="Updates" value={set.variables ?? schedule.data.schedule} options={SCHEDULES} onChange={(to) => set.mutate(to)} />
+      <ChooseRow title="Updates" value={set.isPending ? set.variables : schedule.data.schedule} options={SCHEDULES} onChange={(to) => set.mutate(to)} />
     </View>
   )
 }
