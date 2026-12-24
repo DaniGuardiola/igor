@@ -1,5 +1,6 @@
 // What an assistant's last session opened with: the system prompt, the tools, the index of their notes. For when you want to
 // know why they did something.
+import { modelLabel } from '@shared/models'
 import type { AgentDetail } from '@shared/api'
 import type { AgentSeenTool } from '@shared/types'
 import { humanError } from '@client/api'
@@ -18,7 +19,7 @@ export function Sees({ detail: { agent } }: { detail: AgentDetail }) {
   const s = sees.data
   if (!s) return sees.error ? <LoadError text={humanError(sees.error)} onRetry={() => void sees.refetch()} loading={sees.isFetching} /> : <Skeleton className="mt-4 h-96 rounded-2xl" />
   const brain = brains?.find((b) => b.id === s.brain)
-  const model = brain?.models.find((m) => m.id === s.model)?.name ?? s.model
+  const model = s.model && modelLabel(brain?.models, s.model)
   return (
     <>
       <Text className={`pt-4 pb-2 ${QUIET}`}>{s.openedAt ? [formatRelative(s.openedAt), brain?.name, model].filter(Boolean).join(' · ') : 'Nothing yet'}</Text>

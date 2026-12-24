@@ -8,6 +8,7 @@ import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort } f
 import { AGENT_NAME_MAX, type AgentAvatarOption, type CreateAgentInput, type UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
+import { claudeDefaultModel } from '../brains/claude'
 import { paths, settings, writeAtomic } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
@@ -376,7 +377,7 @@ export function createAgents(s: Services): AgentsService {
     if (input.name !== undefined && !input.name.trim()) throw new Error('The agent needs a name.')
   }
 
-  const defaultModel = (brain: BrainId) => (brain === 'chatgpt' ? settings().codex.defaultModel : settings().claude.defaultModel)
+  const defaultModel = (brain: BrainId) => (brain === 'chatgpt' ? settings().codex.defaultModel : claudeDefaultModel())
 
   async function readyConnectors(): Promise<string[]> {
     try {

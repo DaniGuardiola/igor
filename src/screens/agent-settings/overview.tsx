@@ -1,4 +1,5 @@
 // An assistant's settings: who they are, changed right there, and a row for everything else with how it is now.
+import { modelLabel } from '@shared/models'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { AGENT_NAME_MAX, type AgentDetail } from '@shared/api'
@@ -37,7 +38,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
         <Row href={`${base}/provider`} icon={<RowIcon of={Sparkles} />} title="Provider">
           <View className="min-w-0 shrink flex-row items-center gap-2">
             <BrainLogo id={agent.brain} className="size-4 shrink-0" />
-            <Text className={`min-w-0 shrink truncate ${VALUE}`}>{brain?.models.find((m) => m.id === agent.model)?.name ?? agent.model}</Text>
+            <Text className={`min-w-0 shrink truncate ${VALUE}`}>{modelLabel(brain?.models, agent.model)}</Text>
           </View>
         </Row>
         <Row href={`${base}/asks`} icon={<RowIcon of={ShieldQuestion} />} title="Asks first">

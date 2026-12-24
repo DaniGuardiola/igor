@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { query, type ModelInfo, type Options, type Query, type SDKMessage, type SDKUserMessage, type SpawnOptions, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk'
 import { translateSdkStream, type AgentSdkMessage } from '@tanstack/ai-claude-code'
+import { defaultFrom, modelName } from '@shared/models'
 import type { BrainStatus } from '@shared/types'
 import { bus } from '../bus'
 import { paths, settings } from '../config'
@@ -237,6 +238,7 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
   // earlier builds kept a token here
   fs.rmSync(path.join(paths.secrets, 'claude-oauth-token'), { force: true })
   const health: Health = { rateLimitedUntil: 0, refused: null, authFailures: 0, auth: null, models: null }
+  listed = health
   /** sessions with a live process in the computer (they hold off container updates) */
   const live = new Set<ClaudeSession>()
   let generation = 0
@@ -419,7 +421,7 @@ export function createClaudeBrain(s: Services, { api = 'https://api.anthropic.co
         name: 'Claude',
         account,
         models: health.models ?? FALLBACK_MODELS,
-        defaultModel: settings().claude.defaultModel,
+        defaultModel: claudeDefaultModel(),
         ...(harness && { software: harness.software('claude') }),
       }
       if (state === 'out') return { ...base, state: 'signed_out', detail: health.refused ?? (planEnded() ? 'Your Claude sign-in ended.' : SIGNED_OUT) }
@@ -1023,13 +1025,12 @@ export class ClaudeSession implements BrainSession {
   }
 }
 
-/** "Claude Opus 5.5" for claude-opus-5-5 (Claude Code says just "Opus"); anything else by its own name */
-export function modelName(id: string, shown: string): string {
-  const m = id.match(/^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?=$|[-[@])/)
-  if (!m) return shown
-  const long = id.endsWith('[1m]') ? ' (1M context)' : ''
-  return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${long}`
-}
+export { modelName }
+
+/** the model a new assistant gets: the setting while Claude Code lists it, otherwise its newest */
+export const claudeDefaultModel = () => defaultFrom(listed?.models ?? FALLBACK_MODELS, settings().claude.defaultModel)
+/** the brain's health, for claudeDefaultModel (one Claude brain a process) */
+let listed: { models: Model[] | null } | null = null
 
 function dedupeModels(models: Model[]) {
   const seen = new Set<string>()

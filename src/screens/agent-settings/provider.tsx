@@ -1,4 +1,5 @@
 // Whose models an assistant thinks with. One that isn't connected is connected first, and only then it's theirs.
+import { modelLabel } from '@shared/models'
 import type { AgentDetail } from '@shared/api'
 import type { BrainStatus, Effort } from '@shared/types'
 import { humanError } from '@client/api'
@@ -47,7 +48,7 @@ export function Provider({ detail: { agent }, onConnect }: { detail: AgentDetail
           label="Model"
           value={agent.model}
           onChange={(model) => save.mutate({ model })}
-          options={models.some((m) => m.value === agent.model) ? models : [...models, { value: agent.model, label: agent.model }]}
+          options={models.some((m) => m.value === agent.model) ? models : [...models, { value: agent.model, label: modelLabel(brain?.models, agent.model) }]}
         />
       </Section>
       <Section title="Effort">
