@@ -212,6 +212,10 @@ export interface ConversationService {
   handOver(callThreadId: string, runId: string, what: { title: string; brief: string }): Promise<void>
   /** No more work on what was handed over. Whether there was any */
   dropHandedOver(callThreadId: string): Promise<boolean>
+  /** the turn of its main chat that is at something from a call, this one or the one before */
+  workFor(callThreadId: string): string | null
+  /** something told in a call that is part of an answer in the chat, too: they had typed as well */
+  isAlsoWritten(messageId: string): boolean
   isRunning(threadId: string): boolean
   /** is any assistant working, in any thread? */
   anyRunning(): boolean

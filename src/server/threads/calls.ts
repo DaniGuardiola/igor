@@ -6,6 +6,7 @@ import { recentMessages } from '../brains/history'
 import { ownerTimezone } from '../owner'
 import type { Services } from '../services'
 import { shortDay, localParts } from '../scheduler/time'
+import { oneSaid } from './quoted'
 import { clip, visibleText } from './visible'
 
 type Threads = Pick<Services, 'threads'>
@@ -46,7 +47,7 @@ function linesOfCalls(s: Threads, mainThreadId: string, after: string): { lines:
     )
     .all(mainThreadId, after) as { id: string }[]
   const all = rows.map((r) => s.threads.findMessage(r.id)!)
-  return { lines: all.flatMap((m) => (said(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${said(m)}`] : [])), at: all.at(-1)?.createdAt ?? after }
+  return { lines: all.flatMap((m) => (said(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}`] : [])), at: all.at(-1)?.createdAt ?? after }
 }
 
 /** For a turn in the main chat: what was said in its calls since the one before. `isOn`: there is one now */
@@ -70,7 +71,7 @@ export function chatBefore(s: Threads, mainThreadId: string, callThreadId: strin
   const all = recentMessages(s.threads, mainThreadId, { forCall: true })
   if (!kvGet(key(callThreadId))) kvSet(key(callThreadId), s.threads.messages(mainThreadId, { limit: 1 }).messages.at(-1)?.createdAt ?? new Date(0).toISOString())
   return lastOf(
-    all.map((m) => `(${when(m.at)}) ${m.isCall ? '' : m.role === 'user' ? 'Them: ' : 'You: '}${m.text}`),
+    all.map((m) => `(${when(m.at)}) ${m.isCall ? '' : m.role === 'user' ? 'Them: ' : 'You: '}${m.isCall ? m.text : oneSaid(m.text)}`),
     BEFORE,
   ).join('\n\n')
 }
@@ -85,10 +86,10 @@ export function inChat(s: Threads, callThreadId: string, mainThreadId: string): 
     // what it sent there itself it knows
     .messages.filter((m) => m.taskId !== callThreadId && !m.fromAgent && (visibleText(m.parts) || files(m.parts).length) && !heard.has(visibleText(m.parts)))
   const lines = [
-    ...told.map((m) => ({ at: m.createdAt, text: `You told them, here in the call: ${said(m)}` })),
+    ...told.map((m) => ({ at: m.createdAt, text: `You told them, here in the call: ${oneSaid(said(m))}` })),
     ...chat.map((m) => ({
       at: m.createdAt,
-      text: `${m.role === 'user' ? 'They wrote in the chat' : m.role === 'assistant' ? 'You wrote in the chat' : 'igor wrote in the chat'}: ${clip([visibleText(m.parts), ...files(m.parts)].filter(Boolean).join(' '), 2_000)}`,
+      text: `${m.role === 'user' ? 'They wrote in the chat' : m.role === 'assistant' ? 'You wrote in the chat' : 'igor wrote in the chat'}: ${oneSaid(clip([visibleText(m.parts), ...files(m.parts)].filter(Boolean).join(' '), 2_000))}`,
     })),
   ].sort((a, b) => a.at.localeCompare(b.at))
   if (!lines.length) return NOTHING

@@ -63,6 +63,9 @@ const features = (onlyLooks = false) => ({
   ...Object.fromEntries(FEATURES_OFF.map((f) => [`features.${f}`, 'false'])),
 })
 
+/** Without a shell it still patches files. In a call it only looks. */
+export const sandboxOf = (onlyLooks = false) => (onlyLooks ? 'read-only' : 'danger-full-access')
+
 export function codexConfig(o: { effort: Effort; instructionsFile: string; relay: { port: number; search: boolean }; /** a call: no shell */ onlyLooks?: boolean }): Record<string, string> {
   const url = `http://${BRIDGE_HOST}:${o.relay.port}/v1`
   const provider = [
@@ -88,6 +91,8 @@ export function codexConfig(o: { effort: Effort; instructionsFile: string; relay
     check_for_update_on_startup: 'false',
     'mcp_servers.tanstack.tool_timeout_sec': String(TOOL_TIMEOUT_SEC),
     'mcp_servers.tanstack.startup_timeout_sec': '30',
+    // read-only, Codex would ask about igor's tools, and nobody answers there: igor asks itself
+    ...(o.onlyLooks && { 'mcp_servers.tanstack.default_tools_approval_mode': '"approve"' }),
   }
 }
 
@@ -422,7 +427,7 @@ export class ChatgptSession implements BrainSession {
       codexExecutable: codexCommand(this.computer.codex),
       cwd: this.cwd,
       // the computer is the boundary: Codex's shell and patches act freely inside it
-      sandboxMode: 'danger-full-access',
+      sandboxMode: sandboxOf(this.opts.onlyLooks),
       approvalPolicy: 'never',
       skipGitRepoCheck: true,
       webSearchMode: 'live',

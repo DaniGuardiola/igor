@@ -1,7 +1,7 @@
 import { usePreventRemove } from 'expo-router'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, View as RNView } from 'react-native'
-import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
+import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
 import { useConnection } from '@client/connection'
@@ -25,6 +25,8 @@ interface PageProps {
   actions?: ReactNode
   /** Back is something else here */
   leave?: { icon: IconType; label: string }
+  /** it stays at its end while more comes, unless they scroll up */
+  follows?: boolean
   children: ReactNode
 }
 
@@ -66,8 +68,10 @@ export function Screen({ title, detail, icon, actions, leave, children }: PagePr
 const Under = createContext<(bar: ReactNode) => void>(() => {})
 
 /** What scrolls: one column, and the keyboard never over what's typed in. */
-export function Body({ children, className }: { children: ReactNode; className?: string }) {
+export function Body({ children, className, follows }: { children: ReactNode; className?: string; follows?: boolean }) {
   const insets = useSafeAreaInsets()
+  const scroller = useRef<KeyboardAwareScrollViewRef>(null)
+  const isAtEnd = useRef(true)
   const [bar, setBar] = useState<ReactNode>(null)
   return (
     <Under value={setBar}>
@@ -77,6 +81,13 @@ export function Body({ children, className }: { children: ReactNode; className?:
         contentContainerStyle={{ paddingBottom: bar ? 24 : insets.bottom + 24 }}
         bottomOffset={bar ? 88 : 24}
         keyboardShouldPersistTaps="handled"
+        ref={scroller}
+        onScrollEndDrag={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          isAtEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - 80
+        }}
+        onContentSizeChange={() => {
+          if (follows && isAtEnd.current) scroller.current?.scrollToEnd()
+        }}
       >
         {children}
       </Scrolling>
@@ -91,9 +102,9 @@ export function Body({ children, className }: { children: ReactNode; className?:
   )
 }
 
-export const Page = ({ children, ...bar }: PageProps) => (
+export const Page = ({ children, follows, ...bar }: PageProps) => (
   <Screen {...bar}>
-    <Body>{children}</Body>
+    <Body follows={follows}>{children}</Body>
   </Screen>
 )
 

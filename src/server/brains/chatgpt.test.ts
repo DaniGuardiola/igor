@@ -21,7 +21,7 @@ process.env.OPENAI_API_KEY = 'sk-should-not-leak'
 const { openDb } = await import('../db')
 const { createTools } = await import('../tools/registry')
 const { createApprovals } = await import('../tools/approvals')
-const { createChatgptBrain, codexConfig } = await import('./chatgpt')
+const { createChatgptBrain, codexConfig, sandboxOf } = await import('./chatgpt')
 
 openDb()
 const agent = testAgent()
@@ -352,4 +352,7 @@ test('codex config: shell and unified exec on; apps, plugins, memories off; no A
   // on the phone it only looks: no shell of its own
   const call = codexConfig({ effort: 'low', instructionsFile: '/x/y.md', relay: { port: 5, search: true }, onlyLooks: true })
   assert.deepEqual([call['features.shell_tool'], call['features.unified_exec']], ['false', 'false'])
+  // … nor its patches, and igor's own tools still work
+  assert.deepEqual([sandboxOf(true), sandboxOf()], ['read-only', 'danger-full-access'])
+  assert.deepEqual([call['mcp_servers.tanstack.default_tools_approval_mode'], c['mcp_servers.tanstack.default_tools_approval_mode']], ['"approve"', undefined])
 })

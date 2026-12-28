@@ -1,5 +1,6 @@
 import type { Message } from '@shared/types'
 import type { ThreadsService } from '../services'
+import { oneSaid } from '../threads/quoted'
 
 const LIMIT = 30
 /** a conversation that got too long starts over with this: one long message must not fill it again */
@@ -13,19 +14,19 @@ const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.te
 
 /** What was said in a call, as the chat it was in remembers it. */
 function said(threads: Threads, callThreadId: string): string {
-  const lines = threads.messages(callThreadId, { limit: CALL }).messages.flatMap((m) => (m.role !== 'system' && textOf(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${textOf(m)}`] : []))
+  const lines = threads.messages(callThreadId, { limit: CALL }).messages.flatMap((m) => (m.role !== 'system' && textOf(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(textOf(m))}`] : []))
   const text = lines.join('\n')
   return `[a voice call with them; what was said]\n${text.length > MAX_CHARS ? `…${text.slice(-MAX_CHARS)}` : text}\n[end of the call]`
 }
 
 /**
  * The end of a thread's conversation, for a brain that starts over in it: without the message the turn is about.
- * `forCall`: all of it that the owner can see, for a call that begins.
+ * `forCall`: all that the two of them wrote, for a call that begins.
  */
 export function recentMessages(threads: Threads, threadId: string, { forCall = false } = {}): { role: 'user' | 'assistant'; text: string; at: string; isCall?: true }[] {
   const calls = (m: Message) => m.parts.flatMap((p) => (p.type === 'call' ? [p.threadId] : []))
   // what igor said to the owner isn't part of it; what only the assistant reads (a helper's report) is
-  const list = threads.messages(threadId, { limit: LIMIT }).messages.filter((m) => m.role !== 'system' || (m.context && !forCall) || calls(m).length)
+  const list = threads.messages(threadId, { limit: LIMIT }).messages.filter((m) => (m.role !== 'system' || (m.context && !forCall) || calls(m).length) && !(forCall && m.fromAgent))
   return (forCall ? list : list.slice(0, list.findLastIndex((m) => m.role === 'assistant') + 1)).flatMap((m) => {
     const at = m.createdAt
     const [call] = calls(m)

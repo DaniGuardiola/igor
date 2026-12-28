@@ -76,8 +76,8 @@ interface Talk {
   callId: string
   began: number
   hands: 'free' | 'held'
-  /** something was said in it */
-  wasUsed: boolean
+  /** what of it they can read in the chat by now */
+  written: Set<string>
   /** null: it broke, at `brokenAt` */
   line: Line | null
   brokenAt: number
@@ -217,8 +217,12 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     else if (on) finish(on, reason, words)
   }
 
-  function finish(talk: Talk, reason: Ended, words: string | null, left: Left = { last: Promise.resolve(false), unheard: [], heard: null }) {
+  /** what came in a call by itself, before there was anybody to say it */
+  const cameBefore = (callId: string) => s.threads.messages(callId).messages.filter((m) => m.role === 'assistant' && !m.runId)
+
+  function finish(talk: Talk, reason: Ended, words: string | null, rest?: Left) {
     if (on !== talk) return
+    const left = rest ?? { last: Promise.resolve(false), unheard: cameBefore(talk.callId).flatMap((m) => (m.source === 'call' ? [m.id] : [])), heard: null }
     on = null
     clearTimeout(talk.timer)
     talk.letGo()
@@ -233,11 +237,13 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   }
 
   /** What a call leaves in its chat: that there was one, and what they didn't hear of it any more. */
-  function settle({ callId, threadId, wasUsed }: Talk, ms: number, { unheard, heard }: Left, isTold: boolean) {
+  function settle(talk: Talk, ms: number, { unheard, heard }: Left, isTold: boolean) {
+    const { callId, threadId } = talk
     if (!s.threads.get(callId)) return
-    if (!wasUsed) return s.threads.dropCall(callId)
+    // nobody said anything
+    if (!s.threads.messages(callId, { limit: 1 }).messages.length) return s.threads.dropCall(callId)
     const entry = enter(threadId, callId, ms)
-    for (const id of unheard) put(threadId, id)
+    for (const id of unheard) put(talk, id)
     // the turn that takes what they said last knows that they're gone; one that was answering them doesn't
     if (heard !== null && !isTold)
       void s.conversation
@@ -260,8 +266,10 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     return { id, did }
   }
 
-  /** Something that was said in the call goes in the chat, to read. */
-  function put(threadId: string, messageId: string) {
+  /** Something that was said in the call goes in the chat, to read; once, and not when the answer to what they typed says it, too. */
+  function put({ threadId, written }: Talk, messageId: string) {
+    if (written.has(messageId) || s.conversation.isAlsoWritten(messageId)) return
+    written.add(messageId)
     const text = (s.threads.findMessage(messageId)?.parts ?? []).flatMap((p) => (p.type === 'text' ? [{ type: 'text' as const, text: p.text }] : []))
     if (text.length) s.conversation.deliver(threadId, { role: 'assistant', parts: text, source: 'call', push: true })
   }
@@ -293,7 +301,6 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     const { threadId, callId } = talk
     return {
       async say(text, context) {
-        talk.wasUsed = true
         await s.conversation.post(callId, { text, context, source: 'web', spoken: true })
       },
       cutIn: () => s.conversation.cutIn(callId),
@@ -306,13 +313,17 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
           if (ev.type === 'CUSTOM' && (ev.data.name === IgorEvent.message || ev.data.name === IgorEvent.sent)) tellNews(talk, m)
           else fn(ev.data, ev.runId)
         }),
-      put: (messageId) => put(threadId, messageId),
+      put: (messageId) => put(talk, messageId),
     }
   }
 
-  /** What the assistant sent them by itself meanwhile (a reminder, what a helper found) is said in the call, too. Answers to what they wrote are not. */
+  /**
+   * What the assistant sent them by itself meanwhile (a reminder, what a helper found, how it went after they helped on the computer) is
+   * said in the call, too. Answers to what they wrote are not, and what came of the call's own work was.
+   */
   function tellNews(talk: Talk, m: Message) {
-    if (m.role !== 'assistant' || USER_SOURCES.has(m.source) || m.taskId === talk.callId) return
+    const isAnswer = USER_SOURCES.has(m.source) && m.source !== 'takeover'
+    if (m.role !== 'assistant' || isAnswer || m.taskId === talk.callId || (m.runId && m.runId === s.conversation.workFor(talk.callId))) return
     const parts = m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [{ type: 'text' as const, text: p.text }] : []))
     if (parts.length) s.conversation.deliver(talk.callId, { role: 'assistant', parts, source: m.source })
   }
@@ -357,7 +368,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       callId,
       began: Date.now(),
       hands,
-      wasUsed: false,
+      written: new Set(),
       line,
       brokenAt: 0,
       call: null,
@@ -385,7 +396,12 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     }
     if (on !== talk) return
     const nobody: Device = { send() {}, audio() {} }
-    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), { hands: talk.hands, onEnd: (reason, words, left) => finish(talk, reason, words, left) })
+    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), {
+      hands: talk.hands,
+      onEnd: (reason, words, left) => finish(talk, reason, words, left),
+      waiting: cameBefore(talk.callId),
+      work: s.conversation.workFor(talk.callId),
+    })
     for (const m of talk.early.splice(0)) take(talk, m)
     if (!talk.line) talk.call.away()
   }

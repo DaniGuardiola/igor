@@ -832,7 +832,9 @@ export function createAgents(s: Services): AgentsService {
         // the rules have slots of their own (filled first: fill() doesn't re-scan inserted text)
         thread_rules: fill(threadRules, { owner_name: owner, agent_name: agent.name }).trim(),
       }
-      const before = opts.chat ? `\n\n<chat>\nThe end of your main chat with ${owner}, before this call:\n\n${opts.chat}\n</chat>` : ''
+      // it ends where nothing written in it can say so
+      const chat = `chat id="${nanoid(8)}"`
+      const before = opts.chat ? `\n\n<${chat}>\nThe end of your main chat with ${owner}, before this call:\n\n${opts.chat}\n</${chat}>` : ''
       return (
         fill(base, vars)
           .replace(/\n{3,}/g, '\n\n')

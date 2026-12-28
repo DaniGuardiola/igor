@@ -3,7 +3,7 @@ import { ApiError, humanError } from '@client/api'
 import { useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
-import { CallStory } from '@screens/call'
+import { CallStory, useIsOn } from '@screens/call'
 import { TaskStory } from '@screens/task'
 import { CallWhen, TaskAction, TaskWhen } from '@screens/task-bar'
 import type { Agent, Thread } from '@shared/types'
@@ -38,7 +38,7 @@ function Task({ agent, task }: { agent: Agent; task: Thread }) {
 function Call({ agent, call }: { agent: Agent; call: Thread }) {
   const thread = useThread(call.id, { agentId: agent.id })
   return (
-    <Page title={call.title} detail={<CallWhen call={call} />}>
+    <Page title={call.title} detail={<CallWhen call={call} />} follows={useIsOn(call.id)}>
       <CallStory agent={agent} thread={thread} />
     </Page>
   )

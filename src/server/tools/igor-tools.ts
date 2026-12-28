@@ -305,7 +305,12 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       describe: (a) => (a?.stop ? 'Stop what was handed over' : `Hand over: ${str(a?.title)}`),
       async run(args, ctx) {
         if (s.threads.get(ctx.threadId)?.kind !== 'call') return errorResult('Only a voice call can hand something over. Do it yourself.')
-        if (args.stop === true) return text((await s.conversation.dropHandedOver(ctx.threadId)) ? 'Stopped. Whatever was done before that stays done.' : 'Nothing was going any more.')
+        if (args.stop === true)
+          return text(
+            (await s.conversation.dropHandedOver(ctx.threadId))
+              ? 'Stopped. Whatever was done before that stays done.'
+              : 'Nothing you handed over is being done in the chat any more. (A helper it was given to goes on: to stop that one, hand over that it should be stopped.)',
+          )
         const brief = str(args.brief).trim()
         if (!brief) return errorResult('brief is empty.')
         const title = str(args.title).replace(/\s+/g, ' ').trim().slice(0, 80) || brief.replace(/\s+/g, ' ').slice(0, 60)

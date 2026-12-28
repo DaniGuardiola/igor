@@ -30,7 +30,10 @@ export function pretendEngine() {
     /** from now on somebody says this, for so many frames of `loud` */
     will: (text: string, frames: number) => void said.push({ from: given, to: given + frames * FRAME, text }),
     loud: () => frame(0.9),
+    /** how it's heard waits for this */
+    slow: null as Promise<void> | null,
     async words(from: number, to: number) {
+      await engine.slow
       return said
         .filter((s) => s.to > from && s.from < to)
         .map((s) =>
@@ -125,7 +128,7 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve()
 }
 
-export function pretendCall(o: { hands?: CallOptions['hands']; before?: (chat: ReturnType<typeof pretendChat>) => void } = {}) {
+export function pretendCall(o: Pick<CallOptions, 'waiting' | 'work'> & { hands?: CallOptions['hands']; before?: (chat: ReturnType<typeof pretendChat>) => void } = {}) {
   const engine = pretendEngine()
   const chat = pretendChat()
   o.before?.(chat)
@@ -148,6 +151,8 @@ export function pretendCall(o: { hands?: CallOptions['hands']; before?: (chat: R
   let ended: string | null = null
   let left: Left | null = null
   const call = new Call(engine, device, chat, {
+    waiting: o.waiting,
+    work: o.work,
     hands: o.hands ?? 'free',
     onEnd(reason, _why, rest) {
       ended = reason

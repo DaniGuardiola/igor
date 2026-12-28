@@ -1,13 +1,22 @@
 // What was said in a voice call, and what it led to. While it's on, it's written as they talk.
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { Agent } from '@shared/types'
+import { useCall } from '@client/call'
 import { buildTimeline } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
 import { Button, LoadError, Skeleton, Text, View } from '@ui'
 import { ChatItem } from './chat/item'
 
+/** Whether it's on, here: then they read along, and the page stays at the end. */
+export const useIsOn = (threadId: string) => useCall()?.said === threadId
+
 export function CallStory({ agent, thread }: { agent: Agent; thread: ThreadController }) {
-  const { state } = thread
+  const { state, loadOlder, loadingOlder } = thread
+  const isOn = useIsOn(thread.id)
+  // a call is read from its beginning
+  useEffect(() => {
+    if (state.loaded) void loadOlder()
+  }, [state.loaded, state.messages, loadOlder])
   // the page says when it was
   const items = useMemo(
     () =>
@@ -26,14 +35,18 @@ export function CallStory({ agent, thread }: { agent: Agent; thread: ThreadContr
     )
   return (
     <View className="gap-0">
-      {state.hasMore ? (
+      {state.hasMore && !loadingOlder ? (
         <View className="items-center">
-          <Button variant="quiet" size="sm" onPress={() => void thread.loadOlder()}>
+          <Button variant="quiet" size="sm" onPress={() => void loadOlder()}>
             Show earlier
           </Button>
         </View>
       ) : null}
-      {items.length ? items.map((item) => <ChatItem key={item.key} item={item} thread={thread} agent={agent} />) : <Text className="text-[15px] text-muted-foreground">Nothing was said yet.</Text>}
+      {items.length ? (
+        items.map((item) => <ChatItem key={item.key} item={item} thread={thread} agent={agent} />)
+      ) : (
+        <Text className="text-[15px] text-muted-foreground">{isOn ? 'Nothing was said yet.' : 'Nothing was said.'}</Text>
+      )}
     </View>
   )
 }

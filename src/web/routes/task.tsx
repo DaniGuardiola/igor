@@ -1,12 +1,13 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Agent, Thread } from '@shared/types'
 import { ApiError, humanError } from '@client/api'
+import { cn } from '@client/format'
 import { useAgentBySlug, useAgents, useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
-import { CallStory } from '@screens/call'
+import { CallStory, useIsOn } from '@screens/call'
 import { TaskStory } from '@screens/task'
 import { CallWhen, TaskAction, TaskWhen } from '@screens/task-bar'
 import { MovedRedirect } from '@web/components/moved-redirect'
@@ -61,8 +62,12 @@ function TaskView({ agent, task }: { agent: Agent; task: Thread }) {
 function CallView({ agent, call }: { agent: Agent; call: Thread }) {
   const thread = useThread(call.id, { agentId: agent.id })
   useTitle(call.title)
+  // one that ends while they read stays where it is
+  const isOn = useIsOn(call.id)
+  const [follows, setFollows] = useState(isOn)
+  if (isOn && !follows) setFollows(true)
   return (
-    <Story back={chatPath(agent)} title={<h1 className="truncate text-[15px] font-semibold tracking-tight">{call.title}</h1>} when={<CallWhen call={call} />}>
+    <Story follows={follows} back={chatPath(agent)} title={<h1 className="truncate text-[15px] font-semibold tracking-tight">{call.title}</h1>} when={<CallWhen call={call} />}>
       <CallStory agent={agent} thread={thread} />
     </Story>
   )
@@ -70,7 +75,8 @@ function CallView({ agent, call }: { agent: Agent; call: Thread }) {
 
 const chatPath = (agent: Agent) => `/a/${encodeURIComponent(agent.slug)}`
 
-const Story = ({ back, title, when, actions, children }: { back: string; title: ReactNode; when: ReactNode; actions?: ReactNode; children: ReactNode }) => (
+/** `follows`: it stays at its end while more comes, unless they scroll up. */
+const Story = ({ back, title, when, actions, follows, children }: { back: string; title: ReactNode; when: ReactNode; actions?: ReactNode; follows?: boolean; children: ReactNode }) => (
   <div className="flex min-h-0 flex-1 flex-col">
     <PageHeader back={back} actions={actions}>
       <div className="min-w-0 leading-tight">
@@ -78,8 +84,8 @@ const Story = ({ back, title, when, actions, children }: { back: string; title: 
         {when}
       </div>
     </PageHeader>
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
-      <div className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-10 sm:px-6">{children}</div>
+    <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin', follows && 'flex flex-col-reverse')}>
+      <div className={cn('mx-auto w-full max-w-[740px] px-4 pt-4 pb-10 sm:px-6', follows && 'mb-auto')}>{children}</div>
     </div>
   </div>
 )

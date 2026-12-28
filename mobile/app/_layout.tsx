@@ -4,7 +4,7 @@ import '../src/cache'
 import '../src/theme'
 import '../src/call-line'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { Stack, type ErrorBoundaryProps } from 'expo-router'
+import { router, Stack, usePathname, type ErrorBoundaryProps, type Href } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { Component, useEffect, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
@@ -91,6 +91,13 @@ function OnCall({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
   const isUnseen = useCall()?.isShown === false
   const [isElsewhere, setElsewhere] = useState(false)
+  const page = usePathname()
+  const toChat = (slug: string) => {
+    const chat = `/a/${encodeURIComponent(slug)}`
+    // from one of its own pages it's the one they came from
+    if (page.startsWith(`${chat}/`)) router.dismissTo(chat as Href)
+    else go(chat)
+  }
   useEffect(() => {
     if (!isUnseen) return setElsewhere(false)
     // not while the call only begins, or the next page still comes in
@@ -101,7 +108,7 @@ function OnCall({ children }: { children: ReactNode }) {
     <SafeAreaInsetsContext.Provider value={isElsewhere ? { ...insets, top: 0 } : insets}>
       {isElsewhere ? (
         <View className="items-center bg-background pb-1" style={{ paddingTop: insets.top + 4 }}>
-          <CallElsewhere onOpen={(slug) => go(`/a/${encodeURIComponent(slug)}`)} />
+          <CallElsewhere onOpen={toChat} />
         </View>
       ) : null}
       <View style={{ flex: 1 }}>{children}</View>

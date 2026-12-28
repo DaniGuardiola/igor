@@ -33,6 +33,10 @@ export interface Chat {
 export interface CallOptions {
   hands: 'free' | 'held'
   onEnd(reason: Ended, why: string | null, left: Left): void
+  /** came in the call while its models still loaded: nobody has said it yet */
+  waiting?: Message[]
+  /** the turn in the chat that already does something from a call: the one before this */
+  work?: string | null
   /** tests have a clock of their own */
   now?: () => number
   after?: (ms: number, fn: () => void) => () => void
@@ -77,6 +81,7 @@ interface Clip {
   isReply: boolean
   /** the message it's from, when that is what came of some work */
   of?: string
+  isOutcome?: true
   ms: number
   played: number
   over: boolean
@@ -86,6 +91,9 @@ const LINES = {
   more: 'The rest is in the chat.',
   wrong: 'Something went wrong. What it was is in the chat.',
   done: 'That’s done.',
+  longer: 'That takes a while. I’ll tell you when it’s there.',
+  passed: 'I’ve passed that on.',
+  hands: 'I need your hands for that, on the computer. It’s on the screen.',
   inChat: 'That’s done. It’s in the chat.',
   moment: 'One moment.',
   onIt: 'I’m on it.',
@@ -134,7 +142,7 @@ export class Call {
 
   // ── what is said to them ──
   private sentences = new Sentences()
-  private queue: { text: string; isReply: boolean; of?: string }[] = []
+  private queue: { text: string; isReply: boolean; of?: string; /** what came of some work, in igor's words */ isOutcome?: true }[] = []
   private clips: Clip[] = []
   private clipN = 0
   private making: AbortController | null = null
@@ -144,11 +152,13 @@ export class Call {
   private said = { text: '', at: 0 }
   /** they talked over it: how much of the answer they had heard, until the assistant knows */
   private cut: string | null = null
+  /** … and it was an answer to them, not only what came of some work */
+  private isAnswerCut = false
   private read = 0
   /** what came of some work, and they talked over it: until the assistant knows */
   private missed = new Set<string>()
   /** came while they spoke, or while an answer was being written: said after it, not in the middle */
-  private later: Message[] = []
+  private later: (Message | string)[] = []
 
   // ── the turn that goes on ──
   private run: {
@@ -163,7 +173,8 @@ export class Call {
     isLong: boolean
   } | null = null
   /** what was handed over is being done in the chat */
-  private work: { id: string; tools: Map<string, string>; said: boolean; sent: boolean } | null = null
+  private work: { id: string; tools: Map<string, string>; said: boolean; sent: boolean; /** it's with somebody else now, or waits for them */ goesOn: 'longer' | 'passed' | 'hands' | null } | null =
+    null
   /** the chat only knows in a moment that the turn is over */
   private isRunOver = false
   /** not a word of this message any more: they talked over it */
@@ -195,6 +206,8 @@ export class Call {
       if (this.hands === 'free') this.listener.frame(p, at)
     }
     this.offEvents = [chat.onEvent((ev) => this.event(ev)), chat.onWork((ev, runId) => this.workEvent(ev, runId))]
+    if (o.work) this.work = this.newWork(o.work)
+    if (o.waiting) this.later = [...o.waiting]
     this.tick()
     void this.makeClips()
     this.show()
@@ -265,7 +278,7 @@ export class Call {
     this.lastSign = this.quietSince = this.now()
     const rest = this.clips.filter((c) => !c.over)
     this.clips = this.clips.filter((c) => c.over)
-    this.queue.unshift(...rest.map(({ text, isReply, of }) => ({ text, isReply, of })))
+    this.queue.unshift(...rest.map(({ text, isReply, of, isOutcome }) => ({ text, isReply, of, isOutcome })))
     this.setHands(hands)
     this.shown = ''
     this.wake()
@@ -325,10 +338,15 @@ export class Call {
     this.pending = null
     this.cancelPending()
     this.hush()
-    for (const m of this.later.splice(0)) if (m.source === 'call') this.chat.put(m.id)
+    // they want no more of it
+    this.isAnswerCut = false
+    for (const m of this.later.splice(0)) if (typeof m !== 'string' && m.source === 'call') this.chat.put(m.id)
     this.listener.taken(this.engine.at)
     if (this.chat.isRunning() || this.work) void this.chat.stop().catch(() => {})
+    // how that ends is no news
+    this.work = this.approval = null
     if (worked) this.line(LINES.stopped)
+    this.wake()
     this.show()
   }
 
@@ -365,10 +383,10 @@ export class Call {
   private unsaid(): { heard: string | null; unheard: string[] } {
     const clips = this.clips.filter((c) => !c.over && c.played < c.ms * ENOUGH)
     const rest = [...clips, ...this.queue]
-    const isAnswering = this.chat.isRunning() || this.cut !== null || rest.some((c) => c.isReply && !c.of)
+    const isAnswering = this.chat.isRunning() || (this.cut !== null && this.isAnswerCut) || rest.some((c) => c.isReply && !c.of)
     return {
       heard: isAnswering ? (this.cut ?? this.heard()) : null,
-      unheard: [...new Set([...this.missed, ...rest.flatMap((c) => c.of ?? []), ...this.later.flatMap((m) => (m.source === 'call' ? [m.id] : []))])],
+      unheard: [...new Set([...this.missed, ...rest.flatMap((c) => c.of ?? []), ...this.later.flatMap((m) => (typeof m !== 'string' && m.source === 'call' ? [m.id] : []))])],
     }
   }
 
@@ -391,6 +409,8 @@ export class Call {
 
   private begin() {
     this.moment++
+    // what they paused after is heard again, with what they say now
+    this.asked = null
     this.cancelPending()
     this.lastSign = this.now()
     this.isOverVoice = this.now() - this.said.at < RINGS_MS
@@ -485,9 +505,12 @@ export class Call {
     }
     const context = [
       ...(this.cut === null ? [] : [this.cut ? `[They talked over you. Of your last answer they heard only: "${this.cut}"]` : '[They talked over you, and heard nothing of your last answer.]']),
-      ...(this.later.length ? [`[They haven't been told this yet, and will be right after your answer. Leave it to that: "${this.later.map(textOf).join(' ')}"]`] : []),
+      ...(this.later.length
+        ? [`[They haven't been told this yet, and will be right after your answer. Leave it to that: "${this.later.map((m) => (typeof m === 'string' ? m : textOf(m))).join(' ')}"]`]
+        : []),
     ].join('\n')
     this.cut = null
+    this.isAnswerCut = false
     this.missed.clear()
     this.read = 0
     this.stills = 0
@@ -516,11 +539,14 @@ export class Call {
 
   /** Not another word of what is being said, or was about to be. */
   private hush() {
-    const wasReply = this.clips.some((c) => c.isReply && !c.over) || this.queue.some((q) => q.isReply)
-    if (wasReply) {
+    const rest = [...this.clips.filter((c) => !c.over), ...this.queue]
+    if (rest.some((c) => c.isReply)) {
       this.cut = this.heard()
-      for (const { of } of [...this.clips.filter((c) => !c.over), ...this.queue]) if (of) this.missed.add(of)
+      this.isAnswerCut ||= rest.some((c) => c.isReply && !c.of)
+      for (const { of } of rest) if (of) this.missed.add(of)
     }
+    // how some work ended they still want to know
+    this.later.unshift(...this.queue.flatMap((q) => (q.isOutcome ? [q.text] : [])))
     if (this.isSounding()) this.said = { text: this.saying(), at: this.now() }
     this.queue = []
     this.sentences.end()
@@ -551,6 +577,12 @@ export class Call {
     this.wake()
   }
 
+  /** Of some work, in igor's words: not in the middle of an answer, and never lost. */
+  private outcome(text: string) {
+    this.later.push(text)
+    this.sayLater()
+  }
+
   private reply(texts: string[]) {
     for (const t of texts) {
       const text = spoken(t)
@@ -566,8 +598,8 @@ export class Call {
     this.wake()
   }
 
-  /** they speak, or have just spoken: it's not the moment to begin a sentence */
-  private isTheirs = () => this.listener.speaking || this.pending !== null || this.heldFrom !== null
+  /** they speak, or have just spoken, maybe not in words yet: it's not the moment to begin a sentence */
+  private isTheirs = () => this.listener.speaking || this.pending !== null || this.heldFrom !== null || this.asked !== null || this.unheard !== null
 
   private async makeClips() {
     while (!this.isOver) {
@@ -576,8 +608,8 @@ export class Call {
         await new Promise<void>((r) => (this.wake = r))
         continue
       }
-      const { text, isReply, of } = this.queue.shift()!
-      const clip: Clip = { n: ++this.clipN, text, isReply, of, ms: 0, played: 0, over: false }
+      const clip: Clip = { ...this.queue.shift()!, n: ++this.clipN, ms: 0, played: 0, over: false }
+      const { text } = clip
       this.clips.push(clip)
       const making = (this.making = new AbortController())
       this.device.send({ type: 'clip', clip: clip.n, text })
@@ -603,23 +635,27 @@ export class Call {
 
   // ── what the assistant says and does ─────────────────────────────────────
 
+  private newWork = (id: string): NonNullable<Call['work']> => ({ id, tools: new Map(), said: false, sent: false, goesOn: null })
   private newRun = (id: string) => ({ id, tools: new Map<string, string>(), used: 0, spoke: false, saidSince: false, sent: false, handedOver: false, isLong: false })
 
   /** in the chat, with what was handed over to it: what it says comes as messages of the call */
   private workEvent(ev: Record<string, unknown>, runId: string | null) {
     if (this.isOver || ev.subagentRunId) return
     const value = ev.value as Record<string, unknown>
-    if (ev.name === IgorEvent.approval) this.igorEvent(IgorEvent.approval, value)
+    if (ev.name === IgorEvent.approval) this.workApproval(value as unknown as Approval)
     else if (ev.name === IgorEvent.run && value.call) {
       if (value.status !== 'running') this.workOver(String(value.runId), String(value.status))
       else if (this.work?.id !== value.runId) {
-        this.work = { id: String(value.runId), tools: new Map(), said: false, sent: false }
+        this.work = this.newWork(String(value.runId))
         this.quietSince = this.now()
       }
     } else if (this.work && runId === this.work.id) {
       if (ev.type === 'TOOL_CALL_START') {
         const name = cleanToolName(String(ev.toolCallName ?? ''))
         if (name === 'send_to_user') this.work.sent = true
+        else if (name === 'computer_request_human') this.work.goesOn = 'hands'
+        else if (name === 'delegate') this.work.goesOn ??= 'longer'
+        else if (name === 'ask_agent') this.work.goesOn ??= 'passed'
         this.work.tools.set(String(ev.toolCallId), describeTool({ name, args: '', status: 'running', words: ev.words as never }).label)
       } else if (ev.type === 'TOOL_CALL_RESULT') this.work.tools.delete(String(ev.toolCallId))
     }
@@ -631,8 +667,20 @@ export class Call {
     if (work?.id !== id) return
     this.work = null
     this.approval = null
-    if (status === 'error') this.line(LINES.wrong)
-    else if (status === 'done' && !work.said) this.line(work.sent ? LINES.inChat : LINES.done)
+    if (status === 'error') this.outcome(LINES.wrong)
+    else if (status === 'done' && !work.said) this.outcome(work.goesOn ? LINES[work.goesOn] : work.sent ? LINES.inChat : LINES.done)
+  }
+
+  /** Any work of the assistant's can ask, a schedule's, too: told once. What they wait for themselves only waits for its own. */
+  private workApproval(a: Approval) {
+    const line = LINES.ok(a.title.replace(/[.\s]+$/, ''))
+    if (a.status !== 'pending') {
+      if (this.approval?.id === a.id) this.approval = null
+      this.later = this.later.filter((l) => l !== line)
+      return
+    }
+    if (this.work && a.runId === this.work.id) this.approval = a
+    this.outcome(line)
   }
 
   private event(ev: Record<string, unknown>) {
@@ -725,7 +773,13 @@ export class Call {
   /** for something they don't expect: they're not speaking, and no answer is on its way */
   private isTheMoment = () => !this.isTheirs() && !this.asking && (this.run ? this.run.tools.size > 0 : this.isRunOver || !this.chat.isRunning())
   private sayLater() {
-    if (this.isTheMoment()) for (const m of this.later.splice(0)) this.news(m)
+    if (!this.later.length || !this.isTheMoment()) return
+    for (const m of this.later.splice(0)) {
+      if (typeof m === 'string') this.queue.push({ text: spoken(m), isReply: false, isOutcome: true })
+      else this.news(m)
+    }
+    this.quietSince = this.now()
+    this.wake()
   }
 
   private runOver(status: string) {

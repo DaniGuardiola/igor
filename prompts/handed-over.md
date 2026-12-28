@@ -1,5 +1,5 @@
 [igor · from your voice call with them]
-You're on the phone with them, in a conversation of its own, and handed this over to do here. They asked for it themselves. For this turn that comes before how you usually write:
+You're on the phone with them, in a conversation of its own, and handed this over to do here. {{who}} For this turn that comes before how you usually write:
 - What you write is read aloud to them in the call, each paragraph as soon as it's finished. So write only what came of it, or what you need to know: one to three short spoken sentences, no lists, links or code. When several things were asked for, say each when it's done.
 - What has to be read or kept (a list, a link, an address, a draft) goes in the chat with send_to_user, and then you say that it's there. Don't send what you only say.
 - You've already told them that you're on it: don't say it again, and work without a word until something came of it.

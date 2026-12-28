@@ -4,7 +4,7 @@ import { hangUp, hold, isThrough, loudness, mute, quiet, setHands, useCall, useC
 import { formatDuration } from '@client/format'
 import { useAgents } from '@client/queries'
 import { Appear, Bars, Button, haptic, HoldButton, Icon, Menu, Press, Text, View, Working } from '@ui'
-import { AudioLines, Check, FileText, Hand, Mic, MicOff, PhoneOff, Square } from '@ui/icons'
+import { AudioLines, FileText, Hand, Mic, MicOff, PhoneOff, Square } from '@ui/icons'
 import { taskPath } from './task-link'
 
 function said({ state, doing, hands, isMuted }: OnCall) {
@@ -14,9 +14,11 @@ function said({ state, doing, hands, isMuted }: OnCall) {
   if (state === 'speaking') return 'Speaking'
   if (isMuted) return 'Muted'
   if (hands === 'held' && state !== 'hearing') return doing ? `${doing}…` : 'Hold the button to talk'
-  // they can go on talking while it works
-  return doing ? `Listening · ${doing}…` : 'Listening'
+  return 'Listening'
 }
+
+/** They can go on talking while it works: what it does is under that. */
+const under = ({ state, doing, hands, isMuted }: OnCall) => (doing && (state === 'speaking' || state === 'hearing' || (state === 'listening' && (isMuted || hands === 'free'))) ? `${doing}…` : null)
 
 const STEP_MS = 90
 const COUNT = 5
@@ -61,7 +63,8 @@ export function CallBar({ threadId, onOpen }: { threadId: string; onOpen: (path:
       <View className="flex-row items-center gap-1 pl-2">
         <Level still={isMuted || !isThrough(call) || (hands === 'held' && !isHeld)} />
         <View className="min-w-0 flex-1 pl-2">
-          <Said className="truncate text-[14px] font-medium">{said(call)}</Said>
+          <Said className="truncate text-[14px] leading-tight font-medium">{said(call)}</Said>
+          {under(call) ? <Working className="truncate text-[12px] leading-tight text-muted-foreground">{under(call)}</Working> : null}
         </View>
         {/* a screen reader that says each turn would talk over the call */}
         <View role="status" className="absolute size-px overflow-hidden">
@@ -74,8 +77,7 @@ export function CallBar({ threadId, onOpen }: { threadId: string; onOpen: (path:
           label="More about this call"
           icon={hands === 'free' ? AudioLines : Hand}
           items={[
-            { label: 'Just talk', icon: hands === 'free' ? Check : undefined, onPress: () => setHands('free') },
-            { label: 'Hold a button to talk', icon: hands === 'held' ? Check : undefined, onPress: () => setHands('held') },
+            hands === 'free' ? { label: 'Hold a button to talk', icon: Hand, onPress: () => setHands('held') } : { label: 'Just talk', icon: AudioLines, onPress: () => setHands('free') },
             !!words && !!agent && { label: 'Show what was said', icon: FileText, onPress: () => onOpen(taskPath(agent, words)) },
           ]}
         />
