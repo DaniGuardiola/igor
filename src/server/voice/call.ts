@@ -109,6 +109,8 @@ const LINES = {
   ok: (title: string) => `I need your OK for this: ${title.length > 90 ? title.replace(/\s*[(:].*$/s, '').slice(0, 90) : title}. It’s on the screen.`,
 }
 
+/** they didn't hear it, or not enough of it; one that hasn't a sound yet, too */
+const isUnheard = (c: Clip) => !c.over && !(c.ms && c.played >= c.ms * ENOUGH)
 const needsOk = (a: Approval) => LINES.ok(a.title.replace(/[.\s]+$/, ''))
 const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 
@@ -159,6 +161,8 @@ export class Call {
   private cut: string | null = null
   /** … and it was an answer to them, not only what came of some work */
   private isAnswerCut = false
+  /** they talked over something, igor's own words, too */
+  private isCut = false
   private read = 0
   /** what came of some work, and they talked over it: until the assistant knows */
   private missed = new Set<string>()
@@ -221,6 +225,7 @@ export class Call {
       this.approval = o.approval
       this.later.push(needsOk(o.approval))
     }
+    if (this.work) this.work.said = this.later.some((m) => typeof m !== 'string' && m.source === 'call')
     this.tick()
     void this.makeClips()
     this.show()
@@ -355,7 +360,7 @@ export class Call {
     this.cancelPending()
     this.hush()
     // they want no more of it
-    this.isAnswerCut = false
+    this.isAnswerCut = this.isCut = false
     for (const m of this.later.splice(0)) if (typeof m !== 'string' && m.source === 'call') this.chat.put(m.id)
     this.listener.taken(this.engine.at)
     if (this.chat.isRunning() || this.work) void this.chat.stop().catch(() => {})
@@ -397,7 +402,7 @@ export class Call {
 
   /** what they won't hear any more */
   private unsaid(): { heard: string | null; unheard: string[] } {
-    const clips = this.clips.filter((c) => !c.over && c.played < c.ms * ENOUGH)
+    const clips = this.clips.filter(isUnheard)
     const rest = [...clips, ...this.queue]
     const isAnswering = this.chat.isRunning() || (this.cut !== null && this.isAnswerCut) || rest.some((c) => c.isReply && !c.of)
     return {
@@ -476,8 +481,8 @@ export class Call {
   /** They paused after saying this. */
   private take(text: string, isAll = false) {
     const isBusy = this.isSounding() || this.chat.isRunning()
-    if (isStop(text) && (isBusy || this.work || this.cut !== null)) return this.stop()
-    if (isWait(text) && (isBusy || this.cut !== null || this.now() < this.heldUntil)) {
+    if (isStop(text) && (isBusy || this.work || this.isCut)) return this.stop()
+    if (isWait(text) && (isBusy || this.isCut)) {
       this.hush()
       this.heldUntil = this.now() + HOLD_MS
       return this.letGo()
@@ -531,7 +536,7 @@ export class Call {
         : []),
     ].join('\n')
     this.cut = null
-    this.isAnswerCut = false
+    this.isAnswerCut = this.isCut = false
     this.missed.clear()
     this.read = 0
     this.stills = 0
@@ -561,13 +566,14 @@ export class Call {
   /** Not another word of what is being said, or was about to be. */
   private hush() {
     const rest = [...this.clips.filter((c) => !c.over), ...this.queue]
+    this.isCut ||= rest.length > 0
     if (rest.some((c) => c.isReply)) {
       this.cut = this.heard()
       this.isAnswerCut ||= rest.some((c) => c.isReply && !c.of)
       for (const { of } of rest) if (of) this.missed.add(of)
     }
     // how some work ended they still want to know, also when it had only just begun to say so
-    const unheard = [...this.clips.filter((c) => !c.over && !(c.ms && c.played >= c.ms * ENOUGH)), ...this.queue]
+    const unheard = [...this.clips.filter(isUnheard), ...this.queue]
     this.later.unshift(...unheard.flatMap((c) => (c.isOutcome ? [c.text] : [])))
     if (this.isSounding()) this.said = { text: this.saying(), at: this.now() }
     this.queue = []
@@ -702,6 +708,8 @@ export class Call {
     if (a.status !== 'pending') {
       if (this.approval?.id === a.id) this.approval = null
       this.later = this.later.filter((l) => l !== line && l !== spoken(line))
+      this.queue = this.queue.filter((q) => q.text !== spoken(line))
+      if (this.isAway) for (const c of this.clips) c.over ||= c.text === spoken(line)
       return
     }
     // the call's own turn asked, and said so
@@ -771,15 +779,18 @@ export class Call {
       const m = value as unknown as Message
       if (m.role !== 'assistant') return
       // an answer was said while it was written; the rest came from the chat
-      if (!m.runId) this.news(m)
-      else if (this.run?.id === m.runId && this.run.isLong) this.chat.put(m.id)
+      if (!m.runId) {
+        if (m.source === 'call' && this.work) this.work.said = true
+        // not ahead of what waits
+        if (this.later.length) this.later.push(m)
+        else this.news(m)
+      } else if (this.run?.id === m.runId && this.run.isLong) this.chat.put(m.id)
     }
   }
 
   private news(m: Message) {
     const { id, source } = m
     const isWork = source === 'call'
-    if (isWork && this.work) this.work.said = true
     if (!this.isTheMoment()) return void this.later.push(m)
     const text = textOf(m)
     const cutter = new Sentences()
@@ -801,7 +812,7 @@ export class Call {
   private isTheMoment = () => !this.isTheirs() && this.now() >= this.heldUntil && !this.asking && (this.run ? this.run.tools.size > 0 : this.isRunOver || !this.chat.isRunning())
   /** One at a time, and only once it's quiet: until then it may turn out that there's nothing to say any more. */
   private sayLater() {
-    if (!this.later.length || !this.isTheMoment() || this.isSounding() || this.queue.length || this.making) return
+    if (!this.later.length || this.isAway || !this.isTheMoment() || this.isSounding() || this.queue.length || this.making) return
     const m = this.later.shift()!
     if (typeof m === 'string') this.queue.push({ text: spoken(m), isReply: false, isOutcome: true })
     else this.news(m)

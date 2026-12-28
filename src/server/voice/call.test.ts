@@ -563,6 +563,87 @@ test('a result that comes while they talk over an answer is said after the answe
   }
 })
 
+test('"stop" over how some work ended is no message, and it isn’t said again', async () => {
+  for (const words of [['stop'], ['hold on', 'stop']]) {
+    const k = await handedOver()
+    k.chat.works('error')
+    await k.pass(500)
+    const { length } = k.engine.spoke
+    for (const w of words) {
+      await k.say(w)
+      await k.pass(1_200)
+    }
+    await k.pass(15_000)
+    assert.equal(k.chat.said.length, 1, words.join())
+    assert.deepEqual(k.engine.spoke.slice(length), [])
+  }
+})
+
+test('results are said in the order they came', async () => {
+  const k = await handedOver()
+  await k.say('when is the train?')
+  await k.pass(1_100)
+  k.chat.begin('r2')
+  k.chat.write('m2', STORY)
+  k.chat.tells('There is no table at eight.', 'n1')
+  await k.pass(500)
+  k.chat.over()
+  await k.pass(500)
+  k.chat.tells('So I took one at nine.', 'n2')
+  await k.pass(25_000)
+  assert.deepEqual(k.engine.spoke.slice(-2), ['There is no table at eight.', 'So I took one at nine.'])
+})
+
+test('hung up while a result was still being made into sound: it’s for the chat', async () => {
+  const k = await handedOver()
+  k.engine.speak = async function* () {
+    await new Promise(() => {})
+    yield Buffer.alloc(0)
+  }
+  k.chat.tells('Your table is booked at nine.', 'n1')
+  await k.pass(100)
+  k.call.end('hung-up')
+  assert.deepEqual(k.left().unheard, ['n1'])
+})
+
+test('an OK they gave while the line was gone isn’t asked for when they’re back', async () => {
+  for (const isBegun of [true, false]) {
+    const k = await handedOver()
+    if (isBegun) {
+      ask(k, 'pending')
+      await k.pass(500)
+    }
+    const before = k.engine.spoke.filter((t) => t === OK).length
+    k.drop()
+    k.call.away()
+    if (!isBegun) ask(k, 'pending')
+    await k.pass(1_000)
+    ask(k, 'approved')
+    k.call.back(k.device, 'free')
+    await k.pass(5_000)
+    assert.equal(k.engine.spoke.filter((t) => t === OK).length, before)
+  }
+})
+
+test('a result that is said late doesn’t stand for what comes of the next work', async () => {
+  const k = await handedOver()
+  const speaking = k.say('and call me a cab.')
+  for (let i = 0; i < 500; i++) await Promise.resolve()
+  k.chat.tells('Your table is booked.')
+  k.chat.works('done')
+  await speaking
+  await k.pass(1_100)
+  k.chat.begin('r2')
+  k.chat.write('m2', 'On it.')
+  k.chat.works('running', 'w2')
+  k.chat.over()
+  await k.pass(4_000)
+  assert.equal(k.engine.spoke.at(-1), 'Your table is booked.')
+  k.chat.works('done', 'w2')
+  await k.pass(2_000)
+  assert.equal(k.engine.spoke.at(-1), 'That’s done.')
+})
+
 test('an OK that the call’s own turn asks for is said once', async () => {
   const k = pretendCall()
   await k.say('any new mail?')

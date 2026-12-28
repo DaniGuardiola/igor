@@ -519,6 +519,126 @@ test('what they had heard in the call before they wrote into that turn isn’t s
   }
 })
 
+test('"Try again" after a stopped hand-over does nothing that was done already', async () => {
+  let mailed = 0
+  let cabs = 0
+  const c = await phone(
+    () => [hand('Call a cab')],
+    ({ text }) => (text.includes('“Call a cab”') ? (cabs++ ? [{ wait: 3_000 }] : [{ error: 'no' }]) : (mailed++, [{ text: 'Mailed Bob.' }])),
+  )
+  const { k, main, call } = c
+  try {
+    await c.types('mail bob')
+    await waitFor(() => mailed === 1)
+    await quiet(k, main)
+    await c.says('call a cab')
+    await waitFor(() => cabs === 1)
+    await quiet(k, call, main)
+    k.s.conversation.retry(main)
+    await waitFor(() => cabs === 2)
+    assert.equal(await k.s.conversation.dropHandedOver(call), true)
+    await quiet(k, main)
+    assert.throws(() => k.s.conversation.retry(main), /nothing to try again/)
+    assert.equal(mailed, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('"stop" in a call: what they had said yes to with a reaction goes on; Stop in the chat ends that, too', async () => {
+  for (const isBoth of [false, true]) {
+    const c = await phone(
+      () => [hand('Call a cab')],
+      ({ text }) =>
+        text.includes('book something')
+          ? [{ text: 'Shall I book it?' }]
+          : /they said to stop/.test(text)
+            ? [{ text: 'Booked.' }]
+            : [{ tool: 'get_time' }, { wait: 200, stubborn: true }, { text: 'Never.' }],
+    )
+    const { k, main, call } = c
+    try {
+      await c.types('book something')
+      await waitFor(() => seen(k, main).length === 2)
+      await quiet(k, main)
+      k.s.conversation.react(list(k, main).at(-1)!.id, '👍', true, 'web')
+      await waitFor(() => used(k, main) === 1)
+      await c.says('call a cab')
+      await waitFor(() => k.s.conversation.workFor(call) !== null)
+      const dropping = k.s.conversation.dropHandedOver(call)
+      if (isBoth) await k.s.conversation.interrupt(main)
+      await dropping
+      await quiet(k, call, main)
+      await sleep(50)
+      await quiet(k, main)
+      assert.equal(seen(k, main).includes('assistant: Booked.'), !isBoth)
+      if (!isBoth) assert.match(k.brain.stats.inputs.at(-1)!.text, /👍/)
+    } finally {
+      await k.dispose()
+    }
+  }
+})
+
+test('an unasked hand-over next to background work that waits for the network: neither is tried without a pause', async () => {
+  let turns = 0
+  const c = await phone(
+    () => [hand('Tidy up')],
+    ({ text }) => {
+      if (++turns > 20) return [{ wait: 1_000 }]
+      if (text.includes('“Tidy up”')) return [{ text: 'Tidied.' }]
+      return text.includes('summarise') ? [{ tool: 'get_time' }, { wait: 250 }, { error: 'offline', code: 'network' }] : [{ error: 'offline', code: 'network' }]
+    },
+  )
+  const { k, main, call } = c
+  try {
+    await c.types('summarise this')
+    await waitFor(() => used(k, main) === 1)
+    await k.s.conversation.post(main, { text: '', context: 'Helper finished.', source: 'system' })
+    c.hangUp()
+    await k.s.conversation.post(call, { text: '', context: '[They heard nothing of your last answer.]', source: 'system' })
+    await waitFor(() => seen(k, main).includes('assistant: Tidied.'))
+    await sleep(200)
+    assert.equal(turns, 3)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('helping on the computer with what nobody asked for doesn’t make it asked for', async () => {
+  const did: string[] = []
+  const c = await phone(
+    () => [hand('Tidy up')],
+    () => [{ tool: 'get_time' }, { wait: 30 }],
+    {
+      brain: {
+        execute: (tool, args, ctx) => {
+          did.push(`${tool.name} ${ctx.trigger} ${ctx.userInitiated}`)
+          return tool.run(args, ctx)
+        },
+      },
+    },
+  )
+  const { k, main, call, agentId } = c
+  try {
+    c.hangUp()
+    await k.s.conversation.post(call, { text: '', context: '[They heard nothing of your last answer.]', source: 'system' })
+    await waitFor(() => used(k, main) === 1)
+    getDb()
+      .prepare(`INSERT INTO takeover (id, token, agent_id, thread_id, reason, status, created_at) VALUES ('t', 'tok', ?, ?, 'Sign in', 'requested', ?)`)
+      .run(agentId, main, new Date().toISOString())
+    await quiet(k, call, main)
+    getDb().prepare(`UPDATE takeover SET status = 'done', ended_at = ?`).run(new Date().toISOString())
+    await k.s.conversation.post(main, { text: '', context: 'They finished on the computer: done.', source: 'takeover' })
+    await waitFor(() => did.length === 3)
+    await quiet(k, main)
+    assert.equal(did.at(-1), 'get_time call false')
+    assert.doesNotMatch(c.inputs('main').at(-1)!, /asked for it themselves/)
+  } finally {
+    getDb().prepare('DELETE FROM takeover').run()
+    await k.dispose()
+  }
+})
+
 test('handed over while it answers what they typed: a long answer is only written', async () => {
   const long = 'This is a sentence to be read. '.repeat(30).trim()
   const c = await phone(

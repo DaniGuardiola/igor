@@ -121,6 +121,8 @@ interface LiveRun {
   toldBefore: number[]
   /** they said to stop what the call had handed over; what else it was at goes on in a turn of its own */
   dropped: boolean
+  /** … and in the chat, too: all of it */
+  stopped: boolean
   /** what it began with */
   took: QueuedInput[]
   /** nobody wrote, the owner only reacted, and it hasn't said or done anything: there's nothing to see of it */
@@ -342,6 +344,8 @@ export function createConversation(
   const calls = new Map<string, string>()
   /** the turns in which something from a call was done, whoever began them */
   const callRuns = new Set<string>()
+  /** … and nobody had asked for it */
+  const unaskedRuns = new Set<string>()
   /** told in a call, and part of an answer to what they typed */
   const alsoWritten = new Set<string>()
   const slots = new Slots(opts.maxConcurrentRuns ?? 3)
@@ -819,9 +823,12 @@ export function createConversation(
           // the owner wrote: that turn is theirs, and a reminder about a private turn must not ride along with it
           if (hasOwner(batch)) batch = batch.filter((b) => b.kind !== 'nudge')
           const alone = batch.filter(isUnasked)
-          if (alone.length && alone.length < batch.length) {
-            batch = batch.filter((b) => !alone.includes(b))
-            a.queue.unshift(...alone)
+          const others = batch.filter((b) => !alone.includes(b))
+          if (alone.length && others.length) {
+            // background work comes last: then it's by itself in the queue, and can wait there for its brain
+            const [first, later] = others.some((b) => USER_SOURCES.has(triggerOf(b))) ? [others, alone] : [alone, others]
+            batch = first
+            a.queue.unshift(...later)
           }
           if (batch.length) await executeRun(a, batch, slot)
           if (held.has(a.threadId) && !ownerTurn(a)) break
@@ -898,7 +905,7 @@ export function createConversation(
   const asSaid = (parts: MessagePart[], isNote: boolean) => parts.map((p) => (isNote && p.type === 'text' ? { ...p, private: true as const } : p))
   /** the owner had spoken when the call handed this over; not when it was only tidying up after they hung up */
   const isAsked = (q: QueuedInput) => {
-    if (q.message.source === 'takeover') return true
+    if (q.message.source === 'takeover') return !unaskedRuns.has(helpedRun(q.message.threadId)?.id ?? '')
     const run = db()
       .prepare('SELECT trigger FROM run WHERE id = ?')
       .get(q.message.runId ?? '') as { trigger: MessageSource } | undefined
@@ -1022,14 +1029,18 @@ export function createConversation(
     return thread.parentThreadId ? 'agent' : 'system'
   }
 
-  /** Whether what they just helped with on the computer was asked for by work from a call. */
-  function isHelpForCall(mainThreadId: string): boolean {
-    const run = db()
+  /** The turn that asked for what they just helped with on the computer. */
+  function helpedRun(mainThreadId: string) {
+    return db()
       .prepare(
         `SELECT r.id, r.trigger FROM takeover t JOIN run r ON r.thread_id = t.thread_id AND r.started_at <= t.created_at AND COALESCE(r.ended_at, t.created_at) >= t.created_at
           WHERE t.thread_id = ? ORDER BY COALESCE(t.ended_at, t.created_at) DESC, r.started_at DESC LIMIT 1`,
       )
       .get(mainThreadId) as { id: string; trigger: MessageSource } | undefined
+  }
+
+  function isHelpForCall(mainThreadId: string): boolean {
+    const run = helpedRun(mainThreadId)
     return !!run && (run.trigger === 'call' || callRuns.has(run.id))
   }
 
@@ -1061,11 +1072,13 @@ export function createConversation(
       told: [],
       toldBefore: [],
       dropped: false,
+      stopped: false,
       took: batch,
       quiet: onlyReacted(batch),
       kickoff: batch.every((b) => b.kind === 'kickoff'),
       steered: [],
     }
+    if (batch.some(isUnasked)) unaskedRuns.add(runId)
     insertRun(runId, thread.id, trigger)
     setWaits(batch, false)
     // it goes on with what the last one did
@@ -1195,14 +1208,15 @@ export function createConversation(
     // stopped turn, like the rest of it). When only the call's work was to stop, the rest of it goes on.
     const all = [...batch, ...live.steered]
     if (live.dropped) forget(all.filter(isHandedOver))
-    const goesOn = live.dropped && status === 'interrupted' ? all.filter((q) => q.kind === 'message' && !isHandedOver(q)) : []
-    if (goesOn.length) error = DROPPED
+    const isOnlyDropped = live.dropped && !live.stopped && status === 'interrupted'
+    const goesOn = isOnlyDropped ? all.filter((q) => (q.kind === 'message' || q.kind === 'reaction') && !isHandedOver(q)) : []
+    if (isOnlyDropped) error = DROPPED
     const left = status === 'error' ? [...live.early.splice(0), ...live.steered.filter((q) => !live.dropped || !isHandedOver(q))] : status === 'interrupted' ? [...goesOn, ...live.early.splice(0)] : []
     setWaits(left, true)
     enqueue(a, ...left)
     if (goesOn.length) enqueue(a, { message: unstored(thread.id, STOPPED_IN_CALL), files: [], kind: 'message' })
     // when igor is stopping, its next start tells them again
-    if (!(stopping && status === 'interrupted')) settleReactions(thread.id, status !== 'error')
+    if (!(stopping && status === 'interrupted')) settleReactions(thread.id, status !== 'error' && !goesOn.length)
     if (status === 'error' || (live.unread && live.interrupted)) other?.undo()
     if (status === 'error' && notes && Object.keys(notes).length) {
       try {
@@ -1554,9 +1568,9 @@ export function createConversation(
       const last = db().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(threadId) as { status: string } | undefined
       const first = 'SELECT id FROM message WHERE thread_id = :id ORDER BY created_at, rowid LIMIT 1'
       // what the owner last wrote or did (a reaction, the computer handed back), and what no turn answered before it; one they stopped isn't wanted any more
-      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND source IN ('web', 'matrix', 'takeover', 'call') AND role <> 'assistant' AND waits >= 0)
-        SELECT id FROM said WHERE n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
-          SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL)))
+      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n, waits FROM message WHERE thread_id = :id AND source IN ('web', 'matrix', 'takeover', 'call') AND role <> 'assistant')
+        SELECT id FROM said WHERE waits >= 0 AND (n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
+          SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL))))
         ORDER BY created_at, n`
       const rows =
         last?.status === 'done'
@@ -1590,6 +1604,7 @@ export function createConversation(
       a.queue = a.queue.filter((q) => q.kind !== 'nudge')
       a.unread = []
       if (a.run) a.run.cut = false
+      if (a.run) a.run.stopped = true
       holdReactions(a)
       if (a.run) await interruptRun(a.run, 'stopped by the owner')
       else {

@@ -90,7 +90,7 @@ export function Body({ children, className, follows }: { children: ReactNode; cl
         onScrollBeginDrag={() => (isAtEnd.current = false)}
         onScrollEndDrag={(e) => {
           isFlung.current = !!e.nativeEvent.velocity?.y
-          stopped(e)
+          if (!isFlung.current) stopped(e)
         }}
         onMomentumScrollEnd={(e) => {
           // it also ends when it was scrolled from here, and more may have come by then
