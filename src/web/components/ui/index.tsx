@@ -1,7 +1,7 @@
 // The parts shared screens (src/screens) are made of, in a browser. The phone's are in mobile/src/ui: same names, same props.
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { ImageOff } from 'lucide-react'
 import { cn } from '@client/format'
 import type { ButtonLook } from '@screens/look'
@@ -171,6 +171,47 @@ export function Button({ icon, children, label, onPress, href, leads, pressed, l
   )
 }
 
+/** How loud it is, 0 to 1, a bar for each moment. */
+export const Bars = ({ levels }: { levels: number[] }) => (
+  <span className="flex h-6 shrink-0 items-center gap-[3px]" aria-hidden="true">
+    {levels.map((level, i) => (
+      <span key={i} className="w-[3px] rounded-full bg-brand transition-[height] duration-75" style={{ height: 4 + level * 20 }} />
+    ))}
+  </span>
+)
+
+/** Something is on for as long as it's held down: with a finger, the mouse, or Space and Enter. */
+export function HoldButton({ children, held, onHold }: { children: string; held: boolean; onHold: (on: boolean) => void }) {
+  const isKey = (e: KeyboardEvent) => e.key === ' ' || e.key === 'Enter'
+  return (
+    <button
+      type="button"
+      aria-pressed={held}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        onHold(true)
+      }}
+      onPointerUp={() => onHold(false)}
+      onPointerCancel={() => onHold(false)}
+      onKeyDown={(e) => {
+        if (!isKey(e)) return
+        e.preventDefault()
+        if (!e.repeat) onHold(true)
+      }}
+      onKeyUp={(e) => isKey(e) && onHold(false)}
+      onBlur={() => onHold(false)}
+      onContextMenu={(e) => e.preventDefault()}
+      className={cn(
+        'h-12 w-full touch-none rounded-2xl text-[14px] font-medium transition-colors select-none',
+        RING,
+        held ? 'bg-brand text-brand-foreground' : 'bg-secondary text-secondary-foreground hover:bg-accent',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
 export interface MenuItem {
   label: string
   icon?: IconType
@@ -305,6 +346,19 @@ export const Typing = () => (
     ))}
   </div>
 )
+let playing: HTMLAudioElement | null = null
+/** Plays a short sound of igor's, once; the one before stops. Whole first: Safari plays nothing that it can't ask for in parts. */
+export async function play(url: string) {
+  playing?.pause()
+  const mine = (playing = new Audio())
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('Couldn’t play it.')
+  if (playing !== mine) return
+  mine.src = URL.createObjectURL(await res.blob())
+  mine.onended = () => URL.revokeObjectURL(mine.src)
+  await mine.play()
+}
+
 /** A phone answers a press with a small knock. */
 export const haptic = () => {}
 export const copy = (text: string) => navigator.clipboard.writeText(text)

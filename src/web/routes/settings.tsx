@@ -9,6 +9,7 @@ import { SettingsList } from '@screens/settings/list'
 import { Matrix } from '@screens/settings/matrix'
 import { Phones } from '@screens/settings/phones'
 import { Providers } from '@screens/settings/providers'
+import { Calls } from '@screens/settings/calls'
 import { VoiceNotes } from '@screens/settings/voice'
 import { WebAccess } from '@screens/settings/web-access'
 import { You } from '@screens/settings/you'
@@ -28,6 +29,7 @@ const BODIES: Record<SettingsId, () => ReactNode> = {
   you: () => <You />,
   brains: () => <ProvidersPage />,
   voice: () => <VoiceNotes />,
+  calls: () => <Calls />,
   matrix: () => <MatrixPage />,
   phones: () => <Phones qr={(text) => <QrCode text={text} />} />,
   web: () => <WebAccess />,

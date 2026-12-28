@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Matrix } from '@screens/settings/matrix'
 import { Phones } from '@screens/settings/phones'
 import { Providers } from '@screens/settings/providers'
+import { Calls } from '@screens/settings/calls'
 import { VoiceNotes } from '@screens/settings/voice'
 import { WebAccess } from '@screens/settings/web-access'
 import { You } from '@screens/settings/you'
@@ -17,6 +18,7 @@ const SECTIONS: Record<string, { title: string; body: () => ReactNode }> = {
   you: { title: 'You', body: () => <You /> },
   brains: { title: 'Providers', body: () => <Providers updates onOpen={(b, anew) => go(`/settings/connect/${b.id}?software=1${anew ? '&again=1' : ''}`)} /> },
   voice: { title: 'Voice notes', body: () => <VoiceNotes /> },
+  calls: { title: 'Calls', body: () => <Calls /> },
   matrix: { title: 'Matrix', body: () => <Matrix onConnect={(id) => go(`/settings/connect/matrix${again(id ?? false)}`)} /> },
   phones: { title: 'Phones', body: () => <Phones /> },
   web: { title: 'Web access', body: () => <WebAccess /> },

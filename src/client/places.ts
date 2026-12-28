@@ -5,6 +5,7 @@ const SECTIONS = [
   { id: 'you', name: 'You', words: 'name timezone about me profile' },
   { id: 'brains', name: 'Providers', words: 'claude chatgpt anthropic openai model account sign in' },
   { id: 'voice', name: 'Voice notes', words: 'microphone speak record groq transcription' },
+  { id: 'calls', name: 'Calls', words: 'voice mode talk speak listen phone hands free' },
   { id: 'matrix', name: 'Matrix', words: 'beeper element messages accounts' },
   { id: 'phones', name: 'Phones', words: 'app android iphone qr pair device notifications' },
   { id: 'web', name: 'Web access', words: 'browser address link anywhere internet' },

@@ -48,6 +48,9 @@ export function invalidateFor(qc: QueryClient, ev: AppEvent) {
     case 'backups.changed':
       inv(keys.backups)
       break
+    case 'voice.changed':
+      inv(keys.voice)
+      break
     case 'phones.changed':
       inv(keys.phones)
       break

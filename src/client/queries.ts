@@ -68,6 +68,7 @@ export const keys = {
   webAccess: ['webAccess'] as const,
   phones: ['phones'] as const,
   voiceNotes: ['voiceNotes'] as const,
+  voice: ['voice'] as const,
 }
 
 // every header asks for them: one that comes with "can't reach igor" mustn't start the wait over
@@ -200,6 +201,8 @@ export const useConnector = (id: string) => {
     refetchInterval: (q) => (q.state.data?.link?.step && q.state.data.link.step.kind !== 'failed' ? 3_000 : false),
   })
 }
+/** calls: whether they work here, and the voice */
+export const useVoice = () => useQuery({ queryKey: keys.voice, queryFn: api.voice })
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
 export const useAgentUpdates = () => useQuery({ queryKey: keys.agentUpdates, queryFn: api.agentUpdates })
 export const useComputer = (refetchInterval?: number) => useQuery({ queryKey: keys.computer, queryFn: api.computer, refetchInterval })

@@ -1,9 +1,9 @@
 // Settings: what there is, and how each is now. One thing a screen; the ids are in older links, too.
 import type { ReactNode } from 'react'
 import { isConnected } from '@client/brains'
-import { useBrains, useMatrixAccounts, usePhones, useProfile, useService, useShowsWork, useVoiceNotes } from '@client/queries'
+import { useBrains, useMatrixAccounts, usePhones, useProfile, useService, useShowsWork, useVoice, useVoiceNotes } from '@client/queries'
 import { BrainLogo, Row, SwitchRow, Text, View } from '@ui'
-import { Globe, MessageSquare, Mic, Smartphone, Sparkles, User, Wrench } from '@ui/icons'
+import { AudioLines, Globe, MessageSquare, Mic, Smartphone, Sparkles, User, Wrench } from '@ui/icons'
 import { LIST } from '../look'
 import { RowIcon } from '../row-icon'
 
@@ -14,6 +14,7 @@ export function SettingsList({ children }: { children?: ReactNode }) {
   const profile = useProfile().data
   const brains = useBrains().data?.filter(isConnected) ?? []
   const voice = useVoiceNotes().data
+  const calls = useVoice().data
   const matrix = useMatrixAccounts().data?.length
   const phones = usePhones().data
   const service = useService().data
@@ -36,6 +37,9 @@ export function SettingsList({ children }: { children?: ReactNode }) {
       </Row>
       <Row href="/settings/voice" icon={<RowIcon of={Mic} />} title="Voice notes">
         {voice && (voice.isSetUp ? 'On' : 'Off')}
+      </Row>
+      <Row href="/settings/calls" icon={<RowIcon of={AudioLines} />} title="Calls">
+        {calls && { ready: 'On', getting: 'Downloading…', off: 'Off', unsupported: 'Off' }[calls.state]}
       </Row>
       <SwitchRow icon={<RowIcon of={Wrench} />} title="Show the work" checked={showsWork} onChange={setShowsWork} disabled={!profile} />
       <Row href="/settings/matrix" icon={<RowIcon of={MessageSquare} />} title="Matrix">

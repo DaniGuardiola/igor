@@ -1,4 +1,4 @@
-import { ArrowUp, FileText, Loader2, Mic, Paperclip, Pencil, RotateCw, Square, X } from 'lucide-react'
+import { ArrowUp, AudioLines, FileText, Loader2, Mic, Paperclip, Pencil, RotateCw, Square, X } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
@@ -10,6 +10,7 @@ import { readDraft, writeDraft } from '@client/draft'
 import { cn, formatBytes, formatDuration } from '@client/format'
 import { useVoiceNotes } from '@client/queries'
 import { joinWords, oneLine } from '@client/reply'
+import { CallBar } from '@screens/chat/call-bar'
 import { microphoneHelp } from '@web/lib/desktop'
 import { MicrophoneBlocked, useVoiceRecorder } from '@web/lib/use-voice-recorder'
 import { Button } from '../ui/button'
@@ -38,6 +39,8 @@ interface ComposerProps {
   last: string
   onSend: (text: string, files: UploadedFile[], reply: ReplyPart | null) => void
   onStop: () => void
+  /** talk instead of writing; not there: it can't be, here or now */
+  onCall?: () => void
   ref?: Ref<ComposerHandle>
 }
 
@@ -62,7 +65,7 @@ function useStay(on: boolean) {
   }, [on])
 }
 
-export function Composer({ threadId, agentName, running, placeholder, last, onSend, onStop, ref }: ComposerProps) {
+export function Composer({ threadId, agentName, running, placeholder, last, onSend, onStop, onCall, ref }: ComposerProps) {
   const [draft] = useState(() => readDraft(threadId))
   const [text, setText] = useState(draft.text)
   const [reply, setReply] = useState(draft.reply)
@@ -223,6 +226,7 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
   return (
     <Viewer files={seen}>
       <div className="relative rounded-[26px] border border-border-strong/70 bg-card shadow-float transition-shadow focus-within:border-border-strong focus-within:shadow-pop">
+        <CallBar threadId={threadId} />
         <Unfold open={!!reply}>{reply ? <ReplyChip to={reply} who={reply.mine ? 'You' : agentName} onRemove={() => setReply(null)} /> : null}</Unfold>
         <Unfold open={files.length > 0}>
           <div className="flex gap-2 overflow-x-auto px-3 pt-3 scrollbar-thin">
@@ -305,7 +309,11 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
                   {stopping ? null : <Square className="!size-3.5 fill-current" />}
                 </Button>
               ) : null}
-              {!running || canSend ? (
+              {onCall && !text && !files.length ? (
+                <Button variant={running ? 'quiet' : 'primary'} size="icon" aria-label={`Talk with ${agentName}`} tooltip="Talk" onClick={onCall}>
+                  <AudioLines strokeWidth={2} />
+                </Button>
+              ) : !running || canSend ? (
                 <Button variant="primary" size="icon" aria-label="Send" onClick={submit} disabled={!canSend} className="disabled:bg-muted-foreground/30 disabled:text-card disabled:opacity-100">
                   <ArrowUp strokeWidth={2.25} />
                 </Button>

@@ -1,0 +1,98 @@
+import { beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { CallToServer } from '@shared/voice'
+import { call, currentCall, hangUp, hold, mute, setCallLine, setHands, type CallLine, type LineEvents } from './call'
+import { host, setHost } from './host'
+
+const kept = new Map<string, string>()
+const errors: string[] = []
+setHost({ ...host, error: (m) => errors.push(m), store: { get: (k) => kept.get(k) ?? null, set: (k, v) => void (v === null ? kept.delete(k) : kept.set(k, v)) } })
+
+/** a line that notes what goes through it */
+function pretendLine() {
+  const sent: CallToServer[] = []
+  const it = { sent, isOpen: true, isMuted: false, on: null as unknown as LineEvents }
+  const line: CallLine = {
+    send: (m) => void sent.push(m),
+    mute: (on) => void (it.isMuted = on),
+    loudness: () => 0,
+    close: () => void (it.isOpen = false),
+  }
+  return { it, line }
+}
+let lines: ReturnType<typeof pretendLine>['it'][] = []
+beforeEach(() => {
+  hangUp()
+  kept.clear()
+  errors.length = 0
+  lines = []
+  setCallLine(async (on) => {
+    const { it, line } = pretendLine()
+    it.on = on
+    lines.push(it)
+    return line
+  })
+})
+
+test('from calling to hanging up', async () => {
+  const calling = call('t1')
+  assert.equal(currentCall()!.state, 'starting')
+  await calling
+  assert.deepEqual(lines[0].on.hello(), { type: 'start', threadId: 't1', hands: 'free' })
+  lines[0].on.onMessage({ type: 'state', state: 'starting', doing: null })
+  assert.equal(currentCall()!.since, null)
+  lines[0].on.onMessage({ type: 'state', state: 'listening', doing: null })
+  assert.ok(currentCall()!.since)
+  mute(true)
+  assert.equal(lines[0].isMuted, true)
+  hangUp()
+  assert.equal(currentCall(), null)
+  assert.deepEqual(lines[0].sent.at(-1), { type: 'end' })
+  assert.equal(lines[0].isOpen, false)
+})
+
+test('hanging up before the microphone was there leaves nothing open', async () => {
+  const calling = call('t1')
+  hangUp()
+  await calling
+  assert.equal(currentCall(), null)
+  assert.equal(lines[0].isOpen, false)
+})
+
+test('what an older call still says changes nothing in this one', async () => {
+  await call('t1')
+  await call('t2')
+  assert.equal(lines[0].isOpen, false)
+  lines[0].on.onLost('gone')
+  lines[0].on.onMessage({ type: 'ended', reason: 'moved', why: 'elsewhere' })
+  assert.equal(currentCall()!.threadId, 't2')
+  assert.deepEqual(errors, [])
+})
+
+test('why it ended is said, and only when it wasn’t them', async () => {
+  await call('t1')
+  lines[0].on.onMessage({ type: 'ended', reason: 'failed', why: 'The voice stopped.' })
+  assert.deepEqual([currentCall(), errors], [null, ['The voice stopped.']])
+  setCallLine(async () => {
+    throw new Error('The microphone is blocked.')
+  })
+  await call('t1')
+  assert.deepEqual([currentCall(), errors.at(-1)], [null, 'The microphone is blocked.'])
+})
+
+test('holding a button to talk is remembered, also by a line that comes back', async () => {
+  await call('t1')
+  hold(true)
+  assert.deepEqual(lines[0].sent, [], 'not in this mode')
+  setHands('held')
+  hold(true)
+  hold(true)
+  assert.deepEqual(lines[0].sent.at(-1), { type: 'talk', down: true })
+  assert.equal(lines[0].sent.length, 2)
+  lines[0].on.onBroken()
+  assert.deepEqual([currentCall()!.state, currentCall()!.isHeld], ['back', false])
+  assert.deepEqual(lines[0].on.hello(), { type: 'start', threadId: 't1', hands: 'held' })
+  hangUp()
+  await call('t2')
+  assert.equal(currentCall()!.hands, 'held')
+})

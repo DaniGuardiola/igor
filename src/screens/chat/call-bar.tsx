@@ -1,0 +1,97 @@
+// The call that is on: over the message box of its chat, and a small sign of it everywhere else.
+import { useEffect, useState } from 'react'
+import { hangUp, hold, loudness, mute, quiet, setHands, useCall, useCallIn, type OnCall } from '@client/call'
+import { formatDuration } from '@client/format'
+import { useAgents } from '@client/queries'
+import { Appear, Bars, Button, haptic, HoldButton, Icon, Menu, Press, Text, View, Working } from '@ui'
+import { AudioLines, Check, Hand, Mic, MicOff, PhoneOff, Square } from '@ui/icons'
+
+function said({ state, doing, hands, isMuted }: OnCall) {
+  if (state === 'back') return 'Reconnecting…'
+  if (state === 'starting') return 'Calling…'
+  if (state === 'thinking') return doing ? `${doing}…` : 'Thinking…'
+  if (state === 'speaking') return 'Speaking'
+  if (isMuted) return 'Muted'
+  return hands === 'free' || state === 'hearing' ? 'Listening' : 'Hold the button to talk'
+}
+
+const STEP_MS = 90
+const COUNT = 5
+
+/** How loud they are: a microphone that hears nothing shows. */
+function Level({ still }: { still: boolean }) {
+  const [levels, setLevels] = useState<number[]>(() => Array(COUNT).fill(0))
+  useEffect(() => {
+    if (still) return setLevels(Array(COUNT).fill(0))
+    const timer = setInterval(() => setLevels((l) => [...l.slice(1), loudness()]), STEP_MS)
+    return () => clearInterval(timer)
+  }, [still])
+  return <Bars levels={levels} />
+}
+
+function useLength(since: number | null) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (since === null) return
+    const timer = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(timer)
+  }, [since])
+  return since === null ? null : formatDuration(Math.max(0, now - since))
+}
+
+export function CallBar({ threadId }: { threadId: string }) {
+  const call = useCallIn(threadId)
+  const length = useLength(call?.since ?? null)
+  if (!call) return null
+  const { state, hands, isMuted, isHeld } = call
+  const isAtIt = state === 'thinking' || state === 'speaking'
+  const isWaiting = state === 'starting' || state === 'back' || state === 'thinking'
+  const press = (fn: () => void) => () => {
+    haptic()
+    fn()
+  }
+  const Said = isWaiting ? Working : Text
+  return (
+    <Appear label="Call" role="group" className="gap-2 border-b border-border px-2 py-2">
+      <View className="flex-row items-center gap-1 pl-2">
+        <Level still={isMuted || state === 'starting' || state === 'back' || (hands === 'held' && !isHeld)} />
+        <View role="status" className="min-w-0 flex-1 pl-2">
+          <Said className="truncate text-[14px] font-medium">{said(call)}</Said>
+        </View>
+        {length ? <Text className="pr-1 text-[12.5px] text-muted-foreground tabular-nums">{length}</Text> : null}
+        {isAtIt ? <Button variant="quiet" size="icon" icon={Square} label="Stop" onPress={press(quiet)} /> : null}
+        {hands === 'free' ? <Button variant="quiet" size="icon" icon={isMuted ? MicOff : Mic} label={isMuted ? 'Unmute' : 'Mute'} pressed={isMuted} onPress={press(() => mute(!isMuted))} /> : null}
+        <Menu
+          label="How to talk"
+          icon={hands === 'free' ? AudioLines : Hand}
+          items={[
+            { label: 'Just talk', icon: hands === 'free' ? Check : undefined, onPress: () => setHands('free') },
+            { label: 'Hold a button to talk', icon: hands === 'held' ? Check : undefined, onPress: () => setHands('held') },
+          ]}
+        />
+        <Button variant="destructive" size="icon" icon={PhoneOff} label="Hang up" onPress={press(hangUp)} />
+      </View>
+      {hands === 'held' ? (
+        <HoldButton held={isHeld} onHold={hold}>
+          {isHeld ? 'Let go when you’re done' : 'Hold to talk'}
+        </HoldButton>
+      ) : null}
+    </Appear>
+  )
+}
+
+/** Where the call's own chat isn't: that there is one, the way back to it, and its end. `onOpen`: goes to an assistant's chat. */
+export function CallElsewhere({ onOpen }: { onOpen: (slug: string) => void }) {
+  const call = useCall()
+  const agent = useAgents().data?.find((a) => a.mainThreadId === call?.threadId)
+  if (!call || call.isShown || !agent) return null
+  return (
+    <View label="Call" role="group" className="flex-row items-center gap-1 rounded-full border border-border bg-popover p-1 pl-3 shadow-float">
+      <Press label={`Back to the call with ${agent.name}`} onPress={() => onOpen(agent.slug)} className="flex-row items-center gap-2">
+        <Icon of={AudioLines} className="size-4 text-brand-text" />
+        <Text className="text-[13px] font-medium">{`On a call with ${agent.name}`}</Text>
+      </Press>
+      <Button variant="quiet" size="icon-sm" icon={PhoneOff} label="Hang up" onPress={hangUp} />
+    </View>
+  )
+}

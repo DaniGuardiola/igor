@@ -121,7 +121,7 @@ function Door({ address, done }: Asked) {
 // ---- a page of igor's -------------------------------------------------------------------------------
 
 /** What the app draws itself. A page that leads there leads back to the app. */
-const OURS = /^\/(a\/[^/]+(\/t\/[^/]+|\/settings(\/[^/]+)?)?|plugins(\/[^/]+)?|settings(\/(you|brains|voice|matrix|phones|web))?|new)?\/?$/
+const OURS = /^\/(a\/[^/]+(\/t\/[^/]+|\/settings(\/[^/]+)?)?|plugins(\/[^/]+)?|settings(\/(you|brains|voice|calls|matrix|phones|web))?|new)?\/?$/
 
 /** One of igor's pages that the app doesn't have. `onSignIn`: igor wants that first; true when it's done. */
 export function IgorPage({ path, onSignIn }: { path: string; onSignIn: () => Promise<boolean> }) {

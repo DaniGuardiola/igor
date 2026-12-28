@@ -58,6 +58,7 @@ import type {
   WebAccess,
   WebAccessCheck,
 } from '@shared/types'
+import type { VoiceStatus } from '@shared/voice'
 import { host } from './host'
 import { ApiError, send, unreachable } from './send'
 
@@ -194,6 +195,11 @@ export const api = {
   fileUrl: (id: string) => apiUrl(`/api/files/${enc(id)}`),
   voiceNotes: () => request<VoiceNotes>('/api/voice-notes'),
   setVoiceKey: (key: string) => request<VoiceNotes>('/api/voice-notes', { method: 'PUT', body: { key }, timeout: 30_000 }),
+  voice: () => request<VoiceStatus>('/api/voice'),
+  turnOnVoice: () => request<VoiceStatus>('/api/voice', { method: 'POST' }),
+  turnOffVoice: () => request<VoiceStatus>('/api/voice', { method: 'DELETE', timeout: 60_000 }),
+  setVoice: (voice: string) => request<VoiceStatus>('/api/voice', { method: 'PUT', body: { voice } }),
+  voiceSampleUrl: (id: string) => apiUrl(`/api/voice/sample/${id}`),
   transcribe: (audio: Blob, name = 'voice-note.webm', signal?: AbortSignal) => {
     const form = new FormData()
     form.append('file', audio, name)
@@ -340,6 +346,7 @@ export type AppEvent =
   | { type: 'approvals.changed'; agentId: string }
   | { type: 'brains.changed' }
   | { type: 'backups.changed' }
+  | { type: 'voice.changed' }
   | { type: 'phones.changed' }
   /** the owner's profile or shared/USER.md changed */
   | { type: 'profile.changed' }

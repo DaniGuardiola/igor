@@ -26,11 +26,12 @@ import { isPhone, resetSettings, settingsRoutes } from './mock/settings'
 import { appEvent, appListeners, eventStream, goAway, isAway, PORT, SPEED } from './mock/state'
 import { resetTasks, taskRoutes } from './mock/tasks'
 import { resetThreads, threadRoutes } from './mock/threads'
+import { voiceRoutes } from './mock/voice'
 import { registerBackupsMock, resetBackupsMock } from './mock-backups'
 import { attachMockTerminal } from './mock-computer'
 
 const RESETS = [resetThreads, resetTasks, resetAgents, resetSettings, resetMemory, resetApprovals, resetFiles, resetPlans, resetConnectors, resetMatrix, resetBrains, resetComputer, resetBackupsMock]
-const ROUTES = [agentRoutes, settingsRoutes, threadRoutes, taskRoutes, planRoutes, approvalRoutes, fileRoutes, connectorRoutes, brainRoutes, matrixRoutes, computerRoutes, memoryRoutes]
+const ROUTES = [agentRoutes, settingsRoutes, threadRoutes, taskRoutes, planRoutes, approvalRoutes, fileRoutes, connectorRoutes, brainRoutes, matrixRoutes, computerRoutes, memoryRoutes, voiceRoutes]
 
 function reset(scenario: string) {
   for (const r of RESETS) r(scenario === 'onboarding')

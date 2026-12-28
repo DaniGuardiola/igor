@@ -6,6 +6,7 @@ import { humanError } from '@client/api'
 import { cn } from '@client/format'
 import { useUnsent } from '@client/use-thread'
 import { useAgents } from '@client/queries'
+import { CallElsewhere } from '@screens/chat/call-bar'
 import { useAgentSlug } from '@web/lib/attention'
 import { isMac, useDesktopCommand } from '@web/lib/desktop'
 import { isPhoneApp } from '@web/lib/phone'
@@ -30,6 +31,7 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const agents = useAgents()
+  const navigate = useNavigate()
   const slug = useAgentSlug()
   useKnownAssistant(slug)
   useUnsent()
@@ -89,6 +91,9 @@ export function AppShell() {
         </main>
       </div>
       <Reconnecting className={cn('fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30', !sidebarHidden && 'lg:hidden')} />
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30 flex justify-center *:pointer-events-auto">
+        <CallElsewhere onOpen={(slug) => void navigate({ to: '/a/$slug', params: { slug } })} />
+      </div>
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <Announcer />
     </ShellContext.Provider>

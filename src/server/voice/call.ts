@@ -520,7 +520,7 @@ export class Call {
         const doing = [...this.run.tools.values()].at(-1)
         this.line(this.approval ? LINES.waits : doing && this.stills === 1 ? `${doing}.` : LINES.still)
       }
-      if (now - this.lastSign > LEFT_MS) return this.end('silence')
+      if (now - this.lastSign > LEFT_MS) return this.end('silence', 'Nobody said anything for a while, so the call ended.')
       this.show()
       this.tick()
     })

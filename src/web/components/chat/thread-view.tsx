@@ -5,10 +5,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardE
 import { threadActivity } from '@shared/thread-reducer'
 import type { Agent, ReplyPart } from '@shared/types'
 import { api } from '@client/api'
+import { call, useCall } from '@client/call'
 import type { FileToSee } from '@client/files'
 import { wordsOf } from '@client/reply'
 import { formatMoment } from '@client/format'
-import { useAgents, useShowsWork } from '@client/queries'
+import { useAgents, useShowsWork, useVoice } from '@client/queries'
 import type { PendingMessage } from '@client/chat'
 import { isAtWork, isMine, nearest, newest, type TimelineItem } from '@client/timeline'
 import { useTimeline, type ThreadController } from '@client/use-thread'
@@ -90,6 +91,8 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
     return pending.at(-1)?.text ?? (mine ? wordsOf(mine.parts.filter((p) => p.type === 'text')) : '')
   }, [state.messages, pending])
   const running = isAtWork(state, showsWork)
+  const isCallable = useVoice().data?.state === 'ready'
+  const isInCall = useCall()?.threadId === threadId
   const needs = NEEDS[threadActivity(state, showsWork)]
 
   /** what had the focus goes; a phone's keyboard would cover the chat */
@@ -196,6 +199,7 @@ export function ThreadView({ thread, threadId, agent, empty, end, composerRef }:
             last={last}
             onSend={thread.send}
             onStop={thread.interrupt}
+            onCall={isCallable && !isInCall ? () => void call(threadId) : undefined}
           />
         </ComposerDock>
 

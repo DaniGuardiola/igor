@@ -1,6 +1,8 @@
 // igor's UI in a browser (client/host.ts)
 import { toast } from 'sonner'
+import { setCallLine } from '@client/call'
 import { setHost } from '@client/host'
+import { openLine } from './call-line'
 import { readLocal, writeLocal } from './storage'
 
 const awake = () => document.visibilityState === 'visible'
@@ -25,3 +27,5 @@ setHost({
   cache: null,
   store: { get: readLocal, set: writeLocal },
 })
+
+setCallLine(openLine)
