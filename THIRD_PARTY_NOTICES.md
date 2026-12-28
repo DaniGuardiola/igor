@@ -27,14 +27,14 @@ keeps its own license.
 
 The logos in `plugins/*/icon.svg` and `public/matrix.svg` are trademarks of their owners (Proton, Automattic for Beeper, Google, Todoist, Notion, Linear, TickTick,
 GitHub, the Open Home Foundation for Home Assistant, Kiwi.com, Airtable, Atlassian, Canva, ClickUp, Evernote, Fastmail, Granola,
-Raindrop.io, The Matrix.org Foundation) and are there only to show what igor connects to. igor isn't made or endorsed by any of them. The files come from:
+Raindrop.io, T3 Tools for T3 Code, The Matrix.org Foundation) and are there only to show what igor connects to. igor isn't made or endorsed by any of them. The files come from:
 
 - [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0): Proton's products, Find Hub, Google Calendar, Google
   Drive, Todoist, Notion, GitHub, Home Assistant, Airtable, Atlassian, ClickUp, Evernote and Fastmail.
 - [svgl](https://github.com/pheralb/svgl) (MIT): Linear, Canva, Granola and Raindrop.io.
 - [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0): TickTick and Matrix.
 - [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Kiwi.com_logo.svg) (public domain): Kiwi.com, with the K drawn after its symbol.
-- Beeper's is from its website.
+- Beeper's is from its website, and T3 Code's from [its source](https://github.com/pingdotgg/t3code).
 
 Some have a square behind them, other colours or a tighter frame, so that they can be seen on light and dark.
 

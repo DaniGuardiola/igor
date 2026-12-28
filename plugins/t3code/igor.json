@@ -1,0 +1,267 @@
+{
+  "id": "t3code",
+  "version": "1.0.0",
+  "api": 1,
+  "name": "T3 Code",
+  "about": "Start and follow your coding agents.",
+  "category": "work",
+  "try": "Which of my T3 threads are waiting for me?",
+  "server": {
+    "url": "{address}"
+  },
+  "oauth": {},
+  "fields": {
+    "address": {
+      "label": "MCP URL",
+      "placeholder": "http://localhost:3773/mcp",
+      "help": "In T3 Code: Settings, Sharing & access."
+    }
+  },
+  "link": {
+    "label": "T3 Code’s guide",
+    "url": "https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md"
+  },
+  "tools": {
+    "t3_project_list": {
+      "effect": "read",
+      "label": "List projects",
+      "said": ["Looking at T3 projects", "Looked at T3 projects"]
+    },
+    "t3_project_read": {
+      "effect": "read",
+      "label": "Look at a project",
+      "said": ["Looking at a T3 project", "Looked at a T3 project"]
+    },
+    "t3_thread_list": {
+      "effect": "read",
+      "label": "List threads",
+      "said": ["Looking at T3 threads", "Looked at T3 threads"]
+    },
+    "t3_thread_search": {
+      "effect": "read",
+      "label": "Find threads",
+      "said": ["Searching T3 threads", "Searched T3 threads"]
+    },
+    "t3_thread_read": {
+      "effect": "read",
+      "label": "Read a thread",
+      "said": ["Reading a T3 thread", "Read a T3 thread"]
+    },
+    "t3_thread_wait": {
+      "effect": "read",
+      "label": "Wait for a thread",
+      "about": "Waits until a thread’s turn is over, at most 45 seconds a call (`timeoutMs`, 30000 unless you say). Returns at once when nothing runs. Coding often takes many minutes: after a call or two that ran out, don’t keep calling. Schedule a look at the thread instead, say that you did, and end your turn. Then t3_thread_read has what the agent said. `untilDelegatedWorkSettled` also waits for the helpers it started. `untilOutput` waits for the `output` that an `outputSchema` asked for.",
+      "said": ["Waiting for a T3 thread", "Waited for a T3 thread"]
+    },
+    "orchestrator_capabilities": {
+      "effect": "read",
+      "label": "See agents and models",
+      "about": "The coding agents and models T3 Code has here, with their options and permission modes: what `modelSelection` takes in t3_thread_launch and t3_thread_configure, and `runtimeMode` in t3_thread_launch. A thread’s permission mode can’t be changed later from here. Only needed when somebody wants another one than the project’s. It’s a short list; `search` finds the others.",
+      "said": ["Checking T3’s models", "Checked T3’s models"]
+    },
+    "t3_worktree_list": {
+      "effect": "read",
+      "label": "List branches",
+      "said": ["Looking at branches", "Looked at branches"]
+    },
+    "t3_environment_read": {
+      "effect": "read",
+      "label": "See how the machine does",
+      "said": ["Checking T3 Code", "Checked T3 Code"]
+    },
+    "t3_environment_links": {
+      "effect": "read",
+      "label": "List linked machines",
+      "said": ["Checking T3’s machines", "Checked T3’s machines"]
+    },
+    "list_scheduled_tasks": {
+      "effect": "read",
+      "label": "List scheduled tasks",
+      "said": ["Checking T3’s schedule", "Checked T3’s schedule"]
+    },
+    "list_thread_pull_requests": {
+      "effect": "read",
+      "label": "List a thread’s pull requests",
+      "said": ["Looking at pull requests", "Looked at pull requests"]
+    },
+    "read_pull_request_guide": {
+      "effect": "read",
+      "label": "Read a pull request’s guide",
+      "said": ["Reading a guide", "Read a guide"]
+    },
+    "t3_thread_update": {
+      "effect": "write",
+      "label": "Rename a thread",
+      "said": ["Renaming a T3 thread", "Renamed a T3 thread"]
+    },
+    "t3_thread_organize": {
+      "effect": "external",
+      "label": "Pin, settle or archive a thread",
+      "about": "Pin, snooze, settle or archive a thread, or mark it unread, and back. `threadId` is always needed. Leave out `snoozedUntil` and it never wakes. Archive stops an agent that is still working, and drops its queued messages and open questions: look with t3_thread_read first, and rather settle, which refuses while a turn runs. Say which thread by its title before you do it.",
+      "line": "T3 thread, {action}: {threadId}",
+      "said": ["Tidying up T3 threads", "Tidied up T3 threads"]
+    },
+    "link_pull_request": {
+      "effect": "write",
+      "label": "Link a pull request",
+      "said": ["Linking a pull request", "Linked a pull request"]
+    },
+    "link_pull_requests": {
+      "effect": "write",
+      "label": "Link pull requests",
+      "said": ["Linking pull requests", "Linked pull requests"]
+    },
+    "unlink_pull_request": {
+      "effect": "write",
+      "label": "Unlink a pull request",
+      "said": ["Unlinking a pull request", "Unlinked a pull request"]
+    },
+    "unlink_pull_requests": {
+      "effect": "write",
+      "label": "Unlink pull requests",
+      "said": ["Unlinking pull requests", "Unlinked pull requests"]
+    },
+    "unwatch_pull_request": {
+      "effect": "write",
+      "label": "Stop watching a pull request",
+      "said": ["Leaving a pull request", "Left a pull request"]
+    },
+    "t3_thread_launch": {
+      "effect": "external",
+      "label": "Start a thread",
+      "about": "Starts a coding agent (Claude Code, Codex and others) in a new thread on the computer T3 Code runs on, and returns at once. `environmentId` from t3_environment_links starts it on a linked machine instead: say which one before you do. The agent knows only `message`: give it the whole task, with what it needs to know and when it’s done. Say where: `projectId` from t3_project_list, or `scratch: true` for a new empty folder. Pass modelSelection, runtimeMode and interactionMode only when somebody wants others than usual; without a runtimeMode the agent gets the project’s usual one, never more than the owner allowed you. In a project it works where new threads there usually do, which is the checkout or a worktree of its own. When it matters, say so with workspaceStrategy: `{type: 'root'}` is the checkout, `{type: 'worktree'}` is for changes that shouldn’t get in the way there. Try again with the same clientRequestId, so it doesn’t start twice. Follow it with t3_thread_wait and t3_thread_read. Nothing tells you when it’s done, so schedule a look when it takes longer. Give the owner the `link` you get back.",
+      "line": "New T3 thread: {message}",
+      "said": ["Starting a T3 thread", "Started a T3 thread"]
+    },
+    "t3_thread_send": {
+      "effect": "external",
+      "label": "Write to a thread",
+      "line": "To a T3 thread: {message}",
+      "said": ["Writing to a T3 thread", "Wrote to a T3 thread"]
+    },
+    "t3_pending_request": {
+      "effect": "external",
+      "label": "Answer a thread’s question",
+      "line": "Question in a T3 thread ({action}): {answers}",
+      "said": ["Answering a T3 thread", "Answered a T3 thread"]
+    },
+    "t3_queue": {
+      "effect": "external",
+      "label": "Change queued messages",
+      "line": "Queued message {queuedRunId} in T3 thread {threadId}, {action}: {text}",
+      "said": ["Changing a T3 queue", "Changed a T3 queue"]
+    },
+    "t3_thread_configure": {
+      "effect": "write",
+      "label": "Change a thread’s model",
+      "said": ["Setting up a T3 thread", "Set up a T3 thread"]
+    },
+    "t3_thread_transfer": {
+      "effect": "external",
+      "label": "Fork or merge a thread",
+      "line": "T3 thread {threadId}, {action}: {targetThreadId}",
+      "said": ["Forking or merging T3 threads", "Forked or merged T3 threads"]
+    },
+    "t3_thread_interrupt": {
+      "effect": "external",
+      "label": "Stop a thread’s turn",
+      "said": ["Stopping a T3 thread", "Stopped a T3 thread"]
+    },
+    "t3_workflow_stop": {
+      "effect": "external",
+      "label": "Stop a thread’s workflow",
+      "said": ["Stopping a workflow", "Stopped a workflow"]
+    },
+    "schedule_task": {
+      "effect": "external",
+      "label": "Schedule a thread",
+      "about": "Has T3 Code start a coding agent by itself, once, again and again, or when a webhook is called. Only when the owner wants T3 Code to do that. To remind yourself, or to look at a thread later, use your own schedule. `projectId` says where: a project without a default model in T3 Code can’t have one, and only the owner or t3_project_update sets that. `scheduledTaskId` changes one that’s there: only the fields you give, and `enabled: false` pauses it. Always give its `title` and `prompt`, also when they stay the same, so the owner sees which one it is. Say when it runs next.",
+      "line": "T3 schedule, {title}: {prompt}",
+      "said": ["Scheduling work in T3 Code", "Scheduled work in T3 Code"]
+    },
+    "run_scheduled_task_now": {
+      "effect": "external",
+      "label": "Run a scheduled task now",
+      "said": ["Running a T3 task", "Ran a T3 task"]
+    },
+    "t3_project_create": {
+      "effect": "external",
+      "label": "Add a project",
+      "line": "New T3 project: {title}",
+      "said": ["Adding a T3 project", "Added a T3 project"]
+    },
+    "t3_project_update": {
+      "effect": "external",
+      "label": "Change a project",
+      "said": ["Changing a T3 project", "Changed a T3 project"]
+    },
+    "t3_project_clone": {
+      "effect": "external",
+      "label": "Clone a repository",
+      "line": "Clone a repository to {destinationPath}",
+      "said": ["Cloning a repository", "Cloned a repository"]
+    },
+    "write_pull_request_guides": {
+      "effect": "external",
+      "label": "Write pull request guides",
+      "said": ["Starting guides", "Started guides"]
+    },
+    "watch_pull_request": {
+      "effect": "external",
+      "label": "Have a thread watch a pull request",
+      "said": ["Having a pull request watched", "Had a pull request watched"]
+    },
+    "t3_thread_force_stop": {
+      "effect": "destructive",
+      "label": "Force a thread to stop",
+      "said": ["Forcing a T3 thread to stop", "Forced a T3 thread to stop"]
+    },
+    "delete_scheduled_task": {
+      "effect": "destructive",
+      "label": "Delete a scheduled task",
+      "said": ["Deleting a T3 task", "Deleted a T3 task"]
+    },
+    "t3_project_delete": {
+      "effect": "destructive",
+      "label": "Delete a project and its threads",
+      "about": "Deletes a project from T3 Code. One with threads needs `force: true`, which deletes all of them for good, archived ones, too. Tell the owner the project’s name and how many threads go with it before you call this.",
+      "line": "Delete a T3 project and all its threads: {projectId}",
+      "said": ["Deleting a T3 project", "Deleted a T3 project"]
+    },
+    "t3_workflow": {
+      "effect": "destructive",
+      "label": "Run and steer workflows",
+      "line": "T3 workflow, {action}: {workflow} {runId}",
+      "said": ["Working on a T3 workflow", "Worked on a T3 workflow"]
+    },
+    "pull_request_read": "off",
+    "pull_request_list": "off",
+    "pull_request_create": "off",
+    "pull_request_update": "off",
+    "pull_request_respond": "off",
+    "pull_request_review": "off",
+    "pull_request_merge": "off",
+    "ci_logs": "off",
+    "ci_rerun": "off",
+    "list_issues": "off",
+    "read_issue": "off",
+    "create_issue": "off",
+    "comment_on_issue": "off",
+    "set_issue_state": "off",
+    "link_issue": "off",
+    "unlink_issue": "off",
+    "list_thread_issues": "off",
+    "t3_attachment_prepare_upload": "off",
+    "t3_attachment_discard": "off",
+    "t3_thread_send_attachments": "off",
+    "t3_thread_handoff": "off",
+    "t3_environment_link": "off",
+    "t3_environment_unlink": "off",
+    "t3_environment_preferences_update": "off",
+    "t3_mcp_servers_read": "off",
+    "t3_mcp_server_update": "off",
+    "t3_theme_read": "off",
+    "t3_theme_set": "off",
+    "t3_feedback": "off"
+  }
+}

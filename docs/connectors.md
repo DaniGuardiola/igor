@@ -94,6 +94,7 @@ that. Many banks answer only four times a day.
 - **[Google Calendar](../plugins/googlecalendar/README.md)** and **[Google Drive](../plugins/googledrive/README.md)** need a project of
   your own at Google, once.
 - **[Home Assistant](../plugins/homeassistant/README.md)** needs its address and a token.
+- **[T3 Code](../plugins/t3code/README.md)** needs its MCP URL. You choose on its page how much assistants may do there.
 
 ## Your own
 
