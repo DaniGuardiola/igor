@@ -352,7 +352,7 @@ const Dots = ({ last }: { last: boolean }) => (
 )
 
 /** the assistant's own doing, not an answer */
-const PROACTIVE = new Set(['schedule', 'watch', 'takeover'])
+const PROACTIVE = new Set(['schedule', 'watch', 'takeover', 'call'])
 
 /** What a message says, without its steps and files. */
 const textOf = (m: Message, between: string) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(between)

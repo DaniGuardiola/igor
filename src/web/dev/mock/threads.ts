@@ -25,7 +25,7 @@ import { notesOf } from './memory'
 import { plansOf } from './plans'
 import { profile } from './settings'
 import { appEvent, eventStream, nid, sleep } from './state'
-import { message, READ, said } from './talk'
+import { CALL, message, READ, said } from './talk'
 import { taskById, taskChanged, tasks, taskSent, taskTalk } from './tasks'
 
 type Listener = (ev: ThreadEvent) => void
@@ -393,7 +393,8 @@ export function threadRoutes(app: Hono) {
   })
   app.get('/api/threads/:id', (c) => {
     const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
-    const thread = agent ? main(agent) : taskById(c.req.param('id'))
+    const call = c.req.param('id') === CALL ? { ...main(agents[0]!), id: CALL, kind: 'call' as const, title: 'Voice chat', parentThreadId: 't-juniper', createdAt: said(CALL)[0]!.createdAt } : null
+    const thread = agent ? main(agent) : (call ?? taskById(c.req.param('id')))
     return thread ? c.json(thread) : c.json({ error: 'No such thread.' }, 404)
   })
   app.get('/api/threads/:id/messages', (c) => {

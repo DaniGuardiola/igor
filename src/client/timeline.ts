@@ -3,7 +3,7 @@ import type { ReplyTo, TurnOutcome } from '@shared/api'
 import { pieces, whole } from '@shared/pieces'
 import { reactionsOf } from '@shared/reactions'
 import { asNotes, isQuiet, type LiveTurn, type ThreadState } from '@shared/thread-reducer'
-import type { Approval, Message, MessagePart, Takeover, Thread } from '@shared/types'
+import type { Approval, CallPart, Message, MessagePart, Takeover, Thread } from '@shared/types'
 import type { PendingMessage } from './chat'
 import { isShown } from './steps'
 
@@ -37,6 +37,8 @@ export type TimelineItem =
   | (Said & { kind: 'assistant'; message: Message | null; parts: MessagePart[]; part?: number; live: boolean; typing: boolean; approvals: Approval[]; outcome: TurnOutcome | null })
   /** isNow: nothing came after it */
   | { kind: 'note'; key: string; message: Message; isNow: boolean }
+  /** there was a voice call */
+  | { kind: 'call'; key: string; message: Message; part: CallPart }
   | { kind: 'approval'; key: string; approval: Approval }
   | { kind: 'takeover'; key: string; takeover: Takeover }
   | { kind: 'helper'; key: string; task: Thread }
@@ -76,6 +78,7 @@ export const isAtWork = (s: ThreadState, showsWork: boolean) => s.running && !is
 /** What it's doing, in words for under its name. */
 export const doing = (s: Pick<ThreadState, 'activity'>, showsWork: boolean) => (!showsWork ? 'Typing…' : s.activity ? `${s.activity}…`.replace(/……$/, '…') : 'Working…')
 
+const callIn = (m: Message) => m.parts.find((p) => p.type === 'call')
 const isRunning = (p: MessagePart) => p.type === 'tool' && p.status === 'running'
 /** what there is of a message when it looks like texting: not how it got there */
 const isSaid = (p: MessagePart) => p.type !== 'tool' && p.type !== 'thinking' && !(p.type === 'text' && p.private)
@@ -235,6 +238,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     flushOutcomes(m.createdAt)
     time = m.createdAt
     if (m.role === 'user') pushUser(m)
+    else if (m.role === 'system' && callIn(m)) push({ kind: 'call', key: m.id, message: m, part: callIn(m)! })
     else if (m.role === 'system') push({ kind: 'note', key: m.id, message: m, isNow: m === newest && !s.running && !s.hasNewer && !pending.length })
     else {
       const ends = isLast(m)

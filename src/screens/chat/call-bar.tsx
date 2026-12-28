@@ -4,7 +4,8 @@ import { hangUp, hold, isThrough, loudness, mute, quiet, setHands, useCall, useC
 import { formatDuration } from '@client/format'
 import { useAgents } from '@client/queries'
 import { Appear, Bars, Button, haptic, HoldButton, Icon, Menu, Press, Text, View, Working } from '@ui'
-import { AudioLines, Check, Hand, Mic, MicOff, PhoneOff, Square } from '@ui/icons'
+import { AudioLines, Check, FileText, Hand, Mic, MicOff, PhoneOff, Square } from '@ui/icons'
+import { taskPath } from './task-link'
 
 function said({ state, doing, hands, isMuted }: OnCall) {
   if (state === 'back') return 'Reconnecting…'
@@ -12,7 +13,9 @@ function said({ state, doing, hands, isMuted }: OnCall) {
   if (state === 'thinking') return doing ? `${doing}…` : 'Thinking…'
   if (state === 'speaking') return 'Speaking'
   if (isMuted) return 'Muted'
-  return hands === 'free' || state === 'hearing' ? 'Listening' : 'Hold the button to talk'
+  if (hands === 'held' && state !== 'hearing') return doing ? `${doing}…` : 'Hold the button to talk'
+  // they can go on talking while it works
+  return doing ? `Listening · ${doing}…` : 'Listening'
 }
 
 const STEP_MS = 90
@@ -39,11 +42,13 @@ function useLength(since: number | null) {
   return since === null ? null : formatDuration(Math.max(0, now - since))
 }
 
-export function CallBar({ threadId }: { threadId: string }) {
+/** `onOpen`: goes to a page of igor's */
+export function CallBar({ threadId, onOpen }: { threadId: string; onOpen: (path: string) => void }) {
   const call = useCallIn(threadId)
   const length = useLength(call?.since ?? null)
+  const agent = useAgents().data?.find((a) => a.mainThreadId === threadId)
   if (!call) return null
-  const { state, hands, isMuted, isHeld } = call
+  const { state, hands, isMuted, isHeld, said: words } = call
   const isAtIt = state === 'thinking' || state === 'speaking'
   const isWaiting = state === 'starting' || state === 'back' || state === 'thinking'
   const press = (fn: () => void) => () => {
@@ -66,11 +71,12 @@ export function CallBar({ threadId }: { threadId: string }) {
         {isAtIt ? <Button variant="quiet" size="icon" icon={Square} label="Stop" onPress={press(quiet)} /> : null}
         {hands === 'free' ? <Button variant="quiet" size="icon" icon={isMuted ? MicOff : Mic} label={isMuted ? 'Unmute' : 'Mute'} pressed={isMuted} onPress={press(() => mute(!isMuted))} /> : null}
         <Menu
-          label="How to talk"
+          label="More about this call"
           icon={hands === 'free' ? AudioLines : Hand}
           items={[
             { label: 'Just talk', icon: hands === 'free' ? Check : undefined, onPress: () => setHands('free') },
             { label: 'Hold a button to talk', icon: hands === 'held' ? Check : undefined, onPress: () => setHands('held') },
+            !!words && !!agent && { label: 'Show what was said', icon: FileText, onPress: () => onOpen(taskPath(agent, words)) },
           ]}
         />
         <Button variant="destructive" size="icon" icon={PhoneOff} label="Hang up" onPress={press(hangUp)} />

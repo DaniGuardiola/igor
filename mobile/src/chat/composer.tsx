@@ -156,7 +156,7 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
   return (
     <Moving layout={LinearTransition.duration(180)} className="rounded-[26px] border border-border-strong/70 bg-card shadow-float">
       {/* a page over this one shows that there's a call itself */}
-      {useIsFocused() ? <CallBar threadId={threadId} /> : null}
+      {useIsFocused() ? <CallBar threadId={threadId} onOpen={go} /> : null}
       {reply ? (
         <Appear className="flex-row items-center gap-2 pt-2.5 pr-2 pl-4">
           <View className="min-w-0 flex-1 border-l-2 border-border-strong pl-2.5">

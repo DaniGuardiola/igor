@@ -3,19 +3,20 @@ import { ApiError, humanError } from '@client/api'
 import { useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
+import { CallStory } from '@screens/call'
 import { TaskStory } from '@screens/task'
-import { TaskAction, TaskWhen } from '@screens/task-bar'
+import { CallWhen, TaskAction, TaskWhen } from '@screens/task-bar'
 import type { Agent, Thread } from '@shared/types'
 import { Empty, go, Icon, LoadError, Page, Press, Text } from '@ui'
 import { ChevronRight } from '@ui/icons'
 import { useRouteAgent } from '../../../../src/route-agent'
 
-/** One background task: a run of a schedule or a watch, or a helper. */
+/** One background task: a run of a schedule or a watch, or a helper. Or a voice call. */
 export default function TaskPage() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { agent, trouble } = useRouteAgent()
   const task = useThreadMeta(id)
-  if (agent && task.data) return <Task agent={agent} task={task.data} />
+  if (agent && task.data) return task.data.kind === 'call' ? <Call agent={agent} call={task.data} /> : <Task agent={agent} task={task.data} />
   if (task.error instanceof ApiError && task.error.status === 404)
     return (
       <Page>
@@ -30,6 +31,15 @@ function Task({ agent, task }: { agent: Agent; task: Thread }) {
   return (
     <Page title={<Title agent={agent} task={task} />} detail={<TaskWhen task={task} />} actions={<TaskAction agent={agent} task={task} />}>
       <TaskStory agent={agent} task={task} thread={thread} />
+    </Page>
+  )
+}
+
+function Call({ agent, call }: { agent: Agent; call: Thread }) {
+  const thread = useThread(call.id, { agentId: agent.id })
+  return (
+    <Page title={call.title} detail={<CallWhen call={call} />}>
+      <CallStory agent={agent} thread={thread} />
     </Page>
   )
 }

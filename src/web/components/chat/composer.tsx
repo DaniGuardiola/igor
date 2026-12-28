@@ -229,7 +229,7 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
   return (
     <Viewer files={seen}>
       <div className="relative rounded-[26px] border border-border-strong/70 bg-card shadow-float transition-shadow focus-within:border-border-strong focus-within:shadow-pop">
-        <CallBar threadId={threadId} />
+        <CallBar threadId={threadId} onOpen={(href) => void navigate({ href })} />
         <Unfold open={!!reply}>{reply ? <ReplyChip to={reply} who={reply.mine ? 'You' : agentName} onRemove={() => setReply(null)} /> : null}</Unfold>
         <Unfold open={files.length > 0}>
           <div className="flex gap-2 overflow-x-auto px-3 pt-3 scrollbar-thin">

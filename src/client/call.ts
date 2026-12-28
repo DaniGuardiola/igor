@@ -10,6 +10,8 @@ export interface OnCall {
   threadId: string
   /** 'back': the line broke, and it's being called again */
   state: CallState | 'back'
+  /** the thread with what is said in it, to read along */
+  said: string | null
   /** "Searching the web" */
   doing: string | null
   hands: Hands
@@ -81,12 +83,13 @@ export async function call(threadId: string) {
   const isMine = () => my === turn
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   const hands: Hands = host.store.get(HANDS) === 'held' ? 'held' : 'free'
-  set({ threadId, state: 'starting', doing: null, hands, isMuted: false, isHeld: false, since: null, isShown: shown > 0 })
+  set({ threadId, said: null, state: 'starting', doing: null, hands, isMuted: false, isHeld: false, since: null, isShown: shown > 0 })
   try {
     const got = await open({
       onMessage(m) {
         if (!isMine()) return
         if (m.type === 'state') change({ state: m.state, doing: m.doing, since: now!.since ?? (m.state === 'starting' ? null : Date.now()) })
+        else if (m.type === 'thread') change({ said: m.threadId })
         else if (m.type === 'ended') over(m.why)
       },
       onBroken: () => isMine() && change({ state: 'back', doing: null, isHeld: false }),

@@ -19,6 +19,9 @@ export function TaskWhen({ task }: { task: Thread }) {
   return <Text className="truncate text-[12.5px] text-muted-foreground">{[formatDue(run?.startedAt ?? task.createdAt, browserTimezone(), now), took].filter(Boolean).join(' · ')}</Text>
 }
 
+/** When a call was. How long it took is in the chat. */
+export const CallWhen = ({ call }: { call: Thread }) => <Text className="truncate text-[12.5px] text-muted-foreground">{formatDue(call.createdAt, browserTimezone(), useNow(30_000))}</Text>
+
 export function TaskAction({ agent, task }: { agent: Agent; task: Thread }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)

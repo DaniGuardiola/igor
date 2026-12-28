@@ -1,25 +1,27 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { Agent, Thread } from '@shared/types'
 import { ApiError, humanError } from '@client/api'
 import { useAgentBySlug, useAgents, useThreadMeta } from '@client/queries'
 import { useThread } from '@client/use-thread'
 import { usePlan } from '@screens/panel/later'
+import { CallStory } from '@screens/call'
 import { TaskStory } from '@screens/task'
-import { TaskAction, TaskWhen } from '@screens/task-bar'
+import { CallWhen, TaskAction, TaskWhen } from '@screens/task-bar'
 import { MovedRedirect } from '@web/components/moved-redirect'
 import { PageHeader } from '@web/components/shell/app-shell'
 import { Empty, LoadError } from '@web/components/ui/misc'
 import { useTitle } from '@web/lib/title'
 
-/** One background task: a run of a schedule or a watch, or a helper. */
+/** One background task: a run of a schedule or a watch, or a helper. Or a voice call. */
 export function TaskPage() {
   const { slug, threadId } = useParams({ from: '/shell/a/$slug/t/$threadId' })
   const { agent, moved, isLoading, error } = useAgentBySlug(slug)
   const agents = useAgents()
   const task = useThreadMeta(threadId)
   if (moved) return <MovedRedirect slug={moved} />
-  if (agent && task.data) return <TaskView key={threadId} agent={agent} task={task.data} />
+  if (agent && task.data) return task.data.kind === 'call' ? <CallView key={threadId} agent={agent} call={task.data} /> : <TaskView key={threadId} agent={agent} task={task.data} />
   const isGone = task.error instanceof ApiError && task.error.status === 404
   const broken = error ? agents : task.error && !isGone ? task : null
   return (
@@ -45,21 +47,42 @@ function TaskView({ agent, task }: { agent: Agent; task: Thread }) {
   const title = task.title || 'Background task'
   useTitle(title)
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader back={`/a/${encodeURIComponent(agent.slug)}?panel=background`} actions={<TaskAction agent={agent} task={task} />}>
-        <div className="min-w-0 leading-tight">
-          <TaskTitle agent={agent} task={task} title={title} />
-          <TaskWhen task={task} />
-        </div>
-      </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
-        <div className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-10 sm:px-6">
-          <TaskStory agent={agent} task={task} thread={thread} />
-        </div>
-      </div>
-    </div>
+    <Story
+      back={`${chatPath(agent)}?panel=background`}
+      title={<TaskTitle agent={agent} task={task} title={title} />}
+      when={<TaskWhen task={task} />}
+      actions={<TaskAction agent={agent} task={task} />}
+    >
+      <TaskStory agent={agent} task={task} thread={thread} />
+    </Story>
   )
 }
+
+function CallView({ agent, call }: { agent: Agent; call: Thread }) {
+  const thread = useThread(call.id, { agentId: agent.id })
+  useTitle(call.title)
+  return (
+    <Story back={chatPath(agent)} title={<h1 className="truncate text-[15px] font-semibold tracking-tight">{call.title}</h1>} when={<CallWhen call={call} />}>
+      <CallStory agent={agent} thread={thread} />
+    </Story>
+  )
+}
+
+const chatPath = (agent: Agent) => `/a/${encodeURIComponent(agent.slug)}`
+
+const Story = ({ back, title, when, actions, children }: { back: string; title: ReactNode; when: ReactNode; actions?: ReactNode; children: ReactNode }) => (
+  <div className="flex min-h-0 flex-1 flex-col">
+    <PageHeader back={back} actions={actions}>
+      <div className="min-w-0 leading-tight">
+        {title}
+        {when}
+      </div>
+    </PageHeader>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">
+      <div className="mx-auto w-full max-w-[740px] px-4 pt-4 pb-10 sm:px-6">{children}</div>
+    </div>
+  </div>
+)
 
 /** The schedule or the watch it's from is one press away, while there is one. */
 function TaskTitle({ agent, task, title }: { agent: Agent; task: Thread; title: string }) {

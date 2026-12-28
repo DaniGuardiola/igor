@@ -5,6 +5,7 @@ import type { TimelineItem } from '@client/timeline'
 import type { ThreadController } from '@client/use-thread'
 import { View } from '@ui'
 import { ApprovalCard } from './approval-card'
+import { CallEntry } from './call-entry'
 import { AssistantMessage, DayMarker, Foot, Hello, Note, OutcomeMarker, PendingBubble, UserMessage, WorkingIndicator, type MessageFrame } from './messages'
 import { TakeoverCard } from './takeover-card'
 import { ChatAgent, HelperRow } from './task-link'
@@ -77,6 +78,8 @@ function Item({ item, thread, agent, Frame, onEdit }: ItemProps) {
       )
     case 'note':
       return <Note message={item.message} isNow={item.isNow} />
+    case 'call':
+      return <CallEntry part={item.part} />
     case 'approval':
       return card(item.approval)
     case 'takeover':
