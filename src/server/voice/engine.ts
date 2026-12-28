@@ -2,6 +2,7 @@
 // one. Nothing else in igor knows which they are, so another model, or a service, only has to be an Engine.
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'node:net'
 import { DOWN_RATE, UP_RATE } from '@shared/voice'
@@ -32,14 +33,25 @@ export interface Engine {
 const EAR = path.join(paths.repo, IS_APP ? 'voice/ear.mjs' : 'src/server/voice/ear.mjs')
 const START_MS = 60_000
 
-/** Both programs only get to their own files and to igor: they're native code, and what is said in a call is private. */
+/** the folders something is in: Bun looks at their lists to find it, and at nothing else in them */
+const above = (file: string): string[] => (path.dirname(file) === file ? [] : [path.dirname(file), ...above(path.dirname(file))])
+
+/** Both programs are native code, and what is said in a call is private: they can't send it anywhere, write it, or read what's the owner's. */
 const sandbox = (theirs: string[], more = '') => `(version 1)
 (allow default)
 (deny network-outbound)
 (deny file-write*)
 (allow file-write* (literal "/dev/null"))
-(deny file-read* (subpath ${JSON.stringify(fs.realpathSync(paths.home))}))
-${theirs.map((f) => `(allow file-read* (subpath ${JSON.stringify(fs.realpathSync(f))}))`).join('\n')}
+(deny signal (target others))
+${[os.homedir(), paths.home].map((f) => `(deny file-read* (subpath ${JSON.stringify(fs.realpathSync(f))}))`).join('\n')}
+${theirs
+  .map(
+    (f) =>
+      `(allow file-read* (subpath ${JSON.stringify(fs.realpathSync(f))}) ${above(fs.realpathSync(f))
+        .map((d) => `(literal ${JSON.stringify(d)})`)
+        .join(' ')})`,
+  )
+  .join('\n')}
 ${more}
 (allow file-read-metadata)`
 

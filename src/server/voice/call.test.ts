@@ -351,6 +351,70 @@ test('hanging up right after saying it doesn’t take it back; half a sentence i
   assert.equal(half.chat.said.length, 0)
 })
 
+/** words take a moment, as they do */
+function slowly(k: ReturnType<typeof pretendCall>) {
+  const { words } = k.engine
+  k.engine.words = async (from, to) => {
+    const text = await words(from, to)
+    for (let i = 0; i < 200; i++) await Promise.resolve()
+    return text
+  }
+}
+
+for (const hands of ['free', 'held'] as const)
+  for (const how of ['the line breaks', 'another device takes over', 'they hang up'])
+    test(`${hands}: said, and before it was understood ${how}: it still goes`, async () => {
+      const k = pretendCall({ hands })
+      slowly(k)
+      if (hands === 'held') k.call.talk(true)
+      await k.say('book a table for four.')
+      if (hands === 'held') k.call.talk(false)
+      // until the pause is noticed, and no further
+      else {
+        const { at } = k.engine
+        const { words } = k.engine
+        let asked = false
+        k.engine.words = (from, to) => ((asked = true), words(from, to))
+        while (!asked) await k.pass(32)
+        assert.ok(k.engine.at > at)
+      }
+      assert.deepEqual(k.chat.said, [])
+      if (how === 'they hang up') k.call.end('hung-up')
+      else if (how === 'the line breaks') k.call.away()
+      else k.call.back(k.device, hands)
+      for (let i = 0; i < 1_000; i++) await Promise.resolve()
+      assert.deepEqual(k.chat.said, [{ text: 'book a table for four.' }], 'once')
+    })
+
+test('hanging up in the middle of a sentence says nothing, at its end it does', async () => {
+  for (const [text, n] of [
+    ['remind me to', 0],
+    ['remind me to call the dentist.', 1],
+  ] as const) {
+    const k = pretendCall()
+    await k.say(text)
+    k.call.end('hung-up')
+    await k.pass(100)
+    assert.equal(k.chat.said.length, n, text)
+  }
+})
+
+test('a nod as the line breaks doesn’t end the answer', async () => {
+  const k = pretendCall()
+  k.chat.begin()
+  k.chat.write('m1', 'It leaves at nine. The second one is an hour later.')
+  k.chat.over()
+  await k.pass(300)
+  await k.say('yeah')
+  k.drop()
+  k.call.away()
+  await k.pass(100)
+  assert.deepEqual(k.chat.said, [])
+  k.call.back(k.device, 'free')
+  await k.pass(4_000)
+  assert.equal(k.engine.spoke.at(-1), 'The second one is an hour later.')
+})
+
 test('with the button: pressing again before it was understood loses nothing', async () => {
   const k = pretendCall({ hands: 'held' })
   const { words } = k.engine

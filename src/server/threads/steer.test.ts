@@ -420,6 +420,16 @@ test('what they went on from before the brain saw it goes with what they say nex
     await idle(k, t)
     assert.equal(inputs.length, 3)
     assert.doesNotMatch(inputs[2].text, /Anna/)
+
+    // also when they had just talked over it
+    await says('send it to Bob')
+    await goes()
+    k.s.conversation.cutIn(t)
+    await k.s.conversation.interrupt(t)
+    await idle(k, t)
+    await says('and tomorrow?')
+    await idle(k, t)
+    assert.doesNotMatch(inputs[3].text, /Bob/)
   } finally {
     await k.dispose()
   }

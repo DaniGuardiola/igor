@@ -213,7 +213,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     else if (on) finish(on, reason, words)
   }
 
-  function finish(talk: Talk, reason: Ended, words: string | null) {
+  function finish(talk: Talk, reason: Ended, words: string | null, last?: Promise<unknown>) {
     if (on !== talk) return
     on = null
     clearTimeout(talk.timer)
@@ -223,7 +223,11 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     cooling.unref()
     const length = callLength((talk.line ? Date.now() : talk.brokenAt) - talk.began)
     // the chat remembers that there was one
-    if (talk.wasUsed && s.threads.get(talk.threadId)) s.conversation.deliver(talk.threadId, { role: 'system', parts: [{ type: 'text', text: `Voice chat · ${length}` }], source: 'system' })
+    const note = () => {
+      if (talk.wasUsed && s.threads.get(talk.threadId)) s.conversation.deliver(talk.threadId, { role: 'system', parts: [{ type: 'text', text: `Voice chat · ${length}` }], source: 'system' })
+    }
+    if (last) void last.then(note)
+    else note()
     log.info(`a call ended (${talk.line ? reason : 'the line broke'}) after ${length}`)
     changed()
     talk.line?.over(reason, words)
@@ -281,8 +285,12 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       talk.unfollow()
       Object.assign(talk, { line, hands, id: m.call, unfollow: follow(threadId) })
       before?.over('moved', 'The call goes on somewhere else.')
+      // what the other one had pressed is over, too
+      talk.early = talk.early.filter(Buffer.isBuffer)
       if (talk.call) talk.call.back(deviceOf(line), hands)
       else line.send({ type: 'state', state: 'starting', doing: null })
+      // what was written meanwhile is said now
+      s.threads.markRead(threadId, now())
       changed()
       return talk
     }
@@ -319,7 +327,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     }
     if (on !== talk) return
     const nobody: Device = { send() {}, audio() {} }
-    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), { hands: talk.hands, onEnd: (reason, words) => finish(talk, reason, words) })
+    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), { hands: talk.hands, onEnd: (reason, words, last) => finish(talk, reason, words, last) })
     for (const m of talk.early.splice(0)) take(talk, m)
     if (!talk.line) talk.call.away()
   }

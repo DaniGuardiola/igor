@@ -485,7 +485,7 @@ protocol is `src/shared/voice.ts`.
 - **The engine** (`engine.ts`) is two programs, started for a call and ended a minute after the last one. `ear.mjs` hears: Silero says
   32 ms at a time whether somebody speaks, Parakeet Unified turns a stretch of it into words. It's a process of its own, in igor's Bun,
   because a native library that crashes mustn't take igor along. Pocket TTS speaks, on a port of 127.0.0.1. Both are in a sandbox without a
-  way out to the network, to igor's home (but the pack) or to write. Nothing else knows which models these are, so other ones, or a service, only have to be an `Engine`.
+  way out to the network, to the owner's files (but the pack) or to write. Nothing else knows which models these are, so other ones, or a service, only have to be an `Engine`.
 - **Whose turn it is** (`call.ts`) has no audio and no models in it, so its tests run on a clock of their own. `Listener` (`hearing.ts`)
   makes beginnings and pauses of the speech detector's numbers; after a pause of 0.55 s the words decide how much longer to wait:
   little after a full stop, long after "remind me to".

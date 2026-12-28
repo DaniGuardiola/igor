@@ -211,9 +211,8 @@ final class MainWindow: NSObject {
         }
     }
 
-    /// The window goes, and with it any sign that a call is on.
+    /// The window goes, and with it any sign that a call is on, or about to be: macOS may still ask for the microphone.
     func hangUp() {
-        guard webView.microphoneCaptureState != .none else { return }
         tellPage("hang-up") { [webView] in webView.setMicrophoneCaptureState(.none) }
     }
 

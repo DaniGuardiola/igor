@@ -30,7 +30,8 @@ export interface Chat {
 
 export interface CallOptions {
   hands: 'free' | 'held'
-  onEnd(reason: Ended, why: string | null): void
+  /** `last`: what they said just before is still on its way into the chat */
+  onEnd(reason: Ended, why: string | null, last?: Promise<unknown>): void
   /** tests have a clock of their own */
   now?: () => number
   after?: (ms: number, fn: () => void) => () => void
@@ -96,12 +97,15 @@ export class Call {
   private heldFrom: number | null = null
   /** … and since this one, when what they said the last time isn't words yet */
   private unheard: number | null = null
+  /** they paused after this part, and it isn't words yet */
+  private asked: { from: number; to: number } | null = null
   /** the device is gone, maybe for a moment */
   private isAway = false
   /** said, and about to be passed on, unless they go on */
   private pending: string | null = null
   /** on its way to the assistant */
   private asking = 0
+  private posting: Promise<unknown> = Promise.resolve()
   private cancelPending = () => {}
   private cancelPeek = () => {}
   private cancelDeaf = () => {}
@@ -186,7 +190,7 @@ export class Call {
     this.cancelPeek()
     this.cancelPending()
     this.listener.taken(this.engine.at)
-    this.heldFrom = this.unheard = null
+    this.heldFrom = this.unheard = this.asked = null
     this.letGo()
   }
 
@@ -197,12 +201,28 @@ export class Call {
     this.cancelPeek()
     this.cancelDeaf()
     this.moment++
-    const span = this.heldFrom !== null ? { from: this.unheard ?? this.heldFrom, to: this.engine.at } : this.listener.speaking ? this.listener.span : null
-    this.heldFrom = this.unheard = null
+    const span = this.open()
+    this.heldFrom = this.unheard = this.asked = null
     this.listener.taken(this.engine.at)
     this.making?.abort()
-    if (span) void this.words(span.from, span.to).then((text) => !this.isOver && (countWords(text) ? this.take(text, true) : this.sayPending()))
+    if (span) void this.words(span.from, span.to).then((text) => this.wasSaid(text, span.isButton))
     else this.sayPending()
+  }
+
+  /** what they said, or are saying, that isn't words yet */
+  private open() {
+    const from = this.unheard ?? this.heldFrom
+    if (from !== null) return { from, to: this.engine.at, isButton: true }
+    const span = this.listener.speaking ? this.listener.span : this.asked
+    return span && { ...span, isButton: false }
+  }
+
+  /** No more of it comes: the line is gone, or the call. */
+  private wasSaid(text: string, isButton: boolean) {
+    // who listens to it says that, too
+    const isNothing = !countWords(text) || (!isButton && (isSound(text) || (this.isSounding() && isNod(text))))
+    if (isNothing) this.sayPending()
+    else this.take(text, true)
   }
 
   /** They're back, on the same device or another one. It hears again what was cut off in the middle. */
@@ -233,6 +253,7 @@ export class Call {
     this.lastSign = this.now()
     if (down) {
       this.heldFrom = this.engine.at
+      this.asked = null
       this.isOverVoice = false
       this.cancelPending()
       this.hush()
@@ -281,8 +302,18 @@ export class Call {
 
   end(reason: Ended, why: string | null = null) {
     if (this.isOver) return
-    // they said it, and hung up before the pause was over
-    if (reason !== 'failed' && this.pending !== null && patience(this.pending) < 1_000) this.sayPending()
+    // they said it, and hung up before the pause was over, or before it was words. Half a sentence they didn't want to finish
+    const isWhole = (text: string | null) => text !== null && patience(text) < 1_000
+    const isDown = this.heldFrom !== null
+    const span = reason === 'failed' ? null : this.open()
+    if (reason === 'failed' || !isWhole(this.pending)) this.pending = null
+    let last: Promise<unknown> | undefined
+    if (span)
+      last = this.words(span.from, span.to).then((text) => {
+        this.wasSaid((span.isButton && !isDown) || isWhole(text) ? text : '', span.isButton)
+        return this.posting
+      })
+    else this.sayPending()
     this.isOver = true
     this.cancelPending()
     this.cancelPeek()
@@ -293,7 +324,7 @@ export class Call {
     this.queue = []
     this.wake()
     this.device.send({ type: 'ended', reason, why })
-    this.o.onEnd(reason, why)
+    this.o.onEnd(reason, why, last)
   }
 
   // ── hearing them ─────────────────────────────────────────────────────────
@@ -352,9 +383,11 @@ export class Call {
     this.lastSign = this.now()
     // an echo ends with the voice: who goes on after it is somebody
     if (this.isOverVoice && !this.isSounding() && this.now() - PAUSE_S * 1_000 > this.said.at + RINGS_MS) this.isOverVoice = 'after'
+    this.asked = { from, to }
     const text = await this.words(from, to)
     // they went on: it's heard again, whole
     if (my !== this.moment || this.isOver) return
+    this.asked = null
     this.take(text)
   }
 
@@ -377,7 +410,7 @@ export class Call {
     }
     this.hush()
     this.pending = text
-    if (isAll) return this.pass()
+    if (isAll) return this.pass(false)
     this.cancelPending = this.after(patience(text), () => this.pass())
     this.show()
   }
@@ -392,11 +425,12 @@ export class Call {
   }
 
   /** It's the assistant's turn. */
-  private pass() {
+  private pass(takes = true) {
     const text = this.pending
     this.pending = null
-    this.listener.taken()
-    if (text === null || this.isOver) return
+    // `away` did: what came since is new
+    if (takes) this.listener.taken()
+    if (text === null) return
     // an answer that only talks ends here; one that has begun to work hears it on the way
     if (this.chat.cutIn()) {
       this.queue = []
@@ -411,7 +445,7 @@ export class Call {
     this.quietSince = this.lastSign = this.now()
     this.device.send({ type: 'taken' })
     this.asking++
-    this.chat
+    this.posting = this.chat
       .say(text, context)
       .catch(() => this.line(LINES.lost))
       .finally(() => {

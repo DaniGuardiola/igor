@@ -11,6 +11,7 @@ import type { CallToClient, CallToServer, VoiceStatus } from '@shared/voice'
 import { paths } from '../config'
 import { localKey } from '../http/auth'
 import { startHttp } from '../http/server'
+import { follow, isFollowed } from '../push'
 import { pretendEngine } from './testkit'
 import { createVoice } from './voice'
 
@@ -22,6 +23,7 @@ let base = ''
 let engines: (ReturnType<typeof pretendEngine> & { closed?: boolean; voice: string })[] = []
 let download: { fail?: string; hold?: Promise<unknown> } = {}
 let startFails = false
+let startsAfter: Promise<void> | null = null
 
 const here = () => {
   fs.mkdirSync(dir, { recursive: true })
@@ -29,6 +31,7 @@ const here = () => {
 }
 const start = async (voice: string) => {
   if (startFails) throw new Error('no')
+  await startsAfter
   const e = Object.assign(Object.create(null), { voice })
   const engine = pretendEngine()
   Object.defineProperties(e, Object.getOwnPropertyDescriptors(engine))
@@ -75,6 +78,7 @@ beforeEach(async () => {
   engines = []
   download = {}
   startFails = false
+  startsAfter = null
 })
 
 const api = async (method: string, p: string, body?: unknown) => {
@@ -249,6 +253,52 @@ test('the line breaks in the middle of an answer: the rest is said to who is bac
   assert.equal((again.got.find((m) => m.type === 'clip') as { text: string }).text, clip.text)
   again.send({ type: 'end' })
   await again.closed
+})
+
+test('the line breaks while the models load: the call is there, or ends by itself, and an old choice of hands doesn’t count', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  let go!: () => void
+  startsAfter = new Promise<void>((ok) => (go = ok))
+  const c = await dial(mainThreadId)
+  c.send({ type: 'hands', hands: 'free' })
+  await sleep(30)
+  c.ws.terminate()
+  await sleep(30)
+  const again = await dial(mainThreadId, { again: c.call })
+  await sleep(30)
+  go()
+  await again.say('hello there')
+  await waitFor(() => again.audio.length > 0, 3000, 'the answer')
+  again.send({ type: 'end' })
+  await again.closed
+
+  await waitFor(() => engines[0].closed === true)
+  startsAfter = new Promise<void>((ok) => (go = ok))
+  const lost = await dial(mainThreadId)
+  await sleep(30)
+  lost.ws.terminate()
+  await sleep(30)
+  go()
+  await waitFor(() => engines.length === 2)
+  await k.s.conversation.post(mainThreadId, { text: 'typed meanwhile', source: 'web' })
+  await waitFor(() => !k.s.conversation.isRunning(mainThreadId))
+  assert.deepEqual(engines[1].spoke, [], 'nobody would hear it')
+  await waitFor(() => !k.s.voice.busy())
+})
+
+test('a page that has the chat open still counts after a call with a break in it', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  const close = follow(mainThreadId)
+  const c = await dial(mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  c.ws.terminate()
+  await waitFor(() => !k.s.voice.busy())
+  assert.equal(isFollowed(mainThreadId), true)
+  close()
+  close()
+  assert.equal(isFollowed(mainThreadId), false)
 })
 
 test('a device that dials again by itself doesn’t take the call from where it goes on now', async () => {

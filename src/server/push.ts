@@ -48,12 +48,17 @@ export const pushKey = () => pushKeys().publicKey
 const open = new Map<string, number>()
 export function follow(threadId: string): () => void {
   open.set(threadId, (open.get(threadId) ?? 0) + 1)
+  let isOver = false
   return () => {
+    if (isOver) return
+    isOver = true
     const left = open.get(threadId)! - 1
     if (left) open.set(threadId, left)
     else open.delete(threadId)
   }
 }
+
+export const isFollowed = (threadId: string) => open.has(threadId)
 
 interface PushOptions {
   post?: (url: string, init: RequestInit) => Promise<Response>
