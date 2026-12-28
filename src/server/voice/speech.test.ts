@@ -1,0 +1,64 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { inWords, Sentences, spoken } from './speech'
+
+const cut = (text: string, size = 5) => {
+  const s = new Sentences()
+  return [...(text.match(new RegExp(`[^]{1,${size}}`, 'g')) ?? []).flatMap((d) => s.add(d)), ...s.end()].map((t) => t.trim())
+}
+
+test('sentences come out whole, whatever pieces they came in', () => {
+  const text = 'Dr. Ruiz is in at 9.30 a.m. on Friday. Shall I book it? Yes…\n\nThree things:\n1. Milk\n2. Eggs'
+  for (const size of [1, 3, 200]) assert.deepEqual(cut(text, size), ['Dr. Ruiz is in at 9.30 a.m. on Friday.', 'Shall I book it?', 'Yes…', 'Three things:', '1. Milk', '2. Eggs'])
+})
+
+test('code is never read, and what comes after it is', () => {
+  assert.deepEqual(cut('Run this:\n```sh\nrm -rf build. Then x.\n```\nThen tell me.', 4), ['Run this:', 'Then tell me.'])
+  assert.deepEqual(cut('Like so ```a. b.'), ['Like so'])
+})
+
+test('a sentence that never ends is said clause by clause', () => {
+  const parts = cut(`${'there is this one thing, '.repeat(12)}and that is it`)
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 160))
+})
+
+test('what only makes sense on a screen is left out', () => {
+  const cases: [string, string][] = [
+    ['**Two** options: _this_ and `that`', 'Two options: this and that.'],
+    ['See [the page](https://a.b/c?d=e) 👍', 'See the page.'],
+    ['It’s at https://www.example.com/a/very/long?path=1.', 'It’s at example.com'],
+    ['## Friday', 'Friday.'],
+    ['- Milk', 'Milk.'],
+    ['| Mon | Tue |', 'Mon, Tue.'],
+    ['|---|---|', ''],
+    ['🎉', ''],
+    ['---', ''],
+    ['snake_case_name stays', 'snake case name stays.'],
+  ]
+  for (const [text, said] of cases) assert.equal(spoken(text).replace(/\.$/, ''), said.replace(/\.$/, ''), text)
+})
+
+test('numbers are said the way people say them', () => {
+  const cases: [string, string][] = [
+    ['at 9:30', 'at nine thirty.'],
+    ['at 9:00', "at nine o'clock."],
+    ['at 21:05', 'at nine oh five PM.'],
+    ['at 9 am or 5:15pm', 'at nine AM or five fifteen PM.'],
+    ['It costs $42.50.', 'It costs forty-two dollars and fifty cents.'],
+    ['€1,200', 'one thousand two hundred euros.'],
+    ['12,50 €', 'twelve euros and fifty cents.'],
+    ['£1', 'one pound.'],
+    ['in 2026', 'in twenty twenty-six.'],
+    ['in 1905', 'in nineteen oh five.'],
+    ['20% of 350', 'twenty percent of three hundred and fifty.'],
+    ['3.14', 'three point one four.'],
+    ['5-7 days', 'five to seven days.'],
+    ['21°C', 'twenty-one degrees.'],
+    ['the 3rd', 'the 3rd.'],
+    ['code 0451', 'code zero four five one.'],
+    ['call 612345678', 'call six one two three four five six seven eight.'],
+  ]
+  for (const [text, said] of cases) assert.equal(spoken(text), said, text)
+  assert.equal(inWords(999_999), 'nine hundred and ninety-nine thousand nine hundred and ninety-nine')
+  assert.equal(inWords(1_005), 'one thousand and five')
+})

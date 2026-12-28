@@ -18,6 +18,7 @@ import { planRoutes } from './routes/plans'
 import { profileRoutes } from './routes/profile'
 import { searchRoutes } from './routes/search'
 import { threadRoutes } from './routes/threads'
+import { voiceRoutes } from './routes/voice'
 import { serviceRoutes } from './service-api'
 import { frame, sseResponse } from './sse'
 
@@ -38,6 +39,7 @@ const ROUTES = [
   computerPanelRoutes,
   computerRoutes,
   memoryRoutes,
+  voiceRoutes,
 ]
 
 /** these have a limit of their own */

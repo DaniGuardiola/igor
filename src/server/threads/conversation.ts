@@ -1394,10 +1394,11 @@ export function createConversation(
 
     cutIn(threadId) {
       const live = actors.get(threadId)?.run
-      if (live?.phase !== 'streaming' || live.interrupted || live.trigger !== 'web') return
-      if (live.fold.result().some((p) => p.type === 'tool')) return
+      if (live?.phase !== 'streaming' || live.interrupted || live.trigger !== 'web') return false
+      if (live.fold.result().some((p) => p.type === 'tool')) return false
       live.cut = true
       void interruptRun(live, 'the owner talks over it')
+      return true
     },
 
     hold(threadId) {

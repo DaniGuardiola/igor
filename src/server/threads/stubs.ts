@@ -1,7 +1,19 @@
 // Stand-ins for the services core doesn't own, for tests and src/server/dev-core.ts.
 import { Hono } from 'hono'
 import type { Agent } from '@shared/types'
-import type { ApprovalsService, BrainsService, ComputerPanels, ComputerService, ConnectorsService, MatrixService, Outbound, SchedulerService, ToolsService, TranscriptionService } from '../services'
+import type {
+  ApprovalsService,
+  BrainsService,
+  ComputerPanels,
+  ComputerService,
+  ConnectorsService,
+  MatrixService,
+  Outbound,
+  SchedulerService,
+  ToolsService,
+  TranscriptionService,
+  VoiceService,
+} from '../services'
 import type { Brain } from '../brains/types'
 import type { ToolDef } from '../tools/types'
 import { text } from '../tools/types'
@@ -280,6 +292,21 @@ export function stubMatrix(): MatrixService & { attached: [string, string][]; de
     },
   }
   return stub
+}
+
+export function stubVoice(): VoiceService {
+  const status = () => ({ state: 'unsupported' as const, why: 'Calls are not available here.', done: 0, size: 0, voice: '', voices: [], callIn: null })
+  return {
+    status,
+    turnOn: status,
+    turnOff: async () => status(),
+    setVoice: status,
+    sample: async () => null,
+    upgrade: (_req, socket) => void socket.destroy(),
+    busy: () => false,
+    start() {},
+    async stop() {},
+  }
 }
 
 export function stubTranscription(): TranscriptionService {

@@ -27,6 +27,7 @@ import { takeCode } from './sign-in-link'
 import { noKeyError, unauthorizedPage } from './unauthorized'
 import { viewApp } from './view'
 import { PHONE_HEADER, TERMINAL_PATH } from '@shared/api'
+import { VOICE_PATH } from '@shared/voice'
 
 const log = logger('http')
 
@@ -138,18 +139,23 @@ export async function startHttp(s: Services, port: number, opts: AppOptions = {}
       const v = req.headers[n]
       return Array.isArray(v) ? v[0] : v
     }
-    // the Computer page's terminal: igor's own host, the owner's auth (local key or Access) and a
+    // the Computer page's terminal, and calls: igor's own host, the owner's auth (local key or Access) and a
     // same-origin Origin (a page elsewhere can't open it with the owner's cookies)
-    if (url.split('?')[0] === TERMINAL_PATH) {
+    const path = url.split('?')[0]
+    if (path === TERMINAL_PATH || path === VOICE_PATH) {
       if (isViewHost(get('host'))) return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       authenticate(get, verifier)
         .then((how) => {
           if (!how) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
           if (!sameOrigin(get)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
-          s.computer.panels.terminalUpgrade(req, socket, head)
+          const phone = get(PHONE_HEADER)
+          if (phone && !seePhone(phone)) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+          if (how === 'access') noteVisit()
+          if (path === VOICE_PATH) s.voice.upgrade(req, socket, head)
+          else s.computer.panels.terminalUpgrade(req, socket, head)
         })
         .catch((e) => {
-          log.warn('terminal upgrade failed', e)
+          log.warn(`the socket for ${path} failed`, e)
           socket.destroy()
         })
       return

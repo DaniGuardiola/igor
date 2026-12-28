@@ -184,6 +184,7 @@ async function main() {
   // with its Dockerfile: the image's name is a hash of these files
   copy(path.join(ROOT, 'computer'), 'computer')
   copy(path.join(ROOT, 'src/server/connectors/node-bin'), 'connectors/node-bin')
+  copy(path.join(ROOT, 'src/server/voice/ear.mjs'), 'voice/ear.mjs')
   // what built-in plugins run as a process of its own
   for (const helper of ['plugins/pass/pass-helper', 'plugins/findhub/findhub-helper']) copy(path.join(ROOT, helper), helper)
 

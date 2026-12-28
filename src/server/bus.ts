@@ -16,6 +16,8 @@ export type AppEvent =
   /** the owner's profile was saved (refresh /api/profile) */
   | { type: 'profile.changed' }
   | { type: 'backups.changed' }
+  /** calls: turned on or off, how far the download is, one began or ended */
+  | { type: 'voice.changed' }
   /** one was added or taken off */
   | { type: 'phones.changed' }
 

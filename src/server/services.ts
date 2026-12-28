@@ -30,6 +30,7 @@ import type {
 import type { Manifest } from '@shared/plugin'
 import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, MessagesPage, ReplyTo, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
+import type { VoiceStatus } from '@shared/voice'
 import type { Brain } from './brains/types'
 import type { ToolContext, ToolDef, ToolResult } from './tools/types'
 import type { AguiEvent } from './brains/types'
@@ -188,9 +189,9 @@ export interface ConversationService {
   interrupt(threadId: string): Promise<void>
   /**
    * The owner talks over the reply, and what they say comes next (post): one that only talks ends here, so theirs is answered at
-   * once. One that has begun to work goes on, and hears it on the way: talking over it never undoes anything.
+   * once. One that has begun to work goes on, and hears it on the way: talking over it never undoes anything. Whether it ended one.
    */
-  cutIn(threadId: string): void
+  cutIn(threadId: string): boolean
   /** A call: its brain is started now and stays, so the first answer doesn't wait for that. Returns what ends it. */
   hold(threadId: string): () => void
   isRunning(threadId: string): boolean
@@ -414,6 +415,24 @@ export interface TranscriptionService {
   transcribe(file: string, mime: string): Promise<string>
 }
 
+/** Calls: talking with an assistant (voice/voice.ts) */
+export interface VoiceService {
+  status(): VoiceStatus
+  /** get what it needs, or go on getting it; how that goes is in the status */
+  turnOn(): VoiceStatus
+  /** … and away with all of it, also what is still coming */
+  turnOff(): Promise<VoiceStatus>
+  setVoice(id: string): VoiceStatus
+  /** what a voice sounds like (WAV); null: there is none, or calls are off */
+  sample(id: string): Promise<Buffer | null>
+  /** a WebSocket of a call (the HTTP server already checked who it is) */
+  upgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): void
+  /** a call is on: igor shouldn't be restarted */
+  busy(): boolean
+  start(): void
+  stop(): Promise<void>
+}
+
 export interface BackupsService {
   status(): BackupStatus
   /** folders that outlive this machine: synced ones, other disks */
@@ -447,6 +466,7 @@ export interface Services {
   scheduler: SchedulerService
   matrix: MatrixService
   transcription: TranscriptionService
+  voice: VoiceService
   backups: BackupsService
   /**
    * stop igor: everything is put down properly, then the process ends. `computer`: turn its VM off, too. `restart`: the

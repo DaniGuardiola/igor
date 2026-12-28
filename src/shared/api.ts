@@ -271,6 +271,13 @@ export interface UploadedFile {
  * PUT    /api/voice-notes      { key }      → VoiceNotes       (a Groq key, tried first; empty = off; it is never sent back)
  * POST   /api/transcribe            multipart (file: audio) → { text: string }
  *
+ * GET    /api/voice                         → VoiceStatus      (calls, src/shared/voice.ts; voice.changed says when it's another one)
+ * POST   /api/voice                         → VoiceStatus      (turn calls on: the voice pack is downloaded)
+ * DELETE /api/voice                         → VoiceStatus      (off, or never mind: the pack is deleted)
+ * PUT    /api/voice                { voice: string } → VoiceStatus
+ * GET    /api/voice/sample/:id              → audio/wav        (what a voice sounds like; 404 while calls are off)
+ * /api/voice/call                           → WebSocket: a call (CallToServer, CallToClient)
+ *
  * GET    /api/approvals?agentId=<id>        → Approval[] (pending)
  * POST   /api/approvals/:id         { approved: boolean, always?: boolean } → Approval  (always: that tool never asks again; 400 unless
  *                                   it's a yes and `canAlways`)

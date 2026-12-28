@@ -28,6 +28,7 @@ import { createComputer } from './computer/computer'
 import { createScheduler } from './scheduler/scheduler'
 import { createMatrix } from './channels/matrix/matrix'
 import { createTranscription } from './transcription'
+import { createVoice } from './voice/voice'
 import { startHttp } from './http/server'
 import { startLocalView } from './http/view'
 import { startSignInReminders } from './brains/sign-in-reminder'
@@ -55,6 +56,7 @@ async function main() {
   s.scheduler = createScheduler(s)
   s.matrix = createMatrix(s)
   s.transcription = createTranscription(s)
+  s.voice = createVoice(s)
   s.backups = createBackups(s)
 
   // tool providers (order = order shown to the model)
@@ -87,6 +89,7 @@ async function main() {
   startSignInReminders(s)
   startPush(s)
   s.backups.start()
+  s.voice.start()
   const version = [VERSION.version, VERSION.build && `(${VERSION.build}, ${VERSION.commit})`].filter(Boolean).join(' ')
   log.info(`igor ${version} is up on ${localAddress()}${IS_SERVICE ? '' : `. "${COMMAND} open" opens it`}`)
   if (IS_SERVICE) background(s)
@@ -114,7 +117,7 @@ function createStop(s: Services, http: () => Server[]) {
     } catch (e) {
       log.warn('scheduler did not stop cleanly', e)
     }
-    await Promise.allSettled([s.matrix.stop(), s.conversation.shutdown(), s.connectors.stop(), s.computer.stop({ vm: o.computer }), s.brains.stop()])
+    await Promise.allSettled([s.voice.stop(), s.matrix.stop(), s.conversation.shutdown(), s.connectors.stop(), s.computer.stop({ vm: o.computer }), s.brains.stop()])
     for (const srv of http()) {
       srv.closeAllConnections()
       srv.close()
@@ -136,7 +139,7 @@ function background(s: Services) {
   const bundle = appBundle()
   if (bundle) lookForUpdates(bundle)
   let handedOver = false
-  const isBusy = () => s.conversation.anyRunning() || s.computer.busy() !== null
+  const isBusy = () => s.conversation.anyRunning() || s.voice.busy() || s.computer.busy() !== null
   watchFiles({
     updated() {
       if (isBusy()) return

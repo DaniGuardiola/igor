@@ -102,6 +102,8 @@ export interface Settings {
   }
   /** where igor's own backups go (backups/backups.ts); empty = none are made */
   backups: { folder: string }
+  /** calls: which voice the assistants speak with */
+  voice: { voice: string }
   /** agents: when Claude Code and Codex in the computer are updated by themselves (brains/harness.ts) */
   updates: { agents: AgentUpdates }
   /** who igor works for; empty until onboarding (see owner.ts; "about" lives in shared/USER.md) */
@@ -140,6 +142,7 @@ const defaults: Settings = {
     viewOrigin: '',
   },
   backups: { folder: '' },
+  voice: { voice: 'alba' },
   updates: { agents: 'manual' },
   owner: { name: '', timezone: '' },
 }

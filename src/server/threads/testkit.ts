@@ -44,6 +44,7 @@ export function makeServices(o: { brain?: FakeBrainOptions; conversation?: Conve
   const matrix = stubs.stubMatrix()
   s.matrix = matrix
   s.transcription = stubs.stubTranscription()
+  s.voice = stubs.stubVoice()
   s.backups = createBackups(s)
   s.stop = () => {}
   s.tools.addProvider('igor', (agent) => [...igorTools(s, agent), stubs.getTime])
