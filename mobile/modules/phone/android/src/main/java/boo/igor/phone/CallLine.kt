@@ -28,6 +28,8 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   private val again = Runnable { dial() }
   private var ws: WebSocket? = null
   @Volatile private var isThrough = false
+  /** igor has this call */
+  @Volatile private var isIn = false
   @Volatile private var isMuted = false
   /** when the line broke; 0: it didn't */
   private var brokenAt = 0L
@@ -75,8 +77,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
       override fun onOpen(webSocket: WebSocket, response: Response) {
         synchronized(this@CallLine) {
           if (isOver || ws !== webSocket) return
-          brokenAt = 0
-          webSocket.send(hello)
+          webSocket.send(if (isIn) JSONObject(hello).put("again", true).toString() else hello)
           if (isMuted) webSocket.send("""{"type":"mute","on":true}""")
           isThrough = true
         }
@@ -91,6 +92,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
 
       override fun onMessage(webSocket: WebSocket, text: String) {
         if (isOver || ws !== webSocket) return
+        brokenAt = 0
         val m = JSONObject(text)
         when (m.getString("type")) {
           "clip-end" -> voice.whole(m.getLong("clip"))
@@ -98,7 +100,11 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
           "hush" -> voice.hush(m.getLong("upTo"))
           "taken" -> voice.tick()
           "ended" -> end("message", text)
-          else -> tell("message", text)
+          "alive" -> {}
+          else -> {
+            isIn = true
+            tell("message", text)
+          }
         }
       }
 

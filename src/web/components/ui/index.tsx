@@ -181,11 +181,13 @@ export const Bars = ({ levels }: { levels: number[] }) => (
 )
 
 /** Something is on for as long as it's held down: with a finger, the mouse, or Space and Enter. */
-export function HoldButton({ children, held, onHold }: { children: string; held: boolean; onHold: (on: boolean) => void }) {
+export function HoldButton({ children, held, onHold, disabled }: { children: string; held: boolean; onHold: (on: boolean) => void; disabled?: boolean }) {
   const isKey = (e: KeyboardEvent) => e.key === ' ' || e.key === 'Enter'
   return (
     <button
       type="button"
+      // it keeps the focus: a line that breaks is back in a moment
+      aria-disabled={disabled}
       aria-pressed={held}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -205,6 +207,7 @@ export function HoldButton({ children, held, onHold }: { children: string; held:
         'h-12 w-full touch-none rounded-2xl text-[14px] font-medium transition-colors select-none',
         RING,
         held ? 'bg-brand text-brand-foreground' : 'bg-secondary text-secondary-foreground hover:bg-accent',
+        disabled && 'opacity-50',
       )}
     >
       {children}

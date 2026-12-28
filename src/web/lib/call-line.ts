@@ -1,11 +1,11 @@
 // A call from a browser: the microphone and the assistant's voice, over a WebSocket to igor (@shared/voice). The sound is
 // made in public/call-audio.js.
-import { VOICE_PATH, DOWN_RATE, type CallToClient, type CallToServer } from '@shared/voice'
+import { BACK_MS, DEAD_MS, DOWN_RATE, VOICE_PATH, type CallToClient, type CallToServer } from '@shared/voice'
 import type { CallLine, LineEvents } from '@client/call'
 import { isDesktopApp } from './desktop'
 
-/** igor keeps a call for this long when its line breaks */
-const BACK_MS = 20_000
+/** a try to get back that takes longer is worth another */
+const TRY_MS = 5_000
 
 const blocked = () =>
   isDesktopApp()
@@ -37,12 +37,26 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
   let isOver = false
   let peak = 0
   let brokenAt = 0
+  /** when igor last said something: every few seconds, or the line is dead and the browser doesn't know */
+  let heardAt = Date.now()
+  /** igor has this call */
+  let isIn = false
   let again: ReturnType<typeof setTimeout> | undefined
-  const awake = navigator.wakeLock?.request('screen').catch(() => null)
+  let awake: Promise<WakeLockSentinel | null> | undefined
+  /** the browser takes it back each time the page is hidden */
+  const stayAwake = () => {
+    if (document.visibilityState === 'visible') awake = navigator.wakeLock?.request('screen').catch(() => null)
+  }
+  document.addEventListener('visibilitychange', stayAwake)
+  stayAwake()
+
+  const listening = setInterval(() => ws && Date.now() - heardAt > (brokenAt ? TRY_MS : DEAD_MS) && broke(ws), 1_000)
 
   const close = () => {
     isOver = true
     clearTimeout(again)
+    clearInterval(listening)
+    document.removeEventListener('visibilitychange', stayAwake)
     stream?.getTracks().forEach((t) => t.stop())
     ws?.close()
     void hears.close().catch(() => {})
@@ -76,14 +90,18 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
   track.onended = () => !isOver && on.onLost('The microphone is gone.')
 
   function dial() {
+    heardAt = Date.now()
     const mine = (ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${VOICE_PATH}`))
     mine.binaryType = 'arraybuffer'
     mine.onopen = () => {
-      brokenAt = 0
-      send(on.hello())
+      if (ws !== mine) return
+      send(on.hello(isIn))
       if (!track.enabled) send({ type: 'mute', on: true })
     }
     mine.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+      if (ws !== mine) return
+      heardAt = Date.now()
+      brokenAt = 0
       if (typeof data !== 'string') {
         const pcm = data.slice(4)
         return voice.port.postMessage({ clip: new DataView(data).getUint32(0, true), pcm }, [pcm])
@@ -93,21 +111,26 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
       else if (m.type === 'duck') voice.port.postMessage({ duck: m.on })
       else if (m.type === 'hush') voice.port.postMessage({ hush: m.upTo })
       else if (m.type === 'taken') tick(speaks)
-      else {
+      else if (m.type !== 'alive') {
+        isIn = true
         // `close` comes now, and it isn't the line that broke
         if (m.type === 'ended') isOver = true
         on.onMessage(m)
       }
     }
-    mine.onclose = () => {
-      if (isOver || ws !== mine) return
-      brokenAt ||= Date.now()
-      if (Date.now() - brokenAt > BACK_MS) return on.onLost('The connection to igor was lost.')
-      // the next line counts its clips from the start
-      voice.port.postMessage({ hush: Infinity })
-      on.onBroken()
-      again = setTimeout(dial, Math.min(2_000, 250 + (Date.now() - brokenAt) / 2))
-    }
+    mine.onclose = () => broke(mine)
+  }
+
+  function broke(which: WebSocket) {
+    if (isOver || ws !== which) return
+    ws = null
+    which.close()
+    brokenAt ||= Date.now()
+    if (Date.now() - brokenAt > BACK_MS) return on.onLost('The connection to igor was lost.')
+    // igor says again what wasn't heard
+    voice.port.postMessage({ hush: Infinity })
+    on.onBroken()
+    again = setTimeout(dial, Math.min(2_000, 250 + (Date.now() - brokenAt) / 2))
   }
   dial()
 

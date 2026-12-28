@@ -45,17 +45,23 @@ export function Calls() {
     return (
       <Section>
         <Text className={ABOUT}>
-          {`Talk with your assistants out loud, in English. What you say becomes text on ${machine}, and their voice is made there, too: the sound goes nowhere else. It takes a download of ${formatBytes(size)}, and about 1 GB of memory during a call.`}
+          {`Talk with your assistants out loud, in English. What you say becomes text on ${machine}, and their voice is made there, too: no speech service gets it, and no sound is kept. It takes a download of ${formatBytes(size)}, and about 1 GB of memory during a call.`}
         </Text>
         {why ? (
           <View role="status" className="mt-3">
             <Text className="text-[13.5px] text-destructive">{why}</Text>
           </View>
         ) : null}
-        <View className="mt-4 flex-row">
+        <View className="mt-4 flex-row gap-2">
           <Button loading={turnOn.isPending} onPress={() => turnOn.mutate()}>
             {why ? 'Try again' : 'Turn on'}
           </Button>
+          {/* or igor tries again by itself, each time it starts */}
+          {why ? (
+            <Button variant="ghost" loading={turnOff.isPending} onPress={() => turnOff.mutate()}>
+              Don’t use calls
+            </Button>
+          ) : null}
         </View>
       </Section>
     )
@@ -96,12 +102,13 @@ export function Calls() {
 }
 
 const MADE_WITH = [
-  { name: 'Pocket TTS by Kyutai', licence: 'voices CC BY 4.0', href: 'https://huggingface.co/kyutai/pocket-tts' },
+  { name: 'Pocket TTS by Kyutai', licence: 'MIT, weights CC BY 4.0', href: 'https://huggingface.co/kyutai/pocket-tts' },
+  { name: 'Its voices', licence: 'CC BY 4.0', href: 'https://huggingface.co/kyutai/tts-voices' },
   { name: 'Parakeet Unified by NVIDIA', licence: 'NVIDIA Open Model License', href: 'https://huggingface.co/nvidia/parakeet-unified-en-0.6b' },
   { name: 'Silero VAD', licence: 'MIT', href: 'https://github.com/snakers4/silero-vad' },
 ]
 
-/** Their licences want them named where they're used. */
+/** The models: their licences want them named where they're used. The rest is in THIRD_PARTY_NOTICES.md. */
 const Credits = () => (
   <Section title="Made with">
     {MADE_WITH.map((m) => (

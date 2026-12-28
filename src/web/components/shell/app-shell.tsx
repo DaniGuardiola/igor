@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { humanError } from '@client/api'
 import { cn } from '@client/format'
 import { useUnsent } from '@client/use-thread'
+import { hangUp } from '@client/call'
 import { useAgents } from '@client/queries'
 import { CallElsewhere } from '@screens/chat/call-bar'
 import { useAgentSlug } from '@web/lib/attention'
@@ -59,6 +60,7 @@ export function AppShell() {
   useDesktopCommand((command) => {
     if (command === 'sidebar') toggleNav()
     else if (command === 'search') setPaletteOpen((o) => !o)
+    else if (command === 'hang-up') hangUp()
     else return false
     return true
   })
@@ -90,8 +92,8 @@ export function AppShell() {
           )}
         </main>
       </div>
-      <Reconnecting className={cn('fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30', !sidebarHidden && 'lg:hidden')} />
-      <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30 flex justify-center *:pointer-events-auto">
+      <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4rem)] z-30 flex flex-col items-center gap-2 *:[[role=group]]:pointer-events-auto">
+        <Reconnecting className={cn(!sidebarHidden && 'lg:hidden')} />
         <CallElsewhere onOpen={(slug) => void navigate({ to: '/a/$slug', params: { slug } })} />
       </div>
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} />

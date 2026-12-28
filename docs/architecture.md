@@ -484,8 +484,8 @@ protocol is `src/shared/voice.ts`.
   was cut short goes on at the next start; `pack.json` says it's complete. Backups leave it out.
 - **The engine** (`engine.ts`) is two programs, started for a call and ended a minute after the last one. `ear.mjs` hears: Silero says
   32 ms at a time whether somebody speaks, Parakeet Unified turns a stretch of it into words. It's a process of its own, in igor's Bun,
-  because a native library that crashes mustn't take igor along. Pocket TTS speaks, on a port of 127.0.0.1, in a sandbox without a way to
-  the network, to igor's home or to write. Nothing else knows which models these are, so other ones, or a service, only have to be an `Engine`.
+  because a native library that crashes mustn't take igor along. Pocket TTS speaks, on a port of 127.0.0.1. Both are in a sandbox without a
+  way out to the network, to igor's home (but the pack) or to write. Nothing else knows which models these are, so other ones, or a service, only have to be an `Engine`.
 - **Whose turn it is** (`call.ts`) has no audio and no models in it, so its tests run on a clock of their own. `Listener` (`hearing.ts`)
   makes beginnings and pauses of the speech detector's numbers; after a pause of 0.55 s the words decide how much longer to wait:
   little after a full stop, long after "remind me to".
@@ -499,7 +499,9 @@ protocol is `src/shared/voice.ts`.
   text arrives, so the first one plays while the rest is written.
 - **Ahead of the first word**: a call opens the thread's session and starts the brain's process (`BrainSession.warm`).
 - **The line** is a WebSocket (`/api/voice/call`), let in like a request: a key or Access, igor's own origin, not a removed phone. One
-  call at a time, the latest wins. One that breaks can be taken up again for 20 s. Up goes 16 kHz audio and how far the device
+  call at a time, the latest wins. A call outlives its line (`voice.ts`, `Talk`): when that breaks, the call waits 20 s for the device that
+  has it to dial again, and says then what wasn't heard. A device that dials by itself never begins a call nor takes one from another. igor
+  says `alive` every 5 s, because a dead line can look like a quiet one. Up goes 16 kHz audio and how far the device
   has played; down 24 kHz audio, one clip a sentence.
 - **Devices** (`src/client/call.ts`, the state for both) differ only in their `CallLine`: the browser and the Mac app with Web Audio
   (`src/web/lib/call-line.ts`, `public/call-audio.js`), the phone in Kotlin (`mobile/modules/phone`), so that a call goes on with the
@@ -553,7 +555,10 @@ language is another one of each.
   them (`threads/quoted.ts`), as information, and the task stands after it. `prompts/base.md` says only the owner gives a go-ahead.
 - Approvals hold for tools. In the computer's browser and shell nothing stops an assistant: not to pay or send there without a yes is an
   instruction (`prompts/base.md`), and `computer_ask_ok` is how it asks.
-- A call's audio stays on the device and the Mac, and is never written to disk. What the voice is given to say isn't logged.
+- A call's audio is understood and made on the Mac: no speech service gets it, it's never written to disk, and what the voice is given to
+  say isn't logged. From a phone or the web address it goes through the owner's Cloudflare tunnel, like everything else there. igor doesn't
+  know whose voice it hears: what needs an OK is still a button, and `prompts/spoken.md` has an assistant use `computer_ask_ok` before it
+  pays or sends in the browser, whatever was said.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
 - The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
   folders (`shared-folders.ts`): the rest of its home can't get into a prompt, a note or a message that way.

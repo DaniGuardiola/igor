@@ -165,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func windowWillClose(_ note: Notification) {
+        main.hangUp()
         DispatchQueue.main.async { [self] in
             // nothing is set up, and there would be no sign of the app left
             guard let igor else { return NSApp.terminate(nil) }
@@ -511,6 +512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
         guard let igor, igor.isHere, igor.state == .running, statusItem.isVisible, updates?.isInstalling != true, !loggingOut, isFirstTime("saidItKeepsWorking") else { return .terminateNow }
         if hasWindow {
+            main.hangUp()
             main.window.orderOut(nil)
             main.browser.closeWindows()
         }

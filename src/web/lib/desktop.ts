@@ -12,8 +12,8 @@ export const SHORTCUT = isMac ? '⌘K' : 'Ctrl+K'
 /** The Mac app's own page for choosing which igor its window shows (src/web/welcome) */
 export const CHOOSE_IGOR = 'igor-app://choose'
 
-/** 'sidebar', 'search', or the address of a page in igor ('/settings') */
-type Command = 'sidebar' | 'search' | `/${string}`
+/** 'sidebar', 'search', 'hang-up' (its window closes: nobody would see that a call is on), or the address of a page in igor ('/settings') */
+type Command = 'sidebar' | 'search' | 'hang-up' | `/${string}`
 
 /** Return true when it was for you. When nobody takes a page's address, the shell loads that page. */
 export function useDesktopCommand(onCommand: (command: Command) => boolean) {

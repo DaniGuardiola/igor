@@ -3,13 +3,34 @@
 const UP = 16_000
 const DOWN = 24_000
 
+const gcd = (a, b) => (b ? gcd(b, a % b) : a)
+
+/**
+ * The microphone's rate to UP: each sample is a weighted sum of those around it (a sinc under a Blackman window), so what's too
+ * high for UP is gone and doesn't come back as noise. A sample of UP falls between two of the microphone's in only a few ways
+ * (3 to 1 at 48 kHz, 160 ways at 44.1), and each has its weights.
+ */
 class Mic extends AudioWorkletProcessor {
   constructor() {
     super()
-    this.step = sampleRate / UP
-    this.into = 0
-    this.sum = 0
-    this.count = 0
+    const unit = gcd(sampleRate, UP)
+    this.ways = UP / unit
+    this.step = sampleRate / unit
+    const wide = Math.max(1, sampleRate / UP)
+    const half = Math.ceil(24 * wide)
+    const cut = 0.89 / wide
+    this.weights = Array.from({ length: this.ways }, (_, way) => {
+      const w = Float32Array.from({ length: 2 * half }, (_, k) => {
+        const x = k - half + 1 - way / this.ways
+        const at = (Math.PI * x) / half
+        return (x ? Math.sin(Math.PI * cut * x) / (Math.PI * cut * x) : 1) * (0.42 + 0.5 * Math.cos(at) + 0.08 * Math.cos(2 * at))
+      })
+      const all = w.reduce((a, b) => a + b)
+      return w.map((x) => x / all)
+    })
+    this.had = new Float32Array(2 * half + 4096)
+    this.have = 0
+    this.way = 0
     this.out = new Int16Array(UP / 25)
     this.n = 0
     this.peak = 0
@@ -17,23 +38,30 @@ class Mic extends AudioWorkletProcessor {
   process([input]) {
     const from = input?.[0]
     if (!from) return true
-    for (const x of from) {
-      // each sample is the middle of those it stands for: what's too high for 16 kHz must not come back as noise
-      this.sum += x
-      this.count++
-      if (++this.into < this.step) continue
-      this.into -= this.step
-      const y = this.sum / this.count
-      this.sum = this.count = 0
-      this.peak = Math.max(this.peak, Math.abs(y))
-      this.out[this.n++] = Math.max(-1, Math.min(1, y)) * 32767
-      if (this.n < this.out.length) continue
-      const pcm = this.out.buffer
-      this.port.postMessage({ pcm, peak: this.peak }, [pcm])
-      this.out = new Int16Array(UP / 25)
-      this.n = this.peak = 0
+    this.had.set(from, this.have)
+    this.have += from.length
+    let at = 0
+    while (at + this.weights[0].length <= this.have) {
+      const w = this.weights[this.way]
+      let y = 0
+      for (let k = 0; k < w.length; k++) y += w[k] * this.had[at + k]
+      this.give(y)
+      this.way += this.step
+      at += Math.floor(this.way / this.ways)
+      this.way %= this.ways
     }
+    this.had.copyWithin(0, at, this.have)
+    this.have -= at
     return true
+  }
+  give(y) {
+    this.peak = Math.max(this.peak, Math.abs(y))
+    this.out[this.n++] = Math.max(-1, Math.min(1, y)) * 32767
+    if (this.n < this.out.length) return
+    const pcm = this.out.buffer
+    this.port.postMessage({ pcm, peak: this.peak }, [pcm])
+    this.out = new Int16Array(UP / 25)
+    this.n = this.peak = 0
   }
 }
 

@@ -1,6 +1,6 @@
 // The call that is on: over the message box of its chat, and a small sign of it everywhere else.
 import { useEffect, useState } from 'react'
-import { hangUp, hold, loudness, mute, quiet, setHands, useCall, useCallIn, type OnCall } from '@client/call'
+import { hangUp, hold, isThrough, loudness, mute, quiet, setHands, useCall, useCallIn, type OnCall } from '@client/call'
 import { formatDuration } from '@client/format'
 import { useAgents } from '@client/queries'
 import { Appear, Bars, Button, haptic, HoldButton, Icon, Menu, Press, Text, View, Working } from '@ui'
@@ -54,9 +54,13 @@ export function CallBar({ threadId }: { threadId: string }) {
   return (
     <Appear label="Call" role="group" className="gap-2 border-b border-border px-2 py-2">
       <View className="flex-row items-center gap-1 pl-2">
-        <Level still={isMuted || state === 'starting' || state === 'back' || (hands === 'held' && !isHeld)} />
-        <View role="status" className="min-w-0 flex-1 pl-2">
+        <Level still={isMuted || !isThrough(call) || (hands === 'held' && !isHeld)} />
+        <View className="min-w-0 flex-1 pl-2">
           <Said className="truncate text-[14px] font-medium">{said(call)}</Said>
+        </View>
+        {/* a screen reader that says each turn would talk over the call */}
+        <View role="status" className="absolute size-px overflow-hidden">
+          <Text>{!isThrough(call) || isMuted ? said(call) : ''}</Text>
         </View>
         {length ? <Text className="pr-1 text-[12.5px] text-muted-foreground tabular-nums">{length}</Text> : null}
         {isAtIt ? <Button variant="quiet" size="icon" icon={Square} label="Stop" onPress={press(quiet)} /> : null}
@@ -72,7 +76,7 @@ export function CallBar({ threadId }: { threadId: string }) {
         <Button variant="destructive" size="icon" icon={PhoneOff} label="Hang up" onPress={press(hangUp)} />
       </View>
       {hands === 'held' ? (
-        <HoldButton held={isHeld} onHold={hold}>
+        <HoldButton held={isHeld} onHold={hold} disabled={!isThrough(call)}>
           {isHeld ? 'Let go when you’re done' : 'Hold to talk'}
         </HoldButton>
       ) : null}
@@ -84,12 +88,13 @@ export function CallBar({ threadId }: { threadId: string }) {
 export function CallElsewhere({ onOpen }: { onOpen: (slug: string) => void }) {
   const call = useCall()
   const agent = useAgents().data?.find((a) => a.mainThreadId === call?.threadId)
-  if (!call || call.isShown || !agent) return null
+  if (!call || call.isShown) return null
+  const text = call.state === 'back' ? 'Reconnecting…' : agent ? `On a call with ${agent.name}` : 'On a call'
   return (
     <View label="Call" role="group" className="flex-row items-center gap-1 rounded-full border border-border bg-popover p-1 pl-3 shadow-float">
-      <Press label={`Back to the call with ${agent.name}`} onPress={() => onOpen(agent.slug)} className="flex-row items-center gap-2">
+      <Press label={agent ? `Back to the call with ${agent.name}` : text} onPress={() => agent && onOpen(agent.slug)} className="flex-row items-center gap-2">
         <Icon of={AudioLines} className="size-4 text-brand-text" />
-        <Text className="text-[13px] font-medium">{`On a call with ${agent.name}`}</Text>
+        <Text className="text-[13px] font-medium">{text}</Text>
       </Press>
       <Button variant="quiet" size="icon-sm" icon={PhoneOff} label="Hang up" onPress={hangUp} />
     </View>

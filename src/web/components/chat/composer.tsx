@@ -8,6 +8,7 @@ import type { ReplyPart } from '@shared/types'
 import { api, humanError } from '@client/api'
 import { readDraft, writeDraft } from '@client/draft'
 import { cn, formatBytes, formatDuration } from '@client/format'
+import { useCall } from '@client/call'
 import { useVoiceNotes } from '@client/queries'
 import { joinWords, oneLine } from '@client/reply'
 import { CallBar } from '@screens/chat/call-bar'
@@ -212,6 +213,8 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
     voice.stop()
   }
   const isRecording = voice.state !== 'idle'
+  // the microphone is taken
+  const isCalling = !!useCall()
   useStay(isRecording)
   const { cancel } = voice
   useEffect(() => {
@@ -298,7 +301,7 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
               <Button variant="quiet" size="icon" aria-label="Attach files" tooltip="Attach" onClick={() => fileInput.current?.click()}>
                 <Paperclip strokeWidth={1.75} />
               </Button>
-              {voice.supported ? (
+              {voice.supported && !isCalling ? (
                 <Button variant="quiet" size="icon" aria-label="Record a voice note" tooltip="Voice note" onClick={startVoice} disabled={isWriting}>
                   {isWriting ? <Loader2 className="animate-spin" /> : <Mic strokeWidth={1.75} />}
                 </Button>

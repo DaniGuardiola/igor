@@ -230,8 +230,9 @@ export const Bars = ({ levels }: { levels: number[] }) => (
 )
 
 /** Something is on for as long as it's held down. */
-export const HoldButton = ({ children, held, onHold }: { children: string; held: boolean; onHold: (on: boolean) => void }) => (
+export const HoldButton = ({ children, held, onHold, disabled }: { children: string; held: boolean; onHold: (on: boolean) => void; disabled?: boolean }) => (
   <Pressable
+    disabled={disabled}
     onPressIn={() => {
       haptic()
       onHold(true)
@@ -240,8 +241,8 @@ export const HoldButton = ({ children, held, onHold }: { children: string; held:
     // a finger that moves while they speak still holds it
     pressRetentionOffset={400}
     accessibilityRole="button"
-    accessibilityState={{ selected: held }}
-    className={cn('h-12 w-full items-center justify-center rounded-2xl', held ? 'bg-brand' : 'bg-secondary')}
+    accessibilityState={{ selected: held, disabled }}
+    className={cn('h-12 w-full items-center justify-center rounded-2xl', held ? 'bg-brand' : 'bg-secondary', disabled && 'opacity-50')}
   >
     <Words className={cn('text-[14px] font-medium', held ? 'text-brand-foreground' : 'text-secondary-foreground')}>{children}</Words>
   </Pressable>

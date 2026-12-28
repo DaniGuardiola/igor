@@ -33,8 +33,9 @@ You can talk with an assistant out loud, like on the phone. It's the same assist
 and what they can do is the same, too.
 
 It is off until you turn it on in **Settings → Calls**, because igor then downloads about 0.75 GB: what understands you and what speaks run
-on your Mac, and no sound leaves it. Your words go to Claude or ChatGPT as text, like a message you write. It needs a Mac with Apple
-silicon, and for now it's in English only.
+on your Mac. No speech service gets the sound, and none of it is kept. (On a phone or at your web address, it travels to your Mac the way
+everything else there does, through your Cloudflare tunnel.) Your words go to Claude or ChatGPT as text, like a message you write. It
+needs a Mac with Apple silicon, and for now it's in English only.
 
 - **Call** with the button at the end of the empty message box, and hang up with the red one. You can go on to other pages, and write in
   the chat, during a call. There is one call at a time: start one on another device, and it moves there.
@@ -45,6 +46,7 @@ silicon, and for now it's in English only.
 - **It takes a few seconds**, longer than with a person. When something takes time they say what they're about to do first, and now and
   then that they're still at it.
 - **What needs your OK is still a button.** They tell you, and you press it in the chat.
+- **Whoever is in the room is heard, too**, and so is a TV. igor can't tell voices apart: mute, or hang up, when it isn't you two talking.
 - **Headphones help** when your speakers are loud, or the microphone is far from you.
 
 igor hangs up by itself after ten quiet minutes. **Turn off** in the same place deletes what it downloaded.

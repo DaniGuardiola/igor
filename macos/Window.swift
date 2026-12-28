@@ -211,6 +211,12 @@ final class MainWindow: NSObject {
         }
     }
 
+    /// The window goes, and with it any sign that a call is on.
+    func hangUp() {
+        guard webView.microphoneCaptureState != .none else { return }
+        tellPage("hang-up") { [webView] in webView.setMicrophoneCaptureState(.none) }
+    }
+
     /// igor's web app. This Mac's is signed in: the key goes into the page's cookies, never into an address. Nothing happens
     /// when it is there already (`path`: go to that page in any case).
     func show(_ c: Connection, screen: URL?, path: String? = nil) {

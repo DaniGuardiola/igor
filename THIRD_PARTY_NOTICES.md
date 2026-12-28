@@ -25,14 +25,14 @@ keeps its own license.
 
 ## Downloaded when you turn on calls
 
-**Settings → Calls** downloads what hears and speaks, from its makers. None of it is part of igor or included in this repository.
+**Settings → Calls** downloads what hears and speaks. None of it is part of igor or included in this repository.
 
 | Project | For | License | Source |
 |---|---|---|---|
 | Parakeet Unified EN 0.6B by NVIDIA, converted by Handy | Speech to text | NVIDIA Open Model License | https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf |
 | transcribe.cpp | Runs Parakeet and Silero | MIT | https://www.npmjs.com/package/transcribe-cpp |
 | Koffi | Calls native libraries from JavaScript | MIT | https://koffi.dev |
-| Silero VAD | Notices when somebody speaks | MIT | https://github.com/snakers4/silero-vad |
+| Silero VAD, converted by Handy | Notices when somebody speaks | MIT | https://github.com/snakers4/silero-vad |
 | Pocket TTS by Kyutai | Text to speech | MIT; its weights CC BY 4.0 | https://huggingface.co/kyutai/pocket-tts |
 | Its voices | The voices to choose from | CC BY 4.0 | https://huggingface.co/kyutai/tts-voices |
 

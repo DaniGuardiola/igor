@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAssistants } from '@client/attention'
+import { currentCall } from '@client/call'
 
 const ASKS = { approval: 'needs your OK', hands: 'needs your hands' }
 
@@ -15,7 +16,8 @@ export function Announcer() {
       const last = thread.last?.role === 'assistant' ? thread.last : null
       heard.current.set(agent.id, { at: last?.at ?? was?.at ?? '', asks })
       return [
-        was && last && last.at > was.at ? `${agent.name}: ${last.text}` : '',
+        // in a call they hear it
+        was && last && last.at > was.at && currentCall()?.threadId !== agent.mainThreadId ? `${agent.name}: ${last.text}` : '',
         asks && asks !== was?.asks && (status === 'approval' || status === 'hands') ? `${agent.name} ${ASKS[status]}: ${asks}` : '',
       ].filter(Boolean)
     })

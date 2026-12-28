@@ -37,7 +37,8 @@ export interface LineEvents {
   onBroken(): unknown
   /** it's no use, and why */
   onLost(why: string): unknown
-  hello(): CallToServer
+  /** `again`: igor knows this call, and its line broke */
+  hello(again?: boolean): CallToServer
 }
 
 /** Asks for the microphone, and calls. Throws in words for the person. */
@@ -78,6 +79,7 @@ export async function call(threadId: string) {
   if (now) hangUp()
   const my = ++turn
   const isMine = () => my === turn
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   const hands: Hands = host.store.get(HANDS) === 'held' ? 'held' : 'free'
   set({ threadId, state: 'starting', doing: null, hands, isMuted: false, isHeld: false, since: null, isShown: shown > 0 })
   try {
@@ -89,11 +91,14 @@ export async function call(threadId: string) {
       },
       onBroken: () => isMine() && change({ state: 'back', doing: null, isHeld: false }),
       onLost: (why) => isMine() && over(why),
-      hello: () => ({ type: 'start', threadId, hands: now?.hands ?? hands }),
+      hello: (again) => ({ type: 'start', call: id, ...(again && { again }), threadId, hands: now?.hands ?? hands }),
     })
     // they hung up before it was there
-    if (isMine()) line = got
-    else got.close()
+    if (!isMine()) return got.close()
+    line = got
+    // what they pressed meanwhile
+    if (now!.hands !== hands) got.send({ type: 'hands', hands: now!.hands })
+    if (now!.isMuted) mute(true)
   } catch (e) {
     if (isMine()) over((e as Error).message)
   }
@@ -117,9 +122,12 @@ export function setHands(hands: Hands) {
   change({ hands, isHeld: false })
 }
 
+/** igor hears what they say now */
+export const isThrough = ({ state }: OnCall) => state !== 'starting' && state !== 'back'
+
 /** The button to talk goes down, or up. */
 export function hold(isHeld: boolean) {
-  if (!now || now.isHeld === isHeld || now.hands !== 'held') return
+  if (!now || now.isHeld === isHeld || now.hands !== 'held' || (isHeld && !isThrough(now))) return
   line?.send({ type: 'talk', down: isHeld })
   change({ isHeld })
 }
@@ -146,6 +154,8 @@ export function useCallIn(threadId: string): OnCall | null {
     change({ isShown: true })
     return () => {
       shown--
+      // the button went with it, and nobody lets go of it any more
+      if (!shown) hold(false)
       change({ isShown: shown > 0 })
     }
   }, [isHere])

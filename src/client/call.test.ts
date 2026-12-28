@@ -38,7 +38,9 @@ test('from calling to hanging up', async () => {
   const calling = call('t1')
   assert.equal(currentCall()!.state, 'starting')
   await calling
-  assert.deepEqual(lines[0].on.hello(), { type: 'start', threadId: 't1', hands: 'free' })
+  const hello = lines[0].on.hello() as { call: string }
+  assert.deepEqual(hello, { type: 'start', call: hello.call, threadId: 't1', hands: 'free' })
+  assert.deepEqual(lines[0].on.hello(true), { ...hello, again: true }, 'the same call')
   lines[0].on.onMessage({ type: 'state', state: 'starting', doing: null })
   assert.equal(currentCall()!.since, null)
   lines[0].on.onMessage({ type: 'state', state: 'listening', doing: null })
@@ -86,13 +88,29 @@ test('holding a button to talk is remembered, also by a line that comes back', a
   assert.deepEqual(lines[0].sent, [], 'not in this mode')
   setHands('held')
   hold(true)
+  assert.equal(currentCall()!.isHeld, false, 'nobody hears it yet')
+  lines[0].on.onMessage({ type: 'state', state: 'listening', doing: null })
+  hold(true)
   hold(true)
   assert.deepEqual(lines[0].sent.at(-1), { type: 'talk', down: true })
   assert.equal(lines[0].sent.length, 2)
   lines[0].on.onBroken()
   assert.deepEqual([currentCall()!.state, currentCall()!.isHeld], ['back', false])
-  assert.deepEqual(lines[0].on.hello(), { type: 'start', threadId: 't1', hands: 'held' })
+  assert.equal((lines[0].on.hello(true) as { hands: string }).hands, 'held')
   hangUp()
   await call('t2')
   assert.equal(currentCall()!.hands, 'held')
+})
+
+test('what was pressed before the microphone was there counts', async () => {
+  const calling = call('t1')
+  mute(true)
+  setHands('held')
+  mute(true)
+  await calling
+  assert.deepEqual(lines[0].sent, [
+    { type: 'hands', hands: 'held' },
+    { type: 'mute', on: true },
+  ])
+  assert.equal(lines[0].isMuted, true)
 })

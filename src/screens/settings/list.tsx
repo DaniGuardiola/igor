@@ -39,7 +39,7 @@ export function SettingsList({ children }: { children?: ReactNode }) {
         {voice && (voice.isSetUp ? 'On' : 'Off')}
       </Row>
       <Row href="/settings/calls" icon={<RowIcon of={AudioLines} />} title="Calls">
-        {calls && { ready: 'On', getting: 'Downloading…', off: 'Off', unsupported: 'Off' }[calls.state]}
+        {calls && { ready: 'On', getting: 'Downloading…', off: calls.why ? 'Didn’t download' : 'Off', unsupported: 'Off' }[calls.state]}
       </Row>
       <SwitchRow icon={<RowIcon of={Wrench} />} title="Show the work" checked={showsWork} onChange={setShowsWork} disabled={!profile} />
       <Row href="/settings/matrix" icon={<RowIcon of={MessageSquare} />} title="Matrix">
