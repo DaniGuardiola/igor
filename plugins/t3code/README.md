@@ -11,9 +11,10 @@ address of T3 Connect.
 
 **What you choose on T3 Code’s page is the limit.** An agent there runs commands on the computer T3 Code is on, or on a machine you linked
 to it, not on the computer your assistants have. With **Read only**, assistants only look. With **Supervised**, they start threads, and each
-still asks you in T3 Code before it runs a command or changes a file. With **Full access**, threads do what they like, unless the project’s
-own default in T3 Code is stricter. Assistants can’t say yes to those questions for you. Adding, changing and deleting projects needs **Full
-access**, too.
+still asks you in T3 Code before it runs a command or changes a file. With **Auto**, a thread’s own agent reviews what it does, goes on with
+what’s routine and asks you about what’s risky. With **Full access**, threads do what they like, unless the project’s own default in T3 Code
+is stricter. Assistants can’t say yes to those questions for you. They can’t start a thread in a freer mode than you chose, or write to one
+that has it: to change it, press **Change…** here and sign in again. Adding, changing and deleting projects needs **Full access**, too.
 
 Starting a thread, writing to one, stopping it or putting it away are only when you asked for it, or they ask first. They always ask before
 they delete something. T3 Code’s own settings, themes and MCP servers are off limits.
