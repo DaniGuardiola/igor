@@ -23,6 +23,21 @@ Find Hub installs the Python packages pinned in
 environment, and signing in gets the ChromeDriver that fits the owner's Chrome from Google. Each of those
 keeps its own license.
 
+## Downloaded when you turn on calls
+
+**Settings → Calls** downloads what hears and speaks, from its makers. None of it is part of igor or included in this repository.
+
+| Project | For | License | Source |
+|---|---|---|---|
+| Parakeet Unified EN 0.6B by NVIDIA, converted by Handy | Speech to text | NVIDIA Open Model License | https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf |
+| transcribe.cpp | Runs Parakeet and Silero | MIT | https://www.npmjs.com/package/transcribe-cpp |
+| Koffi | Calls native libraries from JavaScript | MIT | https://koffi.dev |
+| Silero VAD | Notices when somebody speaks | MIT | https://github.com/snakers4/silero-vad |
+| Pocket TTS by Kyutai | Text to speech | MIT; its weights CC BY 4.0 | https://huggingface.co/kyutai/pocket-tts |
+| Its voices | The voices to choose from | CC BY 4.0 | https://huggingface.co/kyutai/tts-voices |
+
+igor offers only voices whose license allows any use, and shows these credits where the voices are chosen.
+
 ## Logos
 
 The logos in `plugins/*/icon.svg` and `public/matrix.svg` are trademarks of their owners (Proton, Automattic for Beeper, Google, Todoist, Notion, Linear, TickTick,

@@ -69,6 +69,7 @@ src/
     backups/         a backup of igor's home a day, and going back to one (see "Backups")
     scheduler/       schedules (one-off + recurring), watches, todos
     transcription.ts Groq whisper
+    voice/           calls: the voice pack, what hears and speaks, whose turn it is (see "Calls")
   web/               Vite + React 19 SPA (TanStack Router + Query, Tailwind v4)
 computer/            Dockerfile + scripts for the agents' computer image
 prompts/             base system prompt and house rules (markdown)
@@ -100,6 +101,7 @@ backups/now/                where a backup is put together and looked at, on its
 restore/                    a backup that takes its place at the next start
 before-restore/<when>/      what was here before one did
 cache/                      downloads that can be fetched again (npm packages of connectors, …)
+voice/                      the voice pack: what calls hear and speak with. Only there while calls are on
 runtime/<hash>/             igor.app's copy of computer/runtime, which the VM shares
 logs/                       igor.log: everything igor says, and what Bun says when it crashes
 server.json                 the running server's pid and addresses, or what keeps it from starting
@@ -471,6 +473,41 @@ until the owner picks one.
   to itself, moves what is there to `before-restore/<when>` and the backup in. Cut short, the next start goes on. `workspace.tar.gz`
   is unpacked into the computer when that is up; files that are there already stay.
 
+## Calls (`src/server/voice`)
+
+A live conversation with an assistant, out loud. To the rest of igor it is one more way to write in a thread: what the owner says is a
+user message (its part has `spoken: true`), the answer is the assistant's message, and the call reads it aloud while it's written. The
+protocol is `src/shared/voice.ts`.
+
+- **The voice pack** (`pack.ts`) is what makes calls optional: the models and the programs that run them, about 0.75 GB, in `voice/`.
+  Nothing of it is in igor. Each file is pinned to a version by its checksum. That the folder exists says calls are on, so a download that
+  was cut short goes on at the next start; `pack.json` says it's complete. Backups leave it out.
+- **The engine** (`engine.ts`) is two programs, started for a call and ended a minute after the last one. `ear.mjs` hears: Silero says
+  32 ms at a time whether somebody speaks, Parakeet Unified turns a stretch of it into words. It's a process of its own, in igor's Bun,
+  because a native library that crashes mustn't take igor along. Pocket TTS speaks, on a port of 127.0.0.1, in a sandbox without a way to
+  the network, to igor's home or to write. Nothing else knows which models these are, so other ones, or a service, only have to be an `Engine`.
+- **Whose turn it is** (`call.ts`) has no audio and no models in it, so its tests run on a clock of their own. `Listener` (`hearing.ts`)
+  makes beginnings and pauses of the speech detector's numbers; after a pause of 0.55 s the words decide how much longer to wait:
+  little after a full stop, long after "remind me to".
+- **Talking over it** lowers the voice at once. It goes on after a nod, a cough or its own echo (`isNod`, `isSound`, `isEcho`), and stops at
+  anything else. The next message then has a `context` with what the owner had heard of the answer, because the assistant wrote more than
+  that. A turn that has used no tool yet is ended (`cutIn`); one that works goes on, and gets the message as a steer. Only "stop" (`isStop`)
+  and the Stop button end work.
+- **No silence without a reason.** `prompts/spoken.md`, which goes with every spoken message, asks for short answers and a line before the
+  first tool. When there is none, igor says what is being done, "One moment." after 4 s without a word, and "Still working on it." now and then.
+- **What is spoken** (`speech.ts`) is the message without what only works on a screen: Markdown, links, code. Sentences are made as the
+  text arrives, so the first one plays while the rest is written.
+- **Ahead of the first word**: a call opens the thread's session and starts the brain's process (`BrainSession.warm`).
+- **The line** is a WebSocket (`/api/voice/call`), let in like a request: a key or Access, igor's own origin, not a removed phone. One
+  call at a time, the latest wins. One that breaks can be taken up again for 20 s. Up goes 16 kHz audio and how far the device
+  has played; down 24 kHz audio, one clip a sentence.
+- **Devices** (`src/client/call.ts`, the state for both) differ only in their `CallLine`: the browser and the Mac app with Web Audio
+  (`src/web/lib/call-line.ts`, `public/call-audio.js`), the phone in Kotlin (`mobile/modules/phone`), so that a call goes on with the
+  screen off. Taking the assistant's voice out of the microphone is the system's job, on each of them.
+
+English is in the pack, in the word lists of `hearing.ts`, in `speech.ts`, in the lines of `call.ts` and in `prompts/spoken.md`: another
+language is another one of each.
+
 ## Channels
 
 - **Web**: the SPA. Sends `POST /api/threads/:id/messages` (text + attachments), streams SSE.
@@ -516,6 +553,7 @@ until the owner picks one.
   them (`threads/quoted.ts`), as information, and the task stands after it. `prompts/base.md` says only the owner gives a go-ahead.
 - Approvals hold for tools. In the computer's browser and shell nothing stops an assistant: not to pay or send there without a yes is an
   instruction (`prompts/base.md`), and `computer_ask_ok` is how it asks.
+- A call's audio stays on the device and the Mac, and is never written to disk. What the voice is given to say isn't logged.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
 - The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
   folders (`shared-folders.ts`): the rest of its home can't get into a prompt, a note or a message that way.

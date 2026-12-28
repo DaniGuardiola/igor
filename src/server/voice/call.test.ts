@@ -192,7 +192,7 @@ test('one that says what it does first is left alone, and one that says nothing 
   await k.say('and what is the weather like there?')
   await k.pass(1_100)
   k.chat.begin('r2')
-  await k.pass(4_500)
+  await k.pass(3_500)
   assert.equal(k.engine.spoke.at(-1), 'There is one at ten.')
   await k.pass(1_000)
   assert.equal(k.engine.spoke.at(-1), 'One moment.')

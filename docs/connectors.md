@@ -115,4 +115,4 @@ A package or a command runs code on your Mac, so only you can add one. Assistant
 ## Voice notes
 
 Not a plugin: [Groq](https://console.groq.com/keys) turns voice notes into text. Make a key there, which is free, and paste it in
-**Settings → Voice notes**. The recordings go to Groq; the key stays on your Mac.
+**Settings → Voice notes**. The recordings go to Groq; the key stays on your Mac. [Calls](using-igor.md#calls) don't use it.

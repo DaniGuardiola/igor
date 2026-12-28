@@ -44,7 +44,7 @@ const DEAF_MS = 1_500
 /** It began to work and hasn't said a word: igor says what it does. (It's told to say so itself, and mostly does.) */
 const WORDLESS_MS = 800
 /** nothing at all yet, not even work */
-const SLOW_MS = 5_000
+const SLOW_MS = 4_000
 /** quiet while it works for this long: that it still does. Then less and less often */
 const STILL = [15_000, 25_000, 40_000, 60_000]
 /** an answer longer than this is read in the chat */

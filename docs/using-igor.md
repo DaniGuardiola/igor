@@ -27,6 +27,28 @@ voice note; voice notes become text before the assistant reads them (with a [Gro
 With a keyboard, start typing and it goes to the message box. ↑ in an empty one brings back what you said
 last, and Esc stops what they're doing.
 
+### Calls
+
+You can talk with an assistant out loud, like on the phone. It's the same assistant and the same chat: what you both say is written there,
+and what they can do is the same, too.
+
+It is off until you turn it on in **Settings → Calls**, because igor then downloads about 0.75 GB: what understands you and what speaks run
+on your Mac, and no sound leaves it. Your words go to Claude or ChatGPT as text, like a message you write. It needs a Mac with Apple
+silicon, and for now it's in English only.
+
+- **Call** with the button at the end of the empty message box, and hang up with the red one. You can go on to other pages, and write in
+  the chat, during a call. There is one call at a time: start one on another device, and it moves there.
+- **Pause when you're done.** igor answers once you stop talking, and waits longer when your sentence isn't over. In a noisy room, choose
+  **Hold to talk** in the call's bar.
+- **Talk over them** and they're quiet. A "yeah" or "mhm" doesn't stop them.
+- **"Stop" ends what they're doing**, too. Anything else you say while they work is one more message, and the work goes on.
+- **It takes a few seconds**, longer than with a person. When something takes time they say what they're about to do first, and now and
+  then that they're still at it.
+- **What needs your OK is still a button.** They tell you, and you press it in the chat.
+- **Headphones help** when your speakers are loud, or the microphone is far from you.
+
+igor hangs up by itself after ten quiet minutes. **Turn off** in the same place deletes what it downloaded.
+
 You can also ask from a terminal, and pipe something in. It is the same conversation:
 
 ```sh
