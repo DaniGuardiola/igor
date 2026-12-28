@@ -479,6 +479,121 @@ test('an OK for something else is told once, and isn’t what they wait for', as
   assert.ok(!k.engine.spoke.slice(length).some((t) => t.includes('cat')))
 })
 
+const ask = (k: ReturnType<typeof pretendCall>, status: string, runId = 'w1', title = 'Pay the plumber') =>
+  k.chat.work({ type: 'CUSTOM', name: 'igor.approval', value: { id: `a-${title}`, runId, status, title } })
+const OK = 'I need your OK for this: Pay the plumber. It’s on the screen.'
+
+test('an OK that they gave while an answer was read isn’t asked for after it', async () => {
+  for (const isGiven of [true, false]) {
+    const k = await handedOver()
+    await k.say('when is the train?')
+    await k.pass(1_100)
+    k.chat.begin('r2')
+    k.chat.write('m2', STORY)
+    k.chat.over()
+    await k.pass(1_000)
+    ask(k, 'pending')
+    await k.pass(3_000)
+    if (isGiven) ask(k, 'approved')
+    await k.pass(20_000)
+    assert.equal(k.engine.spoke.filter((t) => t === OK).length, isGiven ? 0 : 1)
+  }
+})
+
+test('how some work ended, or an OK, is said again when they began to speak just as it was', async () => {
+  for (const [begins, words] of [
+    [(k: ReturnType<typeof pretendCall>) => k.chat.works('error'), 'Something went wrong. What it was is in the chat.'],
+    [(k: ReturnType<typeof pretendCall>) => ask(k, 'pending', 'nightly'), OK],
+  ] as const)
+    for (const ms of [32, 300, 1_000]) {
+      const k = await handedOver()
+      begins(k)
+      await k.pass(ms)
+      assert.equal(k.engine.spoke.at(-1), words)
+      await k.say('by the way what day is it today?')
+      await k.pass(1_100)
+      assert.ok(k.chat.said[1].context?.includes(words), 'the assistant knows')
+      k.chat.begin('r2')
+      k.chat.write('m2', 'It’s Sunday.')
+      k.chat.over()
+      await k.pass(6_000)
+      assert.deepEqual(k.engine.spoke.slice(-2), ['It’s Sunday.', words])
+    }
+})
+
+test('after "hold on" nothing begins by itself for a moment', async () => {
+  const k = await handedOver()
+  k.chat.works('error')
+  await k.pass(300)
+  const { length } = k.engine.spoke
+  await k.say('hold on')
+  await k.pass(3_000)
+  assert.equal(k.engine.spoke.length, length)
+  await k.pass(5_000)
+  assert.deepEqual(k.engine.spoke.slice(length), ['Something went wrong. What it was is in the chat.'])
+})
+
+test('a result that comes while they talk over an answer is said after the answer to that', async () => {
+  for (const isMessage of [true, false]) {
+    const k = await handedOver()
+    await k.say('when is the train?')
+    await k.pass(1_100)
+    k.chat.begin('r2')
+    k.chat.write('m2', STORY)
+    await k.pass(1_500)
+    const { cutIn } = k.chat
+    // the turn is over only a moment later
+    k.chat.cutIn = () => (k.chat.cuts++, true)
+    const speaking = k.say('no what day is it today?')
+    for (let i = 0; i < 500; i++) await Promise.resolve()
+    const words = isMessage ? 'Your table is booked.' : 'Something went wrong. What it was is in the chat.'
+    if (isMessage) k.chat.tells(words)
+    k.chat.works(isMessage ? 'done' : 'error')
+    await speaking
+    await k.pass(1_100)
+    assert.match(k.chat.said.at(-1)!.context!, /will be right after your answer/)
+    k.chat.over()
+    k.chat.cutIn = cutIn
+    k.chat.begin('r3')
+    await k.pass(1_000)
+    k.chat.write('m3', 'It’s Sunday.')
+    k.chat.over()
+    await k.pass(5_000)
+    assert.deepEqual(k.engine.spoke.slice(-2), ['It’s Sunday.', words])
+  }
+})
+
+test('an OK that the call’s own turn asks for is said once', async () => {
+  const k = pretendCall()
+  await k.say('any new mail?')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.tool('t1', 'mail_search')
+  const a = { id: 'a1', runId: 'r1', status: 'pending', title: 'Pay the plumber' }
+  k.chat.igor('igor.approval', a)
+  k.chat.work({ type: 'CUSTOM', name: 'igor.approval', value: a })
+  await k.pass(8_000)
+  assert.equal(k.engine.spoke.filter((t) => t === OK).length, 1)
+})
+
+test('called back while the work waits for an OK: that is said, and not that it’s being worked on', async () => {
+  const k = pretendCall({ work: 'w1', approval: { id: 'a1', runId: 'w1', status: 'pending', title: 'Pay the plumber' } as never })
+  await k.pass(1_000)
+  assert.deepEqual(k.engine.spoke, [OK])
+  await k.pass(20_000)
+  assert.equal(k.engine.spoke.at(-1), 'I’m waiting for your OK, on the screen.')
+})
+
+test('a turn that isn’t at the call’s work any more is no work: nothing is said of it, and the call can end by itself', async () => {
+  const k = await handedOver()
+  k.chat.work({ type: 'CUSTOM', name: 'igor.run', value: { runId: 'w1', status: 'error' } })
+  const { length } = k.engine.spoke
+  await k.pass(60_000)
+  assert.deepEqual([k.engine.spoke.length, about(k)], [length, null])
+  await k.pass(10 * 60_000)
+  assert.equal(k.ended(), 'silence')
+})
+
 test('the OK that the work needs is asked for aloud', async () => {
   const k = await handedOver()
   k.chat.work({ type: 'CUSTOM', name: 'igor.approval', value: { id: 'a1', runId: 'w1', status: 'pending', title: 'Pay the plumber' } })

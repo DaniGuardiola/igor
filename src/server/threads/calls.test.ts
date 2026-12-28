@@ -3,6 +3,7 @@ import { makeServices, newAgent, sleep, waitFor } from './testkit'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message } from '@shared/types'
+import { emptyThread, threadReducer } from '@shared/thread-reducer'
 import { getDb } from '../db'
 import type { ToolDef } from '../tools/types'
 import type { FakeStep } from './fake-brain'
@@ -376,26 +377,177 @@ test('what they typed into work from a call is answered; what they had heard by 
   }
 })
 
-test('"stop" in a call leaves the answer to what they had typed, and only there', async () => {
+const used = (k: Kit, threadId: string) => k.s.threads.eventsAfter(threadId, 0).filter((e) => e.data.type === 'TOOL_CALL_RESULT').length
+const lastRun = (k: Kit, threadId: string) => k.s.threads.eventsAfter(threadId, 0).findLast((e) => e.data.name === 'igor.run')!.data.value as { status: string; call?: boolean }
+
+test('"stop" in a call ends its work at once, also in a turn they had typed into; what they typed is still answered, and only there', async () => {
+  for (const isTypedFirst of [true, false]) {
+    let isStopped = false
+    const c = await phone(
+      () => [hand('Call a cab')],
+      ({ text }) => {
+        isStopped = /they said to stop/.test(text)
+        return isStopped ? [{ text: 'Here is the summary.' }] : [{ tool: 'get_time' }, { wait: 400 }, { tool: 'get_time' }, { text: 'The cab is ordered.' }]
+      },
+      // like ChatGPT, which reads what comes meanwhile only once it's done
+      { brain: { answerSteers: false } },
+    )
+    const { k, main, call } = c
+    try {
+      if (isTypedFirst) await c.types('summarise this')
+      else await c.says('call a cab')
+      await waitFor(() => used(k, main) === 1)
+      if (isTypedFirst) await c.says('call a cab')
+      else await c.types('summarise this')
+      await quiet(k, call)
+      await waitFor(() => k.brain.stats.steers.length === 1)
+      assert.equal(await k.s.conversation.dropHandedOver(call), true)
+      await waitFor(() => isStopped)
+      await quiet(k, main)
+      assert.equal(k.brain.stats.interrupts, 1)
+      assert.equal(used(k, main), 1, 'nothing more was done')
+      assert.ok(seen(k, main).includes('assistant: Here is the summary.'))
+      const { text } = k.brain.stats.inputs.at(-1)!
+      assert.match(text, /summarise this/)
+      assert.doesNotMatch(text, /“Call a cab”/)
+      const runs = k.s.threads.eventsAfter(main, 0).flatMap((e) => (e.data.name === 'igor.run' ? [e.data.value as { status: string; call?: boolean }] : []))
+      assert.equal(runs.find((r) => r.status === 'interrupted')!.call, true, 'the call hears that it is over')
+      assert.equal(runs.at(-1)!.call, undefined)
+      assert.deepEqual(
+        seen(k, call).filter((l) => l.startsWith('assistant')),
+        [],
+      )
+    } finally {
+      await k.dispose()
+    }
+  }
+})
+
+test('what they said to stop isn’t done after all when something fails, or is on its way in', async () => {
+  let fails = 0
   const c = await phone(
     () => [hand('Call a cab')],
-    () => [{ tool: 'get_time' }, { wait: 250 }, { text: 'Here is the summary.' }],
+    ({ text }) => (!/they said to stop/.test(text) && !fails ? [{ tool: 'get_time' }, { wait: 5_000 }] : fails++ ? [{ text: 'Here is the summary.' }] : [{ error: 'no' }]),
   )
   const { k, main, call } = c
   try {
     await c.types('summarise this')
-    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+    await waitFor(() => used(k, main) === 1)
     await c.says('call a cab')
     await quiet(k, call)
     await waitFor(() => k.s.conversation.workFor(call) !== null)
-    assert.equal(await k.s.conversation.dropHandedOver(call), true)
-    assert.equal(k.s.conversation.workFor(call), null)
+    await k.s.conversation.dropHandedOver(call)
+    await waitFor(() => fails === 1)
     await quiet(k, main)
-    assert.ok(seen(k, main).includes('assistant: Here is the summary.'))
-    assert.match(k.brain.stats.steerInputs.at(-1)!.text, /they said to stop/)
-    assert.ok(!seen(k, call).includes('assistant: Here is the summary.'))
+    k.s.conversation.retry(main)
+    await waitFor(() => fails === 2)
+    await quiet(k, main)
+    const { text } = k.brain.stats.inputs.at(-1)!
+    assert.match(text, /summarise this/)
+    assert.doesNotMatch(text, /“Call a cab”/)
   } finally {
     await k.dispose()
+  }
+
+  const late = await phone(
+    () => [hand('Call a cab')],
+    ({ text }) => (text.includes('“Call a cab”') ? [{ text: 'The cab is ordered.' }] : [{ tool: 'get_time' }, { wait: 200 }, { text: 'Here is the summary.' }]),
+    { brain: { rejectSteer: true } },
+  )
+  try {
+    await late.types('summarise this')
+    await waitFor(() => used(late.k, late.main) === 1)
+    await late.k.s.conversation.handOver(late.call, 'none', { title: 'Call a cab', brief: 'Now.' })
+    assert.equal(await late.k.s.conversation.dropHandedOver(late.call), true)
+    await quiet(late.k, late.main)
+    assert.deepEqual(seen(late.k, late.main), ['user: summarise this', 'assistant: Here is the summary.'])
+  } finally {
+    await late.k.dispose()
+  }
+})
+
+test('work that goes on after they helped on the computer is still the call’s: it says how it went, and "stop" ends it', async () => {
+  for (const stops of [false, true]) {
+    const c = await phone(
+      ({ text }) => (text.includes('order it') ? [{ text: 'On it.' }, hand('Order it')] : [{ text: 'It goes on.' }]),
+      ({ text }) => (text.includes('finished on the computer') ? [{ tool: 'get_time' }, { wait: stops ? 5_000 : 150 }, { text: 'Ordered.' }] : [{ tool: 'get_time' }, { wait: 30 }]),
+    )
+    const { k, main, call, agentId } = c
+    try {
+      await c.says('order it')
+      await waitFor(() => used(k, main) === 1)
+      const at = new Date().toISOString()
+      getDb().prepare(`INSERT INTO takeover (id, token, agent_id, thread_id, reason, status, created_at) VALUES ('t', 'tok', ?, ?, 'Sign in', 'requested', ?)`).run(agentId, main, at)
+      await quiet(k, call, main)
+      getDb().prepare(`UPDATE takeover SET status = 'done', ended_at = ?`).run(new Date().toISOString())
+      await k.s.conversation.post(main, { text: '', context: 'They finished on the computer: done.', source: 'takeover' })
+      await waitFor(() => used(k, main) === 2)
+      assert.notEqual(k.s.conversation.workFor(call), null)
+      await c.says('how is it going?')
+      await quiet(k, call)
+      assert.match(c.inputs('call').at(-1)!, /they helped on the computer, and what was handed over goes on in the chat/)
+      if (stops) assert.equal(await k.s.conversation.dropHandedOver(call), true)
+      await quiet(k, main)
+      assert.equal(seen(k, call).filter((l) => l === 'assistant: Ordered.').length, stops ? 0 : 1)
+      assert.deepEqual(seen(k, main), [])
+      assert.deepEqual([lastRun(k, main).status, lastRun(k, main).call], [stops ? 'interrupted' : 'done', true])
+    } finally {
+      getDb().prepare('DELETE FROM takeover').run()
+      await k.dispose()
+    }
+  }
+})
+
+test('what they had heard in the call before they wrote into that turn isn’t shown in the chat meanwhile either', async () => {
+  const c = await phone(
+    () => [hand('Two things')],
+    () => [{ text: 'The first is done.' }, { tool: 'get_time' }, { wait: 200 }, { text: 'The second is done.' }],
+  )
+  const { k, main, call } = c
+  const live = () => threadReducer(emptyThread, { type: 'events', events: k.s.threads.eventsAfter(main, 0) }).live
+  const shown = () => live()?.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : []))
+  try {
+    await c.says('two things')
+    await waitFor(() => seen(k, call).includes('assistant: The first is done.'))
+    await c.types('here is the address')
+    await waitFor(() => live()?.private === false)
+    assert.ok(live()!.parts.some((p) => p.type === 'text' && p.text === 'The first is done.'))
+    assert.deepEqual(shown(), [])
+    await quiet(k, call, main)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('what nobody asked for has a turn of its own: it asks first, and what they did ask for doesn’t have to', async () => {
+  for (const isTyped of [true, false]) {
+    const did: string[] = []
+    const c = await phone(
+      ({ text }) => [hand(text.includes('mail bob') ? 'Mail Bob' : 'Tidy up')],
+      ({ text }) => (text.includes('“Tidy up”') ? [{ tool: 'recall', args: { query: 'tidy' } }] : [{ tool: 'get_time' }, { wait: 250 }, { tool: 'get_time' }, { text: 'Done.' }]),
+      {
+        brain: {
+          execute: (tool, args, ctx) => {
+            if (tool.name !== 'hand_over') did.push(`${tool.name} ${ctx.trigger} ${ctx.userInitiated}`)
+            return tool.run(args, ctx)
+          },
+        },
+      },
+    )
+    const { k, main, call } = c
+    try {
+      if (isTyped) await c.types('summarise this')
+      else await c.says('mail bob')
+      await waitFor(() => did.length === 1)
+      await quiet(k, call)
+      c.hangUp()
+      await k.s.conversation.post(call, { text: '', context: '[They heard nothing of your last answer.]', source: 'system' })
+      await quiet(k, call, main)
+      const trigger = isTyped ? 'web' : 'call'
+      assert.deepEqual(did, [`get_time ${trigger} true`, `get_time ${trigger} true`, 'recall call false'])
+    } finally {
+      await k.dispose()
+    }
   }
 })
 

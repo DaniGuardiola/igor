@@ -1,6 +1,6 @@
 import { usePreventRemove } from 'expo-router'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pressable, View as RNView } from 'react-native'
+import { Pressable, View as RNView, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { withUniwind } from 'uniwind'
@@ -72,7 +72,11 @@ export function Body({ children, className, follows }: { children: ReactNode; cl
   const insets = useSafeAreaInsets()
   const scroller = useRef<KeyboardAwareScrollViewRef>(null)
   const isAtEnd = useRef(true)
+  const isFlung = useRef(false)
   const [bar, setBar] = useState<ReactNode>(null)
+  const stopped = ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    isAtEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - 80
+  }
   return (
     <Under value={setBar}>
       <Scrolling
@@ -82,8 +86,16 @@ export function Body({ children, className, follows }: { children: ReactNode; cl
         bottomOffset={bar ? 88 : 24}
         keyboardShouldPersistTaps="handled"
         ref={scroller}
-        onScrollEndDrag={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-          isAtEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - 80
+        // not while they scroll, and it may go on after the finger is gone
+        onScrollBeginDrag={() => (isAtEnd.current = false)}
+        onScrollEndDrag={(e) => {
+          isFlung.current = !!e.nativeEvent.velocity?.y
+          stopped(e)
+        }}
+        onMomentumScrollEnd={(e) => {
+          // it also ends when it was scrolled from here, and more may have come by then
+          if (isFlung.current) stopped(e)
+          isFlung.current = false
         }}
         onContentSizeChange={() => {
           if (follows && isAtEnd.current) scroller.current?.scrollToEnd()

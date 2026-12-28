@@ -37,6 +37,8 @@ export interface CallOptions {
   waiting?: Message[]
   /** the turn in the chat that already does something from a call: the one before this */
   work?: string | null
+  /** … and the OK it waits for */
+  approval?: Approval | null
   /** tests have a clock of their own */
   now?: () => number
   after?: (ms: number, fn: () => void) => () => void
@@ -73,6 +75,8 @@ const NEWS = 300
 /** the voice still hangs in the room */
 const RINGS_MS = 400
 const TICK_MS = 500
+/** "hold on": nothing begins by itself for so long, unless they say something */
+const HOLD_MS = 5_000
 
 interface Clip {
   n: number
@@ -105,6 +109,7 @@ const LINES = {
   ok: (title: string) => `I need your OK for this: ${title.length > 90 ? title.replace(/\s*[(:].*$/s, '').slice(0, 90) : title}. It’s on the screen.`,
 }
 
+const needsOk = (a: Approval) => LINES.ok(a.title.replace(/[.\s]+$/, ''))
 const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 
 export class Call {
@@ -159,6 +164,8 @@ export class Call {
   private missed = new Set<string>()
   /** came while they spoke, or while an answer was being written: said after it, not in the middle */
   private later: (Message | string)[] = []
+  /** they said to hold on: until then */
+  private heldUntil = 0
 
   // ── the turn that goes on ──
   private run: {
@@ -175,6 +182,8 @@ export class Call {
   /** what was handed over is being done in the chat */
   private work: { id: string; tools: Map<string, string>; said: boolean; sent: boolean; /** it's with somebody else now, or waits for them */ goesOn: 'longer' | 'passed' | 'hands' | null } | null =
     null
+  /** they talked over this turn, and the next one has their answer */
+  private cutOff: string | null = null
   /** the chat only knows in a moment that the turn is over */
   private isRunOver = false
   /** not a word of this message any more: they talked over it */
@@ -208,6 +217,10 @@ export class Call {
     this.offEvents = [chat.onEvent((ev) => this.event(ev)), chat.onWork((ev, runId) => this.workEvent(ev, runId))]
     if (o.work) this.work = this.newWork(o.work)
     if (o.waiting) this.later = [...o.waiting]
+    if (o.approval) {
+      this.approval = o.approval
+      this.later.push(needsOk(o.approval))
+    }
     this.tick()
     void this.makeClips()
     this.show()
@@ -327,7 +340,10 @@ export class Call {
     clip.played = Math.max(clip.played, ms)
     clip.over ||= over
     this.quietSince = this.lastSign = this.now()
-    if (over) this.said = { text: this.saying(), at: this.now() }
+    if (over) {
+      this.said = { text: this.saying(), at: this.now() }
+      this.sayLater()
+    }
     this.wake()
     this.show()
   }
@@ -435,6 +451,7 @@ export class Call {
       void this.words(span.from, span.to).then((text) => {
         if (my !== this.moment || this.isOver || !this.isSounding()) return
         const isTalk = countWords(text) > 1 && !isSound(text) && !isNod(text)
+        if (isWait(text)) this.heldUntil = this.now() + HOLD_MS
         if (isStop(text) || isWait(text) || (isTalk && !isEcho(text, this.saying()))) this.hush()
         else this.peek(300)
         this.show()
@@ -460,8 +477,9 @@ export class Call {
   private take(text: string, isAll = false) {
     const isBusy = this.isSounding() || this.chat.isRunning()
     if (isStop(text) && (isBusy || this.work || this.cut !== null)) return this.stop()
-    if (isWait(text) && (isBusy || this.cut !== null)) {
+    if (isWait(text) && (isBusy || this.cut !== null || this.now() < this.heldUntil)) {
       this.hush()
+      this.heldUntil = this.now() + HOLD_MS
       return this.letGo()
     }
     if (!countWords(text) || (this.isOverVoice === true && isEcho(text, this.saying()))) return this.letGo()
@@ -498,7 +516,10 @@ export class Call {
     if (takes) this.listener.taken()
     if (text === null) return
     // an answer that only talks ends here; one that has begun to work hears it on the way
+    const going = this.run?.id ?? null
+    this.heldUntil = 0
     if (this.chat.cutIn()) {
+      this.cutOff = going
       this.queue = []
       this.sentences.end()
       this.skip = this.message
@@ -545,8 +566,9 @@ export class Call {
       this.isAnswerCut ||= rest.some((c) => c.isReply && !c.of)
       for (const { of } of rest) if (of) this.missed.add(of)
     }
-    // how some work ended they still want to know
-    this.later.unshift(...this.queue.flatMap((q) => (q.isOutcome ? [q.text] : [])))
+    // how some work ended they still want to know, also when it had only just begun to say so
+    const unheard = [...this.clips.filter((c) => !c.over && !(c.ms && c.played >= c.ms * ENOUGH)), ...this.queue]
+    this.later.unshift(...unheard.flatMap((c) => (c.isOutcome ? [c.text] : [])))
     if (this.isSounding()) this.said = { text: this.saying(), at: this.now() }
     this.queue = []
     this.sentences.end()
@@ -643,7 +665,10 @@ export class Call {
     if (this.isOver || ev.subagentRunId) return
     const value = ev.value as Record<string, unknown>
     if (ev.name === IgorEvent.approval) this.workApproval(value as unknown as Approval)
-    else if (ev.name === IgorEvent.run && value.call) {
+    else if (ev.name === IgorEvent.run && !value.call) {
+      // it isn't at that any more: put back until its brain can work, say
+      if (this.work?.id === value.runId) this.work = this.approval = null
+    } else if (ev.name === IgorEvent.run) {
       if (value.status !== 'running') this.workOver(String(value.runId), String(value.status))
       else if (this.work?.id !== value.runId) {
         this.work = this.newWork(String(value.runId))
@@ -673,12 +698,14 @@ export class Call {
 
   /** Any work of the assistant's can ask, a schedule's, too: told once. What they wait for themselves only waits for its own. */
   private workApproval(a: Approval) {
-    const line = LINES.ok(a.title.replace(/[.\s]+$/, ''))
+    const line = needsOk(a)
     if (a.status !== 'pending') {
       if (this.approval?.id === a.id) this.approval = null
-      this.later = this.later.filter((l) => l !== line)
+      this.later = this.later.filter((l) => l !== line && l !== spoken(line))
       return
     }
+    // the call's own turn asked, and said so
+    if (this.run && a.runId === this.run.id) return
     if (this.work && a.runId === this.work.id) this.approval = a
     this.outcome(line)
   }
@@ -739,7 +766,7 @@ export class Call {
       }
       this.approval = a
       if (this.run) this.run.spoke = true
-      this.line(LINES.ok(a.title.replace(/[.\s]+$/, '')))
+      this.line(needsOk(a))
     } else if (name === IgorEvent.sent || name === IgorEvent.message) {
       const m = value as unknown as Message
       if (m.role !== 'assistant') return
@@ -771,13 +798,13 @@ export class Call {
   }
 
   /** for something they don't expect: they're not speaking, and no answer is on its way */
-  private isTheMoment = () => !this.isTheirs() && !this.asking && (this.run ? this.run.tools.size > 0 : this.isRunOver || !this.chat.isRunning())
+  private isTheMoment = () => !this.isTheirs() && this.now() >= this.heldUntil && !this.asking && (this.run ? this.run.tools.size > 0 : this.isRunOver || !this.chat.isRunning())
+  /** One at a time, and only once it's quiet: until then it may turn out that there's nothing to say any more. */
   private sayLater() {
-    if (!this.later.length || !this.isTheMoment()) return
-    for (const m of this.later.splice(0)) {
-      if (typeof m === 'string') this.queue.push({ text: spoken(m), isReply: false, isOutcome: true })
-      else this.news(m)
-    }
+    if (!this.later.length || !this.isTheMoment() || this.isSounding() || this.queue.length || this.making) return
+    const m = this.later.shift()!
+    if (typeof m === 'string') this.queue.push({ text: spoken(m), isReply: false, isOutcome: true })
+    else this.news(m)
     this.quietSince = this.now()
     this.wake()
   }
@@ -790,6 +817,8 @@ export class Call {
     if (run && status === 'error') this.line(LINES.wrong)
     else if (run && status === 'done' && run.handedOver && !run.spoke) this.line(LINES.onIt)
     else if (run && status === 'done' && !run.handedOver && run.used && !run.saidSince) this.line(run.sent ? LINES.inChat : LINES.done)
+    // the answer to what they said over it comes first
+    if (run && run.id === this.cutOff) return void (this.cutOff = null)
     this.isRunOver = true
     this.sayLater()
     this.isRunOver = false

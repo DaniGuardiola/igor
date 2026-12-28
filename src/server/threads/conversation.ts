@@ -38,6 +38,8 @@ const OWNER_WROTE = new Set<MessageSource>(['web', 'matrix'])
 
 /** why a run didn't finish */
 const RESTARTED = 'igor restarted'
+/** … but what they had written themselves goes on */
+const DROPPED = 'stopped in the call'
 const LIMIT_HOURS = 2
 /** what goes over by itself: background work that failed for it goes on a bit later */
 const PASSES = new Set(['network', 'overloaded', 'rate_limit', 'computer'])
@@ -80,8 +82,8 @@ interface QueuedInput {
   kind: 'message' | 'nudge' | 'kickoff' | 'reaction'
   /**
    * the trigger a run started by this input gets, when it isn't the message's source: for nudges,
-   * the trigger of the run being followed up; for a takeover note in a task thread, the trigger of
-   * the thread's own work (the owner acted in the takeover view, not in this thread)
+   * the trigger of the run being followed up; for a takeover note, the trigger of the work it goes on
+   * with, in a task thread or for a call (the owner acted in the takeover view, not in this thread)
    */
   trigger?: MessageSource
 }
@@ -117,6 +119,8 @@ interface LiveRun {
   told: number[]
   /** … and was told there before the owner wrote into it: that is no part of their answer */
   toldBefore: number[]
+  /** they said to stop what the call had handed over; what else it was at goes on in a turn of its own */
+  dropped: boolean
   /** what it began with */
   took: QueuedInput[]
   /** nobody wrote, the owner only reacted, and it hasn't said or done anything: there's nothing to see of it */
@@ -228,7 +232,8 @@ function sizeLabel(bytes: number): string {
 }
 
 const isSpoken = (m: Partial<Pick<Message, 'parts'>>) => !!m.parts?.some((p) => p.type === 'text' && p.spoken)
-const isHandedOver = (q: QueuedInput) => q.message.source === 'call'
+/** for a call: what it handed over, or that they helped with it on the computer */
+const isHandedOver = (q: QueuedInput) => triggerOf(q) === 'call'
 
 /** How the main chat works for a call, with what was handed over in it. */
 let callRules: string | null = null
@@ -241,6 +246,8 @@ const forCalls = (isAsked: boolean) => {
 const CALL_EFFORT: Effort = 'low'
 /** a call's session is of no use once it's over and its last turn is */
 const CALL_IDLE_MS = 20_000
+const STOPPED_IN_CALL =
+  '[igor · in the call they said to stop, so your last turn ended there: do no more of what was handed over from it. Go on only with what else you were given here, and say nothing twice.]'
 const HUNG_UP =
   '[igor · the call is over, and nobody hears you any more. If they still wait for something they asked for, see to it: hand it over, or answer in the chat with send_to_user. Small talk, a goodbye and what they heard need nothing: then end with no text.]'
 
@@ -331,6 +338,8 @@ export function createConversation(
   const opening = new Map<string, Promise<SessionEntry>>()
   /** the calls that are on, and the main chat of each */
   const calls = new Map<string, string>()
+  /** the turns in which something from a call was done, whoever began them */
+  const callRuns = new Set<string>()
   /** told in a call, and part of an answer to what they typed */
   const alsoWritten = new Set<string>()
   const slots = new Slots(opts.maxConcurrentRuns ?? 3)
@@ -413,12 +422,18 @@ export function createConversation(
         .run(waits ? 1 : 0, message.id)
   }
 
+  /** They don't want these any more: no turn takes them, and "Try again" leaves them out. */
+  function forget(items: QueuedInput[]) {
+    for (const { message } of items) db().prepare('UPDATE message SET waits = -1 WHERE id = ?').run(message.id)
+  }
+
   /** a stored message, as a turn takes it */
   function inputOf(message: Message): QueuedInput {
     if (!message.parts.length && !message.context) return { message, files: [], kind: 'reaction' }
     const files = getFiles(message.parts.flatMap((p) => (p.type === 'file' ? [p.fileId] : [])))
     const thread = message.source === 'takeover' ? s.threads.get(message.threadId) : null
-    return { message, files, kind: 'message', ...(thread?.kind === 'task' ? { trigger: takeoverTrigger(thread) } : {}) }
+    const trigger = thread && (thread.kind === 'task' ? takeoverTrigger(thread) : isHelpForCall(thread.id) ? 'call' : null)
+    return { message, files, kind: 'message', ...(trigger ? { trigger } : {}) }
   }
 
   /** Runs still "running" when igor stopped or was killed: mark them interrupted and say so. What no turn had taken yet goes on. */
@@ -801,6 +816,11 @@ export function createConversation(
           let batch = a.queue.splice(0)
           // the owner wrote: that turn is theirs, and a reminder about a private turn must not ride along with it
           if (hasOwner(batch)) batch = batch.filter((b) => b.kind !== 'nudge')
+          const alone = batch.filter(isUnasked)
+          if (alone.length && alone.length < batch.length) {
+            batch = batch.filter((b) => !alone.includes(b))
+            a.queue.unshift(...alone)
+          }
           if (batch.length) await executeRun(a, batch, slot)
           if (held.has(a.threadId) && !ownerTurn(a)) break
         } catch (e) {
@@ -876,11 +896,14 @@ export function createConversation(
   const asSaid = (parts: MessagePart[], isNote: boolean) => parts.map((p) => (isNote && p.type === 'text' ? { ...p, private: true as const } : p))
   /** the owner had spoken when the call handed this over; not when it was only tidying up after they hung up */
   const isAsked = (q: QueuedInput) => {
+    if (q.message.source === 'takeover') return true
     const run = db()
       .prepare('SELECT trigger FROM run WHERE id = ?')
       .get(q.message.runId ?? '') as { trigger: MessageSource } | undefined
     return !!run && USER_SOURCES.has(run.trigger)
   }
+  /** … that has a turn of its own: it asks before it sends anything, and nothing they did ask for has to */
+  const isUnasked = (q: QueuedInput) => isHandedOver(q) && !isAsked(q)
   /** the owner's own words (a reaction isn't) */
   const isWritten = (b: QueuedInput) => b.kind === 'message' && OWNER_WROTE.has(b.message.source)
   const hasOwner = (items: QueuedInput[]) => items.some((b) => USER_SOURCES.has(b.message.source) && !isHandedOver(b))
@@ -888,14 +911,21 @@ export function createConversation(
   /** a main-thread turn nobody started from the owner's side: what it says stays private, only send_to_user reaches them */
   const isPrivate = (thread: Thread, live: LiveRun) => thread.kind === 'main' && isOwn(thread.id, live)
   const isOwn = (threadId: string, live: LiveRun) => !live.ownerInput && (live.trigger === 'call' ? live.told.length > 0 || !!callIn(threadId) : !USER_SOURCES.has(live.trigger))
-  const tellRun = (thread: Thread, live: LiveRun) =>
+  const tellRun = (thread: Thread, live: LiveRun) => {
+    if (live.forCall) callRuns.add(live.id)
+    // the texts it begins with that they heard in the call: they aren't part of the answer
+    const texts = live.fold.texts()
+    const fresh = texts.findIndex((t, i) => (live.toldBefore[i] ?? 0) < t.length)
+    const told = fresh < 0 ? texts.length : fresh
     custom(thread.id, live.id, IgorEvent.run, {
       runId: live.id,
       status: 'running',
+      ...(told ? { told } : {}),
       ...(isPrivate(thread, live) ? { private: true } : {}),
       ...(live.quiet ? { quiet: true } : {}),
       ...(live.forCall ? { call: true } : {}),
     })
+  }
 
   /** something from the call is done in this turn from now on; what it had written before isn't for them */
   function callJoined(thread: Thread, live: LiveRun) {
@@ -964,17 +994,19 @@ export function createConversation(
     const a = actors.get(mainThreadId)
     if (!a) return ''
     const { run } = a
-    const handed = [...(run?.forCall ? [...run.took, ...run.steered] : []), ...(run?.early ?? []), ...a.queue].filter(isHandedOver).map((q) => `“${titleOf(q.message)}”`)
+    const handed = [...(run?.forCall ? [...run.took, ...run.steered] : []), ...(run?.early ?? []), ...a.queue].filter(isHandedOver).flatMap((q) => titleOf(q.message) || [])
     const doing = [...(run?.fold.result() ?? [])].reverse().find((p) => p.type === 'tool' && p.status === 'running')
     const now = doing?.type === 'tool' ? ` Right now: ${describeTool(doing).label}.` : ''
-    if (handed.length) return `[igor · handed over and still being worked on in the chat: ${[...new Set(handed)].join(', ')}.${now} They hear what comes of it by itself.]`
+    if (handed.length) return `[igor · handed over and still being worked on in the chat: ${[...new Set(handed)].map((t) => `“${t}”`).join(', ')}.${now} They hear what comes of it by itself.]`
+    if (run?.forCall) return `[igor · they helped on the computer, and what was handed over goes on in the chat.${now} They hear what comes of it by itself.]`
     return run && !isOwn(mainThreadId, run) ? `[igor · you're at work in the chat, on what they wrote there.${now}]` : ''
   }
 
   /**
    * The trigger for a takeover note posted to a task thread: that of the thread's latest run (the
    * one that asked, or the work it belongs to), so delivery, approvals and the helper guard keep the
-   * background rules. On the main thread a takeover note stays 'takeover' (the owner acted for it).
+   * background rules. On the main thread a takeover note stays 'takeover' (the owner acted for it),
+   * unless it goes on with something from a call (isHelpForCall).
    */
   function takeoverTrigger(thread: Thread): MessageSource {
     try {
@@ -986,6 +1018,17 @@ export function createConversation(
       log.warn('could not look up the task thread trigger', e)
     }
     return thread.parentThreadId ? 'agent' : 'system'
+  }
+
+  /** Whether what they just helped with on the computer was asked for by work from a call. */
+  function isHelpForCall(mainThreadId: string): boolean {
+    const run = db()
+      .prepare(
+        `SELECT r.id, r.trigger FROM takeover t JOIN run r ON r.thread_id = t.thread_id AND r.started_at <= t.created_at AND COALESCE(r.ended_at, t.created_at) >= t.created_at
+          WHERE t.thread_id = ? ORDER BY COALESCE(t.ended_at, t.created_at) DESC, r.started_at DESC LIMIT 1`,
+      )
+      .get(mainThreadId) as { id: string; trigger: MessageSource } | undefined
+    return !!run && (run.trigger === 'call' || callRuns.has(run.id))
   }
 
   async function executeRun(a: Actor, batch: QueuedInput[], slot: Slot) {
@@ -1015,6 +1058,7 @@ export function createConversation(
       forCall: batch.some(isHandedOver),
       told: [],
       toldBefore: [],
+      dropped: false,
       took: batch,
       quiet: onlyReacted(batch),
       kickoff: batch.every((b) => b.kind === 'kickoff'),
@@ -1036,7 +1080,7 @@ export function createConversation(
       trigger,
       // they didn't ask for a hello, nor for what is done in it
       get userInitiated() {
-        return userInitiated && (!live.kickoff || live.ownerInput) && (trigger !== 'call' || live.ownerInput || [...live.took, ...live.steered].filter(isHandedOver).every(isAsked))
+        return userInitiated && (!live.kickoff || live.ownerInput) && !live.took.some(isUnasked)
       },
       signal: live.abort.signal,
       pause: slot.pause,
@@ -1146,10 +1190,15 @@ export function createConversation(
     // Inputs that never got an answer go back on the queue, ahead of anything newer: on an error,
     // what was still waiting to join and what was steered in (the failed turn or the closed session
     // dropped it); on a stop, only what never reached the brain (steered input was part of the
-    // stopped turn, like the rest of it).
-    const left = status === 'error' ? [...live.early.splice(0), ...live.steered] : status === 'interrupted' ? live.early.splice(0) : []
+    // stopped turn, like the rest of it). When only the call's work was to stop, the rest of it goes on.
+    const all = [...batch, ...live.steered]
+    if (live.dropped) forget(all.filter(isHandedOver))
+    const goesOn = live.dropped && status === 'interrupted' ? all.filter((q) => q.kind === 'message' && !isHandedOver(q)) : []
+    if (goesOn.length) error = DROPPED
+    const left = status === 'error' ? [...live.early.splice(0), ...live.steered.filter((q) => !live.dropped || !isHandedOver(q))] : status === 'interrupted' ? [...goesOn, ...live.early.splice(0)] : []
     setWaits(left, true)
     enqueue(a, ...left)
+    if (goesOn.length) enqueue(a, { message: unstored(thread.id, STOPPED_IN_CALL), files: [], kind: 'message' })
     // when igor is stopping, its next start tells them again
     if (!(stopping && status === 'interrupted')) settleReactions(thread.id, status !== 'error')
     if (status === 'error' || (live.unread && live.interrupted)) other?.undo()
@@ -1408,8 +1457,9 @@ export function createConversation(
     const live = a.run
     // it stands where it was written, whichever turn takes it
     if (live && live.phase !== 'preparing' && message.role === 'user') live.fold.interject(message.id)
-    if (live && !live.interrupted && live.phase === 'preparing') live.early.push(item)
-    else if (live && !live.interrupted && live.phase === 'streaming' && live.session) steer(a, thread, live, live.session, item)
+    const joins = !!live && !live.interrupted && !(isUnasked(item) || (isHandedOver(item) && live.took.some(isUnasked)))
+    if (joins && live.phase === 'preparing') live.early.push(item)
+    else if (joins && live.phase === 'streaming' && live.session) steer(a, thread, live, live.session, item)
     else {
       enqueue(a, item)
       pump(a)
@@ -1428,7 +1478,7 @@ export function createConversation(
     live.steering = live.steering
       .then(() => {
         // one from before waits for the next turn: this one must not get ahead of it. A stopped one would take it and say nothing
-        if (a.queue.some((q) => q.kind !== 'reaction') || live.interrupted) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
+        if (a.queue.some((q) => q.kind !== 'reaction' && !isUnasked(q)) || live.interrupted) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
         // they reacted before they wrote this
         if (isTheirs) told = takeReactions(thread.id)
         input.text = rules + withReacted(told, true, input.text)
@@ -1449,6 +1499,7 @@ export function createConversation(
         (e) => {
           untakeReactions(thread.id, told)
           other?.undo()
+          if (live.dropped && isHandedOver(item)) return forget([item])
           log.info(`steer failed, queueing for the next run: ${e instanceof Error ? e.message : e}`)
           enqueue(a, item)
           pump(a)
@@ -1501,7 +1552,7 @@ export function createConversation(
       const last = db().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(threadId) as { status: string } | undefined
       const first = 'SELECT id FROM message WHERE thread_id = :id ORDER BY created_at, rowid LIMIT 1'
       // what the owner last wrote or did (a reaction, the computer handed back), and what no turn answered before it; one they stopped isn't wanted any more
-      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND source IN ('web', 'matrix', 'takeover', 'call') AND role <> 'assistant')
+      const unanswered = `WITH said AS (SELECT id, created_at, rowid AS n FROM message WHERE thread_id = :id AND source IN ('web', 'matrix', 'takeover', 'call') AND role <> 'assistant' AND waits >= 0)
         SELECT id FROM said WHERE n = (SELECT n FROM said ORDER BY created_at DESC, n DESC LIMIT 1) OR created_at > (
           SELECT COALESCE(MAX(ended_at), '') FROM run WHERE thread_id = :id AND (status = 'done' OR (status = 'interrupted' AND error IS NULL)))
         ORDER BY created_at, n`
@@ -1603,20 +1654,19 @@ export function createConversation(
     async dropHandedOver(callThreadId) {
       const a = actors.get(s.threads.get(callThreadId)?.parentThreadId ?? '')
       if (!a) return false
-      const dropped = [...a.queue, ...(a.run?.early ?? [])].filter(isHandedOver)
-      setWaits(dropped, false)
+      // something is just on its way in: into this turn, or the next
+      if (a.run && !a.run.forCall) await a.run.steering
+      const waiting = [...a.queue, ...(a.run?.early ?? [])].filter(isHandedOver)
+      forget(waiting)
       a.queue = a.queue.filter((q) => !isHandedOver(q))
-      if (a.run) a.run.early = a.run.early.filter((q) => !isHandedOver(q))
       const { run } = a
-      const isOn = !!run?.forCall
-      if (isOn && run.ownerInput) {
-        // they typed something, too: that is still answered, and only there
-        run.forCall = false
-        tellRun(s.threads.get(a.threadId)!, run)
-        const context = '[igor · in the call they said to stop: do no more of what was handed over from it, and go on only with what they wrote here]'
-        await post(a.threadId, { text: '', context, source: 'system' })
-      } else if (isOn) await interruptRun(run, 'stopped in the call')
-      return isOn || dropped.length > 0
+      if (run) run.early = run.early.filter((q) => !isHandedOver(q))
+      const isOn = !!run?.forCall && !run.interrupted
+      if (isOn) {
+        run.dropped = true
+        await interruptRun(run, 'stopped in the call')
+      }
+      return isOn || waiting.length > 0
     },
 
     workFor(callThreadId) {

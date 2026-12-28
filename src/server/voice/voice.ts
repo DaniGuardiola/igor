@@ -395,12 +395,15 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       return finish(talk, 'failed', 'The voice didn’t start. Try again; if it stays like this, turn calls off and on again in Settings.')
     }
     if (on !== talk) return
+    const work = s.conversation.workFor(talk.callId)
+    const agentId = s.threads.get(talk.threadId)?.agentId
     const nobody: Device = { send() {}, audio() {} }
     talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), {
       hands: talk.hands,
       onEnd: (reason, words, left) => finish(talk, reason, words, left),
       waiting: cameBefore(talk.callId),
-      work: s.conversation.workFor(talk.callId),
+      work,
+      approval: work ? s.approvals.pending(agentId).find((a) => a.runId === work) : null,
     })
     for (const m of talk.early.splice(0)) take(talk, m)
     if (!talk.line) talk.call.away()

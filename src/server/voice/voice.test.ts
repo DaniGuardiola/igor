@@ -15,6 +15,7 @@ import { startHttp } from '../http/server'
 import { follow, isFollowed } from '../push'
 import { echoScript, type FakeStep } from '../threads/fake-brain'
 import { pretendEngine } from './testkit'
+import { createApprovals } from '../tools/approvals'
 import { createVoice } from './voice'
 
 const dir = path.join(paths.home, 'voice')
@@ -377,6 +378,58 @@ test('"stop" while a result is being written: not a word more of it', async () =
   assert.deepEqual(engines.at(-1)!.spoke, ['On it.', 'Okay, I’ve stopped.'])
   c.send({ type: 'end' })
   await c.closed
+})
+
+test('the assistant stops what it handed over, in a turn they had typed into: the call knows that nothing is being done', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = (t) => (t.includes('call a cab') ? [hand('Call a cab')] : [{ tool: 'hand_over', args: { stop: true } }, { text: 'I stopped it.' }])
+  inChat = (t) => (t.includes('said to stop') ? [{ text: 'Here is the summary.' }] : [{ tool: 'get_time' }, { wait: 3_000 }, { text: 'Never said.' }])
+  const c = await dial(mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  await k.s.conversation.post(mainThreadId, { text: 'summarise this', source: 'web' })
+  await waitFor(() => k.s.threads.eventsAfter(mainThreadId, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+  await c.say('call a cab')
+  await waitFor(() => k.s.conversation.workFor(callOf(c)) !== null)
+  await waitFor(() => !k.s.conversation.isRunning(callOf(c)))
+  await c.say('please do not do that any more')
+  await waitFor(() => toRead(mainThreadId).includes('assistant: Here is the summary.'))
+  await waitFor(() => engines.at(-1)!.spoke.includes('I stopped it.'))
+  await waitFor(() => (c.got.findLast((m) => m.type === 'state') as { doing: string | null }).doing === null, 3000, 'no work')
+  assert.ok(!engines.at(-1)!.spoke.some((t) => /summary|Never/.test(t)))
+  c.send({ type: 'end' })
+  await c.closed
+})
+
+test('they call back while the work waits for their OK, and hear that it does', async () => {
+  here()
+  const { id: agentId, mainThreadId } = await newAgent(k.s)
+  inCall = () => [{ text: 'On it.' }, hand('Pay the plumber')]
+  inChat = () => [{ tool: 'get_time' }, { wait: 5_000 }]
+  const c = await dial(mainThreadId)
+  await c.say('pay the plumber')
+  await waitFor(() => k.s.conversation.workFor(callOf(c)) !== null)
+  const runId = k.s.conversation.workFor(callOf(c))!
+  const stop = new AbortController()
+  const real = k.s.approvals
+  k.s.approvals = createApprovals(k.s)
+  try {
+    const ctx = { agentId, threadId: mainThreadId, mainThreadId, runId, trigger: 'call', userInitiated: true, signal: stop.signal } as never
+    const answer = k.s.approvals.request(ctx, { toolName: 'pay', title: 'Pay the plumber', detail: '', effect: 'money' })
+    c.send({ type: 'end' })
+    await c.closed
+    const asked = () => engines.flatMap((e) => e.spoke).filter((t) => t.startsWith('I need your OK for this: Pay the plumber')).length
+    const before = asked()
+    const again = await dial(mainThreadId)
+    await waitFor(() => asked() === before + 1, 3000, 'the OK')
+    stop.abort()
+    await answer
+    again.send({ type: 'end' })
+    await again.closed
+  } finally {
+    k.s.approvals = real
+    await k.s.conversation.interrupt(mainThreadId)
+  }
 })
 
 test('how it went after they helped on the computer is said in the call, too', async () => {

@@ -195,13 +195,13 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       return { ...s, activity: text && text.trim() ? text.trim() : null }
     }
     case IgorEvent.run: {
-      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; at?: string; private?: boolean; quiet?: boolean }
+      const v = (value ?? {}) as { runId?: string; status?: string; error?: string; at?: string; private?: boolean; quiet?: boolean; told?: number }
       const id = v.runId ?? runId
       if (v.status === 'running') {
         const next = startRun(s, id)
-        const { live } = next
+        const live = next.live && withTold(next.live, v.told ?? 0)
         // private: a turn the owner didn't start; false again once they write into it (then it's theirs), and so is quiet
-        if (live?.runId !== id || (!!live.private === !!v.private && !!live.quiet === !!v.quiet)) return next
+        if (live?.runId !== id || (live === next.live && !!live.private === !!v.private && !!live.quiet === !!v.quiet)) return next
         return { ...next, live: { ...live, private: !!v.private, quiet: !!v.quiet } }
       }
       if (v.status === 'done' || v.status === 'error' || v.status === 'interrupted') return endRun(s, id, v.status, v.error ?? null, v.at)
@@ -252,6 +252,13 @@ export function isHiddenTool(name: string): boolean {
 /** a private turn's text: the assistant's own note, not a reply */
 export function asNotes(parts: MessagePart[]): MessagePart[] {
   return parts.map((p) => (p.type === 'text' ? { ...p, private: true as const } : p))
+}
+
+/** They had heard the first few of its texts in a call, before they wrote into it: those are no part of the answer. */
+function withTold(live: LiveTurn, told: number): LiveTurn {
+  if (!told) return live
+  let n = 0
+  return { ...live, parts: live.parts.map((p) => (p.type === 'text' && n++ < told ? { ...p, private: true as const } : p)) }
 }
 
 const newLive = (runId: string | null): LiveTurn => ({ ...emptyTurn, runId, status: 'running', startedAt: new Date().toISOString() })

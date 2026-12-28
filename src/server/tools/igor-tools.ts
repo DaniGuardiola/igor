@@ -309,7 +309,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           return text(
             (await s.conversation.dropHandedOver(ctx.threadId))
               ? 'Stopped. Whatever was done before that stays done.'
-              : 'Nothing you handed over is being done in the chat any more. (A helper it was given to goes on: to stop that one, hand over that it should be stopped.)',
+              : 'Nothing you handed over is being done in the chat any more. (What a helper is at, or what waits for them on the computer, isn’t stopped by this: hand over that it should be.)',
           )
         const brief = str(args.brief).trim()
         if (!brief) return errorResult('brief is empty.')

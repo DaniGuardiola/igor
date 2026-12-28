@@ -487,9 +487,13 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   be done twice, and the answer comes soon. The prompt is that of the chat, with `prompts/call-thread.md` for the rules and the end of the
   chat in `<chat>`.
 - **`hand_over`** writes to the main chat, as a message only the assistant reads (source `call`). It counts as asked for by the owner, so
-  approvals are what they are for a written message, and their cards are in the chat; not so when a turn that igor began after they hung
-  up hands something over. That turn gets `prompts/handed-over.md`. While the call is on, each text it writes is a message in the call, said
-  as soon as nobody is speaking, and private in the chat. Once the call is over, it's a reply in the chat like any other.
+  approvals are what they are for a written message, and their cards are in the chat. Not so when a turn that igor began after they hung
+  up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. While the
+  call is on, each text it writes is a message in the call, said as soon as nobody is speaking, and private in the chat. Once the call is
+  over, it's a reply in the chat like any other. What goes on after the owner helped with it on the computer is still the call's.
+- **"Stop"** ends the chat's turn at once when something from the call is done in it, because a brain may read a note only after its work.
+  What else that turn was given, such as a message the owner had typed, begins again in a turn of its own. What was stopped has
+  `waits = -1`, so nothing takes it up again.
 - **Each is told of the other**, at the start of its next turn: the chat what was said in calls, the call what was written in the chat, what
   it was told there, and what is still being done. `call.told.<thread>` says up to where; a turn that failed gives it back. A call costs the
   chat no turn of its own.
@@ -497,7 +501,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   is still answered: that turn knows nobody hears it any more, and hands over or writes in the chat. When igor is killed during a call, the
   next start writes the entry, and says so when a turn was cut off.
 - **Results wait for the moment**: what came of some work, or that it went wrong, is said when neither of them speaks and no answer is being
-  written, and the assistant is told that it will be. What is with a helper by then, or waits for the owner's hands, isn't called done.
+  written, one thing at a time, and the assistant is told that it will be. An OK they gave meanwhile isn't asked for. What is with a helper
+  by then, or waits for the owner's hands, isn't called done.
 - **The phone doesn't ring for its own call**: news of that chat waits until the call is over, and only what wasn't seen by then is news.
 - A call in which nothing was said leaves nothing. The owner's search leaves out what was said in calls; `recall` finds it.
 
