@@ -139,6 +139,19 @@ test('"stop" ends the talking and the work; "wait" only the talking', async () =
   assert.equal(k.chat.said.length, 1, 'neither is a message')
 })
 
+test('an answer is said although its message is called what the one before was', async () => {
+  const k = await answering('Fine, thanks. '.repeat(3))
+  k.chat.over()
+  await k.pass(3_000)
+  await k.say('what day is it today?')
+  await k.pass(1_100)
+  k.chat.begin('r2')
+  k.chat.write('m1', 'It’s Sunday.')
+  k.chat.over()
+  await k.pass(1_000)
+  assert.equal(k.engine.spoke.at(-1), 'It’s Sunday.')
+})
+
 test('talking while it works lets it work: what it finds is still said', async () => {
   const k = pretendCall()
   await k.say('find me a flight.')

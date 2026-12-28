@@ -564,6 +564,8 @@ export class Call {
       case 'TEXT_MESSAGE_START':
         // the owner's own words, given back
         if (ev.role && ev.role !== 'assistant') this.skip = id
+        // Codex counts its messages from the start in every turn: this is another one than what they talked over
+        else if (id === this.skip) this.skip = null
         return
       case 'TEXT_MESSAGE_CONTENT':
       case 'TEXT_MESSAGE_CHUNK':
