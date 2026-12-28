@@ -506,6 +506,8 @@ export class ClaudeSession implements BrainSession {
   private runCtx: import('../tools/types').ToolContext | null = null
   /** messages steered in while the turn was still getting the computer ready */
   private preparing: BrainInput[] | null = null
+  /** its process is being started before there is a turn (warm) */
+  private warming: Promise<void> | null = null
   private initInfo: { tools: string[]; mcpServers: { name: string; status: string }[]; cwd: string; model: string } | null = null
   private readonly cwd: string
   private readonly model: string
@@ -554,9 +556,9 @@ export class ClaudeSession implements BrainSession {
   }
 
   /** before a process starts: the computer is up and the agent's workspace exists */
-  private async prepare(ctx: import('../tools/types').ToolContext) {
+  private async prepare(ctx?: import('../tools/types').ToolContext) {
     try {
-      await this.s.computer.ensureUp({ signal: ctx.signal, onStarting: () => ctx.activity('Starting the computer…') })
+      await this.s.computer.ensureUp({ signal: ctx?.signal, onStarting: () => ctx?.activity('Starting the computer…') })
       await this.signIn.settle()
     } catch (e) {
       // the computer service says why in words fit for the owner
@@ -604,6 +606,17 @@ export class ClaudeSession implements BrainSession {
     this.input = input
     this.q = q
     void this.readLoop(q)
+  }
+
+  /** Start the process, without a turn: it takes 1.5 to 2.5 s that the first answer needn't wait for. */
+  warm(): Promise<void> {
+    if (this.closed || this.turn || this.preparing || this.q) return Promise.resolve()
+    this.warming ??= this.prepare()
+      .then(() => {
+        if (!this.closed) this.start()
+      })
+      .finally(() => (this.warming = null))
+    return this.warming
   }
 
   /** this session's Claude Code in the computer (spawnClaude) */
@@ -773,20 +786,22 @@ export class ClaudeSession implements BrainSession {
       if (this.closed) setupError = runError(this.model, 'This Claude session was closed.', 'closed')
       else if (this.turn) setupError = runError(this.model, 'Claude is still busy with the previous turn.', 'busy')
       else {
+        this.preparing = []
+        // when it didn't work this turn finds out why
+        await this.warming?.catch(() => {})
         // signed out or in again since this process started: it has the old account. Or it runs the Claude Code before.
         if (this.q && (!this.current || this.binary !== this.signIn.binary())) await this.stopProcess()
         if (!this.q) {
           // a new process: the computer must be up (started now if it isn't) and the workspace there
-          this.preparing = []
           try {
             await this.prepare(run.ctx)
           } catch (e) {
             const msg = String((e as Error)?.message ?? e)
-            setupError = run.ctx.signal.aborted
-              ? { type: 'RUN_FINISHED', runId, threadId, model: this.model, timestamp: Date.now(), finishReason: 'stop', interrupted: true }
-              : this.errorEvent('computer', msg, undefined, (e as { reason?: string }).reason)
+            if (!run.ctx.signal.aborted) setupError = this.errorEvent('computer', msg, undefined, (e as { reason?: string }).reason)
           }
         }
+        // stopped on the way here: there was no turn yet for interrupt() to stop
+        if (run.ctx.signal.aborted) setupError = { type: 'RUN_FINISHED', runId, threadId, model: this.model, timestamp: Date.now(), finishReason: 'stop', interrupted: true, unread: true }
         const steered = this.preparing ?? []
         this.preparing = null
         if (!setupError && this.closed) setupError = runError(this.model, 'This Claude session was closed.', 'closed')

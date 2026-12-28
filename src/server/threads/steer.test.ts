@@ -323,3 +323,108 @@ test('the fold: words begin with a word. A model with nothing to say may write w
   say('t1', 'No.')
   assert.deepEqual(f.result(), [{ type: 'text', text: 'Yes.\n\nNo.' }])
 })
+
+const SPOKEN = /you're in a voice call/
+
+test('what was said in a call tells the assistant it is heard, and is marked in the chat', async () => {
+  const k = makeServices({ brain: { script: () => [{ text: 'At nine.' }] } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'when is it', source: 'web', spoken: true })
+    await idle(k, t)
+    assert.match(k.brain.stats.inputs[0].text, SPOKEN)
+    assert.match(k.brain.stats.inputs[0].text, /\[said in a call · /)
+    assert.deepEqual(list(k, t)[0].parts, [{ type: 'text', text: 'when is it', spoken: true }])
+    await k.s.conversation.post(t, { text: 'and where', source: 'web' })
+    await idle(k, t)
+    assert.doesNotMatch(k.brain.stats.inputs[1].text, SPOKEN)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('talking over a reply ends it, and what they say is answered next', async () => {
+  const k = makeServices({ brain: { chunkDelayMs: 10, script: ({ turn }) => [{ text: turn === 1 ? 'A long story. '.repeat(40) : 'Okay.' }] } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'tell me', source: 'web', spoken: true })
+    await waitFor(() => k.s.threads.eventsAfter(t, 0).some((e) => e.data.type === 'TEXT_MESSAGE_CONTENT'))
+    k.s.conversation.cutIn(t)
+    await k.s.conversation.post(t, { text: 'something else', source: 'web', spoken: true })
+    await idle(k, t)
+    assert.deepEqual(
+      runs(t).map((r) => r.status),
+      ['done', 'done'],
+      'nobody pressed Stop',
+    )
+    const [, , first, second] = list(k, t)
+    assert.ok(said(first)[0].length < 500, 'the rest was never written')
+    assert.equal(shape(k, first).at(-1), '→ something else')
+    assert.deepEqual(said(second), ['Okay.'])
+    assert.equal(k.brain.stats.interrupts, 1)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('talking over one that has begun to work never undoes it', async () => {
+  const k = makeServices({ brain: { script: () => work } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'book it', source: 'web', spoken: true })
+    await waitFor(() => k.s.threads.eventsAfter(t, 0).some((e) => e.data.type === 'TOOL_CALL_START'))
+    k.s.conversation.cutIn(t)
+    await k.s.conversation.post(t, { text: 'for two', source: 'web', spoken: true })
+    await idle(k, t)
+    assert.equal(k.brain.stats.interrupts, 0)
+    assert.deepEqual(k.brain.stats.steers, ['for two'])
+    assert.match(k.brain.stats.steerInputs[0].text, SPOKEN)
+    assert.equal(runs(t).length, 1)
+    assert.ok(said(list(k, t).at(-1)!).includes('All done.'))
+    // nothing goes any more: there is nothing to end, and what waits stays
+    k.s.conversation.cutIn(t)
+    assert.equal(k.brain.stats.interrupts, 0)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a message stopped before the brain saw it goes with the next one', async () => {
+  const k = makeServices({ brain: { openDelayMs: 80 } })
+  try {
+    const { mainThreadId: t } = await newAgent(k.s)
+    await k.s.conversation.post(t, { text: 'the blue one', source: 'web' })
+    await k.s.conversation.interrupt(t) // it's still opening
+    await idle(k, t)
+    assert.equal(k.brain.stats.inputs.length, 0)
+    await k.s.conversation.post(t, { text: 'in large', source: 'web' })
+    await idle(k, t)
+    assert.match(k.brain.stats.inputs[0].text, /the blue one[^]*in large/)
+    await k.s.conversation.post(t, { text: 'thanks', source: 'web' })
+    await idle(k, t)
+    assert.doesNotMatch(k.brain.stats.inputs[1].text, /the blue one/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a call keeps its session, opened before the first turn and only once', async () => {
+  const k = makeServices({ brain: { openDelayMs: 50 }, conversation: { idleCloseMs: 30, maxSessions: 1 } })
+  try {
+    const a = await newAgent(k.s)
+    const b = await newAgent(k.s)
+    const release = k.conversation.hold(a.mainThreadId)
+    await k.s.conversation.post(a.mainThreadId, { text: 'hi', source: 'web', spoken: true })
+    await idle(k, a.mainThreadId)
+    assert.equal(k.brain.stats.opened, 1)
+    await k.s.conversation.post(b.mainThreadId, { text: 'hi', source: 'web' }) // only one may stay open
+    await idle(k, b.mainThreadId)
+    await sleep(80)
+    assert.equal(k.conversation.openSessions(), 1, "the call's is the one that stayed")
+    release()
+    release()
+    await waitFor(() => k.conversation.openSessions() === 0)
+  } finally {
+    await k.dispose()
+  }
+})

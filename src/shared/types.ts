@@ -74,8 +74,9 @@ export type MessagePart =
   /**
    * private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user).
    * problem: something went wrong, said by igor. retry: the thread (this one, or a task's) that can be tried again (POST …/retry)
+   * spoken: the owner said it in a call
    */
-  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string }
+  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string; spoken?: true }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   | ReplyPart

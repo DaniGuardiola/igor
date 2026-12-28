@@ -362,8 +362,48 @@ test('stopping while the computer starts ends the turn as interrupted; a steer w
   await done
   assert.equal(events[events.length - 1].type, 'RUN_FINISHED')
   assert.equal(events[events.length - 1].interrupted, true)
+  assert.equal(events[events.length - 1].unread, true)
   void release
   await session.close()
+})
+
+test('a stop that comes just before Claude starts is not lost', async () => {
+  const ac = new AbortController()
+  const { s } = services({
+    // up already, so there is nothing left that the stop could end
+    ensureUp: async () => ac.abort(),
+  })
+  const session = await claudeBrain(s).open(openOpts)
+  const events: AguiEvent[] = []
+  for await (const ev of session.send({ text: 'hi' }, { runId: 'r', ctx: ctxOf(ac.signal) })) events.push(ev)
+  assert.partialDeepStrictEqual(events.at(-1), { type: 'RUN_FINISHED', interrupted: true, unread: true })
+  assert.equal((session as unknown as { pid: number | null }).pid, null, 'nothing was started')
+  await session.close()
+})
+
+test('getting ready for a call starts Claude once, and the first turn goes to it', async () => {
+  let ups = 0
+  const { s } = services({
+    ensureUp: async () => {
+      ups++
+      await new Promise((r) => setTimeout(r, 30))
+    },
+  })
+  const session = await claudeBrain(s).open({ ...openOpts, threadId: 'thread-call' })
+  const started = () => calls().filter((c) => / claude-threadcall-[0-9a-f]{6} claude | claude-thread-call-[0-9a-f]{6} claude /.test(c.argv)).length
+  void session.warm!()
+  const events: AguiEvent[] = []
+  const done = (async () => {
+    for await (const ev of session.send({ text: 'hi' }, { runId: 'r', ctx: ctxOf(new AbortController().signal) })) events.push(ev)
+  })()
+  await session.steer({ text: 'and this', fromUser: true }) // before there is a turn
+  await waitFor(() => started() > 0)
+  await session.warm!()
+  assert.equal(ups, 1)
+  assert.equal(started(), 1)
+  await session.close()
+  await done
+  assert.equal(events[0].type, 'RUN_STARTED')
 })
 
 /** a free port for the page to come back to */

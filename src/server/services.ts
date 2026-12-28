@@ -146,6 +146,8 @@ export interface IncomingMessage {
   source: MessageSource
   /** e.g. matrix event id (dedupe) */
   externalId?: string
+  /** the owner said it in a call: the answer is read aloud */
+  spoken?: boolean
 }
 
 /** Something that should reach the owner outside the web app (Matrix; the Mac app's notices take the pushes). */
@@ -184,6 +186,13 @@ export interface ConversationService {
   /** Store a finished assistant/system message without a run (send_to_user, notices) and push it out. */
   deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message
   interrupt(threadId: string): Promise<void>
+  /**
+   * The owner talks over the reply, and what they say comes next (post): one that only talks ends here, so theirs is answered at
+   * once. One that has begun to work goes on, and hears it on the way: talking over it never undoes anything.
+   */
+  cutIn(threadId: string): void
+  /** A call: its brain is started now and stays, so the first answer doesn't wait for that. Returns what ends it. */
+  hold(threadId: string): () => void
   isRunning(threadId: string): boolean
   /** is any assistant working, in any thread? */
   anyRunning(): boolean

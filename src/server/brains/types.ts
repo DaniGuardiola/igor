@@ -40,8 +40,10 @@ export interface BrainSession {
   send(input: BrainInput, run: { runId: string; ctx: ToolContext }): AsyncIterable<AguiEvent>
   /** add a message to the turn in progress (the owner wrote again while it was working) */
   steer(input: BrainInput): Promise<void>
-  /** stop the turn in progress */
+  /** stop the turn in progress. Before the model was told anything, its last event says so (`unread: true`). */
   interrupt(): Promise<void>
+  /** a turn is about to come: whatever can start without one does, so that it answers sooner */
+  warm?(): Promise<void>
   /** free everything (process, sockets). Safe to call twice. */
   close(): Promise<void>
 }

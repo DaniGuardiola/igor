@@ -235,6 +235,7 @@ class FakeSession implements BrainSession {
     yield { type: 'TEXT_MESSAGE_START', messageId, role: 'assistant' }
     for (let i = 0; i < text.length; i += size) {
       if (this.o.chunkDelayMs) await sleep(this.o.chunkDelayMs)
+      if (this.interrupted) break
       yield { type: 'TEXT_MESSAGE_CONTENT', messageId, delta: text.slice(i, i + size) }
     }
     yield { type: 'TEXT_MESSAGE_END', messageId }

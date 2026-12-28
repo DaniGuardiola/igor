@@ -1,5 +1,7 @@
 // The conversation actor: one queue per thread, at most one brain run per thread, a global cap on
 // concurrent background runs, brain sessions kept warm per thread, and the delivery rules for what reaches the owner.
+import fs from 'node:fs'
+import path from 'node:path'
 import { nanoid } from 'nanoid'
 import { cleanToolName } from '@shared/fold'
 import { asEmoji, isAnswer } from '@shared/emoji'
@@ -9,6 +11,7 @@ import type { AguiEvent, BrainInput, BrainSession } from '../brains/types'
 import { USER_SOURCES, type ToolContext } from '../tools/types'
 import { ReactionError, type ConversationService, type IncomingMessage, type Outbound, type Services } from '../services'
 import { bus } from '../bus'
+import { paths } from '../config'
 import { TimeoutError, awakeTimeout, withTimeout } from '../timeout'
 import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
@@ -90,6 +93,10 @@ interface LiveRun {
   session: BrainSession | null
   sent: boolean
   interrupted: boolean
+  /** stopped because the owner talked over it: what it had said is its reply */
+  cut: boolean
+  /** stopped before the brain was given anything */
+  unread: boolean
   /** stopped because it took too long */
   overdue: boolean
   abort: AbortController
@@ -112,6 +119,8 @@ interface Actor {
   queue: QueuedInput[]
   run: LiveRun | null
   looping: boolean
+  /** what the owner wrote and stopped before the brain saw it: their next message would make no sense without */
+  unread: QueuedInput[]
   /** its runs fail for something that goes over by itself: since when, and when it last tried */
   stuck: { since: number; tried: number } | null
 }
@@ -205,12 +214,18 @@ function sizeLabel(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+const isSpoken = (m: Partial<Pick<Message, 'parts'>>) => !!m.parts?.some((p) => p.type === 'text' && p.spoken)
+
+/** How to answer somebody who listens, for a turn with something they said in a call. */
+let spokenRules: string | null = null
+const forListening = () => (spokenRules ??= fs.readFileSync(path.join(paths.repo, 'prompts/spoken.md'), 'utf8').trim())
+
 /**
  * "[matrix · Sat 6 Dec 10:42 · #k3J9xa]" or, for a message that waited, "[web · sent Sat 6 Dec 10:42 · now 10:50 · #k3J9xa]".
  * What the owner wrote has an id, for send_to_user and react.
  */
-export function inputHeader(m: Pick<Message, 'source' | 'createdAt'> & { id?: string }, nowDate = new Date(), timezone = 'UTC'): string {
-  const label = SOURCE_LABEL[m.source] ?? m.source
+export function inputHeader(m: Pick<Message, 'source' | 'createdAt'> & Partial<Pick<Message, 'id' | 'parts'>>, nowDate = new Date(), timezone = 'UTC'): string {
+  const label = isSpoken(m) ? 'said in a call' : (SOURCE_LABEL[m.source] ?? m.source)
   const id = m.id && OWNER_WROTE.has(m.source) ? ` · ${called(m.id)}` : ''
   const sent = new Date(m.createdAt)
   // a clock that was wrong once
@@ -289,6 +304,9 @@ export function createConversation(
 
   const actors = new Map<string, Actor>()
   const sessions = new Map<string, SessionEntry>() // insertion order = LRU order
+  const opening = new Map<string, Promise<SessionEntry>>()
+  /** threads in a call (how many hold each): their sessions stay */
+  const holds = new Map<string, number>()
   const slots = new Slots(opts.maxConcurrentRuns ?? 3)
   const outboundFns = new Set<(o: Outbound) => void>()
   /** threads whose background work waits for a brain, and for which */
@@ -329,14 +347,14 @@ export function createConversation(
   function actorFor(threadId: string): Actor {
     let a = actors.get(threadId)
     if (!a) {
-      a = { threadId, queue: [], run: null, looping: false, stuck: null }
+      a = { threadId, queue: [], run: null, looping: false, unread: [], stuck: null }
       actors.set(threadId, a)
     }
     return a
   }
 
   function forgetIfIdle(a: Actor) {
-    if (!a.run && !a.queue.length && !a.looping) actors.delete(a.threadId)
+    if (!a.run && !a.queue.length && !a.looping && !a.unread.length) actors.delete(a.threadId)
   }
 
   function changed(threadId: string) {
@@ -566,7 +584,7 @@ export function createConversation(
     const reply = answered?.threadId === threadId && replyPart(answered, msg.replyTo!.part)
     if (reply && (msg.text.trim() || files.length)) parts.push(reply)
     const text = msg.text.trim()
-    if (text) parts.push({ type: 'text', text })
+    if (text) parts.push({ type: 'text', text, ...(msg.spoken ? { spoken: true } : {}) })
     for (const f of files) {
       assignFileThread(f.id, threadId)
       parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
@@ -614,7 +632,7 @@ export function createConversation(
     if (entry.idleTimer) clearTimeout(entry.idleTimer)
     entry.idleTimer = setTimeout(() => {
       entry.idleTimer = null
-      if (!entry.busy) void closeSession(entry, 'idle')
+      if (!entry.busy && !holds.has(entry.threadId)) void closeSession(entry, 'idle')
     }, idleCloseMs)
     entry.idleTimer.unref()
   }
@@ -637,13 +655,33 @@ export function createConversation(
 
   async function makeRoom() {
     while (sessions.size >= maxSessions) {
-      const victim = [...sessions.values()].find((e) => !e.busy)
+      const victim = [...sessions.values()].find((e) => !e.busy && !holds.has(e.threadId))
       if (!victim) return // every session is mid-run; allow going over briefly
       await closeSession(victim, 'least recently used')
     }
   }
 
-  async function acquireSession(thread: Thread, agent: Agent): Promise<SessionEntry> {
+  /** the thread's session, opened if it isn't there. One at a time: a call opens it before its first turn does */
+  function acquireSession(thread: Thread, agent: Agent): Promise<SessionEntry> {
+    const mine = (opening.get(thread.id) ?? Promise.resolve()).catch(() => {}).then(() => openSession(thread, agent))
+    opening.set(thread.id, mine)
+    const over = () => void (opening.get(thread.id) === mine && opening.delete(thread.id))
+    mine.then(over, over)
+    return mine
+  }
+
+  /** For a call: what a turn would wait for first. When it fails the turn finds out, too, and says so. */
+  async function warm(thread: Thread, agent: Agent) {
+    try {
+      const entry = await acquireSession(thread, agent)
+      await entry.session.warm?.()
+      if (!entry.busy) scheduleIdleClose(entry)
+    } catch (e) {
+      log.info(`could not get ${thread.id} ready for a call`, e)
+    }
+  }
+
+  async function openSession(thread: Thread, agent: Agent): Promise<SessionEntry> {
     const key = sessionKey(agent)
     const existing = sessions.get(thread.id)
     if (existing && existing.key === key) {
@@ -834,6 +872,8 @@ export function createConversation(
       session: null,
       sent: false,
       interrupted: false,
+      cut: false,
+      unread: false,
       overdue: false,
       abort: new AbortController(),
       fold: new RunFold(),
@@ -894,11 +934,16 @@ export function createConversation(
       entry = await acquireSession(thread, agent)
       entry.busy = true
       live.session = entry.session
-      if (live.interrupted) throw new Error('interrupted')
+      if (live.interrupted) {
+        live.unread = true
+        throw new Error('interrupted')
+      }
       const early = live.early.splice(0)
       setWaits(early, false)
       if (hasOwner(early)) ownerJoined(thread, live, early)
       batch.push(...early)
+      const before = hasOwner(batch) ? a.unread.splice(0) : []
+      batch.unshift(...before)
       const input = buildBrainInput(
         batch.filter((b) => b.kind !== 'reaction'),
         tz(),
@@ -911,6 +956,7 @@ export function createConversation(
         // what the owner changed about the agent by hand since its last turn here
         notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
         const noteLines = notes ? Object.values(notes) : []
+        if (batch.some((b) => isSpoken(b.message))) input.text = `${forListening()}\n\n${input.text}`
         if (noteLines.length) input.text = `[igor · changes the owner made]\n${noteLines.join('\n')}\n\n${input.text}`
         live.phase = 'streaming'
         const outcome = await consume(entry.session.send(input, { runId, ctx }), live, (ev) => {
@@ -919,6 +965,7 @@ export function createConversation(
             const words = s.connectors.words(cleanToolName(String(ev.toolCallName ?? '')))
             if (words) ev = { ...ev, words }
           }
+          if (ev.unread) live.unread = true
           s.threads.appendEvent(thread.id, runId, ev)
           fold.add(ev)
           if (live.quiet && fold.result().some((p) => p.type !== 'thinking' && p.type !== 'interjection')) {
@@ -946,7 +993,8 @@ export function createConversation(
       unlimit()
       live.phase = 'finishing'
     }
-    if (live.interrupted) status = 'interrupted'
+    if (live.interrupted) status = live.cut ? 'done' : 'interrupted'
+    if (live.unread) a.unread.push(...batch.filter((b) => b.kind === 'message' && OWNER_WROTE.has(b.message.source)))
     // nothing joins anymore; what was on its way in is part of this turn, or waits for the next
     await live.steering
 
@@ -993,7 +1041,7 @@ export function createConversation(
 
     // the folded assistant message
     const isNote = isPrivate(thread, live)
-    const parts = asSaid(fold.result({ interrupted: status === 'interrupted' }), isNote)
+    const parts = asSaid(fold.result({ interrupted: live.interrupted }), isNote)
     const finalText = fold.finalText()
     let message: Message | null = null
     if (parts.length) {
@@ -1213,6 +1261,7 @@ export function createConversation(
   function steer(a: Actor, thread: Thread, live: LiveRun, session: BrainSession, item: QueuedInput) {
     const { source } = item.message
     const isTheirs = USER_SOURCES.has(source)
+    const rules = isSpoken(item.message) ? `${forListening()}\n\n` : ''
     const input: BrainInput = { ...buildBrainInput([item], tz(), new Date(), s.threads.findMessage), fromUser: OWNER_WROTE.has(source) }
     let told: Reacted[] = []
     live.steering = live.steering
@@ -1221,7 +1270,7 @@ export function createConversation(
         if (a.queue.some((q) => q.kind !== 'reaction') || live.interrupted) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
         // they reacted before they wrote this
         if (isTheirs) told = takeReactions(thread.id)
-        input.text = withReacted(told, true, input.text)
+        input.text = rules + withReacted(told, true, input.text)
         return withTimeout(session.steer(input), controlTimeoutMs, 'steering')
       })
       .then(
@@ -1340,6 +1389,33 @@ export function createConversation(
         s.threads.setStatus(threadId, 'idle')
         // what the owner wrote to a helper is between the two of them
         if (!USER_SOURCES.has(triggerOf(dropped[0]))) reportToParent(thread, 'was stopped')
+      }
+    },
+
+    cutIn(threadId) {
+      const live = actors.get(threadId)?.run
+      if (live?.phase !== 'streaming' || live.interrupted || live.trigger !== 'web') return
+      if (live.fold.result().some((p) => p.type === 'tool')) return
+      live.cut = true
+      void interruptRun(live, 'the owner talks over it')
+    },
+
+    hold(threadId) {
+      const thread = s.threads.get(threadId)
+      const agent = thread && s.agents.get(thread.agentId)
+      if (!agent) return () => {}
+      holds.set(threadId, (holds.get(threadId) ?? 0) + 1)
+      // a turn that goes opens it, too; two at once would leave one without an owner
+      if (!actors.get(threadId)?.run) void warm(thread, agent)
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        const left = holds.get(threadId)! - 1
+        if (left) return void holds.set(threadId, left)
+        holds.delete(threadId)
+        const entry = sessions.get(threadId)
+        if (entry && !entry.busy) scheduleIdleClose(entry)
       }
     },
 
