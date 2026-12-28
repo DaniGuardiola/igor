@@ -5,7 +5,7 @@ import { IgorEvent, type Approval, type Message, type MessagePart } from '@share
 import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
 import { downMs, type Engine } from './engine'
-import { countWords, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
+import { afterEcho, countWords, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
 import { Sentences, spoken } from './speech'
 
 /** Where the call is: the page, or the phone. */
@@ -89,6 +89,8 @@ export class Call {
   private heldFrom: number | null = null
   /** said, and about to be passed on, unless they go on */
   private pending: string | null = null
+  /** on its way to the assistant */
+  private asking = 0
   private cancelPending = () => {}
   private cancelPeek = () => {}
 
@@ -282,10 +284,11 @@ export class Call {
       return this.letGo()
     }
     if (!countWords(text) || (this.isOverVoice && isEcho(text, this.saying()))) return this.letGo()
+    if (this.isOverVoice) text = afterEcho(text, this.saying())
     if (!isAll && (isSound(text) || (this.isSounding() && isNod(text)))) {
       // maybe the beginning of something: what follows soon is heard together with it
       this.duck(false)
-      this.cancelPending = this.after(3_000, () => this.letGo())
+      this.cancelPending = this.after(1_200, () => this.letGo())
       this.wake()
       return this.show()
     }
@@ -324,7 +327,14 @@ export class Call {
     this.stills = 0
     this.quietSince = this.lastSign = this.now()
     this.device.send({ type: 'taken' })
-    this.chat.say(text, context).catch(() => this.line(LINES.lost))
+    this.asking++
+    this.chat
+      .say(text, context)
+      .catch(() => this.line(LINES.lost))
+      .finally(() => {
+        this.asking--
+        this.show()
+      })
     this.wake()
     this.show()
   }
@@ -346,7 +356,7 @@ export class Call {
     this.sentences.end()
     this.skip = this.message
     this.making?.abort()
-    if (this.clips.length) this.device.send({ type: 'hush', upTo: this.clipN })
+    if (this.clips.some((c) => !c.over)) this.device.send({ type: 'hush', upTo: this.clipN })
     this.clips = []
     this.isDucked = false
   }
@@ -519,14 +529,8 @@ export class Call {
   private show() {
     if (this.isOver) return
     const doing = this.run && !this.run.isPrivate ? ([...this.run.tools.values()].at(-1) ?? null) : null
-    const state: CallState =
-      this.heldFrom !== null || (this.listener.speaking && !this.isSounding())
-        ? 'hearing'
-        : this.isSounding()
-          ? 'speaking'
-          : this.pending !== null || (this.run && !this.run.isPrivate)
-            ? 'thinking'
-            : 'listening'
+    const isAtIt = this.pending !== null || !!this.asking || !!this.queue.length || !!this.making || (this.chat.isRunning() && !this.chat.isQuiet())
+    const state: CallState = this.heldFrom !== null || (this.listener.speaking && !this.isSounding()) ? 'hearing' : this.isSounding() ? 'speaking' : isAtIt ? 'thinking' : 'listening'
     const shown = `${state} ${doing}`
     if (shown === this.shown) return
     this.shown = shown

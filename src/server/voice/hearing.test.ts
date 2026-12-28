@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
+import { afterEcho, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
 
 const all = (fn: (t: string) => boolean, yes: string[], no: string[]) => {
   for (const t of yes) assert.equal(fn(t), true, t)
@@ -31,6 +31,13 @@ test('how long to wait for more', () => {
 test('its own voice, and somebody who uses the same words', () => {
   const saying = 'The first train leaves at nine from the main station.'
   all((t) => isEcho(t, saying), ['train leaves at nine from', 'the main station', 'station'], ['the first one please', 'at ten from the airport', 'no', ''])
+})
+
+test('their words after its own are only theirs', () => {
+  const saying = 'The first train leaves at nine. The second one is an hour later.'
+  assert.equal(afterEcho('The second one is an hour later. Is there anything after that?', saying), 'Is there anything after that?')
+  assert.equal(afterEcho('The second one please', saying), 'The second one please')
+  assert.equal(afterEcho('No, the first train leaves at nine?', saying), 'No, the first train leaves at nine?')
 })
 
 test('beginnings and pauses: with what came just before, and never what was already taken', () => {

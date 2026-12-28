@@ -156,3 +156,16 @@ export function isEcho(text: string, saying: string): boolean {
   const mine = w.slice(1).map((x, i) => `${w[i]} ${x}`)
   return mine.filter((p) => pairs.has(p)).length / mine.length >= 0.6
 }
+
+/** What they said over the voice, without the voice's own words that were heard just before theirs. */
+export function afterEcho(text: string, saying: string): string {
+  const said = ` ${wordsOf(saying).join(' ')} `
+  const tokens = text.trim().split(/\s+/)
+  let echo = 0
+  // fewer in a row can be theirs, too: "the second one please"
+  for (let n = 5; n <= tokens.length; n++) {
+    if (!said.includes(` ${wordsOf(tokens.slice(0, n).join(' ')).join(' ')} `)) break
+    echo = n
+  }
+  return tokens.slice(echo).join(' ')
+}
