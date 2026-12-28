@@ -193,6 +193,15 @@ test('steer during a turn continues in the same run', async () => {
   await assert.rejects(session.steer({ text: 'late' }), /No turn in progress/)
 })
 
+test('for a call the computer is started before the first turn is there', async () => {
+  let ups = 0
+  const { ensureUp } = s.computer
+  s.computer.ensureUp = async () => void ups++
+  await session.warm!()
+  s.computer.ensureUp = ensureUp
+  assert.equal(ups, 1)
+})
+
 test('interrupt kills codex quickly and ends cleanly', async () => {
   const t0 = Date.now()
   const evs = await run('sleep now', 'r4', (ev) => {

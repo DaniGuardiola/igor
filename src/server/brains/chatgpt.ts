@@ -479,6 +479,12 @@ export class ChatgptSession implements BrainSession {
     this.steers.push(input)
   }
 
+  /** Codex starts with every turn; the computer and a fresh token needn't wait for the first one. */
+  async warm(): Promise<void> {
+    if (this.closed || this.running) return
+    await Promise.all([this.link.auth.access(), this.s.computer?.ensureUp()])
+  }
+
   async interrupt(): Promise<void> {
     if (!this.running) return
     this.interrupted = true
