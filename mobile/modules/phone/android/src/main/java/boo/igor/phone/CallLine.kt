@@ -26,13 +26,14 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   private val address = Igor.address(context)!!
   private val main = Handler(Looper.getMainLooper())
   private val again = Runnable { dial() }
+  private val tooLong = Runnable { lose("The connection to igor was lost.") }
   private var ws: WebSocket? = null
   @Volatile private var isThrough = false
   /** igor has this call */
   @Volatile private var isIn = false
   @Volatile private var isMuted = false
-  /** when the line broke; 0: it didn't */
-  private var brokenAt = 0L
+  /** when the line broke; 0: it didn't, or igor has said something since */
+  @Volatile private var brokenAt = 0L
   @Volatile private var isOver = false
   /** all of what's below is there, so that it can be closed */
   private var isWhole = false
@@ -92,7 +93,10 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
 
       override fun onMessage(webSocket: WebSocket, text: String) {
         if (isOver || ws !== webSocket) return
-        brokenAt = 0
+        if (brokenAt != 0L) {
+          brokenAt = 0
+          main.removeCallbacks(tooLong)
+        }
         val m = JSONObject(text)
         when (m.getString("type")) {
           "clip-end" -> voice.whole(m.getLong("clip"))
@@ -123,8 +127,11 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
     ws = null
     isThrough = false
     val now = SystemClock.elapsedRealtime()
-    if (brokenAt == 0L) brokenAt = now
-    if (now - brokenAt > BACK_MS) return lose("The connection to igor was lost.")
+    if (brokenAt == 0L) {
+      brokenAt = now
+      // whatever the tries are doing then: one may still wait for an answer
+      main.postDelayed(tooLong, BACK_MS)
+    }
     voice.clear()
     tell("broken", "")
     main.postDelayed(again, minOf(2_000, 250 + (now - brokenAt) / 2))
@@ -164,10 +171,11 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   fun close() {
     if (isOver) return
     isOver = true
-    isThrough = false
     main.removeCallbacks(again)
+    main.removeCallbacks(tooLong)
     // what was sent before still goes out
-    ws?.close(1000, null)
+    if (isThrough) ws?.close(1000, null) else ws?.cancel()
+    isThrough = false
     mic.close()
     voice.close()
     audio.close()
@@ -180,6 +188,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
     /** igor keeps a call for this long when its line breaks */
     const val BACK_MS = 20_000L
 
-    val http by lazy { OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).pingInterval(10, TimeUnit.SECONDS).build() }
+    /** the timeouts are for getting through: OkHttp waits without one for what comes in an open WebSocket, and pings instead */
+    val http by lazy { OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).pingInterval(10, TimeUnit.SECONDS).build() }
   }
 }
