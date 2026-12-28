@@ -173,7 +173,7 @@ function applyCustom(s: ThreadState, runId: string | null, name: string, value: 
       if (!m?.id) return s
       // one that arrives while a turn is live is shown inside that turn, where it came
       const next = s.messages.some((x) => x.id === m.id) ? s : { ...s, messages: insertMessage(s.messages, m) }
-      return s.live && (name === IgorEvent.userMessage || s.live.runId === m.runId) ? { ...next, live: { ...s.live, ...interject(s.live, m.id) } } : next
+      return s.live && (name === IgorEvent.userMessage || s.live.runId === runId) ? { ...next, live: { ...s.live, ...interject(s.live, m.id) } } : next
     }
     case IgorEvent.message: {
       const m = value as Message

@@ -349,4 +349,7 @@ test('codex config: shell and unified exec on; apps, plugins, memories off; no A
   assert.equal(c.project_doc_max_bytes, '0')
   assert.equal(c.model_reasoning_effort, '"high"')
   assert.equal(c.model_instructions_file, '"/x/y.md"')
+  // on the phone it only looks: no shell of its own
+  const call = codexConfig({ effort: 'low', instructionsFile: '/x/y.md', relay: { port: 5, search: true }, onlyLooks: true })
+  assert.deepEqual([call['features.shell_tool'], call['features.unified_exec']], ['false', 'false'])
 })

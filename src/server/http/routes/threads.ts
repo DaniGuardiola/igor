@@ -50,7 +50,8 @@ export function threadRoutes(api: Hono, s: Services) {
   })
   api.get('/threads/:id/sent', (c) => c.json(s.threads.sent(threadOr404(s, c.req.param('id')).id)))
   api.post('/threads/:id/messages', async (c) => {
-    const id = threadOr404(s, c.req.param('id')).id
+    const { id, kind } = threadOr404(s, c.req.param('id'))
+    if (kind === 'call') throw new HttpError(400, 'That was a call. Write in the chat instead.')
     const input = await json(c.req, postMessageSchema)
     if (!input.text.trim() && !input.fileIds?.length) throw new HttpError(400, 'The message is empty.')
     for (const f of input.fileIds ?? []) if (!getFile(f)) throw new HttpError(400, 'An attachment is missing; upload it again.')

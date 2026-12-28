@@ -66,7 +66,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
   // built per session, so the owner's current name is used
   const owner = ownerName()
   const deliverToOwner = (ctx: ToolContext, parts: MessagePart[]) => {
-    const msg = s.conversation.deliver(ctx.mainThreadId, { role: 'assistant', parts, source: ctx.trigger, runId: ctx.runId, push: true })
+    const msg = s.conversation.deliver(ctx.mainThreadId, { role: 'assistant', parts, source: s.threads.get(ctx.threadId)?.kind === 'call' ? 'call' : ctx.trigger, runId: ctx.runId, push: true })
     ctx.markSent()
     return msg
   }
@@ -286,6 +286,31 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         if (!brief) return errorResult('brief is empty.')
         const id = await withTimeout(s.conversation.startTask(ctx.agentId, { title, task: brief, from: { kind: 'helper', id: null }, parentThreadId: ctx.threadId }), 15_000, 'starting the helper')
         return text(`Helper started (${id}). Its result will come back to you; don't wait for it.`)
+      },
+    },
+    {
+      name: 'hand_over',
+      origin: 'igor',
+      effect: 'write',
+      description: `Have something done in your main chat with ${owner}, where you have all your tools, while you go on talking. What comes of it is said to them by itself. The chat knows what was said in this call, so the brief is short: what to do, with the names, amounts and dates as you understood them.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'What it is, in a few words, for the list of what this call led to: "Book a table at Nopi".' },
+          brief: { type: 'string', description: 'What to do.' },
+          stop: { type: 'boolean', description: 'Instead: stop all that this call handed over and that still goes.' },
+        },
+        additionalProperties: false,
+      },
+      describe: (a) => (a?.stop ? 'Stop what was handed over' : `Hand over: ${str(a?.title)}`),
+      async run(args, ctx) {
+        if (s.threads.get(ctx.threadId)?.kind !== 'call') return errorResult('Only a voice call can hand something over. Do it yourself.')
+        if (args.stop === true) return text((await s.conversation.dropHandedOver(ctx.threadId)) ? 'Stopped. Whatever was done before that stays done.' : 'Nothing was going any more.')
+        const brief = str(args.brief).trim()
+        if (!brief) return errorResult('brief is empty.')
+        const title = str(args.title).replace(/\s+/g, ' ').trim().slice(0, 80) || brief.replace(/\s+/g, ' ').slice(0, 60)
+        await s.conversation.handOver(ctx.threadId, ctx.runId, { title, brief })
+        return text("It's being done, and they hear what comes of it by itself. Now end your turn without writing anything. (Only if you haven't said a word to them yet, say that you're on it.)")
       },
     },
     {

@@ -1,6 +1,6 @@
 // For the tests of a call: an engine that hears what the test says, a chat that writes what the test writes, and a clock.
 import { DOWN_RATE, type CallToClient } from '@shared/voice'
-import { Call, type Chat, type CallOptions, type Device } from './call'
+import { Call, type Chat, type CallOptions, type Device, type Left } from './call'
 import type { Engine } from './engine'
 
 /** what the voice takes for a word */
@@ -54,6 +54,7 @@ export function pretendEngine() {
 
 export function pretendChat() {
   const fns = new Set<(ev: Record<string, unknown>) => void>()
+  const workers = new Set<(ev: Record<string, unknown>, runId: string | null) => void>()
   const chat = {
     isGoing: false,
     /** it has used a tool: cutting in doesn't end it */
@@ -75,11 +76,22 @@ export function pretendChat() {
       chat.over('interrupted')
     },
     isRunning: () => chat.isGoing,
-    isQuiet: () => false,
     onEvent(fn: (ev: Record<string, unknown>) => void) {
       fns.add(fn)
       return () => void fns.delete(fn)
     },
+    onWork(fn: (ev: Record<string, unknown>, runId: string | null) => void) {
+      workers.add(fn)
+      return () => void workers.delete(fn)
+    },
+    /** what the call had put in the chat */
+    puts: [] as string[],
+    put: (messageId: string) => void chat.puts.push(messageId),
+    /** in the main chat, with what was handed over */
+    work: (ev: Record<string, unknown>, runId = 'w1') => workers.forEach((fn) => fn(ev, runId)),
+    works: (status: string, runId = 'w1') => chat.work({ type: 'CUSTOM', name: 'igor.run', value: { runId, status, call: true } }, runId),
+    /** … said something */
+    tells: (text: string, id = 'n1', source = 'call') => chat.igor('igor.message', { id, role: 'assistant', runId: null, source, parts: [{ type: 'text', text }] }),
     emit: (ev: Record<string, unknown>) => fns.forEach((fn) => fn(ev)),
     igor: (name: string, value: unknown) => chat.emit({ type: 'CUSTOM', name, value }),
     /** a turn begins */
@@ -134,9 +146,13 @@ export function pretendCall(o: { hands?: CallOptions['hands']; before?: (chat: R
     },
   }
   let ended: string | null = null
+  let left: Left | null = null
   const call = new Call(engine, device, chat, {
     hands: o.hands ?? 'free',
-    onEnd: (reason) => (ended = reason),
+    onEnd(reason, _why, rest) {
+      ended = reason
+      left = rest
+    },
     now: () => now,
     after(ms, fn) {
       const t = { at: now + ms, fn }
@@ -170,6 +186,7 @@ export function pretendCall(o: { hands?: CallOptions['hands']; before?: (chat: R
     drop: () => void clips.splice(0),
     pass,
     ended: () => ended,
+    left: () => left!,
     /** somebody says this, a third of a second for each word */
     async say(text: string) {
       const frames = Math.ceil((text.split(' ').length * 330) / STEP)

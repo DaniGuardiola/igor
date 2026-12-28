@@ -11,8 +11,8 @@ export interface ToolResult {
   isError?: boolean
 }
 
-/** Sources that mean "a fresh message from the owner": what a turn says goes to them */
-export const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover'])
+/** Sources that mean "a fresh message from the owner": what a turn says goes to them. (`call`: they asked for it out loud) */
+export const USER_SOURCES = new Set<MessageSource>(['web', 'matrix', 'takeover', 'call'])
 
 /** Who/what a tool call runs for. Built by the conversation actor for each run. */
 export interface ToolContext {

@@ -298,6 +298,42 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       return this.get(id)!
     },
 
+    createCall(agentId, mainThreadId) {
+      const id = nanoid(16)
+      const ts = now()
+      db()
+        .prepare(`INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, created_at, updated_at) VALUES (?, ?, 'call', 'Voice chat', ?, 'idle', ?, ?)`)
+        .run(id, agentId, mainThreadId, ts, ts)
+      return this.get(id)!
+    },
+
+    dropCall(id) {
+      tx(() => {
+        for (const table of ['event', 'run', 'message_fts']) db().prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(id)
+        db().prepare("DELETE FROM thread WHERE id = ? AND kind = 'call'").run(id)
+      })
+      seqs.delete(id)
+    },
+
+    callsWithoutEntry() {
+      const rows = db()
+        .prepare(
+          `SELECT t.* FROM thread t WHERE t.kind = 'call' AND NOT EXISTS (
+             SELECT 1 FROM message m, json_each(m.parts) p WHERE m.thread_id = t.parent_thread_id AND m.role = 'system' AND m.created_at >= t.created_at
+                AND p.value ->> '$.type' = 'call' AND p.value ->> '$.threadId' = t.id)
+            ORDER BY t.created_at`,
+        )
+        .all() as unknown as ThreadRow[]
+      return rows.map(toThread)
+    },
+
+    setParts(id, parts) {
+      db().prepare('UPDATE message SET parts = ? WHERE id = ?').run(JSON.stringify(parts), id)
+      const message = this.findMessage(id)!
+      this.appendEvent(message.threadId, null, { type: 'CUSTOM', name: IgorEvent.message, value: message })
+      return message
+    },
+
     listTasks(agentId, of) {
       const list = (where: string, ...args: (string | number)[]) =>
         (

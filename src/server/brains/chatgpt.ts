@@ -58,12 +58,12 @@ const FEATURES_ON = ['shell_tool', 'unified_exec']
 /** Off: Codex's agents, apps/plugins, its own browser and computer use (the computer has `browser`), memories (igor owns memory). */
 const FEATURES_OFF = ['multi_agent', 'multi_agent_v2', 'apps', 'plugins', 'image_generation', 'computer_use', 'browser_use', 'goals', 'hooks', 'memories', 'tool_suggest', 'skill_search']
 
-const features = () => ({
-  ...Object.fromEntries(FEATURES_ON.map((f) => [`features.${f}`, 'true'])),
+const features = (onlyLooks = false) => ({
+  ...Object.fromEntries(FEATURES_ON.map((f) => [`features.${f}`, String(!onlyLooks)])),
   ...Object.fromEntries(FEATURES_OFF.map((f) => [`features.${f}`, 'false'])),
 })
 
-export function codexConfig(o: { effort: Effort; instructionsFile: string; relay: { port: number; search: boolean } }): Record<string, string> {
+export function codexConfig(o: { effort: Effort; instructionsFile: string; relay: { port: number; search: boolean }; /** a call: no shell */ onlyLooks?: boolean }): Record<string, string> {
   const url = `http://${BRIDGE_HOST}:${o.relay.port}/v1`
   const provider = [
     'name="ChatGPT plan"',
@@ -76,7 +76,7 @@ export function codexConfig(o: { effort: Effort; instructionsFile: string; relay
     `supports_standalone_web_search=${o.relay.search}`,
   ]
   return {
-    ...features(),
+    ...features(o.onlyLooks),
     // the models' own catalog turns Codex's helpers on again, whatever the features say
     'agents.enabled': 'false',
     model_provider: toml(PROVIDER),
@@ -427,7 +427,7 @@ export class ChatgptSession implements BrainSession {
       skipGitRepoCheck: true,
       webSearchMode: 'live',
       env: codexEnv(this.agent, this.opts.threadId),
-      config: codexConfig({ effort: this.opts.effort, instructionsFile: this.instructionsFile, relay: { port: await relay.port(), search: relay.search } }),
+      config: codexConfig({ onlyLooks: this.opts.onlyLooks, effort: this.opts.effort, instructionsFile: this.instructionsFile, relay: { port: await relay.port(), search: relay.search } }),
     })
     const thread = this.thread()
     const messages = this.messagesFor(input, !!thread)

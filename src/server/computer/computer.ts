@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import type { Agent, ComputerHealth, ComputerSetup, ComputerSetupStep, ComputerStatus, InstalledExtra, Takeover } from '@shared/types'
+import type { Agent, ComputerHealth, ComputerSetup, ComputerSetupStep, ComputerStatus, InstalledExtra, Takeover, ThreadKind } from '@shared/types'
 import { bus } from '../bus'
 import { IS_APP, paths, settings, updateSettings } from '../config'
 import { getDb, kvGet, kvSet } from '../db'
@@ -988,7 +988,7 @@ export function createComputer(s: Services): ComputerService {
     threadByCompactPrefix: (prefix) => {
       const row = getDb()
         .prepare(`SELECT id, agent_id AS agentId, title, kind FROM thread WHERE replace(replace(id, '-', ''), '_', '') LIKE ? ORDER BY updated_at DESC LIMIT 1`)
-        .get(`${prefix.replace(/[%_]/g, '')}%`) as { id: string; agentId: string; title: string; kind: 'main' | 'task' } | undefined
+        .get(`${prefix.replace(/[%_]/g, '')}%`) as { id: string; agentId: string; title: string; kind: ThreadKind } | undefined
       return row ?? null
     },
     agentById: (id) => {

@@ -37,6 +37,8 @@ export const MCP_SERVER = 'igor'
 const MCP_PREFIX = `mcp__${MCP_SERVER}__`
 /** Claude Code's own tools, used on the computer itself (no permission prompts: the computer is the boundary) */
 export const NATIVE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
+/** … and those that change nothing: all that a call has (OpenSessionOptions.onlyLooks) */
+export const LOOKING_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 /** Time to wait for `session_state idle` after a result before ending the turn anyway. */
@@ -585,7 +587,8 @@ export class ClaudeSession implements BrainSession {
     // with it on, Claude's own web tools have to be looked up, too
     const later = lookedUp(this.opts.tools, toolUse(this.opts.agentId))
     const search = later.size > 0
-    const native = search ? [...NATIVE_TOOLS, 'ToolSearch'] : NATIVE_TOOLS
+    const own = this.opts.onlyLooks ? LOOKING_TOOLS : NATIVE_TOOLS
+    const native = search ? [...own, 'ToolSearch'] : own
     const options: Options = {
       ...claudeOptions(this.cwd, (o) => this.spawnProcess(o)),
       env: { ...claudeEnv(), ENABLE_TOOL_SEARCH: String(search) },

@@ -227,14 +227,145 @@ test('an approval is asked for aloud, and waited for', async () => {
   assert.equal(k.engine.spoke.at(-1), 'I’m waiting for your OK, on the screen.')
 })
 
-test('what it does on its own is not said, but what it sends them then is', async () => {
+/** they asked for a table, and it's being seen to in the chat */
+async function handedOver() {
   const k = pretendCall()
-  k.chat.begin('r9', { private: true })
-  k.chat.write('m9', 'Nothing they need to know.')
-  k.chat.igor('igor.sent', { role: 'assistant', runId: 'r9', parts: [{ type: 'text', text: 'Your parcel is here.' }] })
+  await k.say('book me a table.')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.write('m1', 'I’m on it.')
+  k.chat.tool('t1', 'hand_over')
+  k.chat.works('running')
   k.chat.over()
-  await k.pass(300)
-  assert.deepEqual(k.engine.spoke, ['Your parcel is here.'])
+  await k.pass(1_500)
+  assert.deepEqual(k.engine.spoke, ['I’m on it.'], 'and not that it’s done')
+  return k
+}
+const about = (k: ReturnType<typeof pretendCall>) => (k.got.findLast((m) => m.type === 'state') as { doing: string | null }).doing
+
+test('what comes of what was handed over is said when it’s there, and they can talk about something else meanwhile', async () => {
+  const k = await handedOver()
+  assert.equal(k.state(), 'listening')
+  assert.equal(about(k), 'Working on it')
+  k.chat.work({ type: 'TOOL_CALL_START', toolCallId: 'w', toolCallName: 'mcp__igor__websearch' })
+  assert.equal(about(k), 'Searching the web')
+  await k.say('and how are you?')
+  await k.pass(1_100)
+  k.chat.begin('r2')
+  // the result comes in the middle of the answer
+  k.chat.tells('Your table is booked.')
+  k.chat.write('m2', 'Doing well, thanks.')
+  k.chat.over()
+  k.chat.works('done')
+  await k.pass(3_000)
+  assert.deepEqual(k.engine.spoke.slice(1), ['Doing well, thanks.', 'Your table is booked.'])
+  assert.equal(about(k), null)
+  assert.deepEqual(k.chat.puts, [], 'they heard it')
+  k.call.end('hung-up')
+  assert.deepEqual([k.left().unheard, k.left().heard], [[], null])
+})
+
+test('a result that comes while they speak waits, and the assistant knows that it does', async () => {
+  const k = await handedOver()
+  const speaking = k.say('by the way what day is it today?')
+  for (let i = 0; i < 500; i++) await Promise.resolve()
+  assert.equal(k.state(), 'hearing')
+  k.chat.tells('Your table is booked.')
+  k.chat.works('done')
+  await speaking
+  await k.pass(1_100)
+  assert.match(k.chat.said[1].context!, /haven't been told this yet[^]*"Your table is booked\."/)
+  k.chat.begin('r2')
+  k.chat.write('m2', 'It’s Sunday.')
+  k.chat.over()
+  await k.pass(3_000)
+  assert.deepEqual(k.engine.spoke.slice(1), ['It’s Sunday.', 'Your table is booked.'])
+})
+
+test('a result they talked over, or hung up on, is left for the chat; the assistant can still tell it', async () => {
+  const k = await handedOver()
+  k.chat.tells('Your table is booked for four people, at eight, outside, under your own name.', 'n1')
+  k.chat.works('done')
+  await k.pass(600)
+  k.call.end('hung-up')
+  assert.deepEqual(k.left().unheard, ['n1'])
+
+  const over = await handedOver()
+  over.chat.tells('Your table is booked for four people, at eight, outside, under your own name.', 'n1')
+  over.chat.works('done')
+  await over.pass(600)
+  await over.say('wait hold on what about friday?')
+  await over.pass(1_100)
+  assert.match(over.chat.said[1].context!, /they heard only: "I’m on it\. Your table is"/)
+  over.call.end('hung-up')
+  assert.deepEqual(over.left().unheard, [], 'it was told that they didn’t hear it')
+})
+
+test('a line that is broken holds results back until they’re there again', async () => {
+  const k = await handedOver()
+  k.call.away()
+  k.drop()
+  k.chat.tells('Your table is booked.', 'n1')
+  k.chat.works('done')
+  await k.pass(2_000)
+  assert.equal(k.engine.spoke.length, 1)
+  k.call.back(k.device, 'free')
+  await k.pass(3_000)
+  assert.equal(k.engine.spoke.at(-1), 'Your table is booked.')
+  k.call.end('hung-up')
+  assert.deepEqual(k.left().unheard, [])
+
+  const gone = await handedOver()
+  gone.call.away()
+  gone.chat.tells('Your table is booked.', 'n2')
+  await gone.pass(2_000)
+  gone.call.end('hung-up')
+  assert.deepEqual(gone.left().unheard, ['n2'])
+})
+
+test('work never ends in silence, and "stop" ends it', async () => {
+  for (const [did, status, words] of [
+    ['get_time', 'done', 'That’s done.'],
+    ['send_to_user', 'done', 'That’s done. It’s in the chat.'],
+    ['get_time', 'error', 'Something went wrong. What it was is in the chat.'],
+  ]) {
+    const k = await handedOver()
+    k.chat.work({ type: 'TOOL_CALL_START', toolCallId: 'w', toolCallName: `mcp__igor__${did}` })
+    await k.pass(16_000)
+    assert.equal(k.engine.spoke.at(-1), 'Still working on it.')
+    k.chat.works(status)
+    await k.pass(500)
+    assert.equal(k.engine.spoke.at(-1), words)
+  }
+  const k = await handedOver()
+  await k.say('stop')
+  await k.pass(1_500)
+  assert.equal(k.chat.stops, 1)
+  assert.equal(k.engine.spoke.at(-1), 'Okay, I’ve stopped.')
+  k.chat.works('interrupted')
+  await k.pass(20_000)
+  assert.equal(k.engine.spoke.at(-1), 'Okay, I’ve stopped.')
+})
+
+test('the OK that the work needs is asked for aloud', async () => {
+  const k = await handedOver()
+  k.chat.work({ type: 'CUSTOM', name: 'igor.approval', value: { id: 'a1', status: 'pending', title: 'Pay the plumber' } })
+  await k.pass(200)
+  assert.equal(k.engine.spoke.at(-1), 'I need your OK for this: Pay the plumber. It’s on the screen.')
+})
+
+test('work for what they typed isn’t the call’s; what it sends them by itself is told there, in short', async () => {
+  const k = pretendCall()
+  k.chat.work({ type: 'CUSTOM', name: 'igor.run', value: { runId: 'w1', status: 'running' } })
+  k.chat.work({ type: 'TOOL_CALL_START', toolCallId: 'w', toolCallName: 'mcp__igor__websearch' })
+  await k.pass(20_000)
+  assert.deepEqual([k.engine.spoke, about(k)], [[], null])
+  k.chat.tells('Your parcel is here. ' + 'It is a long story, and it goes on for a while. '.repeat(20), 'n1', 'watch')
+  await k.pass(30_000)
+  assert.equal(k.engine.spoke[0], 'Your parcel is here.')
+  assert.equal(k.engine.spoke.at(-1), 'The rest is in the chat.')
+  assert.ok(k.engine.spoke.length < 9)
+  assert.deepEqual(k.chat.puts, [], 'it is there already')
 })
 
 test('a long answer is not read to the end, and a list of steps starts over', async () => {

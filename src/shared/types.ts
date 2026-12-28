@@ -27,7 +27,8 @@ export interface Agent {
   previousSlugs: string[]
 }
 
-export type ThreadKind = 'main' | 'task'
+/** call: what was said in a voice call with the assistant; its parent is the main chat, which does the work */
+export type ThreadKind = 'main' | 'task' | 'call'
 export type ThreadStatus = 'idle' | 'running' | 'error'
 
 export interface Thread {
@@ -68,7 +69,8 @@ export interface TaskRun {
 }
 
 export type MessageRole = 'user' | 'assistant' | 'system'
-export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 'system' | 'takeover'
+/** call: handed over from a voice call */
+export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 'system' | 'takeover' | 'call'
 
 export type MessagePart =
   /**
@@ -95,8 +97,20 @@ export type MessagePart =
     }
   /** a card in a reply: one button that navigates inside the app */
   | ActionPart
+  /** a voice call that is over, after a text that says so for apps that don't know this part */
+  | CallPart
   /** this message came here, mid-turn: from the owner or another assistant (maybe only the next turn took it), or sent by this one */
   | { type: 'interjection'; messageId: string }
+
+/** What a call leaves in the chat. */
+export interface CallPart {
+  type: 'call'
+  /** what was said in it */
+  threadId: string
+  ms: number
+  /** what was handed over in it, a few words each */
+  did: string[]
+}
 
 /** On a message of the owner's: the assistant's; on an assistant's: the owner's. */
 export interface ReactionPart {

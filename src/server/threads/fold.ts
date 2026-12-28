@@ -45,6 +45,11 @@ export class RunFold {
     return from < 0 ? [] : closed(parts.slice(from), !opts.interrupted)
   }
 
+  /** All that it wrote, in order */
+  texts(): string[] {
+    return this.turn.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))
+  }
+
   /** What the agent wrote after its last tool call: what it came to (an action card or a message of the owner's doesn't split it). */
   finalText(): string {
     const texts: string[] = []

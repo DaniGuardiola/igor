@@ -26,7 +26,7 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   CREATE TABLE thread (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,                          -- main | task
+    kind TEXT NOT NULL,                          -- main | task | call
     title TEXT NOT NULL DEFAULT '',
     parent_thread_id TEXT,
     brain_session_id TEXT,                       -- claude session id / codex session id

@@ -10,8 +10,10 @@ import { WebSocket } from 'ws'
 import type { CallToClient, CallToServer, VoiceStatus } from '@shared/voice'
 import { paths } from '../config'
 import { localKey } from '../http/auth'
+import { waiting } from '../http/news'
 import { startHttp } from '../http/server'
 import { follow, isFollowed } from '../push'
+import { echoScript, type FakeStep } from '../threads/fake-brain'
 import { pretendEngine } from './testkit'
 import { createVoice } from './voice'
 
@@ -48,7 +50,12 @@ const start = async (voice: string) => {
 }
 
 before(async () => {
-  k = makeServices({ brain: { chunkDelayMs: 1 } })
+  k = makeServices({
+    brain: {
+      chunkDelayMs: 1,
+      script: (o) => (k.s.threads.get(o.opts.threadId)!.kind === 'call' ? inCall : inChat)?.(o.input.text) ?? echoScript(o),
+    },
+  })
   k.s.voice = createVoice(k.s, {
     dir,
     cannot: () => null,
@@ -79,6 +86,7 @@ beforeEach(async () => {
   download = {}
   startFails = false
   startsAfter = null
+  inCall = inChat = null
 })
 
 const api = async (method: string, p: string, body?: unknown) => {
@@ -181,26 +189,133 @@ test('a voice is chosen and listened to', async () => {
   assert.equal((await api('GET', '/api/voice/sample/nobody')).status, 404)
 })
 
-test('a call: what they say is a message in the chat, the answer is audio, and the chat remembers that there was one', async () => {
+/** a brain that says and does this, in the call and in the chat */
+type Does = (text: string) => FakeStep[]
+let inCall: Does | null = null
+let inChat: Does | null = null
+const hand = (title: string): FakeStep => ({ tool: 'hand_over', args: { title, brief: title } })
+const own = (threadId: string) => k.s.threads.messages(threadId).messages
+const callOf = (c: { got: CallToClient[] }) => (c.got.find((m) => m.type === 'thread') as { threadId: string }).threadId
+const entry = (threadId: string) =>
+  own(threadId)
+    .findLast((m) => m.parts.some((p) => p.type === 'call'))
+    ?.parts.find((p) => p.type === 'call')
+
+test('a call: what they say and hear is in a thread of its own, and the chat gets one entry for it', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
   const c = await dial(mainThreadId)
   await c.say('hello there')
   await waitFor(() => c.audio.length > 0, 3000, 'the answer')
+  const callId = callOf(c)
   assert.equal(c.audio[0].readUInt32LE(0), 1)
   assert.equal(k.s.voice.busy(), true)
   assert.equal(k.s.voice.status().callIn, mainThreadId)
-  await waitFor(() => !k.s.conversation.isRunning(mainThreadId))
-  const theirs = k.s.threads.messages(mainThreadId).messages.findLast((m) => m.role === 'user')!
-  assert.deepEqual(theirs.parts, [{ type: 'text', text: 'hello there', spoken: true }])
-  assert.ok(k.s.threads.readAt(mainThreadId)! >= k.s.threads.messages(mainThreadId).messages.at(-1)!.createdAt, 'heard is read')
+  assert.equal(k.s.voice.on()?.threadId, mainThreadId)
+  await waitFor(() => !k.s.conversation.isRunning(callId))
+  assert.deepEqual(own(mainThreadId), [], 'nothing of it in the chat')
+  assert.deepEqual(own(callId)[0].parts, [{ type: 'text', text: 'hello there', spoken: true }])
+  assert.match(text(callId)[1], /^assistant: You said/)
   c.send({ type: 'end' })
   await c.closed
   assert.deepEqual(c.ended(), { type: 'ended', reason: 'hung-up', why: null })
+  await waitFor(() => own(mainThreadId).length > 0)
   assert.match(lines(mainThreadId).at(-1)!, /^Voice chat · \d+ s$/)
+  assert.deepEqual({ ...entry(mainThreadId), ms: 0 }, { type: 'call', threadId: callId, ms: 0, did: [] })
+  assert.equal(own(mainThreadId).length, 1)
+  assert.equal(waiting(k.s, { answers: true }).filter((m) => m.agent.mainThreadId === mainThreadId).length, 0, 'which is no news to them')
   assert.equal(k.s.voice.busy(), false)
   assert.equal(engines[0].closed, undefined, 'warm for a moment')
   await waitFor(() => engines[0].closed === true)
+  const answer = await api('POST', `/api/threads/${callId}/messages`, { text: 'more' })
+  assert.equal(answer.status, 400, 'it is over')
+})
+
+test('work from a call: its result is heard, the entry says what it was, and what they typed goes on in the chat', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
+  inChat = (t) => (t.includes('typed') ? [{ text: 'Read it.' }] : [{ tool: 'get_time' }, { text: 'There is one at ten.' }])
+  const c = await dial(mainThreadId)
+  await c.say('find me a flight')
+  await waitFor(() => engines[0].spoke.includes('There is one at ten.'), 3000, 'the result')
+  assert.deepEqual(engines[0].spoke, ['On it.', 'There is one at ten.'])
+  await k.s.conversation.post(mainThreadId, { text: 'typed this', source: 'web' })
+  await waitFor(() => text(mainThreadId).includes('assistant: Read it.'))
+  await sleep(50)
+  assert.equal(engines[0].spoke.length, 2, 'what is written is read')
+  c.send({ type: 'end' })
+  await c.closed
+  await waitFor(() => !!entry(mainThreadId))
+  assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['Find a flight'])
+})
+
+test('hung up before a result was heard: it’s in the chat, to read, and is news', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
+  inChat = () => [{ text: 'There is one at ten.' }]
+  const c = await dial(mainThreadId, { hold: true })
+  await c.say('find me a flight')
+  await waitFor(() => text(callOf(c)).includes('assistant: There is one at ten.'))
+  await waitFor(() => !k.s.conversation.isRunning(mainThreadId))
+  assert.equal(own(mainThreadId).flatMap((m) => m.parts.filter((p) => p.type === 'text' && !p.private)).length, 0)
+  c.send({ type: 'end' })
+  await c.closed
+  const toRead = () => own(mainThreadId).filter((m) => m.role === 'assistant' && m.parts.some((p) => p.type === 'text' && !p.private))
+  await waitFor(() => toRead().length > 0)
+  assert.deepEqual(
+    toRead().map((m) => m.parts),
+    [[{ type: 'text', text: 'There is one at ten.' }]],
+  )
+  assert.equal(waiting(k.s, { answers: true }).filter((m) => m.agent.mainThreadId === mainThreadId).length, 1)
+})
+
+test('what they said last leads to work after they hung up: the entry says so, too', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = () => [{ wait: 100 }, hand('Call a cab')]
+  inChat = () => [{ text: 'A cab is coming.' }]
+  const c = await dial(mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  const e = engines.at(-1)!
+  c.send({ type: 'talk', down: true })
+  await waitFor(() => c.has('state', 'hearing'))
+  e.will('call me a cab', 10)
+  c.ws.send(Buffer.alloc(512 * 2 * 10))
+  c.send({ type: 'talk', down: false })
+  c.send({ type: 'end' })
+  await c.closed
+  await waitFor(() => (entry(mainThreadId) as { did?: string[] })?.did?.[0] === 'Call a cab')
+  await waitFor(() => text(mainThreadId).includes('assistant: A cab is coming.'))
+  assert.equal(own(mainThreadId).filter((m) => m.parts.some((p) => p.type === 'call')).length, 1)
+})
+
+test('during a call nothing rings for what comes in its chat; what is still unseen when it ends does', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  const c = await dial(mainThreadId)
+  await c.say('hello there')
+  const news = () => waiting(k.s, { answers: true }).filter((m) => m.agent.mainThreadId === mainThreadId).length
+  k.s.conversation.deliver(mainThreadId, { role: 'assistant', parts: [{ type: 'text', text: 'Your parcel is here.' }], source: 'watch', push: true })
+  await waitFor(() => engines[0].spoke.includes('Your parcel is here.'), 3000, 'it is told in the call')
+  assert.equal(news(), 0)
+  c.send({ type: 'end' })
+  await c.closed
+  assert.equal(news(), 1)
+})
+
+test('igor was killed in the middle of a call: the chat still tells of it', async () => {
+  here()
+  const { id, mainThreadId } = await newAgent(k.s)
+  const call = k.s.threads.createCall(id, mainThreadId).id
+  const empty = k.s.threads.createCall(id, mainThreadId).id
+  k.s.conversation.deliver(call, { role: 'assistant', parts: [{ type: 'text', text: 'Hi.' }], source: 'web' })
+  k.s.voice.start()
+  assert.equal((entry(mainThreadId) as { threadId: string }).threadId, call)
+  assert.equal(k.s.threads.get(empty), null)
+  k.s.voice.start()
+  assert.equal(own(mainThreadId).length, 1, 'once')
 })
 
 test('nothing was said: nothing is in the chat', async () => {
@@ -368,7 +483,7 @@ test('there is one call at a time: a second one takes over, and in the same chat
   const three = await dial(b.mainThreadId)
   await two.closed
   await waitFor(() => three.has('state', 'listening'))
-  assert.equal(lines(a.mainThreadId).length, 1)
+  await waitFor(() => lines(a.mainThreadId).length === 1)
   assert.equal(k.s.voice.status().callIn, b.mainThreadId)
   three.ws.close()
   await waitFor(() => !k.s.voice.busy())
@@ -390,7 +505,7 @@ test('what goes wrong ends the call with words for it', async () => {
   startFails = false
   const c = await dial(mainThreadId)
   await c.say('hello there')
-  await waitFor(() => text(mainThreadId).some((t) => t.startsWith('assistant: You said')))
+  await waitFor(() => text(callOf(c)).some((t) => t.startsWith('assistant: You said')))
   engines.at(-1)!.onGone!('it crashed')
   await c.closed
   assert.match((c.ended() as { why: string }).why, /stopped working/)

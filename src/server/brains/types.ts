@@ -24,6 +24,8 @@ export interface OpenSessionOptions {
   model: string
   effort: Effort
   systemPrompt: string
+  /** a voice call: of the brain's own tools only those that look (no shell, no writing of files) */
+  onlyLooks?: boolean
   /** the agent's tools (igor + connectors + computer), already filtered for this agent */
   tools: ToolDef[]
   /** called whenever the brain reports its session id (store it for resume) */

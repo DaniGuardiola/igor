@@ -23,6 +23,7 @@ import type {
   Takeover,
   Thread,
   ThreadEvent,
+  ThreadKind,
   ToolEffect,
   ToolPolicy,
   ToolWords,
@@ -73,7 +74,7 @@ export interface AgentsService {
   /** the owner edited what the prompt shows outside the settings (AGENTS.md or USER.md in Files): null = every agent */
   promptEdited?(id: string | null): void
   /** full system prompt for a run (base prompt + agent + USER.md + memory index + team + now) */
-  buildSystemPrompt(agent: Agent, opts: { threadKind: 'main' | 'task' }): string
+  buildSystemPrompt(agent: Agent, opts: { threadKind: ThreadKind; /** call: the end of the main chat */ chat?: string }): string
   /** absolute dir of the agent's files (agents/<folder>) */
   dir(agent: Agent): string
 }
@@ -85,6 +86,14 @@ export interface ThreadsService {
   getSession(id: string): { brain: BrainId | null; sessionId: string | null }
   setSession(id: string, brain: BrainId, sessionId: string | null): void
   createTask(agentId: string, title: string, parentThreadId: string | null, from?: Thread['from']): Thread
+  /** where what is said in a voice call goes; its parent is the main chat */
+  createCall(agentId: string, mainThreadId: string): Thread
+  /** nothing was said in it */
+  dropCall(id: string): void
+  /** the ones their chat doesn't tell of: igor was killed in the middle of them */
+  callsWithoutEntry(): Thread[]
+  /** what a message says now, also for who has the chat open */
+  setParts(messageId: string, parts: MessagePart[]): Message
   /** helpers, and the newest run of each schedule and watch; `of`: the last runs of that one */
   listTasks(agentId: string, of?: string): Thread[]
   setStatus(id: string, status: Thread['status']): void
@@ -149,6 +158,8 @@ export interface IncomingMessage {
   externalId?: string
   /** the owner said it in a call: the answer is read aloud */
   spoken?: boolean
+  /** the run it was handed over in (source `call`) */
+  runId?: string
 }
 
 /** Something that should reach the owner outside the web app (Matrix; the Mac app's notices take the pushes). */
@@ -192,8 +203,15 @@ export interface ConversationService {
    * once. One that has begun to work goes on, and hears it on the way: talking over it never undoes anything. Whether it ended one.
    */
   cutIn(threadId: string): boolean
-  /** A call: its brain is started now and stays, so the first answer doesn't wait for that. Returns what ends it. */
-  hold(threadId: string): () => void
+  /**
+   * A call is on: its brain and the one of its main chat are started now and stay, so nothing waits for that. As long as it is, what
+   * the main chat's work for it says is said there. Returns what ends it.
+   */
+  hold(callThreadId: string): () => void
+  /** Something asked for in a call, for its main chat to do. `runId`: the call's turn */
+  handOver(callThreadId: string, runId: string, what: { title: string; brief: string }): Promise<void>
+  /** No more work on what was handed over. Whether there was any */
+  dropHandedOver(callThreadId: string): Promise<boolean>
   isRunning(threadId: string): boolean
   /** is any assistant working, in any thread? */
   anyRunning(): boolean
@@ -429,6 +447,8 @@ export interface VoiceService {
   upgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, phone: string | null): void
   /** a call is on: igor shouldn't be restarted */
   busy(): boolean
+  /** the main chat of the call that is on, and since when (ISO) */
+  on(): { threadId: string; since: string } | null
   start(): void
   stop(): Promise<void>
 }

@@ -324,25 +324,6 @@ test('the fold: words begin with a word. A model with nothing to say may write w
   assert.deepEqual(f.result(), [{ type: 'text', text: 'Yes.\n\nNo.' }])
 })
 
-const SPOKEN = /you're in a voice call/
-
-test('what was said in a call tells the assistant it is heard, and is marked in the chat', async () => {
-  const k = makeServices({ brain: { script: () => [{ text: 'At nine.' }] } })
-  try {
-    const { mainThreadId: t } = await newAgent(k.s)
-    await k.s.conversation.post(t, { text: 'when is it', source: 'web', spoken: true })
-    await idle(k, t)
-    assert.match(k.brain.stats.inputs[0].text, SPOKEN)
-    assert.match(k.brain.stats.inputs[0].text, /\[said in a call · /)
-    assert.deepEqual(list(k, t)[0].parts, [{ type: 'text', text: 'when is it', spoken: true }])
-    await k.s.conversation.post(t, { text: 'and where', source: 'web' })
-    await idle(k, t)
-    assert.doesNotMatch(k.brain.stats.inputs[1].text, SPOKEN)
-  } finally {
-    await k.dispose()
-  }
-})
-
 test('talking over a reply ends it, and what they say is answered next', async () => {
   const k = makeServices({ brain: { chunkDelayMs: 10, script: ({ turn }) => [{ text: turn === 1 ? 'A long story. '.repeat(40) : 'Okay.' }] } })
   try {
@@ -378,7 +359,6 @@ test('talking over one that has begun to work never undoes it', async () => {
     await idle(k, t)
     assert.equal(k.brain.stats.interrupts, 0)
     assert.deepEqual(k.brain.stats.steers, ['for two'])
-    assert.match(k.brain.stats.steerInputs[0].text, SPOKEN)
     assert.equal(runs(t).length, 1)
     assert.ok(said(list(k, t).at(-1)!).includes('All done.'))
     // nothing goes any more: there is nothing to end, and what waits stays
@@ -451,27 +431,6 @@ test('a turn that failed gives back what it had taken along, for the next try', 
     const { inputs } = k.brain.stats
     assert.equal(inputs.length, 2)
     for (const i of inputs) assert.match(i.text, /the blue one[^]*in large/)
-  } finally {
-    await k.dispose()
-  }
-})
-
-test('a call keeps its session, opened before the first turn and only once', async () => {
-  const k = makeServices({ brain: { openDelayMs: 50 }, conversation: { idleCloseMs: 30, maxSessions: 1 } })
-  try {
-    const a = await newAgent(k.s)
-    const b = await newAgent(k.s)
-    const release = k.conversation.hold(a.mainThreadId)
-    await k.s.conversation.post(a.mainThreadId, { text: 'hi', source: 'web', spoken: true })
-    await idle(k, a.mainThreadId)
-    assert.equal(k.brain.stats.opened, 1)
-    await k.s.conversation.post(b.mainThreadId, { text: 'hi', source: 'web' }) // only one may stay open
-    await idle(k, b.mainThreadId)
-    await sleep(80)
-    assert.equal(k.conversation.openSessions(), 1, "the call's is the one that stayed")
-    release()
-    release()
-    await waitFor(() => k.conversation.openSessions() === 0)
   } finally {
     await k.dispose()
   }

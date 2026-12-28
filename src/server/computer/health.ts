@@ -2,7 +2,7 @@
 // 60 s by igor-status; /config/.igor/inventory.json, written daily by igor-inventory), read with
 // one exec each and turned into one calm summary line plus the details. Pure functions here; the
 // computer service does the reading and the actions.
-import type { ComputerHealth, ComputerImageStatus, ComputerStatus, HealthDisk, HealthProcess, HealthSession, InstalledExtra } from '@shared/types'
+import type { ComputerHealth, ComputerImageStatus, ComputerStatus, HealthDisk, HealthProcess, HealthSession, InstalledExtra, ThreadKind } from '@shared/types'
 
 export const STATUS_FILE = '/run/igor/status.json'
 export const INVENTORY_FILE = '/config/.igor/inventory.json'
@@ -112,8 +112,8 @@ export function disksOf(raw: RawStatus): HealthDisk[] {
 
 export interface SessionLookup {
   /** a thread by id, or by a prefix of its id with non-alphanumerics removed (codex names) */
-  thread(id: string): { id: string; agentId: string; title: string; kind: 'main' | 'task' } | null
-  threadByCompactPrefix(prefix: string): { id: string; agentId: string; title: string; kind: 'main' | 'task' } | null
+  thread(id: string): { id: string; agentId: string; title: string; kind: ThreadKind } | null
+  threadByCompactPrefix(prefix: string): { id: string; agentId: string; title: string; kind: ThreadKind } | null
   agentById(id: string): { id: string; name: string } | null
   agentBySlug(slug: string): { id: string; name: string } | null
 }

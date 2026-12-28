@@ -61,7 +61,10 @@ export type CallToServer =
   | { type: 'end' }
 
 export type CallToClient =
-  | { type: 'state'; state: CallState; /** "Searching the web" */ doing: string | null }
+  /** `doing`: "Searching the web", also while they talk about something else */
+  | { type: 'state'; state: CallState; doing: string | null }
+  /** what is said in it is there to read: the call's own thread */
+  | { type: 'thread'; threadId: string }
   /** a clip begins: its audio follows, until `clip-end` */
   | { type: 'clip'; clip: number; text: string }
   | { type: 'clip-end'; clip: number }

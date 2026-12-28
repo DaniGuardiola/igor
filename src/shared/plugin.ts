@@ -35,6 +35,7 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   'file',
   'forget',
   'get',
+  'hand',
   'list',
   'pulled',
   'react',

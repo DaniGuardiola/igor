@@ -6,15 +6,16 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { z } from 'zod'
 import { ALIVE_MS, BACK_MS, callLength, UP_RATE, type CallToClient, type CallToServer, type VoiceStatus } from '@shared/voice'
-import { IgorEvent } from '@shared/types'
+import { IgorEvent, type Message, type MessagePart } from '@shared/types'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
-import { now } from '../db'
 import { logger } from '../log'
 import { isPhone } from '../http/routes/phones'
 import { follow } from '../push'
 import type { Services, VoiceService } from '../services'
-import { Call, type Chat, type Device, type Ended } from './call'
+import { handedIn } from '../threads/calls'
+import { USER_SOURCES } from '../tools/types'
+import { Call, type Chat, type Device, type Ended, type Left } from './call'
 import { sample, startEngine, type Engine } from './engine'
 import { getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
 
@@ -69,7 +70,10 @@ interface Line {
 interface Talk {
   /** from the device that began it, or has it now: only that one may take it up again by itself */
   id: string
+  /** the main chat */
   threadId: string
+  /** the call's own thread: what is said in it */
+  callId: string
   began: number
   hands: 'free' | 'held'
   /** something was said in it */
@@ -213,7 +217,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     else if (on) finish(on, reason, words)
   }
 
-  function finish(talk: Talk, reason: Ended, words: string | null, last?: Promise<unknown>) {
+  function finish(talk: Talk, reason: Ended, words: string | null, left: Left = { last: Promise.resolve(false), unheard: [], heard: null }) {
     if (on !== talk) return
     on = null
     clearTimeout(talk.timer)
@@ -221,16 +225,58 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     talk.unfollow()
     cooling = setTimeout(() => void letEngineGo(), warmMs)
     cooling.unref()
-    const length = callLength((talk.line ? Date.now() : talk.brokenAt) - talk.began)
-    // the chat remembers that there was one
-    const note = () => {
-      if (talk.wasUsed && s.threads.get(talk.threadId)) s.conversation.deliver(talk.threadId, { role: 'system', parts: [{ type: 'text', text: `Voice chat · ${length}` }], source: 'system' })
-    }
-    if (last) void last.then(note)
-    else note()
-    log.info(`a call ended (${talk.line ? reason : 'the line broke'}) after ${length}`)
+    const ms = (talk.line ? Date.now() : talk.brokenAt) - talk.began
+    void left.last.then((isLast) => settle(talk, ms, left, isLast)).catch((e) => log.error('could not note a call', e))
+    log.info(`a call ended (${talk.line ? reason : 'the line broke'}) after ${callLength(ms)}`)
     changed()
     talk.line?.over(reason, words)
+  }
+
+  /** What a call leaves in its chat: that there was one, and what they didn't hear of it any more. */
+  function settle({ callId, threadId, wasUsed }: Talk, ms: number, { unheard, heard }: Left, isTold: boolean) {
+    if (!s.threads.get(callId)) return
+    if (!wasUsed) return s.threads.dropCall(callId)
+    const entry = enter(threadId, callId, ms)
+    for (const id of unheard) put(threadId, id)
+    // the turn that takes what they said last knows that they're gone; one that was answering them doesn't
+    if (heard !== null && !isTold)
+      void s.conversation
+        .post(callId, { text: '', context: heard ? `[Of your last answer they heard only: "${heard}"]` : '[They heard nothing of your last answer.]', source: 'system' })
+        .catch((e) => log.warn('could not tell the assistant that they hung up', e))
+    // what they said last may lead to something, too
+    whenQuiet(callId, () => {
+      const did = handedIn(callId)
+      if (did.length !== entry.did.length && s.threads.findMessage(entry.id)) s.threads.setParts(entry.id, entryOf(callId, ms, did))
+    })
+  }
+
+  const entryOf = (callId: string, ms: number, did: string[]): MessagePart[] => [
+    { type: 'text', text: `Voice chat · ${callLength(ms)}` },
+    { type: 'call', threadId: callId, ms, did },
+  ]
+  function enter(threadId: string, callId: string, ms: number) {
+    const did = handedIn(callId)
+    const { id } = s.conversation.deliver(threadId, { role: 'system', parts: entryOf(callId, ms, did), source: 'system' })
+    return { id, did }
+  }
+
+  /** Something that was said in the call goes in the chat, to read. */
+  function put(threadId: string, messageId: string) {
+    const text = (s.threads.findMessage(messageId)?.parts ?? []).flatMap((p) => (p.type === 'text' ? [{ type: 'text' as const, text: p.text }] : []))
+    if (text.length) s.conversation.deliver(threadId, { role: 'assistant', parts: text, source: 'call', push: true })
+  }
+
+  /** once its last turn is over */
+  function whenQuiet(callId: string, fn: () => void) {
+    const off = bus.on((e) => {
+      if (e.type !== 'thread.changed' || e.threadId !== callId || s.conversation.isRunning(callId)) return
+      off()
+      fn()
+    })
+    if (!s.conversation.isRunning(callId)) {
+      off()
+      fn()
+    }
   }
 
   function broke(talk: Talk, line: Line) {
@@ -244,22 +290,31 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   }
 
   const chatOf = (talk: Talk): Chat => {
-    const { threadId } = talk
+    const { threadId, callId } = talk
     return {
       async say(text, context) {
         talk.wasUsed = true
-        await s.conversation.post(threadId, { text, context, source: 'web', spoken: true })
+        await s.conversation.post(callId, { text, context, source: 'web', spoken: true })
       },
-      cutIn: () => s.conversation.cutIn(threadId),
-      stop: () => s.conversation.interrupt(threadId),
-      isRunning: () => s.conversation.isRunning(threadId),
-      isQuiet: () => s.conversation.isQuiet(threadId),
-      onEvent: (fn) =>
+      cutIn: () => s.conversation.cutIn(callId),
+      stop: async () => void (await Promise.all([s.conversation.interrupt(callId), s.conversation.dropHandedOver(callId)])),
+      isRunning: () => s.conversation.isRunning(callId),
+      onEvent: (fn) => bus.onThread(callId, (ev) => fn(ev.data)),
+      onWork: (fn) =>
         bus.onThread(threadId, (ev) => {
-          fn(ev.data)
-          if (talk.line && ev.type === 'CUSTOM' && (ev.data.name === IgorEvent.message || ev.data.name === IgorEvent.sent)) s.threads.markRead(threadId, now())
+          const m = ev.data.value as Message
+          if (ev.type === 'CUSTOM' && (ev.data.name === IgorEvent.message || ev.data.name === IgorEvent.sent)) tellNews(talk, m)
+          else fn(ev.data, ev.runId)
         }),
+      put: (messageId) => put(threadId, messageId),
     }
+  }
+
+  /** What the assistant sent them by itself meanwhile (a reminder, what a helper found) is said in the call, too. Answers to what they wrote are not. */
+  function tellNews(talk: Talk, m: Message) {
+    if (m.role !== 'assistant' || USER_SOURCES.has(m.source) || m.taskId === talk.callId) return
+    const parts = m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [{ type: 'text' as const, text: p.text }] : []))
+    if (parts.length) s.conversation.deliver(talk.callId, { role: 'assistant', parts, source: m.source })
   }
 
   const deviceOf = (line: Line): Device => ({
@@ -277,7 +332,8 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     // it dials again by itself, maybe hours later, with nobody there: only while the call is still its own
     if (m.again && on?.id !== m.call) return on ? no('moved', 'The call goes on somewhere else.') : no('hung-up', 'The call is over.')
     if (!isReady()) return no('failed', 'Calls are off. Turn them on in Settings, under Calls.')
-    if (s.threads.get(threadId)?.kind !== 'main') return no('failed', 'This chat is gone.')
+    const main = s.threads.get(threadId)
+    if (main?.kind !== 'main') return no('failed', 'This chat is gone.')
     if (on?.threadId === threadId) {
       const talk = on
       const before = talk.line
@@ -289,15 +345,16 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       talk.early = talk.early.filter(Buffer.isBuffer)
       if (talk.call) talk.call.back(deviceOf(line), hands)
       else line.send({ type: 'state', state: 'starting', doing: null })
-      // what was written meanwhile is said now
-      s.threads.markRead(threadId, now())
+      line.send({ type: 'thread', threadId: talk.callId })
       changed()
       return talk
     }
     end('moved', 'The call goes on somewhere else.')
+    const callId = s.threads.createCall(main.agentId, threadId).id
     const talk: Talk = {
       id: m.call,
       threadId,
+      callId,
       began: Date.now(),
       hands,
       wasUsed: false,
@@ -306,12 +363,13 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       call: null,
       early: [],
       heard: 0,
-      letGo: s.conversation.hold(threadId),
+      letGo: s.conversation.hold(callId),
       unfollow: follow(threadId),
     }
     on = talk
     changed()
     line.send({ type: 'state', state: 'starting', doing: null })
+    line.send({ type: 'thread', threadId: callId })
     void answer(talk)
     return talk
   }
@@ -327,7 +385,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     }
     if (on !== talk) return
     const nobody: Device = { send() {}, audio() {} }
-    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), { hands: talk.hands, onEnd: (reason, words, last) => finish(talk, reason, words, last) })
+    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), { hands: talk.hands, onEnd: (reason, words, left) => finish(talk, reason, words, left) })
     for (const m of talk.early.splice(0)) take(talk, m)
     if (!talk.line) talk.call.away()
   }
@@ -421,7 +479,14 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     sample: sampleOf,
     upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer, phone: string | null) => wss.handleUpgrade(req, socket, head, (ws) => connected(ws, phone)),
     busy: () => on !== null,
+    on: () => on && { threadId: on.threadId, since: new Date(on.began).toISOString() },
     start() {
+      // igor was killed in the middle of these
+      for (const { id, parentThreadId, createdAt } of s.threads.callsWithoutEntry()) {
+        const last = s.threads.messages(id, { limit: 1 }).messages.at(-1)
+        if (last) enter(parentThreadId!, id, Date.parse(last.createdAt) - Date.parse(createdAt))
+        else s.threads.dropCall(id)
+      }
       // the folder is there from the moment they turn it on: igor was stopped meanwhile, or needs newer models
       if (fs.existsSync(dir)) turnOn()
     },

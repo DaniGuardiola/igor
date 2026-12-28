@@ -34,13 +34,16 @@ const UNASKED = `CASE m.role
                 AND o.created_at BETWEEN r.started_at AND m.created_at))
   END`
 
+/** that there was a call they know */
+const IS_NEWS = `m.parts NOT LIKE '%"type":"call"%'`
+
 /** Unread in the chats, newest first. */
 function unread(answers: boolean): Row[] {
   return getDb()
     .prepare(
       `SELECT m.id, t.agent_id, m.role, m.parts, r.error, m.created_at
          FROM thread t JOIN message m ON m.thread_id = t.id LEFT JOIN run r ON r.id = m.run_id
-        WHERE t.kind = 'main' AND m.created_at > COALESCE(t.read_at, '') AND ${IS_VISIBLE} AND ${answers ? `m.role <> 'user'` : UNASKED}
+        WHERE t.kind = 'main' AND ${IS_NEWS} AND m.created_at > COALESCE(t.read_at, '') AND ${IS_VISIBLE} AND ${answers ? `m.role <> 'user'` : UNASKED}
         ORDER BY m.created_at DESC LIMIT 200`,
     )
     .all() as unknown as Row[]
@@ -92,10 +95,13 @@ export function waiting(s: Services, { answers }: { answers: boolean }): Waiting
   /** each assistant's problems by their cause: ten tasks that fail for one reason are one notice, the first */
   const causes = new Map<string, string>()
   const rows = unread(answers)
+  const call = s.voice.on()
   for (const r of rows) if (r.role === 'system' && r.error) causes.set(`${r.agent_id} ${r.error}`, r.id)
   const messages = rows.flatMap((r): WaitingMessage[] => {
     const agent = agents.get(r.agent_id)
     const parts = JSON.parse(r.parts) as MessagePart[]
+    // on the phone they hear that it's there; what they still haven't seen when they hang up is news then
+    if (call && agent?.mainThreadId === call.threadId && r.created_at >= call.since) return []
     if (!agent || isOver(parts) || (r.role === 'system' && r.error && causes.get(`${r.agent_id} ${r.error}`) !== r.id)) return []
     return [{ kind: 'message', id: r.id, agent, parts, at: r.created_at }]
   })

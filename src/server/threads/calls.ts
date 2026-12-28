@@ -1,0 +1,120 @@
+// A call and the main chat it belongs to are two conversations of one assistant: each is told what was said in the other since its
+// last turn. docs/architecture.md, "Calls".
+import type { Message, MessagePart } from '@shared/types'
+import { getDb, kvDelete, kvGet, kvSet } from '../db'
+import { recentMessages } from '../brains/history'
+import { ownerTimezone } from '../owner'
+import type { Services } from '../services'
+import { shortDay, localParts } from '../scheduler/time'
+import { clip, visibleText } from './visible'
+
+type Threads = Pick<Services, 'threads'>
+
+/** What one turn is told of the other conversation. */
+export interface Told {
+  text: string
+  /** the turn didn't come to reading it: the next one is told */
+  undo(): void
+}
+const NOTHING: Told = { text: '', undo() {} }
+
+/** … at most: `recall` finds the rest */
+const MOST = 8_000
+/** of the chat, for a call that begins */
+const BEFORE = 14_000
+
+const key = (threadId: string) => `call.told.${threadId}`
+export const forgetTold = (threadId: string) => kvDelete(key(threadId))
+
+/** The end of it, whole lines. */
+function lastOf(lines: string[], most: number): string[] {
+  let left = most
+  const from = lines.findLastIndex((l) => (left -= l.length + 1) < 0) + 1
+  return from ? ['(what came before is left out: recall finds it)', ...lines.slice(from)] : lines
+}
+
+const files = (parts: MessagePart[]) => parts.flatMap((p) => (p.type === 'file' ? [`[file: ${p.name}]`] : []))
+const said = (m: Message) => [m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' '), ...files(m.parts)].filter(Boolean).join(' ').trim()
+
+/** Said in calls of this main chat after a time. What the chat's own work had said there it knows. */
+function linesOfCalls(s: Threads, mainThreadId: string, after: string): { lines: string[]; at: string } {
+  const rows = getDb()
+    .prepare(
+      `SELECT m.id FROM thread t JOIN message m ON m.thread_id = t.id
+        WHERE t.parent_thread_id = ? AND t.kind = 'call' AND m.created_at > ? AND (m.role = 'user' OR (m.role = 'assistant' AND m.source <> 'call'))
+        ORDER BY m.created_at, m.rowid`,
+    )
+    .all(mainThreadId, after) as { id: string }[]
+  const all = rows.map((r) => s.threads.findMessage(r.id)!)
+  return { lines: all.flatMap((m) => (said(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${said(m)}`] : [])), at: all.at(-1)?.createdAt ?? after }
+}
+
+/** For a turn in the main chat: what was said in its calls since the one before. `isOn`: there is one now */
+export function saidInCall(s: Threads, mainThreadId: string, isOn: boolean): Told {
+  const before = kvGet<string>(key(mainThreadId)) ?? ''
+  const { lines, at } = linesOfCalls(s, mainThreadId, before)
+  if (!lines.length) return NOTHING
+  kvSet(key(mainThreadId), at)
+  const text = [
+    `[igor · said in your voice call with them since your last turn here. What you handed over from it comes, or came, as a message of its own]`,
+    ...lastOf(lines, MOST),
+    `[igor · ${isOn ? 'the call goes on' : 'that call is over'}]`,
+  ].join('\n')
+  return { text, undo: () => kvSet(key(mainThreadId), before) }
+}
+
+/** The end of the main chat, for the prompt of a call. What comes in it later is told by `inChat`. */
+export function chatBefore(s: Threads, mainThreadId: string, callThreadId: string): string {
+  const zone = ownerTimezone()
+  const when = (at: string) => `${shortDay(new Date(at), zone)} ${localParts(new Date(at), zone).time}`
+  const all = recentMessages(s.threads, mainThreadId, { forCall: true })
+  if (!kvGet(key(callThreadId))) kvSet(key(callThreadId), s.threads.messages(mainThreadId, { limit: 1 }).messages.at(-1)?.createdAt ?? new Date(0).toISOString())
+  return lastOf(
+    all.map((m) => `(${when(m.at)}) ${m.isCall ? '' : m.role === 'user' ? 'Them: ' : 'You: '}${m.text}`),
+    BEFORE,
+  ).join('\n\n')
+}
+
+/** For a turn in a call: what was written in the chat since the one before, and what they were told there by the work that goes on in it. */
+export function inChat(s: Threads, callThreadId: string, mainThreadId: string): Told {
+  const before = kvGet<string>(key(callThreadId)) ?? ''
+  const told = s.threads.messages(callThreadId, { after: before, limit: 200 }).messages.filter((m) => m.role === 'assistant' && !m.runId)
+  const heard = new Set(told.map((m) => visibleText(m.parts)))
+  const chat = s.threads
+    .messages(mainThreadId, { after: before, limit: 200 })
+    // what it sent there itself it knows
+    .messages.filter((m) => m.taskId !== callThreadId && !m.fromAgent && (visibleText(m.parts) || files(m.parts).length) && !heard.has(visibleText(m.parts)))
+  const lines = [
+    ...told.map((m) => ({ at: m.createdAt, text: `You told them, here in the call: ${said(m)}` })),
+    ...chat.map((m) => ({
+      at: m.createdAt,
+      text: `${m.role === 'user' ? 'They wrote in the chat' : m.role === 'assistant' ? 'You wrote in the chat' : 'igor wrote in the chat'}: ${clip([visibleText(m.parts), ...files(m.parts)].filter(Boolean).join(' '), 2_000)}`,
+    })),
+  ].sort((a, b) => a.at.localeCompare(b.at))
+  if (!lines.length) return NOTHING
+  kvSet(key(callThreadId), lines.at(-1)!.at)
+  return {
+    text: [
+      '[igor · since they last spoke]',
+      ...lastOf(
+        lines.map((l) => l.text),
+        MOST,
+      ),
+    ].join('\n'),
+    undo: () => kvSet(key(callThreadId), before),
+  }
+}
+
+// ── what is handed over ─────────────────────────────────────────────────────
+
+/** what the main chat reads of it */
+export const handedOver = (title: string, brief: string) => `“${title.replace(/[“”\n]/g, ' ').trim()}”\n${brief}`
+export const titleOf = (m: Pick<Message, 'context'>) => /^“([^”]*)”/.exec(m.context ?? '')?.[1] ?? ''
+
+/** … in this call, oldest first */
+export function handedIn(callThreadId: string): string[] {
+  const rows = getDb()
+    .prepare(`SELECT m.context FROM run r JOIN message m ON m.run_id = r.id WHERE r.thread_id = ? AND m.source = 'call' AND m.thread_id <> r.thread_id ORDER BY m.created_at, m.rowid`)
+    .all(callThreadId) as { context: string | null }[]
+  return [...new Set(rows.map(titleOf).filter(Boolean))]
+}

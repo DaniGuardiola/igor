@@ -12,6 +12,7 @@ import { claudeDefaultModel } from '../brains/claude'
 import { paths, settings, writeAtomic } from '../config'
 import { workspaceDir } from '../computer/docker'
 import { getDb, kvDelete, kvGet, kvSet, now, tx } from '../db'
+import { forgetTold } from '../threads/calls'
 import { forgetReactions } from '../threads/reactions'
 import { logger } from '../log'
 import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
@@ -765,6 +766,7 @@ export function createAgents(s: Services): AgentsService {
           d.prepare('DELETE FROM event WHERE thread_id = ?').run(t)
           d.prepare('DELETE FROM run WHERE thread_id = ?').run(t)
           forgetReactions(t)
+          forgetTold(t)
         }
         d.prepare('DELETE FROM agent WHERE id = ?').run(id) // cascades threads, messages, schedules, watches, todos, aliases
       })
@@ -812,7 +814,7 @@ export function createAgents(s: Services): AgentsService {
 
     buildSystemPrompt(agent, opts) {
       const base = prompt('base.md')
-      const threadRules = prompt(opts.threadKind === 'main' ? 'main-thread.md' : 'task-thread.md')
+      const threadRules = prompt(`${opts.threadKind}-thread.md`)
       const owner = ownerName()
       const vars: Record<string, string> = {
         agent_name: agent.name,
@@ -830,9 +832,12 @@ export function createAgents(s: Services): AgentsService {
         // the rules have slots of their own (filled first: fill() doesn't re-scan inserted text)
         thread_rules: fill(threadRules, { owner_name: owner, agent_name: agent.name }).trim(),
       }
-      return fill(base, vars)
-        .replace(/\n{3,}/g, '\n\n')
-        .trim()
+      const before = opts.chat ? `\n\n<chat>\nThe end of your main chat with ${owner}, before this call:\n\n${opts.chat}\n</chat>` : ''
+      return (
+        fill(base, vars)
+          .replace(/\n{3,}/g, '\n\n')
+          .trim() + before
+      )
     },
 
     dir(agent) {
