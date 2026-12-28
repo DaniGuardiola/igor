@@ -33,14 +33,18 @@ const EAR = path.join(paths.repo, IS_APP ? 'voice/ear.mjs' : 'src/server/voice/e
 const START_MS = 60_000
 
 /** Both programs only get to their own files and to igor: they're native code, and what is said in a call is private. */
-const sandbox = (...theirs: string[]) => `(version 1)
+const sandbox = (theirs: string[], more = '') => `(version 1)
 (allow default)
 (deny network-outbound)
 (deny file-write*)
 (allow file-write* (literal "/dev/null"))
 (deny file-read* (subpath ${JSON.stringify(fs.realpathSync(paths.home))}))
 ${theirs.map((f) => `(allow file-read* (subpath ${JSON.stringify(fs.realpathSync(f))}))`).join('\n')}
+${more}
 (allow file-read-metadata)`
+
+/** What the graphics chip runs is compiled once and kept by macOS: 3 s of every start without it. */
+const METAL_CACHE = '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/C/([^/]+/)?com\\.apple\\.metal(fe)?(/|$)"))'
 
 const freePort = () =>
   new Promise<number>((ok, no) => {
@@ -88,7 +92,9 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
   const SANDBOX = '/usr/bin/sandbox-exec'
   // Bun would keep what it compiled in a folder it can't write to
   const ear = hears
-    ? start('hearing', SANDBOX, ['-p', sandbox(pack, EAR, process.execPath), process.execPath, ...BUN_FLAGS, EAR, pack], ['pipe', 'pipe', 'pipe'], { BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' })
+    ? start('hearing', SANDBOX, ['-p', sandbox([pack, EAR, process.execPath], METAL_CACHE), process.execPath, ...BUN_FLAGS, EAR, pack], ['pipe', 'pipe', 'pipe'], {
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
+      })
     : null
   // what it prints has the words it speaks in it, so nobody reads it
   start(
@@ -96,7 +102,7 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
     SANDBOX,
     [
       '-p',
-      sandbox(pack),
+      sandbox([pack]),
       path.join(pack, 'pocket/pocket-tts'),
       'serve',
       '--config',
