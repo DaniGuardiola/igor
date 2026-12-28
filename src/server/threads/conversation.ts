@@ -246,6 +246,8 @@ const forCalls = (isAsked: boolean) => {
 const CALL_EFFORT: Effort = 'low'
 /** a call's session is of no use once it's over and its last turn is */
 const CALL_IDLE_MS = 20_000
+/** in a turn that also answers what they typed, a text longer than this is meant to be read */
+const SPOKEN = 400
 const STOPPED_IN_CALL =
   '[igor · in the call they said to stop, so your last turn ended there: do no more of what was handed over from it. Go on only with what else you were given here, and say nothing twice.]'
 const HUNG_UP =
@@ -940,7 +942,7 @@ export function createConversation(
     const call = live.forCall && !live.interrupted && callIn(thread.id)
     if (!call) return
     const texts = live.fold.texts()
-    const fresh = texts.map((t, i) => t.slice(live.told[i] ?? 0).trim()).filter(Boolean)
+    const fresh = texts.map((t, i) => t.slice(live.told[i] ?? 0).trim()).filter((t) => t && (!live.ownerInput || t.length <= SPOKEN))
     live.told = texts.map((t) => t.length)
     if (!fresh.length) return
     const { id } = deliver(call, { role: 'assistant', parts: fresh.map((text) => ({ type: 'text', text })), source: 'call' })

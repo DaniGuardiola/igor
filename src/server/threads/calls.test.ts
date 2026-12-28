@@ -519,6 +519,29 @@ test('what they had heard in the call before they wrote into that turn isn’t s
   }
 })
 
+test('handed over while it answers what they typed: a long answer is only written', async () => {
+  const long = 'This is a sentence to be read. '.repeat(30).trim()
+  const c = await phone(
+    () => [hand('Call a cab')],
+    () => [{ tool: 'get_time' }, { wait: 150 }, { text: long }, { tool: 'get_time' }, { text: 'The cab is coming.' }],
+    { brain: { answerSteers: false } },
+  )
+  const { k, main, call } = c
+  try {
+    await c.types('summarise this')
+    await waitFor(() => used(k, main) === 1)
+    await c.says('call a cab')
+    await quiet(k, call, main)
+    assert.deepEqual(
+      seen(k, call).filter((l) => l.startsWith('assistant')),
+      ['assistant: The cab is coming.'],
+    )
+    assert.ok(seen(k, main).includes(`assistant: ${long}`))
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('what nobody asked for has a turn of its own: it asks first, and what they did ask for doesn’t have to', async () => {
   for (const isTyped of [true, false]) {
     const did: string[] = []

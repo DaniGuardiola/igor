@@ -490,7 +490,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   approvals are what they are for a written message, and their cards are in the chat. Not so when a turn that igor began after they hung
   up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. While the
   call is on, each text it writes is a message in the call, said as soon as nobody is speaking, and private in the chat. Once the call is
-  over, it's a reply in the chat like any other. What goes on after the owner helped with it on the computer is still the call's.
+  over, it's a reply in the chat like any other. When the turn also answers something they typed, only its short texts are said.
+  What goes on after the owner helped with it on the computer is still the call's.
 - **"Stop"** ends the chat's turn at once when something from the call is done in it, because a brain may read a note only after its work.
   What else that turn was given, such as a message the owner had typed, begins again in a turn of its own. What was stopped has
   `waits = -1`, so nothing takes it up again.
