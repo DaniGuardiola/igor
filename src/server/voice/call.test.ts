@@ -52,6 +52,16 @@ test('a pause in the middle of a sentence is waited out, and both halves are one
   )
 })
 
+test('a microphone that stops sending in the middle of it doesn’t keep what they said', async () => {
+  const k = pretendCall()
+  await k.say('when is the train?')
+  k.call.mic(Buffer.alloc(1024))
+  await k.pass(1_000, () => {})
+  assert.equal(k.state(), 'hearing')
+  await k.pass(2_000, () => {})
+  assert.deepEqual(k.chat.said, [{ text: 'when is the train?' }])
+})
+
 test('going on after it was passed on ends the answer to the first half', async () => {
   const k = pretendCall()
   await k.say('book a table.')

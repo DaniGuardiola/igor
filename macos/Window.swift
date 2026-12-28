@@ -502,7 +502,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     }
 
     func webView(_ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        // voice notes; macOS asks the person itself the first time. Never for what the computer shows.
+        // voice notes and calls; macOS asks the person itself the first time. Never for what the computer shows.
         // When the person said no, the page gets to know and says what to do about it.
         let blocked = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio))
         decisionHandler(type == .microphone && isIgor(origin) && frame.isMainFrame && !blocked ? .grant : .deny)

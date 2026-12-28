@@ -44,7 +44,7 @@ info = dict(
     # starts without a Dock icon, which comes and goes with the window
     LSUIElement=True, NSHighResolutionCapable=True, NSPrincipalClass='NSApplication',
     NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True),
-    NSMicrophoneUsageDescription='igor listens only while you record a voice note.',
+    NSMicrophoneUsageDescription='igor listens only while you record a voice note or are in a call with an assistant.',
     NSLocalNetworkUsageDescription='Some plugins talk to programs and devices on your network, and the igor you connect to may be there.',
     NSHumanReadableCopyright='MIT license. Free and open source.',
 )

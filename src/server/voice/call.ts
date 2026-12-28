@@ -39,6 +39,8 @@ export type Ended = Extract<CallToClient, { type: 'ended' }>['reason']
 
 /** Nobody says anything for this long, and nothing is being done: they have left. */
 const LEFT_MS = 10 * 60_000
+/** The device sends no sound for this long, not even silence. */
+const DEAF_MS = 1_500
 /** It began to work and hasn't said a word: igor says what it does. (It's told to say so itself, and mostly does.) */
 const WORDLESS_MS = 800
 /** nothing at all yet, not even work */
@@ -98,6 +100,7 @@ export class Call {
   private asking = 0
   private cancelPending = () => {}
   private cancelPeek = () => {}
+  private cancelDeaf = () => {}
 
   // ── what is said to them ──
   private sentences = new Sentences()
@@ -165,7 +168,11 @@ export class Call {
   // ── from the device ──────────────────────────────────────────────────────
 
   mic(pcm: Buffer) {
-    if (!this.isOver) this.engine.hear(pcm)
+    if (this.isOver) return
+    this.engine.hear(pcm)
+    // a microphone that stops sending says nothing, not even that they're done
+    this.cancelDeaf()
+    this.cancelDeaf = this.after(DEAF_MS, () => this.mute(true))
   }
 
   setHands(hands: 'free' | 'held') {
@@ -232,6 +239,7 @@ export class Call {
     this.isOver = true
     this.cancelPending()
     this.cancelPeek()
+    this.cancelDeaf()
     this.offEvents()
     this.engine.onSpeech = null
     this.making?.abort()
