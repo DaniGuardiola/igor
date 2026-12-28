@@ -1,5 +1,6 @@
 import { formatHex } from 'culori'
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { createAudioPlayer, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio'
+import { File, Paths } from 'expo-file-system'
 import { Image as ExpoImage } from 'expo-image'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Pressable, Text as RNText, View as RNView, type ViewInstance } from 'react-native'
@@ -7,6 +8,8 @@ import { Path, Svg } from 'react-native-svg'
 import { useUniwind, withUniwind } from 'uniwind'
 import { whenBack } from '@client/connection'
 import { cn, formatDuration, hueOf, initials } from '@client/format'
+import { host } from '@client/host'
+import { send } from '@client/send'
 import { LOGOS } from '@screens/logos'
 import type { BrainId } from '@shared/types'
 import { Gallery, openPictures, ratios } from '../chat/viewer'
@@ -122,6 +125,23 @@ export function Sound({ src, name }: { src: string; name: string }) {
       </RNView>
     </Pressable>
   )
+}
+
+let playing: AudioPlayer | null = null
+let plays = 0
+/** Plays a short sound of igor's, once; the one before stops. */
+export async function play(url: string) {
+  const my = ++plays
+  playing?.remove()
+  playing = null
+  const res = await send(url.replace(host.address, ''))
+  if (!res.ok) throw new Error('Couldn’t play it.')
+  const sound = await res.arrayBuffer()
+  if (my !== plays) return
+  const file = new File(Paths.cache, 'sound')
+  file.write(new Uint8Array(sound))
+  playing = createAudioPlayer(file.uri)
+  playing.play()
 }
 
 const STATUS = { working: { tone: 'brand', label: 'Working' }, approval: { tone: 'warning', label: 'Needs your OK' }, hands: { tone: 'warning', label: 'Needs you' } } as const

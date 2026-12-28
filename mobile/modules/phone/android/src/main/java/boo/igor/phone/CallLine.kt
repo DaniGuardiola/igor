@@ -1,0 +1,179 @@
+package boo.igor.phone
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+
+/**
+ * A call: the microphone and the assistant's voice, over a WebSocket to igor (src/shared/voice.ts; the browser's is
+ * src/web/lib/call-line.ts). All of it is here and not in JavaScript, whose timers stand still while the app is in the back.
+ * `hello`: what it says first, each time it gets through. `tell`: what the app hears of it. Throws when there's no microphone.
+ */
+internal class CallLine(private val context: Context, val who: Contact, @Volatile var hello: String, private val tell: (event: String, what: String) -> Unit) {
+  val since = System.currentTimeMillis()
+  private val address = Igor.address(context)!!
+  private val main = Handler(Looper.getMainLooper())
+  private val again = Runnable { dial() }
+  private var ws: WebSocket? = null
+  @Volatile private var isThrough = false
+  @Volatile private var isMuted = false
+  /** when the line broke; 0: it didn't */
+  private var brokenAt = 0L
+  @Volatile private var isOver = false
+  /** all of what's below is there, so that it can be closed */
+  private var isWhole = false
+  /** why it was over before that: the sound and the microphone have threads of their own */
+  private var lostEarly: String? = null
+
+  private val audio = CallAudio(context) { lose("The call ended: something else on the phone needed the sound.") }
+  private val voice = CallVoice { clip, ms, isOver -> send(JSONObject().put("type", "played").put("clip", clip).put("ms", ms).put("over", isOver).toString()) }
+  private val mic = try {
+    CallMic({ if (isThrough && !isMuted) ws?.send(it.toByteString()) }, { lose("The microphone is gone.") })
+  } catch (e: Exception) {
+    voice.close()
+    audio.close()
+    throw e
+  }
+  // for the tries to get back, with the screen off. No call is that long: a lock without an end is one too many
+  private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "igor:call").apply {
+    setReferenceCounted(false)
+    acquire(4 * 60 * 60_000L)
+  }
+
+  init {
+    synchronized(this) {
+      isWhole = true
+      try {
+        lostEarly?.let { error(it) }
+        CallService.start(context, this)
+      } catch (e: Exception) {
+        close()
+        throw e
+      }
+      dial()
+    }
+  }
+
+  @Synchronized
+  private fun dial() {
+    if (isOver) return
+    val request = Request.Builder().url(address + PATH)
+    Igor.headers(context, address).forEach(request::header)
+    ws = http.newWebSocket(request.build(), object : WebSocketListener() {
+      override fun onOpen(webSocket: WebSocket, response: Response) {
+        synchronized(this@CallLine) {
+          if (isOver || ws !== webSocket) return
+          brokenAt = 0
+          webSocket.send(hello)
+          if (isMuted) webSocket.send("""{"type":"mute","on":true}""")
+          isThrough = true
+        }
+      }
+
+      override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+        if (isOver || ws !== webSocket) return
+        val data = bytes.asByteBuffer().order(ByteOrder.LITTLE_ENDIAN)
+        val clip = data.int.toLong() and 0xffffffffL
+        voice.add(clip, ShortArray(data.remaining() / 2).also { data.asShortBuffer().get(it) })
+      }
+
+      override fun onMessage(webSocket: WebSocket, text: String) {
+        if (isOver || ws !== webSocket) return
+        val m = JSONObject(text)
+        when (m.getString("type")) {
+          "clip-end" -> voice.whole(m.getLong("clip"))
+          "duck" -> voice.duck(m.getBoolean("on"))
+          "hush" -> voice.hush(m.getLong("upTo"))
+          "taken" -> voice.tick()
+          "ended" -> end("message", text)
+          else -> tell("message", text)
+        }
+      }
+
+      override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+        webSocket.close(1000, null)
+        broke(webSocket)
+      }
+
+      override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = broke(webSocket)
+    })
+  }
+
+  @Synchronized
+  private fun broke(which: WebSocket) {
+    if (isOver || ws !== which) return
+    ws = null
+    isThrough = false
+    val now = SystemClock.elapsedRealtime()
+    if (brokenAt == 0L) brokenAt = now
+    if (now - brokenAt > BACK_MS) return lose("The connection to igor was lost.")
+    voice.clear()
+    tell("broken", "")
+    main.postDelayed(again, minOf(2_000, 250 + (now - brokenAt) / 2))
+  }
+
+  fun send(text: String) {
+    if (isThrough) ws?.send(text)
+  }
+
+  /** The microphone stays on, and nothing of it leaves the phone. */
+  fun mute(on: Boolean) {
+    isMuted = on
+  }
+
+  fun loudness(): Double = mic.peak.also { mic.peak = 0.0 }
+
+  /** The button in the notification. */
+  fun hangUp() = end("hungUp", "")
+
+  /** It's no use any more, and why. */
+  fun lose(why: String) = end("lost", why)
+
+  @Synchronized
+  private fun end(event: String, what: String) {
+    if (isOver) return
+    if (!isWhole) {
+      lostEarly = what
+      return
+    }
+    // or igor waits for this phone to come back
+    send("""{"type":"end"}""")
+    tell(event, what)
+    close()
+  }
+
+  @Synchronized
+  fun close() {
+    if (isOver) return
+    isOver = true
+    isThrough = false
+    main.removeCallbacks(again)
+    // what was sent before still goes out
+    ws?.close(1000, null)
+    mic.close()
+    voice.close()
+    audio.close()
+    awake.release()
+    CallService.stop(context, this)
+  }
+
+  private companion object {
+    const val PATH = "/api/voice/call"
+    /** igor keeps a call for this long when its line breaks */
+    const val BACK_MS = 20_000L
+
+    val http by lazy { OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).pingInterval(10, TimeUnit.SECONDS).build() }
+  }
+}

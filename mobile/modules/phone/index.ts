@@ -67,3 +67,32 @@ export const Voice = requireNativeModule<{
   /** where the recording is; null when there's nothing in it */
   stop(): Promise<string | null>
 }>('Voice')
+
+interface Told {
+  what: string
+}
+
+/** A call with an assistant: microphone, voice and line, also while the app is in the back (src/call-line.ts). One at a time. */
+export const Call = requireNativeModule<
+  InstanceType<
+    typeof NativeModule<{
+      /** `what`: what igor said (CallToClient), as JSON; sound isn't told */
+      message(e: Told): void
+      /** the line broke, and it's trying again */
+      broken(): void
+      /** it's over, and why */
+      lost(e: Told): void
+      /** ended in its notification */
+      hungUp(): void
+    }>
+  > & {
+    /** `hello`: what it says to igor first, now and after each break. Fails without a microphone. */
+    open(who: { name: string; avatar: string | null; folder: string; path: string }, hello: string): Promise<void>
+    hello(hello: string): void
+    send(message: string): void
+    mute(on: boolean): void
+    /** 0 to 1, since the last time it was asked */
+    loudness(): number
+    close(): void
+  }
+>('Call')

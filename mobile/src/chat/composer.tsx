@@ -1,15 +1,18 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useIsFocused } from 'expo-router'
 import { findNodeHandle, TextInput, View, type TextInputInstance } from 'react-native'
 import Reanimated, { LinearTransition, ZoomIn } from 'react-native-reanimated'
 import { withUniwind } from 'uniwind'
+import { useCall } from '@client/call'
 import { useConnection } from '@client/connection'
 import { readDraft, writeDraft, type Draft } from '@client/draft'
 import { letGo, withResult, type KeptFile } from '@client/kept'
 import { useVoiceNotes } from '@client/queries'
 import { joinWords, oneLine } from '@client/reply'
+import { CallBar } from '@screens/chat/call-bar'
 import type { ReplyPart } from '@shared/types'
 import { Appear, Button, Confirm, go, haptic, Text } from '@ui'
-import { ArrowUp, Mic, Square, X } from '@ui/icons'
+import { ArrowUp, AudioLines, Mic, Square, X } from '@ui/icons'
 import { Files } from '../../modules/phone'
 import { asKept, leftPhoto } from '../files'
 import { AttachButton, Strip, useBringing } from './attach'
@@ -30,6 +33,8 @@ interface ComposerProps {
   placeholder: string
   onSend: (text: string, files: KeptFile[], reply: ReplyPart | null) => void
   onStop: () => void
+  /** talks with them; undefined: that can't be done now */
+  onCall?: () => void
   ref?: Ref<ComposerHandle>
 }
 
@@ -49,7 +54,7 @@ const Moving = withUniwind(Reanimated.View)
 const Stop = ({ color }: { color?: string }) => <Square size={14} color={color} fill={color} />
 
 /** Where the owner writes. What's in it stays on this phone until it's sent. */
-export function Composer({ threadId, agentName, running, placeholder, onSend, onStop, ref }: ComposerProps) {
+export function Composer({ threadId, agentName, running, placeholder, onSend, onStop, onCall, ref }: ComposerProps) {
   const [draft, setDraft] = useState(() => readDraft(threadId))
   const { text, files, reply } = draft
   const [stopping, setStopping] = useState(false)
@@ -129,6 +134,9 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
     else put(threadId, '', [note])
   }
 
+  // the microphone is the call's
+  const isCalling = !!useCall()
+
   const canSend = !!text.trim() || files.length > 0
   const sendWith = (more: KeptFile[]) => {
     onSend(text.trim(), [...files, ...more], reply)
@@ -147,6 +155,8 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
   }
   return (
     <Moving layout={LinearTransition.duration(180)} className="rounded-[26px] border border-border-strong/70 bg-card shadow-float">
+      {/* a page over this one shows that there's a call itself */}
+      {useIsFocused() ? <CallBar threadId={threadId} /> : null}
       {reply ? (
         <Appear className="flex-row items-center gap-2 pt-2.5 pr-2 pl-4">
           <View className="min-w-0 flex-1 border-l-2 border-border-strong pl-2.5">
@@ -179,7 +189,8 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
           className="max-h-48 min-h-[52px] flex-1 px-2 py-3 font-sans text-[16px] text-foreground"
         />
         <View className="flex-row gap-1 p-[7px]">
-          {canSend ? null : <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={Mic} label="Record a voice note" onPress={() => void record()} />}
+          {canSend || isCalling ? null : <Button variant={running || onCall ? 'quiet' : 'primary'} size="icon" icon={Mic} label="Record a voice note" onPress={() => void record()} />}
+          {onCall && !canSend ? <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={AudioLines} label={`Talk with ${agentName}`} onPress={onCall} /> : null}
           {running ? <Button variant={canSend ? 'secondary' : 'primary'} size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} /> : null}
           {canSend ? (
             <Moving key="send" entering={ZoomIn.duration(140)}>

@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- a call: it goes on with the screen off, and its sound is a phone call's -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <application android:dataExtractionRules="@xml/stay_here">
     <!-- Nobody else may tell the app that something came, or answer in the owner's name. -->
     <receiver android:name=".PushReceiver" android:exported="false">
@@ -13,6 +19,7 @@
       </intent-filter>
     </receiver>
     <receiver android:name=".AnswerReceiver" android:exported="false" />
+    <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />
     <!-- for push services that are another app -->
     <receiver android:name="org.unifiedpush.android.connector.internal.MessagingReceiverImpl" tools:node="remove" />
     <service android:name="org.unifiedpush.android.connector.internal.RaiseToForegroundService" tools:node="remove" />

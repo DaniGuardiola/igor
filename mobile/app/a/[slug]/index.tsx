@@ -5,10 +5,11 @@ import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api } from '@client/api'
+import { call, useCall } from '@client/call'
 import { cn } from '@client/format'
 import { useConnection } from '@client/connection'
 import { host } from '@client/host'
-import { useShowsWork, useTasks } from '@client/queries'
+import { useShowsWork, useTasks, useVoice } from '@client/queries'
 import { groupTasks } from '@client/tasks'
 import { doing, isAtWork, isHello } from '@client/timeline'
 import { useThread } from '@client/use-thread'
@@ -90,6 +91,8 @@ function Chat({ agent }: { agent: Agent }) {
   const ask = { agent, onSend: send, onType: (text: string) => composer.current?.setText(text) }
   const { showsWork } = useShowsWork()
   const running = isAtWork(state, showsWork)
+  const isCallable = useVoice().data?.state === 'ready'
+  const isInCall = useCall()?.threadId === agent.mainThreadId
   const isEmpty = state.loaded && !state.messages.length && !state.running && !thread.pending.length
   // nobody has answered their hello yet
   const helloOnly = state.messages.length > 0 && !state.hasMore && !state.running && !thread.pending.length && state.messages.every((x) => x.role === 'assistant')
@@ -147,6 +150,7 @@ function Chat({ agent }: { agent: Agent }) {
                   placeholder={running ? 'Add something…' : `Message ${agent.name}`}
                   onSend={send}
                   onStop={() => void thread.interrupt()}
+                  onCall={isCallable && !isInCall ? () => void call(agent.mainThreadId) : undefined}
                 />
               </View>
             </View>

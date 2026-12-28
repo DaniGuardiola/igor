@@ -104,6 +104,11 @@ What they say comes from your Mac, encrypted for your phone. **Settings → This
 
 In a chat, swipe a message to the right to answer it. Hold it to react, copy or share.
 
+With [calls](using-igor.md#calls) turned on, the button at the end of the empty message box calls the assistant. The call goes on with the
+screen off or another app in front, and a notification shows it, with a button to hang up. The voice comes out of the speaker, or of your
+headset if there is one. Answering a phone call ends it, and so does swiping the app away. If the connection breaks, the phone tries to get
+back for 20 seconds.
+
 For a newer version, download the app again and open it: you stay signed in. **Settings → This phone** says when there is one.
 
 On an iPhone, or without the app, point the camera at the same code: igor opens in the browser. Added to the home screen, it looks like an app.

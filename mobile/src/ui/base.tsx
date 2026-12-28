@@ -5,7 +5,7 @@ import { withUniwind } from 'uniwind'
 import { cn } from '@client/format'
 import { buttonBox, buttonText, tones, type ButtonLook, type Tone } from '@screens/look'
 import type { ChatFile } from '../files'
-import { openWeb } from './actions'
+import { haptic, openWeb } from './actions'
 
 export interface Box {
   className?: string
@@ -219,6 +219,33 @@ function Pulse({ children }: { children: ReactNode }) {
   const at = useLoop(1600)
   return <Animated.View style={{ opacity: pulse(at, 1, 0.45), transform: [{ scale: pulse(at, 1, 0.8) }] }}>{children}</Animated.View>
 }
+
+/** How loud something was, 0 to 1, the newest last. */
+export const Bars = ({ levels }: { levels: number[] }) => (
+  <RNView className="h-6 shrink-0 flex-row items-center gap-[3px]" importantForAccessibility="no-hide-descendants">
+    {levels.map((level, i) => (
+      <RNView key={i} className="w-[3px] rounded-full bg-brand" style={{ height: 4 + level * 20 }} />
+    ))}
+  </RNView>
+)
+
+/** Something is on for as long as it's held down. */
+export const HoldButton = ({ children, held, onHold }: { children: string; held: boolean; onHold: (on: boolean) => void }) => (
+  <Pressable
+    onPressIn={() => {
+      haptic()
+      onHold(true)
+    }}
+    onPressOut={() => onHold(false)}
+    // a finger that moves while they speak still holds it
+    pressRetentionOffset={400}
+    accessibilityRole="button"
+    accessibilityState={{ selected: held }}
+    className={cn('h-12 w-full items-center justify-center rounded-2xl', held ? 'bg-brand' : 'bg-secondary')}
+  >
+    <Words className={cn('text-[14px] font-medium', held ? 'text-brand-foreground' : 'text-secondary-foreground')}>{children}</Words>
+  </Pressable>
+)
 
 export function Dot({ tone, pulse: pulses, className, label }: { tone: Tone; pulse?: boolean; className?: string; label?: string }) {
   const dot = <RNView accessibilityLabel={label} className={cn('size-2 rounded-full', tones[tone].dot, className)} />

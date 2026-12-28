@@ -2,19 +2,23 @@ import '../global.css'
 import '../src/host'
 import '../src/cache'
 import '../src/theme'
+import '../src/call-line'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack, type ErrorBoundaryProps } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { Component, useEffect, type ReactNode } from 'react'
+import { Component, useEffect, useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useCSSVariable } from 'uniwind'
 import { openAppEvents, useAppEvents } from '@client/app-events'
+import { useCall } from '@client/call'
 import { queryClient, usePhones, useService } from '@client/queries'
 import { useUnsent } from '@client/use-thread'
+import { CallElsewhere } from '@screens/chat/call-bar'
 import { API } from '@shared/api'
-import { Button, Text } from '@ui'
+import { Button, go, Text } from '@ui'
 import { Screen } from '@ui/page'
 import { useIsViewing, Viewer } from '../src/chat/viewer'
 import { putOnList } from '../src/connect'
@@ -40,34 +44,36 @@ export default function Layout() {
           <StatusBar style="auto" />
           <View style={{ flex: 1 }} importantForAccessibility={isSigningIn ? 'no-hide-descendants' : 'auto'}>
             <View style={{ flex: 1 }} importantForAccessibility={isViewing ? 'no-hide-descendants' : 'auto'}>
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} screenLayout={({ children }) => <Contained>{children}</Contained>}>
-                <Stack.Protected guard={isConnected}>
-                  <Stack.Screen name="index" />
-                  <Stack.Screen name="a/[slug]/index" />
-                  <Stack.Screen name="a/[slug]/panel" />
-                  <Stack.Screen name="a/[slug]/plan/[id]" />
-                  <Stack.Screen name="a/[slug]/t/[id]" />
-                  <Stack.Screen name="a/[slug]/settings/index" />
-                  <Stack.Screen name="a/[slug]/settings/[section]" />
-                  <Stack.Screen name="new" />
-                  <Stack.Screen name="search" />
-                  <Stack.Screen name="plugins/index" />
-                  <Stack.Screen name="plugins/[id]/index" />
-                  <Stack.Screen name="plugins/[id]/connect" />
-                  <Stack.Screen name="connectors/index" />
-                  <Stack.Screen name="connectors/[id]" />
-                  <Stack.Screen name="settings/index" />
-                  <Stack.Screen name="settings/[section]" />
-                  <Stack.Screen name="settings/connect/[brain]" />
-                  <Stack.Screen name="settings/connect/matrix" />
-                  <Stack.Screen name="web" />
-                  <Stack.Screen name="share" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
-                  <Stack.Screen name="+not-found" />
-                </Stack.Protected>
-                <Stack.Protected guard={!isConnected}>
-                  <Stack.Screen name="connect" options={{ animation: 'fade' }} />
-                </Stack.Protected>
-              </Stack>
+              <OnCall>
+                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} screenLayout={({ children }) => <Contained>{children}</Contained>}>
+                  <Stack.Protected guard={isConnected}>
+                    <Stack.Screen name="index" />
+                    <Stack.Screen name="a/[slug]/index" />
+                    <Stack.Screen name="a/[slug]/panel" />
+                    <Stack.Screen name="a/[slug]/plan/[id]" />
+                    <Stack.Screen name="a/[slug]/t/[id]" />
+                    <Stack.Screen name="a/[slug]/settings/index" />
+                    <Stack.Screen name="a/[slug]/settings/[section]" />
+                    <Stack.Screen name="new" />
+                    <Stack.Screen name="search" />
+                    <Stack.Screen name="plugins/index" />
+                    <Stack.Screen name="plugins/[id]/index" />
+                    <Stack.Screen name="plugins/[id]/connect" />
+                    <Stack.Screen name="connectors/index" />
+                    <Stack.Screen name="connectors/[id]" />
+                    <Stack.Screen name="settings/index" />
+                    <Stack.Screen name="settings/[section]" />
+                    <Stack.Screen name="settings/connect/[brain]" />
+                    <Stack.Screen name="settings/connect/matrix" />
+                    <Stack.Screen name="web" />
+                    <Stack.Screen name="share" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+                    <Stack.Screen name="+not-found" />
+                  </Stack.Protected>
+                  <Stack.Protected guard={!isConnected}>
+                    <Stack.Screen name="connect" options={{ animation: 'fade' }} />
+                  </Stack.Protected>
+                </Stack>
+              </OnCall>
             </View>
             {isConnected ? <Igor /> : null}
             <Viewer />
@@ -77,6 +83,29 @@ export default function Layout() {
         </QueryClientProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>
+  )
+}
+
+/** A call goes on in every page. Where it isn't seen, its sign is above the page, which moves down for it. */
+function OnCall({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets()
+  const isUnseen = useCall()?.isShown === false
+  const [isElsewhere, setElsewhere] = useState(false)
+  useEffect(() => {
+    if (!isUnseen) return setElsewhere(false)
+    // not while the call only begins, or the next page still comes in
+    const timer = setTimeout(setElsewhere, 400, true)
+    return () => clearTimeout(timer)
+  }, [isUnseen])
+  return (
+    <SafeAreaInsetsContext.Provider value={isElsewhere ? { ...insets, top: 0 } : insets}>
+      {isElsewhere ? (
+        <View className="items-center bg-background pb-1" style={{ paddingTop: insets.top + 4 }}>
+          <CallElsewhere onOpen={(slug) => go(`/a/${encodeURIComponent(slug)}`)} />
+        </View>
+      ) : null}
+      <View style={{ flex: 1 }}>{children}</View>
+    </SafeAreaInsetsContext.Provider>
   )
 }
 
