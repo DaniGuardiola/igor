@@ -39,8 +39,12 @@ export type Ended = Extract<CallToClient, { type: 'ended' }>['reason']
 
 /** Nobody says anything for this long, and nothing is being done: they have left. */
 const LEFT_MS = 10 * 60_000
-/** Quiet while it works for this long: a word about what it's doing. Then less and less often. */
-const STILL = [8_000, 20_000, 30_000, 60_000]
+/** It began to work and hasn't said a word: igor says what it does. (It's told to say so itself, and mostly does.) */
+const WORDLESS_MS = 800
+/** nothing at all yet, not even work */
+const SLOW_MS = 5_000
+/** quiet while it works for this long: that it still does. Then less and less often */
+const STILL = [15_000, 25_000, 40_000, 60_000]
 /** an answer longer than this is read in the chat */
 const MOST = 700
 /** made this far ahead of what is playing */
@@ -64,6 +68,7 @@ const LINES = {
   wrong: 'Something went wrong. What it was is in the chat.',
   done: 'That’s done.',
   inChat: 'That’s done. It’s in the chat.',
+  moment: 'One moment.',
   still: 'Still working on it.',
   waits: 'I’m waiting for your OK, on the screen.',
   stopped: 'Okay, I’ve stopped.',
@@ -109,7 +114,15 @@ export class Call {
   private read = 0
 
   // ── the turn that goes on ──
-  private run: { id: string; isPrivate: boolean; tools: Map<string, string>; used: number; saidSince: boolean; sent: boolean } | null = null
+  private run: {
+    id: string
+    isPrivate: boolean
+    tools: Map<string, string>
+    used: number
+    /** they heard something of it */ spoke: boolean
+    /** … since its last tool */ saidSince: boolean
+    sent: boolean
+  } | null = null
   /** not a word of this message any more: they talked over it */
   private skip: string | null = null
   private message: string | null = null
@@ -382,7 +395,7 @@ export class Call {
       const text = spoken(t)
       if (!text || this.read < 0) continue
       this.read += text.length
-      if (this.run) this.run.saidSince = true
+      if (this.run) this.run.spoke = this.run.saidSince = true
       if (this.read > MOST) {
         this.read = -1
         this.queue.push({ text: LINES.more, isReply: false })
@@ -425,7 +438,7 @@ export class Call {
 
   // ── what goes on in the chat ─────────────────────────────────────────────
 
-  private newRun = (id: string, isPrivate: boolean) => ({ id, isPrivate, tools: new Map<string, string>(), used: 0, saidSince: false, sent: false })
+  private newRun = (id: string, isPrivate: boolean) => ({ id, isPrivate, tools: new Map<string, string>(), used: 0, spoke: false, saidSince: false, sent: false })
 
   private event(ev: Record<string, unknown>) {
     if (this.isOver || ev.subagentRunId) return
@@ -452,7 +465,7 @@ export class Call {
         this.reply(this.sentences.end())
         const name = cleanToolName(String(ev.toolCallName ?? ''))
         if (name === 'send_to_user') run.sent = true
-        run.used++
+        if (!run.used++) this.after(WORDLESS_MS, () => this.run === run && !run.spoke && this.stillAtIt())
         run.saidSince = false
         this.read = 0
         run.tools.set(String(ev.toolCallId), describeTool({ name, args: '', status: 'running', words: ev.words as never }).label)
@@ -507,6 +520,16 @@ export class Call {
     else if (status === 'done' && run.used && !run.saidSince) this.line(run.sent ? LINES.inChat : LINES.done)
   }
 
+  /** They wait, and hear nothing: something about it. */
+  private stillAtIt() {
+    const run = this.run!
+    this.quietSince = this.now()
+    const doing = [...run.tools.values()].at(-1)
+    if (run.spoke) this.stills++
+    this.line(this.approval ? LINES.waits : run.spoke ? LINES.still : doing ? `${doing}.` : LINES.moment)
+    run.spoke = true
+  }
+
   private tick() {
     this.after(TICK_MS, () => {
       if (this.isOver) return
@@ -514,12 +537,7 @@ export class Call {
       const isRunning = this.chat.isRunning()
       if (isRunning) this.lastSign = now
       if (this.isSounding() || this.queue.length || this.isTheirs() || !isRunning) this.quietSince = now
-      else if (this.run && !this.run.isPrivate && now - this.quietSince > STILL[Math.min(this.stills, STILL.length - 1)]) {
-        this.stills++
-        this.quietSince = now
-        const doing = [...this.run.tools.values()].at(-1)
-        this.line(this.approval ? LINES.waits : doing && this.stills === 1 ? `${doing}.` : LINES.still)
-      }
+      else if (this.run && !this.run.isPrivate && now - this.quietSince > (this.run.spoke ? STILL[Math.min(this.stills, STILL.length - 1)] : SLOW_MS)) this.stillAtIt()
       if (now - this.lastSign > LEFT_MS) return this.end('silence', 'Nobody said anything for a while, so the call ended.')
       this.show()
       this.tick()
