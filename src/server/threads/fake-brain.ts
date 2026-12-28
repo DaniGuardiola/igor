@@ -30,6 +30,8 @@ export interface FakeBrainOptions {
   execute?: (tool: ToolDef, args: unknown, ctx: ToolContext) => Promise<ToolResult>
   chunkDelayMs?: number
   openDelayMs?: number
+  /** a turn waits this long before the brain is given anything (the computer starts); stopped then, it ends `unread` */
+  readyDelayMs?: number
   /** make open() fail with this message */
   failOpen?: string
   /** steer() rejects (e.g. the brain can't take messages mid-turn) */
@@ -156,7 +158,6 @@ class FakeSession implements BrainSession {
     this.turn++
     this.interrupted = false
     this.sending = true
-    stats.inputs.push(input)
     stats.active++
     stats.maxActive = Math.max(stats.maxActive, stats.active)
     const { runId, ctx } = run
@@ -166,6 +167,13 @@ class FakeSession implements BrainSession {
     try {
       if (this.turn === 1) this.opts.onSessionId(this.sessionId)
       yield { type: 'RUN_STARTED', threadId: this.opts.threadId, runId }
+      if (this.o.readyDelayMs) await this.pause(this.o.readyDelayMs, false)
+      if (this.o.readyDelayMs && this.interrupted) {
+        this.inbox = []
+        yield { type: 'RUN_FINISHED', threadId: this.opts.threadId, runId, outcome: { type: 'interrupt' }, unread: true }
+        return
+      }
+      stats.inputs.push(input)
       const steps = (this.o.script ?? echoScript)({ input, turn: this.turn, opts: this.opts, ctx })
       for (const step of steps) {
         if (this.interrupted) break

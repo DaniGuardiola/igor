@@ -164,7 +164,10 @@ export function pretendCall(o: { hands?: CallOptions['hands']; before?: (chat: R
     call,
     chat,
     engine,
+    device,
     got,
+    /** the line breaks: what the device was playing is gone */
+    drop: () => void clips.splice(0),
     pass,
     ended: () => ended,
     /** somebody says this, a third of a second for each word */

@@ -151,7 +151,7 @@ export async function startHttp(s: Services, port: number, opts: AppOptions = {}
           const phone = get(PHONE_HEADER)
           if (phone && !seePhone(phone)) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
           if (how === 'access') noteVisit()
-          if (path === VOICE_PATH) s.voice.upgrade(req, socket, head)
+          if (path === VOICE_PATH) s.voice.upgrade(req, socket, head, phone ?? null)
           else s.computer.panels.terminalUpgrade(req, socket, head)
         })
         .catch((e) => {

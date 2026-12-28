@@ -5,7 +5,7 @@ import { IgorEvent, type Approval, type Message, type MessagePart } from '@share
 import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
 import { downMs, type Engine } from './engine'
-import { afterEcho, countWords, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
+import { afterEcho, countWords, isEcho, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
 import { Sentences, spoken } from './speech'
 
 /** Where the call is: the page, or the phone. */
@@ -91,9 +91,13 @@ export class Call {
   /** goes up when they begin or pause: words that were asked for before don't count */
   private moment = 0
   /** what they're saying began while the assistant's voice was in the room */
-  private isOverVoice = false
+  private isOverVoice: boolean | /** and went on when it was quiet: that is no echo */ 'after' = false
   /** the button is down since this sample */
   private heldFrom: number | null = null
+  /** … and since this one, when what they said the last time isn't words yet */
+  private unheard: number | null = null
+  /** the device is gone, maybe for a moment */
+  private isAway = false
   /** said, and about to be passed on, unless they go on */
   private pending: string | null = null
   /** on its way to the assistant */
@@ -176,11 +180,51 @@ export class Call {
   }
 
   setHands(hands: 'free' | 'held') {
+    if (hands === this.hands) return
     this.hands = hands
     this.moment++
+    this.cancelPeek()
+    this.cancelPending()
     this.listener.taken(this.engine.at)
-    this.heldFrom = null
+    this.heldFrom = this.unheard = null
+    this.letGo()
+  }
+
+  /** The line broke. The call waits: nothing is said to nobody, and what they had said still counts. */
+  away() {
+    if (this.isAway || this.isOver) return
+    this.isAway = true
+    this.cancelPeek()
+    this.cancelDeaf()
+    this.moment++
+    const span = this.heldFrom !== null ? { from: this.unheard ?? this.heldFrom, to: this.engine.at } : this.listener.speaking ? this.listener.span : null
+    this.heldFrom = this.unheard = null
+    this.listener.taken(this.engine.at)
+    this.making?.abort()
+    if (span) void this.words(span.from, span.to).then((text) => !this.isOver && (countWords(text) ? this.take(text, true) : this.sayPending()))
+    else this.sayPending()
+  }
+
+  /** They're back, on the same device or another one. It hears again what was cut off in the middle. */
+  back(device: Device, hands: 'free' | 'held') {
+    this.away()
+    this.device = device
+    this.isAway = false
+    this.isDucked = false
+    this.lastSign = this.quietSince = this.now()
+    const rest = this.clips.filter((c) => !c.over)
+    this.clips = this.clips.filter((c) => c.over)
+    this.queue.unshift(...rest.map(({ text, isReply }) => ({ text, isReply })))
+    this.setHands(hands)
+    this.shown = ''
+    this.wake()
     this.show()
+  }
+
+  private sayPending() {
+    if (this.pending === null) return
+    this.cancelPending()
+    this.pass()
   }
 
   /** the button is held, or let go */
@@ -195,12 +239,13 @@ export class Call {
       this.show()
       return
     }
-    const from = this.heldFrom!
+    const from = (this.unheard ??= this.heldFrom!)
     const to = this.engine.at
     this.heldFrom = null
     const my = ++this.moment
     void this.words(from, to).then((text) => {
       if (my !== this.moment || this.isOver) return
+      this.unheard = null
       this.take([this.pending, text].filter(Boolean).join(' '), true)
     })
     this.show()
@@ -236,6 +281,8 @@ export class Call {
 
   end(reason: Ended, why: string | null = null) {
     if (this.isOver) return
+    // they said it, and hung up before the pause was over
+    if (reason !== 'failed' && this.pending !== null && patience(this.pending) < 1_000) this.sayPending()
     this.isOver = true
     this.cancelPending()
     this.cancelPeek()
@@ -254,19 +301,32 @@ export class Call {
   private words = (from: number, to: number) => this.engine.words(from, to).catch(() => '')
 
   private isSounding = () => this.clips.some((c) => c.ms > 0 && !c.over)
-  /** what the voice is saying, or said a moment ago */
-  private saying = () => this.clips.map((c) => c.text).join(' ') || this.said.text
+  /** what the voice is saying and what it said just before, or said last */
+  private saying = () => {
+    const now = this.clips.findIndex((c) => !c.over)
+    return (
+      this.clips
+        .slice(0, now < 0 ? undefined : now + 1)
+        .slice(-2)
+        .map((c) => c.text)
+        .join(' ') || this.said.text
+    )
+  }
 
   private begin() {
     this.moment++
     this.cancelPending()
     this.lastSign = this.now()
-    this.isOverVoice = this.isSounding() || this.now() - this.said.at < RINGS_MS
-    if (this.isSounding()) {
-      this.duck(true)
-      this.peek(450)
-    }
+    this.isOverVoice = this.now() - this.said.at < RINGS_MS
+    if (this.isSounding()) this.overlap()
     this.show()
+  }
+
+  /** they and the voice speak at once */
+  private overlap() {
+    this.isOverVoice = true
+    this.duck(true)
+    this.peek(450)
   }
 
   /** While they talk over the voice: is that somebody speaking to it? Then it's quiet at once, and not when they're done. */
@@ -290,6 +350,8 @@ export class Call {
     this.cancelPeek()
     const my = ++this.moment
     this.lastSign = this.now()
+    // an echo ends with the voice: who goes on after it is somebody
+    if (this.isOverVoice && !this.isSounding() && this.now() - PAUSE_S * 1_000 > this.said.at + RINGS_MS) this.isOverVoice = 'after'
     const text = await this.words(from, to)
     // they went on: it's heard again, whole
     if (my !== this.moment || this.isOver) return
@@ -304,8 +366,8 @@ export class Call {
       this.hush()
       return this.letGo()
     }
-    if (!countWords(text) || (this.isOverVoice && isEcho(text, this.saying()))) return this.letGo()
-    if (this.isOverVoice) text = afterEcho(text, this.saying())
+    if (!countWords(text) || (this.isOverVoice === true && isEcho(text, this.saying()))) return this.letGo()
+    if (this.isOverVoice) text = afterEcho(text, this.saying()) || text
     if (!isAll && (isSound(text) || (this.isSounding() && isNod(text)))) {
       // maybe the beginning of something: what follows soon is heard together with it
       this.duck(false)
@@ -377,9 +439,13 @@ export class Call {
     this.sentences.end()
     this.skip = this.message
     this.making?.abort()
-    if (this.clips.some((c) => !c.over)) this.device.send({ type: 'hush', upTo: this.clipN })
+    if (this.clips.some((c) => !c.over)) {
+      this.device.send({ type: 'hush', upTo: this.clipN })
+      // it's loud again by itself
+      this.isDucked = false
+    }
     this.clips = []
-    this.isDucked = false
+    this.duck(false)
   }
 
   /** The words of the answer that were played: the end of them is enough to know where it was. */
@@ -418,7 +484,7 @@ export class Call {
   private async makeClips() {
     while (!this.isOver) {
       const ahead = this.clips.reduce((ms, c) => ms + (c.over ? 0 : c.ms - c.played), 0)
-      if (!this.queue.length || this.isTheirs() || ahead > AHEAD_MS) {
+      if (!this.queue.length || this.isAway || this.isTheirs() || ahead > AHEAD_MS) {
         await new Promise<void>((r) => (this.wake = r))
         continue
       }
@@ -430,15 +496,18 @@ export class Call {
       try {
         for await (const pcm of this.engine.speak(text, making.signal)) {
           if (making.signal.aborted) break
+          const isFirst = !clip.ms
           clip.ms += downMs(pcm.length)
           this.device.audio(clip.n, pcm)
+          // they began while it was being made
+          if (isFirst && this.listener.speaking && !this.isDucked) this.overlap()
           this.show()
         }
       } catch {
         // it was hushed, or the voice is gone (onGone says so)
       }
       // nothing came: nobody will say that it was played
-      if (!clip.ms) clip.over = true
+      if (!clip.ms && !making.signal.aborted) clip.over = true
       if (!making.signal.aborted) this.device.send({ type: 'clip-end', clip: clip.n })
       if (this.making === making) this.making = null
     }
@@ -490,7 +559,10 @@ export class Call {
       if (value.status !== 'running') return this.runOver(String(value.status))
       // the owner wrote into one of its own: it's theirs from now on
       if (this.run?.id === id) this.run.isPrivate = !!value.private
-      else this.run = this.newRun(id, !!value.private)
+      else {
+        this.run = this.newRun(id, !!value.private)
+        this.read = 0
+      }
     } else if (name === IgorEvent.approval) {
       const a = value as unknown as Approval
       if (a.status !== 'pending') {
@@ -498,6 +570,7 @@ export class Call {
         return
       }
       this.approval = a
+      if (this.run) this.run.spoke = true
       this.line(LINES.ok(a.title.replace(/[.\s]+$/, '')))
     } else if (name === IgorEvent.sent || name === IgorEvent.message) {
       const m = value as unknown as Message
@@ -553,7 +626,7 @@ export class Call {
   }
 
   private show() {
-    if (this.isOver) return
+    if (this.isOver || this.isAway) return
     const doing = this.run && !this.run.isPrivate ? ([...this.run.tools.values()].at(-1) ?? null) : null
     const isAtIt = this.pending !== null || !!this.asking || !!this.queue.length || !!this.making || (this.chat.isRunning() && !this.chat.isQuiet())
     const state: CallState = this.heldFrom !== null || (this.listener.speaking && !this.isSounding()) ? 'hearing' : this.isSounding() ? 'speaking' : isAtIt ? 'thinking' : 'listening'

@@ -485,6 +485,10 @@ interface TurnErrors {
   result: { subtype: string; isError: boolean; text: string } | null
 }
 
+const STARTING = 'Starting the computer…'
+
+const aborted = (signal: AbortSignal) => new Promise<void>((ok) => (signal.aborted ? ok() : signal.addEventListener('abort', () => ok(), { once: true })))
+
 export class ClaudeSession implements BrainSession {
   private input: AsyncQueue<SDKUserMessage> | null = null
   private q: Query | null = null
@@ -508,6 +512,8 @@ export class ClaudeSession implements BrainSession {
   private preparing: BrainInput[] | null = null
   /** its process is being started before there is a turn (warm) */
   private warming: Promise<void> | null = null
+  /** … and the computer with it */
+  private isStarting = false
   private initInfo: { tools: string[]; mcpServers: { name: string; status: string }[]; cwd: string; model: string } | null = null
   private readonly cwd: string
   private readonly model: string
@@ -556,9 +562,9 @@ export class ClaudeSession implements BrainSession {
   }
 
   /** before a process starts: the computer is up and the agent's workspace exists */
-  private async prepare(ctx?: import('../tools/types').ToolContext) {
+  private async prepare(ctx?: Pick<import('../tools/types').ToolContext, 'signal' | 'activity'>) {
     try {
-      await this.s.computer.ensureUp({ signal: ctx?.signal, onStarting: () => ctx?.activity('Starting the computer…') })
+      await this.s.computer.ensureUp({ signal: ctx?.signal, onStarting: () => ctx?.activity(STARTING) })
       await this.signIn.settle()
     } catch (e) {
       // the computer service says why in words fit for the owner
@@ -611,7 +617,12 @@ export class ClaudeSession implements BrainSession {
   /** Start the process, without a turn: it takes 1.5 to 2.5 s that the first answer needn't wait for. */
   warm(): Promise<void> {
     if (this.closed || this.turn || this.preparing || this.q) return Promise.resolve()
-    this.warming ??= this.prepare()
+    const activity = () => {
+      this.isStarting = true
+      this.runCtx?.activity(STARTING)
+    }
+    this.isStarting = false
+    this.warming ??= this.prepare({ signal: new AbortController().signal, activity })
       .then(() => {
         if (!this.closed) this.start()
       })
@@ -788,10 +799,13 @@ export class ClaudeSession implements BrainSession {
       else {
         this.preparing = []
         // when it didn't work this turn finds out why
-        await this.warming?.catch(() => {})
+        if (this.warming) {
+          if (this.isStarting) run.ctx.activity(STARTING)
+          await Promise.race([this.warming.catch(() => {}), aborted(run.ctx.signal)])
+        }
         // signed out or in again since this process started: it has the old account. Or it runs the Claude Code before.
         if (this.q && (!this.current || this.binary !== this.signIn.binary())) await this.stopProcess()
-        if (!this.q) {
+        if (!this.q && !run.ctx.signal.aborted) {
           // a new process: the computer must be up (started now if it isn't) and the workspace there
           try {
             await this.prepare(run.ctx)

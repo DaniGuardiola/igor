@@ -425,8 +425,8 @@ export interface VoiceService {
   setVoice(id: string): VoiceStatus
   /** what a voice sounds like (WAV); null: there is none, or calls are off */
   sample(id: string): Promise<Buffer | null>
-  /** a WebSocket of a call (the HTTP server already checked who it is) */
-  upgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer): void
+  /** a WebSocket of a call (the HTTP server already checked who it is); `phone`: which one, when it's a phone's */
+  upgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, phone: string | null): void
   /** a call is on: igor shouldn't be restarted */
   busy(): boolean
   start(): void

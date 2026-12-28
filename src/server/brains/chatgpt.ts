@@ -287,6 +287,7 @@ export class ChatgptSession implements BrainSession {
     let crash: unknown = null
     let turn = 0
     let newSession: string | null = null
+    let isRead = false
     try {
       yield started
       while (next && !this.interrupted && !this.closed) {
@@ -297,7 +298,11 @@ export class ChatgptSession implements BrainSession {
         const who = this.link.auth.clientId
         let quiet = true
         for await (const ev of this.oneTurn(next, `${runId}${turn > 1 ? `-${turn}` : ''}`)) {
-          if (ev.type === 'RUN_STARTED') continue
+          if (ev.type === 'RUN_STARTED') {
+            // Codex's first word: it has the prompt
+            isRead = true
+            continue
+          }
           if (ev.type === 'RUN_FINISHED' || ev.type === 'RUN_ERROR') {
             terminal = ev
             continue
@@ -348,7 +353,7 @@ export class ChatgptSession implements BrainSession {
     }
 
     if (this.interrupted) {
-      yield { type: 'RUN_FINISHED', runId, threadId, model: this.model, timestamp: Date.now(), finishReason: 'stop', interrupted: true }
+      yield { type: 'RUN_FINISHED', runId, threadId, model: this.model, timestamp: Date.now(), finishReason: 'stop', interrupted: true, ...(!isRead && { unread: true }) }
       return
     }
     if (crash) return yield this.errorEvent(String((crash as Error)?.message ?? crash))

@@ -6,12 +6,14 @@
 // stdin: [length, 4 bytes little-endian][kind, 1 byte][body]. Kind 1 is audio (16 kHz, mono, 16 bit); kind 2 asks for the words
 // between two samples: {"id":1,"from":8000,"to":56000}. Samples are counted from the first one that ever came.
 // stdout, a line each: {"ready":true}, {"p":0.93,"at":8192} (how likely the 32 ms before `at` are speech), {"id":1,"text":"Hello."}
-// Audio is only in memory, and the last two minutes of it. Nothing that was said is ever logged.
+// Audio is only in memory, and the last ten minutes of it. Nothing that was said is ever logged.
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const RATE = 16_000
-const KEEP = 120 * RATE
+const KEEP = 600 * RATE
+/** the model takes no more than this at once: longer is cut where it's quiet */
+const MOST = 60 * RATE
 /** the model is unsure of a word that touches the edge */
 const AROUND = 0.3 * RATE
 
@@ -33,7 +35,7 @@ const session = words.createSession({ nThreads: 4 })
 // the first one is slow: it compiles the shaders
 await session.run(new Float32Array(RATE))
 
-const kept = new Float32Array(KEEP)
+const kept = new Int16Array(KEEP)
 let heard = 0
 const FRAME = speech.vadInfo.frameSamples
 const frame = new Float32Array(FRAME)
@@ -48,10 +50,9 @@ const fail = (e) => {
 function audio(body) {
   const n = body.length >> 1
   for (let i = 0; i < n; i++) {
-    const x = body.readInt16LE(i * 2) / 32768
-    kept[heard % KEEP] = x
+    kept[heard % KEEP] = body.readInt16LE(i * 2)
+    frame[filled++] = kept[heard % KEEP] / 32768
     heard++
-    frame[filled++] = x
     if (filled < FRAME) continue
     filled = 0
     const piece = frame.slice()
@@ -65,14 +66,35 @@ function audio(body) {
   }
 }
 
+/** where it's quietest in the last quarter of the most that goes at once */
+function cut(start) {
+  const STEP = RATE / 10
+  let at = start + MOST
+  let least = Infinity
+  for (let i = start + MOST * 0.75; i < start + MOST; i += STEP) {
+    let loud = 0
+    for (let j = i; j < i + STEP; j++) loud += Math.abs(kept[j % KEEP])
+    if (loud < least) [least, at] = [loud, i + STEP / 2]
+  }
+  return at
+}
+
 function understand({ id, from, to }) {
   const end = Math.min(to, heard)
-  const start = Math.max(from, heard - KEEP, 0)
-  const pcm = new Float32Array(Math.max(0, end - start) + 2 * AROUND)
-  for (let i = start; i < end; i++) pcm[AROUND + i - start] = kept[i % KEEP]
+  const parts = []
+  for (let start = Math.max(from, heard - KEEP, 0); end - start >= RATE / 20;) {
+    const stop = end - start > MOST ? cut(start) : end
+    const pcm = new Float32Array(stop - start + 2 * AROUND)
+    for (let i = start; i < stop; i++) pcm[AROUND + i - start] = kept[i % KEEP] / 32768
+    parts.push(pcm)
+    start = stop
+  }
   hearing = hearing
-    .then(() => (end - start < RATE / 20 ? { text: '' } : session.run(pcm)))
-    .then(({ text }) => say({ id, text: text.trim() }))
+    .then(async () => {
+      const said = []
+      for (const pcm of parts) said.push((await session.run(pcm)).text.trim())
+      say({ id, text: said.filter(Boolean).join(' ') })
+    })
     .catch(fail)
 }
 

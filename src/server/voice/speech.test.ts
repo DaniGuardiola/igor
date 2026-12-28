@@ -56,6 +56,17 @@ test('numbers are said the way people say them', () => {
     ['21°C', 'twenty-one degrees.'],
     ['the 3rd', 'the 3rd.'],
     ['code 0451', 'code zero four five one.'],
+    ['It’s 21° and sunny, with lows of 12°.', 'It’s twenty-one degrees and sunny, with lows of twelve degrees.'],
+    ['70°F today', 'seventy degrees Fahrenheit today.'],
+    ['1,000,000 people', 'one million people.'],
+    ['$1,500,000', 'one million five hundred thousand dollars.'],
+    ['$1.5 million or €20k', 'one point five million dollars or twenty thousand euros.'],
+    ['20 km/h, and/or less', 'twenty kilometres per hour, or less.'],
+    ['2–3 PM', 'two to three PM.'],
+    ['12:30-13:30', 'twelve thirty to one thirty PM.'],
+    ['555-123-4567', 'five five five, one two three, four five six seven.'],
+    ['2026-12-28', 'December twenty-eight, twenty twenty-six.'],
+    ['version 4.0.2', 'version four point zero point two.'],
     ['call 612345678', 'call six one two three four five six seven eight.'],
   ]
   for (const [text, said] of cases) assert.equal(spoken(text), said, text)

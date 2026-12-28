@@ -675,6 +675,11 @@ test('igor says what it is and where, and from elsewhere only does what works th
     },
   )
   assert.ok(json.version && json.machine.name)
+  // an update would end it
+  const { busy } = k.s.voice
+  k.s.voice.busy = () => true
+  assert.equal((await api('GET', '/api/service')).json.busy, 'somebody is in a call')
+  k.s.voice.busy = busy
   const away = { host: 'igor.example.org', 'cf-ray': 'x', 'cf-access-jwt-assertion': await signToken(), ...NOKEY }
   assert.equal((await api('GET', '/api/service', undefined, away)).json.machine.here, false)
   assert.equal((await api('POST', '/api/service/sign-in-link', {}, away)).status, 403)

@@ -5,15 +5,16 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { z } from 'zod'
-import { callLength, UP_RATE, type CallToClient, type CallToServer, type VoiceStatus } from '@shared/voice'
+import { ALIVE_MS, BACK_MS, callLength, UP_RATE, type CallToClient, type CallToServer, type VoiceStatus } from '@shared/voice'
 import { IgorEvent } from '@shared/types'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
 import { now } from '../db'
 import { logger } from '../log'
+import { isPhone } from '../http/routes/phones'
 import { follow } from '../push'
 import type { Services, VoiceService } from '../services'
-import { Call, type Chat } from './call'
+import { Call, type Chat, type Device, type Ended } from './call'
 import { sample, startEngine, type Engine } from './engine'
 import { getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
 
@@ -21,10 +22,6 @@ const log = logger('voice')
 
 /** the models stay for a while after a call: people call back */
 const WARM_MS = 60_000
-/** a phone that changes networks is back within this, and it's the same call */
-const BACK_MS = 20_000
-/** a device that doesn't answer a ping within this is gone */
-const HEARTBEAT_MS = 10_000
 /** heard while the models still load, at most */
 const EARLY = UP_RATE * 2 * 30
 /** more than this waits to be sent: it isn't listening any more */
@@ -32,7 +29,7 @@ const STUCK = 8_000_000
 
 const hands = z.enum(['free', 'held'])
 const fromClient = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('start'), threadId: z.string().max(64), hands }),
+  z.object({ type: z.literal('start'), call: z.string().min(1).max(64), again: z.boolean().optional(), threadId: z.string().max(64), hands }),
   z.object({ type: z.literal('hands'), hands }),
   z.object({ type: z.literal('talk'), down: z.boolean() }),
   z.object({ type: z.literal('mute'), on: z.boolean() }),
@@ -58,14 +55,36 @@ interface Options {
   backMs?: number
 }
 
-/** a call as the chat remembers it: one that broke off and came back is one */
+/** what somebody is on the phone with */
+interface Line {
+  /** the phone it is, when it's one that can be taken off the list */
+  phone: string | null
+  send(m: CallToClient): void
+  audio(clip: number, pcm: Buffer): void
+  /** says why, and closes */
+  over(reason: Ended, why: string | null): void
+}
+
+/** A call. It outlives its line: one that breaks is taken up again, and another device can go on with it. */
 interface Talk {
+  /** from the device that began it, or has it now: only that one may take it up again by itself */
+  id: string
   threadId: string
   began: number
+  hands: 'free' | 'held'
   /** something was said in it */
   wasUsed: boolean
-  /** it moved to another device */
-  goesOn: boolean
+  /** null: it broke, at `brokenAt` */
+  line: Line | null
+  brokenAt: number
+  timer?: NodeJS.Timeout
+  /** null: the models still load; what comes meanwhile */
+  call: Call | null
+  early: (Buffer | CallToServer)[]
+  heard: number
+  letGo: () => void
+  /** they hear what is written, so no phone rings for it */
+  unfollow: () => void
 }
 
 export function createVoice(s: Services, { dir = packDir, cannot = unsupported, get = getPack, start = startEngine, warmMs = WARM_MS, backMs = BACK_MS }: Options = {}): VoiceService {
@@ -76,16 +95,17 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   // ── the pack ─────────────────────────────────────────────────────────────
 
   const voice = () => voices.find((v) => v.id === settings().voice.voice)?.id ?? voices[0].id
-  const isReady = () => !why && !getting && isHere(dir)
+  let isLeaving = false
+  const isReady = () => !why && !getting && !isLeaving && isHere(dir)
 
   const status = (): VoiceStatus => ({
-    state: why ? 'unsupported' : getting ? 'getting' : isHere(dir) ? 'ready' : 'off',
+    state: why ? 'unsupported' : getting ? 'getting' : isReady() ? 'ready' : 'off',
     why: why ?? failed,
     done: getting?.done ?? 0,
     size: SIZE,
     voice: voice(),
     voices,
-    callIn: on?.talk.threadId ?? null,
+    callIn: on?.threadId ?? null,
   })
 
   let toldAt = 0
@@ -95,7 +115,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   }
 
   function turnOn(): VoiceStatus {
-    if (why || getting || isHere(dir)) return status()
+    if (why || getting || isLeaving || isHere(dir)) return status()
     failed = null
     const mine = { stop: new AbortController(), done: 0, over: Promise.resolve() }
     getting = mine
@@ -119,12 +139,17 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   }
 
   async function turnOff(): Promise<VoiceStatus> {
-    getting?.stop.abort()
-    await getting?.over
-    on?.end('hung-up')
-    await letEngineGo()
-    removePack(dir)
-    failed = null
+    isLeaving = true
+    try {
+      getting?.stop.abort()
+      await getting?.over
+      end('hung-up')
+      await letEngineGo()
+      removePack(dir)
+      failed = null
+    } finally {
+      isLeaving = false
+    }
     changed()
     return status()
   }
@@ -145,7 +170,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
         const e = await start(v, { dir })
         e.onGone = () => {
           if (engine === mine) engine = null
-          on?.end('failed', 'The voice stopped working. Call again, or go on in writing.')
+          end('failed', 'The voice stopped working. Call again, or go on in writing.')
         }
         return e
       }),
@@ -179,20 +204,39 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
 
   // ── the call ─────────────────────────────────────────────────────────────
 
-  let on: { talk: Talk; end: Call['end'] } | null = null
-  /** broken off a moment ago */
-  let broken: { talk: Talk; timer: NodeJS.Timeout } | null = null
+  let on: Talk | null = null
 
-  /** The chat says that there was a call, and how long. */
-  function leaveLine({ threadId, began, wasUsed, goesOn }: Talk) {
-    if (!wasUsed || goesOn || !s.threads.get(threadId)) return
-    s.conversation.deliver(threadId, { role: 'system', parts: [{ type: 'text', text: `Voice chat · ${callLength(Date.now() - began)}` }], source: 'system' })
+  /** The call is over, wherever it is. */
+  function end(reason: Ended, words: string | null = null) {
+    // it says so itself, through `finish`
+    if (on?.call) on.call.end(reason, words)
+    else if (on) finish(on, reason, words)
   }
-  function settle() {
-    if (!broken) return
-    clearTimeout(broken.timer)
-    leaveLine(broken.talk)
-    broken = null
+
+  function finish(talk: Talk, reason: Ended, words: string | null) {
+    if (on !== talk) return
+    on = null
+    clearTimeout(talk.timer)
+    talk.letGo()
+    talk.unfollow()
+    cooling = setTimeout(() => void letEngineGo(), warmMs)
+    cooling.unref()
+    const length = callLength((talk.line ? Date.now() : talk.brokenAt) - talk.began)
+    // the chat remembers that there was one
+    if (talk.wasUsed && s.threads.get(talk.threadId)) s.conversation.deliver(talk.threadId, { role: 'system', parts: [{ type: 'text', text: `Voice chat · ${length}` }], source: 'system' })
+    log.info(`a call ended (${talk.line ? reason : 'the line broke'}) after ${length}`)
+    changed()
+    talk.line?.over(reason, words)
+  }
+
+  function broke(talk: Talk, line: Line) {
+    // it's on another one by now
+    if (on !== talk || talk.line !== line) return
+    talk.line = null
+    talk.brokenAt = Date.now()
+    talk.unfollow()
+    talk.call?.away()
+    talk.timer = setTimeout(() => on === talk && end('hung-up'), backMs)
   }
 
   const chatOf = (talk: Talk): Chat => {
@@ -209,143 +253,147 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       onEvent: (fn) =>
         bus.onThread(threadId, (ev) => {
           fn(ev.data)
-          // they hear it, so it isn't news: no phone rings for it
-          if (ev.type === 'CUSTOM' && (ev.data.name === IgorEvent.message || ev.data.name === IgorEvent.sent)) s.threads.markRead(threadId, now())
+          if (talk.line && ev.type === 'CUSTOM' && (ev.data.name === IgorEvent.message || ev.data.name === IgorEvent.sent)) s.threads.markRead(threadId, now())
         }),
     }
   }
 
-  function connected(ws: WebSocket) {
-    let mine: NonNullable<typeof on> | null = null
-    let call: Call | null = null
-    /** what came before the models were ready */
-    let early: (Buffer | CallToServer)[] = []
-    let heard = 0
-    let isAlive = true
-    /** it's over because they, or igor, ended it, and not because the line broke */
-    let wasEnded = false
+  const deviceOf = (line: Line): Device => ({
+    send(m) {
+      // `finish` says it, once everything is put down
+      if (m.type !== 'ended') line.send(m)
+    },
+    audio: line.audio,
+  })
 
-    const send = (m: CallToClient) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
+  /** A device calls, or is back: the call it's on from now on, or null. */
+  function pickUp(line: Line, m: Extract<CallToServer, { type: 'start' }>): Talk | null {
+    const { threadId, hands } = m
+    const no = (reason: Ended, words: string) => (line.over(reason, words), null)
+    // it dials again by itself, maybe hours later, with nobody there: only while the call is still its own
+    if (m.again && on?.id !== m.call) return on ? no('moved', 'The call goes on somewhere else.') : no('hung-up', 'The call is over.')
+    if (!isReady()) return no('failed', 'Calls are off. Turn them on in Settings, under Calls.')
+    if (s.threads.get(threadId)?.kind !== 'main') return no('failed', 'This chat is gone.')
+    if (on?.threadId === threadId) {
+      const talk = on
+      const before = talk.line
+      if (!before) clearTimeout(talk.timer)
+      talk.unfollow()
+      Object.assign(talk, { line, hands, id: m.call, unfollow: follow(threadId) })
+      before?.over('moved', 'The call goes on somewhere else.')
+      if (talk.call) talk.call.back(deviceOf(line), hands)
+      else line.send({ type: 'state', state: 'starting', doing: null })
+      changed()
+      return talk
     }
+    end('moved', 'The call goes on somewhere else.')
+    const talk: Talk = {
+      id: m.call,
+      threadId,
+      began: Date.now(),
+      hands,
+      wasUsed: false,
+      line,
+      brokenAt: 0,
+      call: null,
+      early: [],
+      heard: 0,
+      letGo: s.conversation.hold(threadId),
+      unfollow: follow(threadId),
+    }
+    on = talk
+    changed()
+    line.send({ type: 'state', state: 'starting', doing: null })
+    void answer(talk)
+    return talk
+  }
+
+  /** … as soon as the models are there */
+  async function answer(talk: Talk) {
+    let e: Engine
+    try {
+      e = await engineNow()
+    } catch (err) {
+      log.error('a call could not start', err)
+      return finish(talk, 'failed', 'The voice didn’t start. Try again; if it stays like this, turn calls off and on again in Settings.')
+    }
+    if (on !== talk) return
+    const nobody: Device = { send() {}, audio() {} }
+    talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), { hands: talk.hands, onEnd: (reason, words) => finish(talk, reason, words) })
+    for (const m of talk.early.splice(0)) take(talk, m)
+    if (!talk.line) talk.call.away()
+  }
+
+  function take(talk: Talk, m: Buffer | CallToServer) {
+    const { call } = talk
+    if (!call) {
+      if (Buffer.isBuffer(m) && (talk.heard += m.length) > EARLY) return
+      talk.early.push(m)
+    } else if (Buffer.isBuffer(m)) call.mic(m)
+    else if (m.type === 'hands') call.setHands((talk.hands = m.hands))
+    else if (m.type === 'talk') call.talk(m.down)
+    else if (m.type === 'mute') call.mute(m.on)
+    else if (m.type === 'played') call.played(m.clip, m.ms, m.over)
+    else if (m.type === 'stop') call.stop()
+  }
+
+  function connected(ws: WebSocket, phone: string | null) {
+    let talk: Talk | null = null
+    let isAlive = true
+    const line: Line = {
+      phone,
+      send(m) {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
+      },
+      audio(clip, pcm) {
+        if (ws.readyState !== ws.OPEN) return
+        const head = Buffer.alloc(4)
+        head.writeUInt32LE(clip)
+        ws.send(Buffer.concat([head, pcm]))
+      },
+      over(reason, why) {
+        line.send({ type: 'ended', reason, why })
+        ws.close()
+      },
+    }
+    const isMine = () => talk !== null && on === talk && talk.line === line
+    let beats = 0
     const heartbeat = setInterval(() => {
-      if (!isAlive || ws.bufferedAmount > STUCK) return ws.terminate()
+      if (ws.bufferedAmount > STUCK) return ws.terminate()
+      // a page never sees a ping
+      line.send({ type: 'alive' })
+      if (++beats % 2) return
+      if (!isAlive) return ws.terminate()
       isAlive = false
       ws.ping()
-    }, HEARTBEAT_MS)
-    const refuse = (reason: 'failed' | 'moved' | 'hung-up', words: string | null) => {
-      send({ type: 'ended', reason, why: words })
-      ws.close()
-    }
-
-    async function begin(threadId: string, hands: 'free' | 'held') {
-      if (!isReady()) return refuse('failed', 'Calls are off. Turn them on in Settings, under Calls.')
-      if (s.threads.get(threadId)?.kind !== 'main') return refuse('failed', 'This chat is gone.')
-      // from another device, or from this one before anybody noticed that its line was dead
-      const before = on?.talk
-      if (before) before.goesOn = before.threadId === threadId
-      on?.end('moved', 'The call goes on somewhere else.')
-      if (broken?.talk.threadId !== threadId) settle()
-      const talk = broken?.talk ?? (before?.goesOn ? before : { threadId, began: Date.now(), wasUsed: false, goesOn: false })
-      talk.goesOn = false
-      clearTimeout(broken?.timer)
-      broken = null
-      const letGo = [s.conversation.hold(threadId), follow(threadId)]
-      const over: Call['end'] = (reason, words = null) => {
-        if (on !== mine) return
-        on = null
-        for (const f of letGo) f()
-        cooling = setTimeout(() => void letEngineGo(), warmMs)
-        cooling.unref()
-        if (wasEnded) leaveLine(talk)
-        else broken = { talk, timer: setTimeout(settle, backMs) }
-        log.info(`a call ended (${wasEnded ? reason : 'the line broke'}) after ${callLength(Date.now() - talk.began)}`)
-        changed()
-        refuse(reason as 'failed', words)
-      }
-      const isMine =
-        (mine =
-        on =
-          {
-            talk,
-            end(reason, words) {
-              wasEnded = true
-              if (call) call.end(reason, words)
-              else over(reason, words)
-            },
-          })
-      changed()
-      send({ type: 'state', state: 'starting', doing: null })
-      let e: Engine
-      try {
-        e = await engineNow()
-      } catch (err) {
-        log.error('a call could not start', err)
-        return isMine.end('failed', 'The voice didn’t start. Try again; if it stays like this, turn calls off and on again in Settings.')
-      }
-      if (on !== isMine) return
-      call = new Call(
-        e,
-        {
-          send(m) {
-            // `over` says it, once everything is put down
-            if (m.type !== 'ended') send(m)
-          },
-          audio(clip, pcm) {
-            if (ws.readyState !== ws.OPEN) return
-            const head = Buffer.alloc(4)
-            head.writeUInt32LE(clip)
-            ws.send(Buffer.concat([head, pcm]))
-          },
-        },
-        chatOf(talk),
-        {
-          hands,
-          onEnd(reason, words) {
-            // ten quiet minutes end it, too
-            wasEnded ||= reason === 'silence'
-            over(reason, words)
-          },
-        },
-      )
-      for (const m of early) take(m)
-      early = []
-    }
-
-    function take(m: Buffer | CallToServer) {
-      if (!call) {
-        if (Buffer.isBuffer(m) && (heard += m.length) > EARLY) return
-        early.push(m)
-      } else if (Buffer.isBuffer(m)) call.mic(m)
-      else if (m.type === 'hands') call.setHands(m.hands)
-      else if (m.type === 'talk') call.talk(m.down)
-      else if (m.type === 'mute') call.mute(m.on)
-      else if (m.type === 'played') call.played(m.clip, m.ms, m.over)
-      else if (m.type === 'stop') call.stop()
-    }
+    }, ALIVE_MS)
 
     ws.on('pong', () => (isAlive = true))
     ws.on('message', (data: RawData, isBinary: boolean) => {
       isAlive = true
       if (isBinary) {
         const pcm = data as Buffer
-        if (mine && pcm.length % 2 === 0) take(pcm)
+        if (isMine() && pcm.length % 2 === 0) take(talk!, pcm)
         return
       }
       const m = parse(data)
       if (!m) return
-      if (m.type === 'end') return mine ? mine.end('hung-up') : ws.close()
-      if (m.type !== 'start') return mine && take(m)
-      if (!mine) void begin(m.threadId, m.hands)
+      if (m.type === 'end') return isMine() ? end('hung-up') : ws.close()
+      if (m.type !== 'start') return void (isMine() && take(talk!, m))
+      talk ??= pickUp(line, m)
     })
     ws.on('close', () => {
       clearInterval(heartbeat)
-      if (!mine || on !== mine) return
-      if (call) call.end('hung-up')
-      else mine.end('hung-up')
+      if (talk) broke(talk, line)
     })
     ws.on('error', () => ws.terminate())
   }
+
+  bus.on((ev) => {
+    if (!on) return
+    if (ev.type === 'agents.changed' && !s.threads.get(on.threadId)) end('failed', 'This chat is gone.')
+    if (ev.type === 'phones.changed' && on.line?.phone && !isPhone(on.line.phone)) end('hung-up')
+  })
 
   // audio doesn't get smaller by being deflated
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false })
@@ -363,7 +411,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       return status()
     },
     sample: sampleOf,
-    upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => wss.handleUpgrade(req, socket, head, connected),
+    upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer, phone: string | null) => wss.handleUpgrade(req, socket, head, (ws) => connected(ws, phone)),
     busy: () => on !== null,
     start() {
       // the folder is there from the moment they turn it on: igor was stopped meanwhile, or needs newer models
@@ -371,8 +419,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     },
     async stop() {
       getting?.stop.abort()
-      on?.end('failed', 'igor is starting again. Call again in a moment.')
-      settle()
+      end('failed', 'igor is starting again. Call again in a moment.')
       await letEngineGo()
       wss.close()
     },

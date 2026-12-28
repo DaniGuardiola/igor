@@ -69,8 +69,14 @@ export class Sentences {
 const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
 const TENS = '  twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
 
-/** a whole number below a million, in words */
+/** a whole number, in words */
 export function inWords(n: number): string {
+  for (const [size, name] of [
+    [1e12, 'trillion'],
+    [1e9, 'billion'],
+    [1e6, 'million'],
+  ] as const)
+    if (n >= size) return `${inWords(Math.floor(n / size))} ${name}${n % size ? `${n % size < 100 ? ' and' : ''} ${inWords(n % size)}` : ''}`
   if (n < 20) return ONES[n]
   if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '')
   if (n < 1_000) return `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` and ${inWords(n % 100)}` : ''}`
@@ -86,6 +92,10 @@ function time(h: number, m: number, half?: string) {
 }
 
 const COIN: Record<string, [string, string, string]> = { $: ['dollar', 'dollars', 'cents'], '€': ['euro', 'euros', 'cents'], '£': ['pound', 'pounds', 'pence'] }
+const SIZES: Record<string, string> = { k: 'thousand', m: 'million', bn: 'billion', b: 'billion', tn: 'trillion' }
+const sizeOf = (s: string) => SIZES[s.toLowerCase()] ?? s.toLowerCase()
+const MONTHS = 'January February March April May June July August September October November December'.split(' ')
+const digitByDigit = (d: string) => [...d].map((x) => ONES[Number(x)]).join(' ')
 const money = (sign: string, whole: string, part?: string) => {
   const n = Number(whole.replace(/,/g, ''))
   const [one, many, small] = COIN[sign]
@@ -94,8 +104,8 @@ const money = (sign: string, whole: string, part?: string) => {
 function number(digits: string): string {
   const [whole, part] = digits.replace(/,/g, '').split('.')
   // a phone number, a code: one by one
-  if (whole.length > 6 || (whole.length > 1 && whole.startsWith('0'))) return [...whole].map((d) => ONES[Number(d)]).join(' ')
-  return inWords(Number(whole)) + (part ? ` point ${[...part].map((d) => ONES[Number(d)]).join(' ')}` : '')
+  if ((whole.length > 6 && !digits.includes(',')) || whole.length > 15 || (whole.length > 1 && whole.startsWith('0'))) return digitByDigit(whole)
+  return inWords(Number(whole)) + (part ? ` point ${digitByDigit(part)}` : '')
 }
 
 /** One sentence as it is written → as it is said. Empty: there's nothing to say. */
@@ -115,6 +125,20 @@ export function spoken(text: string): string {
     .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s).,!?:;]|$)/g, '$1$2')
     .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|\u200D|\uFE0F|\u20E3/gu, '')
   t = t
+    // 2026-12-28
+    .replace(/\b(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/g, (_, y, m, d) => `${MONTHS[Number(m) - 1]} ${Number(d)}, ${y}`)
+    // 555-123-4567, +1 (555) 123-4567
+    .replace(/(?<![\d.,])(\+\d{1,3}[\s-])?(?:\((\d{2,4})\)\s?|(\d{3})[-.\s])(\d{3})[-.\s](\d{4})(?!\d|[.,]\d)/g, (_, land, a, b, c, d) =>
+      [land && `plus ${digitByDigit(land.replace(/\D/g, ''))}`, digitByDigit(a ?? b), digitByDigit(c), digitByDigit(d)].filter(Boolean).join(', '),
+    )
+    // $1.5 million, $20k
+    .replace(/([$€£])\s?(\d[\d,]*(?:\.\d+)?)\s?(k|m|bn|b|tn|thousand|million|billion|trillion)\b/gi, (_, s, n, size) => `${number(n)} ${sizeOf(size)} ${COIN[s][1]}`)
+    .replace(/\b(\d[\d,]*(?:\.\d+)?)(k|bn)\b/g, (_, n, size) => `${number(n)} ${sizeOf(size)}`)
+    // 4.0.2
+    .replace(/\b\d+(?:\.\d+){2,}\b/g, (v) => v.split('.').map(number).join(' point '))
+    // 2–3 PM, 12:30–13:30
+    .replace(/(\d)\s?[–-]\s?(?=\d{1,2}:\d{2}\b)/g, '$1 to ')
+    .replace(/\b(\d{1,2}(?::\d{2})?)\s?[–-]\s?(?=\d{1,2}(?::\d{2})?\s?[ap]\.?m\b)/gi, '$1 to ')
     .replace(/([$€£])\s?(\d[\d,]*)(?:\.(\d{2}))?(?![\d.]*\d)/g, (_, s, w, p) => money(s, w, p))
     .replace(/(\d{1,3}(?:,\d{3})+|\d+)(?:[.,](\d{2}))?\s?€/g, (_, w, p) => money('€', w, p))
     .replace(/\b(\d{1,2})[:.](\d{2})\s?([ap])\.?m\b\.?/gi, (_, h, m, half) => time(Number(h), Number(m), half))
@@ -123,7 +147,9 @@ export function spoken(text: string): string {
     .replace(/(\d)\s?[–-]\s?(?=[\d$€£])/g, '$1 to ')
     .replace(/(\d)(?:st|nd|rd|th)\b/g, (m) => m)
     .replace(/(\d)\s?%/g, '$1 percent')
-    .replace(/(\d)\s?°\s?([CF])?\b/g, (_, d, u) => `${d} degrees${u === 'F' ? ' Fahrenheit' : ''}`)
+    .replace(/(\d)\s?°(?:\s?([CF])\b)?/g, (_, d, u) => `${d} degrees${u === 'F' ? ' Fahrenheit' : ''}`)
+    .replace(/\b(km|mi|m)\/(h|s)\b/g, (_, a, b) => `${{ km: 'kilometres', mi: 'miles', m: 'metres' }[a as string]} per ${b === 'h' ? 'hour' : 'second'}`)
+    .replace(/\b(?:and|either)\/or\b/gi, 'or')
     .replace(/\b(1[1-9]\d\d|20\d\d)\b(?![.,]\d|\s?(?:dollars|euros|pounds|percent))/g, (_, y) => year(Number(y)))
     .replace(/\b\d[\d,]*(?:\.\d+)?\b(?!(?:st|nd|rd|th)\b)/g, (d) => number(d))
     .replace(/\s&\s/g, ' and ')

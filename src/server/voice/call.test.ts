@@ -207,7 +207,10 @@ test('an approval is asked for aloud, and waited for', async () => {
   k.chat.igor('igor.approval', { id: 'a1', status: 'pending', title: 'Send an email to Ana' })
   await k.pass(200)
   assert.equal(k.engine.spoke.at(-1), 'I need your OK for this: Send an email to Ana. It’s on the screen.')
-  await k.pass(18_000)
+  const { length } = k.engine.spoke
+  await k.pass(10_000)
+  assert.equal(k.engine.spoke.length, length, 'once is enough for now')
+  await k.pass(14_000)
   assert.equal(k.engine.spoke.at(-1), 'I’m waiting for your OK, on the screen.')
 })
 
@@ -226,6 +229,143 @@ test('a long answer is not read to the end, and a list of steps starts over', as
   await k.pass(90_000)
   assert.equal(k.engine.spoke.at(-1), 'The rest is in the chat.')
   assert.ok(k.engine.spoke.length < 13)
+})
+
+test('talking over its last words doesn’t leave the voice quiet', async () => {
+  for (const at of [1_500, 1_900, 2_100, 2_300]) {
+    const k = await answering('It leaves at nine from the main station.')
+    await k.pass(at - 1_000)
+    await k.say('great and book me two seats on that please')
+    await k.pass(1_500)
+    const last = k.got.findLast((m) => m.type === 'hush' || m.type === 'duck')
+    assert.notDeepEqual(last, { type: 'duck', on: true }, `${at} ms`)
+  }
+})
+
+test('an answer in the question’s own words, right after it, is no echo', async () => {
+  for (const [ask, answer] of [
+    ['Shall I book the first one or the second one?', 'the second one'],
+    ['Do you want tea or coffee?', 'coffee.'],
+    ['Is that a yes or a no?', 'no.'],
+  ]) {
+    const k = await answering(ask)
+    await k.pass(ask.split(' ').length * 300 - 1_000 + 250)
+    await k.say(answer)
+    await k.pass(2_500)
+    assert.equal(k.chat.said.at(-1)!.text, answer)
+  }
+})
+
+test('a sentence that comes just when they begin is quiet, too', async () => {
+  const k = pretendCall()
+  await k.say('when is the train?')
+  await k.pass(1_100)
+  let go!: () => void
+  const { speak } = k.engine
+  k.engine.speak = async function* (text: string) {
+    await new Promise<void>((ok) => (go = ok))
+    yield* speak(text)
+  }
+  k.chat.begin()
+  k.chat.write('m1', 'It leaves at nine from the main station.')
+  k.chat.over()
+  await k.pass(100)
+  const { loud } = k.engine
+  let frames = 0
+  k.engine.loud = () => (++frames === 6 && go(), loud())
+  await k.say('no wait I mean the one tomorrow in the evening')
+  assert.deepEqual(
+    k.types().filter((t) => t === 'duck' || t === 'hush'),
+    ['duck', 'hush'],
+  )
+})
+
+test('a long answer doesn’t keep the next ones from being said', async () => {
+  const k = await answering(`${STORY} `.repeat(6))
+  await k.pass(60_000)
+  assert.equal(k.engine.spoke.at(-1), 'The rest is in the chat.')
+  k.chat.begin('r2') // they wrote something
+  k.chat.write('m2', 'It is nine.')
+  k.chat.over()
+  await k.pass(1_000)
+  assert.equal(k.engine.spoke.at(-1), 'It is nine.')
+})
+
+test('another way to talk in the middle of a sentence: what was said still goes, and the voice is loud again', async () => {
+  const k = pretendCall()
+  await k.say('remind me to')
+  await k.pass(1_000)
+  await k.say('call')
+  k.call.setHands('held')
+  await k.pass(2_000)
+  assert.deepEqual(k.chat.said, [{ text: 'remind me to' }])
+  const over = await answering()
+  await over.say('hmm')
+  over.call.setHands('held')
+  assert.deepEqual(over.types().slice(-1), ['duck'])
+  assert.deepEqual(
+    over.got.findLast((m) => m.type === 'duck'),
+    { type: 'duck', on: false },
+  )
+})
+
+test('the line breaks: what they were saying goes, and the answer goes on where it was when they’re back', async () => {
+  const k = pretendCall()
+  await k.say('when is the train?')
+  await k.pass(700)
+  k.call.away()
+  await k.pass(100)
+  assert.deepEqual(k.chat.said, [{ text: 'when is the train?' }], 'without waiting for more')
+  k.chat.begin()
+  k.chat.write('m1', 'It leaves at nine. The second one is an hour later.')
+  k.chat.over()
+  await k.pass(3_000)
+  assert.deepEqual(k.engine.spoke, [], 'nobody would hear it')
+  k.call.back(k.device, 'free')
+  await k.pass(1_000)
+  assert.deepEqual(k.engine.spoke, ['It leaves at nine.', 'The second one is an hour later.'])
+  k.drop()
+  k.call.away()
+  await k.pass(2_000)
+  k.call.back(k.device, 'free')
+  await k.pass(500)
+  assert.deepEqual(k.engine.spoke.slice(2), ['It leaves at nine.', 'The second one is an hour later.'], 'it hadn’t been heard')
+
+  const mid = pretendCall()
+  await mid.say('call the dentist on')
+  mid.call.away()
+  await mid.pass(100)
+  assert.deepEqual(mid.chat.said, [{ text: 'call the dentist on' }])
+})
+
+test('hanging up right after saying it doesn’t take it back; half a sentence is nothing', async () => {
+  const k = pretendCall()
+  await k.say('remind me to call the dentist.')
+  await k.pass(800)
+  k.call.end('hung-up')
+  assert.equal(k.chat.said.length, 1)
+  const half = pretendCall()
+  await half.say('remind me to')
+  await half.pass(800)
+  half.call.end('hung-up')
+  assert.equal(half.chat.said.length, 0)
+})
+
+test('with the button: pressing again before it was understood loses nothing', async () => {
+  const k = pretendCall({ hands: 'held' })
+  const { words } = k.engine
+  k.engine.words = async (from, to) => {
+    const text = await words(from, to)
+    for (let i = 0; i < 200; i++) await Promise.resolve()
+    return text
+  }
+  k.call.talk(true)
+  await k.say('book a table for four.')
+  k.call.talk(false)
+  k.call.talk(true)
+  k.call.talk(false)
+  await k.pass(1_000)
+  assert.deepEqual(k.chat.said, [{ text: 'book a table for four.' }])
 })
 
 test('with the button: heard only while it is held, and passed on when it is let go', async () => {

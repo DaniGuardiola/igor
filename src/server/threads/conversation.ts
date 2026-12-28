@@ -95,7 +95,7 @@ interface LiveRun {
   interrupted: boolean
   /** stopped because the owner talked over it: what it had said is its reply */
   cut: boolean
-  /** stopped before the brain was given anything */
+  /** it ended before the brain was given anything */
   unread: boolean
   /** stopped because it took too long */
   overdue: boolean
@@ -119,7 +119,7 @@ interface Actor {
   queue: QueuedInput[]
   run: LiveRun | null
   looping: boolean
-  /** what the owner wrote and stopped before the brain saw it: their next message would make no sense without */
+  /** what the owner said and went on from before the brain saw it: their next message would make no sense without */
   unread: QueuedInput[]
   /** its runs fail for something that goes over by itself: since when, and when it last tried */
   stuck: { since: number; tried: number } | null
@@ -830,6 +830,8 @@ export function createConversation(
 
   /** what it wrote in a turn of its own is a note: the owner sees what it sent, not this */
   const asSaid = (parts: MessagePart[], isNote: boolean) => parts.map((p) => (isNote && p.type === 'text' ? { ...p, private: true as const } : p))
+  /** the owner's own words (a reaction isn't) */
+  const isWritten = (b: QueuedInput) => b.kind === 'message' && OWNER_WROTE.has(b.message.source)
   const hasOwner = (items: QueuedInput[]) => items.some((b) => USER_SOURCES.has(b.message.source))
   const onlyReacted = (items: QueuedInput[]) => hasOwner(items) && !hasOwner(items.filter((b) => b.kind !== 'reaction'))
   /** a main-thread turn nobody started from the owner's side: what it says stays private, only send_to_user reaches them */
@@ -925,6 +927,8 @@ export function createConversation(
     let brokenSession = false
     /** the owner's change notes this turn carries: put back if it fails, so the next turn still hears them */
     let notes: Record<string, string> | null = null
+    /** what came before this turn and no brain saw */
+    const before: QueuedInput[] = []
     const unlimit = awakeTimeout(() => {
       live.overdue = true
       void interruptRun(live, 'time limit')
@@ -934,15 +938,12 @@ export function createConversation(
       entry = await acquireSession(thread, agent)
       entry.busy = true
       live.session = entry.session
-      if (live.interrupted) {
-        live.unread = true
-        throw new Error('interrupted')
-      }
+      if (live.interrupted) throw new Error('interrupted')
       const early = live.early.splice(0)
       setWaits(early, false)
       if (hasOwner(early)) ownerJoined(thread, live, early)
       batch.push(...early)
-      const before = hasOwner(batch) ? a.unread.splice(0) : []
+      if (batch.some(isWritten)) before.push(...a.unread.splice(0))
       batch.unshift(...before)
       const input = buildBrainInput(
         batch.filter((b) => b.kind !== 'reaction'),
@@ -994,9 +995,11 @@ export function createConversation(
       live.phase = 'finishing'
     }
     if (live.interrupted) status = live.cut ? 'done' : 'interrupted'
-    if (live.unread) a.unread.push(...batch.filter((b) => b.kind === 'message' && OWNER_WROTE.has(b.message.source)))
     // nothing joins anymore; what was on its way in is part of this turn, or waits for the next
     await live.steering
+    // talked over, not stopped: they go on from it
+    if (live.unread && live.cut) a.unread.push(...[...batch, ...live.steered].filter(isWritten))
+    else if (status === 'error') a.unread.unshift(...before)
 
     // Inputs that never got an answer go back on the queue, ahead of anything newer: on an error,
     // what was still waiting to join and what was steered in (the failed turn or the closed session
@@ -1368,6 +1371,8 @@ export function createConversation(
       const a = actors.get(threadId)
       if (!a) return
       a.queue = a.queue.filter((q) => q.kind !== 'nudge')
+      a.unread = []
+      if (a.run) a.run.cut = false
       holdReactions(a)
       if (a.run) await interruptRun(a.run, 'stopped by the owner')
       else {

@@ -389,20 +389,58 @@ test('talking over one that has begun to work never undoes it', async () => {
   }
 })
 
-test('a message stopped before the brain saw it goes with the next one', async () => {
-  const k = makeServices({ brain: { openDelayMs: 80 } })
+test('what they went on from before the brain saw it goes with what they say next, and only then', async () => {
+  const k = makeServices({ brain: { readyDelayMs: 60 } })
+  const { inputs } = k.brain.stats
+  const goes = () => waitFor(() => k.s.threads.eventsAfter(t, 0).findLast((e) => String(e.data.type).startsWith('RUN_'))?.data.type === 'RUN_STARTED')
+  let t = ''
+  try {
+    t = (await newAgent(k.s)).mainThreadId
+    const says = (text: string) => k.s.conversation.post(t, { text, source: 'web', spoken: true })
+    await says('the blue one')
+    await goes()
+    await says('no, the red one') // into the turn that isn't one yet
+    await waitFor(() => k.brain.stats.steers.length === 1)
+    assert.equal(k.s.conversation.cutIn(t), true)
+    await idle(k, t)
+    assert.equal(inputs.length, 0)
+    await says('in large')
+    await idle(k, t)
+    assert.match(inputs[0].text, /the blue one[^]*the red one[^]*in large/)
+    await says('thanks')
+    await idle(k, t)
+    assert.doesNotMatch(inputs[1].text, /the blue one/)
+
+    // Stop is another thing: they don't want it
+    await says('send it to Anna')
+    await goes()
+    await k.s.conversation.interrupt(t)
+    await idle(k, t)
+    await says('how is the weather')
+    await idle(k, t)
+    assert.equal(inputs.length, 3)
+    assert.doesNotMatch(inputs[2].text, /Anna/)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a turn that failed gives back what it had taken along, for the next try', async () => {
+  let fails = true
+  const k = makeServices({ brain: { readyDelayMs: 60, script: () => (fails ? [{ error: 'signed out', code: 'auth' }] : [{ text: 'Okay.' }]) } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
-    await k.s.conversation.post(t, { text: 'the blue one', source: 'web' })
-    await k.s.conversation.interrupt(t) // it's still opening
+    await k.s.conversation.post(t, { text: 'the blue one', source: 'web', spoken: true })
+    await waitFor(() => k.s.conversation.cutIn(t))
     await idle(k, t)
-    assert.equal(k.brain.stats.inputs.length, 0)
-    await k.s.conversation.post(t, { text: 'in large', source: 'web' })
+    await k.s.conversation.post(t, { text: 'in large', source: 'web', spoken: true })
     await idle(k, t)
-    assert.match(k.brain.stats.inputs[0].text, /the blue one[^]*in large/)
-    await k.s.conversation.post(t, { text: 'thanks', source: 'web' })
+    fails = false
+    k.s.conversation.retry(t)
     await idle(k, t)
-    assert.doesNotMatch(k.brain.stats.inputs[1].text, /the blue one/)
+    const { inputs } = k.brain.stats
+    assert.equal(inputs.length, 2)
+    for (const i of inputs) assert.match(i.text, /the blue one[^]*in large/)
   } finally {
     await k.dispose()
   }

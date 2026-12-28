@@ -12,6 +12,8 @@ import { json, notFound } from './common'
 const phoneSchema = z.object({ name: z.string().trim().min(1, 'The phone needs a name.').max(60) })
 const pushSchema = z.object({ endpoint: z.url({ protocol: /^https$/ }).max(2000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }) }).nullable()
 
+export const isPhone = (id: string) => !!getDb().prepare('SELECT 1 FROM phone WHERE id = ?').get(id)
+
 /** Is it on the list? Notes that it was here, once a minute at most. */
 export function seePhone(id: string): boolean {
   const phone = getDb().prepare('SELECT seen_at FROM phone WHERE id = ?').get(id) as { seen_at: string } | undefined

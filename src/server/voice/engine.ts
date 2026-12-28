@@ -32,14 +32,14 @@ export interface Engine {
 const EAR = path.join(paths.repo, IS_APP ? 'voice/ear.mjs' : 'src/server/voice/ear.mjs')
 const START_MS = 60_000
 
-/** The speaking program only gets to its own files and to igor: it's native code, and what it reads aloud is private. */
-const sandbox = (dir: string) => `(version 1)
+/** Both programs only get to their own files and to igor: they're native code, and what is said in a call is private. */
+const sandbox = (...theirs: string[]) => `(version 1)
 (allow default)
 (deny network-outbound)
 (deny file-write*)
 (allow file-write* (literal "/dev/null"))
-(deny file-read* (subpath ${JSON.stringify(paths.home)}))
-(allow file-read* (subpath ${JSON.stringify(dir)}))
+(deny file-read* (subpath ${JSON.stringify(fs.realpathSync(paths.home))}))
+${theirs.map((f) => `(allow file-read* (subpath ${JSON.stringify(fs.realpathSync(f))}))`).join('\n')}
 (allow file-read-metadata)`
 
 const freePort = () =>
@@ -85,11 +85,15 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
   const config = path.join(pack, 'pocket.yaml')
   fs.writeFileSync(config, pocketConfig(pack), { mode: 0o600 })
   const port = await freePort()
-  const ear = hears ? start('hearing', process.execPath, [...BUN_FLAGS, EAR, pack], ['pipe', 'pipe', 'pipe']) : null
+  const SANDBOX = '/usr/bin/sandbox-exec'
+  // Bun would keep what it compiled in a folder it can't write to
+  const ear = hears
+    ? start('hearing', SANDBOX, ['-p', sandbox(pack, EAR, process.execPath), process.execPath, ...BUN_FLAGS, EAR, pack], ['pipe', 'pipe', 'pipe'], { BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' })
+    : null
   // what it prints has the words it speaks in it, so nobody reads it
   start(
     'speaking',
-    '/usr/bin/sandbox-exec',
+    SANDBOX,
     [
       '-p',
       sandbox(pack),

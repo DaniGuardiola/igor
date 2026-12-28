@@ -54,7 +54,7 @@ export function serviceRoutes(api: Hono, s: Services) {
       publicUrl: remoteAccess().publicUrl || null,
       viewUrl: viewUrlFor((n) => c.req.header(n)),
       working,
-      busy: working ? 'an assistant is working' : s.computer.busy(),
+      busy: working ? 'an assistant is working' : s.voice.busy() ? 'somebody is in a call' : s.computer.busy(),
       setUp: s.agents.list().length > 0,
       pushKey: pushKey(),
     }

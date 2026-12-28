@@ -83,8 +83,9 @@ const api = async (method: string, p: string, body?: unknown) => {
 }
 
 /** a device that is on the phone: `got` is what it was told */
-async function dial(threadId: string, hands: 'free' | 'held' = 'held') {
-  const ws = new WebSocket(`${base.replace('http', 'ws')}/api/voice/call`, { headers: K })
+let calls = 0
+async function dial(threadId: string, { again, phone, hold }: { again?: string; phone?: string; /** it doesn't play what it gets */ hold?: true } = {}) {
+  const ws = new WebSocket(`${base.replace('http', 'ws')}/api/voice/call`, { headers: { ...K, ...(phone && { 'x-igor-phone': phone }) } })
   const got: CallToClient[] = []
   const audio: Buffer[] = []
   ws.on('message', (d: Buffer, isBinary: boolean) => void (isBinary ? audio.push(d) : got.push(JSON.parse(d.toString()))))
@@ -94,12 +95,14 @@ async function dial(threadId: string, hands: 'free' | 'held' = 'held') {
   // it plays everything at once
   ws.on('message', (d: Buffer, isBinary: boolean) => {
     const m = isBinary ? null : (JSON.parse(d.toString()) as CallToClient)
-    if (m?.type === 'clip-end') send({ type: 'played', clip: m.clip, ms: 60_000, over: true })
+    if (m?.type === 'clip-end' && !hold) send({ type: 'played', clip: m.clip, ms: 60_000, over: true })
   })
-  send({ type: 'start', threadId, hands })
+  const call = again ?? `call-${++calls}`
+  send({ type: 'start', call, ...(again && { again: true }), threadId, hands: 'held' })
   const has = (type: string, state?: string) => got.some((m) => m.type === type && (!state || (m as { state?: string }).state === state))
   const ended = () => got.find((m) => m.type === 'ended')
   return {
+    call,
     ws,
     got,
     audio,
@@ -213,14 +216,93 @@ test('the line breaks: who is back soon goes on with the same call', async () =>
   await c.say('hello there')
   await waitFor(() => c.audio.length > 0)
   c.ws.terminate()
-  await waitFor(() => !k.s.voice.busy())
-  const again = await dial(mainThreadId)
+  await sleep(50)
+  assert.equal(k.s.voice.busy(), true, 'it waits')
+  const again = await dial(mainThreadId, { again: c.call })
   await waitFor(() => again.has('state', 'listening'))
   assert.equal(engines.length, 1)
   await sleep(250)
   assert.deepEqual(lines(mainThreadId), [])
+  await again.say('and goodbye')
+  await waitFor(() => again.audio.length > 0)
   again.ws.terminate()
   await waitFor(() => lines(mainThreadId).length === 1)
+  assert.equal(k.s.voice.busy(), false)
+
+  const late = await dial(mainThreadId, { again: c.call })
+  await late.closed
+  assert.deepEqual(late.ended(), { type: 'ended', reason: 'hung-up', why: 'The call is over.' })
+  assert.equal(k.s.voice.busy(), false, 'nobody may be there any more: it doesn’t begin a new one')
+})
+
+test('the line breaks in the middle of an answer: the rest is said to who is back', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  const c = await dial(mainThreadId, { hold: true })
+  await c.say('hello there')
+  await waitFor(() => c.got.some((m) => m.type === 'clip-end'))
+  const clip = c.got.find((m) => m.type === 'clip') as { text: string }
+  c.ws.terminate()
+  await sleep(50)
+  const again = await dial(mainThreadId, { again: c.call })
+  await waitFor(() => again.got.some((m) => m.type === 'clip'), 3000, 'the rest')
+  assert.equal((again.got.find((m) => m.type === 'clip') as { text: string }).text, clip.text)
+  again.send({ type: 'end' })
+  await again.closed
+})
+
+test('a device that dials again by itself doesn’t take the call from where it goes on now', async () => {
+  here()
+  const [a, b] = [await newAgent(k.s), await newAgent(k.s)]
+  const one = await dial(a.mainThreadId)
+  await waitFor(() => one.has('state', 'listening'))
+  const two = await dial(a.mainThreadId)
+  await one.closed
+  const back = await dial(a.mainThreadId, { again: one.call })
+  await back.closed
+  assert.equal((back.ended() as { reason: string }).reason, 'moved')
+  const other = await dial(b.mainThreadId, { again: 'some other' })
+  await other.closed
+  assert.equal((other.ended() as { reason: string }).reason, 'moved')
+  assert.equal(two.ended(), undefined)
+  two.send({ type: 'end' })
+  await two.closed
+})
+
+test('the call is over when its chat is gone, and when its phone is taken off', async () => {
+  here()
+  const a = await newAgent(k.s)
+  const c = await dial(a.mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  await k.s.agents.remove(a.id)
+  await c.closed
+  assert.match((c.ended() as { why: string }).why, /gone/)
+
+  const b = await newAgent(k.s)
+  const { id } = (await api('POST', '/api/phones', { name: 'Pixel' })).json as unknown as { id: string }
+  const p = await dial(b.mainThreadId, { phone: id })
+  await waitFor(() => p.has('state', 'listening'))
+  await api('DELETE', `/api/phones/${id}`)
+  await p.closed
+  assert.equal(k.s.voice.busy(), false)
+})
+
+test('turned off with a call on: it ends, and none begins while it’s being removed', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  const c = await dial(mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  let go!: () => void
+  engines[0].close = () => new Promise<void>((ok) => (go = ok))
+  const off = k.s.voice.turnOff()
+  await c.closed
+  const next = await dial(mainThreadId)
+  await next.closed
+  assert.match((next.ended() as { why: string }).why, /Turn them on/)
+  assert.equal(k.s.voice.turnOn().state, 'off')
+  go()
+  await off
+  assert.equal(fs.existsSync(dir), false)
 })
 
 test('there is one call at a time: a second one takes over, and in the same chat it is the same', async () => {

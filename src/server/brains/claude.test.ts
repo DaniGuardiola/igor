@@ -406,6 +406,33 @@ test('getting ready for a call starts Claude once, and the first turn goes to it
   assert.equal(events[0].type, 'RUN_STARTED')
 })
 
+test('while it gets ready for a call with the computer off, a turn says so, and ends as soon as it is stopped', async () => {
+  let up!: () => void
+  const { s } = services({
+    ensureUp: (o) => {
+      o?.onStarting?.()
+      return new Promise((ok) => (up = ok))
+    },
+  })
+  const session = await claudeBrain(s).open({ ...openOpts, threadId: 'thread-off' })
+  const warm = session.warm!()
+  const ac = new AbortController()
+  const activity: string[] = []
+  const events: AguiEvent[] = []
+  const done = (async () => {
+    for await (const ev of session.send({ text: 'hi' }, { runId: 'r', ctx: ctxOf(ac.signal, activity) })) events.push(ev)
+  })()
+  await waitFor(() => activity.length > 0)
+  ac.abort()
+  await done
+  assert.deepEqual(activity, ['Starting the computer…'])
+  assert.partialDeepStrictEqual(events.at(-1), { type: 'RUN_FINISHED', interrupted: true, unread: true })
+  up()
+  await warm
+  assert.ok((session as unknown as { pid: number | null }).pid, 'it is ready for the next one')
+  await session.close()
+})
+
 /** a free port for the page to come back to */
 async function freePort() {
   const server = http.createServer()

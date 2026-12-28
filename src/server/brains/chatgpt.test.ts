@@ -202,6 +202,17 @@ test('for a call the computer is started before the first turn is there', async 
   assert.equal(ups, 1)
 })
 
+test('stopped while the computer starts: nobody read it', async () => {
+  const { ensureUp } = s.computer
+  s.computer.ensureUp = (o) => new Promise((_ok, no) => o?.signal?.addEventListener('abort', () => no(new Error('stopped')), { once: true }))
+  try {
+    const evs = await run('the blue one', 'r-unread', (ev) => void (ev.type === 'RUN_STARTED' && setTimeout(() => void session.interrupt(), 50)))
+    assert.partialDeepStrictEqual(evs.at(-1), { type: 'RUN_FINISHED', interrupted: true, unread: true })
+  } finally {
+    s.computer.ensureUp = ensureUp
+  }
+})
+
 test('interrupt kills codex quickly and ends cleanly', async () => {
   const t0 = Date.now()
   const evs = await run('sleep now', 'r4', (ev) => {
@@ -211,6 +222,7 @@ test('interrupt kills codex quickly and ends cleanly', async () => {
   const last = evs.at(-1)!
   assert.equal(last.type, 'RUN_FINISHED')
   assert.equal(last.interrupted, true)
+  assert.equal(last.unread, undefined, 'Codex had it')
   assert.ok(computer.killed.includes('codex-smoke-threadsmoke'), 'stopped with igor-run --kill in the computer')
   await new Promise((r) => setTimeout(r, 300))
   assert.deepEqual(

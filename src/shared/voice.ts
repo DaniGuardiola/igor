@@ -6,6 +6,12 @@ export const VOICE_PATH = '/api/voice/call'
 export const UP_RATE = 16_000
 export const DOWN_RATE = 24_000
 
+/** nothing came for this long: the line is dead, whatever the network says */
+export const DEAD_MS = 12_000
+export const ALIVE_MS = 5_000
+/** a call whose line broke waits this long to be taken up again */
+export const BACK_MS = 20_000
+
 export interface VoiceChoice {
   id: string
   name: string
@@ -38,8 +44,11 @@ export type CallState =
   | 'speaking'
 
 export type CallToServer =
-  /** first of all. `hands`: 'free' hears by itself when they speak; 'held' only while they hold the button */
-  | { type: 'start'; threadId: string; hands: 'free' | 'held' }
+  /**
+   * first of all. `call`: the device's own name for this call. `again`: the line broke, and it dials by itself to go on with it.
+   * `hands`: 'free' hears by itself when they speak; 'held' only while they hold the button
+   */
+  | { type: 'start'; call: string; again?: boolean; threadId: string; hands: 'free' | 'held' }
   | { type: 'hands'; hands: 'free' | 'held' }
   /** the button is held down, or let go */
   | { type: 'talk'; down: boolean }
@@ -62,6 +71,8 @@ export type CallToClient =
   | { type: 'hush'; upTo: number }
   /** they were understood, and it's their assistant's turn: a soft sound */
   | { type: 'taken' }
+  /** every few seconds (ALIVE_MS), so silence can be told from a line that is dead */
+  | { type: 'alive' }
   /** the call is over; `why` is for them, when they didn't end it themselves */
   | { type: 'ended'; reason: 'hung-up' | 'silence' | 'moved' | 'failed'; why: string | null }
 
