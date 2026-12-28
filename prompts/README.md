@@ -8,6 +8,8 @@ What the assistants are told. Plain markdown, read at runtime by the prompt buil
 | `base.md` | The system prompt template: how to talk, act, remember, work with helpers and the team, use the computer | every run |
 | `main-thread.md` | Rules for the main conversation (a reply to the owner is the message; other turns reach them only with `send_to_user`) | `{{thread_rules}}` in main-thread runs |
 | `task-thread.md` | Rules for background runs (only `send_to_user` reaches the owner) | `{{thread_rules}}` in task-thread runs |
+| `call-thread.md` | Rules for talking on the phone: short, out loud, only looks, hands the rest over | `{{thread_rules}}` in a call, followed by the end of the chat in `<chat>` |
+| `handed-over.md` | How to do what was asked for in a call, for somebody who listens | before the message, in a main-thread turn with something from a call |
 | `default-agent.md` | Role and personality written for a new agent when none is given; names no person (the base prompt introduces the owner) | becomes its `AGENTS.md` |
 
 ## Placeholders in `base.md`
@@ -23,7 +25,7 @@ replaced as-is (no escaping); an empty slot becomes an empty string.
 | `{{workspace}}` | the agent's working folder in the computer, `/config/workspace/<slug>` |
 | `{{agent_dir}}` | the agent's folder (`agents/<slug>`, same path on the Mac and in the computer) |
 | `{{igor_home}}` | igor's home (memory index paths are relative to it) |
-| `{{thread_rules}}` | `main-thread.md` or `task-thread.md` |
+| `{{thread_rules}}` | `main-thread.md`, `task-thread.md` or `call-thread.md` |
 | `{{agent_instructions}}` | `agents/<slug>/AGENTS.md` |
 | `{{user_profile}}` | the owner's name plus `shared/USER.md` ("No profile yet." before onboarding) |
 | `{{memory_index}}` | one line per note (shared and the agent's own): path and title |

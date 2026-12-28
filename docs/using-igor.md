@@ -29,8 +29,8 @@ last, and Esc stops what they're doing.
 
 ### Calls
 
-You can talk with an assistant out loud, like on the phone. It's the same assistant and the same chat: what you both say is written there,
-and what they can do is the same, too.
+You can talk with an assistant out loud, like on the phone. They know what's in the chat, and the chat knows afterwards what you said. But
+what you say doesn't fill it: a call leaves one entry there, with what came of it. Open that to read all that was said.
 
 It is off until you turn it on in **Settings → Calls**, because igor then downloads about 0.75 GB: what understands you and what speaks run
 on your Mac. No speech service gets the sound, and none of it is kept. (On a phone or at your web address, it travels to your Mac the way
@@ -38,11 +38,14 @@ everything else there does, through your Cloudflare tunnel.) Your words go to Cl
 needs a Mac with Apple silicon, and for now it's in English only.
 
 - **Call** with the button at the end of the empty message box, and hang up with the red one. You can go on to other pages, and write in
-  the chat, during a call. There is one call at a time: start one on another device, and it moves there.
+  the chat, during a call: that is answered in writing. **Show what was said**, in the call's bar, lets you read along. There is one call at
+  a time: start one on another device, and it moves there.
 - **Pause when you're done.** igor answers once you stop talking, and waits longer when your sentence isn't over. In a noisy room, choose
   **Hold to talk** in the call's bar.
 - **Talk over them** and they're quiet. A "yeah" or "mhm" doesn't stop them.
-- **"Stop" ends what they're doing**, too. Anything else you say while they work is one more message, and the work goes on.
+- **They work while you talk.** Ask for something, and talk about something else: they tell you when it's done. What you need to read, like
+  an address or a list, is in the chat. If you hang up first, what comes of it is a message there.
+- **"Stop" ends what they're doing**, too. What you wrote in the chat is still answered.
 - **It takes a few seconds**, longer than with a person. When something takes time they say what they're about to do first, and now and
   then that they're still at it.
 - **What needs your OK is still a button.** They tell you, and you press it in the chat.

@@ -6,7 +6,7 @@ here: it becomes the release's notes and what the update window shows. See
 
 ## Unreleased
 
-- **Call your assistants.** Talk with one out loud, talk over it, and find it all in the chat afterwards. What hears you and what speaks run on
+- **Call your assistants.** Talk with one out loud and talk over it, while it does what you ask for. The chat gets one entry for the call, with all that was said inside. What hears you and what speaks run on
   your Mac. It's off until you turn it on in Settings → Calls, needs Apple silicon, and is in English for now.
   [More about calls](https://github.com/DaniGuardiola/igor/blob/main/docs/using-igor.md#calls).
 

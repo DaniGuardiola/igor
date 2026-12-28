@@ -475,9 +475,28 @@ until the owner picks one.
 
 ## Calls (`src/server/voice`)
 
-A live conversation with an assistant, out loud. To the rest of igor it is one more way to write in a thread: what the owner says is a
-user message (its part has `spoken: true`), the answer is the assistant's message, and the call reads it aloud while it's written. The
-protocol is `src/shared/voice.ts`.
+A live conversation with an assistant, out loud. It has a thread of its own (`kind: 'call'`, its parent is the main chat): what the owner
+says is a user message there (its part has `spoken: true`), the answer is the assistant's message, and the call reads it aloud while it's
+written. The chat gets one entry for it when it's over, with a `call` part: how long it was and what it led to. The protocol is
+`src/shared/voice.ts`.
+
+**A call and its chat** are two conversations of one assistant, each with its own session (`threads/calls.ts`, `threads/conversation.ts`):
+
+- **On the phone it only looks.** Its session has the tools that read, `send_to_user` and `hand_over` (`inCalls`), and none of the
+  computer's; its effort is low, whatever the agent's is. So nothing can be done twice, and the answer comes soon. The prompt is that of the
+  chat, with `prompts/call-thread.md` for the rules and the end of the chat in `<chat>`.
+- **`hand_over`** writes to the main chat, as a message only the assistant reads (source `call`). It counts as asked for by the owner, so
+  approvals are what they are for a written message, and their cards are in the chat. That turn gets `prompts/handed-over.md`. While the
+  call is on, each text it writes is a message in the call, said as soon as nobody is speaking, and private in the chat. Once the call is
+  over, it's a reply in the chat like any other.
+- **Each is told of the other**, at the start of its next turn: the chat what was said in calls, the call what was written in the chat, what
+  it was told there, and what is still being done. `call.told.<thread>` says up to where; a turn that failed gives it back. A call costs the
+  chat no turn of its own.
+- **Nothing gets lost.** What came of some work and wasn't heard to the end is put in the chat when the call ends. What the owner said last
+  is still answered: that turn knows nobody hears it any more, and hands over or writes in the chat. When igor is killed during a call, the
+  next start writes the entry.
+- **The phone doesn't ring for its own call**: news of that chat waits until the call is over, and only what wasn't seen by then is news.
+- A call in which nothing was said leaves nothing. The owner's search leaves out what was said in calls; `recall` finds it.
 
 - **The voice pack** (`pack.ts`) is what makes calls optional: the models and the programs that run them, about 0.75 GB, in `voice/`.
   Nothing of it is in igor. Each file is pinned to a version by its checksum. That the folder exists says calls are on, so a download that
@@ -492,12 +511,12 @@ protocol is `src/shared/voice.ts`.
 - **Talking over it** lowers the voice at once. It goes on after a nod, a cough or its own echo (`isNod`, `isSound`, `isEcho`), and stops at
   anything else. The next message then has a `context` with what the owner had heard of the answer, because the assistant wrote more than
   that. A turn that has used no tool yet is ended (`cutIn`); one that works goes on, and gets the message as a steer. Only "stop" (`isStop`)
-  and the Stop button end work.
-- **No silence without a reason.** `prompts/spoken.md`, which goes with every spoken message, asks for short answers and a line before the
+  and the Stop button end work, also what was handed over.
+- **No silence without a reason.** `prompts/call-thread.md` asks for short answers and a line before the
   first tool. When there is none, igor says what is being done, "One moment." after 4 s without a word, and "Still working on it." now and then.
 - **What is spoken** (`speech.ts`) is the message without what only works on a screen: Markdown, links, code. Sentences are made as the
   text arrives, so the first one plays while the rest is written.
-- **Ahead of the first word**: a call opens the thread's session and starts the brain's process (`BrainSession.warm`).
+- **Ahead of the first word**: a call opens its session and that of the chat, and starts their brains' processes (`BrainSession.warm`).
 - **The line** is a WebSocket (`/api/voice/call`), let in like a request: a key or Access, igor's own origin, not a removed phone. One
   call at a time, the latest wins. A call outlives its line (`voice.ts`, `Talk`): when that breaks, the call waits 20 s for the device that
   has it to dial again, and says then what wasn't heard. A device that dials by itself never begins a call nor takes one from another. igor
@@ -507,7 +526,7 @@ protocol is `src/shared/voice.ts`.
   (`src/web/lib/call-line.ts`, `public/call-audio.js`), the phone in Kotlin (`mobile/modules/phone`), so that a call goes on with the
   screen off. Taking the assistant's voice out of the microphone is the system's job, on each of them.
 
-English is in the pack, in the word lists of `hearing.ts`, in `speech.ts`, in the lines of `call.ts` and in `prompts/spoken.md`: another
+English is in the pack, in the word lists of `hearing.ts`, in `speech.ts`, in the lines of `call.ts` and in `prompts/call-thread.md`: another
 language is another one of each.
 
 ## Channels
@@ -557,7 +576,7 @@ language is another one of each.
   instruction (`prompts/base.md`), and `computer_ask_ok` is how it asks.
 - A call's audio is understood and made on the Mac: no speech service gets it, it's never written to disk, and what the voice is given to
   say isn't logged. From a phone or the web address it goes through the owner's Cloudflare tunnel, like everything else there. igor doesn't
-  know whose voice it hears: what needs an OK is still a button, and `prompts/spoken.md` has an assistant use `computer_ask_ok` before it
+  know whose voice it hears: what needs an OK is still a button, and `prompts/handed-over.md` has an assistant use `computer_ask_ok` before it
   pays or sends in the browser, whatever was said.
 - The bridge that serves igor's tools to Codex listens on 127.0.0.1 only, with a random token per turn.
 - The computer writes in `agents/`, `shared/` and `files/`, so a file there may be a link it made. igor follows one only within these
