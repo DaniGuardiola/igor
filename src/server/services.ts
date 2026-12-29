@@ -208,8 +208,8 @@ export interface ConversationService {
    * the main chat's work for it says is said there. Returns what ends it.
    */
   hold(callThreadId: string): () => void
-  /** Something asked for in a call, for its main chat to do. `runId`: the call's turn */
-  handOver(callThreadId: string, runId: string, what: { title: string; brief: string }): Promise<void>
+  /** Something asked for in a call, for its main chat to do. `runId`: the call's turn. Whether that has said what it had to say */
+  handOver(callThreadId: string, runId: string, what: { title: string; brief: string }): Promise<boolean>
   /** No more work on what was handed over. Whether there was any */
   dropHandedOver(callThreadId: string): Promise<boolean>
   /** the turn of its main chat that is at something from a call, this one or the one before */

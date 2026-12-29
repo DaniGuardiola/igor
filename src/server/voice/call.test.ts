@@ -243,6 +243,24 @@ async function handedOver() {
 }
 const about = (k: ReturnType<typeof pretendCall>) => (k.got.findLast((m) => m.type === 'state') as { doing: string | null }).doing
 
+test('handing something over, or stopping it, without a word: igor says which', async () => {
+  for (const [args, line] of [
+    ['{"title": "Book a table", "brief": "At Nopi."}', 'I’m on it.'],
+    ['{"stop": true}', 'Okay, I’ve stopped.'],
+  ]) {
+    const k = pretendCall()
+    await k.say('about that table.')
+    await k.pass(1_100)
+    k.chat.begin()
+    k.chat.tool('t1', 'hand_over')
+    for (const delta of args.match(/.{1,6}/g)!) k.chat.emit({ type: 'TOOL_CALL_ARGS', toolCallId: 't1', delta })
+    k.chat.result('t1')
+    k.chat.over()
+    await k.pass(1_500)
+    assert.deepEqual(k.engine.spoke, [line])
+  }
+})
+
 test('what comes of what was handed over is said when it’s there, and they can talk about something else meanwhile', async () => {
   const k = await handedOver()
   assert.equal(k.state(), 'listening')

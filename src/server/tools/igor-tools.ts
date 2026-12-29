@@ -314,8 +314,11 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const brief = str(args.brief).trim()
         if (!brief) return errorResult('brief is empty.')
         const title = str(args.title).replace(/\s+/g, ' ').trim().slice(0, 80) || brief.replace(/\s+/g, ' ').slice(0, 60)
-        await s.conversation.handOver(ctx.threadId, ctx.runId, { title, brief })
-        return text("It's being done, and they hear what comes of it by itself. Now end your turn without writing anything. (Only if you haven't said a word to them yet, say that you're on it.)")
+        const hasSaid = await s.conversation.handOver(ctx.threadId, ctx.runId, { title, brief })
+        // nobody reminds it that it said nothing (CLAUDE_CODE_TERMINAL_MCP_TOOLS)
+        return text(
+          `It's being done, and they hear what comes of it by itself. ${hasSaid ? 'Now end your turn without writing anything.' : "You haven't told them anything since they spoke, or since you looked something up: in a sentence or two, say what they still wait to hear from you, and that you're on it. Then end your turn."}`,
+        )
       },
     },
     {

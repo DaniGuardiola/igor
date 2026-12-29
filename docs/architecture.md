@@ -492,6 +492,10 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   call is on, each text it writes is a message in the call, said as soon as nobody is speaking, and private in the chat. Once the call is
   over, it's a reply in the chat like any other. When the turn also answers something they typed, only its short texts are said.
   What goes on after the owner helped with it on the computer is still the call's.
+- **What was said before `hand_over` is not said again.** Claude Code asks for more words when the last step of a turn has none, also when
+  it spoke before that, and the answer was the same thing again, shorter. `CLAUDE_CODE_TERMINAL_MCP_TOOLS` (`brains/claude.ts`) keeps it from
+  asking after `hand_over`; `claude-silence.test.ts` tries that with the real Claude Code. As nobody asks then, `hand_over` itself tells a
+  turn that hasn't said its piece to say it.
 - **"Stop"** ends the chat's turn at once when something from the call is done in it, because a brain may read a note only after its work.
   What else that turn was given, such as a message the owner had typed, begins again in a turn of its own. What was stopped has
   `waits = -1`, so nothing takes it up again.

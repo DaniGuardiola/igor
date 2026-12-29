@@ -98,6 +98,9 @@ export function claudeEnv(): Record<string, string> {
     CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
     // `session_state_changed: idle` marks the real end of a turn (steers included).
     CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+    // A turn whose last step has no words is asked for some, also when it said all there was before that. After these it isn't:
+    // in a call the answer would be heard twice.
+    CLAUDE_CODE_TERMINAL_MCP_TOOLS: `${MCP_PREFIX}hand_over`,
     // Tool calls can wait for an approval (30 min) — don't let Claude give up on them first.
     MCP_TOOL_TIMEOUT: String(45 * 60_000),
     // Claude Code also aborts a call silent for 300 s; the server sends progress, this is the backstop.

@@ -83,6 +83,34 @@ test('what is said in a call stays out of the chat; what it hands over is done t
   }
 })
 
+test('handing over: one that has said its piece is told to end there, one that hasn’t to say it', async () => {
+  const turns: FakeStep[][] = [
+    [{ text: 'On it. For how many?' }, hand('Said')],
+    [{ text: 'On both.' }, hand('Said, one'), hand('and two')],
+    [hand('Silent')],
+    [{ text: 'Let me look.' }, { tool: 'get_time' }, hand('Looked, and silent')],
+    [{ text: 'Let me look.' }, { tool: 'get_time' }, { text: 'It is late.' }, hand('Looked, and said')],
+  ]
+  const c = await phone(
+    ({ turn }) => turns[turn - 1],
+    () => [],
+  )
+  const { k, main, call } = c
+  try {
+    for (const [i, answers] of [['ends'], ['ends', 'ends'], ['speaks'], ['speaks'], ['ends']].entries()) {
+      await c.says(`number ${i}`)
+      await quiet(k, call, main)
+      const parts = list(k, call).findLast((m) => m.role === 'assistant')!.parts
+      const told = parts.flatMap((p) =>
+        p.type === 'tool' && p.name === 'hand_over' ? [/without writing anything/.test(p.result!) ? 'ends' : /still wait to hear/.test(p.result!) ? 'speaks' : p.result] : [],
+      )
+      assert.deepEqual(told, answers, `number ${i}`)
+    }
+  } finally {
+    await k.dispose()
+  }
+})
+
 test('each thing is told as soon as it is there, and one that is done after they hung up is a message in the chat', async () => {
   const c = await phone(
     () => [{ text: 'On it.' }, hand('Two things')],

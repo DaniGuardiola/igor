@@ -179,7 +179,7 @@ export class Call {
     /** they heard something of it */ spoke: boolean
     /** … since its last tool */ saidSince: boolean
     sent: boolean
-    handedOver: boolean
+    /** each hand_over, and what it was given */ handed: Map<string, string>
     /** longer than what is read aloud */
     isLong: boolean
   } | null = null
@@ -664,7 +664,7 @@ export class Call {
   // ── what the assistant says and does ─────────────────────────────────────
 
   private newWork = (id: string): NonNullable<Call['work']> => ({ id, tools: new Map(), said: false, sent: false, goesOn: null })
-  private newRun = (id: string) => ({ id, tools: new Map<string, string>(), used: 0, spoke: false, saidSince: false, sent: false, handedOver: false, isLong: false })
+  private newRun = (id: string) => ({ id, tools: new Map<string, string>(), used: 0, spoke: false, saidSince: false, sent: false, handed: new Map<string, string>(), isLong: false })
 
   /** in the chat, with what was handed over to it: what it says comes as messages of the call */
   private workEvent(ev: Record<string, unknown>, runId: string | null) {
@@ -745,13 +745,18 @@ export class Call {
         this.reply(this.sentences.end())
         const name = cleanToolName(String(ev.toolCallName ?? ''))
         // what comes of that is said when it's there
-        if (name === 'hand_over') return void (run.handedOver = true)
+        if (name === 'hand_over') return void run.handed.set(String(ev.toolCallId), '')
         if (name === 'send_to_user') run.sent = true
         if (!run.used++) this.after(WORDLESS_MS, () => this.run === run && !run.spoke && this.stillAtIt())
         run.saidSince = false
         this.read = 0
         run.tools.set(String(ev.toolCallId), describeTool({ name, args: '', status: 'running', words: ev.words as never }).label)
         return this.sayLater()
+      }
+      case 'TOOL_CALL_ARGS': {
+        const call = String(ev.toolCallId)
+        if (run.handed.has(call)) run.handed.set(call, run.handed.get(call)! + String(ev.delta ?? ''))
+        return
       }
       case 'TOOL_CALL_RESULT':
         run.tools.delete(String(ev.toolCallId))
@@ -826,8 +831,8 @@ export class Call {
     this.run = null
     // never silence, when they wait for something
     if (run && status === 'error') this.line(LINES.wrong)
-    else if (run && status === 'done' && run.handedOver && !run.spoke) this.line(LINES.onIt)
-    else if (run && status === 'done' && !run.handedOver && run.used && !run.saidSince) this.line(run.sent ? LINES.inChat : LINES.done)
+    else if (run && status === 'done' && run.handed.size && !run.spoke) this.line([...run.handed.values()].some((args) => /"stop":\s*true/.test(args)) ? LINES.stopped : LINES.onIt)
+    else if (run && status === 'done' && !run.handed.size && run.used && !run.saidSince) this.line(run.sent ? LINES.inChat : LINES.done)
     // the answer to what they said over it comes first
     if (run && run.id === this.cutOff) return void (this.cutOff = null)
     this.isRunOver = true

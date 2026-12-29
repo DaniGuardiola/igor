@@ -1666,6 +1666,10 @@ export function createConversation(
       const main = s.threads.get(callThreadId)?.parentThreadId
       if (!main) throw new Error('This call has no chat.')
       await post(main, { text: '', context: handedOver(title, brief), source: 'call', runId })
+      const run = actors.get(callThreadId)?.run
+      // "Let me look." before another tool isn't it: what that found is still to be said
+      const last = run?.id === runId ? run.fold.result().findLast((p) => p.type === 'text' || (p.type === 'tool' && p.name !== 'hand_over')) : null
+      return last?.type === 'text'
     },
 
     async dropHandedOver(callThreadId) {
