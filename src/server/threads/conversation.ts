@@ -495,7 +495,8 @@ export function createConversation(
         // it was stopped in good order, and that's stored
         if (e.name === IgorEvent.run && e.value?.status !== 'running') return
         if (e.name === IgorEvent.run) isNote = !!e.value?.private
-        fold.add(e)
+        if (e.name === IgorEvent.sent) fold.interject(e.value!.id)
+        else fold.add(e)
       } else if (e.name === IgorEvent.userMessage && e.value?.role === 'user') fold.interject(e.value.id)
     }
     const parts = asSaid(fold.result({ interrupted: true }), isNote)
@@ -1525,10 +1526,10 @@ export function createConversation(
 
   function deliver(threadId: string, m: { role: 'assistant' | 'system'; parts: MessagePart[]; source: MessageSource; runId?: string | null; push?: boolean }): Message {
     const message = s.threads.addMessage({ threadId, role: m.role, parts: m.parts, source: m.source, runId: m.runId ?? null })
-    // sent from the turn that goes here: it stands where it was sent
+    // it stands where it came in the turn that goes on here, whoever sent it (a call, a schedule): next to a long one it would be above
+    // all of it, where nobody looks
     const run = actors.get(threadId)?.run
-    // (in a call, also what comes of the work while it talks)
-    const isInside = m.role === 'assistant' && !!run && (run.id === m.runId || !isKept(threadId))
+    const isInside = m.role === 'assistant' && !!run
     if (isInside) run.fold.interject(message.id)
     custom(threadId, isInside ? run.id : (m.runId ?? null), isInside ? IgorEvent.sent : IgorEvent.message, message)
     const thread = s.threads.get(threadId)

@@ -1320,6 +1320,9 @@ test('igor was killed in the middle of an answer: what it had said and done stay
   log({ type: 'TEXT_MESSAGE_CONTENT', messageId: 'm', delta: 'and ' })
   const also = k.s.threads.addMessage({ threadId: t, role: 'user', parts: [{ type: 'text', text: 'from Ana?' }], source: 'web', runId: null })
   log({ type: 'CUSTOM', name: 'igor.user_message', value: also }, null)
+  // from a call, say
+  const sent = k.s.threads.addMessage({ threadId: t, role: 'assistant', parts: [{ type: 'text', text: 'The address is in here.' }], source: 'call', runId: 'other' })
+  log({ type: 'CUSTOM', name: 'igor.sent', value: sent })
   log({ type: 'TOOL_CALL_START', toolCallId: 'c', toolCallName: 'mail_search' })
   await k.dispose()
 
@@ -1333,13 +1336,15 @@ test('igor was killed in the middle of an answer: what it had said and done stay
       [
         ['user', null],
         ['user', null],
+        ['assistant', 'other'],
         ['assistant', 'killed'],
         ['system', 'killed'],
       ],
     )
-    assert.deepEqual(said[2].parts, [
+    assert.deepEqual(said[3].parts, [
       { type: 'text', text: 'Two, and' },
       { type: 'interjection', messageId: also.id },
+      { type: 'interjection', messageId: sent.id },
       { type: 'tool', toolCallId: 'c', name: 'mail_search', args: '', status: 'error', result: 'Stopped' },
     ])
     assert.equal(said[0].id, id)
