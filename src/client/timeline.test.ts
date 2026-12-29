@@ -208,6 +208,21 @@ test('what a turn sent on the way stands after the step that sent it', () => {
   assert.deepEqual(order(state({ messages: [msg('u1', 'user', 0), sent, end] })), ['> u1', '(mail_search)', '(send_to_user)', 'Here it is.', '(memory_append)', 'Filed it.'])
 })
 
+test('what other work sends into a turn keeps the OK that was given for it, while the turn goes on and after', () => {
+  const sent: Message = { ...msg('d1', 'assistant', 2, 'task'), parts: [text('Mail sent.')] }
+  const parts: MessagePart[] = [step('mail_search'), { type: 'interjection', messageId: 'd1' }, text('Found it.')]
+  const o = { approvals: [approval('ap1', 'task', 1)] }
+  const live = state({ ...o, messages: [msg('u1', 'user', 0), sent], running: true, live: { runId: 'r1', status: 'running', startedAt: at(0), parts, open: null } })
+  const stored = state({ ...o, messages: [msg('u1', 'user', 0), sent, { ...msg('a1', 'assistant', 5, 'r1'), parts }] })
+  for (const s of [live, stored]) {
+    const items = buildTimeline(s, { now })
+    assert.deepEqual(
+      items.flatMap((i) => (i.kind === 'approval' ? [i.key] : i.kind === 'assistant' && i.approvals.length ? [i.message?.id] : [])),
+      ['d1'],
+    )
+  }
+})
+
 // ---- times -------------------------------------------------------------------------------------------
 
 test('only the last of a group says when: the same side, within five minutes', () => {

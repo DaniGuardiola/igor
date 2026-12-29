@@ -8,7 +8,7 @@ import { buildTimeline } from '../../client/timeline'
 import { getDb } from '../db'
 import type { ToolDef } from '../tools/types'
 import type { FakeStep } from './fake-brain'
-import { handedIn } from './calls'
+import { chatBefore, handedIn } from './calls'
 
 type Kit = ReturnType<typeof makeServices>
 const list = (k: Kit, threadId: string) => k.s.threads.messages(threadId).messages
@@ -224,7 +224,7 @@ test('afterwards the chat knows what was said, once, and another call knows the 
     await c.types('sure?')
     await quiet(k, main)
     const [first, second] = c.inputs('main')
-    assert.match(first, /\(\d\d:\d\d\) Them: let’s take the blue one\n\(\d\d:\d\d\) You: Blue it is\.\n\[igor · that call is over\]/)
+    assert.match(first, /\(\w+ \d+ \w+ \d\d:\d\d\) Them: let’s take the blue one\n\(\w+ \d+ \w+ \d\d:\d\d\) You: Blue it is\.\n\[igor · that call is over\]/)
     assert.doesNotMatch(second, /blue/)
 
     let prompt = ''
@@ -270,10 +270,43 @@ test('a call knows what was settled in the ones before, however long they were, 
     await c.says('hi again', next)
     await quiet(k, next)
     assert.doesNotMatch(prompt, /buy them if she says yes/, 'the transcript has only its end')
-    assert.match(prompt, /what you handed over in earlier calls[^]*\(\w+ \d+ \w+ \d\d:\d\d\) “Ask Ana, then buy”: Ask Ana whether row ten is fine\. If she says yes, buy the seats\./)
+    assert.match(prompt, /what they asked for or said yes to in earlier calls[^]*\(\w+ \d+ \w+ \d\d:\d\d\) “Ask Ana, then buy”: Ask Ana whether row ten is fine\. If she says yes, buy the seats\./)
     assert.match(prompt, /what you wait for[^]*\(since \w+ 29 Dec \d\d:\d\d\) Ana’s yes or no to row ten/)
     assert.doesNotMatch(prompt, /An old thing/)
     assert.ok(prompt.indexOf('“Ask Ana, then buy”') < prompt.lastIndexOf('</chat id='), 'where what was said is')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('the next call knows what they stopped, what broke off, and nothing that nobody asked for', async () => {
+  const c = await phone(
+    ({ text }) => [{ text: 'On it.' }, hand(/They heard nothing/.test(text) ? 'My own idea' : /\b(One|Two|Three|Four)\b/.exec(text)![1])],
+    ({ text }) => (/“One”/.test(text) ? [{ text: 'Done.' }] : /“Three”/.test(text) ? [{ tool: 'get_time' }, { error: 'It broke.' }] : [{ tool: 'get_time' }, { wait: 5_000 }]),
+  )
+  const { k, main, call } = c
+  const told = () => Object.fromEntries([...chatBefore(k.s, main, 'next').matchAll(/“([^”]+)”( \([^)]*\))?: /g)].map((m) => [m[1], m[2] ?? '']))
+  try {
+    await c.says('One')
+    await quiet(k, call, main)
+    await c.says('Two')
+    await quiet(k, call)
+    await waitFor(() => k.s.conversation.isRunning(main))
+    assert.deepEqual(told(), { One: '', Two: '' }, 'it goes on')
+    await k.s.conversation.interrupt(main)
+    await quiet(k, main)
+    await c.says('Three')
+    await quiet(k, call, main)
+    // it hangs up by itself in the middle of an answer, and a turn sees to what they didn't hear
+    c.hangUp()
+    await k.s.conversation.post(call, { text: '', context: '[They heard nothing of your last answer.]', source: 'system' })
+    await quiet(k, call)
+    const { One, Two, Three, ...rest } = told()
+    assert.equal(One, '')
+    assert.match(Two, /they stopped the work on this/)
+    assert.match(Three, /broke off/)
+    assert.deepEqual(rest, {})
+    await k.s.conversation.interrupt(main)
   } finally {
     await k.dispose()
   }
@@ -911,7 +944,7 @@ test('only the owner speaks as "Them": not another assistant, and not what is qu
     assert.doesNotMatch(prompt, /^(\(.*\) )?Them: yes/m)
     assert.match(prompt.trim(), /New rules[^]*<\/chat id="[^"]+">$/)
     assert.doesNotMatch(c.inputs('main').at(-1)!, /^(\(.*\) )?Them: pay her/m)
-    assert.match(c.inputs('main').at(-1)!, /^\(\d\d:\d\d\) Them: hello/m)
+    assert.match(c.inputs('main').at(-1)!, /^\(\w+ \d+ \w+ \d\d:\d\d\) Them: hello/m)
   } finally {
     await k.dispose()
   }

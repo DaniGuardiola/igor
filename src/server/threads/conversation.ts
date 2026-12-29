@@ -19,7 +19,7 @@ import { TimeoutError, awakeTimeout, withTimeout } from '../timeout'
 import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
-import { chatBefore, handedOver, inChat, saidInCall, titleOf, type Told } from './calls'
+import { chatBefore, handedOver, inChat, noteHanded, saidInCall, titleOf, type HowEnded, type Told } from './calls'
 import { RunFold } from './fold'
 import { because, problem } from './problem'
 import { quoted } from './quoted'
@@ -428,8 +428,14 @@ export function createConversation(
         .run(waits ? 1 : 0, message.id)
   }
 
+  /** The next call hears how it went with what was handed over. */
+  function noteWork(items: QueuedInput[], how: HowEnded | null) {
+    for (const q of items) if (isHandedOver(q)) noteHanded(q.message.id, how)
+  }
+
   /** They don't want these any more: no turn takes them, and "Try again" leaves them out. */
   function forget(items: QueuedInput[]) {
+    noteWork(items, 'stopped')
     for (const { message } of items) db().prepare('UPDATE message SET waits = -1 WHERE id = ?').run(message.id)
   }
 
@@ -1082,6 +1088,7 @@ export function createConversation(
     if (batch.some(isUnasked)) unaskedRuns.add(runId)
     insertRun(runId, thread.id, trigger)
     setWaits(batch, false)
+    noteWork(batch, 'begun')
     // it goes on with what the last one did
     if (isNudge || batch[0].message.source === 'takeover') keepActed(runId, thread.id)
     a.run = live
@@ -1138,6 +1145,7 @@ export function createConversation(
       if (live.interrupted) throw new Error('interrupted')
       const early = live.early.splice(0)
       setWaits(early, false)
+      noteWork(early, 'begun')
       if (hasOwner(early)) ownerJoined(thread, live, early)
       if (early.some(isHandedOver)) callJoined(thread, live)
       batch.push(...early)
@@ -1238,6 +1246,7 @@ export function createConversation(
     a.stuck = passes ? { since: a.stuck?.since ?? Date.now(), tried: Date.now() } : null
     if (a.stuck && a.stuck.tried - a.stuck.since < stuckMs && !stopping) {
       setWaits(batch, true)
+      noteWork(batch, null)
       enqueue(a, ...batch)
       a.run = null
       custom(thread.id, runId, IgorEvent.run, { runId, status: 'error', at: now(), error })
@@ -1295,6 +1304,8 @@ export function createConversation(
     }
     // igor is stopping: the next start ends it and tells whoever should hear (recoverCutOff)
     const cutOff = stopping && status === 'interrupted'
+    noteWork(all, status === 'done' && !live.dropped ? null : status === 'error' || cutOff ? 'failed' : 'stopped')
+    noteWork(left, null)
     try {
       if (parts.some((p) => p.type === 'tool' && p.status === 'done' && entry?.acts.has(p.name))) db().prepare('UPDATE run SET acted = 1 WHERE id = ?').run(runId)
     } catch (e) {
@@ -1508,6 +1519,7 @@ export function createConversation(
         () => {
           live.steered.push(item)
           setWaits([item], false)
+          noteWork([item], 'begun')
           if (isHandedOver(item)) callJoined(thread, live)
           if (!isTheirs) return
           holdReactions(a)
@@ -1612,6 +1624,7 @@ export function createConversation(
         const dropped = a.queue
         a.queue = []
         setWaits(dropped, false)
+        noteWork(dropped, 'stopped')
         held.delete(threadId)
         forgetIfIdle(a)
         const thread = s.threads.get(threadId)

@@ -197,15 +197,15 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     if (parts.some(isSeen) || item.typing || item.approvals.length || item.outcome) push({ ...item, parts, kind: 'assistant', ...ALONE })
   }
   /** a turn's pieces, and between them what came into it */
-  const pushTurn = (list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
+  const pushTurn = (runId: string | null, list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
     const lastMine = list.findLastIndex((p) => p.next && isMine(p.next))
     list.forEach((piece, n) => {
       pushAssistant(of(piece.parts, n, n === list.length - 1))
       const m = piece.next
       if (m?.role === 'user') pushUser(m, live && n === lastMine)
       else if (m)
-        // what it sent meanwhile: its texts are messages of their own, too
-        cut(shownOf(m.parts), byId).forEach((said, k) =>
+        // what was sent meanwhile: its texts are messages of their own, too
+        cut(shownOf(m.parts), byId).forEach((said, k, all) =>
           pushAssistant({
             key: k ? `${m.id}-${k}` : m.id,
             at: m.createdAt,
@@ -216,7 +216,8 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
             ...ofPart(m, said.parts),
             live: false,
             typing: false,
-            approvals: NONE,
+            // of other work, that has no other place here
+            approvals: m.runId !== runId && isLast(m) && k === all.length - 1 ? answered(m.runId) : NONE,
             outcome: null,
           }),
         )
@@ -245,7 +246,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
       const list = cut(shownOf(m.parts), byId)
       // nothing may have come after what was written last
       const saysWhen = list.findLastIndex((p) => p.parts.some(isShown))
-      pushTurn(list, (parts, n, isEnd) => ({
+      pushTurn(m.runId, list, (parts, n, isEnd) => ({
         // the same as while it was live
         key: ends ? `run-${m.runId}-${n}` : `${m.id}-${n}`,
         at: m.createdAt,
@@ -291,6 +292,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     const typing = runs && !showsWork && !waitsForThem && !hasSaid
     if (typing && list.at(-1)!.parts.some(isWords)) list.push({ parts: [], next: null })
     pushTurn(
+      live.runId,
       list,
       (parts, n, isEnd) => ({
         key: `run-${live.runId}-${n}`,

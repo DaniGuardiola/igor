@@ -123,6 +123,9 @@ const isUnheard = (c: Clip) => !c.over && !(c.ms && c.played >= c.ms * ENOUGH)
 const needsOk = (a: Approval) => LINES.ok(a.title.replace(/[.\s]+$/, ''))
 const downBytes = (ms: number) => Math.round((ms / 1000) * DOWN_RATE) * 2
 
+/** 0.2 s */
+const PIECE = downBytes(200)
+
 /** Where to go on with what they heard until `ms`: between two words, if there is such a place. */
 export function goOnAt(pcm: Buffer, ms: number): number {
   const WINDOW = 40
@@ -337,7 +340,8 @@ export class Call {
     clip.from = goOnAt(pcm, Math.min(clip.played, clip.ms))
     this.device.send({ type: 'clip', clip: clip.n, text: clip.text })
     const rest = pcm.subarray(downBytes(clip.from))
-    if (rest.length) this.device.audio(clip.n, rest)
+    // in pieces: a device plays one only once all of it has come
+    for (let i = 0; i < rest.length; i += PIECE) this.device.audio(clip.n, rest.subarray(i, i + PIECE))
     if (clip.isWhole) this.device.send({ type: 'clip-end', clip: clip.n })
   }
 

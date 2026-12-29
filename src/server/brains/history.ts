@@ -1,6 +1,6 @@
 import type { Message } from '@shared/types'
 import { ownerTimezone } from '../owner'
-import { localParts } from '../scheduler/time'
+import { localParts, shortDay } from '../scheduler/time'
 import type { ThreadsService } from '../services'
 import { oneSaid } from '../threads/quoted'
 
@@ -21,14 +21,14 @@ const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.te
 /** What was said in a call, as the chat it was in remembers it. */
 function said(threads: Threads, callThreadId: string, most: number): string {
   const zone = ownerTimezone()
-  const all = threads
-    .messages(callThreadId, { limit: CALL })
-    .messages.flatMap((m) => (m.role !== 'system' && textOf(m) ? [`(${localParts(new Date(m.createdAt), zone).time}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(textOf(m))}`] : []))
+  const { messages } = threads.messages(callThreadId, { limit: CALL })
+  const all = messages.flatMap((m) => (m.role !== 'system' && textOf(m) ? [`(${localParts(new Date(m.createdAt), zone).time}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(textOf(m))}`] : []))
   let left = most
   const lines = all.slice(all.findLastIndex((l) => (left -= l.length + 1) < 0) + 1)
   // one that's too long by itself
   const text = lines.join('\n') || (all.at(-1) ?? '').slice(0, most)
-  return `[a voice call with them; what was said]\n${lines.length < all.length ? '…\n' : ''}${text}\n[end of the call]`
+  const day = messages[0] ? `, ${shortDay(new Date(messages[0].createdAt), zone)}` : ''
+  return `[a voice call with them${day}; what was said]\n${lines.length < all.length ? '…\n' : ''}${text}\n[end of the call]`
 }
 
 /**

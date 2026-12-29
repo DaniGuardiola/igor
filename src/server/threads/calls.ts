@@ -7,6 +7,7 @@ import { ownerTimezone } from '../owner'
 import type { Services } from '../services'
 import { schedulerStore } from '../scheduler/scheduler'
 import { shortDay, localParts } from '../scheduler/time'
+import { USER_SOURCES } from '../tools/types'
 import { oneSaid } from './quoted'
 import { clip, visibleText } from './visible'
 
@@ -53,7 +54,7 @@ function linesOfCalls(s: Threads, mainThreadId: string, after: string): { lines:
     )
     .all(mainThreadId, after) as { id: string }[]
   const all = rows.map((r) => s.threads.findMessage(r.id)!)
-  return { lines: all.flatMap((m) => (said(m) ? [`(${clock(m.createdAt)}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}`] : [])), at: all.at(-1)?.createdAt ?? after }
+  return { lines: all.flatMap((m) => (said(m) ? [`(${when(m.createdAt)}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}`] : [])), at: all.at(-1)?.createdAt ?? after }
 }
 
 /** For a turn in the main chat: what was said in its calls since the one before. `isOn`: there is one now */
@@ -81,21 +82,41 @@ export function chatBefore(s: Threads, mainThreadId: string, callThreadId: strin
   return [chat, settled(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
 }
 
+/** begun: a turn has it. Nothing: it waits, or that turn is over and went well */
+export type HowEnded = 'begun' | 'stopped' | 'failed'
+const endKey = (messageId: string) => `call.handed.${messageId}`
+export const noteHanded = (messageId: string, how: HowEnded | null) => (how ? kvSet(endKey(messageId), how) : kvDelete(endKey(messageId)))
+
+/** Of a turn that had several, nobody knows which of them were done by then. */
+function howEnded(how: HowEnded | null | undefined, isAtIt: boolean): string {
+  if (how === 'stopped') return ' (they stopped the work on this: they may not want it any more, and some of it may be done)'
+  // igor was killed in the middle of it
+  if (how === 'failed' || (how === 'begun' && !isAtIt)) return ' (the work on this broke off: it may not be done)'
+  return ''
+}
+
 /** What they had it do in earlier calls: of a long one the transcript has only the end, and what they said before that is still their word. */
 function settled(mainThreadId: string): string {
   const rows = getDb()
     .prepare(
-      `SELECT context, created_at AS at, waits FROM message WHERE thread_id = ? AND source = 'call' AND role = 'system' AND context IS NOT NULL AND created_at > ?
-        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      // not what a turn handed over that they hadn't spoken in: nobody said yes to that
+      `SELECT m.id, m.context, m.created_at AS at FROM message m JOIN run r ON r.id = m.run_id
+        WHERE m.thread_id = ? AND m.source = 'call' AND m.role = 'system' AND m.context IS NOT NULL AND m.created_at > ?
+          AND r.trigger IN (${[...USER_SOURCES].map((x) => `'${x}'`).join(', ')})
+        ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
     )
-    .all(mainThreadId, new Date(Date.now() - HANDED.ms).toISOString(), HANDED.count) as { context: string; at: string; waits: number }[]
+    .all(mainThreadId, new Date(Date.now() - HANDED.ms).toISOString(), HANDED.count) as { id: string; context: string; at: string }[]
+  const isAtIt = !!getDb().prepare("SELECT 1 FROM run WHERE thread_id = ? AND status = 'running'").get(mainThreadId)
   const lines = rows.reverse().flatMap((r) => {
     const title = titleOf(r)
     const brief = r.context.slice(r.context.indexOf('\n') + 1)
-    return title ? [`(${when(r.at)}) “${title}”${r.waits < 0 ? ' (they said to stop it)' : ''}: ${oneSaid(clip(brief, HANDED.chars))}`] : []
+    return title ? [`(${when(r.at)}) “${title}”${howEnded(kvGet<HowEnded>(endKey(r.id)), isAtIt)}: ${oneSaid(clip(brief, HANDED.chars))}`] : []
   })
   if (!lines.length) return ''
-  return ['[igor · what you handed over in earlier calls with them, because they asked for it or said yes to it. A later one replaces an earlier one]', ...lastOf(lines, HANDED.all)].join('\n')
+  return [
+    '[igor · what they asked for or said yes to in earlier calls, and you handed over. A later one replaces an earlier one. That one is here doesn’t say that it’s done]',
+    ...lastOf(lines, HANDED.all),
+  ].join('\n')
 }
 
 /** What it goes on with once somebody answers, say. */
