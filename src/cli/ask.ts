@@ -1,4 +1,4 @@
-// `igor ask`: writes to an assistant like the web app does, and prints its answer while it comes. What the
+// `igor ask`: writes to an assistant like the web app does, and prints what it says when it says it. What the
 // thread's events mean is the web app's own code (shared/thread-reducer.ts).
 import type { MessagesPage } from '@shared/api'
 import { NotRunningError, request, stream, type Connection } from '@shared/client'
@@ -120,6 +120,8 @@ export class Answer {
       const p = parts[this.part]
       const isLast = this.part === parts.length - 1
       if (p.type === 'text') {
+        // a note of its own: what it tells them it sends
+        if (p.private) continue
         if (p.text.length > this.chars) this.write(p.text.slice(this.chars), this.chars === 0)
         this.chars = p.text.length
         // it may go on
@@ -229,7 +231,7 @@ export class Printer {
       }
       case 'tool':
         // what it sent is printed already
-        if (e.name.endsWith('send_to_user') && e.status === 'done') return
+        if (/send_to_user$|say_in_call$/.test(e.name) && e.status === 'done') return
         return this.aside(dim(`· ${plain(e.label)}${e.detail ? `: ${plain(e.detail)}` : ''}${e.status === 'error' ? ' (failed)' : e.status === 'denied' ? ' (not allowed)' : ''}`, this.err))
       case 'file':
         return this.line(`${plain(e.name)}: ${e.url}`)

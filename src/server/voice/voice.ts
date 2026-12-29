@@ -267,9 +267,9 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     return { id, did }
   }
 
-  /** Something that was said in the call goes in the chat, to read; once, and not when the answer to what they typed says it, too. */
+  /** Something that was said in the call goes in the chat, to read; once. */
   function put({ threadId, written }: Talk, messageId: string) {
-    if (written.has(messageId) || s.conversation.isAlsoWritten(messageId)) return
+    if (written.has(messageId)) return
     written.add(messageId)
     const text = (s.threads.findMessage(messageId)?.parts ?? []).flatMap((p) => (p.type === 'text' ? [{ type: 'text' as const, text: p.text }] : []))
     if (text.length) s.conversation.deliver(threadId, { role: 'assistant', parts: text, source: 'call', push: true })

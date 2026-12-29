@@ -78,7 +78,7 @@ async function turn(steps: Step[], o: { isBroken?: true } = {}) {
         mcpServers: {
           [MCP_SERVER]: igorSdkServer(
             MCP_SERVER,
-            [tool('hand_over'), tool('hang_up'), tool('look')],
+            ['hand_over', 'hang_up', 'send_to_user', 'say_in_call', 'react', 'look'].map(tool),
             async () => ({ content: [{ type: 'text', text: o.isBroken ? 'brief is empty.' : 'Now end your turn without writing anything.' }], isError: o.isBroken }),
             () => ({ signal: new AbortController().signal }) as ToolContext,
           ),
@@ -101,6 +101,13 @@ test('in a call, one that said it and handed it over, or hung up, can end there:
     assert.equal(t.asked.length, 2)
     assert.equal(t.result, 'success')
   }
+})
+
+test('in the chat, one that told them can end there, or go on', async () => {
+  const ended = await Promise.all(['send_to_user', 'say_in_call', 'react'].map((calls) => turn([{ calls }, {}])))
+  for (const t of ended) assert.deepEqual([t.said, t.asked.length, t.result], [[], 2, 'success'])
+  const on = await turn([{ calls: 'send_to_user' }, { calls: 'look' }, { calls: 'send_to_user' }, {}])
+  assert.deepEqual([on.said, on.asked.length, on.result], [[], 4, 'success'])
 })
 
 test('… and any other turn that ends without a word is still asked for one, also when nothing was handed over', async () => {

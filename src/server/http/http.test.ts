@@ -17,7 +17,7 @@ import { noKeyError, unauthorizedPage } from './unauthorized'
 import { signInLink, takeCode } from './sign-in-link'
 import { openStreams } from './sse'
 import { pushKey } from '../push'
-import type { Agent, AgentUpdates, ThreadEvent } from '@shared/types'
+import type { Agent, AgentUpdates, Message, ThreadEvent } from '@shared/types'
 import { HarnessError, type Harness } from '../brains/harness'
 
 const TEAM = 'https://team.example.cloudflareaccess.com'
@@ -494,7 +494,8 @@ test('posting a message streams the run live and the stream cleans up after itse
   const events = frames.filter((f) => f.event === 'message').map((f) => f.data as ThreadEvent)
   assert.equal(events[0].type, 'CUSTOM')
   assert.equal(events[0].data.name, 'igor.user_message')
-  assert.ok(events.some((e) => e.type === 'TEXT_MESSAGE_CONTENT'))
+  assert.ok(events.some((e) => e.type === 'TOOL_CALL_START'))
+  assert.deepEqual(events.find((e) => e.data.name === 'igor.sent')?.data.value, (await api('GET', `/api/threads/${thread}/messages`)).json.messages[1])
   assert.deepEqual(
     frames.filter((f) => f.event === 'message').map((f) => Number(f.id)),
     events.map((e) => e.seq),
@@ -502,7 +503,15 @@ test('posting a message streams the run live and the stream cleans up after itse
   await waitFor(() => listeners(thread) === baseline && openStreams() === 0, 2000, 'stream cleanup')
 
   const page = await api('GET', `/api/threads/${thread}/messages`)
-  assert.equal(page.json.messages.length, 2)
+  // what they wrote, what it told them, and how it got there
+  assert.deepEqual(
+    page.json.messages.map((m: Message) => [m.role, m.parts.map((p) => (p.type === 'text' ? p.text : p.type))]),
+    [
+      ['user', ['hello igor']],
+      ['assistant', ['You said: hello igor']],
+      ['assistant', ['tool', 'interjection']],
+    ],
+  )
   assert.equal(page.json.running, false)
   assert.equal(page.json.lastSeq, events.at(-1)!.seq)
 

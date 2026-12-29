@@ -19,12 +19,12 @@ Docker).
   the code's defaults and set in `settings.json`.
 - **igor is the app, not a persona.** UI copy never speaks as igor in the first person, and prompts
   never tell the model it is igor: each assistant is its own named agent that runs inside igor.
-- **Only the owner's turns get a reply; everything else needs an explicit message.** When the owner writes
-  (in the app or on Matrix), the assistant's reply text is the message, and it goes everywhere they talk to it.
-  Any other turn is private: background runs (reminders, watches, helpers) and main-chat turns the owner didn't
-  start (a helper's result, another agent's note) reach them only through `send_to_user`; their text is a
-  note, seen with **Show the work** on. A turn that ends with text but no send gets one reminder (never stored or
-  shown); its text is never sent for it.
+- **Only the assistant's tools reach the owner.** In the main chat it answers with `send_to_user`, `react` and `show_action`
+  (and `say_in_call`, for work from a call), whoever started the turn, and what it sends goes everywhere they talk to it. All that
+  it writes besides is a note: `role: 'note'` in the event log, `private` in the stored message, seen with **Show the work** on.
+  Background runs (reminders, watches, helpers) are the same. A turn that ends with words it told nobody gets one reminder (never
+  stored or shown) in the same run; its text is never sent for it. Two places have no notes, because the
+  owner is reading or hearing them: a call, and a task's own chat when they write in it.
 - **The runtime gives signs of life, not the model.** Typing indicator while a run is going (on
   Matrix, a 👀 reaction after ~20 s). No "on it" texts from the model. A turn that a reaction started (`quiet` in `igor.run`) shows
   nothing until it says or does something: often it ends in silence.
@@ -206,7 +206,7 @@ Besides brain events, igor emits `CUSTOM` events:
 | `igor.message` | a stored assistant/system message (final, folded) |
 | `igor.approval` | `Approval` (requested / resolved); a task's is in the agent's main thread, too |
 | `igor.reaction` | `{ messageId, reactions }`: all that are on that message now |
-| `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted), with `private` and `quiet` while it runs |
+| `igor.run` | `{ runId, status, at }` run lifecycle (running, done, error, interrupted), with `private` (a turn the owner didn't start) and `quiet` while it runs |
 | `igor.activity` | short live progress line, e.g. "Browsing booking.com" |
 | `igor.takeover` | `Takeover` (requested / active / done) |
 
@@ -329,7 +329,7 @@ Brains reach the registry over their own channel, with the run's `ToolContext` (
 trigger): Claude through an in-process SDK MCP server on its stdio pipe, ChatGPT as TanStack server
 tools over the per-turn loopback bridge.
 
-igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer; `reply_to` a message), `react`,
+igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer; `reply_to` a message), `say_in_call`, `react`,
 `remember`, `forget`, `recall` (FTS over memory + past messages), `schedule` / `list_schedules` /
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
 `delegate` (background helper task thread; result comes back to the main thread; with a helper id, more for one of its own helpers, or `stop`), `ask_agent` (hand a
@@ -493,13 +493,13 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   call asks again.
 - **`hand_over`** writes to the main chat, as a message only the assistant reads (source `call`). It counts as asked for by the owner, so
   approvals are what they are for a written message, and their cards are in the chat. Not so when a turn that igor began after they hung
-  up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. While the
-  call is on, each text it writes is a message in the call, said as soon as nobody is speaking, and private in the chat. Once the call is
-  over, it's a reply in the chat like any other. When the turn also answers something they typed, only its short texts are said.
+  up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. What
+  they should hear it says with `say_in_call`: a message in the call, spoken as soon as nobody is speaking. Once the call is over, that
+  puts it in the chat instead.
   What goes on after the owner helped with it on the computer is still the call's.
 - **What was said before `hand_over` is not said again.** Claude Code asks for more words when the last step of a turn has none, also when
   it spoke before that, and the answer was the same thing again, shorter. `CLAUDE_CODE_TERMINAL_MCP_TOOLS` (`brains/claude.ts`) keeps it from
-  asking after `hand_over` and `hang_up`; `claude-silence.test.ts` tries that with the real Claude Code. As nobody asks then, `hand_over` itself tells a
+  asking after `hand_over` and `hang_up`, nor after what tells them something in the chat; `claude-silence.test.ts` tries that with the real Claude Code. As nobody asks then, `hand_over` itself tells a
   turn that hasn't said its piece to say it.
 - **Only the assistant stops what was handed over** (`hand_over` with `stop`), when the owner asks for that. The word "stop" and the Stop
   button end the talking: the word can also be about the call, and no rule can tell. With work going on, the word goes to the assistant like
@@ -565,8 +565,8 @@ language is another one of each.
   igor key needed, works once), or with its password where the server takes one. Then igor sets up cross-signing
   (`cross-signing.ts`), with the recovery key of an account that has keys already, or with new ones. Only the session is kept,
   no password; the owner's own account is refused. The owner picks an account per agent in its settings. Inbound
-  text/images/files/voice (voice → Groq transcription) become user messages in the agent's main thread. Outbound: replies
-  to every turn of the owner's (from Matrix or the app) once its DM exists, `send_to_user` messages, approvals and takeover
+  text/images/files/voice (voice → Groq transcription) become user messages in the agent's main thread. Outbound: what
+  the assistant sends (in a turn of the owner's once its DM exists, otherwise it opens one), its cards, approvals and takeover
   links. A DM that opens after the agent has spoken gets a short hello of its own (`helloOnMatrix`), not what it said before. Typing while running, 👀 after 20 s. A
   bot no agent uses (its agent was deleted) gets a neutral name, no avatar and no rooms (`channels/matrix/retire.ts`).
   - Replies and reactions go both ways, and the owner can take a reaction back. The table `channel_event` (`channels/events.ts`, for any

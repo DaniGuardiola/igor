@@ -12,12 +12,30 @@ import { RunFold } from './fold'
 type Kit = ReturnType<typeof makeServices>
 const runs = (threadId: string) => getDb().prepare('SELECT status, trigger FROM run WHERE thread_id = ? ORDER BY started_at, rowid').all(threadId) as { status: string; trigger: string }[]
 const list = (k: Kit, threadId: string) => k.s.threads.messages(threadId).messages
-/** a message's parts in short: what it wrote, "→ x" where the owner wrote x, the names of its tools */
+/** a turn's parts in short: what it told the owner, "note: x" for what it only wrote, "→ x" where somebody wrote x to it, the names of its other tools */
 const shape = (k: Kit, m: Message) =>
-  m.parts.map((p) => {
-    if (p.type === 'interjection') return `→ ${(k.s.threads.findMessage(p.messageId)!.parts[0] as { text: string }).text}`
-    return p.type === 'text' ? p.text : p.type === 'tool' ? `(${p.name})` : p.type
+  m.parts.flatMap((p) => {
+    if (p.type === 'interjection') {
+      const { role, parts } = k.s.threads.findMessage(p.messageId)!
+      const { text } = parts[0] as { text: string }
+      return role === 'assistant' ? text : `→ ${text}`
+    }
+    if (p.type === 'tool') return p.name === 'send_to_user' ? [] : `(${p.name})`
+    return p.type === 'text' ? (p.private ? `note: ${p.text}` : p.text) : p.type
   })
+/** the assistant's turns, without the messages they sent: those stand in one of them */
+const turns = (k: Kit, threadId: string) => {
+  const all = list(k, threadId).filter((m) => m.role === 'assistant')
+  const sent = new Set(all.flatMap((m) => m.parts.flatMap((p) => (p.type === 'interjection' ? [p.messageId] : []))))
+  return all.filter((m) => !sent.has(m.id))
+}
+/** a call with the assistant that is on: there it speaks, and can be talked over */
+async function newCall(k: Kit) {
+  const agent = await newAgent(k.s)
+  const { id } = k.s.threads.createCall(agent.id, agent.mainThreadId)
+  k.s.conversation.hold(id)
+  return id
+}
 const idle = (k: Kit, threadId: string) => waitFor(() => !k.s.conversation.isRunning(threadId))
 
 /** the brain's sessions take a steered message as `steer` says */
@@ -32,9 +50,9 @@ function steering(k: Kit, steer: (input: BrainInput, take: () => Promise<void>) 
 }
 
 const said = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : []))
-const work: FakeStep[] = [{ text: 'Looking.' }, { tool: 'get_time' }, { wait: 150 }, { text: 'All done.' }]
+const work: FakeStep[] = [{ say: 'Looking.' }, { tool: 'get_time' }, { wait: 150 }, { say: 'All done.' }]
 
-test('what the owner writes mid-turn is where they wrote it, and Matrix gets all that was said', async () => {
+test('what the owner writes mid-turn is where they wrote it, and Matrix gets each thing it said, once', async () => {
   const k = makeServices({ brain: { script: () => work, answerSteers: false } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
@@ -46,8 +64,11 @@ test('what the owner writes mid-turn is where they wrote it, and Matrix gets all
     await idle(k, t)
     assert.deepEqual(shape(k, list(k, t).at(-1)!), ['Looking.', '(get_time)', '→ for two', '→ outside', 'All done.'])
     assert.deepEqual(
-      k.outbound.map((o) => said(o.message)),
-      [['Looking.', 'All done.']],
+      k.outbound.map((o) => [o.kind, ...said(o.message)]),
+      [
+        ['reply', 'Looking.'],
+        ['reply', 'All done.'],
+      ],
     )
     assert.equal(runs(t).length, 1)
   } finally {
@@ -61,17 +82,23 @@ test('what it sends on the way is where it sent it, live and stored', async () =
     const { mainThreadId: t } = await newAgent(k.s)
     await k.s.conversation.post(t, { text: 'send it', source: 'web' })
     await idle(k, t)
-    assert.deepEqual(shape(k, list(k, t).at(-1)!), ['Looking.', '(send_to_user)', '→ Here it is.', 'All done.'])
+    const [, sent, turn] = list(k, t)
+    assert.deepEqual(sent.parts, [{ type: 'text', text: 'Here it is.' }])
+    assert.deepEqual(
+      turn.parts.map((p) => p.type),
+      ['text', 'tool', 'interjection', 'text'],
+    )
+    assert.deepEqual(shape(k, turn), ['note: Looking.', 'Here it is.', 'note: All done.'])
     const events = k.s.threads.eventsAfter(t, 0)
     const live = threadReducer(emptyThread, { type: 'events', events: events.slice(0, -1).filter((e) => e.data.name !== IgorEvent.message) })
-    assert.deepEqual(live.live!.parts, list(k, t).at(-1)!.parts, 'the same parts, so nothing moves when it ends')
+    assert.deepEqual(live.live!.parts, turn.parts, 'the same parts, so nothing moves when it ends')
   } finally {
     await k.dispose()
   }
 })
 
 test('a message that joins before the first words is simply before them', async () => {
-  const k = makeServices({ brain: { script: () => [{ wait: 100 }, { text: 'ok' }], openDelayMs: 50, answerSteers: false } })
+  const k = makeServices({ brain: { script: () => [{ wait: 100 }, { say: 'ok' }], openDelayMs: 50, answerSteers: false } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
     await k.s.conversation.post(t, { text: 'one', source: 'web' })
@@ -104,7 +131,7 @@ test("the owner's words and another assistant's message leave a mark, a helper's
 
 test('a refused message stands where it was written and is answered by the next turn', async () => {
   let n = 0
-  const k = makeServices({ brain: { script: () => (++n === 1 ? work : [{ text: 'For two, then.' }]), rejectSteer: true } })
+  const k = makeServices({ brain: { script: () => (++n === 1 ? work : [{ say: 'For two, then.' }]), rejectSteer: true } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
     await k.s.conversation.post(t, { text: 'book it', source: 'web' })
@@ -113,9 +140,8 @@ test('a refused message stands where it was written and is answered by the next 
     await k.s.conversation.post(t, { text: 'for two', source: 'web' })
     await waitFor(() => runs(t).length === 2)
     await idle(k, t)
-    const said = list(k, t).filter((m) => m.role === 'assistant')
     assert.deepEqual(
-      said.map((m) => shape(k, m)),
+      turns(k, t).map((m) => shape(k, m)),
       [['Looking.', '(get_time)', '→ for two', 'All done.'], ['For two, then.']],
     )
   } finally {
@@ -125,7 +151,7 @@ test('a refused message stands where it was written and is answered by the next 
 
 test('refused only after the turn is over: still where it was written, still answered once', async () => {
   let n = 0
-  const k = makeServices({ brain: { script: () => (++n === 1 ? work : [{ text: 'And that.' }]) } })
+  const k = makeServices({ brain: { script: () => (++n === 1 ? work : [{ say: 'And that.' }]) } })
   // longer than the turn takes
   steering(k, () => sleep(400).then(() => Promise.reject(new Error('too late'))))
   try {
@@ -137,14 +163,12 @@ test('refused only after the turn is over: still where it was written, still ans
     await waitFor(() => runs(t).length === 2)
     await idle(k, t)
     assert.deepEqual(
-      list(k, t)
-        .filter((m) => m.role === 'assistant')
-        .map((m) => shape(k, m)),
+      turns(k, t).map((m) => shape(k, m)),
       [['Looking.', '(get_time)', '→ for two', 'All done.'], ['And that.']],
     )
     assert.deepEqual(
       k.outbound.map((o) => said(o.message)),
-      [['Looking.', 'All done.'], ['And that.']],
+      [['Looking.'], ['All done.'], ['And that.']],
     )
     assert.equal(lastUserLine(k.brain.stats.inputs[1].text), 'for two')
   } finally {
@@ -153,7 +177,7 @@ test('refused only after the turn is over: still where it was written, still ans
 })
 
 test('messages never overtake each other: after one is refused, the next waits with it', async () => {
-  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ text: 'Hm.' }, { wait: 300 }, { text: 'done' }] : [{ text: 'all three' }]), answerSteers: false } })
+  const k = makeServices({ brain: { script: (t) => (t.turn === 1 ? [{ say: 'Hm.' }, { wait: 300 }, { say: 'done' }] : [{ say: 'all three' }]), answerSteers: false } })
   const tried: string[] = []
   steering(k, async (input, take) => {
     const line = lastUserLine(input.text)
@@ -178,11 +202,8 @@ test('messages never overtake each other: after one is refused, the next waits w
       ['b', 'c', 'd'],
     )
     assert.deepEqual(
-      shape(
-        k,
-        list(k, t).find((m) => m.role === 'assistant')!,
-      ),
-      ['Hm.', '→ a', '→ b', '→ c', '→ d', 'done'],
+      turns(k, t).map((m) => shape(k, m)),
+      [['Hm.', '→ a', '→ b', '→ c', '→ d', 'done'], ['all three']],
     )
   } finally {
     await k.dispose()
@@ -191,7 +212,7 @@ test('messages never overtake each other: after one is refused, the next waits w
 
 test('a turn that fails gives back what it took, in order', async () => {
   let n = 0
-  const k = makeServices({ brain: { script: () => (++n === 1 ? [{ text: 'Hm.' }, { wait: 150 }, { error: 'The network is gone.' }] : [{ text: 'both' }]), answerSteers: false } })
+  const k = makeServices({ brain: { script: () => (++n === 1 ? [{ say: 'Hm.' }, { wait: 150 }, { error: 'The network is gone.' }] : [{ say: 'both' }]), answerSteers: false } })
   steering(k, async (input, take) => {
     if (lastUserLine(input.text) === 'second') throw new Error('not now')
     return take()
@@ -205,9 +226,8 @@ test('a turn that fails gives back what it took, in order', async () => {
     await k.s.conversation.post(t, { text: 'second', source: 'web' })
     await waitFor(() => runs(t).length === 2)
     await idle(k, t)
-    const said = list(k, t).filter((m) => m.role === 'assistant')
     assert.deepEqual(
-      said.map((m) => shape(k, m)),
+      turns(k, t).map((m) => shape(k, m)),
       [['Hm.', '→ first', '→ second'], ['both']],
     )
     assert.deepEqual(
@@ -220,7 +240,7 @@ test('a turn that fails gives back what it took, in order', async () => {
 })
 
 test('stopped mid-turn: what the owner wrote into it stays where it was, and nothing starts again', async () => {
-  const k = makeServices({ brain: { script: () => [{ text: 'Looking.' }, { wait: 3000 }, { text: 'never' }], answerSteers: false } })
+  const k = makeServices({ brain: { script: () => [{ say: 'Looking.' }, { wait: 3000 }, { say: 'never' }], answerSteers: false } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
     await k.s.conversation.post(t, { text: 'go', source: 'web' })
@@ -243,7 +263,7 @@ test('stopped mid-turn: what the owner wrote into it stays where it was, and not
 
 test('written right before stop, behind one that is still on its way: the stopped turn doesn’t swallow it', async () => {
   let n = 0
-  const k = makeServices({ brain: { script: () => (++n === 1 ? [{ text: 'Looking.' }, { wait: 250, stubborn: true }] : [{ text: 'that one' }]), answerSteers: false } })
+  const k = makeServices({ brain: { script: () => (++n === 1 ? [{ say: 'Looking.' }, { wait: 250, stubborn: true }] : [{ say: 'that one' }]), answerSteers: false } })
   steering(k, async (_, take) => {
     await take()
     await sleep(80)
@@ -262,9 +282,7 @@ test('written right before stop, behind one that is still on its way: the stoppe
     assert.deepEqual(k.brain.stats.steers, ['first'])
     assert.equal(lastUserLine(k.brain.stats.inputs[1].text), 'second')
     assert.deepEqual(
-      list(k, t)
-        .filter((m) => m.role === 'assistant')
-        .map((m) => shape(k, m)),
+      turns(k, t).map((m) => shape(k, m)),
       [['Looking.', '→ first', '→ second'], ['that one']],
     )
   } finally {
@@ -285,9 +303,13 @@ test('pressing stop while the turn ends doesn’t take its answer back', async (
     await waitFor(() => k.brain.stats.active === 0) // it has said everything, and waits for that one
     await k.s.conversation.interrupt(t)
     refuse(new Error('too late'))
-    await waitFor(() => k.outbound.length >= 1)
-    assert.deepEqual(said(k.outbound[0].message), ['Looking.', 'All done.'])
+    await waitFor(() => runs(t)[0].status !== 'running')
     assert.equal(runs(t)[0].status, 'done')
+    assert.deepEqual(shape(k, turns(k, t)[0]), ['Looking.', '(get_time)', '→ and this', 'All done.'])
+    assert.deepEqual(
+      k.outbound.slice(0, 2).map((o) => said(o.message)),
+      [['Looking.'], ['All done.']],
+    )
   } finally {
     await k.dispose()
   }
@@ -327,7 +349,7 @@ test('the fold: words begin with a word. A model with nothing to say may write w
 test('talking over a reply ends it, and what they say is answered next', async () => {
   const k = makeServices({ brain: { chunkDelayMs: 10, script: ({ turn }) => [{ text: turn === 1 ? 'A long story. '.repeat(40) : 'Okay.' }] } })
   try {
-    const { mainThreadId: t } = await newAgent(k.s)
+    const t = await newCall(k)
     await k.s.conversation.post(t, { text: 'tell me', source: 'web', spoken: true })
     await waitFor(() => k.s.threads.eventsAfter(t, 0).some((e) => e.data.type === 'TEXT_MESSAGE_CONTENT'))
     k.s.conversation.cutIn(t)
@@ -351,7 +373,7 @@ test('talking over a reply ends it, and what they say is answered next', async (
 test('talking over one that has begun to work never undoes it', async () => {
   const k = makeServices({ brain: { script: () => work } })
   try {
-    const { mainThreadId: t } = await newAgent(k.s)
+    const t = await newCall(k)
     await k.s.conversation.post(t, { text: 'book it', source: 'web', spoken: true })
     await waitFor(() => k.s.threads.eventsAfter(t, 0).some((e) => e.data.type === 'TOOL_CALL_START'))
     k.s.conversation.cutIn(t)
@@ -417,7 +439,7 @@ test('what they went on from before the brain saw it goes with what they say nex
 
 test('a turn that failed gives back what it had taken along, for the next try', async () => {
   let fails = true
-  const k = makeServices({ brain: { readyDelayMs: 60, script: () => (fails ? [{ error: 'signed out', code: 'auth' }] : [{ text: 'Okay.' }]) } })
+  const k = makeServices({ brain: { readyDelayMs: 60, script: () => (fails ? [{ error: 'signed out', code: 'auth' }] : [{ say: 'Okay.' }]) } })
   try {
     const { mainThreadId: t } = await newAgent(k.s)
     await k.s.conversation.post(t, { text: 'the blue one', source: 'web', spoken: true })

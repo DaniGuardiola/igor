@@ -76,7 +76,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'send_to_user',
       origin: 'igor',
       effect: 'external',
-      description: `Send ${owner} a message and/or files. Files can be sent in any turn, including ones they started. Text is the only way to reach them from a turn they didn't start; when they wrote to you, your reply text already is the message, so send just the files.`,
+      description: `Send ${owner} a message, files, or both, in your chat with them. This is how you answer them, and how you tell them anything: they never see what you write outside of it. Each paragraph shows as a text of its own.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -116,7 +116,31 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           parts.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, size: f.size })
         }
         const msg = deliverToOwner(ctx, parts)
-        return text(`Sent to ${owner} (${called(msg.id)}).${body && " Don't say it again: end with no text."}`)
+        return text(`Sent to ${owner} (${called(msg.id)}).${body && ' When nothing is left to do or tell, end with no text.'}`)
+      },
+    },
+    {
+      name: 'say_in_call',
+      origin: 'igor',
+      effect: 'external',
+      description: `While you're on the phone with ${owner}: say something to them in the call, from the work you do here. It's read aloud as soon as nobody speaks. If they've hung up, it goes in the chat instead.`,
+      inputSchema: {
+        type: 'object',
+        properties: { text: { type: 'string', description: 'One to three short spoken sentences. No lists, links or code.' } },
+        required: ['text'],
+        additionalProperties: false,
+      },
+      describe: (a) => `Tell you in the call: ${str(a?.text).slice(0, 120)}`,
+      async run(args, ctx) {
+        const body = str(args.text).trim()
+        if (!body) return errorResult('text is empty.')
+        if (ctx.threadId !== ctx.mainThreadId) return errorResult('Only your main chat can say something in a call.')
+        if (!s.conversation.sayInCall(ctx.mainThreadId, body)) {
+          const msg = deliverToOwner(ctx, [{ type: 'text', text: body }])
+          return text(`They've hung up, so it's in the chat (${called(msg.id)}). From now on it's send_to_user. When nothing is left to do or tell, end with no text.`)
+        }
+        ctx.markSent()
+        return text('They hear it in the call. When nothing is left to do or tell, end with no text.')
       },
     },
     {

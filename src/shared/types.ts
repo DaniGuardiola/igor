@@ -74,7 +74,7 @@ export type MessageSource = 'web' | 'matrix' | 'schedule' | 'watch' | 'agent' | 
 
 export type MessagePart =
   /**
-   * private: what the assistant wrote in a turn the owner didn't start (it reaches them only via send_to_user).
+   * private: a note of the assistant's: what it wrote in its main chat, where only its tools reach them.
    * problem: something went wrong, said by igor. retry: the thread (this one, or a task's) that can be tried again (POST …/retry)
    * spoken: the owner said it in a call
    */

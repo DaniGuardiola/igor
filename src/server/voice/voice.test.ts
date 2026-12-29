@@ -195,6 +195,7 @@ type Does = (text: string) => FakeStep[]
 let inCall: Does | null = null
 let inChat: Does | null = null
 const hand = (title: string): FakeStep => ({ tool: 'hand_over', args: { title, brief: title } })
+const aloud = (words: string): FakeStep => ({ tool: 'say_in_call', args: { text: words } })
 const own = (threadId: string) => k.s.threads.messages(threadId).messages
 const callOf = (c: { got: CallToClient[] }) => (c.got.find((m) => m.type === 'thread') as { threadId: string }).threadId
 const entry = (threadId: string) =>
@@ -235,8 +236,8 @@ test('a call: what they say and hear is in a thread of its own, and the chat get
 test('work from a call: its result is heard, the entry says what it was, and what they typed goes on in the chat', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
-  inChat = (t) => (t.includes('typed') ? [{ text: 'Read it.' }] : [{ tool: 'get_time' }, { text: 'There is one at ten.' }])
+  inCall = () => [{ say: 'On it.' }, hand('Find a flight')]
+  inChat = (t) => (t.includes('typed this') ? [{ say: 'Read it.' }] : [{ tool: 'get_time' }, aloud('There is one at ten.')])
   const c = await dial(mainThreadId)
   await c.say('find me a flight')
   await waitFor(() => engines[0].spoke.includes('There is one at ten.'), 3000, 'the result')
@@ -254,8 +255,8 @@ test('work from a call: its result is heard, the entry says what it was, and wha
 test('hung up before a result was heard: it’s in the chat, to read, and is news', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
-  inChat = () => [{ text: 'There is one at ten.' }]
+  inCall = (t) => (t.includes('find me a flight') ? [{ say: 'On it.' }, hand('Find a flight')] : [])
+  inChat = () => [aloud('There is one at ten.')]
   const c = await dial(mainThreadId, { hold: true })
   await c.say('find me a flight')
   await waitFor(() => text(callOf(c)).includes('assistant: There is one at ten.'))
@@ -279,8 +280,8 @@ test('they call back for a result, hear it and say nothing: it isn’t lost', as
   for (const hold of [undefined, true as const]) {
     here()
     const { mainThreadId } = await newAgent(k.s)
-    inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
-    inChat = () => [{ wait: 60_000 }, { text: 'There is one at ten.' }]
+    inCall = () => [{ say: 'On it.' }, hand('Find a flight')]
+    inChat = () => [{ wait: 60_000 }, aloud('There is one at ten.')]
     const c = await dial(mainThreadId)
     await c.say('find me a flight')
     await waitFor(() => k.s.conversation.workFor(callOf(c)) !== null)
@@ -332,8 +333,8 @@ test('a result too long to be read aloud is in the chat once, however the call e
   here()
   const { mainThreadId } = await newAgent(k.s)
   const long = 'This is a sentence that goes on for a while. '.repeat(20).trim()
-  inCall = () => [{ text: 'On it.' }, hand('Look it up')]
-  inChat = () => [{ text: long }]
+  inCall = (t) => (t.includes('look it up') ? [{ say: 'On it.' }, hand('Look it up')] : [])
+  inChat = () => [aloud(long)]
   const c = await dial(mainThreadId, { hold: true })
   await c.say('look it up')
   await waitFor(() => toRead(mainThreadId).length > 0)
@@ -344,31 +345,33 @@ test('a result too long to be read aloud is in the chat once, however the call e
   assert.deepEqual(toRead(mainThreadId), [`assistant: ${long}`, 'system: Voice chat'])
 })
 
-test('typed and handed over in one turn: the answer in the chat isn’t put there again', async () => {
+test('typed and handed over in one turn: each has its answer in the chat once', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = () => [hand('Call a cab')]
-  inChat = () => [{ wait: 250 }, { text: 'Both are done.' }]
+  inCall = (t) => (t.includes('call a cab') ? [hand('Call a cab')] : [])
+  inChat = () => [{ wait: 250 }, { say: 'Here is the summary.' }, aloud('A cab is coming.')]
   const c = await dial(mainThreadId, { hold: true })
   await waitFor(() => c.has('state', 'listening'))
   await k.s.conversation.post(mainThreadId, { text: 'summarise this', source: 'web' })
   await waitFor(() => k.s.conversation.isRunning(mainThreadId))
   await sleep(30)
   await c.say('call a cab')
-  await waitFor(() => toRead(mainThreadId).includes('assistant: Both are done.'))
   await waitFor(() => own(callOf(c)).some((m) => m.source === 'call'))
+  const answers = () => toRead(mainThreadId).filter((l) => /summary|cab is/.test(l))
+  assert.deepEqual(answers(), ['assistant: Here is the summary.'])
   c.send({ type: 'end' })
   await c.closed
   await waitFor(() => !!entry(mainThreadId))
   await sleep(50)
-  assert.equal(toRead(mainThreadId).filter((l) => l === 'assistant: Both are done.').length, 1)
+  assert.deepEqual(answers(), ['assistant: Here is the summary.', 'assistant: A cab is coming.'])
+  assert.ok(!text(callOf(c)).some((l) => l.includes('summary')), 'what they typed is answered in the chat only')
 })
 
 test('"stop", and then the end of the call: what was handed over goes on, and comes in the chat', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
-  inChat = () => [{ tool: 'get_time' }, { wait: 600 }, { text: 'There is one at nine.' }]
+  inCall = () => [{ say: 'On it.' }, hand('Find a flight')]
+  inChat = () => [{ tool: 'get_time' }, { wait: 600 }, aloud('There is one at nine.')]
   const c = await dial(mainThreadId)
   await c.say('find me a flight')
   await waitFor(() => k.s.conversation.isRunning(mainThreadId))
@@ -383,8 +386,8 @@ test('"stop", and then the end of the call: what was handed over goes on, and co
 test('they ask to hang up: it says goodbye and the call is over, and what was handed over goes on', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = (t) => (t.includes('end the call') ? [{ text: 'Bye.' }, { tool: 'hang_up' }] : [{ text: 'On it.' }, hand('Find a flight')])
-  inChat = () => [{ tool: 'get_time' }, { wait: 1_500 }, { text: 'There is one at nine.' }]
+  inCall = (t) => (t.includes('end the call') ? [{ say: 'Bye.' }, { tool: 'hang_up' }] : [{ say: 'On it.' }, hand('Find a flight')])
+  inChat = () => [{ tool: 'get_time' }, { wait: 1_500 }, aloud('There is one at nine.')]
   const c = await dial(mainThreadId)
   await c.say('find me a flight')
   await waitFor(() => k.s.conversation.isRunning(mainThreadId))
@@ -401,8 +404,8 @@ test('they ask to hang up: it says goodbye and the call is over, and what was ha
 test('the assistant stops what it handed over, in a turn they had typed into: the call knows that nothing is being done', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = (t) => (t.includes('call a cab') ? [hand('Call a cab')] : [{ tool: 'hand_over', args: { stop: true } }, { text: 'I stopped it.' }])
-  inChat = (t) => (t.includes('said to stop') ? [{ text: 'Here is the summary.' }] : [{ tool: 'get_time' }, { wait: 3_000 }, { text: 'Never said.' }])
+  inCall = (t) => (t.includes('call a cab') ? [hand('Call a cab')] : [{ tool: 'hand_over', args: { stop: true } }, { say: 'I stopped it.' }])
+  inChat = (t) => (t.includes('said to stop') ? [{ say: 'Here is the summary.' }] : [{ tool: 'get_time' }, { wait: 3_000 }, aloud('Never said.')])
   const c = await dial(mainThreadId)
   await waitFor(() => c.has('state', 'listening'))
   await k.s.conversation.post(mainThreadId, { text: 'summarise this', source: 'web' })
@@ -422,7 +425,7 @@ test('the assistant stops what it handed over, in a turn they had typed into: th
 test('they call back while the work waits for their OK, and hear that it does', async () => {
   here()
   const { id: agentId, mainThreadId } = await newAgent(k.s)
-  inCall = () => [{ text: 'On it.' }, hand('Pay the plumber')]
+  inCall = () => [{ say: 'On it.' }, hand('Pay the plumber')]
   inChat = () => [{ tool: 'get_time' }, { wait: 5_000 }]
   const c = await dial(mainThreadId)
   await c.say('pay the plumber')
@@ -453,7 +456,7 @@ test('they call back while the work waits for their OK, and hear that it does', 
 test('how it went after they helped on the computer is said in the call, too', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inChat = () => [{ text: 'The table is booked.' }]
+  inChat = () => [{ say: 'The table is booked.' }]
   const c = await dial(mainThreadId)
   await waitFor(() => c.has('state', 'listening'))
   await k.s.conversation.post(mainThreadId, { text: '', context: 'They finished on the computer: done.', source: 'takeover' })
@@ -467,7 +470,7 @@ test('what they said last leads to work after they hung up: the entry says so, t
   here()
   const { mainThreadId } = await newAgent(k.s)
   inCall = () => [{ wait: 100 }, hand('Call a cab')]
-  inChat = () => [{ text: 'A cab is coming.' }]
+  inChat = () => [aloud('A cab is coming.')]
   const c = await dial(mainThreadId)
   await waitFor(() => c.has('state', 'listening'))
   const e = engines.at(-1)!

@@ -65,7 +65,12 @@ test('unread: what an assistant said that can be seen, since the owner last look
 test("a private turn isn't unread, what it sends is, and writing from anywhere reads it", async () => {
   const k = makeServices({
     brain: {
-      script: (t) => (/water/.test(t.input.text) ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }, { text: 'sent' }] : [{ text: 'just thinking' }]),
+      script: (t) =>
+        /water/.test(t.input.text)
+          ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }, { text: 'sent' }]
+          : /thanks/.test(t.input.text)
+            ? [{ text: 'they are glad' }, { say: 'You’re welcome.' }]
+            : [{ text: 'just thinking' }],
     },
   })
   try {
@@ -192,7 +197,7 @@ test('the news are what is unread and nobody asked for, the same after a restart
   let failing = false
   const k = makeServices({
     brain: {
-      script: (t) => (failing ? [{ error: 'Claude is signed out.' }] : /water/.test(t.input.text) ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }] : [{ text: 'Sure.' }]),
+      script: (t) => (failing ? [{ error: 'Claude is signed out.' }] : /water/.test(t.input.text) ? [{ tool: 'send_to_user', args: { text: 'Water the plants.' } }] : [{ say: 'Sure.' }]),
     },
   })
   getDb().exec("UPDATE thread SET read_at = '2999-01-01' WHERE kind = 'main'")
@@ -234,7 +239,7 @@ test('the news are what is unread and nobody asked for, the same after a restart
 })
 
 test('the owner wrote into a turn that began without them: its answer is theirs, what it sent before is news', async () => {
-  const k = makeServices({ brain: { script: () => [{ tool: 'send_to_user', args: { text: 'The parcel is here.' } }, { wait: 150 }, { text: 'Yes, at the door.' }] } })
+  const k = makeServices({ brain: { script: () => [{ tool: 'send_to_user', args: { text: 'The parcel is here.' } }, { wait: 150 }, { say: 'Yes, at the door.' }], answerSteers: false } })
   getDb().exec("UPDATE thread SET read_at = '2999-01-01' WHERE kind = 'main'")
   try {
     const { mainThreadId: t } = await newAgent(k.s)
@@ -248,6 +253,7 @@ test('the owner wrote into a turn that began without them: its answer is theirs,
     await k.s.conversation.post(t, { text: 'at the door?', source: 'matrix' })
     await idle(k, t)
     assert.equal(k.s.threads.get(t)!.unread, 1)
+    assert.equal(k.s.threads.get(t)!.last!.text, 'Yes, at the door.')
     assert.deepEqual(news(k.s), [])
   } finally {
     await k.dispose()
@@ -290,7 +296,7 @@ test('a hand needed on the computer: one card, news until it had one, and not fr
 })
 
 test('a todo whose time has come is news until it is done, and the main chat counts the tasks that go', async () => {
-  const k = makeServices({ brain: { script: () => [{ wait: 150 }, { text: 'Done.' }] } })
+  const k = makeServices({ brain: { script: () => [{ wait: 150 }, { say: 'Done.' }] } })
   try {
     const agent = await newAgent(k.s, 'Juniper')
     k.s.threads.markRead(agent.mainThreadId, later())

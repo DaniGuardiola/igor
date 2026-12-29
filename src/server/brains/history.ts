@@ -31,6 +31,10 @@ function said(threads: Threads, callThreadId: string, most: number): string {
   return `[a voice call with them${day}; what was said]\n${lines.length < all.length ? '…\n' : ''}${text}\n[end of the call]`
 }
 
+/** … in words, for a brain that hears of it in its next message */
+export const earlier = (said: { role: 'user' | 'assistant'; text: string }[]) =>
+  said.length ? `[igor: the conversation so far, only its end]\n${said.map((m) => `${m.role === 'assistant' ? 'You' : 'Them'}: ${m.text}`).join('\n\n')}\n[igor: end of it; what follows is new]\n` : ''
+
 /**
  * The end of a thread's conversation, for a brain that starts over in it: without the message the turn is about.
  * `forCall`: all that the two of them wrote, for a call that begins.
@@ -53,7 +57,9 @@ export function recentMessages(threads: Threads, threadId: string, { forCall = f
           : p.type === 'reaction'
             ? `[${m.role === 'assistant' ? 'they' : 'you'} reacted ${p.emoji}]`
             : p.type === 'text' && !(forCall && p.private)
-              ? p.text
+              ? p.private
+                ? `[a note of yours, which they haven’t seen: ${p.text}]`
+                : p.text
               : p.type === 'file' && forCall
                 ? `[file: ${p.name}]`
                 : ''

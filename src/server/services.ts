@@ -167,7 +167,7 @@ export interface Outbound {
   agentId: string
   threadId: string
   message: Message
-  /** reply = answer to the owner's turn (web or Matrix); push = send_to_user/notice from background work */
+  /** reply = in a turn of the owner's (web or Matrix); push = from background work */
   kind: 'reply' | 'push'
 }
 
@@ -216,8 +216,8 @@ export interface ConversationService {
   dropHandedOver(callThreadId: string): Promise<boolean>
   /** the turn of its main chat that is at something from a call, this one or the one before */
   workFor(callThreadId: string): string | null
-  /** something told in a call that is part of an answer in the chat, too: they had typed as well */
-  isAlsoWritten(messageId: string): boolean
+  /** Said in the call that this main chat is on, as soon as nobody speaks. False: there is none any more */
+  sayInCall(mainThreadId: string, text: string): boolean
   isRunning(threadId: string): boolean
   /** is any assistant working, in any thread? */
   anyRunning(): boolean

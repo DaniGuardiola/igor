@@ -275,7 +275,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
 
   function pushLive(live: LiveTurn) {
     time = live.startedAt
-    // a turn the owner didn't start: what it writes is its own note (only send_to_user reaches them)
+    // a turn the owner didn't start: what it writes is its own note (in a log from before notes were marked)
     const seen = written(live)
     const parts = shownOf(live.private ? asNotes(seen) : seen)
     /** it writes what isn't shown yet */
@@ -288,7 +288,8 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     const isWorking = runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && (writes || !!s.activity)))
     // of texting: dots, where the next words will be, but not right after it said something
     const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)
-    const hasSaid = !live.open?.startsWith('text ') && live.parts.at(-1)?.type === 'text'
+    const last = live.parts.at(-1)
+    const hasSaid = !live.open?.startsWith('text ') && !!last && isWords(last)
     const typing = runs && !showsWork && !waitsForThem && !hasSaid
     if (typing && list.at(-1)!.parts.some(isWords)) list.push({ parts: [], next: null })
     pushTurn(

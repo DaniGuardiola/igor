@@ -19,6 +19,7 @@ export type ToolKind = 'files' | 'web' | 'computer' | 'memory' | 'schedule' | 't
 /** igor's own and built-in tools */
 const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   send_to_user: { done: 'Sent you a message', doing: 'Writing to you', kind: 'message' },
+  say_in_call: { done: 'Told you in the call', doing: 'Telling you in the call', kind: 'message' },
   react: { done: 'Reacted', doing: 'Reacting', kind: 'message' },
   remember: { done: 'Remembered', doing: 'Remembering', kind: 'memory' },
   forget: { done: 'Forgot', doing: 'Forgetting', kind: 'memory' },

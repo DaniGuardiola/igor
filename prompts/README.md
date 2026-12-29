@@ -6,7 +6,7 @@ What the assistants are told. Plain markdown, read at runtime by the prompt buil
 | File | What it is | When the model has it |
 |---|---|---|
 | `base.md` | The system prompt template: how to talk, act, remember, work with helpers and the team, use the computer | every run |
-| `main-thread.md` | Rules for the main conversation (a reply to the owner is the message; other turns reach them only with `send_to_user`) | `{{thread_rules}}` in main-thread runs |
+| `main-thread.md` | Rules for the main conversation (only the assistant's tools reach the owner: `send_to_user`, `react`, `show_action`) | `{{thread_rules}}` in main-thread runs |
 | `task-thread.md` | Rules for background runs (only `send_to_user` reaches the owner) | `{{thread_rules}}` in task-thread runs |
 | `call-thread.md` | Rules for talking on the phone: short, out loud, only looks, hands the rest over | `{{thread_rules}}` in a call, followed by the end of the chat in `<chat>` |
 | `handed-over.md` | How to do what was asked for in a call, for somebody who listens | before the message, in a main-thread turn with something from a call |

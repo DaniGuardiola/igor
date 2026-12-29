@@ -130,7 +130,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       origin: 'igor',
       effect: 'write',
       description:
-        'Put a card in your reply with a button that opens a place in igor, where the owner does the rest: open_connector (target: a plugin, by id or name), add_connector (the plugins; target: what to look for, one word like "calendar"), sign_in_brain (target: claude or chatgpt), and the others. When a plugin would help, show it right away instead of asking whether to; speak of “the card”, not of where it is.',
+        'Put a card in the chat with a button that opens a place in igor, where the owner does the rest: open_connector (target: a plugin, by id or name), add_connector (the plugins; target: what to look for, one word like "calendar"), sign_in_brain (target: claude or chatgpt), and the others. When a plugin would help, show it right away instead of asking whether to; speak of “the card”, not of where it is.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -144,8 +144,8 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
       },
       describe: (a) => `Show a card: ${String(a?.title ?? '').slice(0, 60)}`,
       async run(args, ctx) {
-        // a card is part of a reply to the owner; a turn they didn't start reaches them only as send_to_user text
-        if (!USER_SOURCES.has(ctx.trigger)) return errorResult(`Cards only show in a reply to ${ownerName()}. This turn is private: say it in words with send_to_user.`)
+        // a card is for somebody who is there; a turn they didn't start says it in words
+        if (!USER_SOURCES.has(ctx.trigger)) return errorResult(`Cards only show in a turn that ${ownerName()} started. Say it in words with send_to_user.`)
         const part = normalizeAction(args)
         if (typeof part === 'string') return errorResult(part)
         if (part.action === 'open_connector' && part.target) {
@@ -156,7 +156,7 @@ export function selfTools(s: Services, agent: Agent): ToolDef[] {
           }
         }
         if (part.action === 'sign_in_brain' && part.target && !(BRAIN_IDS as readonly string[]).includes(part.target)) return errorResult('target must be claude or chatgpt.')
-        return text(`The card “${part.title}” is in your reply.`)
+        return text(`The card “${part.title}” is in the chat. What they should know with it goes in a send_to_user.`)
       },
     },
   ]

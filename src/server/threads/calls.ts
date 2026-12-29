@@ -102,7 +102,7 @@ function underWay(mainThreadId: string): string {
   const lines = rows.flatMap((r) => (r.text.trim() ? [`(${when(r.at)}) ${oneSaid(clip(r.text.trim(), 1_000))}`] : []))
   return lines.length
     ? [
-        '[igor · what you wrote so far in the turn that goes on in your chat; they may not have read or heard it. When that is news to them it comes by itself, so say it only when they ask, or before you ask them about it]',
+        '[igor · your notes so far in the turn that goes on in your chat; they haven’t seen them. When something is news to them it comes by itself, so say it only when they ask, or before you ask them about it]',
         ...lastOf(lines, UNDER_WAY),
       ].join('\n')
     : ''

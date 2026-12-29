@@ -24,7 +24,7 @@ import { ChatgptAuth, SignedOut } from './chatgpt-auth'
 import { ChatgptRelay, listModels, type ModelFailure } from './chatgpt-relay'
 import { BRIDGE_HOST, codexCommand, CODEX_HOME, dockerSandbox, RELAY_KEY_ENV, sessionName, withLoopbackBridge, type ComputerProcessDeps } from './codex-sandbox'
 import { chatgptErrorMessage, classifyOpenai, classifyText, computerDownMessage, WAITING_DETAIL, type BrainErrorClass } from './errors'
-import { recentMessages } from './history'
+import { earlier, recentMessages } from './history'
 import type { Harness } from './harness'
 import type { AguiEvent, Brain, BrainInput, BrainSession, OpenSessionOptions } from './types'
 import { ownerTimezone } from '../owner'
@@ -458,10 +458,10 @@ export class ChatgptSession implements BrainSession {
     }
   }
 
-  /** With a Codex thread to resume, only the new message; otherwise recent thread history too. */
+  /** With a Codex thread to resume, only the new message; otherwise recent thread history too: told, so that it isn't an example of how to answer. */
   private messagesFor(input: BrainInput, resuming: boolean): ModelMessage[] {
-    const now: ModelMessage = { role: 'user', content: withImagePaths(input) }
-    return resuming ? [now] : [...recentMessages(this.s.threads, this.opts.threadId).map((m) => ({ role: m.role, content: m.text })), now]
+    const before = resuming ? '' : earlier(recentMessages(this.s.threads, this.opts.threadId))
+    return [{ role: 'user', content: withImagePaths({ ...input, text: before + input.text }) }]
   }
 
   private errorEvent(raw: string): AguiEvent {

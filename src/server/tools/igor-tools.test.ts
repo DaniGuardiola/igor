@@ -25,9 +25,12 @@ Object.assign(s.threads, { findByRef, latestOfOwner, react })
 const delivered: { threadId: string; m: any }[] = []
 const posted: { threadId: string; msg: any }[] = []
 const tasks: any[] = []
+let isOnThePhone = true
+const said: [string, string][] = []
 s.conversation = {
   deliver: (threadId: string, m: any) => (delivered.push({ threadId, m }), { id: `msg-${delivered.length}`, threadId, ...m }),
   post: async (threadId: string, msg: any) => (posted.push({ threadId, msg }), { id: 'p1' }),
+  sayInCall: (threadId: string, words: string) => isOnThePhone && !!said.push([threadId, words]),
   startTask: async (agentId: string, opts: any) => (tasks.push({ agentId, ...opts }), 'task-thread-1'),
 } as any
 s.threads.recall = ((agentId: string, q: string) => (q.includes('sushi') ? [{ threadId: 't', messageId: 'm', snippet: 'we talked about sushi', createdAt: '2026-12-01T10:00:00Z' }] : [])) as any
@@ -42,7 +45,7 @@ const txt = (r: ToolResult) => r.content.map((c) => (c.type === 'text' ? c.text 
 test('tool names, effects and schemas are well-formed', () => {
   assert.deepEqual(
     tools.map((t) => t.name),
-    ['send_to_user', 'react', 'remember', 'forget', 'recall', 'delegate', 'hand_over', 'hang_up', 'ask_agent', 'update_profile', 'set_owner_profile', 'show_action'],
+    ['send_to_user', 'say_in_call', 'react', 'remember', 'forget', 'recall', 'delegate', 'hand_over', 'hang_up', 'ask_agent', 'update_profile', 'set_owner_profile', 'show_action'],
   )
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object')
@@ -51,6 +54,7 @@ test('tool names, effects and schemas are well-formed', () => {
   }
   assert.equal(byName('recall').effect, 'read')
   assert.equal(byName('send_to_user').effect, 'external')
+  assert.equal(byName('say_in_call').effect, 'external')
 })
 
 test('send_to_user delivers into the main thread with push and marks the run as sent', async () => {
@@ -64,6 +68,23 @@ test('send_to_user delivers into the main thread with push and marks the run as 
   assert.equal(sent, 1)
   assert.equal((await call('send_to_user', { text: 'x', files: ['missing'] })).isError, true)
   assert.equal((await call('send_to_user', { text: '  ' })).isError, true)
+})
+
+test('say_in_call is heard in the call, or is in the chat when they hung up', async () => {
+  const say = (words: string, threadId = agent.mainThreadId) => byName('say_in_call').run({ text: words }, { ...ctx(), threadId, trigger: 'call' })
+  const before = { sent, delivered: delivered.length }
+  assert.match(txt(await say(' There is one at ten. ')), /^They hear it in the call/)
+  assert.deepEqual(said, [[agent.mainThreadId, 'There is one at ten.']])
+  assert.deepEqual([sent, delivered.length], [before.sent + 1, before.delivered])
+  assert.equal((await say('  ')).isError, true)
+  assert.equal((await say('From a helper.', 'task-thread-x')).isError, true)
+  assert.deepEqual([sent, said.length, delivered.length], [before.sent + 1, 1, before.delivered])
+
+  isOnThePhone = false
+  assert.match(txt(await say('It is booked.')), /hung up, so it's in the chat/)
+  assert.equal(said.length, 1)
+  assert.deepEqual([sent, delivered.length], [before.sent + 2, before.delivered + 1])
+  assert.partialDeepStrictEqual(delivered.at(-1), { threadId: agent.mainThreadId, m: { push: true, parts: [{ type: 'text', text: 'It is booked.' }] } })
 })
 
 const db = getDb()

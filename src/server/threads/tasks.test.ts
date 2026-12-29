@@ -103,7 +103,7 @@ test('a task held for one provider goes on when its assistant gets another', asy
 
 test('tried again: the same brief and the same context, and the list says it goes', async () => {
   let ok = false
-  const k = makeServices({ brain: { script: () => (ok ? [{ text: 'done' }] : [{ error: 'The network is gone.' }]) } })
+  const k = makeServices({ brain: { script: () => (ok ? [{ say: 'done' }] : [{ error: 'The network is gone.' }]) } })
   try {
     const agent = await newAgent(k.s)
     const t = await k.s.conversation.startTask(agent.id, { title: 'Job', task: 'look', context: '[schedule x]\n', from: schedule('x') })
@@ -123,7 +123,7 @@ test('tried again: the same brief and the same context, and the list says it goe
 })
 
 test('a helper stopped before it started: whoever waits for it hears that', async () => {
-  const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: (t) => (t.input.text.endsWith('long') ? [{ wait: 5000 }] : [{ text: 'noted' }]) } })
+  const k = makeServices({ conversation: { maxConcurrentRuns: 1 }, brain: { script: (t) => (t.input.text.endsWith('long') ? [{ wait: 5000 }] : [{ say: 'noted' }]) } })
   try {
     const agent = await newAgent(k.s)
     const long = await k.s.conversation.startTask(agent.id, { title: 'Long', task: 'long', from: schedule('l') })
@@ -144,7 +144,7 @@ test('a helper stopped before it started: whoever waits for it hears that', asyn
 })
 
 test('the owner writes to a helper as its turn ends: whoever started it still hears what came of it', async () => {
-  const k = makeServices({ brain: { rejectSteer: true, script: (t) => (t.input.text.endsWith('find flights') ? [{ wait: 100 }, { text: '3 flights' }] : [{ text: 'ok' }]) } })
+  const k = makeServices({ brain: { rejectSteer: true, script: (t) => (t.input.text.endsWith('find flights') ? [{ wait: 100 }, { say: '3 flights' }] : [{ say: 'ok' }]) } })
   try {
     const agent = await newAgent(k.s)
     const helper = await k.s.conversation.startTask(agent.id, { title: 'Flights', task: 'find flights', from: { kind: 'helper', id: null }, parentThreadId: agent.mainThreadId })
@@ -161,7 +161,7 @@ test('the owner writes to a helper as its turn ends: whoever started it still he
 
 test('its assistant adds to a helper: into the turn that goes, or it goes on after it finished, and each time it reports back', async () => {
   const k = makeServices({
-    brain: { script: (t) => (t.input.text.endsWith('find flights') ? [{ wait: 150 }, { text: '3 flights' }] : t.input.text.endsWith('long') ? [{ wait: 5000 }] : echoScript(t)) },
+    brain: { script: (t) => (t.input.text.endsWith('find flights') ? [{ wait: 150 }, { say: '3 flights' }] : t.input.text.endsWith('long') ? [{ wait: 5000 }] : echoScript(t)) },
   })
   try {
     const agent = await newAgent(k.s)

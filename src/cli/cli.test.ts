@@ -1,6 +1,7 @@
 // The igor command as people run it, as its own process: against igor's real core with a fake brain, and
 // against the web app's mock server for what needs an answer.
 import { makeServices, newAgent, testHome, waitFor } from '../server/threads/testkit'
+import { echoScript, type FakeStep, type FakeTurn } from '../server/threads/fake-brain'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -19,7 +20,12 @@ let k: ReturnType<typeof makeServices>
 let server: Server
 
 before(async () => {
-  k = makeServices({ brain: { chunkDelayMs: 60 } })
+  // "slowly" is told in two messages, with a while between them
+  const script = (t: FakeTurn): FakeStep[] => {
+    const slow = /\bslowly (\d+)$/.exec(t.input.text)
+    return slow ? [{ say: 'One.' }, { wait: Number(slow[1]) }, { say: 'Two.' }] : echoScript(t)
+  }
+  k = makeServices({ brain: { chunkDelayMs: 60, script } })
   await newAgent(k.s, 'Ana')
   await newAgent(k.s, 'Bo')
   server = await startHttp(k.s, 0)
@@ -67,10 +73,11 @@ const events = (out: string) =>
     .split('\n')
     .map((l) => JSON.parse(l))
 
-test('ask prints the answer while it comes', async () => {
-  const r = await start(['ask', 'one two three four five six seven eight'])
-  assert.deepEqual([r.code, r.out, r.err], [0, 'You said: one two three four five six seven eight\n', ''])
-  assert.ok(r.pieces.length > 2 && r.pieces.at(-1)!.at - r.pieces[0].at > 50, 'in pieces, not at the end')
+test('ask prints each thing as it is told', async () => {
+  const r = await start(['ask', 'slowly 200'])
+  assert.deepEqual([r.code, r.out, r.err], [0, 'One.\n\nTwo.\n', ''])
+  assert.equal(r.pieces[0].text, 'One.')
+  assert.ok(r.pieces.length > 1 && r.pieces.at(-1)!.at - r.pieces[0].at > 50, 'in pieces, not at the end')
 })
 
 test('which assistant, and what: by name when the first word is one', async () => {
@@ -103,7 +110,10 @@ test('ask --json: one event per line, the whole answer in the last', async () =>
   const all = events(r.out)
   assert.deepEqual(
     all.filter((e) => e.type === 'tool').map((e) => [e.label, e.status]),
-    [['Get time', 'done']],
+    [
+      ['Get time', 'done'],
+      ['Sent you a message', 'done'],
+    ],
   )
   assert.equal(all.at(-1).type, 'end')
   assert.equal(all.at(-1).status, 'done')
@@ -120,9 +130,9 @@ test('ask --json: one event per line, the whole answer in the last', async () =>
 test('Ctrl+C stops the assistant, too', async () => {
   let pressed = false
   const onOut = (_: string, child: ChildProcess) => void (pressed ||= child.kill('SIGINT'))
-  const r = await start(['ask', 'Ana', 'word '.repeat(200)], { onOut })
+  const r = await start(['ask', 'Ana', 'slowly 20000'], { onOut })
   assert.equal(r.code, 130)
-  assert.ok(r.out.length < 900)
+  assert.equal(r.out.trim(), 'One.')
   await waitFor(() => !k.s.conversation.anyRunning(), 2_000, 'the assistant to stop')
 })
 

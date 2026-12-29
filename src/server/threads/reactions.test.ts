@@ -16,8 +16,8 @@ const short = (m: Message) => `#${m.id.slice(0, 6)}`
 const pending = (threadId: string) => kvGet<{ waiting: unknown[]; telling: unknown[] }>(`reactions.${threadId}`)
 
 /** a chat where the assistant said something, with what its next turns do */
-async function chat(next: (t: FakeTurn) => FakeStep[] = () => [{ text: 'Booked!' }], o: Parameters<typeof makeServices>[0] = {}) {
-  const k = makeServices({ ...o, brain: { ...o.brain, script: (t) => (t.input.text.endsWith('\nhi') ? [{ text: 'Want me to **book** it?' }] : next(t)) } })
+async function chat(next: (t: FakeTurn) => FakeStep[] = () => [{ say: 'Booked!' }], o: Parameters<typeof makeServices>[0] = {}) {
+  const k = makeServices({ ...o, brain: { ...o.brain, script: (t) => (t.input.text.endsWith('\nhi') ? [{ say: 'Want me to **book** it?' }] : next(t)) } })
   const agent = await newAgent(k.s)
   const id = agent.mainThreadId
   await k.s.conversation.post(id, { text: 'hi', source: 'web' })
@@ -25,7 +25,9 @@ async function chat(next: (t: FakeTurn) => FakeStep[] = () => [{ text: 'Booked!'
   return { k, agent, id, asked: last(k, id), react: (m: Message, emoji: string, on = true) => k.s.conversation.react(m.id, emoji, on, 'web'), input: () => k.brain.stats.inputs.at(-1)!.text }
 }
 const idle = (k: Kit, id: string) => waitFor(() => !k.s.conversation.isRunning(id), 3000, 'the turn')
-const last = (k: Kit, id: string) => k.s.threads.messages(id).messages.at(-1)!
+const messages = (k: Kit, id: string) => k.s.threads.messages(id).messages.filter((m) => m.parts.length)
+/** the last one they see: a turn's own message has only its steps and notes */
+const last = (k: Kit, id: string) => messages(k, id).findLast((m) => m.parts.some((p) => (p.type === 'text' && !p.private) || p.type === 'file'))!
 
 function runEvents(threadId: string) {
   const seen: any[] = []
@@ -72,19 +74,21 @@ test('approvals count as in a turn of the owner’s, also from Matrix', async ()
   const seen: unknown[] = []
   const { k, id, asked } = await chat((t) => (seen.push([t.ctx.trigger, t.ctx.userInitiated]), []))
   try {
+    const before = messages(k, id).length
     k.s.conversation.react(asked.id, '✔', true, 'matrix')
     await idle(k, id)
     assert.deepEqual(seen, [['matrix', true]])
     assert.deepEqual(emojis(k.s.threads.findMessage(asked.id)!), ['✔️'])
     assert.equal(k.outbound.length, 1, 'it had nothing to say, and that’s that')
-    assert.equal(k.s.threads.messages(id).messages.filter((m) => m.parts.length).length, 2)
+    assert.equal(messages(k, id).length, before)
+    assert.equal(last(k, id).id, asked.id)
   } finally {
     await k.dispose()
   }
 })
 
 test('what isn’t an answer waits for the next turn, whoever starts it', async () => {
-  const { k, id, asked, react, input } = await chat()
+  const { k, id, asked, react, input } = await chat((t) => [t.ctx.userInitiated ? { say: 'Booked!' } : { text: 'Nothing to tell.' }])
   try {
     react(asked, '❤')
     await sleep(40)
@@ -105,7 +109,7 @@ test('what isn’t an answer waits for the next turn, whoever starts it', async 
 })
 
 test('an answer to something from before they wrote again waits, too', async () => {
-  const { k, id, asked, react, input } = await chat((t) => [{ text: t.input.text.includes('never mind') ? 'Fine.' : 'Hm.' }])
+  const { k, id, asked, react, input } = await chat((t) => [{ say: t.input.text.includes('never mind') ? 'Fine.' : 'Hm.' }])
   try {
     await k.s.conversation.post(id, { text: 'never mind', source: 'web' })
     await idle(k, id)
@@ -172,14 +176,14 @@ test('👍, taken back, and 👍 again: one turn while it opens, none when it kn
     assert.equal(k.brain.stats.inputs.length, 2)
     assert.equal(runs(id).length, before + 1)
     assert.equal(runs(id).at(-1).status, 'done')
-    assert.equal(last(k, id).parts.length, 0)
+    assert.equal(k.s.threads.messages(id).messages.at(-1)!.parts.length, 0)
   } finally {
     await k.dispose()
   }
 })
 
 test('two quick answers on two messages', async () => {
-  const { k, id, asked, react } = await chat(() => [{ wait: 60 }, { text: 'ok' }])
+  const { k, id, asked, react } = await chat(() => [{ wait: 60 }, { say: 'ok' }])
   try {
     const also = k.s.conversation.deliver(id, { role: 'assistant', parts: [{ type: 'text', text: 'And the train?' }], source: 'schedule' })
     react(asked, '👍')
@@ -198,7 +202,7 @@ test('two quick answers on two messages', async () => {
 })
 
 test('a reaction and a message that wait together: the message’s turn, and not a quiet one', async () => {
-  const { k, id, asked, react, input } = await chat(() => [{ text: 'ok' }], { brain: { openDelayMs: 60 }, conversation: { idleCloseMs: 1 } })
+  const { k, id, asked, react, input } = await chat(() => [{ say: 'ok' }], { brain: { openDelayMs: 60 }, conversation: { idleCloseMs: 1 } })
   const { seen, off } = runEvents(id)
   try {
     await waitFor(() => k.conversation.openSessions() === 0)
@@ -223,7 +227,7 @@ test('a reaction and a message that wait together: the message’s turn, and not
 
 /** a turn that asks something on the way, and what the owner's 👍 on that comes to */
 async function asks() {
-  const c = await chat((t) => (t.input.text.endsWith('go') ? [{ tool: 'send_to_user', args: { text: 'Window seat?' } }, { wait: 150 }, { text: 'Looking.' }] : [{ text: 'Window it is.' }]), {
+  const c = await chat((t) => (t.input.text.endsWith('go') ? [{ say: 'Window seat?' }, { wait: 150 }, { say: 'Looking.' }] : [{ say: 'Window it is.' }]), {
     brain: { answerSteers: false },
   })
   await c.k.s.conversation.post(c.id, { text: 'go', source: 'web' })
@@ -286,9 +290,35 @@ test('… and when they stop the turn: nothing starts, and the next one hears of
   }
 })
 
-test('a turn that says several things: the one that’s meant gets it, or else the last', async () => {
-  const { k, id, react, input } = await chat((t) => (t.input.text.endsWith('go') ? [{ text: 'Done.' }, { tool: 'get_time' }, { text: 'The other?' }] : []))
+const TWO_THINGS = (t: FakeTurn): FakeStep[] => (t.input.text.endsWith('go') ? [{ say: 'Done.' }, { tool: 'get_time' }, { say: 'The other?' }] : [])
+
+test('a turn that says several things: each is a message, and gets its own', async () => {
+  const { k, id, react, input } = await chat(TWO_THINGS)
   try {
+    await k.s.conversation.post(id, { text: 'go', source: 'web' })
+    await idle(k, id)
+    const [done, other] = ['Done.', 'The other?'].map((text) => messages(k, id).find((m) => says(m) === text)!)
+    react(done, '❤️')
+    react(other, '👍')
+    assert.deepEqual(
+      [done, other].map((m) => emojis(k.s.threads.findMessage(m.id)!)),
+      [['❤️'], ['👍']],
+    )
+    await idle(k, id)
+    assert.match(input(), new RegExp(`reacted ❤️ to your message ${short(done)}: "Done\\."\\nreacted 👍 to your message ${short(other)}: "The other\\?"$`))
+    await k.s.conversation.post(id, { text: 'this', source: 'web', replyTo: { id: done.id } })
+    await idle(k, id)
+    assert.match(input(), new RegExp(`\\[answers your message ${short(done)}: "Done\\."\\]\\nthis$`))
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a message with several texts, as in a task’s chat: the one that’s meant gets it, or else the last', async () => {
+  const { k, agent, react, input } = await chat(TWO_THINGS)
+  try {
+    const id = await k.s.conversation.startTask(agent.id, { title: 'Tickets', task: 'Get the tickets', from: { kind: 'schedule', id: null } })
+    await idle(k, id)
     await k.s.conversation.post(id, { text: 'go', source: 'web' })
     await idle(k, id)
     const said = last(k, id)
@@ -313,7 +343,7 @@ test('a turn that says several things: the one that’s meant gets it, or else t
 
 test('“Try again” after they gave the computer back: that, and not the 👍 from before', async () => {
   let fails = true
-  const { k, id, asked, react, input } = await chat((t) => (t.input.text.includes('gave it back') ? (fails ? [{ error: 'boom' }] : [{ text: 'Booked!' }]) : []))
+  const { k, id, asked, react, input } = await chat((t) => (t.input.text.includes('gave it back') ? (fails ? [{ error: 'boom' }] : [{ say: 'Booked!' }]) : []))
   try {
     react(asked, '👍')
     await idle(k, id)
@@ -330,7 +360,7 @@ test('“Try again” after they gave the computer back: that, and not the 👍 
 })
 
 test('into a turn that goes on without them and still opens: it’s theirs then, quietly', async () => {
-  const { k, id, asked, react } = await chat(() => [{ text: 'All done.' }], { brain: { openDelayMs: 60 }, conversation: { idleCloseMs: 1 } })
+  const { k, id, asked, react } = await chat(() => [{ say: 'All done.' }], { brain: { openDelayMs: 60 }, conversation: { idleCloseMs: 1 } })
   const { seen, off } = runEvents(id)
   try {
     await waitFor(() => k.conversation.openSessions() === 0)
@@ -347,7 +377,8 @@ test('into a turn that goes on without them and still opens: it’s theirs then,
         ['done', false, false],
       ],
     )
-    assert.equal(says(k.outbound.at(-1)!.message), 'All done.')
+    const { kind, message } = k.outbound.at(-1)!
+    assert.deepEqual([kind, says(message)], ['reply', 'All done.'])
   } finally {
     off()
     await k.dispose()
@@ -356,7 +387,7 @@ test('into a turn that goes on without them and still opens: it’s theirs then,
 
 test('a turn that fails doesn’t lose it, and “Try again” works', async () => {
   let fails = true
-  const { k, id, asked, react, input } = await chat(() => (fails ? [{ error: 'boom' }] : [{ text: 'Booked!' }]))
+  const { k, id, asked, react, input } = await chat(() => (fails ? [{ error: 'boom' }] : [{ say: 'Booked!' }]))
   try {
     react(asked, '👍')
     await idle(k, id)
@@ -408,7 +439,7 @@ test('stopped is heard: it isn’t told again', async () => {
 })
 
 test('the hello can be answered with one, and reacting means it was read', async () => {
-  const k = makeServices({ brain: { script: (t) => [{ text: t.input.text.includes('reacted') ? 'Great.' : 'Hi! Shall we start?' }] } })
+  const k = makeServices({ brain: { script: (t) => [{ say: t.input.text.includes('reacted') ? 'Great.' : 'Hi! Shall we start?' }] } })
   try {
     const agent = await newAgent(k.s)
     const id = agent.mainThreadId
@@ -459,7 +490,7 @@ test('an assistant that goes takes it along', async () => {
 
 test('a reply names the message it answers: for the chat, and for the model with more of it', async () => {
   const long = `Want me to book it?\n\n- one\n- ${'two '.repeat(120)}`
-  const { k, id, input } = await chat(() => [{ text: 'ok' }])
+  const { k, id, input } = await chat(() => [{ say: 'ok' }])
   try {
     const asked = k.s.conversation.deliver(id, {
       role: 'assistant',
@@ -518,7 +549,7 @@ test('several messages answered one by one: each goes out once, where it was sen
     await sleep(40)
     assert.deepEqual(
       k.outbound.slice(1).map((o) => [o.kind, o.message.parts[0].type, says(o.message)]),
-      [['push', 'reply', 'Yes to one.']],
+      [['reply', 'reply', 'Yes to one.']],
     )
     assert.equal(runs(id).length, 2, 'and no reminder')
   } finally {

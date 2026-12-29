@@ -109,7 +109,8 @@ async function setup(say: Record<string, FakeStep[]> = {}) {
     },
     sent: () => events.filter(isOf('m.room.message')),
     messages: () => k.s.threads.messages(thread).messages.filter((m) => m.parts.length),
-    last: (role: Message['role']) => t.messages().findLast((m) => m.role === role)!,
+    /** … that's to be seen: a turn's own message has only its steps and notes */
+    last: (role: Message['role']) => t.messages().findLast((m) => m.role === role && m.parts.some((p) => (p.type === 'text' && !p.private) || p.type === 'file'))!,
     told: () => k.brain.stats.inputs.map((i) => i.text),
     async end() {
       await t.ch.stop()
@@ -125,7 +126,7 @@ const emojis = (m: Message) => reactionsOf(m.parts).map((r) => r.emoji)
 const said = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
 const rows = (m: Message) => getDb().prepare('SELECT event_id, emoji FROM channel_event WHERE message_id = ? ORDER BY rowid').all(m.id)
 
-const ASKS = { hi: [{ text: 'Want me to **book** it?' }] }
+const ASKS = { hi: [{ say: 'Want me to **book** it?' }] }
 
 test('a reply to what the assistant said, and to what they wrote, names the message', async () => {
   const t = await setup(ASKS)
@@ -238,7 +239,7 @@ test('a reaction on Matrix is one in the app, written the same; taking it back t
 })
 
 test('each paragraph is an event, and a reaction or a reply to one is to that one', async () => {
-  const t = await setup({ hi: [{ text: 'Booked the table for 8.\n\nWant a reminder at 7?' }] })
+  const t = await setup({ hi: [{ say: 'Booked the table for 8.\n\nWant a reminder at 7?' }] })
   await t.write('hi')
   const [booked, asks] = t.sent()
   assert.deepEqual([booked.content.body, asks.content.body], ['Booked the table for 8.', 'Want a reminder at 7?'])
@@ -248,7 +249,7 @@ test('each paragraph is an event, and a reaction or a reply to one is to that on
 })
 
 test('👍 on what it asked is the answer: a turn of theirs from Matrix', async () => {
-  const t = await setup({ ...ASKS, 'book it?"': [{ text: 'Booked!' }], 'Booked!"': [] })
+  const t = await setup({ ...ASKS, 'book it?"': [{ say: 'Booked!' }], 'Booked!"': [] })
   await t.write('hi')
   const up = await t.react(t.sent()[0].event_id, '👍️')
   assert.deepEqual(emojis(t.messages()[1]), ['👍'])
@@ -271,15 +272,15 @@ test('👍 on what it asked is the answer: a turn of theirs from Matrix', async 
   await t.end()
 })
 
-test('typing in a turn that a reaction started begins with the first thing it does, not with its thoughts', async () => {
-  const t = await setup({ ...ASKS, 'book it?"': [{ thinking: 'Right.' }, { wait: 50 }, { text: 'On it.' }] })
+test('typing in a turn that a reaction started begins with the first thing it does, not with its thoughts or notes', async () => {
+  const t = await setup({ ...ASKS, 'book it?"': [{ thinking: 'Right.' }, { text: 'For two.' }, { wait: 50 }, { say: 'On it.' }] })
   await t.write('hi')
   const seen: string[] = []
   t.client.sendTyping = async (_room, on) => void seen.push(on ? 'typing' : 'done')
-  const off = bus.onThread(t.thread, (e) => void (/^(REASONING|TEXT)_MESSAGE_CONTENT$/.test(e.type) && seen.push(e.type)))
+  const off = bus.onThread(t.thread, (e) => void (/^((REASONING|TEXT)_MESSAGE_CONTENT|TOOL_CALL_START)$/.test(e.type) && seen.push(e.type)))
   await t.react(t.sent()[0].event_id, '👍')
   off()
-  assert.deepEqual(seen, ['REASONING_MESSAGE_CONTENT', 'TEXT_MESSAGE_CONTENT', 'typing', 'done'])
+  assert.deepEqual(seen, ['REASONING_MESSAGE_CONTENT', 'TEXT_MESSAGE_CONTENT', 'TOOL_CALL_START', 'typing', 'done'])
   await t.end()
 })
 

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ActionPart, ThreadEvent } from '@shared/types'
+import type { ActionPart, MessagePart, ThreadEvent } from '@shared/types'
 import { IgorEvent } from '@shared/types'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
@@ -23,6 +23,13 @@ function services(script?: (t: FakeTurn) => FakeStep[]) {
   k.s.tools.addProvider('self', (a) => selfTools(k.s, a))
   return k
 }
+
+/** what it told the owner in its chat, a message each */
+const told = (k: ReturnType<typeof makeServices>, threadId: string) =>
+  k.s.threads
+    .messages(threadId)
+    .messages.flatMap((m) => (m.role === 'assistant' ? [m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n\n')] : []))
+    .filter(Boolean)
 
 function resetOwner() {
   updateSettings({ owner: { name: '', timezone: '' } })
@@ -178,17 +185,17 @@ test('self-edit tools: profile, picture, owner profile', async () => {
   }
 })
 
-test('show_action: a checked card in the reply, an igor.action event, and a line on Matrix', async () => {
+test('show_action: a checked card between what it says, an igor.action event, and a line on Matrix', async () => {
   const k = services((t) =>
     /card/.test(t.input.text)
       ? [
-          { text: 'You could connect your calendar.' },
+          { say: 'You could connect your calendar.' },
           { tool: 'show_action', args: { action: 'open_connector', target: 'nope', title: 'Calendar' } },
           { tool: 'show_action', args: { action: 'sign_in_brain', target: 'chatgpt', title: '  Sign in to ChatGPT ', note: 'It takes a minute.' } },
           { tool: 'show_action', args: { action: 'add_connector', target: 'calendar', title: 'x'.repeat(61) } },
-          { text: 'Tap it when you like.' },
+          { say: 'Tap it when you like.' },
         ]
-      : [{ text: 'ok' }],
+      : [{ say: 'ok' }],
   )
   try {
     const agent = await k.s.agents.create({ name: 'Cardy', description: '', instructions: '', brain: 'claude' })
@@ -200,24 +207,30 @@ test('show_action: a checked card in the reply, an igor.action event, and a line
     const msg = k.s.threads.messages(agent.mainThreadId).messages.at(-1)!
     const card: ActionPart = { type: 'action', action: 'sign_in_brain', target: 'chatgpt', title: 'Sign in to ChatGPT', note: 'It takes a minute.' }
     assert.deepEqual(
-      msg.parts.filter((p) => p.type !== 'thinking').map((p) => (p.type === 'tool' ? `tool:${p.status}` : p.type === 'action' ? p : p.type)),
-      ['text', 'tool:error', 'tool:done', card, 'tool:error', 'text'],
+      msg.parts.flatMap((p): (string | MessagePart)[] => {
+        if (p.type === 'tool') return p.name === 'show_action' ? [`tool:${p.status}`] : []
+        // where a message of its own stands in the turn
+        return p.type === 'interjection' ? k.s.threads.findMessage(p.messageId)!.parts : [p]
+      }),
+      [{ type: 'text', text: 'You could connect your calendar.' }, 'tool:error', 'tool:done', card, 'tool:error', { type: 'text', text: 'Tap it when you like.' }],
     )
     const actions = events.filter((e) => e.type === 'CUSTOM' && e.data.name === IgorEvent.action)
     assert.equal(actions.length, 1)
     assert.deepEqual((actions[0].data.value as any).part, card)
     assert.match((actions[0].data.value as any).toolCallId, /^call-/)
-    // for Matrix: what it said, and the card
-    const reply = k.outbound.at(-1)!
-    assert.equal(reply.kind, 'reply')
-    assert.deepEqual(reply.message.parts, [{ type: 'text', text: 'You could connect your calendar.' }, card, { type: 'text', text: 'Tap it when you like.' }])
+    // for Matrix: what it said, and the card, as they come in the chat
+    assert.ok(k.outbound.every((o) => o.kind === 'reply'))
+    assert.deepEqual(
+      k.outbound.flatMap((o) => o.message.parts),
+      [{ type: 'text', text: 'You could connect your calendar.' }, card, { type: 'text', text: 'Tap it when you like.' }],
+    )
   } finally {
     await k.dispose()
   }
 })
 
 test('a new assistant says hello when asked to, and nothing otherwise', async () => {
-  const k = services(() => [{ text: 'Hi, I am Juno.' }])
+  const k = services(() => [{ say: 'Hi, I am Juno.' }])
   try {
     const quiet = await k.s.agents.create({ name: 'Quiet', description: '', instructions: '', brain: 'claude' })
     assert.equal(k.s.conversation.isRunning(quiet.mainThreadId), false)
@@ -226,19 +239,15 @@ test('a new assistant says hello when asked to, and nothing otherwise', async ()
     await waitFor(() => k.brain.stats.inputs.length === before + 1, 3000, 'hello')
     await idle(k, juno.mainThreadId)
     assert.match(k.brain.stats.inputs.at(-1)!.text, /just made you/)
-    const said = k.s.threads.messages(juno.mainThreadId).messages
-    assert.deepEqual(
-      said.map((m) => m.role),
-      ['assistant'],
-      'only its own words are in the chat',
-    )
+    assert.ok(k.s.threads.messages(juno.mainThreadId).messages.every((m) => m.role === 'assistant'))
+    assert.deepEqual(told(k, juno.mainThreadId), ['Hi, I am Juno.'], 'only its own words are in the chat')
   } finally {
     await k.dispose()
   }
 })
 
 test('made before its brain is there, it says hello once it is, and answers what was written by then', async () => {
-  const k = services(() => [{ text: 'Hi, I am Juno.' }])
+  const k = services(() => [{ say: 'Hi, I am Juno.' }])
   try {
     k.brain.state = 'waiting'
     const juno = await k.s.agents.create({ name: 'Juno', description: '', instructions: '', brain: 'claude', hello: true })
@@ -266,8 +275,8 @@ test('made before its brain is there, it says hello once it is, and answers what
 })
 
 test('a hello that failed is said again when its brain is back, or it gets another one', async () => {
-  const k = services(() => [{ text: 'Hi, I am Juno.' }])
-  const replies = (id: string) => k.s.threads.messages(id).messages.filter((m) => m.role === 'assistant').length
+  const k = services(() => [{ say: 'Hi, I am Juno.' }])
+  const replies = (id: string) => told(k, id).length
   try {
     k.brain.o.failOpen = 'Claude is signed out.'
     const juno = await k.s.agents.create({ name: 'Juno', description: '', instructions: '', brain: 'claude', hello: true })
@@ -294,7 +303,7 @@ test('a hello that failed is said again when its brain is back, or it gets anoth
 })
 
 test('no hello to one that was written to or deleted while it was being prepared', async () => {
-  const k = services(() => [{ text: 'Here you go.' }])
+  const k = services(() => [{ say: 'Here you go.' }])
   const list = k.s.connectors.list
   let go = () => {}
   let asked = 0
@@ -371,7 +380,7 @@ test('show_action takes a connection by its name, and a miss gets what is close 
       const r = await show.run({ action: 'open_connector', target, title: 'Connect it' }, { trigger: 'web' } as never)
       return (r.content[0] as { text: string }).text
     }
-    for (const it of ['calendar', 'Proton Calendar', 'proton calendar', 'Home Assistant', 'Café']) assert.match(await said(it), /is in your reply/, it)
+    for (const it of ['calendar', 'Proton Calendar', 'proton calendar', 'Home Assistant', 'Café']) assert.match(await said(it), /is in the chat/, it)
     assert.equal((normalizeAction({ action: 'open_connector', target: 'Proton Calendar', title: 'x' }) as ActionPart).target, 'calendar', 'and that is where the card leads')
     assert.equal(await said('日記'), 'No plugin "日記".')
     assert.equal(await said('Google Calendar'), 'No plugin "Google Calendar". Close to it (id: name): calendar: Proton Calendar.')

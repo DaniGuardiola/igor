@@ -53,7 +53,7 @@ test("a background task's OK and messages are in the chat, but not in the answer
           { tool: 'mail_send', args: { to: 'Wren' } },
           { tool: 'send_to_user', args: { text: 'From a task.' } },
         ]
-      : [{ text: 'One. ' }, { wait: 250 }, { tool: 'mail_send', args: { to: 'Juniper' } }, { text: 'Two.' }],
+      : [{ say: 'One.' }, { wait: 250 }, { tool: 'mail_send', args: { to: 'Juniper' } }, { say: 'Two.' }],
   )
   try {
     const agent = await newAgent(k.s)
@@ -75,14 +75,14 @@ test("a background task's OK and messages are in the chat, but not in the answer
         ['Email Juniper', 'approved'],
       ],
     )
-    assert.equal(answer.text, 'One. \n\nTwo.')
+    assert.equal(answer.text, 'One.\n\nTwo.')
   } finally {
     await k.dispose()
   }
 })
 
 test('writing again in the middle of an answer prints nothing twice, and neither does asking for a hand', async () => {
-  const k = kit(() => [{ text: 'One.' }, { tool: 'get_time' }, { wait: 150 }, { tool: 'computer_request_human', args: { reason: 'Solve the captcha' } }, { text: 'Two.' }])
+  const k = kit(() => [{ say: 'One.' }, { tool: 'get_time' }, { wait: 150 }, { tool: 'computer_request_human', args: { reason: 'Solve the captcha' } }, { say: 'Two.' }])
   try {
     const { mainThreadId: main } = await newAgent(k.s)
     const { answer, printed } = await k.ask(main, 'question')
@@ -94,7 +94,23 @@ test('writing again in the middle of an answer prints nothing twice, and neither
     assert.equal(answer.text, 'One.\n\nTwo.')
     assert.deepEqual(
       printed.map((e) => (e.type === 'text' ? e.text.trim() : e.type === 'tool' ? e.name.replace('mcp__igor__', '') : e.type === 'link' ? e.title : e.type)),
-      ['One.', 'get_time', 'Needs your hands on the computer: Solve the captcha', 'computer_request_human', 'Two.'],
+      ['One.', 'send_to_user', 'get_time', 'Needs your hands on the computer: Solve the captcha', 'computer_request_human', 'Two.', 'send_to_user'],
+    )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('one that has to be reminded to tell us is waited for, and its notes are not printed', async () => {
+  const k = kit((line) => (line === 'question' ? [{ tool: 'get_time' }, { text: 'It is ten.' }] : [{ wait: 50 }, { say: 'Ten.' }, { text: 'Told them.' }]))
+  try {
+    const { mainThreadId: main } = await newAgent(k.s)
+    const { answer, printed } = await k.ask(main, 'question')
+    await waitFor(() => !!answer.ended)
+    assert.deepEqual([answer.ended!.status, answer.text], ['done', 'Ten.'])
+    assert.deepEqual(
+      printed.flatMap((e) => (e.type === 'text' ? [e.text] : [])),
+      ['Ten.'],
     )
   } finally {
     await k.dispose()

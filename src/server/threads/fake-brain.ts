@@ -5,6 +5,9 @@ import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessi
 import type { ToolContext, ToolDef, ToolResult } from '../tools/types'
 
 export type FakeStep =
+  /** tells the owner: with send_to_user in the main chat, in words anywhere else */
+  | { say: string }
+  /** words: in the main chat that's a note */
   | { text: string }
   | { thinking: string }
   | { tool: string; args?: Record<string, unknown> }
@@ -78,7 +81,7 @@ export const echoScript = (t: FakeTurn): FakeStep[] => {
     }
     return [{ thinking: `Using ${m[1]}.` }, { tool: m[1], args }, { result: true }]
   }
-  return [{ text: `You said: ${line}` }]
+  return [{ say: `You said: ${line}` }]
 }
 
 export class FakeBrain implements Brain {
@@ -177,8 +180,9 @@ class FakeSession implements BrainSession {
       const steps = (this.o.script ?? echoScript)({ input, turn: this.turn, opts: this.opts, ctx })
       for (const step of steps) {
         if (this.interrupted) break
-        if ('text' in step) yield* this.streamText(id('msg'), step.text)
-        else if ('result' in step) yield* this.streamText(id('msg'), ['```json', pretty(said), '```'].join('\n'), Infinity)
+        if ('say' in step) yield* this.tell(step.say, ctx, id)
+        else if ('text' in step) yield* this.streamText(id('msg'), step.text)
+        else if ('result' in step) yield* this.tell(['```json', pretty(said), '```'].join('\n'), ctx, id, Infinity)
         else if ('thinking' in step) {
           const mid = id('think')
           yield { type: 'REASONING_START', messageId: mid }
@@ -187,32 +191,7 @@ class FakeSession implements BrainSession {
           yield { type: 'REASONING_MESSAGE_END', messageId: mid }
           yield { type: 'REASONING_END', messageId: mid }
         } else if ('tool' in step) {
-          const callId = id('call')
-          const args = step.args ?? {}
-          yield { type: 'TOOL_CALL_START', toolCallId: callId, toolCallName: `mcp__igor__${step.tool}` }
-          yield { type: 'TOOL_CALL_ARGS', toolCallId: callId, delta: JSON.stringify(args) }
-          yield { type: 'TOOL_CALL_END', toolCallId: callId }
-          const tool = this.opts.tools.find((t) => t.name === step.tool)
-          let result: ToolResult
-          if (!tool) result = { content: [{ type: 'text', text: `Unknown tool ${step.tool}` }], isError: true }
-          else {
-            try {
-              result = await (this.o.execute ?? ((t, a, c) => t.run(a, c)))(tool, args, ctx)
-            } catch (e) {
-              result = { content: [{ type: 'text', text: e instanceof Error ? e.message : String(e) }], isError: true }
-            }
-          }
-          const text = result.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n')
-          said = text
-          const chatgptError = result.isError && this.o.errorShape === 'chatgpt'
-          yield {
-            type: 'TOOL_CALL_RESULT',
-            messageId: id('result'),
-            toolCallId: callId,
-            content: chatgptError ? JSON.stringify({ error: text }) : text,
-            role: 'tool',
-            ...(result.isError ? (chatgptError ? { metadata: { tanstack: { state: 'output-error' } } } : { state: 'output-error' }) : {}),
-          }
+          said = yield* this.call(step.tool, step.args ?? {}, ctx, id)
         } else if ('wait' in step) {
           await this.pause(step.wait, !!step.stubborn)
         } else if ('error' in step) {
@@ -224,7 +203,7 @@ class FakeSession implements BrainSession {
         // answer anything steered in while we worked
         while (this.o.answerSteers !== false && this.inbox.length && !this.interrupted) {
           const steered = this.inbox.shift()!
-          yield* this.streamText(id('msg'), `Also noted: ${lastUserLine(steered.text)}`)
+          yield* this.tell(`Also noted: ${lastUserLine(steered.text)}`, ctx, id)
         }
       }
       yield {
@@ -237,6 +216,39 @@ class FakeSession implements BrainSession {
       this.sending = false
       stats.active--
     }
+  }
+
+  private async *call(name: string, args: Record<string, unknown>, ctx: ToolContext, id: (p: string) => string): AsyncGenerator<AguiEvent, string> {
+    const callId = id('call')
+    yield { type: 'TOOL_CALL_START', toolCallId: callId, toolCallName: `mcp__igor__${name}` }
+    yield { type: 'TOOL_CALL_ARGS', toolCallId: callId, delta: JSON.stringify(args) }
+    yield { type: 'TOOL_CALL_END', toolCallId: callId }
+    const tool = this.opts.tools.find((t) => t.name === name)
+    let result: ToolResult
+    if (!tool) result = { content: [{ type: 'text', text: `Unknown tool ${name}` }], isError: true }
+    else {
+      try {
+        result = await (this.o.execute ?? ((t, a, c) => t.run(a, c)))(tool, args, ctx)
+      } catch (e) {
+        result = { content: [{ type: 'text', text: e instanceof Error ? e.message : String(e) }], isError: true }
+      }
+    }
+    const text = result.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n')
+    const chatgptError = result.isError && this.o.errorShape === 'chatgpt'
+    yield {
+      type: 'TOOL_CALL_RESULT',
+      messageId: id('result'),
+      toolCallId: callId,
+      content: chatgptError ? JSON.stringify({ error: text }) : text,
+      role: 'tool',
+      ...(result.isError ? (chatgptError ? { metadata: { tanstack: { state: 'output-error' } } } : { state: 'output-error' }) : {}),
+    }
+    return text
+  }
+
+  private async *tell(text: string, ctx: ToolContext, id: (p: string) => string, size?: number): AsyncGenerator<AguiEvent> {
+    if (ctx.threadId === ctx.mainThreadId) yield* this.call('send_to_user', { text }, ctx, id)
+    else yield* this.streamText(id('msg'), text, size)
   }
 
   private async *streamText(messageId: string, text: string, size = 12): AsyncGenerator<AguiEvent> {

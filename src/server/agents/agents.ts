@@ -556,7 +556,7 @@ export function createAgents(s: Services): AgentsService {
 
   /**
    * A new chat with the owner on Matrix: it says hello there, so that chat doesn't start empty, nor with what it said
-   * in igor already. (Its first words reach Matrix anyway: replies to a turn of the owner's go everywhere.)
+   * in igor already. (What it says first reaches Matrix anyway.)
    */
   async function helloOnMatrix(id: string) {
     const agent = get(id)

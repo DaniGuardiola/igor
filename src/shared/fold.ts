@@ -18,6 +18,9 @@ type ToolPart = Extract<MessagePart, { type: 'tool' }>
 /** "mcp__igor__send_to_user" → "send_to_user" */
 export const cleanToolName = (name: string): string => name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '')
 
+/** the role of a text that nobody but the assistant is meant to read (apps from before leave such a text out) */
+export const NOTE = 'note'
+
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 /** The same object when the event says nothing about the message. */
@@ -27,9 +30,10 @@ export function fold(turn: Turn, ev: Record<string, unknown>): Turn {
   const id = str(ev.toolCallId)
   switch (ev.type) {
     case 'TEXT_MESSAGE_START':
-      return ev.role && ev.role !== 'assistant' ? { ...turn, open: `echo ${str(ev.messageId)}` } : turn
+      return ev.role && ev.role !== 'assistant' && ev.role !== NOTE ? { ...turn, open: `echo ${str(ev.messageId)}` } : turn
     case 'TEXT_MESSAGE_CONTENT':
     case 'TEXT_MESSAGE_CHUNK':
+      if (ev.role === NOTE) return write(turn, 'text', str(ev.messageId), str(ev.delta), true)
       if ((ev.role && ev.role !== 'assistant') || turn.open === `echo ${str(ev.messageId)}`) return turn
       return write(turn, 'text', str(ev.messageId), str(ev.delta))
     case 'TEXT_MESSAGE_END':
@@ -70,12 +74,13 @@ export const closed = (parts: MessagePart[], isDone: boolean): MessagePart[] =>
 
 const BLANK = /^[\s\u200B-\u200D\u2060]*$/
 
-function write(turn: Turn, type: 'text' | 'thinking', messageId: string, delta: string): Turn {
+function write(turn: Turn, type: 'text' | 'thinking', messageId: string, delta: string, isNote = false): Turn {
   const open = `${type} ${messageId}`
   // it begins with its first word: a model that has nothing to say may write an empty line, or a space nobody sees
-  if (turn.open !== open && turn.open !== `ended ${open}`) return BLANK.test(delta) ? turn : { parts: [...turn.parts, { type, text: delta }], open }
+  if (turn.open !== open && turn.open !== `ended ${open}`)
+    return BLANK.test(delta) ? turn : { parts: [...turn.parts, { type, text: delta, ...(isNote ? { private: true } : {}) } as MessagePart], open }
   const at = turn.parts.findLastIndex((p) => p.type === type)
-  return { open, parts: turn.parts.map((p, i) => (i === at && p.type === type ? { type, text: p.text + delta } : p)) }
+  return { open, parts: turn.parts.map((p, i) => (i === at && p.type === type ? { ...p, text: p.text + delta } : p)) }
 }
 
 const isCall = (id: string) => (p: MessagePart) => p.type === 'tool' && p.toolCallId === id

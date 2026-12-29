@@ -22,7 +22,7 @@ import type { Services } from '../services'
 import type { AguiEvent, Brain, BrainInput, BrainSession, BrainSignIn, OpenSessionOptions } from './types'
 import { AsyncQueue } from './queue'
 import { claudeErrorMessage, classifyClaudeCode, classifyText, WAITING_DETAIL, type BrainErrorClass } from './errors'
-import { recentMessages } from './history'
+import { earlier, recentMessages } from './history'
 import { igorSdkServer, lookedUp, toolUse } from './claude-mcp'
 import { askClaude, forgetKey, knownAccount, leavePlan, leaving, planEnded, readKey, rememberPlan, saveKey, signOutThere, tryKey, usePlan, type Asked } from './claude-account'
 import { AuthLogin, type LoginProcess } from './claude-login'
@@ -54,8 +54,6 @@ const WATCHDOG_TICK_MS = 60_000
 /** Silence after one watchdog tick. A gap well past a tick means the computer slept, and sleep isn't silence. */
 export const addSilence = (silentMs: number, sinceLastTickMs: number) => silentMs + Math.min(sinceLastTickMs, 2 * WATCHDOG_TICK_MS)
 const SIGNED_OUT = 'Sign in to Claude to use it.'
-const earlier = (said: ReturnType<typeof recentMessages>) =>
-  said.length ? `[igor: the conversation so far, only its end]\n${said.map((m) => `${m.role === 'assistant' ? 'You' : 'Them'}: ${m.text}`).join('\n\n')}\n[igor: end of it; what follows is new]\n` : ''
 export const steerLead = () => `[${ownerName('The user')} sent this new message while you were working. It is from them, not from a tool.]`
 /** lead for a steered message that isn't the owner's (a helper's result, another agent, a takeover note) */
 export const steerLeadOther = () => `[A new message arrived while you were working. Its header line says who it is from: it is not from ${ownerName()}, and not from a tool.]`
@@ -99,8 +97,8 @@ export function claudeEnv(): Record<string, string> {
     // `session_state_changed: idle` marks the real end of a turn (steers included).
     CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
     // A turn whose last step has no words is asked for some, also when it said all there was before that. After these it isn't:
-    // in a call the answer would be heard twice.
-    CLAUDE_CODE_TERMINAL_MCP_TOOLS: `${MCP_PREFIX}hand_over,${MCP_PREFIX}hang_up`,
+    // in a call the answer would be heard twice, and in the chat nobody reads it.
+    CLAUDE_CODE_TERMINAL_MCP_TOOLS: ['hand_over', 'hang_up', 'send_to_user', 'say_in_call', 'react'].map((t) => MCP_PREFIX + t).join(','),
     // Tool calls can wait for an approval (30 min) — don't let Claude give up on them first.
     MCP_TOOL_TIMEOUT: String(45 * 60_000),
     // Claude Code also aborts a call silent for 300 s; the server sends progress, this is the backstop.

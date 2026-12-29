@@ -53,11 +53,19 @@ const phone = (inCall: On, inChat: On, o?: Parameters<typeof makeServices>[0]) =
   return onThePhone(noted('call', inCall), noted('main', inChat), o)
 }
 const hand = (title: string, brief = title): FakeStep => ({ tool: 'hand_over', args: { title, brief } })
+/** the work from a call says it in the call */
+const speak = (text: string): FakeStep => ({ tool: 'say_in_call', args: { text } })
+/** how many of its tools have done something, apart from telling them */
+const used = (k: Kit, threadId: string) => {
+  const events = k.s.threads.eventsAfter(threadId, 0).map((e) => e.data)
+  const tells = new Set(events.flatMap((e) => (e.type === 'TOOL_CALL_START' && /send_to_user$|say_in_call$/.test(String(e.toolCallName)) ? [e.toolCallId] : [])))
+  return events.filter((e) => e.type === 'TOOL_CALL_RESULT' && !tells.has(e.toolCallId)).length
+}
 
 test('what is said in a call stays out of the chat; what it hands over is done there and told in the call, once', async () => {
   const c = await phone(
-    ({ turn }) => (turn === 1 ? [{ text: 'I’m on it.' }, hand('Book a table', 'For four at Nopi, at eight.')] : [{ text: 'You’re welcome.' }]),
-    () => [{ tool: 'get_time' }, { text: 'The table is booked, for eight.' }],
+    ({ turn }) => (turn === 1 ? [{ say: 'I’m on it.' }, hand('Book a table', 'For four at Nopi, at eight.')] : [{ say: 'You’re welcome.' }]),
+    () => [{ tool: 'get_time' }, speak('The table is booked, for eight.')],
   )
   const { k, main, call } = c
   try {
@@ -66,7 +74,7 @@ test('what is said in a call stays out of the chat; what it hands over is done t
     assert.deepEqual(seen(k, main), [], 'nothing to read there')
     assert.deepEqual(seen(k, call), ['user: book a table for four at nopi at eight', 'assistant: I’m on it.', 'assistant: The table is booked, for eight.'])
     const [turn] = c.inputs('main')
-    assert.match(turn, /read aloud to them in the call/)
+    assert.match(turn, /say_in_call says something to them in the call/)
     assert.match(turn, /Them: book a table for four at nopi at eight/, 'it knows what was said')
     assert.match(turn, /“Book a table”\nFor four at Nopi, at eight\./)
     assert.match(turn, /the call goes on/)
@@ -86,11 +94,11 @@ test('what is said in a call stays out of the chat; what it hands over is done t
 
 test('handing over: one that has said its piece is told to end there, one that hasn’t to say it', async () => {
   const turns: FakeStep[][] = [
-    [{ text: 'On it. For how many?' }, hand('Said')],
-    [{ text: 'On both.' }, hand('Said, one'), hand('and two')],
+    [{ say: 'On it. For how many?' }, hand('Said')],
+    [{ say: 'On both.' }, hand('Said, one'), hand('and two')],
     [hand('Silent')],
-    [{ text: 'Let me look.' }, { tool: 'get_time' }, hand('Looked, and silent')],
-    [{ text: 'Let me look.' }, { tool: 'get_time' }, { text: 'It is late.' }, hand('Looked, and said')],
+    [{ say: 'Let me look.' }, { tool: 'get_time' }, hand('Looked, and silent')],
+    [{ say: 'Let me look.' }, { tool: 'get_time' }, { say: 'It is late.' }, hand('Looked, and said')],
   ]
   const c = await phone(
     ({ turn }) => turns[turn - 1],
@@ -114,8 +122,8 @@ test('handing over: one that has said its piece is told to end there, one that h
 
 test('each thing is told as soon as it is there, and one that is done after they hung up is a message in the chat', async () => {
   const c = await phone(
-    () => [{ text: 'On it.' }, hand('Two things')],
-    () => [{ text: 'The first is done.' }, { tool: 'get_time' }, { wait: 200 }, { text: 'The second is done.' }],
+    () => [{ say: 'On it.' }, hand('Two things')],
+    () => [speak('The first is done.'), { tool: 'get_time' }, { wait: 200 }, speak('The second is done.')],
   )
   const { k, main, call } = c
   try {
@@ -136,10 +144,43 @@ test('each thing is told as soon as it is there, and one that is done after they
   }
 })
 
+test('work that only noted what came of it is reminded once, and then they hear it; after they hung up, it’s in the chat', async () => {
+  for (const isOver of [false, true]) {
+    const c = await phone(
+      () => [{ say: 'On it.' }, hand('Book a table')],
+      ({ text }) => (text.includes("hasn't seen what you wrote last") ? [isOver ? { say: 'It’s booked.' } : speak('It’s booked.')] : [{ tool: 'get_time' }, { wait: 100 }, { text: 'Booked it.' }]),
+    )
+    const { k, main, call } = c
+    try {
+      await c.says('book a table')
+      await waitFor(() => used(k, main) === 1)
+      if (isOver) c.hangUp()
+      await quiet(k, call, main)
+      assert.deepEqual(seen(k, main), isOver ? ['assistant: It’s booked.'] : [])
+      assert.deepEqual(seen(k, call), ['user: book a table', 'assistant: On it.', ...(isOver ? [] : ['assistant: It’s booked.'])])
+      assert.equal(k.outbound.length, isOver ? 1 : 0)
+      const { length, 1: reminder } = c.inputs('main')
+      assert.equal(length, 2)
+      assert.equal(/say_in_call or send_to_user/.test(reminder), !isOver)
+      const ends = k.s.threads
+        .eventsAfter(main, 0)
+        .flatMap((e) => (e.data.name === 'igor.run' ? [e.data.value as { status: string; call?: boolean }] : []))
+        .filter((r) => r.status !== 'running')
+      assert.deepEqual(
+        ends.map((r) => [r.status, r.call]),
+        [['done', true]],
+        'for the call it’s over once they were told',
+      )
+    } finally {
+      await k.dispose()
+    }
+  }
+})
+
 test('told while it still talks: the transcript has it in that place', async () => {
   const c = await phone(
-    () => [{ text: 'On it.' }, hand('A thing'), { wait: 150 }, { text: 'Anything else?' }],
-    () => [{ text: 'The thing is done.' }],
+    () => [{ say: 'On it.' }, hand('A thing'), { wait: 150 }, { say: 'Anything else?' }],
+    () => [speak('The thing is done.')],
   )
   const { k, main, call } = c
   try {
@@ -158,8 +199,8 @@ test('told while it still talks: the transcript has it in that place', async () 
 
 test('what they type during a call is answered in writing, and the call knows of it', async () => {
   const c = await phone(
-    () => [{ text: 'Sure.' }],
-    () => [{ text: 'Got the address.' }],
+    () => [{ say: 'Sure.' }],
+    () => [{ say: 'Got the address.' }],
   )
   const { k, main, call } = c
   try {
@@ -183,18 +224,18 @@ test('what they type during a call is answered in writing, and the call knows of
 
 test('handed over while it answers what they typed: both get theirs', async () => {
   const c = await phone(
-    () => [{ text: 'On it.' }, hand('Call a cab')],
-    () => [{ text: 'Reading it.' }, { tool: 'get_time' }, { wait: 200 }, { text: 'Read, and the cab is coming.' }],
+    () => [{ say: 'On it.' }, hand('Call a cab')],
+    () => [{ say: 'Reading it.' }, { tool: 'get_time' }, { wait: 200 }, { say: 'It says yes.' }, speak('The cab is coming.')],
     { brain: { answerSteers: false } },
   )
   const { k, main, call } = c
   try {
     await c.types('read this')
-    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_START'))
+    await waitFor(() => used(k, main) === 1)
     await c.says('and call a cab')
     await quiet(k, call, main)
-    assert.deepEqual(seen(k, main), ['user: read this', 'assistant: Reading it.', 'assistant: Read, and the cab is coming.'])
-    assert.deepEqual(seen(k, call).slice(1), ['assistant: On it.', 'assistant: Read, and the cab is coming.'], 'what came before isn’t for the call')
+    assert.deepEqual(seen(k, main), ['user: read this', 'assistant: Reading it.', 'assistant: It says yes.'])
+    assert.deepEqual(seen(k, call).slice(1), ['assistant: On it.', 'assistant: The cab is coming.'], 'what is written isn’t for the call')
   } finally {
     await k.dispose()
   }
@@ -202,8 +243,8 @@ test('handed over while it answers what they typed: both get theirs', async () =
 
 test('afterwards the chat knows what was said, once, and another call knows the one before', async () => {
   const c = await phone(
-    () => [{ text: 'Blue it is.' }],
-    () => [{ text: 'Yes.' }],
+    () => [{ say: 'Blue it is.' }],
+    () => [{ say: 'Yes.' }],
   )
   const { k, main, call } = c
   try {
@@ -243,8 +284,8 @@ test('afterwards the chat knows what was said, once, and another call knows the 
 test('a call knows what was settled in the ones before, however long they were, and what is waited for', async () => {
   const c = await phone(
     ({ turn }) =>
-      turn === 1 ? [{ text: 'On it.' }, hand('Ask Ana, then buy', 'Ask Ana whether row ten is fine. If she says yes, buy the seats.')] : [{ text: `Well. ${'So it goes on and on. '.repeat(60)}` }],
-    () => [{ text: 'I asked her.' }],
+      turn === 1 ? [{ say: 'On it.' }, hand('Ask Ana, then buy', 'Ask Ana whether row ten is fine. If she says yes, buy the seats.')] : [{ say: `Well. ${'So it goes on and on. '.repeat(60)}` }],
+    () => [{ say: 'I asked her.' }],
   )
   const { k, main, call, agentId } = c
   try {
@@ -281,8 +322,8 @@ test('a call knows what was settled in the ones before, however long they were, 
 
 test('the next call knows what they stopped, what broke off, and nothing that nobody asked for', async () => {
   const c = await phone(
-    ({ text }) => [{ text: 'On it.' }, hand(/They heard nothing/.test(text) ? 'My own idea' : /\b(One|Two|Three|Four)\b/.exec(text)![1])],
-    ({ text }) => (/“One”/.test(text) ? [{ text: 'Done.' }] : /“Three”/.test(text) ? [{ tool: 'get_time' }, { error: 'It broke.' }] : [{ tool: 'get_time' }, { wait: 5_000 }]),
+    ({ text }) => [{ say: 'On it.' }, hand(/They heard nothing/.test(text) ? 'My own idea' : /\b(One|Two|Three|Four)\b/.exec(text)![1])],
+    ({ text }) => (/“One”/.test(text) ? [{ say: 'Done.' }] : /“Three”/.test(text) ? [{ tool: 'get_time' }, { error: 'It broke.' }] : [{ tool: 'get_time' }, { wait: 5_000 }]),
   )
   const { k, main, call } = c
   const told = () => Object.fromEntries([...chatBefore(k.s, main, 'next').matchAll(/“([^”]+)”( \([^)]*\))?: /g)].map((m) => [m[1], m[2] ?? '']))
@@ -314,21 +355,25 @@ test('the next call knows what they stopped, what broke off, and nothing that no
 
 test('a call that begins while the work of the one before goes on knows what was written there since', async () => {
   const c = await phone(
-    ({ turn }) => (turn === 1 ? [{ text: 'On it.' }, hand('Ask Ana about the tent')] : [{ text: 'She said yes.' }]),
-    () => [{ wait: 150 }, { text: 'Ana said yes to the green one.' }, { tool: 'get_time' }, { wait: 1_200 }, { text: 'The tent is ordered.' }],
+    ({ turn }) => (turn === 1 ? [{ say: 'On it.' }, hand('Ask Ana about the tent')] : [{ say: 'She said yes.' }]),
+    () => [{ wait: 150 }, speak('Ana said yes to the green one.'), { text: 'Now to order it.' }, { tool: 'get_time' }, { wait: 1_200 }, speak('The tent is ordered.')],
   )
   const { k, main, call } = c
   try {
     await c.says('ask ana about the tent')
     await waitFor(() => k.s.conversation.workFor(call) !== null)
     c.hangUp()
-    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+    await waitFor(() => used(k, main) === 1)
     const next = c.again()
     const before = chatBefore(k.s, main, next)
-    assert.match(before, /what you wrote so far in the turn that goes on[^]*Ana said yes to the green one\./)
+    assert.match(before, /^\(.*\) You: Ana said yes to the green one\.$/m)
+    assert.match(before, /your notes so far in the turn that goes on[^]*Now to order it\./)
+    assert.equal(before.split('Ana said yes').length, 2, 'once')
     await c.says('stop')
     await quiet(k, call, main)
-    assert.doesNotMatch(chatBefore(k.s, main, next), /what you wrote so far/, 'it’s a message by then')
+    const after = chatBefore(k.s, main, next)
+    assert.doesNotMatch(after, /your notes so far|Now to order it/, 'that turn is over')
+    assert.match(after, /You: Ana said yes to the green one\./)
   } finally {
     await k.dispose()
   }
@@ -336,13 +381,13 @@ test('a call that begins while the work of the one before goes on knows what was
 
 test('a turn that igor began is private, so a call that begins isn’t told what it writes', async () => {
   const c = await phone(
-    () => [{ text: 'Hello.' }],
+    () => [{ say: 'Hello.' }],
     () => [{ text: 'She sounds cross.' }, { tool: 'get_time' }, { wait: 400 }, { text: 'Noted.' }],
   )
   const { k, main, call } = c
   try {
     void k.s.conversation.post(main, { text: '', context: 'A helper is done.', source: 'agent' })
-    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+    await waitFor(() => used(k, main) === 1)
     assert.doesNotMatch(chatBefore(k.s, main, call), /She sounds cross/)
     await quiet(k, call, main)
   } finally {
@@ -353,7 +398,7 @@ test('a turn that igor began is private, so a call that begins isn’t told what
 test('the chat is told of a "stop" or "cancel it" in the call: it can be an answer, and stops no work by itself', async () => {
   const c = await phone(
     ({ turn }) => [{ text: turn === 1 ? 'Keep the order, or cancel it?' : 'Alright.' }],
-    () => [{ text: 'ok' }],
+    () => [{ say: 'ok' }],
   )
   const { k, main, call } = c
   try {
@@ -369,8 +414,8 @@ test('the chat is told of a "stop" or "cancel it" in the call: it can be an answ
 
 test('sent to the chat while a long turn goes on there: it stands at the end, in every app, and stays there', async () => {
   const c = await phone(
-    () => [{ tool: 'send_to_user', args: { text: 'The address is 12 Long Street.' } }, { text: 'It’s in the chat.' }],
-    () => [{ text: 'Let me look.' }, { tool: 'get_time' }, { wait: 400 }, { tool: 'get_time' }, { text: 'That took a while.' }],
+    () => [{ tool: 'send_to_user', args: { text: 'The address is 12 Long Street.' } }, { say: 'It’s in the chat.' }],
+    () => [{ say: 'Let me look.' }, { tool: 'get_time' }, { wait: 400 }, { tool: 'get_time' }, { say: 'That took a while.' }],
   )
   const { k, main, call } = c
   const events = (after = 0) => k.s.threads.eventsAfter(main, after)
@@ -380,7 +425,7 @@ test('sent to the chat while a long turn goes on there: it stands at the end, in
   }
   try {
     await c.types('where is it?')
-    await waitFor(() => k.s.conversation.isRunning(main))
+    await waitFor(() => used(k, main) === 1)
     const run = () => (getDb().prepare("SELECT id FROM run WHERE thread_id = ? AND status = 'running'").get(main) as { id: string } | undefined)?.id
     const mine = run()
     // from a call, and from something that was scheduled
@@ -403,8 +448,8 @@ test('sent to the chat while a long turn goes on there: it stands at the end, in
 test('a turn that failed is told again what it was told', async () => {
   let fails = true
   const c = await phone(
-    () => [{ text: 'Okay.' }],
-    () => (fails ? [{ error: 'signed out', code: 'auth' }] : [{ text: 'Yes.' }]),
+    () => [{ say: 'Okay.' }],
+    () => (fails ? [{ error: 'signed out', code: 'auth' }] : [{ say: 'Yes.' }]),
   )
   const { k, main, call } = c
   try {
@@ -426,7 +471,7 @@ test('in a call it only looks, and nobody else hands anything over', async () =>
   const seenBy: Record<string, { tools: string[]; onlyLooks?: boolean; effort: string }> = {}
   const tool = (name: string, origin: string, effect: ToolDef['effect']): ToolDef => ({ name, origin, effect, description: name, inputSchema: { type: 'object' }, run: async () => ({ content: [] }) })
   const c = await phone(
-    () => [{ text: 'Hi.' }],
+    () => [{ say: 'Hi.' }],
     () => [hand('Something')],
   )
   const { k, main, agentId } = c
@@ -448,8 +493,8 @@ test('in a call it only looks, and nobody else hands anything over', async () =>
     const phoneHas = seenBy[next]
     assert.deepEqual([phoneHas.onlyLooks, phoneHas.effort], [true, 'low'])
     for (const t of ['mail_search', 'recall', 'send_to_user', 'hand_over']) assert.ok(phoneHas.tools.includes(t), t)
-    for (const t of ['mail_send', 'computer_look', 'remember', 'delegate', 'react']) assert.ok(!phoneHas.tools.includes(t), t)
-    assert.ok(!seenBy[main].tools.includes('hand_over') && seenBy[main].tools.includes('mail_send'))
+    for (const t of ['mail_send', 'computer_look', 'remember', 'delegate', 'react', 'say_in_call']) assert.ok(!phoneHas.tools.includes(t), t)
+    assert.ok(!seenBy[main].tools.includes('hand_over') && seenBy[main].tools.includes('mail_send') && seenBy[main].tools.includes('say_in_call'))
     assert.equal(seenBy[main].effort, 'high')
   } finally {
     await k.dispose()
@@ -458,24 +503,25 @@ test('in a call it only looks, and nobody else hands anything over', async () =>
 
 test('"stop" in a call ends what it handed over, and not what they typed', async () => {
   const c = await phone(
-    ({ turn }) => [{ text: 'On it.' }, hand(`Thing ${turn}`)],
-    ({ text }) => (text.includes('typed') ? [{ wait: 150 }, { text: 'Answered.' }] : [{ tool: 'get_time' }, { wait: 5_000 }, { text: 'Never said.' }]),
+    ({ turn }) => [{ say: 'On it.' }, hand(`Thing ${turn}`)],
+    ({ text }) => (text.includes('the lamp') ? [{ wait: 150 }, { say: 'Answered.' }] : [{ tool: 'get_time' }, { wait: 5_000 }, speak('Never said.')]),
   )
   const { k, main, call } = c
   try {
     await c.says('do it')
     await quiet(k, call)
     await waitFor(() => k.s.conversation.isRunning(main))
-    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+    await waitFor(() => used(k, main) === 1)
     assert.equal(await k.s.conversation.dropHandedOver(call), true)
     await quiet(k, main)
     assert.deepEqual(seen(k, main), [])
+    assert.deepEqual(seen(k, call), ['user: do it', 'assistant: On it.'])
     assert.equal(await k.s.conversation.dropHandedOver(call), false)
-    await c.types('typed')
+    await c.types('and the lamp?')
     await waitFor(() => k.s.conversation.isRunning(main))
     assert.equal(await k.s.conversation.dropHandedOver(call), false)
     await quiet(k, main)
-    assert.deepEqual(seen(k, main), ['user: typed', 'assistant: Answered.'])
+    assert.deepEqual(seen(k, main), ['user: and the lamp?', 'assistant: Answered.'])
   } finally {
     await k.dispose()
   }
@@ -483,7 +529,7 @@ test('"stop" in a call ends what it handed over, and not what they typed', async
 
 test('work that goes wrong says so in the chat, and in a call that is on', async () => {
   const c = await phone(
-    () => [{ text: 'On it.' }, hand('Break it')],
+    () => [{ say: 'On it.' }, hand('Break it')],
     () => [{ error: 'signed out', code: 'auth' }],
   )
   const { k, main, call } = c
@@ -503,7 +549,7 @@ test('it is asked for by its owner: what it does on their word needs no other OK
   const triggers: string[] = []
   const c = await phone(
     () => [hand('Send it')],
-    () => [{ tool: 'get_time' }, { text: 'Sent.' }],
+    () => [{ tool: 'get_time' }, speak('Sent.')],
     {
       brain: {
         execute: (tool, args, ctx) => {
@@ -517,7 +563,7 @@ test('it is asked for by its owner: what it does on their word needs no other OK
   try {
     await c.says('send it')
     await quiet(k, call, main)
-    assert.deepEqual(triggers, ['hand_over web true', 'get_time call true'])
+    assert.deepEqual(triggers, ['hand_over web true', 'get_time call true', 'say_in_call call true'])
   } finally {
     await k.dispose()
   }
@@ -525,7 +571,7 @@ test('it is asked for by its owner: what it does on their word needs no other OK
 
 test('hung up on while it looks something up: that turn is told, and can still see to it', async () => {
   const c = await phone(
-    () => [{ text: 'Let me check.' }, { tool: 'get_time' }, { wait: 150 }, { text: 'It is Tuesday at ten.' }],
+    () => [{ say: 'Let me check.' }, { tool: 'get_time' }, { wait: 150 }, { say: 'It is Tuesday at ten.' }],
     () => [],
   )
   const { k, call } = c
@@ -544,10 +590,10 @@ test('hung up on while it looks something up: that turn is told, and can still s
   }
 })
 
-test('what they typed into work from a call is answered; what they had heard by then isn’t written again', async () => {
+test('what they typed into work from a call is answered in writing; what they hear isn’t written, too', async () => {
   const c = await phone(
     () => [hand('Two things')],
-    () => [{ text: 'The first is done.' }, { tool: 'get_time' }, { wait: 200 }, { text: 'The second is done.' }],
+    () => [speak('The first is done.'), { tool: 'get_time' }, { wait: 200 }, speak('The second is done.')],
   )
   const { k, main, call } = c
   try {
@@ -555,18 +601,17 @@ test('what they typed into work from a call is answered; what they had heard by 
     await waitFor(() => seen(k, call).includes('assistant: The first is done.'))
     await c.types('here is the address')
     await quiet(k, call, main)
+    assert.deepEqual(seen(k, main), ['user: here is the address', 'assistant: Also noted: here is the address'])
+    assert.deepEqual(seen(k, call), ['user: two things', 'assistant: The first is done.', 'assistant: The second is done.'])
     assert.deepEqual(
-      seen(k, main).filter((l) => !l.includes('Also noted')),
-      ['user: here is the address', 'assistant: The second is done.'],
+      k.outbound.map((o) => `${o.kind}: ${words(o.message)}`),
+      ['reply: Also noted: here is the address'],
     )
-    assert.ok(!k.outbound.some((o) => words(o.message).includes('The first is done.')))
-    assert.ok(k.outbound.some((o) => words(o.message).includes('The second is done.')))
   } finally {
     await k.dispose()
   }
 })
 
-const used = (k: Kit, threadId: string) => k.s.threads.eventsAfter(threadId, 0).filter((e) => e.data.type === 'TOOL_CALL_RESULT').length
 const lastRun = (k: Kit, threadId: string) => k.s.threads.eventsAfter(threadId, 0).findLast((e) => e.data.name === 'igor.run')!.data.value as { status: string; call?: boolean }
 
 test('"stop" in a call ends its work at once, also in a turn they had typed into; what they typed is still answered, and only there', async () => {
@@ -576,7 +621,7 @@ test('"stop" in a call ends its work at once, also in a turn they had typed into
       () => [hand('Call a cab')],
       ({ text }) => {
         isStopped = /they said to stop/.test(text)
-        return isStopped ? [{ text: 'Here is the summary.' }] : [{ tool: 'get_time' }, { wait: 400 }, { tool: 'get_time' }, { text: 'The cab is ordered.' }]
+        return isStopped ? [{ say: 'Here is the summary.' }] : [{ tool: 'get_time' }, { wait: 400 }, { tool: 'get_time' }, speak('The cab is ordered.')]
       },
       // like ChatGPT, which reads what comes meanwhile only once it's done
       { brain: { answerSteers: false } },
@@ -616,7 +661,7 @@ test('what they said to stop isn’t done after all when something fails, or is 
   let fails = 0
   const c = await phone(
     () => [hand('Call a cab')],
-    ({ text }) => (!/they said to stop/.test(text) && !fails ? [{ tool: 'get_time' }, { wait: 5_000 }] : fails++ ? [{ text: 'Here is the summary.' }] : [{ error: 'no' }]),
+    ({ text }) => (!/they said to stop/.test(text) && !fails ? [{ tool: 'get_time' }, { wait: 5_000 }] : fails++ ? [{ say: 'Here is the summary.' }] : [{ error: 'no' }]),
   )
   const { k, main, call } = c
   try {
@@ -640,7 +685,7 @@ test('what they said to stop isn’t done after all when something fails, or is 
 
   const late = await phone(
     () => [hand('Call a cab')],
-    ({ text }) => (text.includes('“Call a cab”') ? [{ text: 'The cab is ordered.' }] : [{ tool: 'get_time' }, { wait: 200 }, { text: 'Here is the summary.' }]),
+    ({ text }) => (text.includes('“Call a cab”') ? [speak('The cab is ordered.')] : [{ tool: 'get_time' }, { wait: 200 }, { say: 'Here is the summary.' }]),
     { brain: { rejectSteer: true } },
   )
   try {
@@ -650,6 +695,7 @@ test('what they said to stop isn’t done after all when something fails, or is 
     assert.equal(await late.k.s.conversation.dropHandedOver(late.call), true)
     await quiet(late.k, late.main)
     assert.deepEqual(seen(late.k, late.main), ['user: summarise this', 'assistant: Here is the summary.'])
+    assert.deepEqual(seen(late.k, late.call), [])
   } finally {
     await late.k.dispose()
   }
@@ -658,8 +704,8 @@ test('what they said to stop isn’t done after all when something fails, or is 
 test('work that goes on after they helped on the computer is still the call’s: it says how it went, and "stop" ends it', async () => {
   for (const stops of [false, true]) {
     const c = await phone(
-      ({ text }) => (text.includes('order it') ? [{ text: 'On it.' }, hand('Order it')] : [{ text: 'It goes on.' }]),
-      ({ text }) => (text.includes('finished on the computer') ? [{ tool: 'get_time' }, { wait: stops ? 5_000 : 150 }, { text: 'Ordered.' }] : [{ tool: 'get_time' }, { wait: 30 }]),
+      ({ text }) => (text.includes('order it') ? [{ say: 'On it.' }, hand('Order it')] : [{ say: 'It goes on.' }]),
+      ({ text }) => (text.includes('finished on the computer') ? [{ tool: 'get_time' }, { wait: stops ? 5_000 : 150 }, speak('Ordered.')] : [{ tool: 'get_time' }, { wait: 30 }]),
     )
     const { k, main, call, agentId } = c
     try {
@@ -687,10 +733,10 @@ test('work that goes on after they helped on the computer is still the call’s:
   }
 })
 
-test('what they had heard in the call before they wrote into that turn isn’t shown in the chat meanwhile either', async () => {
+test('they wrote into work from a call: what they had heard of it, and its notes, aren’t shown in the chat meanwhile either', async () => {
   const c = await phone(
     () => [hand('Two things')],
-    () => [{ text: 'The first is done.' }, { tool: 'get_time' }, { wait: 200 }, { text: 'The second is done.' }],
+    () => [speak('The first is done.'), { text: 'Now the second.' }, { tool: 'get_time' }, { wait: 200 }, speak('The second is done.')],
   )
   const { k, main, call } = c
   const live = () => threadReducer(emptyThread, { type: 'events', events: k.s.threads.eventsAfter(main, 0) }).live
@@ -700,7 +746,8 @@ test('what they had heard in the call before they wrote into that turn isn’t s
     await waitFor(() => seen(k, call).includes('assistant: The first is done.'))
     await c.types('here is the address')
     await waitFor(() => live()?.private === false)
-    assert.ok(live()!.parts.some((p) => p.type === 'text' && p.text === 'The first is done.'))
+    assert.ok(live()!.parts.some((p) => p.type === 'tool' && p.name === 'say_in_call'))
+    assert.ok(live()!.parts.some((p) => p.type === 'text' && p.text === 'Now the second.'))
     assert.deepEqual(shown(), [])
     await quiet(k, call, main)
   } finally {
@@ -713,7 +760,7 @@ test('"Try again" after a stopped hand-over does nothing that was done already',
   let cabs = 0
   const c = await phone(
     () => [hand('Call a cab')],
-    ({ text }) => (text.includes('“Call a cab”') ? (cabs++ ? [{ wait: 3_000 }] : [{ error: 'no' }]) : (mailed++, [{ text: 'Mailed Bob.' }])),
+    ({ text }) => (text.includes('“Call a cab”') ? (cabs++ ? [{ wait: 3_000 }] : [{ error: 'no' }]) : (mailed++, [{ say: 'Mailed Bob.' }])),
   )
   const { k, main, call } = c
   try {
@@ -740,17 +787,17 @@ test('"stop" in a call: what they had said yes to with a reaction goes on; Stop 
       () => [hand('Call a cab')],
       ({ text }) =>
         text.includes('book something')
-          ? [{ text: 'Shall I book it?' }]
+          ? [{ say: 'Shall I book it?' }]
           : /they said to stop/.test(text)
-            ? [{ text: 'Booked.' }]
-            : [{ tool: 'get_time' }, { wait: 200, stubborn: true }, { text: 'Never.' }],
+            ? [{ say: 'Booked.' }]
+            : [{ tool: 'get_time' }, { wait: 200, stubborn: true }, { say: 'Never.' }],
     )
     const { k, main, call } = c
     try {
       await c.types('book something')
       await waitFor(() => seen(k, main).length === 2)
       await quiet(k, main)
-      k.s.conversation.react(list(k, main).at(-1)!.id, '👍', true, 'web')
+      k.s.conversation.react(list(k, main).find((m) => words(m).includes('Shall I book it?'))!.id, '👍', true, 'web')
       await waitFor(() => used(k, main) === 1)
       await c.says('call a cab')
       await waitFor(() => k.s.conversation.workFor(call) !== null)
@@ -774,7 +821,7 @@ test('an unasked hand-over next to background work that waits for the network: n
     () => [hand('Tidy up')],
     ({ text }) => {
       if (++turns > 20) return [{ wait: 1_000 }]
-      if (text.includes('“Tidy up”')) return [{ text: 'Tidied.' }]
+      if (text.includes('“Tidy up”')) return [speak('Tidied.')]
       return text.includes('summarise') ? [{ tool: 'get_time' }, { wait: 250 }, { error: 'offline', code: 'network' }] : [{ error: 'offline', code: 'network' }]
     },
   )
@@ -828,35 +875,13 @@ test('helping on the computer with what nobody asked for doesn’t make it asked
   }
 })
 
-test('handed over while it answers what they typed: a long answer is only written', async () => {
-  const long = 'This is a sentence to be read. '.repeat(30).trim()
-  const c = await phone(
-    () => [hand('Call a cab')],
-    () => [{ tool: 'get_time' }, { wait: 150 }, { text: long }, { tool: 'get_time' }, { text: 'The cab is coming.' }],
-    { brain: { answerSteers: false } },
-  )
-  const { k, main, call } = c
-  try {
-    await c.types('summarise this')
-    await waitFor(() => used(k, main) === 1)
-    await c.says('call a cab')
-    await quiet(k, call, main)
-    assert.deepEqual(
-      seen(k, call).filter((l) => l.startsWith('assistant')),
-      ['assistant: The cab is coming.'],
-    )
-    assert.ok(seen(k, main).includes(`assistant: ${long}`))
-  } finally {
-    await k.dispose()
-  }
-})
-
 test('what nobody asked for has a turn of its own: it asks first, and what they did ask for doesn’t have to', async () => {
   for (const isTyped of [true, false]) {
     const did: string[] = []
     const c = await phone(
       ({ text }) => [hand(text.includes('mail bob') ? 'Mail Bob' : 'Tidy up')],
-      ({ text }) => (text.includes('“Tidy up”') ? [{ tool: 'recall', args: { query: 'tidy' } }] : [{ tool: 'get_time' }, { wait: 250 }, { tool: 'get_time' }, { text: 'Done.' }]),
+      ({ text }) =>
+        text.includes('“Tidy up”') ? [{ tool: 'recall', args: { query: 'tidy' } }] : [{ tool: 'get_time' }, { wait: 250 }, { tool: 'get_time' }, isTyped ? { say: 'Done.' } : speak('Done.')],
       {
         brain: {
           execute: (tool, args, ctx) => {
@@ -876,7 +901,7 @@ test('what nobody asked for has a turn of its own: it asks first, and what they 
       await k.s.conversation.post(call, { text: '', context: '[They heard nothing of your last answer.]', source: 'system' })
       await quiet(k, call, main)
       const trigger = isTyped ? 'web' : 'call'
-      assert.deepEqual(did, [`get_time ${trigger} true`, `get_time ${trigger} true`, 'recall call false'])
+      assert.deepEqual(did, [`get_time ${trigger} true`, `get_time ${trigger} true`, `${isTyped ? 'send_to_user' : 'say_in_call'} ${trigger} true`, 'recall call false'])
     } finally {
       await k.dispose()
     }
@@ -887,7 +912,7 @@ test('what only tidies up after they hung up isn’t their word: it asks before 
   const triggers: string[] = []
   const c = await phone(
     () => [hand('Send it')],
-    () => [{ tool: 'get_time' }, { text: 'Sent.' }],
+    () => [{ tool: 'get_time' }, speak('Sent.')],
     {
       brain: {
         execute: (tool, args, ctx) => {
@@ -902,8 +927,8 @@ test('what only tidies up after they hung up isn’t their word: it asks before 
     c.hangUp()
     await k.s.conversation.post(call, { text: '', context: '[They heard nothing of your last answer.]', source: 'system' })
     await quiet(k, call, main)
-    await waitFor(() => triggers.length === 2)
-    assert.deepEqual(triggers, ['hand_over system false', 'get_time call false'])
+    await waitFor(() => triggers.length === 3)
+    assert.deepEqual(triggers, ['hand_over system false', 'get_time call false', 'say_in_call call false'])
     const [turn] = c.inputs('main')
     assert.match(turn, /They had hung up by then/)
     assert.doesNotMatch(turn, /asked for it themselves/)
@@ -934,12 +959,12 @@ test('work that goes wrong after they hung up goes to Matrix, like an answer wou
 
 test('the call knows what is with a helper, or waits for their hands', async () => {
   const c = await phone(
-    () => [{ text: 'Sure.' }],
+    () => [{ say: 'Sure.' }],
     () => [],
   )
   const { k, main, call, agentId } = c
   try {
-    k.brain.o.script = ({ opts }) => (k.s.threads.get(opts.threadId)!.kind === 'task' ? [{ wait: 5_000 }] : [{ text: 'Sure.' }])
+    k.brain.o.script = ({ opts }) => (k.s.threads.get(opts.threadId)!.kind === 'task' ? [{ wait: 5_000 }] : [{ say: 'Sure.' }])
     const helper = await k.s.conversation.startTask(agentId, { title: 'Research hotels', task: 'look', from: { kind: 'helper', id: null }, parentThreadId: main })
     getDb()
       .prepare(`INSERT INTO takeover (id, token, agent_id, thread_id, reason, status, created_at) VALUES ('t', 'tok', ?, ?, 'Sign in to example.com', 'requested', ?)`)
@@ -980,8 +1005,8 @@ for (const trigger of ['web', 'system'])
 
 test('only the owner speaks as "Them": not another assistant, and not what is quoted', async () => {
   const c = await phone(
-    () => [{ text: 'Hi.' }],
-    () => [{ text: 'Fine.' }],
+    () => [{ say: 'Hi.' }],
+    () => [{ say: 'Fine.' }],
   )
   const { k, main } = c
   try {
@@ -1026,8 +1051,8 @@ test('hung up on: what they said last is still answered, and it knows that they 
 
 test('the sessions of a call and its chat are open before the first word, and stay; the call’s goes soon after', async () => {
   const c = await phone(
-    () => [{ text: 'Hi.' }],
-    () => [{ text: 'Hi.' }],
+    () => [{ say: 'Hi.' }],
+    () => [{ say: 'Hi.' }],
     { conversation: { idleCloseMs: 30, maxSessions: 2 } },
   )
   const { k } = c
