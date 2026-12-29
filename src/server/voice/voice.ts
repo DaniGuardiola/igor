@@ -29,12 +29,13 @@ const EARLY = UP_RATE * 2 * 30
 const STUCK = 8_000_000
 
 const hands = z.enum(['free', 'held'])
+const played = z.object({ clip: z.number(), ms: z.number(), over: z.boolean() })
 const fromClient = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('start'), call: z.string().min(1).max(64), again: z.boolean().optional(), threadId: z.string().max(64), hands }),
+  z.object({ type: z.literal('start'), call: z.string().min(1).max(64), again: z.boolean().optional(), threadId: z.string().max(64), hands, played: played.optional() }),
   z.object({ type: z.literal('hands'), hands }),
   z.object({ type: z.literal('talk'), down: z.boolean() }),
   z.object({ type: z.literal('mute'), on: z.boolean() }),
-  z.object({ type: z.literal('played'), clip: z.number(), ms: z.number(), over: z.boolean() }),
+  played.extend({ type: z.literal('played') }),
   z.object({ type: z.literal('stop') }),
   z.object({ type: z.literal('end') }),
 ]) satisfies z.ZodType<CallToServer>
@@ -354,7 +355,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       before?.over('moved', 'The call goes on somewhere else.')
       // what the other one had pressed is over, too
       talk.early = talk.early.filter(Buffer.isBuffer)
-      if (talk.call) talk.call.back(deviceOf(line), hands)
+      if (talk.call) talk.call.back(deviceOf(line), hands, m.again ? m.played : undefined)
       else line.send({ type: 'state', state: 'starting', doing: null })
       line.send({ type: 'thread', threadId: talk.callId })
       changed()

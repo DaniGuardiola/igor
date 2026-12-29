@@ -41,7 +41,13 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   private var lostEarly: String? = null
 
   private val audio = CallAudio(context) { lose("The call ended: something else on the phone needed the sound.") }
-  private val voice = CallVoice { clip, ms, isOver -> send(JSONObject().put("type", "played").put("clip", clip).put("ms", ms).put("over", isOver).toString()) }
+  /** how far the voice is, also of what is still heard when the line is dead: igor goes on from there */
+  @Volatile private var played: JSONObject? = null
+  private val voice = CallVoice { clip, ms, isOver ->
+    val now = JSONObject().put("clip", clip).put("ms", ms).put("over", isOver)
+    played = now
+    send(JSONObject(now.toString()).put("type", "played").toString())
+  }
   private val mic = try {
     CallMic({ if (isThrough && !isMuted) ws?.send(it.toByteString()) }, { lose("The microphone is gone.") })
   } catch (e: Exception) {
@@ -78,7 +84,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
       override fun onOpen(webSocket: WebSocket, response: Response) {
         synchronized(this@CallLine) {
           if (isOver || ws !== webSocket) return
-          webSocket.send(if (isIn) JSONObject(hello).put("again", true).toString() else hello)
+          webSocket.send(if (isIn) JSONObject(hello).put("again", true).put("played", played).toString() else hello)
           if (isMuted) webSocket.send("""{"type":"mute","on":true}""")
           isThrough = true
         }

@@ -1,6 +1,6 @@
 // One call: whose turn it is, what is said to the assistant, and what is said to its owner. It knows neither the models
 // (Engine), nor the chat (Chat), nor what the call is on (Device). docs/architecture.md, "Calls".
-import type { CallState, CallToClient } from '@shared/voice'
+import { DOWN_RATE, type CallState, type CallToClient, type Played } from '@shared/voice'
 import { IgorEvent, type Approval, type Message } from '@shared/types'
 import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
@@ -75,6 +75,10 @@ const NEWS = 300
 /** the voice still hangs in the room */
 const RINGS_MS = 400
 const TICK_MS = 500
+/** the line broke in the middle of a sentence: it goes on this much before where it was, at the quietest moment around there */
+const AGAIN_MS = { most: 2_000, least: 1_000 }
+/** the device says how far it is five times a second: less than that was left of it */
+const UNSAID_MS = 200
 /** "hold on": nothing begins by itself for so long, unless they say something */
 const HOLD_MS = 5_000
 
@@ -86,8 +90,13 @@ interface Clip {
   /** the message it's from, when that is what came of some work */
   of?: string
   isOutcome?: true
+  /** what was made of it, until it's over: the line may break */
+  pcm: Buffer[]
+  isWhole: boolean
   ms: number
   played: number
+  /** the device has it from here on */
+  from: number
   over: boolean
 }
 
@@ -112,6 +121,22 @@ const LINES = {
 /** they didn't hear it, or not enough of it; one that hasn't a sound yet, too */
 const isUnheard = (c: Clip) => !c.over && !(c.ms && c.played >= c.ms * ENOUGH)
 const needsOk = (a: Approval) => LINES.ok(a.title.replace(/[.\s]+$/, ''))
+const downBytes = (ms: number) => Math.round((ms / 1000) * DOWN_RATE) * 2
+
+/** Where to go on with what they heard until `ms`: between two words, if there is such a place. */
+export function goOnAt(pcm: Buffer, ms: number): number {
+  const WINDOW = 40
+  const last = Math.max(0, ms - AGAIN_MS.least)
+  let best = { at: 0, loud: Infinity }
+  if (ms <= AGAIN_MS.most) return 0
+  for (let at = ms - AGAIN_MS.most; at <= last; at += WINDOW / 2) {
+    let loud = 0
+    const end = Math.min(pcm.length - 1, downBytes(at + WINDOW))
+    for (let i = downBytes(at); i < end; i += 2) loud += Math.abs(pcm.readInt16LE(i))
+    if (loud < best.loud) best = { at: at + WINDOW / 2, loud }
+  }
+  return best.at
+}
 const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 
 export class Call {
@@ -266,7 +291,6 @@ export class Call {
     const span = this.open()
     this.heldFrom = this.unheard = this.asked = null
     this.listener.taken(this.engine.at)
-    this.making?.abort()
     if (span) void this.words(span.from, span.to).then((text) => this.wasSaid(text, span.isButton))
     else this.sayPending()
   }
@@ -287,20 +311,39 @@ export class Call {
     else this.take(text, true)
   }
 
-  /** They're back, on the same device or another one. It hears again what was cut off in the middle. */
-  back(device: Device, hands: 'free' | 'held') {
+  /** They're back, on the same device or another one. What was cut off goes on where it was. `played`: how far that was */
+  back(device: Device, hands: 'free' | 'held', played?: Played) {
     this.away()
+    if (played) {
+      for (const c of this.clips) if (c.n < played.clip) this.ended(c)
+      this.played(played.clip, played.ms, played.over)
+    }
     this.device = device
     this.isAway = false
     this.isDucked = false
     this.lastSign = this.quietSince = this.now()
-    const rest = this.clips.filter((c) => !c.over)
-    this.clips = this.clips.filter((c) => c.over)
-    this.queue.unshift(...rest.map(({ text, isReply, of, isOutcome }) => ({ text, isReply, of, isOutcome })))
+    for (const c of this.clips) if (!c.over) this.goOn(c)
     this.setHands(hands)
     this.shown = ''
     this.wake()
     this.show()
+  }
+
+  /** The rest of a sentence, as a clip of its own: a device counts what it plays from the beginning of one. */
+  private goOn(clip: Clip) {
+    if (clip.isWhole && clip.played >= clip.ms - UNSAID_MS) return this.ended(clip)
+    const pcm = Buffer.concat(clip.pcm)
+    clip.n = ++this.clipN
+    clip.from = goOnAt(pcm, Math.min(clip.played, clip.ms))
+    this.device.send({ type: 'clip', clip: clip.n, text: clip.text })
+    const rest = pcm.subarray(downBytes(clip.from))
+    if (rest.length) this.device.audio(clip.n, rest)
+    if (clip.isWhole) this.device.send({ type: 'clip-end', clip: clip.n })
+  }
+
+  private ended(clip: Clip) {
+    clip.over = true
+    clip.pcm = []
   }
 
   private sayPending() {
@@ -342,8 +385,8 @@ export class Call {
   played(n: number, ms: number, over: boolean) {
     const clip = this.clips.find((c) => c.n === n)
     if (!clip) return
-    clip.played = Math.max(clip.played, ms)
-    clip.over ||= over
+    clip.played = Math.max(clip.played, clip.from + ms)
+    if (over) this.ended(clip)
     this.quietSince = this.lastSign = this.now()
     if (over) {
       this.said = { text: this.saying(), at: this.now() }
@@ -636,17 +679,19 @@ export class Call {
         await new Promise<void>((r) => (this.wake = r))
         continue
       }
-      const clip: Clip = { ...this.queue.shift()!, n: ++this.clipN, ms: 0, played: 0, over: false }
+      const clip: Clip = { ...this.queue.shift()!, n: ++this.clipN, pcm: [], isWhole: false, ms: 0, played: 0, from: 0, over: false }
       const { text } = clip
       this.clips.push(clip)
       const making = (this.making = new AbortController())
       this.device.send({ type: 'clip', clip: clip.n, text })
       try {
         for await (const pcm of this.engine.speak(text, making.signal)) {
-          if (making.signal.aborted) break
+          if (making.signal.aborted || clip.over) break
           const isFirst = !clip.ms
           clip.ms += downMs(pcm.length)
-          this.device.audio(clip.n, pcm)
+          clip.pcm.push(pcm)
+          // the line is gone: whoever is back gets it then
+          if (!this.isAway) this.device.audio(clip.n, pcm)
           // they began while it was being made
           if (isFirst && this.listener.speaking && !this.isDucked) this.overlap()
           this.show()
@@ -656,7 +701,8 @@ export class Call {
       }
       // nothing came: nobody will say that it was played
       if (!clip.ms && !making.signal.aborted) clip.over = true
-      if (!making.signal.aborted) this.device.send({ type: 'clip-end', clip: clip.n })
+      clip.isWhole = true
+      if (!making.signal.aborted && !this.isAway) this.device.send({ type: 'clip-end', clip: clip.n })
       if (this.making === making) this.making = null
     }
   }
@@ -709,7 +755,7 @@ export class Call {
       if (this.approval?.id === a.id) this.approval = null
       this.later = this.later.filter((l) => l !== line && l !== spoken(line))
       this.queue = this.queue.filter((q) => q.text !== spoken(line))
-      if (this.isAway) for (const c of this.clips) c.over ||= c.text === spoken(line)
+      if (this.isAway) for (const c of this.clips) if (c.text === spoken(line)) this.ended(c)
       return
     }
     // the call's own turn asked, and said so

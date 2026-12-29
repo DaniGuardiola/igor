@@ -1,6 +1,8 @@
 // A call, moment by moment: who may speak, what is passed on, and what is said. No models, no audio.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { goOnAt } from './call'
+import { downMs } from './engine'
 import { pretendCall } from './testkit'
 
 const STORY = 'The first train leaves at nine from the main station. The second one is an hour later and costs less. After that there is nothing until the evening. Shall I book the first one?'
@@ -814,18 +816,136 @@ test('the line breaks: what they were saying goes, and the answer goes on where 
   k.call.back(k.device, 'free')
   await k.pass(1_000)
   assert.deepEqual(k.engine.spoke, ['It leaves at nine.', 'The second one is an hour later.'])
-  k.drop()
-  k.call.away()
-  await k.pass(2_000)
-  k.call.back(k.device, 'free')
-  await k.pass(500)
-  assert.deepEqual(k.engine.spoke.slice(2), ['It leaves at nine.', 'The second one is an hour later.'], 'it hadn’t been heard')
 
   const mid = pretendCall()
   await mid.say('call the dentist on')
   mid.call.away()
   await mid.pass(100)
   assert.deepEqual(mid.chat.said, [{ text: 'call the dentist on' }])
+})
+
+/** a long sentence and a short one are being read: 16 words, 4.8 s, and 2 */
+const LONG = 'The first train of the day leaves at nine in the morning from the old main station.'
+async function reading() {
+  const k = pretendCall()
+  k.chat.begin()
+  k.chat.write('m1', `${LONG} Shall I?`)
+  k.chat.over()
+  await k.pass(100)
+  /** how much of each clip the device got since */
+  const given: { clip: number; ms: number }[] = []
+  const { audio } = k.device
+  k.device.audio = (clip, pcm) => {
+    const it = given.find((g) => g.clip === clip) ?? (given.push({ clip, ms: 0 }), given.at(-1)!)
+    it.ms += Math.round(downMs(pcm.length))
+    audio(clip, pcm)
+  }
+  return { ...k, given }
+}
+
+test('the line breaks in the middle of a sentence: it goes on a second or two before that, never from the start', async () => {
+  const k = await reading()
+  const all = LONG.split(' ').length * 300
+  await k.pass(3_000)
+  const heard = 3_072 + 32
+  k.drop()
+  k.call.away()
+  await k.pass(3_000)
+  k.got.length = 0
+  k.call.back(k.device, 'free')
+  const [first, second] = k.given
+  const again = heard - (all - first.ms)
+  assert.ok(again >= 1_000 && again <= 2_000, `${again} ms again`)
+  assert.equal(second.ms, 600, 'what hadn’t begun is whole')
+  assert.deepEqual(k.types(), ['clip', 'clip-end', 'clip', 'clip-end'])
+  assert.deepEqual(k.engine.spoke, [LONG, 'Shall I?'], 'nothing is made twice')
+
+  // and again, before it's where it was
+  k.given.length = 0
+  await k.pass(500)
+  k.drop()
+  k.call.away()
+  k.call.back(k.device, 'free')
+  assert.equal(k.given[0].ms, first.ms, 'it doesn’t go back further each time')
+  await k.pass(2_500)
+  await k.say('no the second one please.')
+  await k.pass(1_200)
+  assert.match(k.chat.said[0].context!, /heard only: "The first train of the day leaves at nine in the morning.*"/, 'counted from its beginning')
+  await k.pass(5_000)
+  assert.equal(k.state(), 'listening')
+})
+
+test('what was still heard when the line was dead already isn’t said again', async () => {
+  const k = await reading()
+  await k.pass(1_000)
+  const clip = k.got.find((m) => m.type === 'clip')!.clip
+  k.drop()
+  k.call.away()
+  k.call.back(k.device, 'free', { clip, ms: 4_000, over: false })
+  assert.ok(k.given[0].ms <= 1_100 + 2_000 && k.given[0].ms >= 800 + 1_000, `${k.given[0].ms} ms are left of it`)
+
+  const next = await reading()
+  await next.pass(1_000)
+  const { clip: second } = next.got.findLast((m) => m.type === 'clip')!
+  next.drop()
+  next.call.away()
+  next.call.back(next.device, 'free', { clip: second, ms: 200, over: false })
+  assert.deepEqual(
+    next.given.map((g) => g.ms),
+    [600],
+    'the first one was over',
+  )
+})
+
+test('the line breaks at the very end of a sentence: it was heard', async () => {
+  const k = await reading()
+  k.call.away()
+  const { clip } = k.got.find((m) => m.type === 'clip')!
+  k.call.back(k.device, 'free', { clip, ms: LONG.split(' ').length * 300 - 100, over: false })
+  assert.deepEqual(
+    k.given.map((g) => g.ms),
+    [600],
+  )
+})
+
+test('the line breaks while a sentence is still being made: all of it comes, once', async () => {
+  const k = pretendCall()
+  let go!: () => void
+  const more = new Promise<void>((ok) => (go = ok))
+  k.engine.speak = async function* (text: string) {
+    k.engine.spoke.push(text)
+    yield Buffer.alloc(24_000 * 2 * 3)
+    await more
+    yield Buffer.alloc(24_000 * 2 * 2)
+  }
+  k.chat.begin()
+  k.chat.write('m1', LONG)
+  k.chat.over()
+  await k.pass(2_600)
+  k.drop()
+  k.call.away()
+  const sizes: number[] = []
+  const { audio } = k.device
+  k.device.audio = (n, pcm) => (sizes.push(Math.round(downMs(pcm.length))), audio(n, pcm))
+  k.call.back(k.device, 'free')
+  go()
+  await k.pass(100)
+  assert.equal(sizes.length, 2)
+  assert.ok(sizes[0] > 1_000 && sizes[0] < 2_500, `${sizes[0]} ms of what there was`)
+  assert.equal(sizes[1], 2_000)
+  assert.equal(k.engine.spoke.length, 1)
+  await k.pass(6_000)
+  assert.equal(k.state(), 'listening')
+})
+
+test('it goes on between two words, when there is such a place', () => {
+  const pcm = Buffer.alloc(24_000 * 2 * 6)
+  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(i % 4 ? 4_000 : -4_000, i)
+  // a pause of 0.1 s, 3.5 s in
+  pcm.fill(0, 24_000 * 2 * 3.5, 24_000 * 2 * 3.6)
+  const at = goOnAt(pcm, 5_000)
+  assert.ok(at >= 3_500 && at <= 3_600, `${at}`)
+  assert.equal(goOnAt(pcm, 1_500), 0)
 })
 
 test('hanging up right after saying it doesn’t take it back; half a sentence is nothing', async () => {

@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WebSocket } from 'ws'
-import type { CallToClient, CallToServer, VoiceStatus } from '@shared/voice'
+import type { CallToClient, CallToServer, Played, VoiceStatus } from '@shared/voice'
 import { paths } from '../config'
 import { localKey } from '../http/auth'
 import { waiting } from '../http/news'
@@ -97,7 +97,7 @@ const api = async (method: string, p: string, body?: unknown) => {
 
 /** a device that is on the phone: `got` is what it was told */
 let calls = 0
-async function dial(threadId: string, { again, phone, hold }: { again?: string; phone?: string; /** it doesn't play what it gets */ hold?: true } = {}) {
+async function dial(threadId: string, { again, phone, hold, played }: { again?: string; phone?: string; played?: Played; /** it doesn't play what it gets */ hold?: true } = {}) {
   const ws = new WebSocket(`${base.replace('http', 'ws')}/api/voice/call`, { headers: { ...K, ...(phone && { 'x-igor-phone': phone }) } })
   const got: CallToClient[] = []
   const audio: Buffer[] = []
@@ -111,7 +111,7 @@ async function dial(threadId: string, { again, phone, hold }: { again?: string; 
     if (m?.type === 'clip-end' && !hold) send({ type: 'played', clip: m.clip, ms: 60_000, over: true })
   })
   const call = again ?? `call-${++calls}`
-  send({ type: 'start', call, ...(again && { again: true }), threadId, hands: 'held' })
+  send({ type: 'start', call, ...(again && { again: true, played }), threadId, hands: 'held' })
   const has = (type: string, state?: string) => got.some((m) => m.type === type && (!state || (m as { state?: string }).state === state))
   const ended = () => got.find((m) => m.type === 'ended')
   return {
@@ -540,8 +540,16 @@ test('the line breaks in the middle of an answer: the rest is said to who is bac
   const again = await dial(mainThreadId, { again: c.call })
   await waitFor(() => again.got.some((m) => m.type === 'clip'), 3000, 'the rest')
   assert.equal((again.got.find((m) => m.type === 'clip') as { text: string }).text, clip.text)
-  again.send({ type: 'end' })
-  await again.closed
+  // … and again, just before the end of it
+  again.ws.terminate()
+  await sleep(50)
+  const { clip: n } = again.got.find((m) => m.type === 'clip') as { clip: number }
+  const heard = await dial(mainThreadId, { again: c.call, played: { clip: n, ms: 60_000, over: true } })
+  await waitFor(() => heard.has('state', 'listening'))
+  await sleep(50)
+  assert.ok(!heard.got.some((m) => m.type === 'clip' && m.text === clip.text), 'the device says that it was heard')
+  heard.send({ type: 'end' })
+  await heard.closed
 })
 
 test('the line breaks while the models load: the call is there, or ends by itself, and an old choice of hands doesn’t count', async () => {

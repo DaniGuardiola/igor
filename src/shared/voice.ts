@@ -43,19 +43,26 @@ export type CallState =
   | 'thinking'
   | 'speaking'
 
+export interface Played {
+  clip: number
+  ms: number
+  over: boolean
+}
+
 export type CallToServer =
   /**
    * first of all. `call`: the device's own name for this call. `again`: the line broke, and it dials by itself to go on with it.
-   * `hands`: 'free' hears by itself when they speak; 'held' only while they hold the button
+   * `hands`: 'free' hears by itself when they speak; 'held' only while they hold the button. `played`: the last it played before
+   * that. A line can be dead for seconds before anybody knows, and what was still there is heard meanwhile
    */
-  | { type: 'start'; call: string; again?: boolean; threadId: string; hands: 'free' | 'held' }
+  | { type: 'start'; call: string; again?: boolean; threadId: string; hands: 'free' | 'held'; played?: Played }
   | { type: 'hands'; hands: 'free' | 'held' }
   /** the button is held down, or let go */
   | { type: 'talk'; down: boolean }
   /** the microphone was muted: no more audio comes until it isn't */
   | { type: 'mute'; on: boolean }
   /** how far a clip has played; `over`: to its end */
-  | { type: 'played'; clip: number; ms: number; over: boolean }
+  | ({ type: 'played' } & Played)
   /** the Stop button: no more talking, and no more work */
   | { type: 'stop' }
   | { type: 'end' }

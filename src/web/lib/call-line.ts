@@ -1,6 +1,6 @@
 // A call from a browser: the microphone and the assistant's voice, over a WebSocket to igor (@shared/voice). The sound is
 // made in public/call-audio.js.
-import { BACK_MS, DEAD_MS, DOWN_RATE, VOICE_PATH, type CallToClient, type CallToServer } from '@shared/voice'
+import { BACK_MS, DEAD_MS, DOWN_RATE, VOICE_PATH, type CallToClient, type CallToServer, type Played } from '@shared/voice'
 import type { CallLine, LineEvents } from '@client/call'
 import { isDesktopApp } from './desktop'
 
@@ -83,7 +83,8 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
     peak = Math.max(peak, data.peak)
     if (track.enabled && ws?.readyState === WebSocket.OPEN) ws.send(data.pcm)
   }
-  voice.port.onmessage = ({ data }: MessageEvent<{ clip: number; ms: number; over: boolean }>) => send({ type: 'played', ...data })
+  let played: Played | undefined
+  voice.port.onmessage = ({ data }: MessageEvent<Played>) => send({ type: 'played', ...(played = data) })
 
   const [track] = stream.getAudioTracks()
   // unplugged, or the browser took it away
@@ -95,7 +96,7 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
     mine.binaryType = 'arraybuffer'
     mine.onopen = () => {
       if (ws !== mine) return
-      send(on.hello(isIn))
+      send({ ...on.hello(isIn), ...(isIn && { played }) })
       if (!track.enabled) send({ type: 'mute', on: true })
     }
     mine.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
@@ -127,7 +128,7 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
     which.close()
     brokenAt ||= Date.now()
     if (Date.now() - brokenAt > BACK_MS) return on.onLost('The connection to igor was lost.')
-    // igor says again what wasn't heard
+    // igor goes on with it from there
     voice.port.postMessage({ hush: Infinity })
     on.onBroken()
     again = setTimeout(dial, Math.min(2_000, 250 + (Date.now() - brokenAt) / 2))
