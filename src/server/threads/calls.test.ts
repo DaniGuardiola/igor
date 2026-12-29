@@ -8,7 +8,7 @@ import { buildTimeline } from '../../client/timeline'
 import { getDb } from '../db'
 import type { ToolDef } from '../tools/types'
 import type { FakeStep } from './fake-brain'
-import { chatBefore, handedIn } from './calls'
+import { chatBefore, handedIn, saidInCall } from './calls'
 
 type Kit = ReturnType<typeof makeServices>
 const list = (k: Kit, threadId: string) => k.s.threads.messages(threadId).messages
@@ -248,7 +248,7 @@ test('a call knows what was settled in the ones before, however long they were, 
   )
   const { k, main, call, agentId } = c
   try {
-    await c.says('ask ana about the seats and buy them if she says yes')
+    await c.says('ask ana about the tent and buy them if she says yes')
     await quiet(k, call, main)
     for (let i = 0; i < 9; i++) {
       await c.says('tell me more')
@@ -307,6 +307,61 @@ test('the next call knows what they stopped, what broke off, and nothing that no
     assert.match(Three, /broke off/)
     assert.deepEqual(rest, {})
     await k.s.conversation.interrupt(main)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a call that begins while the work of the one before goes on knows what was written there since', async () => {
+  const c = await phone(
+    ({ turn }) => (turn === 1 ? [{ text: 'On it.' }, hand('Ask Ana about the tent')] : [{ text: 'She said yes.' }]),
+    () => [{ wait: 150 }, { text: 'Ana said yes to the green one.' }, { tool: 'get_time' }, { wait: 1_200 }, { text: 'The tent is ordered.' }],
+  )
+  const { k, main, call } = c
+  try {
+    await c.says('ask ana about the tent')
+    await waitFor(() => k.s.conversation.workFor(call) !== null)
+    c.hangUp()
+    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+    const next = c.again()
+    const before = chatBefore(k.s, main, next)
+    assert.match(before, /what you wrote so far in the turn that goes on[^]*Ana said yes to the green one\./)
+    await c.says('stop')
+    await quiet(k, call, main)
+    assert.doesNotMatch(chatBefore(k.s, main, next), /what you wrote so far/, 'it’s a message by then')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a turn that igor began is private, so a call that begins isn’t told what it writes', async () => {
+  const c = await phone(
+    () => [{ text: 'Hello.' }],
+    () => [{ text: 'She sounds cross.' }, { tool: 'get_time' }, { wait: 400 }, { text: 'Noted.' }],
+  )
+  const { k, main, call } = c
+  try {
+    void k.s.conversation.post(main, { text: '', context: 'A helper is done.', source: 'agent' })
+    await waitFor(() => k.s.threads.eventsAfter(main, 0).some((e) => e.data.type === 'TOOL_CALL_RESULT'))
+    assert.doesNotMatch(chatBefore(k.s, main, call), /She sounds cross/)
+    await quiet(k, call, main)
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('the chat is told of a "stop" or "cancel it" in the call: it can be an answer, and stops no work by itself', async () => {
+  const c = await phone(
+    ({ turn }) => [{ text: turn === 1 ? 'Keep the order, or cancel it?' : 'Alright.' }],
+    () => [{ text: 'ok' }],
+  )
+  const { k, main, call } = c
+  try {
+    await c.says('what about the lamp')
+    await quiet(k, call, main)
+    await c.says('Cancel it.')
+    await quiet(k, call, main)
+    assert.match(saidInCall(k.s, main, true).text, /Keep the order, or cancel it\?\n.*Them: Cancel it\. \[igor: maybe the answer/)
   } finally {
     await k.dispose()
   }

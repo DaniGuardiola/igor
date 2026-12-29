@@ -125,9 +125,34 @@ const strip = (t: string) =>
 /** Said alone: stop talking. Maybe also what is being done, or the call: the words don't say. */
 export const isStop = (t: string) =>
   /^(stop|cancel|abort)( (it|that|this|everything|working|talking|there|stop))*$/.test(strip(t)) || /^(shut up|be quiet|quiet|enough|that's enough|never ?mind|forget it)$/.test(strip(t))
-/** Said back to a goodbye. */
-const BYE = new Set('bye goodbye see you later soon tomorrow talk to thanks thank ciao cheers good night have a one day evening too okay ok alright yeah yes great cool igor'.split(' '))
-export const isBye = (t: string) => wordsOf(t).length > 0 && wordsOf(t).every((w) => BYE.has(w) || SOUND.test(w))
+const SOON = '(soon|later|again|around|then|(on )?(tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)( (morning|afternoon|evening|night))?)'
+/** … and nothing but that: "cancel it" and "never mind" can be about anything */
+export const isHush = (t: string) => isStop(t) && !/\b(cancel|abort|everything|working|mind|forget)\b/i.test(t)
+const BYE = new RegExp(
+  `\\b(${[
+    '(bye|goodbye|cya|ciao|cheers|take care|(good|night) ?night)( for now| to you)?',
+    '(good|great|nice) (talk|talking to you)',
+    `see (you|ya)( ${SOON})?`,
+    `(talk|speak) (to you )?${SOON}`,
+    '(thanks|thank you)( so much| very much| a lot| again)?( for (that|now|everything|(all )?(the|your) help))?',
+    "(that's|that is) (all|it)( for now)?",
+    '(you )?(too|as well)',
+    '(you )?have a (good|nice|great|lovely) (one|day|evening|night|weekend)',
+  ].join('|')})(?![\\p{L}\\p{N}'])`,
+  'gu',
+)
+const WITH_BYE = new Set('all right alright okay ok yeah yes yep great good cool perfect lovely nice well then and igor'.split(' '))
+/** Said back to a goodbye, and nothing else. */
+export const isBye = (t: string) => {
+  const said = wordsOf(t).join(' ')
+  const rest = said.replace(BYE, ' · ').trim()
+  // "thanks, and then …": more comes
+  if (/^(okay |ok )?later$/.test(said)) return true
+  if (rest === said || /\?/.test(t) || /\band( then)?$/.test(rest)) return false
+  const more = rest.split(/[ ·]+/).filter((w) => w && !WITH_BYE.has(w) && !SOUND.test(w))
+  // "bye Ada"
+  return !more.length || (more.length === 1 && new RegExp(`\\b(bye|good ?night) ${more[0]}$`).test(said) && !/^(but|wait|actually|also|or|if|because|no|stop|hold|tomorrow|today|now)$/.test(more[0]))
+}
 /** Said alone: stop talking for a moment. More comes, or not. */
 export const isWait = (t: string) => /^((wait|hold on|hang on)( (a|one|on))?( (second|sec|minute|moment))?|(one|just a|a) (second|sec|minute|moment))( wait)?$/.test(strip(t))
 

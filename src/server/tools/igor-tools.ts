@@ -334,7 +334,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       async run(_args, ctx) {
         if (s.threads.get(ctx.threadId)?.kind !== 'call') return errorResult('There is no call to end here.')
         return text(
-          `The call ends as soon as they've heard you. ${s.conversation.hasSaid(ctx.threadId, ctx.runId) ? 'Now end your turn without writing anything.' : 'Say a short goodbye now, and end your turn.'}`,
+          `The call ends as soon as they've heard you, unless they say something else first. ${s.conversation.hasSaid(ctx.threadId, ctx.runId) ? 'Now end your turn without writing anything.' : 'Say a short goodbye now, and end your turn.'}`,
         )
       },
     },

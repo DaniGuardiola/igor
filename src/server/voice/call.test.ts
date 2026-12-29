@@ -404,11 +404,12 @@ test('the Stop button: it ends a look, and leaves alone what was handed over or 
   during.chat.write('m1', 'I’m on it.')
   during.chat.tool('t1', 'hand_over')
   during.call.stop()
+  assert.equal(during.chat.stops, 0)
   during.chat.result('t1')
   during.chat.write('m2', 'I will tell you when it is there.')
+  assert.equal(during.chat.stops, 1, 'only once that is through')
   during.chat.over()
   await during.pass(3_000)
-  assert.equal(during.chat.stops, 0)
   assert.ok(!during.engine.spoke.some((t) => /when it is there/.test(t)))
 })
 
@@ -465,6 +466,237 @@ test('a "bye" said back doesn’t keep the call open, or make it say goodbye aga
   k.chat.over()
   await k.pass(5_000)
   assert.deepEqual([k.ended(), k.engine.spoke.at(-1)], [null, 'At nine.'])
+})
+
+/** It says goodbye, hands something over, and only then, a step later, hangs up. */
+async function almostLeaving() {
+  const k = pretendCall()
+  await k.say('book it and let us end the call.')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.write('m1', 'I will book that. Bye, talk to you soon.')
+  k.chat.tool('t1', 'hand_over')
+  k.chat.result('t1')
+  await k.pass(500)
+  return k
+}
+const hangsUp = (k: ReturnType<typeof pretendCall>) => {
+  k.chat.tool('t2', 'hang_up')
+  k.chat.result('t2')
+  k.chat.over()
+}
+
+test('what they say before the call is hung up counts, too: "hold on" and a question keep it open, a goodbye doesn’t', async () => {
+  const held = await almostLeaving()
+  await held.say('hold on')
+  await held.pass(700)
+  hangsUp(held)
+  await held.pass(8_000)
+  assert.equal(held.ended(), null)
+  await held.say('make it four people.')
+  await held.pass(1_100)
+  assert.match(held.chat.said.at(-1)!.context!, /You haven’t hung up/)
+
+  const asked = await almostLeaving()
+  await asked.say('what time is my train?')
+  await asked.pass(1_100)
+  hangsUp(asked)
+  await asked.pass(8_000)
+  assert.equal(asked.ended(), null, 'it was written without knowing of the question')
+
+  for (const wait of [600, 1_600]) {
+    const bye = await almostLeaving()
+    await bye.say('thanks, see you tomorrow')
+    await bye.pass(wait)
+    hangsUp(bye)
+    await bye.pass(5_000)
+    assert.equal(bye.ended(), 'hung-up', `${wait} ms after it`)
+  }
+})
+
+test('the call wasn’t hung up after all: what they say next is for the assistant, who knows of it, also a goodbye or thanks for its answer', async () => {
+  for (const words of ['bye then', 'yes, thank you', 'stop']) {
+    const k = await almostLeaving()
+    await k.say('what time is my train?')
+    await k.pass(1_100)
+    hangsUp(k)
+    k.chat.begin('r2')
+    k.chat.write('m2', 'At nine. Shall I book a taxi for it?')
+    k.chat.over()
+    await k.pass(4_000)
+    await k.say(words)
+    await k.pass(2_500)
+    assert.deepEqual([k.ended(), k.chat.said.at(-1)!.text], [null, words])
+    assert.match(k.chat.said.at(-1)!.context!, /You haven’t hung up/)
+    k.chat.begin('r3')
+    k.chat.tool('t3', 'hang_up')
+    k.chat.result('t3')
+    k.chat.over()
+    await k.pass(4_000)
+    assert.equal(k.ended(), 'hung-up')
+  }
+})
+
+test('hung up without knowing of what they asked, also when that was heard but not passed on yet as its last step began', async () => {
+  const k = pretendCall()
+  await k.say('book it and let us end the call.')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.write('m1', 'I will book that.')
+  k.chat.tool('t1', 'hand_over')
+  await k.pass(2_000)
+  await k.say('what time is my train')
+  await k.pass(100)
+  k.chat.result('t1')
+  k.chat.write('m2', 'Bye.')
+  k.chat.tool('t2', 'hang_up')
+  await k.pass(1_100)
+  k.chat.result('t2')
+  k.chat.over()
+  await k.pass(5_000)
+  assert.equal(k.ended(), null)
+})
+
+test('its own goodbye, back through the microphone, or a noise doesn’t keep the call open', async () => {
+  for (const heard of ['tell you in the chat when', 'uh um uh uh']) {
+    const k = await leaving('I will tell you in the chat when the table is booked. Bye.')
+    await k.pass(600)
+    await k.say(heard)
+    await k.pass(6_000)
+    assert.deepEqual([k.ended(), k.chat.said.length], ['hung-up', 1], heard)
+  }
+})
+
+test('said just before it hung up: a goodbye, or as good as one, needs no answer; anything else gets one', async () => {
+  for (const words of ['thanks bye', 'okay', 'no cancel it', 'never mind', 'stop']) {
+    const k = await almostLeaving()
+    await k.pass(3_000)
+    await k.say(words)
+    await k.pass(100)
+    hangsUp(k)
+    await k.pass(4_000)
+    const isBye = ['thanks bye', 'okay', 'stop'].includes(words)
+    assert.deepEqual([k.ended(), k.chat.said.length], isBye ? ['hung-up', 1] : [null, 2], words)
+    if (!isBye) assert.match(k.chat.said[1].context!, /You haven’t hung up/)
+  }
+})
+
+test('"no, cancel it" to its goodbye: it can ask what they mean, and they can answer', async () => {
+  for (const isBefore of [true, false]) {
+    const k = await almostLeaving()
+    if (!isBefore) hangsUp(k)
+    await k.say('no cancel it')
+    await k.pass(1_600)
+    if (isBefore) hangsUp(k)
+    k.chat.begin('r2')
+    k.chat.write('m2', 'Do you want me to stop booking the table?')
+    k.chat.over()
+    await k.pass(7_000)
+    assert.deepEqual([k.ended(), k.chat.said.length], [null, 2])
+  }
+})
+
+test('it hung up knowing all they said, or they say nothing more: the call never just stays open', async () => {
+  // they ask for it while it writes, and it answers that in the same turn
+  const k = pretendCall()
+  await k.say('what is on my calendar tomorrow?')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.tool('t1', 'recall')
+  k.chat.result('t1')
+  k.chat.emit({ type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' })
+  await k.say('never mind, let us end the call.')
+  await k.pass(1_100)
+  k.chat.emit({ type: 'TEXT_MESSAGE_END', messageId: 'm1' })
+  k.chat.write('m2', 'Okay, bye.')
+  hangsUp(k)
+  await k.pass(4_000)
+  assert.equal(k.ended(), 'hung-up')
+
+  const quiet = await almostLeaving()
+  await quiet.say('what time is my train?')
+  await quiet.pass(1_100)
+  hangsUp(quiet)
+  quiet.chat.begin('r2')
+  quiet.chat.write('m2', 'At nine.')
+  quiet.chat.over()
+  await quiet.pass(8_000)
+  assert.equal(quiet.ended(), null)
+  await quiet.pass(8_000)
+  assert.equal(quiet.ended(), 'hung-up')
+})
+
+test('a goodbye that goes on as it hangs up is heard whole', async () => {
+  for (let ms = 100; ms <= 1_900; ms += 200) {
+    const k = await almostLeaving()
+    await k.pass(3_000)
+    await k.say('thanks bye')
+    await k.pass(200)
+    k.engine.will('thanks bye oh and move the dentist to friday please', 104)
+    await k.pass(ms, () => k.engine.loud())
+    hangsUp(k)
+    await k.pass(3_328 - ms, () => k.engine.loud())
+    await k.pass(3_000)
+    assert.equal(k.ended(), null, `${ms} ms into it`)
+    assert.match(k.chat.said.at(-1)!.text, /move the dentist to friday/)
+  }
+})
+
+test('Stop while something is handed over, and then a question: that is answered', async () => {
+  const k = pretendCall()
+  await k.say('book a table.')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.tool('t1', 'hand_over')
+  k.call.stop()
+  await k.say('what time is my train?')
+  await k.pass(1_100)
+  k.chat.result('t1')
+  assert.equal(k.chat.stops, 0)
+  k.chat.write('m2', 'Your train is at nine.')
+  k.chat.over()
+  await k.pass(3_000)
+  assert.ok(k.engine.spoke.includes('Your train is at nine.'))
+})
+
+test('an "um" after the goodbye may be the beginning of something', async () => {
+  const k = await leaving()
+  await k.pass(1_700)
+  await k.say('um')
+  await k.pass(700)
+  await k.say('make it four people please.')
+  await k.pass(3_000)
+  assert.equal(k.ended(), null)
+  assert.match(k.chat.said[1].text, /make it four people/)
+  const only = await leaving()
+  await only.pass(1_700)
+  await only.say('um')
+  await only.pass(3_000)
+  assert.equal(only.ended(), 'hung-up')
+})
+
+test('"stop" as the answer to "should I stop?" gets through, and what the assistant stopped isn’t said to go on', async () => {
+  const k = await handedOver()
+  await k.say('about the table.')
+  await k.pass(1_700)
+  k.chat.begin('r2')
+  k.chat.write('m2', 'Shall I go on with the table or should I stop?')
+  k.chat.over()
+  await k.pass(2_600)
+  await k.say('stop')
+  await k.pass(1_600)
+  assert.equal(k.chat.said.at(-1)!.text, 'stop')
+
+  k.chat.begin('r3')
+  k.chat.tool('t3', 'hand_over')
+  k.chat.emit({ type: 'TOOL_CALL_ARGS', toolCallId: 't3', delta: '{"stop": true}' })
+  k.chat.works('interrupted')
+  k.chat.result('t3')
+  k.chat.write('m3', 'I have ended the search for a table for the four of you.')
+  await k.pass(900)
+  await k.say('stop')
+  await k.pass(1_600)
+  assert.equal(k.chat.said.filter((s) => s.text === 'stop').length, 1, 'nothing goes on: igor’s own rule sees to it')
 })
 
 test('hung up by the assistant while something came of the work: it’s for the chat', async () => {

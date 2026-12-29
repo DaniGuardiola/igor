@@ -5,7 +5,7 @@ import { IgorEvent, type Approval, type Message } from '@shared/types'
 import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
 import { downMs, type Engine } from './engine'
-import { afterEcho, countWords, isBye, isEcho, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
+import { afterEcho, countWords, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
 import { Sentences, spoken } from './speech'
 
 /** Where the call is: the page, or the phone. */
@@ -119,6 +119,12 @@ const LINES = {
   ok: (title: string) => `I need your OK for this: ${title.length > 90 ? title.replace(/\s*[(:].*$/s, '').slice(0, 90) : title}. It’s on the screen.`,
 }
 
+/** the assistant's hanging up waits so long after they said something small: it may be the beginning of more */
+const GRACE_MS = 1_300
+/** they asked for the end of the call and then said more: with nothing new for so long, it does end */
+const ENDS_MS = 10_000
+/** what hand_over was given: that the work should stop */
+const isStopping = (args: string) => /"stop":\s*true/.test(args)
 /** they didn't hear it, or not enough of it; one that hasn't a sound yet, too */
 const isUnheard = (c: Clip) => !c.over && !(c.ms && c.played >= c.ms * ENOUGH)
 const needsOk = (a: Approval) => LINES.ok(a.title.replace(/[.\s]+$/, ''))
@@ -211,7 +217,12 @@ export class Call {
     /** each hand_over, and what it was given */ handed: Map<string, string>
     /** longer than what is read aloud */
     isLong: boolean
-    /** the call of hang_up, and how often it had been the assistant's turn by then */ hangUp: { id: string; passed: number } | null
+    /** hand_overs that aren't through yet */ handing: Set<string>
+    /** what was handed over in it is over already */ isWorkOver: boolean
+    /** Stop: not a word more of it */ isMuted: boolean
+    /** what had been passed on when it began its last step: it can't know of more */ knows: number
+    /** … when its last text was whole: the text after that is of another step */ knew: number
+    /** the call of hang_up, and what it knew then */ hangUp: { id: string; knows: number } | null
   } | null = null
   /** what was handed over is being done in the chat */
   private work: { id: string; tools: Map<string, string>; said: boolean; sent: boolean; /** it's with somebody else now, or waits for them */ goesOn: 'longer' | 'passed' | 'hands' | null } | null =
@@ -220,6 +231,15 @@ export class Call {
   private cutOff: string | null = null
   /** the assistant hangs up for them, once its goodbye was heard */
   private isLeaving = false
+  /** … at the earliest: an "um" may be the beginning of something */
+  private leaveAt = 0
+  /** it believes that it hung up, and they said something first */
+  private isCalledOff = false
+  /** since when nobody says or does anything */
+  private idleSince = 0
+  /** how often they said something that isn't just a goodbye, and how much of that was passed on */
+  private objections = 0
+  private told = 0
   /** the chat only knows in a moment that the turn is over */
   private isRunOver = false
   /** not a word of this message any more: they talked over it */
@@ -404,7 +424,7 @@ export class Call {
     this.show()
   }
 
-  private isHandedOver = () => !!this.work || !!this.run?.handed.size
+  private isHandedOver = () => !!this.work || (!!this.run && !this.run.isWorkOver && [...this.run.handed.values()].some((args) => !isStopping(args)))
 
   /** the Stop button, or the word: no more talking, and no more looking. What was handed over goes on, and what is just being handed over still is */
   stop() {
@@ -416,13 +436,18 @@ export class Call {
     this.isAnswerCut = this.isCut = false
     for (const m of this.later.splice(0)) if (typeof m !== 'string' && m.source === 'call') this.chat.put(m.id)
     this.listener.taken(this.engine.at)
-    if (this.run?.handed.size) this.read = -1
-    else if (this.chat.isRunning()) void this.chat.stop().catch(() => {})
+    if (this.run) this.run.isMuted = true
+    // … once that is through
+    if (!this.run?.handing.size) this.endTurn()
     if (!this.work) this.approval = null
     // it would sound as if that had stopped, too
     if (isLooking && !this.isHandedOver()) this.line(LINES.stopped)
     this.wake()
     this.show()
+  }
+
+  private endTurn() {
+    if (this.chat.isRunning()) void this.chat.stop().catch(() => {})
   }
 
   end(reason: Ended, why: string | null = null) {
@@ -537,35 +562,49 @@ export class Call {
   private take(text: string, isAll = false) {
     const isBusy = this.isSounding() || this.chat.isRunning()
     // they answer the goodbye
-    if (this.isLeaving && (isBye(text) || isNod(text) || isStop(text))) return this.letGo()
+    if (this.isLeaving && (isBye(text) || isHush(text) || (isAll && !!countWords(text) && isNod(text)))) {
+      this.leaveAt = this.now() + GRACE_MS
+      return this.letGo()
+    }
+    const isMine = this.isOverVoice === true && !isStop(text) && isEcho(text, this.saying())
     // with work that goes on it can mean that, the talking or the call: the assistant knows what they were at
-    if (isStop(text) && (isBusy || this.isCut) && !this.isHandedOver()) return this.stop()
+    if (isStop(text) && !this.isLeaving && (isBusy || this.isCut) && !this.isHandedOver()) return this.stop()
     if (isWait(text) && (isBusy || this.isCut)) {
+      if (!isMine) this.object()
       this.hush()
-      this.isLeaving = false
       this.heldUntil = this.now() + HOLD_MS
       return this.letGo()
     }
-    if (!countWords(text) || (this.isOverVoice === true && isEcho(text, this.saying()))) return this.letGo()
+    if (!countWords(text) || isMine) return this.letGo()
     if (this.isOverVoice) text = afterEcho(text, this.saying()) || text
-    if (!isAll && (isSound(text) || (this.isSounding() && isNod(text)))) {
+    if (!isAll && (isSound(text) || ((this.isSounding() || this.isLeaving) && isNod(text)))) {
       // maybe the beginning of something: what follows soon is heard together with it
       this.duck(false)
+      this.leaveAt = this.now() + GRACE_MS
       this.cancelPending = this.after(1_200, () => this.letGo())
       this.wake()
       return this.show()
     }
+    if (!isBye(text)) this.object()
     this.hush()
-    this.isLeaving = false
     this.pending = text
     if (isAll) return this.pass(false)
     this.cancelPending = this.after(patience(text), () => this.pass())
     this.show()
   }
 
+  /** They go on: the call does, too. */
+  private object() {
+    this.objections++
+    if (this.isLeaving) this.isCalledOff = true
+    this.isLeaving = false
+  }
+
   /** That was nothing. What they had said before it still goes. */
   private letGo() {
     this.duck(false)
+    // their goodbye, said before the assistant's was through, needs no answer
+    if (this.isLeaving) this.pending = null
     if (this.pending !== null) this.cancelPending = this.after(patience(this.pending), () => this.pass())
     else this.listener.taken()
     this.sayLater()
@@ -590,6 +629,7 @@ export class Call {
       this.skip = this.message
     }
     const context = [
+      ...(this.isCalledOff ? ['[You haven’t hung up: they said something first, and the call goes on. If they still want it to end, or this is only a goodbye or an okay, hang_up again.]'] : []),
       ...(isStop(text) && this.isHandedOver() ? ['[You’re quiet already. What you handed over still goes on: this alone doesn’t stop it.]'] : []),
       ...(this.cut === null ? [] : [this.cut ? `[They talked over you. Of your last answer they heard only: "${this.cut}"]` : '[They talked over you, and heard nothing of your last answer.]']),
       ...(this.later.length
@@ -597,6 +637,10 @@ export class Call {
         : []),
     ].join('\n')
     this.cut = null
+    this.isCalledOff = false
+    this.told = this.objections
+    // it may join the turn that was to be quiet: they want to hear that one now
+    if (this.run) this.run.isMuted = false
     this.isAnswerCut = this.isCut = false
     this.missed.clear()
     this.read = 0
@@ -675,7 +719,7 @@ export class Call {
   private reply(texts: string[]) {
     for (const t of texts) {
       const text = spoken(t)
-      if (!text || this.read < 0) continue
+      if (!text || this.read < 0 || this.run?.isMuted) continue
       this.read += text.length
       if (this.run) this.run.spoke = this.run.saidSince = true
       if (this.read > MOST) {
@@ -737,7 +781,12 @@ export class Call {
     sent: false,
     handed: new Map<string, string>(),
     isLong: false,
-    hangUp: null as { id: string; passed: number } | null,
+    handing: new Set<string>(),
+    isWorkOver: false,
+    isMuted: false,
+    knows: this.told,
+    knew: this.told,
+    hangUp: null as { id: string; knows: number } | null,
   })
 
   /** in the chat, with what was handed over to it: what it says comes as messages of the call */
@@ -771,6 +820,7 @@ export class Call {
     const { work } = this
     if (work?.id !== id) return
     this.work = null
+    if (this.run) this.run.isWorkOver = true
     this.approval = null
     if (status === 'error') this.outcome(LINES.wrong)
     else if (status === 'done' && !work.said) this.outcome(work.goesOn ? LINES[work.goesOn] : work.sent ? LINES.inChat : LINES.done)
@@ -803,6 +853,7 @@ export class Call {
     const id = String(ev.messageId ?? '')
     switch (ev.type) {
       case 'TEXT_MESSAGE_START':
+        run.knows = Math.max(run.knows, run.knew)
         // the owner's own words, given back
         if (ev.role && ev.role !== 'assistant') this.skip = id
         // Codex counts its messages from the start in every turn: this is another one than what they talked over
@@ -814,13 +865,17 @@ export class Call {
         if (id !== this.skip) this.reply(this.sentences.add(String(ev.delta ?? '')))
         return
       case 'TEXT_MESSAGE_END':
+        run.knew = this.told
         return this.reply(this.sentences.end())
       case 'TOOL_CALL_START': {
         this.reply(this.sentences.end())
         const name = cleanToolName(String(ev.toolCallName ?? ''))
         // what comes of that is said when it's there
-        if (name === 'hand_over') return void run.handed.set(String(ev.toolCallId), '')
-        if (name === 'hang_up') return void (run.hangUp = { id: String(ev.toolCallId), passed: this.passed })
+        if (name === 'hand_over') {
+          run.handing.add(String(ev.toolCallId))
+          return void run.handed.set(String(ev.toolCallId), '')
+        }
+        if (name === 'hang_up') return void (run.hangUp = { id: String(ev.toolCallId), knows: run.knows })
         if (name === 'send_to_user') run.sent = true
         if (!run.used++) this.after(WORDLESS_MS, () => this.run === run && !run.spoke && this.stillAtIt())
         run.saidSince = false
@@ -835,9 +890,20 @@ export class Call {
       }
       case 'TOOL_CALL_RESULT':
         run.tools.delete(String(ev.toolCallId))
-        // not when they said something else meanwhile
-        if (run.hangUp && run.hangUp.id === ev.toolCallId && run.hangUp.passed === this.passed && !this.pending) this.isLeaving = true
+        if (run.hangUp && run.hangUp.id === ev.toolCallId) this.leave(run.hangUp.knows)
+        run.knows = this.told
+        if (run.handing.delete(String(ev.toolCallId)) && run.isMuted && !run.handing.size) this.endTurn()
     }
+  }
+
+  /** The assistant hangs up. Not when they said something meanwhile that it didn't know of. */
+  private leave(knows: number) {
+    this.isCalledOff = knows !== this.objections
+    this.isLeaving = !this.isCalledOff
+    // what waits is a goodbye, or as good as one. When they speak again it's heard whole, and may be more than that
+    if (this.isCalledOff || this.pending === null || this.listener.speaking || this.asked) return
+    this.cancelPending()
+    this.letGo()
   }
 
   private igorEvent(name: string, value: Record<string, unknown>) {
@@ -846,7 +912,6 @@ export class Call {
       if (value.status !== 'running') return this.runOver(String(value.status))
       if (this.run?.id !== id) {
         this.run = this.newRun(id)
-        this.isLeaving = false
         this.read = 0
       }
     } else if (name === IgorEvent.approval) {
@@ -911,7 +976,7 @@ export class Call {
     if (run && status === 'error') this.line(LINES.wrong)
     else if (run && this.isLeaving) {
       if (!run.spoke) this.line(LINES.bye)
-    } else if (run && status === 'done' && run.handed.size && !run.spoke) this.line([...run.handed.values()].some((args) => /"stop":\s*true/.test(args)) ? LINES.stopped : LINES.onIt)
+    } else if (run && status === 'done' && run.handed.size && !run.spoke) this.line([...run.handed.values()].some(isStopping) ? LINES.stopped : LINES.onIt)
     else if (run && status === 'done' && !run.handed.size && run.used && !run.saidSince) this.line(run.sent ? LINES.inChat : LINES.done)
     // the answer to what they said over it comes first
     if (run && run.id === this.cutOff) return void (this.cutOff = null)
@@ -943,7 +1008,8 @@ export class Call {
       const still = STILL[Math.min(this.stills, STILL.length - 1)]
       if (this.isSounding() || this.queue.length || this.isTheirs() || !(isRunning || this.work)) this.quietSince = now
       else if (isRunning ? this.run && now - this.quietSince > (this.run.spoke ? still : SLOW_MS) : now - this.quietSince > still) this.stillAtIt()
-      if (this.isLeaving && !this.run && !isRunning && !this.asking && !this.isSounding() && !this.queue.length && !this.making && !this.isTheirs()) return this.end('hung-up')
+      if (this.run || isRunning || this.asking || this.isSounding() || this.queue.length || this.making || this.isTheirs() || now < this.heldUntil) this.idleSince = now
+      else if (this.isLeaving ? now >= this.leaveAt : this.isCalledOff && now - this.idleSince > ENDS_MS) return this.end('hung-up')
       if (this.later.length) this.sayLater()
       if (now - this.lastSign > LEFT_MS) return this.end('silence', 'Nobody said anything for a while, so the call ended.')
       this.show()

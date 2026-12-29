@@ -388,6 +388,8 @@ assistants can read them.
 Event sources (new mail, new chat message) feed **watches** without calling the model unless a watch
 matches. When a source can't be looked at for an hour, its page says so and one chat hears it once. A watch ends only after a look
 later than its deadline, so what came while the Mac slept still counts; if igor can't look, its task is told that, not that nothing arrived.
+One thing can have two ids (Beeper's tools give a chat's short one, its messages the long one): an event has to carry every id a tool gives, or
+the watch is set, looks fine and never fires (`withLocalIds`).
 A recurring schedule skips a time while its last run still goes.
 
 ## Computer (`src/server/computer`, `computer/`)
@@ -486,8 +488,9 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 - **On the phone it only looks.** Its session has the tools that read, `send_to_user`, `hand_over` and `hang_up` (`inCalls`), and none of the
   computer's (Codex runs read-only: without a shell it could still patch files); its effort is low, whatever the agent's is. So nothing can
   be done twice, and the answer comes soon. The prompt is that of the chat, with `prompts/call-thread.md` for the rules and, in `<chat>`,
-  the end of the chat, what was handed over in earlier calls, and the watches (`chatBefore`). Of a long call the chat has only the end, so
-  what was settled before that has to be told by itself, or the next call asks again.
+  the end of the chat, what was handed over in earlier calls, what a turn that still goes on in the chat has written so far, and the
+  watches (`chatBefore`). Of a long call the chat has only the end, so what was settled before that has to be told by itself, or the next
+  call asks again.
 - **`hand_over`** writes to the main chat, as a message only the assistant reads (source `call`). It counts as asked for by the owner, so
   approvals are what they are for a written message, and their cards are in the chat. Not so when a turn that igor began after they hung
   up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. While the
@@ -514,7 +517,9 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   written, one thing at a time, and the assistant is told that it will be. An OK they gave meanwhile isn't asked for. What is with a helper
   by then, or waits for the owner's hands, isn't called done.
 - **`hang_up`** ends the call for them. `call.ts` waits until the goodbye was heard; a "bye" said back doesn't change that, anything else
-  they say does.
+  they say does, also when they said it before the call of `hang_up` but the assistant couldn't know of it yet. It is told then that the call goes on.
+  Whether it knew is a guess in places, and guessing wrong mustn't cost them a sentence: when in doubt the call stays open, and ends after 10 s in
+  which nobody says anything.
 - **The phone doesn't ring for its own call**: news of that chat waits until the call is over, and only what wasn't seen by then is news.
 - A call in which nothing was said leaves nothing. The owner's search leaves out what was said in calls; `recall` finds it.
 
@@ -531,7 +536,7 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 - **Talking over it** lowers the voice at once. It goes on after a nod, a cough or its own echo (`isNod`, `isSound`, `isEcho`), and stops at
   anything else. The next message then has a `context` with what the owner had heard of the answer, because the assistant wrote more than
   that. A turn that has used no tool yet is ended (`cutIn`); one that works goes on, and gets the message as a steer. "Stop" (`isStop`)
-  and the Stop button end a look of its own, but not what was handed over.
+  and the Stop button end a look of its own, but not what was handed over; what is just being handed over gets through first.
 - **No silence without a reason.** `prompts/call-thread.md` asks for short answers and a line before the
   first tool. When there is none, igor says what is being done, "One moment." after 4 s without a word, and "Still working on it." now and then.
 - **What is spoken** (`speech.ts`) is the message without what only works on a screen: Markdown, links, code. Sentences are made as the

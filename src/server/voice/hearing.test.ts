@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { afterEcho, isBye, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
+import { afterEcho, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
 
 const all = (fn: (t: string) => boolean, yes: string[], no: string[]) => {
   for (const t of yes) assert.equal(fn(t), true, t)
@@ -13,11 +13,50 @@ test('a word that ends something, and one that is part of a sentence', () => {
     ['Stop.', 'stop it', 'Okay, stop now please', 'No, stop!', 'stop stop', 'Cancel that.', 'Never mind.', "That's enough"],
     ['Stop the music at nine', 'Cancel my meeting', 'No.', '', "Don't stop", 'What stops there?'],
   )
+  all(isHush, ['Stop.', 'okay, stop now please', 'be quiet'], ['Cancel that.', 'No, cancel it.', 'never mind', 'stop everything'])
   all(isWait, ['Wait.', 'hold on', 'Hang on a second', 'One moment, please.', 'just a second'], ['Wait for Ana', 'the second one', '', 'Hold on to it'])
 })
 
 test('a goodbye, and one that has more to it', () => {
-  all(isBye, ['Bye!', 'Okay, bye bye.', 'Thanks, talk to you later', 'Good night, igor'], ['Bye, and book the table', 'See if there is a later one', 'wait', ''])
+  all(
+    isBye,
+    [
+      'Bye!',
+      'Okay, bye bye.',
+      'Thanks, talk to you later',
+      'Good night, igor',
+      'You too, take care',
+      'bye for now',
+      'That’s all, bye',
+      'bye Ada',
+      'have a nice day',
+      'okay thanks, see you on Friday then',
+      'thanks for everything and bye',
+      'yes, thank you',
+      'You have a good day too',
+      'see you tomorrow evening',
+      'Later!',
+      'night night',
+      'great talk, bye',
+      'Good night to you too',
+    ],
+    [
+      'Bye, and book the table',
+      'See if there is a later one',
+      'wait',
+      '',
+      'okay',
+      'bye wait',
+      'thanks, one for tomorrow',
+      'say bye to Ana',
+      'Thank you, Friday',
+      'Thanks, tomorrow then.',
+      'Thanks, both',
+      'Thanks. And for tomorrow.',
+      'okay thanks, and then',
+      'thanks and',
+    ],
+  )
 })
 
 test('sounds and nods', () => {

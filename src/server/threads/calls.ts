@@ -8,6 +8,7 @@ import type { Services } from '../services'
 import { schedulerStore } from '../scheduler/scheduler'
 import { shortDay, localParts } from '../scheduler/time'
 import { USER_SOURCES } from '../tools/types'
+import { isStop } from '../voice/hearing'
 import { oneSaid } from './quoted'
 import { clip, visibleText } from './visible'
 
@@ -25,6 +26,9 @@ const NOTHING: Told = { text: '', undo() {} }
 const MOST = 8_000
 /** of the chat, for a call that begins */
 const BEFORE = 20_000
+const STOPS = ' [igor: maybe the answer to what you had just asked, maybe only about the talking or the call. It doesn’t say by itself that any work was stopped]'
+/** of what a turn wrote that still goes on */
+const UNDER_WAY = 4_000
 /** of what was handed over in calls: so many, from so long ago, and so much of each */
 const HANDED = { count: 24, ms: 3 * 24 * 60 * 60_000, chars: 300, all: 8_000 }
 
@@ -54,7 +58,10 @@ function linesOfCalls(s: Threads, mainThreadId: string, after: string): { lines:
     )
     .all(mainThreadId, after) as { id: string }[]
   const all = rows.map((r) => s.threads.findMessage(r.id)!)
-  return { lines: all.flatMap((m) => (said(m) ? [`(${when(m.createdAt)}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}`] : [])), at: all.at(-1)?.createdAt ?? after }
+  return {
+    lines: all.flatMap((m) => (said(m) ? [`(${when(m.createdAt)}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}${m.role === 'user' && isStop(said(m)) ? STOPS : ''}`] : [])),
+    at: all.at(-1)?.createdAt ?? after,
+  }
 }
 
 /** For a turn in the main chat: what was said in its calls since the one before. `isOn`: there is one now */
@@ -79,7 +86,26 @@ export function chatBefore(s: Threads, mainThreadId: string, callThreadId: strin
     all.map((m) => `(${when(m.at)}) ${m.isCall ? '' : m.role === 'user' ? 'Them: ' : 'You: '}${m.isCall ? m.text : oneSaid(m.text)}`),
     BEFORE,
   ).join('\n\n')
-  return [chat, settled(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
+  return [chat, settled(mainThreadId), underWay(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
+}
+
+/** What the turn that goes on in the chat has written so far: it's a message there only once that is over, and that can take an hour. Not one that igor began: that is private. */
+function underWay(mainThreadId: string): string {
+  const rows = getDb()
+    .prepare(
+      `SELECT MIN(e.created_at) AS at, group_concat(json_extract(e.data, '$.delta'), '') AS text
+        FROM (SELECT * FROM event WHERE thread_id = ? AND type = 'TEXT_MESSAGE_CONTENT' ORDER BY seq) e JOIN run r ON r.id = e.run_id
+        WHERE r.status = 'running' AND r.trigger IN (${[...USER_SOURCES].map((x) => `'${x}'`).join(', ')}) AND json_extract(e.data, '$.subagentRunId') IS NULL
+        GROUP BY json_extract(e.data, '$.messageId') ORDER BY MIN(e.seq)`,
+    )
+    .all(mainThreadId) as { at: string; text: string }[]
+  const lines = rows.flatMap((r) => (r.text.trim() ? [`(${when(r.at)}) ${oneSaid(clip(r.text.trim(), 1_000))}`] : []))
+  return lines.length
+    ? [
+        '[igor · what you wrote so far in the turn that goes on in your chat; they may not have read or heard it. When that is news to them it comes by itself, so say it only when they ask, or before you ask them about it]',
+        ...lastOf(lines, UNDER_WAY),
+      ].join('\n')
+    : ''
 }
 
 /** begun: a turn has it. Nothing: it waits, or that turn is over and went well */
