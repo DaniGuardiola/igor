@@ -229,7 +229,8 @@ interface BeeperMessage {
 }
 interface SearchPage {
   items: BeeperMessage[]
-  chats?: Record<string, { title?: string; type?: string; network?: string }>
+  /** `localChatID`: the short one its tools give for the same chat, "12" */
+  chats?: Record<string, { title?: string; type?: string; network?: string; localChatID?: string | null }>
   hasMore?: boolean
   oldestCursor?: string | null
 }
@@ -271,6 +272,7 @@ export function newMessageEvents(page: SearchPage, seen: Set<string>, sinceMs: n
       data: {
         messageId: m.id,
         chatId: m.chatID,
+        localChatId: chat?.localChatID ?? null,
         chatName,
         chatType: chat?.type ?? null,
         network: chat?.network ?? null,
@@ -367,6 +369,34 @@ function nextTo(oldestMs: number, prevToMs: number): string | null {
   return null
 }
 
+/** The short ids of chats (none: it has none), and how many polls in a row couldn't ask for one. */
+export interface LocalIds {
+  known: Map<string, string | null>
+  failed: number
+}
+/**
+ * Watches are set with the id an assistant was given, and that's mostly the short one: a page without it asks for it, once for each chat.
+ * When that fails, so does the poll, and the next one reads the same messages: without the id a watch would miss them for good. But not
+ * for ever, because the other watches wait, too. Exported for tests.
+ */
+export async function withLocalIds(page: SearchPage, ids: LocalIds, ask: (chatID: string) => Promise<{ localChatID?: string | null }>): Promise<SearchPage> {
+  const all = [...new Set((page.items ?? []).map((m) => m.chatID))]
+  for (const id of all) {
+    const local = page.chats?.[id]?.localChatID
+    if (local) ids.known.set(id, String(local))
+  }
+  const asked = await Promise.allSettled(all.filter((id) => !ids.known.has(id)).map(async (id) => ids.known.set(id, (await ask(id)).localChatID?.toString() ?? null)))
+  const no = asked.find((r) => r.status === 'rejected')
+  if (no && ids.failed < 2) {
+    ids.failed++
+    throw no.reason
+  }
+  if (!no && asked.length) ids.failed = 0
+  return { ...page, chats: { ...page.chats, ...Object.fromEntries(all.map((id) => [id, { ...page.chats?.[id], localChatID: ids.known.get(id) ?? null }])) } }
+}
+/** another Beeper, or another account in it, counts anew */
+let localIds: LocalIds & { of: string } = { of: '', known: new Map(), failed: 0 }
+
 async function pollBeeper(emit: (e: ConnectorEvent) => void, signal: AbortSignal) {
   const token = savedToken()
   // the check before each poll found it
@@ -378,7 +408,10 @@ async function pollBeeper(emit: (e: ConnectorEvent) => void, signal: AbortSignal
     kvSet(CHECKPOINT_KEY, { since: new Date(now).toISOString(), seen: [] })
     return
   }
-  const next = await pollMessages(cp, now, (q) => call<SearchPage>(at, token, `/v1/messages/search?${q}`, { timeoutMs: 15_000, signal }), emit)
+  if (localIds.of !== token) localIds = { of: token, known: new Map(), failed: 0 }
+  const fetchPage = async (q: URLSearchParams) =>
+    withLocalIds(await call<SearchPage>(at, token, `/v1/messages/search?${q}`, { timeoutMs: 15_000, signal }), localIds, (id) => call(at, token, `/v1/chats/${encodeURIComponent(id)}`, { signal }))
+  const next = await pollMessages(cp, now, fetchPage, emit)
   kvSet(CHECKPOINT_KEY, next)
 }
 

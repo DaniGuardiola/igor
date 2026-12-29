@@ -54,12 +54,12 @@
     "match": {
       "chat": {
         "in": ["chatName", "chatId"],
-        "help": "chat name (or chat id), e.g. \"Mum\""
+        "help": "chat name, e.g. \"Mum\"; an id goes in chatId"
       },
       "chatId": {
-        "in": ["chatId"],
+        "in": ["chatId", "localChatId"],
         "exact": true,
-        "help": "exact chat id from beeper_search_chats"
+        "help": "exact chat id, as any of its tools gives it"
       },
       "sender": {
         "in": ["senderName", "senderId"],

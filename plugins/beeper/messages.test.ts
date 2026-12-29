@@ -4,7 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { ConnectorEvent } from '@server/services'
-import { copyDownload, newMessageEvents, pollMessages, type BeeperCheckpoint, type BeeperSearchPage } from '.'
+import { matches } from '@server/scheduler/match'
+import manifest from './igor.json'
+import { copyDownload, newMessageEvents, pollMessages, withLocalIds, type BeeperCheckpoint, type BeeperSearchPage } from '.'
 
 test('beeper events skip own, deleted, reactions, seen and old messages', () => {
   const since = Date.parse('2026-12-06T10:00:00Z')
@@ -28,6 +30,50 @@ test('beeper events skip own, deleted, reactions, seen and old messages', () => 
   assert.equal(evs[0].data.chatName, 'Mum')
   assert.equal(evs[1].summary, 'Message from Pablo in Family: [image]')
   assert.equal((evs[1].data.attachments as unknown[]).length, 1)
+})
+
+test('a watch finds its chat by either of its two ids, also when the page has only the long one', async () => {
+  const long = '!abc:beeper.local'
+  const item = { id: '1', chatID: long, senderName: 'Mum', timestamp: '2026-12-06T10:05:00Z', type: 'TEXT', text: 'Yes!' }
+  const spec = manifest.watch as Parameters<typeof matches>[0]
+  const ids = { known: new Map<string, string | null>(), failed: 0 }
+  let asked = 0
+  const ask = async () => (asked++, { localChatID: '12' })
+  for (const page of [{ items: [item], chats: { [long]: { title: 'Mum', type: 'single' } } }, { items: [item], chats: { [long]: { title: 'Mum', localChatID: '12' } } }, { items: [item] }]) {
+    const [e] = newMessageEvents(await withLocalIds(page, ids, ask), new Set(), 0)
+    for (const chatId of ['12', long]) assert.ok(matches(spec, { chatId, sender: 'Mum' }, e))
+    for (const match of [{ chatId: '1' }, { chatId: '123' }, { chat: '12' }]) assert.ok(!matches(spec, match, e))
+  }
+  assert.equal(asked, 1, 'asked once for a chat')
+})
+
+test('the short id of a chat can’t be asked for just now: its message comes with the next poll, and after a few of them without it', async () => {
+  const now = Date.parse('2026-12-06T10:06:00Z')
+  const items = [{ id: '1', chatID: '!abc:beeper.local', senderName: 'Mum', timestamp: '2026-12-06T10:05:00Z', type: 'TEXT', text: 'Yes!' }]
+  for (const works of [2, 99]) {
+    const ids = { known: new Map<string, string | null>(), failed: 0 }
+    const got: ConnectorEvent[] = []
+    let cp: BeeperCheckpoint = { since: '2026-12-06T10:04:00Z', seen: [] }
+    let polls = 0
+    const ask = async () => {
+      if (polls < works) throw new Error('not now')
+      return { localChatID: '12' }
+    }
+    while (polls < 4) {
+      polls++
+      cp = await pollMessages(
+        cp,
+        now,
+        (_q) => withLocalIds({ items }, ids, ask),
+        (e) => got.push(e),
+      ).catch(() => cp)
+      if (polls < works && polls < 3) assert.equal(got.length, 0)
+    }
+    assert.deepEqual(
+      got.map((e) => e.data.localChatId),
+      [works === 2 ? '12' : null],
+    )
+  }
 })
 
 test('beeper downloads are copied into igor files', () => {
