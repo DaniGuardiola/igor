@@ -10,10 +10,17 @@ const MAX_WORDS = 12
 export const IS_VISIBLE = `EXISTS (SELECT 1 FROM json_each(m.parts) p WHERE p.value ->> '$.type' IN ('file', 'action')
   OR (p.value ->> '$.type' = 'text' AND p.value ->> '$.private' IS NULL AND trim(p.value ->> '$.text') <> ''))`
 
-/** SQL: `m` is only a card (not one that asks for a hand), and the turn it's from said something with it: that is what counts */
-export const IS_CARD_OF = `(m.role = 'assistant' AND m.run_id IS NOT NULL AND m.parts ->> '$[0].type' = 'action' AND m.parts NOT LIKE '%"action":"take_over"%' AND json_array_length(m.parts) = 1
+/**
+ * SQL: `m` is only a card (not one that asks for a hand), and the turn it's from said something with it: that is what counts.
+ * Not what the owner had seen by then (`readAt`, SQL as well), or what was said before they wrote again.
+ */
+export const isCardOf = (
+  readAt = `''`,
+) => `(m.role = 'assistant' AND m.run_id IS NOT NULL AND m.parts ->> '$[0].type' = 'action' AND m.parts NOT LIKE '%"action":"take_over"%' AND json_array_length(m.parts) = 1
   AND EXISTS (SELECT 1 FROM message o, json_each(o.parts) q WHERE o.thread_id = m.thread_id AND o.run_id = m.run_id AND o.role = 'assistant'
-    AND q.value ->> '$.type' = 'text' AND q.value ->> '$.private' IS NULL))`
+    AND q.value ->> '$.type' = 'text' AND q.value ->> '$.private' IS NULL AND o.created_at > ${readAt}
+    AND NOT EXISTS (SELECT 1 FROM message u WHERE u.thread_id = m.thread_id AND u.role = 'user' AND u.source IN ('web', 'matrix')
+      AND u.created_at > min(o.created_at, m.created_at) AND u.created_at < max(o.created_at, m.created_at))))`
 
 export const visibleText = (parts: MessagePart[]): string => parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 

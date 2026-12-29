@@ -9,7 +9,7 @@ import { ownerTimezone } from '../owner'
 import { schedulerStore } from '../scheduler/scheduler'
 import { parseLocalTime } from '../scheduler/time'
 import type { Services } from '../services'
-import { IS_CARD_OF, IS_VISIBLE, oneLine } from '../threads/visible'
+import { isCardOf, IS_VISIBLE, oneLine } from '../threads/visible'
 
 const KEEP = 20
 const LENGTH = 300
@@ -43,7 +43,7 @@ function unread(answers: boolean): Row[] {
     .prepare(
       `SELECT m.id, t.agent_id, m.role, m.parts, r.error, m.created_at
          FROM thread t JOIN message m ON m.thread_id = t.id LEFT JOIN run r ON r.id = m.run_id
-        WHERE t.kind = 'main' AND ${IS_NEWS} AND m.created_at > COALESCE(t.read_at, '') AND ${IS_VISIBLE} AND NOT ${IS_CARD_OF} AND ${answers ? `m.role <> 'user'` : UNASKED}
+        WHERE t.kind = 'main' AND ${IS_NEWS} AND m.created_at > COALESCE(t.read_at, '') AND ${IS_VISIBLE} AND NOT ${isCardOf(`COALESCE(t.read_at, '')`)} AND ${answers ? `m.role <> 'user'` : UNASKED}
         ORDER BY m.created_at DESC LIMIT 200`,
     )
     .all() as unknown as Row[]

@@ -125,7 +125,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'say_in_call',
       origin: 'igor',
       effect: 'external',
-      description: `While you're on the phone with ${owner}: say something to them in the call, from the work you do here. It's read aloud as soon as nobody speaks. If they've hung up, it goes in the chat instead.`,
+      description: `While you're on the phone with ${owner}: say something to them in the call, from the work you do here. It's read aloud as soon as nobody speaks. If they've hung up, it goes in the chat instead. Only for what was handed over from the call: in any other turn, what you send with send_to_user is read to them in the call by itself, so don't say it, too.`,
       inputSchema: {
         type: 'object',
         properties: { text: { type: 'string', description: 'One to three short spoken sentences. No lists, links or code.' } },

@@ -6,13 +6,14 @@ import { emptyThread, threadReducer } from '@shared/thread-reducer'
 import type { Message, ThreadEvent } from '@shared/types'
 import { getDb, kvDelete } from '../db'
 import type { FakeStep, FakeTurn } from './fake-brain'
+import { waiting } from '../http/news'
 import { selfTools } from '../tools/self-tools'
 import { nudgeText, toolsOnly } from './conversation'
 
 const isNudge = (t: FakeTurn) => t.input.text.includes(nudgeText())
 const words = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : []))
 
-async function chat(script: (t: FakeTurn) => FakeStep[], o: { openDelayMs?: number } = {}) {
+async function chat(script: (t: FakeTurn) => FakeStep[], o: { openDelayMs?: number; answerSteers?: boolean } = {}) {
   const k = makeServices({ brain: { script, ...o } })
   const agent = await newAgent(k.s)
   const id = agent.mainThreadId
@@ -225,6 +226,15 @@ test('it had told them, and only the reminder breaks off: the turn is done, and 
   }
 })
 
+test('… also when what they had was a card', async () => {
+  const k = await chat((t) => (isNudge(t) ? [fails] : [{ tool: 'show_action', args: { action: 'open_settings', title: 'Open settings' } }, { text: 'It is up.' }]))
+  k.s.tools.addProvider('self', (agent) => selfTools(k.s, agent))
+  await k.post('Where do I change it?')
+  await k.quiet(2)
+  assert.deepEqual([problems(k), statuses(k.id)], [0, ['done']])
+  await k.dispose()
+})
+
 test('background work that is through isn’t called unfinished because the reminder breaks off', async () => {
   const k = await chat((t) => (isNudge(t) ? [fails] : [{ text: 'All is watered.' }]))
   const task = await k.conversation.startTask(k.agent.id, { title: 'Water', task: 'water', from: { kind: 'schedule', id: null } })
@@ -269,6 +279,27 @@ test('an answer with a card is one thing that is new, and its words are the last
   await k.post('And that?')
   await k.quiet(2)
   assert.deepEqual([now().unread, now().last?.text], [1, 'Open settings'])
+  await k.dispose()
+})
+
+test('a card after what they have read, or for a second thing they asked in the same turn, is new', async () => {
+  const card = { tool: 'show_action', args: { action: 'open_settings', title: 'Open settings' } }
+  const k = await chat(() => [{ tool: 'send_to_user', args: { text: 'It is ten.' } }, { wait: 200 }, card], { answerSteers: false })
+  k.s.tools.addProvider('self', (agent) => selfTools(k.s, agent))
+  const now = () => k.s.threads.get(k.id)!
+  const news = () => waiting(k.s, { answers: true }).filter((m) => m.agent.mainThreadId === k.id).length
+  for (const again of [false, true]) {
+    await k.post('What time is it?')
+    await waitFor(() => now().last?.text === 'It is ten.' && now().unread === 1)
+    await sleep(5)
+    if (again) await k.post('And open my settings')
+    else k.s.threads.markRead(k.id, new Date().toISOString())
+    await waitFor(() => !k.conversation.isRunning(k.id))
+    // (who writes has read what is there)
+    assert.deepEqual([now().unread, news(), now().last?.text], [1, 1, again ? 'Open settings' : 'It is ten.'])
+    k.s.threads.markRead(k.id, new Date().toISOString())
+    await sleep(5)
+  }
   await k.dispose()
 })
 

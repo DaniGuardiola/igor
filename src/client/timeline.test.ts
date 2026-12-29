@@ -304,6 +304,18 @@ const look = (s: ThreadState, over?: Parameters<typeof buildTimeline>[1]) =>
     return [...words, ...i.approvals.map(() => '(ok)'), ...(i.outcome ? ['(stopped)'] : []), ...(i.typing ? ['…'] : [])]
   })
 
+test('texting: what other work sends into a turn doesn’t end its dots; what it sends itself does', () => {
+  const dots = (runId: string) =>
+    look(
+      state({
+        messages: [msg('u1', 'user', 0), said('d1', 'assistant', 1, runId, text('Bins out.'))],
+        running: true,
+        live: { runId: 'r1', status: 'running', startedAt: at(0), parts: [tool('bash', 'running'), came('d1')], open: null },
+      }),
+    ).includes('…')
+  assert.deepEqual([dots('task'), dots('r1')], [true, false])
+})
+
 test('texting: an OK stands above what it led to, while the turn goes on and after', () => {
   const sent = said('d1', 'assistant', 3, null, text('Mail sent.'))
   const parts = [tool('mail_send'), came('d1')]

@@ -814,7 +814,6 @@ export class Call {
       if (ev.type === 'TEXT_MESSAGE_CONTENT') this.work.noted = true
       else if (ev.type === 'TOOL_CALL_START') {
         const name = cleanToolName(String(ev.toolCallName ?? ''))
-        if (name === 'send_to_user' || name === 'say_in_call') this.work.noted = false
         if (name === 'send_to_user') this.work.sent = true
         else if (name === 'computer_request_human') this.work.goesOn = 'hands'
         else if (name === 'delegate') this.work.goesOn ??= 'longer'
@@ -832,7 +831,7 @@ export class Call {
     if (this.run) this.run.isWorkOver = true
     this.approval = null
     if (status === 'error') this.outcome(LINES.wrong)
-    else if (status === 'done' && !work.said) this.outcome(work.goesOn ? LINES[work.goesOn] : work.noted ? LINES.over : work.sent ? LINES.inChat : LINES.done)
+    else if (status === 'done' && !work.said) this.outcome(work.goesOn ? LINES[work.goesOn] : work.sent ? LINES.inChat : work.noted ? LINES.over : LINES.done)
   }
 
   /** Any work of the assistant's can ask, a schedule's, too: told once. What they wait for themselves only waits for its own. */

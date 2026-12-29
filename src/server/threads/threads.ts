@@ -10,7 +10,7 @@ import { ReactionError, type Services, type ThreadsService } from '../services'
 import { bus } from '../bus'
 import { getDb, now, tx } from '../db'
 import { logger } from '../log'
-import { excerpt, IS_CARD_OF, IS_VISIBLE, oneLine, REF, searchQuery, searchText, searchWords } from './visible'
+import { excerpt, isCardOf, IS_VISIBLE, oneLine, REF, searchQuery, searchText, searchWords } from './visible'
 
 const log = logger('threads')
 
@@ -221,7 +221,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     (
       db()
         .prepare(
-          `SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ? AND m.created_at > ? AND (m.role = 'assistant' OR ${NEWS}) AND ${IS_VISIBLE} AND NOT ${IS_CARD_OF} LIMIT ${MANY})`,
+          `SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ?1 AND m.created_at > ?2 AND (m.role = 'assistant' OR ${NEWS}) AND ${IS_VISIBLE} AND NOT ${isCardOf('?2')} LIMIT ${MANY})`,
         )
         .get(threadId, readAt ?? '') as { n: number }
     ).n
@@ -233,7 +233,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     const row = db()
       .prepare(
         `SELECT m.role, m.parts, m.created_at FROM message m
-          WHERE m.thread_id = ? AND (m.role = 'assistant' OR ${PROBLEM} OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE} AND NOT ${IS_CARD_OF}
+          WHERE m.thread_id = ? AND (m.role = 'assistant' OR ${PROBLEM} OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE} AND NOT ${isCardOf()}
           ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`,
       )
       .get(threadId) as Pick<MessageRow, 'role' | 'parts' | 'created_at'> | undefined

@@ -113,6 +113,8 @@ interface LiveRun {
   noted: boolean
   /** something came into it after it began, or was reminded: what it sends then may still be the answer to what was before */
   asked: boolean
+  /** they got a card of it */
+  hasCard: boolean
   /** where it told them something */
   inChat: boolean
   inCall: boolean
@@ -1045,6 +1047,7 @@ export function createConversation(
       wrote: false,
       noted: false,
       asked: false,
+      hasCard: false,
       inChat: false,
       inCall: false,
       interrupted: false,
@@ -1105,6 +1108,7 @@ export function createConversation(
     fold.onAction = (toolCallId, part) => {
       if (thread.kind !== 'main') return custom(thread.id, runId, IgorEvent.action, { runId, toolCallId, part })
       deliver(thread.id, { role: 'assistant', parts: [part], source: trigger, runId, push: true })
+      live.hasCard = true
     }
     let status: 'done' | 'error' | 'interrupted' = 'done'
     let error: string | null = null
@@ -1194,7 +1198,7 @@ export function createConversation(
           reminded = live.steered.length
           settleReactions(thread.id, true)
           /** Its turn is over, and went well. That it can't be asked is only worth telling when they still wait for something. */
-          const isOver = () => !live.asked && (live.sent || !isTheirs(live))
+          const isOver = () => !live.asked && (live.sent || live.hasCard || !isTheirs(live))
           const wasAsked = live.asked
           live.wrote = live.noted = live.asked = false
           let problem = ''

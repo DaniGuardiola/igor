@@ -290,9 +290,11 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     const runs = live.status === 'running' && !quiet
     const list = cut(quiet ? parts.filter((p) => p.type !== 'thinking') : parts, byId)
     const tail = list.at(-1)!.parts.at(-1)
+    /** it sent that itself; other work's messages come into the turn, too */
+    const isMineNow = (m?: Message) => m?.role === 'assistant' && m.runId === live.runId
     /** a line about what it does stands under it */
     const last = live.parts.findLast((p) => !(p.type === 'text' && p.private))
-    const hasSaid = !(writes && last === live.parts.at(-1)) && !!last && (isWords(last) || (last.type === 'interjection' && byId.get(last.messageId)?.role === 'assistant'))
+    const hasSaid = !(writes && last === live.parts.at(-1)) && !!last && (isWords(last) || (last.type === 'interjection' && isMineNow(byId.get(last.messageId))))
     const isWorking = runs && showsWork && !waits.length && (tail ? tail.type === 'text' && (writes || !!s.activity) : !hasSaid)
     // of texting: dots, where the next words will be, but not right after it said something
     const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)

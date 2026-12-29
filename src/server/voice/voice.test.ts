@@ -265,6 +265,19 @@ test('work that only wrote a note for itself isn’t called done', async () => {
   await c.closed
 })
 
+test('work that sent something and then wrote a note: they hear that it’s in the chat', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = () => [{ say: 'On it.' }, hand('Send the list')]
+  inChat = () => [{ say: 'Milk, eggs, bread' }, { text: 'Sent the list.' }]
+  const c = await dial(mainThreadId)
+  await c.say('send me the list')
+  await waitFor(() => engines[0].spoke.length > 1, 3000, 'how it went')
+  assert.match(engines[0].spoke.slice(1).join(' '), /in the chat/)
+  c.send({ type: 'end' })
+  await c.closed
+})
+
 test('hung up before a result was heard: it’s in the chat, to read, and is news', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
