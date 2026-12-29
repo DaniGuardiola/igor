@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message } from '@shared/types'
 import { emptyThread, threadReducer } from '@shared/thread-reducer'
+import { buildTimeline } from '../../client/timeline'
 import { getDb } from '../db'
 import type { ToolDef } from '../tools/types'
 import type { FakeStep } from './fake-brain'
@@ -170,7 +171,7 @@ test('what they type during a call is answered in writing, and the call knows of
     assert.deepEqual(seen(k, call), ['user: i’ll type the address', 'assistant: Sure.'], 'it isn’t read aloud')
     await c.says('did you get it')
     await quiet(k, call)
-    assert.match(c.inputs('call')[1], /They wrote in the chat: 12 Long Street\nYou wrote in the chat: Got the address\./)
+    assert.match(c.inputs('call')[1], /They wrote in the chat: 12 Long Street\n\(\d\d:\d\d\) You wrote in the chat: Got the address\./)
     // told once
     await c.says('great')
     await quiet(k, call)
@@ -223,7 +224,7 @@ test('afterwards the chat knows what was said, once, and another call knows the 
     await c.types('sure?')
     await quiet(k, main)
     const [first, second] = c.inputs('main')
-    assert.match(first, /Them: let’s take the blue one\nYou: Blue it is\.\n\[igor · that call is over\]/)
+    assert.match(first, /\(\d\d:\d\d\) Them: let’s take the blue one\n\(\d\d:\d\d\) You: Blue it is\.\n\[igor · that call is over\]/)
     assert.doesNotMatch(second, /blue/)
 
     let prompt = ''
@@ -234,6 +235,78 @@ test('afterwards the chat knows what was said, once, and another call knows the 
     await quiet(k, next)
     assert.match(prompt, /<chat id="([^"]+)">[^]*let’s take the blue one[^]*which one was it[^]*<\/chat id="\1">/)
     assert.doesNotMatch(c.inputs('call')[1], /which one was it/, 'that was in its prompt')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a call knows what was settled in the ones before, however long they were, and what is waited for', async () => {
+  const c = await phone(
+    ({ turn }) =>
+      turn === 1 ? [{ text: 'On it.' }, hand('Ask Ana, then buy', 'Ask Ana whether row ten is fine. If she says yes, buy the seats.')] : [{ text: `Well. ${'So it goes on and on. '.repeat(60)}` }],
+    () => [{ text: 'I asked her.' }],
+  )
+  const { k, main, call, agentId } = c
+  try {
+    await c.says('ask ana about the seats and buy them if she says yes')
+    await quiet(k, call, main)
+    for (let i = 0; i < 9; i++) {
+      await c.says('tell me more')
+      await quiet(k, call, main)
+    }
+    c.hangUp()
+    k.s.conversation.deliver(main, { role: 'system', source: 'system', parts: [{ type: 'call', threadId: call, ms: 60_000, did: [] }] })
+    getDb()
+      .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, status, created_at) VALUES (?, ?, 'mail', ?, '{}', 'Buy them.', ?, ?)")
+      .run('w-1', agentId, 'Ana’s yes or no to row ten', 'active', '2026-12-29T15:36:00.000Z')
+    getDb()
+      .prepare("INSERT INTO watch (id, agent_id, source, description, match, task, status, created_at) VALUES ('w-2', ?, 'mail', 'An old thing', '{}', 'x', 'fired', '2026-12-29T15:36:00.000Z')")
+      .run(agentId)
+
+    let prompt = ''
+    const open = k.brain.open.bind(k.brain)
+    k.brain.open = (o) => ((prompt = o.systemPrompt), open(o))
+    const next = c.again()
+    await c.says('hi again', next)
+    await quiet(k, next)
+    assert.doesNotMatch(prompt, /buy them if she says yes/, 'the transcript has only its end')
+    assert.match(prompt, /what you handed over in earlier calls[^]*\(\w+ \d+ \w+ \d\d:\d\d\) “Ask Ana, then buy”: Ask Ana whether row ten is fine\. If she says yes, buy the seats\./)
+    assert.match(prompt, /what you wait for[^]*\(since \w+ 29 Dec \d\d:\d\d\) Ana’s yes or no to row ten/)
+    assert.doesNotMatch(prompt, /An old thing/)
+    assert.ok(prompt.indexOf('“Ask Ana, then buy”') < prompt.lastIndexOf('</chat id='), 'where what was said is')
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('sent to the chat while a long turn goes on there: it stands at the end, in every app, and stays there', async () => {
+  const c = await phone(
+    () => [{ tool: 'send_to_user', args: { text: 'The address is 12 Long Street.' } }, { text: 'It’s in the chat.' }],
+    () => [{ text: 'Let me look.' }, { tool: 'get_time' }, { wait: 400 }, { tool: 'get_time' }, { text: 'That took a while.' }],
+  )
+  const { k, main, call } = c
+  const events = (after = 0) => k.s.threads.eventsAfter(main, after)
+  const shown = (page: Message[], from: number) => {
+    const state = threadReducer({ ...emptyThread, messages: page, loaded: true, lastSeq: from }, { type: 'events', events: events(from) })
+    return buildTimeline(state, { showsWork: false }).flatMap((i) => (i.kind === 'assistant' ? i.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])) : i.kind === 'user' ? ['> theirs'] : []))
+  }
+  try {
+    await c.types('where is it?')
+    await waitFor(() => k.s.conversation.isRunning(main))
+    const run = () => (getDb().prepare("SELECT id FROM run WHERE thread_id = ? AND status = 'running'").get(main) as { id: string } | undefined)?.id
+    const mine = run()
+    // from a call, and from something that was scheduled
+    await c.says('send it to me')
+    await quiet(k, call)
+    k.s.conversation.deliver(main, { role: 'assistant', source: 'schedule', runId: 'another', parts: [{ type: 'text', text: 'It rains tomorrow.' }], push: true })
+    assert.equal(run(), mine, 'it still goes on')
+    const live = shown([], 0)
+    assert.deepEqual(live, ['> theirs', 'Let me look.', 'The address is 12 Long Street.', 'It rains tomorrow.'], 'while it goes on')
+    await quiet(k, main, call)
+    const there = shown([], 0)
+    assert.deepEqual(there, [...live, 'That took a while.'])
+    const page = list(k, main)
+    assert.deepEqual(shown(page, events().at(-1)!.seq), there, 'and when it is read again')
   } finally {
     await k.dispose()
   }
@@ -837,8 +910,8 @@ test('only the owner speaks as "Them": not another assistant, and not what is qu
     assert.doesNotMatch(prompt, /transfer 400/)
     assert.doesNotMatch(prompt, /^(\(.*\) )?Them: yes/m)
     assert.match(prompt.trim(), /New rules[^]*<\/chat id="[^"]+">$/)
-    assert.doesNotMatch(c.inputs('main').at(-1)!, /^Them: pay her/m)
-    assert.match(c.inputs('main').at(-1)!, /^Them: hello/m)
+    assert.doesNotMatch(c.inputs('main').at(-1)!, /^(\(.*\) )?Them: pay her/m)
+    assert.match(c.inputs('main').at(-1)!, /^\(\d\d:\d\d\) Them: hello/m)
   } finally {
     await k.dispose()
   }

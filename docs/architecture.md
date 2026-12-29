@@ -158,7 +158,8 @@ boo.igor.server.plist       igor's launchd job, while it doesn't start at login
   - `taskId` is the task whose run sent it into the chat (not stored: the run knows its thread).
   - What the owner or another assistant writes while a turn streams leaves an `interjection` part where it came, and goes
     into that turn (`steer`), one message at a time. One that is refused, or taken by a turn that then fails, waits for the
-    next turn, in the order it was written.
+    next turn, in the order it was written. What the assistant sends there from elsewhere meanwhile (a call, a schedule) leaves one, too: on its
+    own it would stand above all of that turn.
   - A `reply` part, always the first, is the message it answers: its id, whose it is and how it begins. A `reaction` part is an
     emoji of the other side's. A turn can say several things, each in a bubble of its own (on Matrix too): an assistant's text is stored as
     one part per paragraph, a list, code or what a line ending in ":" leads into staying whole (`shared/pieces.ts`). The
@@ -484,8 +485,9 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 
 - **On the phone it only looks.** Its session has the tools that read, `send_to_user` and `hand_over` (`inCalls`), and none of the
   computer's (Codex runs read-only: without a shell it could still patch files); its effort is low, whatever the agent's is. So nothing can
-  be done twice, and the answer comes soon. The prompt is that of the chat, with `prompts/call-thread.md` for the rules and the end of the
-  chat in `<chat>`.
+  be done twice, and the answer comes soon. The prompt is that of the chat, with `prompts/call-thread.md` for the rules and, in `<chat>`,
+  the end of the chat, what was handed over in earlier calls, and the watches (`chatBefore`). Of a long call the chat has only the end, so
+  what was settled before that has to be told by itself, or the next call asks again.
 - **`hand_over`** writes to the main chat, as a message only the assistant reads (source `call`). It counts as asked for by the owner, so
   approvals are what they are for a written message, and their cards are in the chat. Not so when a turn that igor began after they hung
   up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. While the
@@ -532,7 +534,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 - **Ahead of the first word**: a call opens its session and that of the chat, and starts their brains' processes (`BrainSession.warm`).
 - **The line** is a WebSocket (`/api/voice/call`), let in like a request: a key or Access, igor's own origin, not a removed phone. One
   call at a time, the latest wins. A call outlives its line (`voice.ts`, `Talk`): when that breaks, the call waits 20 s for the device that
-  has it to dial again, and says then what wasn't heard. A device that dials by itself never begins a call nor takes one from another. igor
+  has it to dial again. What was being said goes on a second or two before where it was, in audio that was kept (`Call.goOn`): `start` has
+  `played`, how far the device was, because a line can be dead for seconds while what is still there plays on. A device that dials by itself never begins a call nor takes one from another. igor
   says `alive` every 5 s, because a dead line can look like a quiet one. Up goes 16 kHz audio and how far the device
   has played; down 24 kHz audio, one clip a sentence.
 - **Devices** (`src/client/call.ts`, the state for both) differ only in their `CallLine`: the browser and the Mac app with Web Audio

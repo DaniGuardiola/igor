@@ -1,22 +1,34 @@
 import type { Message } from '@shared/types'
+import { ownerTimezone } from '../owner'
+import { localParts } from '../scheduler/time'
 import type { ThreadsService } from '../services'
 import { oneSaid } from '../threads/quoted'
 
 const LIMIT = 30
+/** what was handed over is in between, and not part of this */
+const FOR_CALL = 100
 /** a conversation that got too long starts over with this: one long message must not fill it again */
 const MAX_CHARS = 4000
 /** of a call, its end */
-const CALL = 60
+const CALL = 120
+/** … for the next one: what they had settled in it is most of what matters there */
+const MAX_CALL = 8000
 
 type Threads = Pick<ThreadsService, 'messages'>
 
 const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' ')
 
 /** What was said in a call, as the chat it was in remembers it. */
-function said(threads: Threads, callThreadId: string): string {
-  const lines = threads.messages(callThreadId, { limit: CALL }).messages.flatMap((m) => (m.role !== 'system' && textOf(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(textOf(m))}`] : []))
-  const text = lines.join('\n')
-  return `[a voice call with them; what was said]\n${text.length > MAX_CHARS ? `…${text.slice(-MAX_CHARS)}` : text}\n[end of the call]`
+function said(threads: Threads, callThreadId: string, most: number): string {
+  const zone = ownerTimezone()
+  const all = threads
+    .messages(callThreadId, { limit: CALL })
+    .messages.flatMap((m) => (m.role !== 'system' && textOf(m) ? [`(${localParts(new Date(m.createdAt), zone).time}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(textOf(m))}`] : []))
+  let left = most
+  const lines = all.slice(all.findLastIndex((l) => (left -= l.length + 1) < 0) + 1)
+  // one that's too long by itself
+  const text = lines.join('\n') || (all.at(-1) ?? '').slice(0, most)
+  return `[a voice call with them; what was said]\n${lines.length < all.length ? '…\n' : ''}${text}\n[end of the call]`
 }
 
 /**
@@ -26,11 +38,13 @@ function said(threads: Threads, callThreadId: string): string {
 export function recentMessages(threads: Threads, threadId: string, { forCall = false } = {}): { role: 'user' | 'assistant'; text: string; at: string; isCall?: true }[] {
   const calls = (m: Message) => m.parts.flatMap((p) => (p.type === 'call' ? [p.threadId] : []))
   // what igor said to the owner isn't part of it; what only the assistant reads (a helper's report) is
-  const list = threads.messages(threadId, { limit: LIMIT }).messages.filter((m) => (m.role !== 'system' || (m.context && !forCall) || calls(m).length) && !(forCall && m.fromAgent))
+  const list = threads
+    .messages(threadId, { limit: forCall ? FOR_CALL : LIMIT })
+    .messages.filter((m) => (m.role !== 'system' || (m.context && !forCall) || calls(m).length) && !(forCall && m.fromAgent))
   return (forCall ? list : list.slice(0, list.findLastIndex((m) => m.role === 'assistant') + 1)).flatMap((m) => {
     const at = m.createdAt
     const [call] = calls(m)
-    if (call) return [{ role: 'user' as const, text: said(threads, call), at, isCall: true as const }]
+    if (call) return [{ role: 'user' as const, text: said(threads, call, forCall ? MAX_CALL : MAX_CHARS), at, isCall: true as const }]
     const parts: string[] = []
     m.parts.forEach((p, i) => {
       const x =

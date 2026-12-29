@@ -17,7 +17,7 @@ import { forgetReactions } from '../threads/reactions'
 import { logger } from '../log'
 import { OWNER_ABOUT_MAX, ownerName, ownerTimezone } from '../owner'
 import { builtinById } from '../plugins/builtin'
-import { localParts } from '../scheduler/time'
+import { localParts, tzOffsetMs } from '../scheduler/time'
 import { agentFolder } from './folder'
 import { sharedPath } from '../shared-folders'
 import { MatrixAccountError } from '../channels/matrix/errors'
@@ -152,7 +152,9 @@ function listMarkdown(dir: string, max = 200): string[] {
 export function formatNow(timezone: string, d = new Date()): string {
   try {
     const p = localParts(d, timezone)
-    return `${p.weekday}, ${p.day} ${p.month} ${p.year} at ${p.time} (${timezone})`
+    const min = tzOffsetMs(d.getTime(), timezone) / 60_000
+    const [h, m] = [Math.trunc(Math.abs(min) / 60), Math.abs(min) % 60]
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year} at ${p.time} (${timezone}, UTC${min < 0 ? '-' : '+'}${h}${m ? `:${String(m).padStart(2, '0')}` : ''})`
   } catch {
     return d.toISOString()
   }

@@ -120,7 +120,7 @@ test('the system prompt uses the owner name, or "the user" before onboarding', a
     updateSettings({ owner: { name: 'Sam', timezone: 'Asia/Tokyo' } })
     const after = k.s.agents.buildSystemPrompt(solo, { threadKind: 'main' })
     assert.match(after, /Sam’s only assistant/)
-    assert.match(after, /\(Asia\/Tokyo\)/)
+    assert.match(after, /\(Asia\/Tokyo, UTC\+9\)/)
     await k.s.agents.remove(solo.id)
   } finally {
     updateSettings({ owner: { name: '', timezone: '' } })
@@ -181,5 +181,7 @@ test('the system prompt fills every slot from files', async () => {
 })
 
 test('now is formatted in the owner timezone', () => {
-  assert.equal(formatNow('Europe/Paris', new Date('2026-12-06T09:42:00Z')), 'Sunday, 6 December 2026 at 10:42 (Europe/Paris)')
+  assert.equal(formatNow('Europe/Paris', new Date('2026-12-06T09:42:00Z')), 'Sunday, 6 December 2026 at 10:42 (Europe/Paris, UTC+1)')
+  assert.match(formatNow('Asia/Kolkata', new Date('2026-12-06T09:42:00Z')), /at 15:12 \(Asia\/Kolkata, UTC\+5:30\)$/)
+  assert.match(formatNow('America/Puerto_Rico', new Date('2026-12-06T09:42:00Z')), /at 05:42 \(America\/Puerto_Rico, UTC-4\)$/)
 })

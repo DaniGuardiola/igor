@@ -5,6 +5,7 @@ import { getDb, kvDelete, kvGet, kvSet } from '../db'
 import { recentMessages } from '../brains/history'
 import { ownerTimezone } from '../owner'
 import type { Services } from '../services'
+import { schedulerStore } from '../scheduler/scheduler'
 import { shortDay, localParts } from '../scheduler/time'
 import { oneSaid } from './quoted'
 import { clip, visibleText } from './visible'
@@ -22,7 +23,9 @@ const NOTHING: Told = { text: '', undo() {} }
 /** … at most: `recall` finds the rest */
 const MOST = 8_000
 /** of the chat, for a call that begins */
-const BEFORE = 14_000
+const BEFORE = 20_000
+/** of what was handed over in calls: so many, from so long ago, and so much of each */
+const HANDED = { count: 24, ms: 3 * 24 * 60 * 60_000, chars: 300, all: 8_000 }
 
 const key = (threadId: string) => `call.told.${threadId}`
 export const forgetTold = (threadId: string) => kvDelete(key(threadId))
@@ -33,6 +36,9 @@ function lastOf(lines: string[], most: number): string[] {
   const from = lines.findLastIndex((l) => (left -= l.length + 1) < 0) + 1
   return from ? ['(what came before is left out: recall finds it)', ...lines.slice(from)] : lines
 }
+
+const clock = (at: string) => localParts(new Date(at), ownerTimezone()).time
+const when = (at: string) => `${shortDay(new Date(at), ownerTimezone())} ${clock(at)}`
 
 const files = (parts: MessagePart[]) => parts.flatMap((p) => (p.type === 'file' ? [`[file: ${p.name}]`] : []))
 const said = (m: Message) => [m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' '), ...files(m.parts)].filter(Boolean).join(' ').trim()
@@ -47,7 +53,7 @@ function linesOfCalls(s: Threads, mainThreadId: string, after: string): { lines:
     )
     .all(mainThreadId, after) as { id: string }[]
   const all = rows.map((r) => s.threads.findMessage(r.id)!)
-  return { lines: all.flatMap((m) => (said(m) ? [`${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}`] : [])), at: all.at(-1)?.createdAt ?? after }
+  return { lines: all.flatMap((m) => (said(m) ? [`(${clock(m.createdAt)}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}`] : [])), at: all.at(-1)?.createdAt ?? after }
 }
 
 /** For a turn in the main chat: what was said in its calls since the one before. `isOn`: there is one now */
@@ -66,14 +72,37 @@ export function saidInCall(s: Threads, mainThreadId: string, isOn: boolean): Tol
 
 /** The end of the main chat, for the prompt of a call. What comes in it later is told by `inChat`. */
 export function chatBefore(s: Threads, mainThreadId: string, callThreadId: string): string {
-  const zone = ownerTimezone()
-  const when = (at: string) => `${shortDay(new Date(at), zone)} ${localParts(new Date(at), zone).time}`
   const all = recentMessages(s.threads, mainThreadId, { forCall: true })
   if (!kvGet(key(callThreadId))) kvSet(key(callThreadId), s.threads.messages(mainThreadId, { limit: 1 }).messages.at(-1)?.createdAt ?? new Date(0).toISOString())
-  return lastOf(
+  const chat = lastOf(
     all.map((m) => `(${when(m.at)}) ${m.isCall ? '' : m.role === 'user' ? 'Them: ' : 'You: '}${m.isCall ? m.text : oneSaid(m.text)}`),
     BEFORE,
   ).join('\n\n')
+  return [chat, settled(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
+}
+
+/** What they had it do in earlier calls: of a long one the transcript has only the end, and what they said before that is still their word. */
+function settled(mainThreadId: string): string {
+  const rows = getDb()
+    .prepare(
+      `SELECT context, created_at AS at, waits FROM message WHERE thread_id = ? AND source = 'call' AND role = 'system' AND context IS NOT NULL AND created_at > ?
+        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+    )
+    .all(mainThreadId, new Date(Date.now() - HANDED.ms).toISOString(), HANDED.count) as { context: string; at: string; waits: number }[]
+  const lines = rows.reverse().flatMap((r) => {
+    const title = titleOf(r)
+    const brief = r.context.slice(r.context.indexOf('\n') + 1)
+    return title ? [`(${when(r.at)}) “${title}”${r.waits < 0 ? ' (they said to stop it)' : ''}: ${oneSaid(clip(brief, HANDED.chars))}`] : []
+  })
+  if (!lines.length) return ''
+  return ['[igor · what you handed over in earlier calls with them, because they asked for it or said yes to it. A later one replaces an earlier one]', ...lastOf(lines, HANDED.all)].join('\n')
+}
+
+/** What it goes on with once somebody answers, say. */
+function waitedFor(agentId: string | undefined): string {
+  const watches = agentId ? schedulerStore.listWatches(agentId).reverse() : []
+  if (!watches.length) return ''
+  return ['[igor · what you wait for. You go on with each by yourself when it comes]', ...watches.map((w) => `(since ${when(w.createdAt)}) ${oneSaid(clip(w.description, 200))}`)].join('\n')
 }
 
 /** For a turn in a call: what was written in the chat since the one before, and what they were told there by the work that goes on in it. */
@@ -98,7 +127,7 @@ export function inChat(s: Threads, callThreadId: string, mainThreadId: string): 
     text: [
       '[igor · since they last spoke]',
       ...lastOf(
-        lines.map((l) => l.text),
+        lines.map((l) => `(${clock(l.at)}) ${l.text}`),
         MOST,
       ),
     ].join('\n'),
