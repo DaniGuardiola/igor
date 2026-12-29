@@ -122,9 +122,12 @@ const strip = (t: string) =>
     .filter((w) => !SOUND.test(w) && !['please', 'just', 'now', 'okay', 'ok', 'no', 'hey', 'igor', 'thanks'].includes(w))
     .join(' ')
 
-/** Said alone: stop talking, and stop working. */
+/** Said alone: stop talking. Maybe also what is being done, or the call: the words don't say. */
 export const isStop = (t: string) =>
   /^(stop|cancel|abort)( (it|that|this|everything|working|talking|there|stop))*$/.test(strip(t)) || /^(shut up|be quiet|quiet|enough|that's enough|never ?mind|forget it)$/.test(strip(t))
+/** Said back to a goodbye. */
+const BYE = new Set('bye goodbye see you later soon tomorrow talk to thanks thank ciao cheers good night have a one day evening too okay ok alright yeah yes great cool igor'.split(' '))
+export const isBye = (t: string) => wordsOf(t).length > 0 && wordsOf(t).every((w) => BYE.has(w) || SOUND.test(w))
 /** Said alone: stop talking for a moment. More comes, or not. */
 export const isWait = (t: string) => /^((wait|hold on|hang on)( (a|one|on))?( (second|sec|minute|moment))?|(one|just a|a) (second|sec|minute|moment))( wait)?$/.test(strip(t))
 

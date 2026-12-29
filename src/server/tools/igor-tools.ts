@@ -298,7 +298,10 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         properties: {
           title: { type: 'string', description: 'What it is, in a few words, for the list of what this call led to: "Book a table at Nopi".' },
           brief: { type: 'string', description: 'What to do.' },
-          stop: { type: 'boolean', description: 'Instead: stop all that this call handed over and that still goes.' },
+          stop: {
+            type: 'boolean',
+            description: 'Instead: stop all that this call handed over and that still goes. Only when they clearly ask for that work to stop: not for a "stop" alone, and not because the call ends.',
+          },
         },
         additionalProperties: false,
       },
@@ -318,6 +321,20 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         // nobody reminds it that it said nothing (CLAUDE_CODE_TERMINAL_MCP_TOOLS)
         return text(
           `It's being done, and they hear what comes of it by itself. ${hasSaid ? 'Now end your turn without writing anything.' : "You haven't told them anything since they spoke, or since you looked something up: in a sentence or two, say what they still wait to hear from you, and that you're on it. Then end your turn."}`,
+        )
+      },
+    },
+    {
+      name: 'hang_up',
+      origin: 'igor',
+      effect: 'write',
+      description: `End this call, when ${owner} asks for that or says goodbye. Say a short goodbye first: the call ends once they've heard it. What you handed over goes on, and what comes of it is in the chat.`,
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      describe: () => 'Hang up',
+      async run(_args, ctx) {
+        if (s.threads.get(ctx.threadId)?.kind !== 'call') return errorResult('There is no call to end here.')
+        return text(
+          `The call ends as soon as they've heard you. ${s.conversation.hasSaid(ctx.threadId, ctx.runId) ? 'Now end your turn without writing anything.' : 'Say a short goodbye now, and end your turn.'}`,
         )
       },
     },

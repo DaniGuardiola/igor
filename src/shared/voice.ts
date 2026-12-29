@@ -63,7 +63,7 @@ export type CallToServer =
   | { type: 'mute'; on: boolean }
   /** how far a clip has played; `over`: to its end */
   | ({ type: 'played' } & Played)
-  /** the Stop button: no more talking, and no more work */
+  /** the Stop button: no more talking, and no more looking something up for it. What was handed over to the chat goes on */
   | { type: 'stop' }
   | { type: 'end' }
 

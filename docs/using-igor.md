@@ -45,7 +45,9 @@ needs a Mac with Apple silicon, and for now it's in English only.
 - **Talk over them** and they're quiet. A "yeah" or "mhm" doesn't stop them.
 - **They work while you talk.** Ask for something, and talk about something else: they tell you when it's done. What you need to read, like
   an address or a list, is in the chat. If you hang up first, what comes of it is a message there.
-- **"Stop" ends what they're doing**, too. What you wrote in the chat is still answered.
+- **"Stop" makes them quiet.** What you asked for goes on, also when the call ends. To end that, say so: "stop looking for flights". Or press
+  Stop in the chat.
+- **Ask them to hang up** and they do: "let's end the call", or a goodbye.
 - **It takes a few seconds**, longer than with a person. When something takes time they say what they're about to do first, and now and
   then that they're still at it.
 - **What needs your OK is still a button.** They tell you, and you press it in the chat.

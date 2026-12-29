@@ -26,10 +26,11 @@ export function needsApproval(tool: Pick<ToolDef, 'name' | 'origin' | 'effect' |
   return effect !== 'external' || !userInitiated
 }
 
-/** What an assistant has while it talks on the phone: what only looks, and the two ways to its main chat. All else is done there. */
+const ONLY_IN_CALLS = new Set(['hand_over', 'hang_up'])
+/** What an assistant has while it talks on the phone: what only looks, the two ways to its main chat, and the end of the call. All else is done there. */
 export const inCalls = ({ name, origin, effect }: Pick<ToolDef, 'name' | 'origin' | 'effect'>): boolean =>
-  name === 'hand_over' || name === 'send_to_user' || (effect === 'read' && origin !== 'computer')
-export const notInCalls = ({ name }: Pick<ToolDef, 'name'>): boolean => name !== 'hand_over'
+  ONLY_IN_CALLS.has(name) || name === 'send_to_user' || (effect === 'read' && origin !== 'computer')
+export const notInCalls = ({ name }: Pick<ToolDef, 'name'>): boolean => !ONLY_IN_CALLS.has(name)
 
 /** One readable line for a call, used on approval cards and as the default activity line. */
 export async function describeCall(tool: Pick<ToolDef, 'name' | 'describe'>, args: unknown): Promise<string> {

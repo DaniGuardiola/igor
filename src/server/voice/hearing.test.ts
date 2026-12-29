@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { afterEcho, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
+import { afterEcho, isBye, isEcho, isNod, isSound, isStop, isWait, Listener, patience } from './hearing'
 
 const all = (fn: (t: string) => boolean, yes: string[], no: string[]) => {
   for (const t of yes) assert.equal(fn(t), true, t)
@@ -14,6 +14,10 @@ test('a word that ends something, and one that is part of a sentence', () => {
     ['Stop the music at nine', 'Cancel my meeting', 'No.', '', "Don't stop", 'What stops there?'],
   )
   all(isWait, ['Wait.', 'hold on', 'Hang on a second', 'One moment, please.', 'just a second'], ['Wait for Ana', 'the second one', '', 'Hold on to it'])
+})
+
+test('a goodbye, and one that has more to it', () => {
+  all(isBye, ['Bye!', 'Okay, bye bye.', 'Thanks, talk to you later', 'Good night, igor'], ['Bye, and book the table', 'See if there is a later one', 'wait', ''])
 })
 
 test('sounds and nods', () => {

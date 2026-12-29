@@ -305,7 +305,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
         await s.conversation.post(callId, { text, context, source: 'web', spoken: true })
       },
       cutIn: () => s.conversation.cutIn(callId),
-      stop: async () => void (await Promise.all([s.conversation.interrupt(callId), s.conversation.dropHandedOver(callId)])),
+      stop: () => s.conversation.interrupt(callId),
       isRunning: () => s.conversation.isRunning(callId),
       onEvent: (fn) => bus.onThread(callId, (ev) => fn(ev.data)),
       onWork: (fn) =>

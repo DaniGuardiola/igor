@@ -78,7 +78,7 @@ async function turn(steps: Step[], o: { isBroken?: true } = {}) {
         mcpServers: {
           [MCP_SERVER]: igorSdkServer(
             MCP_SERVER,
-            [tool('hand_over'), tool('look')],
+            [tool('hand_over'), tool('hang_up'), tool('look')],
             async () => ({ content: [{ type: 'text', text: o.isBroken ? 'brief is empty.' : 'Now end your turn without writing anything.' }], isError: o.isBroken }),
             () => ({ signal: new AbortController().signal }) as ToolContext,
           ),
@@ -95,11 +95,12 @@ async function turn(steps: Step[], o: { isBroken?: true } = {}) {
   return { asked: model.asked, said, result }
 }
 
-test('in a call, one that said it and handed it over can end there: Claude Code doesn’t ask for more words', async () => {
-  const t = await turn([{ says: 'Sure, for how many?', calls: 'hand_over' }, {}])
-  assert.deepEqual(t.said, ['Sure, for how many?'])
-  assert.equal(t.asked.length, 2)
-  assert.equal(t.result, 'success')
+test('in a call, one that said it and handed it over, or hung up, can end there: Claude Code doesn’t ask for more words', async () => {
+  for (const t of await Promise.all(['hand_over', 'hang_up'].map((calls) => turn([{ says: 'Sure, for how many?', calls }, {}])))) {
+    assert.deepEqual(t.said, ['Sure, for how many?'])
+    assert.equal(t.asked.length, 2)
+    assert.equal(t.result, 'success')
+  }
 })
 
 test('… and any other turn that ends without a word is still asked for one, also when nothing was handed over', async () => {

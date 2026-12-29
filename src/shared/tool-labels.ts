@@ -34,6 +34,7 @@ const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   todo_done: { done: 'Ticked off a todo', doing: 'Ticking off a todo', kind: 'todo' },
   delegate: { done: 'Working on it in the background', doing: 'Starting in the background', kind: 'agent' },
   hand_over: { done: 'Got to work', doing: 'Getting to work', kind: 'agent' },
+  hang_up: { done: 'Hung up', doing: 'Hanging up', kind: 'agent' },
   ask_agent: { done: 'Asked another assistant', doing: 'Asking another assistant', kind: 'agent' },
   // Codex's own tools in the computer
   command_execution: { done: 'Ran a command', doing: 'Running a command', kind: 'computer' },

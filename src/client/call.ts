@@ -135,7 +135,7 @@ export function hold(isHeld: boolean) {
   change({ isHeld })
 }
 
-/** Not another word, and no more work. */
+/** Not another word. What is being done in the chat goes on. */
 export const quiet = () => line?.send({ type: 'stop' })
 
 export const loudness = () => (now?.isMuted ? 0 : (line?.loudness() ?? 0))

@@ -483,7 +483,7 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 
 **A call and its chat** are two conversations of one assistant, each with its own session (`threads/calls.ts`, `threads/conversation.ts`):
 
-- **On the phone it only looks.** Its session has the tools that read, `send_to_user` and `hand_over` (`inCalls`), and none of the
+- **On the phone it only looks.** Its session has the tools that read, `send_to_user`, `hand_over` and `hang_up` (`inCalls`), and none of the
   computer's (Codex runs read-only: without a shell it could still patch files); its effort is low, whatever the agent's is. So nothing can
   be done twice, and the answer comes soon. The prompt is that of the chat, with `prompts/call-thread.md` for the rules and, in `<chat>`,
   the end of the chat, what was handed over in earlier calls, and the watches (`chatBefore`). Of a long call the chat has only the end, so
@@ -496,9 +496,12 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   What goes on after the owner helped with it on the computer is still the call's.
 - **What was said before `hand_over` is not said again.** Claude Code asks for more words when the last step of a turn has none, also when
   it spoke before that, and the answer was the same thing again, shorter. `CLAUDE_CODE_TERMINAL_MCP_TOOLS` (`brains/claude.ts`) keeps it from
-  asking after `hand_over`; `claude-silence.test.ts` tries that with the real Claude Code. As nobody asks then, `hand_over` itself tells a
+  asking after `hand_over` and `hang_up`; `claude-silence.test.ts` tries that with the real Claude Code. As nobody asks then, `hand_over` itself tells a
   turn that hasn't said its piece to say it.
-- **"Stop"** ends the chat's turn at once when something from the call is done in it, because a brain may read a note only after its work.
+- **Only the assistant stops what was handed over** (`hand_over` with `stop`), when the owner asks for that. The word "stop" and the Stop
+  button end the talking: the word can also be about the call, and no rule can tell. With work going on, the word goes to the assistant like
+  any other, with a note that nothing was stopped by it.
+- **Stopping it** ends the chat's turn at once when something from the call is done in it, because a brain may read a note only after its work.
   What else that turn was given, such as a message the owner had typed, begins again in a turn of its own. What was stopped has
   `waits = -1`, so nothing takes it up again.
 - **Each is told of the other**, at the start of its next turn: the chat what was said in calls, the call what was written in the chat, what
@@ -510,6 +513,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 - **Results wait for the moment**: what came of some work, or that it went wrong, is said when neither of them speaks and no answer is being
   written, one thing at a time, and the assistant is told that it will be. An OK they gave meanwhile isn't asked for. What is with a helper
   by then, or waits for the owner's hands, isn't called done.
+- **`hang_up`** ends the call for them. `call.ts` waits until the goodbye was heard; a "bye" said back doesn't change that, anything else
+  they say does.
 - **The phone doesn't ring for its own call**: news of that chat waits until the call is over, and only what wasn't seen by then is news.
 - A call in which nothing was said leaves nothing. The owner's search leaves out what was said in calls; `recall` finds it.
 
@@ -525,8 +530,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   little after a full stop, long after "remind me to".
 - **Talking over it** lowers the voice at once. It goes on after a nod, a cough or its own echo (`isNod`, `isSound`, `isEcho`), and stops at
   anything else. The next message then has a `context` with what the owner had heard of the answer, because the assistant wrote more than
-  that. A turn that has used no tool yet is ended (`cutIn`); one that works goes on, and gets the message as a steer. Only "stop" (`isStop`)
-  and the Stop button end work, also what was handed over.
+  that. A turn that has used no tool yet is ended (`cutIn`); one that works goes on, and gets the message as a steer. "Stop" (`isStop`)
+  and the Stop button end a look of its own, but not what was handed over.
 - **No silence without a reason.** `prompts/call-thread.md` asks for short answers and a line before the
   first tool. When there is none, igor says what is being done, "One moment." after 4 s without a word, and "Still working on it." now and then.
 - **What is spoken** (`speech.ts`) is the message without what only works on a screen: Markdown, links, code. Sentences are made as the

@@ -364,20 +364,38 @@ test('typed and handed over in one turn: the answer in the chat isn’t put ther
   assert.equal(toRead(mainThreadId).filter((l) => l === 'assistant: Both are done.').length, 1)
 })
 
-test('"stop" while a result is being written: not a word more of it', async () => {
+test('"stop", and then the end of the call: what was handed over goes on, and comes in the chat', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
   inCall = () => [{ text: 'On it.' }, hand('Find a flight')]
-  inChat = () => [{ text: 'There is one that leaves early. '.repeat(200) }]
+  inChat = () => [{ tool: 'get_time' }, { wait: 600 }, { text: 'There is one at nine.' }]
   const c = await dial(mainThreadId)
   await c.say('find me a flight')
-  await waitFor(() => k.s.threads.eventsAfter(mainThreadId, 0).filter((e) => e.data.type === 'TEXT_MESSAGE_CONTENT').length > 5)
+  await waitFor(() => k.s.conversation.isRunning(mainThreadId))
   c.send({ type: 'stop' })
-  await waitFor(() => !k.s.conversation.isRunning(mainThreadId))
   await sleep(100)
-  assert.deepEqual(engines.at(-1)!.spoke, ['On it.', 'Okay, I’ve stopped.'])
+  assert.equal(k.s.conversation.isRunning(mainThreadId), true)
   c.send({ type: 'end' })
   await c.closed
+  await waitFor(() => toRead(mainThreadId).includes('assistant: There is one at nine.'))
+})
+
+test('they ask to hang up: it says goodbye and the call is over, and what was handed over goes on', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = (t) => (t.includes('end the call') ? [{ text: 'Bye.' }, { tool: 'hang_up' }] : [{ text: 'On it.' }, hand('Find a flight')])
+  inChat = () => [{ tool: 'get_time' }, { wait: 1_500 }, { text: 'There is one at nine.' }]
+  const c = await dial(mainThreadId)
+  await c.say('find me a flight')
+  await waitFor(() => k.s.conversation.isRunning(mainThreadId))
+  await c.say('please end the call')
+  await c.closed
+  assert.equal(engines.at(-1)!.spoke.at(-1), 'Bye.')
+  assert.deepEqual(
+    c.got.findLast((m) => m.type === 'ended'),
+    { type: 'ended', reason: 'hung-up', why: null },
+  )
+  await waitFor(() => toRead(mainThreadId).includes('assistant: There is one at nine.'))
 })
 
 test('the assistant stops what it handed over, in a turn they had typed into: the call knows that nothing is being done', async () => {
