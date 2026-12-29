@@ -104,6 +104,7 @@ const LINES = {
   more: 'The rest is in the chat.',
   wrong: 'Something went wrong. What it was is in the chat.',
   done: 'That’s done.',
+  over: 'I’m through with that.',
   longer: 'That takes a while. I’ll tell you when it’s there.',
   passed: 'I’ve passed that on.',
   hands: 'I need your hands for that, on the computer. It’s on the screen.',
@@ -225,8 +226,14 @@ export class Call {
     /** the call of hang_up, and what it knew then */ hangUp: { id: string; knows: number } | null
   } | null = null
   /** what was handed over is being done in the chat */
-  private work: { id: string; tools: Map<string, string>; said: boolean; sent: boolean; /** it's with somebody else now, or waits for them */ goesOn: 'longer' | 'passed' | 'hands' | null } | null =
-    null
+  private work: {
+    id: string
+    tools: Map<string, string>
+    said: boolean
+    sent: boolean
+    /** it wrote something that it told nobody */ noted: boolean
+    /** it's with somebody else now, or waits for them */ goesOn: 'longer' | 'passed' | 'hands' | null
+  } | null = null
   /** they talked over this turn, and the next one has their answer */
   private cutOff: string | null = null
   /** the assistant hangs up for them, once its goodbye was heard */
@@ -771,7 +778,7 @@ export class Call {
 
   // ── what the assistant says and does ─────────────────────────────────────
 
-  private newWork = (id: string): NonNullable<Call['work']> => ({ id, tools: new Map(), said: false, sent: false, goesOn: null })
+  private newWork = (id: string): NonNullable<Call['work']> => ({ id, tools: new Map(), said: false, sent: false, noted: false, goesOn: null })
   private newRun = (id: string) => ({
     id,
     tools: new Map<string, string>(),
@@ -804,8 +811,10 @@ export class Call {
         this.quietSince = this.now()
       }
     } else if (this.work && runId === this.work.id) {
-      if (ev.type === 'TOOL_CALL_START') {
+      if (ev.type === 'TEXT_MESSAGE_CONTENT') this.work.noted = true
+      else if (ev.type === 'TOOL_CALL_START') {
         const name = cleanToolName(String(ev.toolCallName ?? ''))
+        if (name === 'send_to_user' || name === 'say_in_call') this.work.noted = false
         if (name === 'send_to_user') this.work.sent = true
         else if (name === 'computer_request_human') this.work.goesOn = 'hands'
         else if (name === 'delegate') this.work.goesOn ??= 'longer'
@@ -823,7 +832,7 @@ export class Call {
     if (this.run) this.run.isWorkOver = true
     this.approval = null
     if (status === 'error') this.outcome(LINES.wrong)
-    else if (status === 'done' && !work.said) this.outcome(work.goesOn ? LINES[work.goesOn] : work.sent ? LINES.inChat : LINES.done)
+    else if (status === 'done' && !work.said) this.outcome(work.goesOn ? LINES[work.goesOn] : work.noted ? LINES.over : work.sent ? LINES.inChat : LINES.done)
   }
 
   /** Any work of the assistant's can ask, a schedule's, too: told once. What they wait for themselves only waits for its own. */

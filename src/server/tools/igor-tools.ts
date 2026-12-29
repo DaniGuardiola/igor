@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { asEmoji } from '@shared/emoji'
+import { HUNG_UP_BY_THEN } from '@shared/tool-labels'
 import type { Agent, MessagePart } from '@shared/types'
 import { bus } from '../bus'
 import { fileToSend } from '../computer/send-file'
@@ -76,7 +77,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'send_to_user',
       origin: 'igor',
       effect: 'external',
-      description: `Send ${owner} a message, files, or both, in your chat with them. This is how you answer them, and how you tell them anything: they never see what you write outside of it. Each paragraph shows as a text of its own.`,
+      description: `Send ${owner} a message, files, or both, in your chat with them. There it's how you answer them, and how you tell them anything: they never see what you write outside of it. Each paragraph shows as a text of its own.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -86,7 +87,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
             items: { type: 'string' },
             description: "igor file ids or paths on your computer (igor's files, agents and shared folders, /config/…, /tmp/…; relative = your workspace). Max 100 MB each.",
           },
-          reply_to: { type: 'string', description: 'The id of the message it answers, like "#k3J9xa". For something they asked a while ago.' },
+          reply_to: { type: 'string', description: 'The id of the message it answers, like "#k3J9xa". Only for something they asked a while ago, when it would be unclear.' },
         },
         additionalProperties: false,
       },
@@ -101,7 +102,8 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
           const message = s.threads.findByRef(ctx.mainThreadId, replyTo)
           const reply = message && replyPart(message)
           if (!reply) return errorResult(`There is no message ${replyTo} in the chat with ${owner}. Nothing was sent.`)
-          parts.push(reply)
+          // to what they wrote last, it's plain
+          if (s.threads.latestOfOwner(ctx.mainThreadId)?.id !== message.id) parts.push(reply)
         }
         if (body) parts.push({ type: 'text', text: body })
         for (const ref of refs) {
@@ -137,7 +139,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         if (ctx.threadId !== ctx.mainThreadId) return errorResult('Only your main chat can say something in a call.')
         if (!s.conversation.sayInCall(ctx.mainThreadId, body)) {
           const msg = deliverToOwner(ctx, [{ type: 'text', text: body }])
-          return text(`They've hung up, so it's in the chat (${called(msg.id)}). From now on it's send_to_user. When nothing is left to do or tell, end with no text.`)
+          return text(`${HUNG_UP_BY_THEN} (${called(msg.id)}). From now on it's send_to_user. When nothing is left to do or tell, end with no text.`)
         }
         ctx.markSent()
         return text('They hear it in the call. When nothing is left to do or tell, end with no text.')
@@ -162,7 +164,8 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         if (!emoji) return errorResult('emoji must be a single emoji, like 👍.')
         const ref = str(args.message).trim()
         const message = s.threads.findByRef(ctx.threadId, ref)
-        if (message?.role !== 'user') return errorResult(`There is no message ${ref} from ${owner} here to react to. Answer in text instead.`)
+        if (message?.role !== 'user')
+          return errorResult(`There is no message ${ref} from ${owner} here to react to. ${ctx.threadId === ctx.mainThreadId ? 'Answer with send_to_user instead.' : 'Answer in text instead.'}`)
         s.threads.react(message, emoji, true)
         return text(`Reacted ${emoji} to ${ref}.`)
       },
@@ -260,7 +263,8 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const past = s.threads.recall(agent.id, q, 8)
         if (past.length) {
           out.push('Past messages:')
-          for (const p of past) out.push(`- ${formatLocal(new Date(p.createdAt), ownerTimezone())}: ${p.snippet.replace(/\s+/g, ' ').slice(0, 300)}`)
+          for (const p of past)
+            out.push(`- ${formatLocal(new Date(p.createdAt), ownerTimezone())}: ${p.isNote ? '(a note of yours, which they haven’t seen) ' : ''}${p.snippet.replace(/\s+/g, ' ').slice(0, 300)}`)
         }
         if (!out.length) {
           const files = listMemory(agent).map((f) => f.path)
@@ -273,7 +277,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'delegate',
       origin: 'igor',
       effect: 'write',
-      description: `Start a background helper for long, independent work (more than ~a minute or many tool calls); its result comes back to you. Until then, end your turn with no text unless part of the answer is ready. The brief must stand alone: goal, ids, facts, links, limits, what to bring back, and ${owner}'s exact words for anything it should get ready to send. To add to a helper you started, running or done, give its id: it gets the brief and reports back again.`,
+      description: `Start a background helper for long, independent work (more than ~a minute or many tool calls); its result comes back to you. Until then, end your turn with no text. If part of the answer is ready, tell them that first. The brief must stand alone: goal, ids, facts, links, limits, what to bring back, and ${owner}'s exact words for anything it should get ready to send. To add to a helper you started, running or done, give its id: it gets the brief and reports back again.`,
       inputSchema: {
         type: 'object',
         properties: {

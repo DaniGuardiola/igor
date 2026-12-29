@@ -203,3 +203,7 @@ export function summarizeSteps(parts: MessagePart[]): string {
   const more = labels.length - shown.length
   return shown.join(' · ') + (more > 0 ? ` · +${more} more` : '')
 }
+
+/** say_in_call, once they had hung up: what it said is a message in the chat then */
+export const HUNG_UP_BY_THEN = "They've hung up, so it's in the chat"
+export const isInChat = (p: { result?: string | null }): boolean => !!p.result?.startsWith(HUNG_UP_BY_THEN)

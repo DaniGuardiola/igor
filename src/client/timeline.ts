@@ -197,10 +197,16 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     if (parts.some(isSeen) || item.typing || item.approvals.length || item.outcome) push({ ...item, parts, kind: 'assistant', ...ALONE })
   }
   /** a turn's pieces, and between them what came into it */
-  const pushTurn = (runId: string | null, list: Piece[], of: (parts: MessagePart[], n: number, isEnd: boolean) => Assistant, live = false) => {
+  const pushTurn = (runId: string | null, list: Piece[], oks: Approval[], of: (parts: MessagePart[], n: number, isEnd: boolean, approvals: Approval[]) => Assistant, live = false) => {
+    // an OK stands where it was given: before what it led to
+    const pieceOf = (a: Approval) => {
+      const at = list.findIndex((p) => p.next && p.next.createdAt >= (a.resolvedAt ?? a.createdAt))
+      return at < 0 ? list.length - 1 : at
+    }
     const lastMine = list.findLastIndex((p) => p.next && isMine(p.next))
     list.forEach((piece, n) => {
-      pushAssistant(of(piece.parts, n, n === list.length - 1))
+      const here = oks.filter((a) => pieceOf(a) === n)
+      pushAssistant(of(piece.parts, n, n === list.length - 1, here.length ? here : NONE))
       const m = piece.next
       if (m?.role === 'user') pushUser(m, live && n === lastMine)
       else if (m)
@@ -246,7 +252,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
       const list = cut(shownOf(m.parts), byId)
       // nothing may have come after what was written last
       const saysWhen = list.findLastIndex((p) => p.parts.some(isShown))
-      pushTurn(m.runId, list, (parts, n, isEnd) => ({
+      pushTurn(m.runId, list, ends ? answered(m.runId) : NONE, (parts, n, isEnd, approvals) => ({
         // the same as while it was live
         key: ends ? `run-${m.runId}-${n}` : `${m.id}-${n}`,
         at: m.createdAt,
@@ -257,7 +263,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         ...ofPart(m, parts),
         live: false,
         typing: false,
-        approvals: isEnd && ends ? answered(m.runId) : NONE,
+        approvals,
         outcome: isEnd && ends ? outcomeOf(m.runId) : null,
       }))
       flush(m.createdAt)
@@ -285,17 +291,18 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
     const list = cut(quiet ? parts.filter((p) => p.type !== 'thinking') : parts, byId)
     const tail = list.at(-1)!.parts.at(-1)
     /** a line about what it does stands under it */
-    const isWorking = runs && showsWork && !waits.length && (!tail || (tail.type === 'text' && (writes || !!s.activity)))
+    const last = live.parts.findLast((p) => !(p.type === 'text' && p.private))
+    const hasSaid = !(writes && last === live.parts.at(-1)) && !!last && (isWords(last) || (last.type === 'interjection' && byId.get(last.messageId)?.role === 'assistant'))
+    const isWorking = runs && showsWork && !waits.length && (tail ? tail.type === 'text' && (writes || !!s.activity) : !hasSaid)
     // of texting: dots, where the next words will be, but not right after it said something
     const waitsForThem = open.length > 0 || waits.some((a) => !a.runId || a.runId === live.runId)
-    const last = live.parts.at(-1)
-    const hasSaid = !live.open?.startsWith('text ') && !!last && isWords(last)
     const typing = runs && !showsWork && !waitsForThem && !hasSaid
     if (typing && list.at(-1)!.parts.some(isWords)) list.push({ parts: [], next: null })
     pushTurn(
       live.runId,
       list,
-      (parts, n, isEnd) => ({
+      answered(live.runId),
+      (parts, n, isEnd, approvals) => ({
         key: `run-${live.runId}-${n}`,
         at: live.startedAt,
         showsTime: isEnd && !isWorking,
@@ -306,7 +313,7 @@ export function buildTimeline(s: ThreadState, { pending = NONE, tasks = NONE, th
         // a call goes on while what was written meanwhile stands below it
         live: runs && showsWork && (isEnd || parts.some(isRunning)),
         typing: typing && isEnd,
-        approvals: isEnd ? answered(live.runId) : NONE,
+        approvals,
         outcome: isEnd && !runs ? outcomeOf(live.runId) : null,
       }),
       runs,

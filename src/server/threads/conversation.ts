@@ -3,9 +3,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { nanoid } from 'nanoid'
-import { cleanToolName, NOTE } from '@shared/fold'
+import { BLANK, cleanToolName, NOTE } from '@shared/fold'
 import { asNotes } from '@shared/thread-reducer'
-import { describeTool } from '@shared/tool-labels'
+import { describeTool, isInChat } from '@shared/tool-labels'
 import { asEmoji, isAnswer } from '@shared/emoji'
 import type { Agent, BrainId, BrainStatus, Effort, Message, MessagePart, MessageSource, ReplyPart, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
@@ -109,6 +109,13 @@ interface LiveRun {
   told: boolean
   /** it wrote something since it last told them anything */
   wrote: boolean
+  /** … or since it began, or was reminded */
+  noted: boolean
+  /** something came into it after it began, or was reminded: what it sends then may still be the answer to what was before */
+  asked: boolean
+  /** where it told them something */
+  inChat: boolean
+  inCall: boolean
   interrupted: boolean
   /** stopped because the owner talked over it: what it had said is its reply */
   cut: boolean
@@ -256,6 +263,8 @@ const forCalls = (isAsked: boolean) => {
 const CALL_EFFORT: Effort = 'low'
 /** a call's session is of no use once it's over and its last turn is */
 const CALL_IDLE_MS = 20_000
+/** send_to_user, on the phone */
+const FROM_CALL = 'Put something in your chat with them that has to be read or kept: a list, a link, an address, a file. What you say they hear by itself: don’t send that, too.'
 const STOPPED_IN_CALL =
   '[igor · in the call they said to stop, so your last turn ended there: do no more of what was handed over from it. Go on only with what else you were given here, and say nothing twice.]'
 const HUNG_UP =
@@ -497,7 +506,8 @@ export function createConversation(
   /** What a run had said and done when igor was killed is only in its log: it's a message now, as if it had been stopped. */
   function keepCutOff(threadId: string, run: { id: string; trigger: MessageSource }) {
     const events = db().prepare('SELECT run_id AS runId, data FROM event WHERE thread_id = :t AND seq >= (SELECT MIN(seq) FROM event WHERE thread_id = :t AND run_id = :r) ORDER BY seq')
-    const fold = new RunFold()
+    // (its cards are messages of their own)
+    const fold = new RunFold(s.threads.get(threadId)?.kind === 'main')
     for (const { runId, data } of events.iterate({ t: threadId, r: run.id }) as Iterable<{ runId: string | null; data: string }>) {
       const e = JSON.parse(data) as AguiEvent & { name?: string; value?: { id: string; role?: string; status?: string } }
       if (runId === run.id) {
@@ -773,7 +783,9 @@ export function createConversation(
       openTimeoutMs,
       'loading tools',
     )
-    const tools = all.filter(isCall ? inCalls : (t) => notInCalls(t) && (thread.kind === 'main' || t.name !== 'say_in_call'))
+    const tools = isCall
+      ? all.filter(inCalls).map((t) => (t.name === 'send_to_user' ? { ...t, description: FROM_CALL } : t))
+      : all.filter((t) => notInCalls(t) && (thread.kind === 'main' || t.name !== 'say_in_call'))
     const prev = s.threads.getSession(thread.id)
     const systemPrompt = s.agents.buildSystemPrompt(agent, { threadKind: thread.kind, ...(isCall && { chat: chatBefore(s, agent.mainThreadId, thread.id) }) })
     if (!isCall)
@@ -1031,12 +1043,16 @@ export function createConversation(
       sent: false,
       told: false,
       wrote: false,
+      noted: false,
+      asked: false,
+      inChat: false,
+      inCall: false,
       interrupted: false,
       cut: false,
       unread: false,
       overdue: false,
       abort: new AbortController(),
-      fold: new RunFold(),
+      fold: new RunFold(thread.kind === 'main'),
       steering: Promise.resolve(),
       ownerInput: hasOwner(batch),
       forCall: batch.some(isHandedOver),
@@ -1085,12 +1101,10 @@ export function createConversation(
     }
 
     const { fold } = live
-    // an action card streams to the web as soon as its show_action call went through
+    // a card is there as soon as its show_action call went through: in the main chat it's a message of its own, like all it sends
     fold.onAction = (toolCallId, part) => {
-      custom(thread.id, runId, IgorEvent.action, { runId, toolCallId, part })
-      // … and goes to Matrix like what it sends does, as a line with a link: a message of its own there
-      const message: Message = { ...unstored(thread.id, ''), id: `card-${nanoid(10)}`, role: 'assistant', parts: [part], source: trigger, runId }
-      if (thread.kind === 'main') emitOutbound({ agentId: agent.id, threadId: thread.id, message, kind: 'reply' })
+      if (thread.kind !== 'main') return custom(thread.id, runId, IgorEvent.action, { runId, toolCallId, part })
+      deliver(thread.id, { role: 'assistant', parts: [part], source: trigger, runId, push: true })
     }
     let status: 'done' | 'error' | 'interrupted' = 'done'
     let error: string | null = null
@@ -1100,8 +1114,10 @@ export function createConversation(
     let notes: Record<string, string> | null = null
     /** what this turn is told of the other conversation: a call's, or the chat's */
     let other: Told | null = null
-    /** it was through with its turn, and reminded that nobody has seen what it wrote */
-    let isReminded = false
+    /** it was through with its turn, and reminded that nobody has seen what it wrote: with how much that had come into it by then */
+    let reminded: number | null = null
+    /** the note for a chat from before is in what the brain was given */
+    let isTold = false
     /** what came before this turn and no brain saw */
     const before: QueuedInput[] = []
     /** it began before only its tools reached them, and hasn't been told */
@@ -1143,6 +1159,7 @@ export function createConversation(
         if (other.text) input.text = `${other.text}\n\n${input.text}`
         if (thread.kind === 'call' && !calls.has(thread.id)) input.text += `\n\n${HUNG_UP}`
         if (isOldChat) input.text = `${toolsOnly()}\n\n${input.text}`
+        isTold = isOldChat
         if (noteLines.length) input.text = `[igor · changes the owner made]\n${noteLines.join('\n')}\n\n${input.text}`
         live.phase = 'streaming'
         const { session } = entry
@@ -1153,7 +1170,7 @@ export function createConversation(
             const words = s.connectors.words(cleanToolName(String(ev.toolCallName ?? '')))
             if (words) ev = { ...ev, words }
           }
-          if (ev.unread) live.unread = !isReminded
+          if (ev.unread) live.unread = reminded === null
           // it may be reminded, and go on
           if (ev.type === 'RUN_FINISHED') return void (finished = ev)
           // in the main chat only its tools reach them: what it writes is a note
@@ -1171,18 +1188,32 @@ export function createConversation(
         // Only its tools reach the owner, and what it wrote last may be for them: it's asked once, and once more when they wrote meanwhile.
         // That is never stored or shown, and whatever it says to it stays a note: sending its text for it once posted "I'm not sending this one" to the owner.
         const forgot = () => !live.interrupted && forgotToTell(thread, live, a.queue)
-        for (let n = 1, known = -1; outcome === 'ended' && !fold.error && forgot(); n++) {
+        for (let n = 1; outcome === 'ended' && !fold.error && forgot(); n++) {
           await live.steering
-          if (known === live.steered.length || !forgot()) break
-          known = live.steered.length
-          isReminded = true
-          live.wrote = false
+          if (reminded === live.steered.length || !forgot()) break
+          reminded = live.steered.length
+          settleReactions(thread.id, true)
+          /** Its turn is over, and went well. That it can't be asked is only worth telling when they still wait for something. */
+          const isOver = () => !live.asked && (live.sent || !isTheirs(live))
+          const wasAsked = live.asked
+          live.wrote = live.noted = live.asked = false
+          let problem = ''
           // Codex counts its messages from the start again
           const again = (id: unknown) => `${String(id)}-${n}`
-          outcome = await consume(session.send({ text: nudgeText(live.forCall && !!callIn(thread.id)) }, { runId, ctx }), live, (ev) => {
-            if (ev.type === 'RUN_STARTED') return
-            take({ ...ev, ...(ev.messageId !== undefined && { messageId: again(ev.messageId) }), ...(ev.toolCallId !== undefined && { toolCallId: again(ev.toolCallId) }) })
-          })
+          try {
+            outcome = await consume(session.send({ text: nudgeText(live.forCall && !!callIn(thread.id)) }, { runId, ctx }), live, (ev) => {
+              if (ev.type === 'RUN_STARTED') return
+              if (ev.type === 'RUN_ERROR' && !wasAsked && isOver()) return void (problem = String(ev.message ?? 'it failed'))
+              take({ ...ev, ...(ev.messageId !== undefined && { messageId: again(ev.messageId) }), ...(ev.toolCallId !== undefined && { toolCallId: again(ev.toolCallId) }) })
+            })
+          } catch (e) {
+            if (live.interrupted || wasAsked || !isOver()) throw e
+            problem = String(e)
+          }
+          if (!problem) continue
+          log.warn(`run ${runId}: could not be reminded: ${problem}`)
+          brokenSession = true
+          break
         }
         if (finished && !fold.error) s.threads.appendEvent(thread.id, runId, finished)
         if (outcome === 'abandoned') brokenSession = true
@@ -1207,8 +1238,8 @@ export function createConversation(
     if (live.interrupted) status = live.cut ? 'done' : 'interrupted'
     // nothing joins anymore; what was on its way in is part of this turn, or waits for the next
     await live.steering
-    /** it failed, and has to be given all of it again. Not when only the reminder did: by then it was through with it */
-    const isLost = status === 'error' && !isReminded
+    /** it failed, and has to be given all of it again. Not when only the reminder did: by then it was through with all but what came since */
+    const isLost = status === 'error' && reminded === null
     // talked over, not stopped: they go on from it
     if (live.unread && live.cut) a.unread.push(...[...batch, ...live.steered].filter(isWritten))
     else if (isLost) a.unread.unshift(...before)
@@ -1224,16 +1255,16 @@ export function createConversation(
     if (isOnlyDropped) error = DROPPED
     const left =
       status === 'error'
-        ? [...live.early.splice(0), ...(isLost ? live.steered.filter((q) => !live.dropped || !isHandedOver(q)) : [])]
+        ? [...live.early.splice(0), ...live.steered.slice(reminded ?? 0).filter((q) => !live.dropped || !isHandedOver(q))]
         : status === 'interrupted'
           ? [...goesOn, ...live.early.splice(0)]
           : []
     setWaits(left, true)
     enqueue(a, ...left)
     if (goesOn.length) enqueue(a, { message: unstored(thread.id, STOPPED_IN_CALL), files: [], kind: 'message' })
-    if (isOldChat && status === 'done') kvSet(toolsOnlyKey(thread.id), true)
+    if (isTold && status === 'done' && !live.unread) kvSet(toolsOnlyKey(thread.id), true)
     // when igor is stopping, its next start tells them again
-    if (!(stopping && status === 'interrupted')) settleReactions(thread.id, !isLost && !goesOn.length)
+    if (!(stopping && status === 'interrupted')) settleReactions(thread.id, status !== 'error' && !goesOn.length)
     if (isLost || (live.unread && live.interrupted)) other?.undo()
     if (isLost && notes && Object.keys(notes).length) {
       try {
@@ -1385,20 +1416,27 @@ export function createConversation(
 
   /** What it told them, and whether anything came after that. */
   function noteTold(live: LiveRun, ev: AguiEvent) {
-    if (ev.type === 'TEXT_MESSAGE_CONTENT' && String(ev.delta ?? '').trim()) live.wrote = true
+    if (ev.type === 'TEXT_MESSAGE_CONTENT' && !BLANK.test(String(ev.delta ?? ''))) live.wrote = live.noted = true
     if (ev.type !== 'TOOL_CALL_RESULT') return
     const call = live.fold.call(String(ev.toolCallId))
     if (call?.status !== 'done' || !TELLS.has(call.name)) live.told = false
+    else if (call.name !== 'say_in_call') live.inChat = true
+    else live[isInChat(call) ? 'inChat' : 'inCall'] = true
   }
+
+  const isTheirs = (live: LiveRun) => live.ownerInput || USER_SOURCES.has(live.trigger)
 
   /** It ends with words that reach nobody. */
   function forgotToTell(thread: Thread, live: LiveRun, next: QueuedInput[]): boolean {
     if (thread.kind === 'call' || thread.parentThreadId) return false
-    const isTheirs = live.ownerInput || USER_SOURCES.has(live.trigger)
-    // they wait for the answer, so it has to come after all the work
-    if (thread.kind === 'main' && isTheirs) return live.wrote && !live.told
+    if (thread.kind === 'main' && isTheirs(live)) {
+      // they typed something and handed something over: an answer in one place isn't one in the other
+      if (live.ownerInput && live.forCall && callIn(thread.id) && !(live.inChat && live.inCall)) return live.noted
+      // they wait for the answer, so it has to come after all the work
+      return live.wrote && (!live.told || live.asked)
+    }
     // of what it does by itself they needn't hear the end, nor of any of it before the answer they wait for; and in a task's own chat they read what it writes
-    return !isTheirs && !live.sent && !!live.fold.finalText() && !hasOwner(next)
+    return !isTheirs(live) && !live.sent && !!live.fold.finalText() && !hasOwner(next)
   }
 
   /** what came of a helper, for the one who started it */
@@ -1506,7 +1544,7 @@ export function createConversation(
       .then(
         () => {
           live.steered.push(item)
-          live.told = false
+          live.asked = true
           setWaits([item], false)
           noteWork([item], 'begun')
           if (isHandedOver(item)) callJoined(thread, live)

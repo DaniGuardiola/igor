@@ -10,7 +10,7 @@ import { ReactionError, type Services, type ThreadsService } from '../services'
 import { bus } from '../bus'
 import { getDb, now, tx } from '../db'
 import { logger } from '../log'
-import { excerpt, IS_VISIBLE, oneLine, REF, searchQuery, searchText, searchWords } from './visible'
+import { excerpt, IS_CARD_OF, IS_VISIBLE, oneLine, REF, searchQuery, searchText, searchWords } from './visible'
 
 const log = logger('threads')
 
@@ -220,7 +220,9 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
   const unread = (threadId: string, readAt: string | null): number =>
     (
       db()
-        .prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ? AND m.created_at > ? AND (m.role = 'assistant' OR ${NEWS}) AND ${IS_VISIBLE} LIMIT ${MANY})`)
+        .prepare(
+          `SELECT COUNT(*) AS n FROM (SELECT 1 FROM message m WHERE m.thread_id = ? AND m.created_at > ? AND (m.role = 'assistant' OR ${NEWS}) AND ${IS_VISIBLE} AND NOT ${IS_CARD_OF} LIMIT ${MANY})`,
+        )
         .get(threadId, readAt ?? '') as { n: number }
     ).n
 
@@ -231,7 +233,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
     const row = db()
       .prepare(
         `SELECT m.role, m.parts, m.created_at FROM message m
-          WHERE m.thread_id = ? AND (m.role = 'assistant' OR ${PROBLEM} OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE}
+          WHERE m.thread_id = ? AND (m.role = 'assistant' OR ${PROBLEM} OR (m.role = 'user' AND m.source IN ('web', 'matrix'))) AND ${IS_VISIBLE} AND NOT ${IS_CARD_OF}
           ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`,
       )
       .get(threadId) as Pick<MessageRow, 'role' | 'parts' | 'created_at'> | undefined
@@ -527,7 +529,8 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
         // a schedule's own task and igor's notices come again and again: what was said is the rest
         const find = db().prepare(
           `SELECT f.thread_id AS threadId, f.message_id AS messageId,
-                  snippet(message_fts, 0, '[', ']', '…', 16) AS snippet, m.created_at AS createdAt
+                  snippet(message_fts, 0, '[', ']', '…', 16) AS snippet, m.created_at AS createdAt,
+                  (m.role = 'assistant' AND NOT ${IS_VISIBLE}) AS isNote
              FROM message_fts f
              JOIN thread t ON t.id = f.thread_id
              JOIN message m ON m.id = f.message_id
@@ -536,8 +539,8 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
         )
         // every word, else any of them
         const rows = find.all(all, agentId, n)
-        const found = (rows.length || any === all ? rows : find.all(any, agentId, n)) as unknown as { threadId: string; messageId: string; snippet: string; createdAt: string }[]
-        return found.map((r) => ({ ...r }))
+        const found = (rows.length || any === all ? rows : find.all(any, agentId, n)) as unknown as { threadId: string; messageId: string; snippet: string; createdAt: string; isNote: number }[]
+        return found.map((r) => ({ ...r, isNote: !!r.isNote }))
       } catch (e) {
         log.warn('recall failed', e)
         return []

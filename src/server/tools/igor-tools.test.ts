@@ -129,6 +129,7 @@ test('send_to_user answers a message of the main chat, and sends nothing when th
   addThread(agent.mainThreadId)
   add(agent.mainThreadId, 'k3J9xa-_77', 'user', 'web', '5')
   add(agent.mainThreadId, 'Qm2v8cxxxx', 'assistant', 'web', '6')
+  add(agent.mainThreadId, 'Zz1y2xwwww', 'user', 'web', '7')
   await call('send_to_user', { text: 'Yes.', reply_to: '#k3J9xa' })
   assert.deepEqual(delivered.at(-1)!.m.parts, [
     { type: 'reply', messageId: 'k3J9xa-_77', mine: true, text: 'this is k3J9xa-_77' },
@@ -136,6 +137,8 @@ test('send_to_user answers a message of the main chat, and sends nothing when th
   ])
   await call('send_to_user', { text: 'About this:', reply_to: 'Qm2v8c' })
   assert.deepEqual(delivered.at(-1)!.m.parts[0], { type: 'reply', messageId: 'Qm2v8cxxxx', mine: false, text: 'this is Qm2v8cxxxx' })
+  await call('send_to_user', { text: 'Sure.', reply_to: '#Zz1y2x' })
+  assert.deepEqual(delivered.at(-1)!.m.parts, [{ type: 'text', text: 'Sure.' }], 'to what they wrote last, it’s plain')
   const before = delivered.length
   const r = await call('send_to_user', { text: 'Hm', reply_to: '#user-o' })
   assert.match(txt(r), /no message #user-o .*Nothing was sent/)

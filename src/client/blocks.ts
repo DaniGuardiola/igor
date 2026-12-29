@@ -13,7 +13,7 @@ type Block =
 
 /**
  * Contiguous tools/thinking fold into one steps block; text and files stay in order. Action cards go
- * last, under the reply that mentions them (as on Matrix), wherever in the run the tool was called.
+ * last, wherever in the run the tool was called. In a main chat each is a message of its own.
  */
 export function toBlocks(parts: MessagePart[]): Block[] {
   const blocks: Block[] = []

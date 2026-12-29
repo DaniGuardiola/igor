@@ -10,6 +10,11 @@ const MAX_WORDS = 12
 export const IS_VISIBLE = `EXISTS (SELECT 1 FROM json_each(m.parts) p WHERE p.value ->> '$.type' IN ('file', 'action')
   OR (p.value ->> '$.type' = 'text' AND p.value ->> '$.private' IS NULL AND trim(p.value ->> '$.text') <> ''))`
 
+/** SQL: `m` is only a card (not one that asks for a hand), and the turn it's from said something with it: that is what counts */
+export const IS_CARD_OF = `(m.role = 'assistant' AND m.run_id IS NOT NULL AND m.parts ->> '$[0].type' = 'action' AND m.parts NOT LIKE '%"action":"take_over"%' AND json_array_length(m.parts) = 1
+  AND EXISTS (SELECT 1 FROM message o, json_each(o.parts) q WHERE o.thread_id = m.thread_id AND o.run_id = m.run_id AND o.role = 'assistant'
+    AND q.value ->> '$.type' = 'text' AND q.value ->> '$.private' IS NULL))`
+
 export const visibleText = (parts: MessagePart[]): string => parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 
 /** … and the names of its files */

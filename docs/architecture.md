@@ -334,7 +334,7 @@ igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on t
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
 `delegate` (background helper task thread; result comes back to the main thread; with a helper id, more for one of its own helpers, or `stop`), `ask_agent` (hand a
 message to another agent), `update_profile` (the agent's own name, line and picture), `set_owner_profile`, `show_action` (a card
-with one button, like connecting a plugin), `computer_request_human` and `computer_ask_ok` (below).
+with one button, like connecting a plugin; in the main chat a message of its own), `computer_request_human` and `computer_ask_ok` (below).
 
 ## Plugins (`src/server/connectors`, `src/server/plugins`)
 

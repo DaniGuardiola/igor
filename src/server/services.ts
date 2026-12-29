@@ -122,7 +122,7 @@ export interface ThreadsService {
   /** the owner has seen a main thread up to then (never goes back) */
   markRead(id: string, at: string): void
   /** what an agent's own past messages say about something, what only it read included */
-  recall(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string }[]
+  recall(agentId: string, query: string, limit?: number): { threadId: string; messageId: string; snippet: string; createdAt: string; /** only the assistant has read it */ isNote: boolean }[]
   /** what the owner can see of every agent's main thread, newest first, a page at a time. `after`: the last message of the page before */
   search(query: string, after?: string): SearchHit[]
 }

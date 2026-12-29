@@ -6,6 +6,9 @@ import type { AguiEvent } from '../brains/types'
 import { normalizeAction } from '../tools/action'
 
 export class RunFold {
+  /** `cardsApart`: a card is a message of its own, and no part of this one */
+  constructor(private cardsApart = false) {}
+
   private turn = emptyTurn
   error: string | null = null
   errorCode: string | null = null
@@ -28,7 +31,7 @@ export class RunFold {
     if (call?.type !== 'tool' || call.name !== 'show_action' || call.status !== 'done') return
     const part = normalizeAction(parseArgs(call.args))
     if (typeof part === 'string') return
-    this.turn = add(this.turn, part)
+    if (!this.cardsApart) this.turn = add(this.turn, part)
     this.onAction?.(id, part)
   }
 

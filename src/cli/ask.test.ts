@@ -8,6 +8,7 @@ import { createTakeovers } from '../server/computer/takeover'
 import { computerTools } from '../server/computer/tools'
 import type { FakeStep } from '../server/threads/fake-brain'
 import { createApprovals } from '../server/tools/approvals'
+import { selfTools } from '../server/tools/self-tools'
 import { text } from '../server/tools/types'
 import { Answer, type AskEvent } from './ask'
 
@@ -96,6 +97,28 @@ test('writing again in the middle of an answer prints nothing twice, and neither
       printed.map((e) => (e.type === 'text' ? e.text.trim() : e.type === 'tool' ? e.name.replace('mcp__igor__', '') : e.type === 'link' ? e.title : e.type)),
       ['One.', 'send_to_user', 'get_time', 'Needs your hands on the computer: Solve the captcha', 'computer_request_human', 'Two.', 'send_to_user'],
     )
+  } finally {
+    await k.dispose()
+  }
+})
+
+test('a note is not printed, however long, and a card and its words are there once', async () => {
+  const steps = [
+    { say: 'Here it is.' },
+    { tool: 'show_action', args: { action: 'open_settings', title: 'Open settings' } },
+    { text: 'They have the link.\n\nNothing else to do.\n\n' },
+    { tool: 'get_time' },
+  ]
+  const k = kit((line) => (line === 'question' ? steps : []))
+  k.s.tools.addProvider('self', (agent) => selfTools(k.s, agent))
+  try {
+    const { mainThreadId: main } = await newAgent(k.s)
+    const { answer, printed } = await k.ask(main, 'question')
+    await waitFor(() => !!answer.ended)
+    assert.equal(answer.text, 'Here it is.')
+    assert.equal(printed.filter((e) => e.type === 'link').length, 1, JSON.stringify(printed))
+    assert.equal(printed.filter((e) => e.type === 'tool' && e.name.endsWith('get_time')).length, 1)
+    assert.doesNotMatch(JSON.stringify(printed), /They have the link|Nothing else to do/)
   } finally {
     await k.dispose()
   }

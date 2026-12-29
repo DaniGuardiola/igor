@@ -795,6 +795,7 @@ export class MatrixChannel {
   /** A message for the owner (reply or push). */
   sendMessage(o: Outbound) {
     if (o.kind === 'reply' && !this.room) return // no chat with the owner here yet: nothing to reply in
+    if (o.kind === 'reply') this.clearEyes() // the answer is the sign of life
     const slug = this.deps.s.agents.get(this.agentId)?.slug ?? ''
     const links = actionLines(o.message.parts, this.deps.publicUrl(), slug)
     // which of its texts an event is only counts when there are several

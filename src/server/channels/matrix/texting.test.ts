@@ -399,13 +399,25 @@ test('what the assistant answers stands in its first event, or in front of it wh
 
 test('send_to_user with reply_to in their own turn: Matrix gets that message, once, and nothing else', async () => {
   const t = await setup()
-  t.brain.o.script = ({ input }) => [{ tool: 'send_to_user', args: { text: 'Hello!', reply_to: /#\S{6}/.exec(input.text)![0] } }]
+  const refs: string[] = []
+  t.brain.o.script = ({ input, turn }) => (refs.push(/#\S{6}/.exec(input.text)![0]), turn === 1 ? [] : [{ tool: 'send_to_user', args: { text: 'Hello!', reply_to: refs[0] } }])
   const hi = await t.write('hi')
+  await t.write('are you there?')
   assert.deepEqual(
     t.sent().map((e) => [e.content.body, e.content['m.relates_to']]),
     [['Hello!', { 'm.in_reply_to': { event_id: hi } }]],
   )
-  assert.equal(t.told().length, 1)
+  assert.equal(t.told().length, 2)
+  await t.end()
+})
+
+test('once it has answered, its 👀 for a slow answer isn’t due any more', async () => {
+  const t = await setup({ slow: [{ wait: 60 }, { say: 'Here.' }, { wait: 150 }] })
+  const writing = t.write('slow')
+  await waitFor(() => t.ch.eyes)
+  await waitFor(() => t.sent().length === 1)
+  assert.equal(t.ch.eyes, null)
+  await writing
   await t.end()
 })
 

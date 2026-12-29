@@ -1,5 +1,5 @@
 // What's worth showing of what an assistant did: which steps, and what is in one when it's opened.
-import { describeTool, isOpaque, normalizeToolName, parseArgs, type ToolLabel } from '@shared/tool-labels'
+import { describeTool, isInChat, isOpaque, normalizeToolName, parseArgs, type ToolLabel } from '@shared/tool-labels'
 import { isHiddenTool } from '@shared/thread-reducer'
 import { describeWhen } from '@shared/rhythm'
 import type { MessagePart } from '@shared/types'
@@ -8,14 +8,14 @@ import { browserTimezone, formatDue, formatRelative, inClock } from './format'
 export type ToolPart = Extract<MessagePart, { type: 'tool' }>
 
 /** Once done, something else in the chat says it: the message, the emoji, the helper's line, the card. */
-const TOLD = new Set(['send_to_user', 'say_in_call', 'react', 'delegate', 'computer_request_human', 'computer_ask_ok'])
+const TOLD = new Set(['send_to_user', 'react', 'delegate', 'computer_request_human', 'computer_ask_ok'])
 
 /** What was said no to isn't a step: the answer says so. */
 export function isShown(p: MessagePart): boolean {
   if (p.type === 'interjection' || p.type === 'reaction' || p.type === 'reply') return false
   if (p.type === 'text' || p.type === 'thinking') return !!p.text.trim()
   if (p.type !== 'tool') return true
-  return !isHiddenTool(p.name) && p.status !== 'denied' && !(p.status === 'done' && TOLD.has(normalizeToolName(p.name)))
+  return !isHiddenTool(p.name) && p.status !== 'denied' && !(p.status === 'done' && (TOLD.has(normalizeToolName(p.name)) || isInChat(p)))
 }
 
 /** How a step reads. One that planned something says when, and leads there (`open`: what it opens in the panel). */

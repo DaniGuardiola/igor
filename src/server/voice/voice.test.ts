@@ -252,6 +252,19 @@ test('work from a call: its result is heard, the entry says what it was, and wha
   assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['Find a flight'])
 })
 
+test('work that only wrote a note for itself isn’t called done', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = () => [{ say: 'On it.' }, hand('Find a flight')]
+  inChat = () => [{ tool: 'get_time' }, { text: 'No flights at all.' }]
+  const c = await dial(mainThreadId)
+  await c.say('find me a flight')
+  await waitFor(() => engines[0].spoke.length > 1, 3000, 'how it went')
+  assert.deepEqual(engines[0].spoke, ['On it.', 'I’m through with that.'])
+  c.send({ type: 'end' })
+  await c.closed
+})
+
 test('hung up before a result was heard: it’s in the chat, to read, and is news', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)

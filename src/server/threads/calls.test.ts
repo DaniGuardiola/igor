@@ -468,7 +468,7 @@ test('a turn that failed is told again what it was told', async () => {
 })
 
 test('in a call it only looks, and nobody else hands anything over', async () => {
-  const seenBy: Record<string, { tools: string[]; onlyLooks?: boolean; effort: string }> = {}
+  const seenBy: Record<string, { tools: string[]; send: string; onlyLooks?: boolean; effort: string }> = {}
   const tool = (name: string, origin: string, effect: ToolDef['effect']): ToolDef => ({ name, origin, effect, description: name, inputSchema: { type: 'object' }, run: async () => ({ content: [] }) })
   const c = await phone(
     () => [{ say: 'Hi.' }],
@@ -483,7 +483,7 @@ test('in a call it only looks, and nobody else hands anything over', async () =>
     k.s.agents.update(agentId, { effort: 'high' })
     const open = k.brain.open.bind(k.brain)
     k.brain.open = (o) => {
-      seenBy[o.threadId] = { tools: o.tools.map((t) => t.name), onlyLooks: o.onlyLooks, effort: o.effort }
+      seenBy[o.threadId] = { tools: o.tools.map((t) => t.name), send: o.tools.find((t) => t.name === 'send_to_user')!.description, onlyLooks: o.onlyLooks, effort: o.effort }
       return open(o)
     }
     const next = c.again()
@@ -496,6 +496,9 @@ test('in a call it only looks, and nobody else hands anything over', async () =>
     for (const t of ['mail_send', 'computer_look', 'remember', 'delegate', 'react', 'say_in_call']) assert.ok(!phoneHas.tools.includes(t), t)
     assert.ok(!seenBy[main].tools.includes('hand_over') && seenBy[main].tools.includes('mail_send') && seenBy[main].tools.includes('say_in_call'))
     assert.equal(seenBy[main].effort, 'high')
+    // what it says there is heard, and need not be sent, too
+    assert.match(phoneHas.send, /they hear by itself/)
+    assert.doesNotMatch(seenBy[main].send, /they hear by itself/)
   } finally {
     await k.dispose()
   }

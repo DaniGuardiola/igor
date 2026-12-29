@@ -320,7 +320,9 @@ export class ChatgptSession implements BrainSession {
           if (ev.type === 'ACTIVITY_SNAPSHOT' || ev.type === 'ACTIVITY_DELTA') continue
           if (ev.type === 'CUSTOM' && typeof ev.name === 'string' && ev.name.startsWith('sandbox.')) continue
           quiet = false
-          yield ev
+          // Codex counts its messages and calls from the start in each of its turns, and this is one run
+          const own = (id: unknown) => (turn > 1 ? `x${turn}-${String(id)}` : id)
+          yield { ...ev, ...(ev.messageId !== undefined && { messageId: own(ev.messageId) }), ...(ev.toolCallId !== undefined && { toolCallId: own(ev.toolCallId) }) }
         }
         if (resumed && quiet && terminal?.type === 'RUN_ERROR' && this.lost(String(terminal.message))) {
           log.info('Codex can’t go on with its thread; starting a new one with the recent messages')

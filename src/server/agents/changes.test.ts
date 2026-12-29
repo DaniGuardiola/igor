@@ -185,7 +185,7 @@ test('self-edit tools: profile, picture, owner profile', async () => {
   }
 })
 
-test('show_action: a checked card between what it says, an igor.action event, and a line on Matrix', async () => {
+test('show_action: a checked card is a message between what it says, in the chat and on Matrix', async () => {
   const k = services((t) =>
     /card/.test(t.input.text)
       ? [
@@ -214,10 +214,12 @@ test('show_action: a checked card between what it says, an igor.action event, an
       }),
       [{ type: 'text', text: 'You could connect your calendar.' }, 'tool:error', 'tool:done', card, 'tool:error', { type: 'text', text: 'Tap it when you like.' }],
     )
-    const actions = events.filter((e) => e.type === 'CUSTOM' && e.data.name === IgorEvent.action)
-    assert.equal(actions.length, 1)
-    assert.deepEqual((actions[0].data.value as any).part, card)
-    assert.match((actions[0].data.value as any).toolCallId, /^call-/)
+    const sent = events.filter((e) => e.type === 'CUSTOM' && e.data.name === IgorEvent.sent)
+    assert.deepEqual(
+      sent.map((e) => (e.data.value as any).parts[0].type),
+      ['text', 'action', 'text'],
+      'there while the turn goes on',
+    )
     // for Matrix: what it said, and the card, as they come in the chat
     assert.ok(k.outbound.every((o) => o.kind === 'reply'))
     assert.deepEqual(

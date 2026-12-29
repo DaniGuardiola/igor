@@ -2,8 +2,9 @@
 // thread's events mean is the web app's own code (shared/thread-reducer.ts).
 import type { MessagesPage } from '@shared/api'
 import { NotRunningError, request, stream, type Connection } from '@shared/client'
+import { closed } from '@shared/fold'
 import { emptyThread, isHiddenTool, threadReducer, type ThreadState } from '@shared/thread-reducer'
-import { describeTool } from '@shared/tool-labels'
+import { describeTool, isInChat } from '@shared/tool-labels'
 import { actionPath, IgorEvent, type ActionPart, type Agent, type Approval, type Message, type MessagePart, type ServiceStatus, type ThreadEvent } from '@shared/types'
 import { askYesNo, canAsk, CliError, dim, plain } from './terminal'
 
@@ -106,8 +107,9 @@ export class Answer {
     }
     if (live) this.say(own(live.parts), live.status !== 'running')
     // the whole turn, stored: what streamed is said already
-    if (custom?.name === IgorEvent.message && custom.value.role === 'assistant' && custom.value.runId === this.run) this.say(own(custom.value.parts), true)
-    else if (custom?.name === IgorEvent.message || custom?.name === IgorEvent.sent) this.message(custom.value)
+    if (custom?.name === IgorEvent.message && custom.value.role === 'assistant' && custom.value.runId === this.run) {
+      if (before.live?.runId === this.run) this.say(own(closed(before.live.parts, true)), true)
+    } else if (custom?.name === IgorEvent.message || custom?.name === IgorEvent.sent) this.message(custom.value)
     if (custom?.name === IgorEvent.approval) this.approval(custom.value)
     if (custom?.name === IgorEvent.takeover && custom.value?.status === 'requested')
       this.emit({ type: 'link', title: `Needs your hands on the computer: ${custom.value.reason}`, url: this.web + custom.value.url })
@@ -128,7 +130,7 @@ export class Answer {
         if (isLast && !finished) return
       } else if (p.type === 'tool') {
         if (p.status === 'running') return
-        if (isHiddenTool(p.name)) continue
+        if (isHiddenTool(p.name) || isInChat(p)) continue
         const { label, detail } = describeTool(p)
         this.emit({ type: 'tool', name: p.name, label, detail, status: p.status })
       } else if (p.type === 'action') this.link(p)
@@ -149,7 +151,7 @@ export class Answer {
     // what a background task says meanwhile is no answer; and a takeover has an event of its own
     if (m.taskId || m.parts.some((p) => p.type === 'action' && p.action === 'take_over')) return
     const text = m.parts
-      .map((p) => (p.type === 'text' ? p.text : ''))
+      .map((p) => (p.type === 'text' && !p.private ? p.text : ''))
       .filter(Boolean)
       .join('\n\n')
     if (m.role === 'system') {
@@ -159,6 +161,7 @@ export class Answer {
     }
     if (m.role !== 'assistant') return
     if (text) this.write(text, true)
+    for (const p of m.parts) if (p.type === 'action') this.link(p)
     for (const p of m.parts) if (p.type === 'file') this.emit({ type: 'file', id: p.fileId, name: p.name, mime: p.mime, size: p.size, url: `${this.web}/api/files/${p.fileId}` })
   }
 
@@ -231,7 +234,7 @@ export class Printer {
       }
       case 'tool':
         // what it sent is printed already
-        if (/send_to_user$|say_in_call$/.test(e.name) && e.status === 'done') return
+        if (e.name.endsWith('send_to_user') && e.status === 'done') return
         return this.aside(dim(`· ${plain(e.label)}${e.detail ? `: ${plain(e.detail)}` : ''}${e.status === 'error' ? ' (failed)' : e.status === 'denied' ? ' (not allowed)' : ''}`, this.err))
       case 'file':
         return this.line(`${plain(e.name)}: ${e.url}`)

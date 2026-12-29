@@ -549,7 +549,8 @@ test('several messages answered one by one: each goes out once, where it was sen
     await sleep(40)
     assert.deepEqual(
       k.outbound.slice(1).map((o) => [o.kind, o.message.parts[0].type, says(o.message)]),
-      [['reply', 'reply', 'Yes to one.']],
+      // it's the last they wrote: a mark of what it answers would say nothing
+      [['reply', 'text', 'Yes to one.']],
     )
     assert.equal(runs(id).length, 2, 'and no reminder')
   } finally {

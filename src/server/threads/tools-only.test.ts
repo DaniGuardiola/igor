@@ -6,6 +6,7 @@ import { emptyThread, threadReducer } from '@shared/thread-reducer'
 import type { Message, ThreadEvent } from '@shared/types'
 import { getDb, kvDelete } from '../db'
 import type { FakeStep, FakeTurn } from './fake-brain'
+import { selfTools } from '../tools/self-tools'
 import { nudgeText, toolsOnly } from './conversation'
 
 const isNudge = (t: FakeTurn) => t.input.text.includes(nudgeText())
@@ -191,5 +192,99 @@ test('what it writes when it is reminded is a note of its own, however its brain
   await k.post('Is it done?')
   await k.quiet(2)
   assert.deepEqual(k.notes(), ['It is done.', 'They know.'])
+  await k.dispose()
+})
+
+test('they ask a second thing while it answers the first, and it only writes the second answer: it is reminded', async () => {
+  const k = await chat((t) =>
+    isNudge(t) ? [{ tool: 'send_to_user', args: { text: 'And at nine.' } }] : [{ wait: 120 }, { tool: 'send_to_user', args: { text: 'The first one.' } }, { text: 'As for when: at nine.' }],
+  )
+  k.brain.o.answerSteers = false
+  await k.post('Which one?')
+  await waitFor(() => k.brain.stats.active === 1)
+  await sleep(20)
+  await k.post('And when?')
+  await k.quiet(2)
+  assert.deepEqual(k.seen(), ['The first one.', 'And at nine.'])
+  await k.dispose()
+})
+
+const fails = { error: 'Overloaded.', code: 'overloaded' }
+const problems = (k: Awaited<ReturnType<typeof chat>>) => k.s.threads.messages(k.id, { limit: 50 }).messages.filter((m) => m.role === 'system' && m.parts.length).length
+const statuses = (threadId: string) => (getDb().prepare('SELECT status FROM run WHERE thread_id = ? ORDER BY started_at, rowid').all(threadId) as { status: string }[]).map((r) => r.status)
+
+test('it had told them, and only the reminder breaks off: the turn is done, and there is nothing to try again', async () => {
+  for (const last of [fails, { throw: 'It is gone.' }] as FakeStep[]) {
+    const k = await chat((t) => (isNudge(t) ? [last] : [{ tool: 'send_to_user', args: { text: 'It is booked.' } }, { tool: 'get_time' }, { text: 'Ticked it off.' }]))
+    await k.post('Book it.')
+    await k.quiet(2)
+    assert.deepEqual([k.seen(), problems(k), statuses(k.id)], [['It is booked.'], 0, ['done']])
+    assert.ok(!k.events().some((e) => e.type === 'RUN_ERROR'))
+    await assert.rejects(async () => k.conversation.retry(k.id))
+    await k.dispose()
+  }
+})
+
+test('background work that is through isn’t called unfinished because the reminder breaks off', async () => {
+  const k = await chat((t) => (isNudge(t) ? [fails] : [{ text: 'All is watered.' }]))
+  const task = await k.conversation.startTask(k.agent.id, { title: 'Water', task: 'water', from: { kind: 'schedule', id: null } })
+  await waitFor(() => k.brain.stats.inputs.length === 2 && !k.conversation.anyRunning())
+  await sleep(40)
+  assert.deepEqual([statuses(task), problems(k), k.outbound.length], [['done'], 0, 0])
+  await k.dispose()
+})
+
+test('what they write while it is reminded is answered, also when the reminder breaks off', async () => {
+  const k = await chat((t) => (isNudge(t) ? [{ wait: 120 }, fails] : t.input.text.endsWith('lamp.') ? [{ say: 'And the lamp.' }] : [{ text: 'Did it.' }]))
+  k.brain.o.answerSteers = false
+  await k.post('Do it.')
+  await waitFor(() => k.brain.stats.inputs.length === 2)
+  await k.post('Also the lamp.')
+  await k.quiet(3)
+  assert.deepEqual(k.seen(), ['And the lamp.'])
+  assert.ok(!k.brain.stats.inputs[2].text.includes('Do it.'), 'and only that')
+  await k.dispose()
+})
+
+test('a closing text that nobody could see is none', async () => {
+  const k = await chat(() => [{ tool: 'send_to_user', args: { text: 'Yes.' } }, { tool: 'get_time' }, { text: '\u200B' }])
+  await k.post('Is it on?')
+  await k.quiet(1)
+  await k.dispose()
+})
+
+test('an answer with a card is one thing that is new, and its words are the last line; a card alone counts, too', async () => {
+  const card = { tool: 'show_action', args: { action: 'open_settings', title: 'Open settings' } }
+  const k = await chat((t) => (t.turn === 1 ? [card, { tool: 'send_to_user', args: { text: 'Change it on the card.' } }] : [card]))
+  k.s.tools.addProvider('self', (agent) => selfTools(k.s, agent))
+  await k.post('How do I change that?')
+  await k.quiet(1)
+  const now = () => k.s.threads.get(k.id)!
+  assert.deepEqual([now().unread, now().last?.text], [1, 'Change it on the card.'])
+  assert.deepEqual(
+    k.outbound.map((o) => o.message.parts.map((p) => p.type)),
+    [['action'], ['text']],
+  )
+  for (const o of k.outbound) assert.ok(k.s.threads.findMessage(o.message.id), 'what goes out is a message they can react to')
+  await k.post('And that?')
+  await k.quiet(2)
+  assert.deepEqual([now().unread, now().last?.text], [1, 'Open settings'])
+  await k.dispose()
+})
+
+test('recall says which of it they haven’t seen', async () => {
+  const k = await chat((t) => (isNudge(t) ? [] : /ferry/.test(t.input.text) ? [{ text: 'The ferry leaves at ten.' }] : [{ say: 'The museum is shut.' }]))
+  await k.post('ferry?')
+  await k.quiet(2)
+  await k.post('museum?')
+  await k.quiet(3)
+  assert.deepEqual(
+    k.s.threads.recall(k.agent.id, 'leaves').map((r) => r.isNote),
+    [true],
+  )
+  assert.deepEqual(
+    k.s.threads.recall(k.agent.id, 'shut').map((r) => r.isNote),
+    [false],
+  )
   await k.dispose()
 })

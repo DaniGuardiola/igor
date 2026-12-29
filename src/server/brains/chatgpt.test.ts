@@ -190,7 +190,24 @@ test('steer during a turn continues in the same run', async () => {
   assert.equal(terminals(evs).length, 1)
   assert.match(textOf(evs), /ok: nap first/)
   assert.match(textOf(evs), /Tool said: echo: hi/)
-  await assert.rejects(session.steer({ text: 'late' }), /No turn in progress/)
+})
+
+test('what it does after they wrote again doesn’t pass for what it did before, though Codex counts from the start again', async () => {
+  let steered = false
+  const evs = await run('nap, then echo', 'r-ids', async (ev) => {
+    if (steered || ev.type !== 'RUN_STARTED') return
+    steered = true
+    await new Promise((r) => setTimeout(r, 300))
+    await session.steer({ text: 'echo again' })
+  })
+  for (const [type, id] of [
+    ['TEXT_MESSAGE_START', 'messageId'],
+    ['TOOL_CALL_START', 'toolCallId'],
+  ]) {
+    const ids = evs.filter((e) => e.type === type).map((e) => e[id])
+    assert.equal(ids.length, 2, type)
+    assert.equal(new Set(ids).size, 2, ids.join(' '))
+  }
 })
 
 test('for a call the computer is started before the first turn is there', async () => {

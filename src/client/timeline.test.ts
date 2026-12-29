@@ -304,6 +304,19 @@ const look = (s: ThreadState, over?: Parameters<typeof buildTimeline>[1]) =>
     return [...words, ...i.approvals.map(() => '(ok)'), ...(i.outcome ? ['(stopped)'] : []), ...(i.typing ? ['…'] : [])]
   })
 
+test('texting: an OK stands above what it led to, while the turn goes on and after', () => {
+  const sent = said('d1', 'assistant', 3, null, text('Mail sent.'))
+  const parts = [tool('mail_send'), came('d1')]
+  const o = { approvals: [{ ...approval('ap1', 'r1', 1), resolvedAt: at(2) }] }
+  const first = msg('u1', 'user', 0)
+  const live = state({ ...o, messages: [first, sent], running: true, live: { runId: 'r1', status: 'running', startedAt: at(0), parts, open: null } })
+  const stored = state({ ...o, messages: [first, sent, said('a1', 'assistant', 5, 'r1', ...parts)] })
+  for (const s of [live, stored]) {
+    const seen = look(s)
+    assert.ok(seen.indexOf('(ok)') > 0 && seen.indexOf('(ok)') < seen.indexOf('Mail sent.'), seen.join(' | '))
+  }
+})
+
 test('texting: steps, thoughts, notes to itself, helpers and other assistants aren’t there', () => {
   const note: MessagePart = { type: 'text', text: 'Nothing for Sam.', private: true }
   const file: MessagePart = { type: 'file', fileId: 'f', name: 'a.pdf', mime: 'application/pdf', size: 1 }
@@ -418,7 +431,12 @@ test('texting: a turn keeps its things when it ends', () => {
   assert.deepEqual(keys(stored), keys(live))
   // what it sends and then says nothing: its step is hidden, and so is the turn
   const sent = said('d1', 'assistant', 2, 'r1', text('Here.'))
-  assert.deepEqual(look(going(null, [tool('send_to_user'), came('d1')], { messages: [...messages, sent] })), ['> find a hotel', '> a quiet one', 'Here.', '…'])
+  assert.deepEqual(look(going(null, [tool('send_to_user'), came('d1')], { messages: [...messages, sent] })), ['> find a hotel', '> a quiet one', 'Here.'])
+  assert.deepEqual(
+    look(going(null, [tool('send_to_user'), came('d1'), tool('bash', 'running')], { messages: [...messages, sent] })),
+    ['> find a hotel', '> a quiet one', 'Here.', '…'],
+    'it goes on with something',
+  )
   // one it sent that says two things is two messages, and what it answers is over the first
   const two = { ...said('d2', 'assistant', 2, 'r1', { type: 'reply', messageId: 'u2', text: 'a quiet one', mine: true } as MessagePart, text('Booked it.'), text('Want a reminder?')) }
   const items = texting(going(null, [tool('send_to_user'), came('d2')], { messages: [...messages, two] })).flatMap((i) =>

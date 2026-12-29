@@ -72,7 +72,8 @@ export const interject = (turn: Turn, messageId: string): Turn =>
 export const closed = (parts: MessagePart[], isDone: boolean): MessagePart[] =>
   parts.map((p) => (p.type === 'tool' && p.status === 'running' ? (isDone ? { ...p, status: 'done' } : { ...p, status: 'error', result: p.result ?? 'Stopped' }) : p))
 
-const BLANK = /^[\s\u200B-\u200D\u2060]*$/
+/** nothing that anybody can see */
+export const BLANK = /^[\s\u200B-\u200D\u2060]*$/
 
 function write(turn: Turn, type: 'text' | 'thinking', messageId: string, delta: string, isNote = false): Turn {
   const open = `${type} ${messageId}`
