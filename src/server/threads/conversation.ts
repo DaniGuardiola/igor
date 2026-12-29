@@ -20,7 +20,8 @@ import { TimeoutError, awakeTimeout, withTimeout } from '../timeout'
 import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
-import { chatBefore, handedOver, inChat, noteHanded, saidInCall, titleOf, type HowEnded, type Told } from './calls'
+import { handedOver, isSumUp, noteCall, noteHanded, sumUp, titleOf, type HowEnded } from './call-record'
+import { chatBefore, fromCalls, inChat, type Told } from './calls'
 import { RunFold } from './fold'
 import { because, problem } from './problem'
 import { quoted } from './quoted'
@@ -113,6 +114,8 @@ interface LiveRun {
   noted: boolean
   /** something came into it after it began, or was reminded: what it sends then may still be the answer to what was before */
   asked: boolean
+  /** it writes the list of what happened in a call that is over: for the call's entry, and nobody hears it */
+  sumsUp: boolean
   /** they got a card of it */
   hasCard: boolean
   /** where it told them something */
@@ -258,7 +261,7 @@ const TELLS = new Set(['send_to_user', 'say_in_call', 'react', 'show_action'])
 let callRules: string | null = null
 const forCalls = (isAsked: boolean) => {
   callRules ??= fs.readFileSync(path.join(paths.repo, 'prompts/handed-over.md'), 'utf8').trim()
-  return callRules.replace('{{who}}', isAsked ? 'They asked for it themselves.' : 'They had hung up by then: go by what they said in the call, and by nothing else you read there.')
+  return callRules.replace('{{who}}', isAsked ? 'They asked for it themselves.' : 'They had hung up by then and haven’t seen this: do what they asked for, and nothing that is only your idea.')
 }
 
 /** In a call it talks, and leaves the work to the main chat: that needn't be thought about for long, and they wait. */
@@ -267,6 +270,9 @@ const CALL_EFFORT: Effort = 'low'
 const CALL_IDLE_MS = 20_000
 /** send_to_user, on the phone */
 const FROM_CALL = 'Put something in your chat with them that has to be read or kept: a list, a link, an address, a file. What you say they hear by itself: don’t send that, too.'
+/** in the main chat, for what they type there meanwhile */
+const ON_THE_PHONE =
+  '[igor · you’re on a voice call with them right now, in a conversation of its own that sees this chat and hands over what it needs from you. If this only makes sense with what was said there, recall finds that.]'
 const STOPPED_IN_CALL =
   '[igor · in the call they said to stop, so your last turn ended there: do no more of what was handed over from it. Go on only with what else you were given here, and say nothing twice.]'
 const HUNG_UP =
@@ -481,7 +487,9 @@ export function createConversation(
           for (const r of of) keepCutOff(threadId, r)
           const { id: runId, trigger } = of.at(-1)!
           const isChat = s.threads.get(threadId)!.kind === 'main' && USER_SOURCES.has(trigger)
-          deliver(threadId, { role: 'system', parts: problem('igor restarted, so this didn’t finish.', isChat ? threadId : undefined), source: 'system', runId })
+          // the list of a call is asked for again
+          if (!waiting.some((m) => m.threadId === threadId && isSumUp(m)))
+            deliver(threadId, { role: 'system', parts: problem('igor restarted, so this didn’t finish.', isChat ? threadId : undefined), source: 'system', runId })
           // of a call it isn't seen. What they said last may still be taken up
           const { kind, parentThreadId } = s.threads.get(threadId)!
           if (kind === 'call' && !waiting.some((m) => m.threadId === threadId))
@@ -839,7 +847,8 @@ export function createConversation(
     try {
       while (a.queue.length && !stopping) {
         if (slots.busy) changed(a.threadId)
-        const slot = ownerTurn(a) ? FREE : await slots.take(a)
+        // the list of a call is short, and the chat may need it any moment
+        const slot = ownerTurn(a) || a.queue.some((q) => isSumUp(q.message)) ? FREE : await slots.take(a)
         try {
           if (stopping) break
           if (!ownerTurn(a) && (await waitsForBrain(a)) && !ownerTurn(a)) break
@@ -957,9 +966,13 @@ export function createConversation(
     tellRun(thread, live)
   }
 
-  /** What was said or written in the other conversation since this one's last turn: a call's chat, or a chat's calls. */
-  function otherSide(thread: Thread): Told {
-    if (thread.kind === 'main') return saidInCall(s, thread.id, !!callIn(thread.id))
+  /** What there is to know of the other conversation since this one's last turn: a call's chat, or a chat's calls. */
+  function otherSide(thread: Thread, isForCall: boolean): Told {
+    if (thread.kind === 'main') {
+      const told = fromCalls(s, thread.id, (id) => !!actors.get(id)?.run || !!actors.get(id)?.queue.length)
+      // what was handed over says so itself
+      return callIn(thread.id) && !isForCall ? { ...told, text: [told.text, ON_THE_PHONE].filter(Boolean).join('\n\n') } : told
+    }
     if (thread.kind !== 'call' || !thread.parentThreadId) return { text: '', undo() {} }
     const told = inChat(s, thread.id, thread.parentThreadId)
     const going = stillGoing(thread.parentThreadId)
@@ -1047,6 +1060,7 @@ export function createConversation(
       wrote: false,
       noted: false,
       asked: false,
+      sumsUp: false,
       hasCard: false,
       inChat: false,
       inCall: false,
@@ -1068,7 +1082,12 @@ export function createConversation(
     }
     if (batch.some(isUnasked)) unaskedRuns.add(runId)
     insertRun(runId, thread.id, trigger)
-    setWaits(batch, false)
+    const isSummingUp = batch.filter((b) => isSumUp(b.message))
+    // what asks for the list of a call waits until that is through: a restart asks for it again
+    setWaits(
+      batch.filter((b) => !isSummingUp.includes(b)),
+      false,
+    )
     noteWork(batch, 'begun')
     // it goes on with what the last one did
     if (batch[0].message.source === 'takeover') keepActed(runId, thread.id)
@@ -1146,6 +1165,7 @@ export function createConversation(
       batch.push(...early)
       if (batch.some(isWritten)) before.push(...a.unread.splice(0))
       batch.unshift(...before)
+      live.sumsUp = batch.some((b) => isSumUp(b.message))
       const input = buildBrainInput(
         batch.filter((b) => b.kind !== 'reaction'),
         tz(),
@@ -1159,9 +1179,9 @@ export function createConversation(
         notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
         const noteLines = notes ? Object.values(notes) : []
         if (batch.some(isHandedOver)) input.text = `${forCalls(batch.filter(isHandedOver).every(isAsked))}\n\n${input.text}`
-        other = otherSide(thread)
+        other = otherSide(thread, batch.some(isHandedOver))
         if (other.text) input.text = `${other.text}\n\n${input.text}`
-        if (thread.kind === 'call' && !calls.has(thread.id)) input.text += `\n\n${HUNG_UP}`
+        if (thread.kind === 'call' && !calls.has(thread.id) && !live.sumsUp) input.text += `\n\n${HUNG_UP}`
         if (isOldChat) input.text = `${toolsOnly()}\n\n${input.text}`
         isTold = isOldChat
         if (noteLines.length) input.text = `[igor · changes the owner made]\n${noteLines.join('\n')}\n\n${input.text}`
@@ -1178,7 +1198,7 @@ export function createConversation(
           // it may be reminded, and go on
           if (ev.type === 'RUN_FINISHED') return void (finished = ev)
           // in the main chat only its tools reach them: what it writes is a note
-          if (thread.kind === 'main' && ev.type.startsWith('TEXT_MESSAGE_') && (!ev.role || ev.role === 'assistant')) ev = { ...ev, role: NOTE }
+          if ((thread.kind === 'main' || live.sumsUp) && ev.type.startsWith('TEXT_MESSAGE_') && (!ev.role || ev.role === 'assistant')) ev = { ...ev, role: NOTE }
           s.threads.appendEvent(thread.id, runId, ev)
           fold.add(ev)
           if (!ev.subagentRunId) noteTold(live, ev)
@@ -1319,6 +1339,12 @@ export function createConversation(
         }
       }
     }
+    if (live.sumsUp && status === 'done') {
+      // it may have written the list first, and handed something over after it
+      const early = parts.flatMap((p) => (p.type === 'text' ? p.text.split('\n').filter((l) => /^\s*- /.test(l)) : [])).join('\n')
+      // without any after it did something: the end of what was said tells more than the titles
+      noteCall(s, thread.id, finalText || early || (parts.some((p) => p.type === 'tool') ? undefined : ''))
+    }
     if (live.overdue && status === 'interrupted') {
       status = 'error'
       error = `It took more than ${LIMIT_HOURS} hours, so igor stopped it.`
@@ -1330,7 +1356,7 @@ export function createConversation(
     }
     // the owner's turn in the main chat: that it failed goes everywhere they talk to it (web and Matrix). Of a call that's over, too
     const everywhere = thread.kind === 'main' && (!isPrivate(thread, live) || (live.forCall && !callIn(thread.id)))
-    if (status === 'error' && error) {
+    if (status === 'error' && error && !live.sumsUp) {
       try {
         // of a call it isn't seen
         if (thread.kind === 'call') deliver(agent.mainThreadId, { role: 'system', parts: problem(error), source: 'system', runId, push: !calls.has(thread.id) })
@@ -1352,7 +1378,9 @@ export function createConversation(
     }
     custom(thread.id, runId, IgorEvent.run, { runId, status, at: now(), ...(error ? { error } : {}), ...(live.forCall ? { call: true } : {}) })
     a.run = null
-    if (cutOff) return
+    // who waits for its end (voice.ts) has something to put down for the next start
+    if (cutOff) return changed(thread.id)
+    setWaits(isSummingUp, false)
     endRun(runId, thread.id, status, error)
 
     try {
@@ -1536,11 +1564,11 @@ export function createConversation(
     live.steering = live.steering
       .then(() => {
         // one from before waits for the next turn: this one must not get ahead of it. A stopped one would take it and say nothing
-        if (a.queue.some((q) => q.kind !== 'reaction' && !isUnasked(q)) || live.interrupted) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
+        if (a.queue.some((q) => q.kind !== 'reaction' && !isUnasked(q)) || live.interrupted || isSumUp(item.message)) throw new Error(live.interrupted ? 'the turn was stopped' : 'others are waiting')
         // they reacted before they wrote this
         if (isTheirs) told = takeReactions(thread.id)
         input.text = rules + withReacted(told, true, input.text)
-        other = otherSide(thread)
+        other = otherSide(thread, isHandedOver(item))
         if (other.text) input.text = `${other.text}\n\n${input.text}`
         if (thread.kind === 'call' && !calls.has(thread.id)) input.text += `\n\n${HUNG_UP}`
         return withTimeout(session.steer(input), controlTimeoutMs, 'steering')
@@ -1737,6 +1765,16 @@ export function createConversation(
         await interruptRun(run, 'stopped in the call')
       }
       return isOn || waiting.length > 0
+    },
+
+    sumsUp: (callThreadId) => !!actors.get(callThreadId)?.run?.sumsUp,
+
+    sumUp(callThreadId, heard) {
+      const said = s.threads.messages(callThreadId, { limit: 200 }).messages.some(isSpoken)
+      // what came in it by itself the chat has already
+      if (!said) return noteCall(s, callThreadId, '')
+      noteCall(s, callThreadId)
+      post(callThreadId, { text: '', context: sumUp(heard), source: 'system' }).catch((e) => log.warn(`call ${callThreadId}: could not ask for what happened in it`, e))
     },
 
     workFor(callThreadId) {

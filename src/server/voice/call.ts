@@ -6,7 +6,7 @@ import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
 import { downMs, type Engine } from './engine'
 import { afterEcho, countWords, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
-import { Sentences, spoken } from './speech'
+import { letters, Sentences, spoken, type Stretch } from './speech'
 
 /** Where the call is: the page, or the phone. */
 export interface Device {
@@ -28,6 +28,8 @@ export interface Chat {
   onWork(fn: (ev: Record<string, unknown>, runId: string | null) => void): () => void
   /** they only heard the beginning of this: all of it goes in the chat */
   put(messageId: string): void
+  /** … or not all of what was read aloud: which stretches of it. `of`: the message, or the turn it's from */
+  missed(of: string, stretches: Stretch[]): void
 }
 
 export interface CallOptions {
@@ -82,6 +84,11 @@ const UNSAID_MS = 200
 /** "hold on": nothing begins by itself for so long, unless they say something */
 const HOLD_MS = 5_000
 
+interface Place {
+  of: string
+  at: Stretch
+}
+
 interface Clip {
   n: number
   text: string
@@ -90,6 +97,8 @@ interface Clip {
   /** the message it's from, when that is what came of some work */
   of?: string
   isOutcome?: true
+  /** which stretch of which message, or of which turn's words */
+  place?: Place
   /** what was made of it, until it's over: the line may break */
   pcm: Buffer[]
   isWhole: boolean
@@ -185,7 +194,7 @@ export class Call {
 
   // ── what is said to them ──
   private sentences = new Sentences()
-  private queue: { text: string; isReply: boolean; of?: string; /** what came of some work, in igor's words */ isOutcome?: true }[] = []
+  private queue: { text: string; isReply: boolean; of?: string; place?: Place; /** what came of some work, in igor's words */ isOutcome?: true }[] = []
   private clips: Clip[] = []
   private clipN = 0
   private making: AbortController | null = null
@@ -197,6 +206,10 @@ export class Call {
   private cut: string | null = null
   /** … and it was an answer to them, not only what came of some work */
   private isAnswerCut = false
+  /** of each message, or turn, what they didn't hear */
+  private gaps = new Map<string, Stretch[]>()
+  /** messages that were news already: one can change */
+  private known = new Set<string>()
   /** they talked over something, igor's own words, too */
   private isCut = false
   private read = 0
@@ -212,6 +225,9 @@ export class Call {
     id: string
     tools: Map<string, string>
     used: number
+    /** all it has written, and up to where that is cut into sentences */ text: string
+    cutTo: number
+    /** the owner's own words, given back */ echo: string
     /** they heard something of it */ spoke: boolean
     /** … since its last tool */ saidSince: boolean
     sent: boolean
@@ -279,7 +295,8 @@ export class Call {
     }
     this.offEvents = [chat.onEvent((ev) => this.event(ev)), chat.onWork((ev, runId) => this.workEvent(ev, runId))]
     if (o.work) this.work = this.newWork(o.work)
-    if (o.waiting) this.later = [...o.waiting]
+    this.later = [...(o.waiting ?? [])]
+    for (const m of o.waiting ?? []) this.known.add(m.id)
     if (o.approval) {
       this.approval = o.approval
       this.later.push(needsOk(o.approval))
@@ -465,6 +482,7 @@ export class Call {
     const span = reason === 'failed' ? null : this.open()
     if (reason === 'failed' || !isWhole(this.pending)) this.pending = null
     const { heard, unheard } = this.unsaid()
+    this.miss([...this.clips.filter(isUnheard), ...this.queue, ...this.unspoken()])
     const isBye = this.isLeaving
     const before = this.passed
     let words = Promise.resolve()
@@ -686,6 +704,7 @@ export class Call {
     }
     // how some work ended they still want to know, also when it had only just begun to say so
     const unheard = [...this.clips.filter(isUnheard), ...this.queue]
+    this.miss(unheard)
     this.later.unshift(...unheard.flatMap((c) => (c.isOutcome ? [c.text] : [])))
     if (this.isSounding()) this.said = { text: this.saying(), at: this.now() }
     this.queue = []
@@ -699,6 +718,41 @@ export class Call {
     }
     this.clips = []
     this.duck(false)
+  }
+
+  /** What is there and was never begun: results that waited for the moment, and what the turn that goes on still writes. */
+  private unspoken(): { place: Place }[] {
+    const waits = this.later.flatMap((m) => (typeof m === 'string' ? [] : [{ place: { of: m.id, at: [0, 0] as Stretch } }]))
+    if (!this.run) return waits
+    const at = letters(this.run.text.slice(0, this.run.cutTo))
+    return [...waits, { place: { of: this.run.id, at: [at, at] } }]
+  }
+
+  /** They won't hear these: whoever reads it later sees that. */
+  private miss(rest: { place?: Place; ms?: number; played?: number }[]) {
+    for (const { place, ms, played } of rest) {
+      if (!place) continue
+      const [from, to] = place.at
+      const at = from + Math.floor((to - from) * (ms ? Math.min(1, played! / ms) : 0))
+      const gaps = this.gaps.get(place.of) ?? []
+      // what comes after it in this message isn't said either
+      if (gaps.at(-1)?.[1] !== Infinity) gaps.push([at, Infinity])
+      this.gaps.set(place.of, gaps)
+      this.chat.missed(place.of, gaps)
+    }
+  }
+
+  /** Where this sentence of the turn is in what it wrote. Whatever they had missed before ends there. */
+  private placeIn(run: NonNullable<Call['run']>, sentence: string): Place {
+    const start = Math.max(run.cutTo, run.text.indexOf(sentence, run.cutTo))
+    run.cutTo = start + sentence.length
+    const from = letters(run.text.slice(0, start))
+    const gap = this.gaps.get(run.id)?.at(-1)
+    if (gap?.[1] === Infinity) {
+      gap[1] = from
+      this.chat.missed(run.id, this.gaps.get(run.id)!)
+    }
+    return { of: run.id, at: [from, from + letters(sentence)] }
   }
 
   /** The words of the answer that were played: the end of them is enough to know where it was. */
@@ -733,7 +787,7 @@ export class Call {
         this.read = -1
         if (this.run) this.run.isLong = true
         this.queue.push({ text: LINES.more, isReply: false })
-      } else this.queue.push({ text, isReply: true })
+      } else this.queue.push({ text, isReply: true, ...(this.run && { place: this.placeIn(this.run, t) }) })
     }
     this.wake()
   }
@@ -782,6 +836,9 @@ export class Call {
   private newRun = (id: string) => ({
     id,
     tools: new Map<string, string>(),
+    text: '',
+    cutTo: 0,
+    echo: '',
     used: 0,
     spoke: false,
     saidSince: false,
@@ -862,14 +919,14 @@ export class Call {
     switch (ev.type) {
       case 'TEXT_MESSAGE_START':
         run.knows = Math.max(run.knows, run.knew)
-        // the owner's own words, given back
-        if (ev.role && ev.role !== 'assistant') this.skip = id
+        if (ev.role && ev.role !== 'assistant') this.skip = run.echo = id
         // Codex counts its messages from the start in every turn: this is another one than what they talked over
         else if (id === this.skip) this.skip = null
         return
       case 'TEXT_MESSAGE_CONTENT':
       case 'TEXT_MESSAGE_CHUNK':
         this.message = id
+        if (id !== run.echo) run.text += String(ev.delta ?? '')
         if (id !== this.skip) this.reply(this.sentences.add(String(ev.delta ?? '')))
         return
       case 'TEXT_MESSAGE_END':
@@ -936,6 +993,8 @@ export class Call {
       if (m.role !== 'assistant') return
       // an answer was said while it was written; the rest came from the chat
       if (!m.runId) {
+        if (this.known.has(m.id)) return
+        this.known.add(m.id)
         if (m.source === 'call' && this.work) this.work.said = true
         // not ahead of what waits
         if (this.later.length) this.later.push(m)
@@ -950,12 +1009,18 @@ export class Call {
     if (!this.isTheMoment()) return void this.later.push(m)
     const text = textOf(m)
     const cutter = new Sentences()
-    const all = [...cutter.add(text), ...cutter.end()].map(spoken).filter(Boolean)
+    let at = 0
+    const all = [...cutter.add(text), ...cutter.end()].flatMap((t) => {
+      const from = at
+      at += letters(t)
+      const said = spoken(t)
+      return said ? [{ text: said, place: { of: id, at: [from, at] as Stretch } }] : []
+    })
     if (!all.length) return
     // what it wrote to be heard is short; what it sent them they can read
     let left = isWork ? MOST : NEWS
-    const short = all.filter((t, i) => (left -= t.length) >= 0 || !i)
-    for (const t of short) this.queue.push({ text: t, isReply: true, ...(isWork && { of: id }) })
+    const short = all.filter((t, i) => (left -= t.text.length) >= 0 || !i)
+    for (const t of short) this.queue.push({ ...t, isReply: true, ...(isWork && { of: id }) })
     this.quietSince = this.now()
     if (short.length < all.length) {
       this.queue.push({ text: LINES.more, isReply: false })

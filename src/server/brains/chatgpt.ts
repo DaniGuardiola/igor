@@ -462,7 +462,7 @@ export class ChatgptSession implements BrainSession {
 
   /** With a Codex thread to resume, only the new message; otherwise recent thread history too: told, so that it isn't an example of how to answer. */
   private messagesFor(input: BrainInput, resuming: boolean): ModelMessage[] {
-    const before = resuming ? '' : earlier(recentMessages(this.s.threads, this.opts.threadId))
+    const before = resuming ? '' : earlier(recentMessages(this.s, this.opts.threadId))
     return [{ role: 'user', content: withImagePaths({ ...input, text: before + input.text }) }]
   }
 

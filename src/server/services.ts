@@ -214,6 +214,10 @@ export interface ConversationService {
   hasSaid(callThreadId: string, runId: string): boolean
   /** No more work on what was handed over. Whether there was any */
   dropHandedOver(callThreadId: string): Promise<boolean>
+  /** A call is over: its assistant writes the list of what happened in it (threads/call-record.ts). `heard`: how much they heard of its last answer, in a line */
+  sumUp(callThreadId: string, heard: string | null): void
+  /** … and is at it */
+  sumsUp(callThreadId: string): boolean
   /** the turn of its main chat that is at something from a call, this one or the one before */
   workFor(callThreadId: string): string | null
   /** Said in the call that this main chat is on, as soon as nobody speaks. False: there is none any more */

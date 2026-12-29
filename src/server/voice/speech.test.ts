@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inWords, Sentences, spoken } from './speech'
+import type { MessagePart } from '@shared/types'
+import { inWords, letters, markHeard, Sentences, spoken } from './speech'
 
 const cut = (text: string, size = 5) => {
   const s = new Sentences()
@@ -72,4 +73,25 @@ test('numbers are said the way people say them', () => {
   for (const [text, said] of cases) assert.equal(spoken(text), said, text)
   assert.equal(inWords(999_999), 'nine hundred and ninety-nine thousand nine hundred and ninety-nine')
   assert.equal(inWords(1_005), 'one thousand and five')
+})
+
+test('what they missed of a message is marked at whole words, however its texts are split', () => {
+  const [one, two] = ['It’s booked. ', '\nBring your passport, and be there at eight.']
+  const parts: MessagePart[] = [
+    { type: 'text', text: one },
+    { type: 'thinking', text: 'Hm.' },
+    { type: 'text', text: two },
+  ]
+  const heard = (from: number, to = Infinity) => markHeard(parts, [[from, to]]).flatMap((p) => (p.type === 'text' ? [p.heard === undefined ? 'all' : p.text.slice(0, p.heard)] : []))
+  const first = letters(one)
+  assert.deepEqual(heard(0), ['', ''])
+  assert.deepEqual(heard(6), ['It’s ', ''], 'in the middle of a word')
+  assert.deepEqual(heard(first), ['all', ''])
+  assert.deepEqual(heard(first + letters('Bring your')), ['all', '\nBring your '])
+  assert.deepEqual(heard(first + letters(two)), ['all', 'all'])
+  assert.deepEqual(heard(0, first), ['', 'all'], 'they heard what came after it')
+  const at = (text: string, from: number) => text.slice(0, (markHeard([{ type: 'text', text }], [[from, Infinity]])[0] as { heard: number }).heard)
+  assert.equal(at('It’s at [Corner Bistro](https://example.com/a) at eight.', 15), 'It’s at ', 'not in the middle of a link')
+  assert.equal(at('It’s **at eight sharp** then.', 9), 'It’s ', 'nor of what is bold')
+  assert.deepEqual(markHeard(markHeard(parts, [[0, Infinity]]), []), parts, 'and it can be taken back')
 })

@@ -85,6 +85,8 @@ test('talking over the answer: quieter at once, quiet at the second word, and th
   assert.equal(said.text, 'no the second one please.')
   assert.match(said.context!, /^\[They talked over you\. Of your last answer they heard only: "The first train leaves at nine from the main station\. The second.*"\]$/)
   assert.doesNotMatch(said.context!, /evening/)
+  const [[from, to]] = Object.values(k.chat.gaps)[0]
+  assert.ok(from > 'Thefirsttrainleavesatninefromthemainstation.'.length && to === Infinity, `${from}: in the second sentence, and nothing after it`)
   assert.equal(k.chat.cuts, 0, 'nothing was going: there is nothing to end')
   await k.pass(10_000)
   assert.equal(k.engine.spoke.length, k.engine.spoke.filter((t) => !t.endsWith('evening.')).length + 1, 'and the rest was not said later')
@@ -309,6 +311,7 @@ test('a result they talked over, or hung up on, is left for the chat; the assist
   await k.pass(600)
   k.call.end('hung-up')
   assert.deepEqual(k.left().unheard, ['n1'])
+  assert.equal(k.chat.gaps.n1.length, 1, 'whoever reads it sees that')
 
   const over = await handedOver()
   over.chat.tells('Your table is booked for four people, at eight, outside, under your own name.', 'n1')
@@ -319,6 +322,37 @@ test('a result they talked over, or hung up on, is left for the chat; the assist
   assert.match(over.chat.said[1].context!, /they heard only: "I’m on it\. Your table is"/)
   over.call.end('hung-up')
   assert.deepEqual(over.left().unheard, [], 'it was told that they didn’t hear it')
+})
+
+test('what came while the models loaded is said once, also when they talk over it', async () => {
+  const early = { id: 'e1', role: 'assistant', runId: null, source: 'call', parts: [{ type: 'text', text: 'Riley says the garage on Mill Lane is the closest. It is six dollars.' }] }
+  const k = pretendCall({ waiting: [early as never] })
+  k.chat.stored.set('e1', early)
+  await k.pass(1_500)
+  await k.say('okay thanks i know that one.')
+  await k.pass(1_200)
+  assert.ok(k.chat.gaps.e1)
+  assert.doesNotMatch(k.chat.said[0].context!, /haven't been told/)
+  k.chat.begin()
+  k.chat.write('m1', 'Good.')
+  k.chat.over()
+  await k.pass(10_000)
+  assert.equal(k.engine.spoke.filter((t) => t.startsWith('Riley')).length, 1)
+})
+
+test('hung up on: what still waited, and what its turn writes after that, they didn’t hear', async () => {
+  const k = pretendCall()
+  await k.say('when is my meeting?')
+  await k.pass(1_100)
+  k.chat.begin()
+  k.chat.write('m1', 'Let me look.')
+  k.chat.tool('t1', 'calendar')
+  await k.pass(5_000)
+  await k.say('and')
+  k.chat.tells('The flight is booked.', 'n9')
+  k.call.end('hung-up')
+  assert.deepEqual(k.chat.gaps.r1, [['Letmelook.'.length, Infinity]])
+  assert.deepEqual(k.chat.gaps.n9, [[0, Infinity]])
 })
 
 test('a line that is broken holds results back until they’re there again', async () => {

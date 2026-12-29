@@ -77,8 +77,9 @@ export type MessagePart =
    * private: a note of the assistant's: what it wrote in its main chat, where only its tools reach them.
    * problem: something went wrong, said by igor. retry: the thread (this one, or a task's) that can be tried again (POST …/retry)
    * spoken: the owner said it in a call
+   * heard: read aloud in one, and they talked over it or hung up: up to this character they heard it
    */
-  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string; spoken?: true }
+  | { type: 'text'; text: string; private?: true; problem?: true; retry?: string; spoken?: true; heard?: number }
   | { type: 'thinking'; text: string }
   | { type: 'file'; fileId: string; name: string; mime: string; size: number }
   | ReplyPart
@@ -108,8 +109,10 @@ export interface CallPart {
   /** what was said in it */
   threadId: string
   ms: number
-  /** what was handed over in it, a few words each */
+  /** what happened in it, a line each: for the owner, and all that the main chat and later calls are told of it */
   did: string[]
+  /** the assistant has written that list. Until then: the titles of what was handed over */
+  noted?: true
 }
 
 /** On a message of the owner's: the assistant's; on an assistant's: the owner's. */

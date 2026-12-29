@@ -126,7 +126,16 @@ const juniper = (): Message[] => [
     role: 'system',
     source: 'system',
     createdAt: ago(20),
-    parts: [text('Voice chat · 4 min'), { type: 'call', threadId: CALL, ms: 4 * 60_000, did: ['Book a table at Corner Bistro', 'Ask Riley about parking'] }],
+    parts: [
+      text('Voice chat · 4 min'),
+      {
+        type: 'call',
+        threadId: CALL,
+        ms: 4 * 60_000,
+        did: ['Table at Corner Bistro: Friday at eight, four people, by the window', 'Riley was asked about parking', 'Not heard yet: the kitchen closes at ten'],
+        noted: true,
+      },
+    ],
   }),
   them(19, 'Riley says the garage on Mill Lane is closest: 2 minutes on foot, $6 for the evening.', { source: 'call' }),
   them(12, "Reminder: the car's inspection is due this week. The nearest test centre has a slot Thursday at 9:15. Want me to book it?", { source: 'schedule' }),
@@ -140,7 +149,8 @@ const onThePhone = (): Message[] => [
   them(24, [text('Let me check your calendar.'), called('calendar_list_events', { from: day(5), to: day(5) }, '1 event'), text('You’re free from six. Corner Bistro again, at eight?')]),
   you(23, [spoken('yes, and it’s four of us')]),
   them(23, [text('Okay, I’m on it.'), called('hand_over', { title: 'Book a table at Corner Bistro', brief: 'Friday at 20:00, for four.' }, 'It’s being done.')]),
-  them(22, 'The table is booked: Friday at eight, for four, by the window.', { runId: null, source: 'call' }),
+  // talked over
+  them(22, [{ ...text('The table is booked: Friday at eight, for four, by the window. The kitchen closes at ten.'), heard: 63 } as MessagePart], { runId: null, source: 'call' }),
   you(21, [spoken('great. ask riley where we can park')]),
   them(21, [text('I’ll ask, and write it in the chat.'), called('hand_over', { title: 'Ask Riley about parking', brief: 'Where to park near Corner Bistro.' }, 'It’s being done.')]),
 ]

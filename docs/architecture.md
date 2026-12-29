@@ -480,7 +480,7 @@ until the owner picks one.
 
 A live conversation with an assistant, out loud. It has a thread of its own (`kind: 'call'`, its parent is the main chat): what the owner
 says is a user message there (its part has `spoken: true`), the answer is the assistant's message, and the call reads it aloud while it's
-written. The chat gets one entry for it when it's over, with a `call` part: how long it was and what it led to. The protocol is
+written. The chat gets one entry for it when it's over, with a `call` part: how long it was and a list of what happened. The protocol is
 `src/shared/voice.ts`.
 
 **A call and its chat** are two conversations of one assistant, each with its own session (`threads/calls.ts`, `threads/conversation.ts`):
@@ -488,9 +488,15 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 - **On the phone it only looks.** Its session has the tools that read, `send_to_user`, `hand_over` and `hang_up` (`inCalls`), and none of the
   computer's (Codex runs read-only: without a shell it could still patch files); its effort is low, whatever the agent's is. So nothing can
   be done twice, and the answer comes soon. The prompt is that of the chat, with `prompts/call-thread.md` for the rules and, in `<chat>`,
-  the end of the chat, what was handed over in earlier calls, what a turn that still goes on in the chat has written so far, and the
-  watches (`chatBefore`). Of a long call the chat has only the end, so what was settled before that has to be told by itself, or the next
-  call asks again.
+  the end of the chat, the lists of earlier calls, what a turn that still goes on in the chat has written so far, and the
+  watches (`chatBefore`).
+- **The call is the bridge, and nobody reads its transcript.** While it goes on the chat knows of it only what `hand_over` briefs say. When it's
+  over, a last turn of the call (`sumUp`) sees to what is still open and writes the list of what happened, a line for each thing: `did` in the
+  entry's `call` part, with `noted`. That is what the owner sees in the chat, and all that the chat's next turn and the next calls are told
+  (`threads/call-record.ts`), with the work that was stopped or broke off. The main chat waits for a list that is being written; a call that
+  begins gets the end of what was said instead, as it does when no list could be written. `recall` finds the words.
+- **What they didn't hear** the call's assistant is told, and it decides whether that still matters. In the transcript the text has `heard`: up to
+  where they heard it (counted in sound that was played, so about a word off).
 - **`hand_over`** writes to the main chat, as a message only the assistant reads (source `call`). It counts as asked for by the owner, so
   approvals are what they are for a written message, and their cards are in the chat. Not so when a turn that igor began after they hung
   up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. What
@@ -507,12 +513,12 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
 - **Stopping it** ends the chat's turn at once when something from the call is done in it, because a brain may read a note only after its work.
   What else that turn was given, such as a message the owner had typed, begins again in a turn of its own. What was stopped has
   `waits = -1`, so nothing takes it up again.
-- **Each is told of the other**, at the start of its next turn: the chat what was said in calls, the call what was written in the chat, what
-  it was told there, and what is still being done. `call.told.<thread>` says up to where; a turn that failed gives it back. A call costs the
-  chat no turn of its own.
+- **Each is told of the other**, at the start of its next turn: the chat the lists of calls that are over, the call what was written in the chat,
+  what it was told there, and what is still being done. `call.told.<thread>` says up to where; a turn that failed gives it back. A call costs the
+  chat no turn of its own, and its list one short turn of the call's.
 - **Nothing gets lost.** What came of some work and wasn't heard to the end is put in the chat when the call ends. What the owner said last
   is still answered: that turn knows nobody hears it any more, and hands over or writes in the chat. When igor is killed during a call, the
-  next start writes the entry, and says so when a turn was cut off.
+  next start writes the entry and has the list written, and says so when a turn was cut off.
 - **Results wait for the moment**: what came of some work, or that it went wrong, is said when neither of them speaks and no answer is being
   written, one thing at a time, and the assistant is told that it will be. An OK they gave meanwhile isn't asked for. What is with a helper
   by then, or waits for the owner's hands, isn't called done.

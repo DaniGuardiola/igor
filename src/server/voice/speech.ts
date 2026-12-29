@@ -1,6 +1,32 @@
 // From what an assistant writes to what is said: whole sentences, as soon as there is one, without what only makes sense on a screen.
 // English: numbers, times and money are spelled out here where the voice would trip over them.
 
+import type { MessagePart } from '@shared/types'
+
+/** From one letter of a text to another, spaces not counted: they differ between what streams and what is stored */
+export type Stretch = [from: number, to: number]
+export const letters = (text: string) => text.replace(/\s/g, '').length
+
+/** The texts of a message, marked with how much of each they heard, when they missed its end. */
+export function markHeard(parts: MessagePart[], missed: Stretch[]): MessagePart[] {
+  let at = 0
+  return parts.map((p) => {
+    if (p.type !== 'text' || p.private) return p
+    const [begin, end] = [at, (at += letters(p.text))]
+    const { heard: _, ...plain } = p
+    const from = Math.min(...missed.filter(([a, b]) => a < end && b >= end).map(([a]) => a))
+    if (from >= end) return plain
+    // whole words
+    let i = 0
+    for (let left = Math.max(0, from - begin); i < p.text.length && (left > 0 || /\s/.test(p.text[i])); i++) if (!/\s/.test(p.text[i])) left--
+    if (from <= begin) i = 0
+    else if (i < p.text.length && !/\s/.test(p.text[i - 1])) i = p.text.slice(0, i).search(/\S*$/)
+    // not in the middle of a link, or of what is bold
+    for (const m of p.text.matchAll(/\[[^\]\n]*\]\([^)\s]*\)|(\*\*|__|~~|`)[^\n]+?\1/g)) if (m.index < i && i < m.index + m[0].length) i = m.index
+    return { ...plain, heard: i }
+  })
+}
+
 /** Longer than this without a full stop: a clause will do. */
 const LONG = 160
 const ENDS = /[.!?…]["'”’)\]]*(?=\s)|\n+/g

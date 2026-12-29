@@ -905,7 +905,7 @@ export class ClaudeSession implements BrainSession {
         log.warn(`Claude can’t go on with conversation ${resumed}; starting a new one with the recent messages`)
         await this.stopProcess()
         this.sessionId = null
-        turnInput = { ...input, text: `${earlier(recentMessages(this.s.threads, threadId))}${input.text}` }
+        turnInput = { ...input, text: `${earlier(recentMessages(this.s, threadId))}${input.text}` }
         continue
       }
       yield await this.finish(runId, turn, errors, terminal, crash)

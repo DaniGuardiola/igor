@@ -1,14 +1,12 @@
-// A call and the main chat it belongs to are two conversations of one assistant: each is told what was said in the other since its
-// last turn. docs/architecture.md, "Calls".
+// A call and the main chat it belongs to are two conversations of one assistant, and the call is the bridge: it hands over what the chat
+// needs, and is told what comes in the chat. When it's over the chat gets a short list of what happened in it (call-record.ts). docs/architecture.md, "Calls".
 import type { Message, MessagePart } from '@shared/types'
 import { getDb, kvDelete, kvGet, kvSet } from '../db'
 import { recentMessages } from '../brains/history'
-import { ownerTimezone } from '../owner'
 import type { Services } from '../services'
 import { schedulerStore } from '../scheduler/scheduler'
-import { shortDay, localParts } from '../scheduler/time'
 import { USER_SOURCES } from '../tools/types'
-import { isStop } from '../voice/hearing'
+import { callsOf, clock, lastOf, recordOf, when } from './call-record'
 import { oneSaid } from './quoted'
 import { clip, visibleText } from './visible'
 
@@ -26,67 +24,54 @@ const NOTHING: Told = { text: '', undo() {} }
 const MOST = 8_000
 /** of the chat, for a call that begins */
 const BEFORE = 20_000
-const STOPS = ' [igor: maybe the answer to what you had just asked, maybe only about the talking or the call. It doesn’t say by itself that any work was stopped]'
 /** of what a turn wrote that still goes on */
 const UNDER_WAY = 4_000
-/** of what was handed over in calls: so many, from so long ago, and so much of each */
-const HANDED = { count: 24, ms: 3 * 24 * 60 * 60_000, chars: 300, all: 8_000 }
+/** of the calls before this one: so many, and so much of all of them */
+const CALLS = { count: 12, all: 8_000 }
+
+const BEING_WRITTEN = '[igor · they called you just now, and your list of what happened in that call is still being written. If this only makes sense with what was said there, recall finds that.]'
 
 const key = (threadId: string) => `call.told.${threadId}`
 export const forgetTold = (threadId: string) => kvDelete(key(threadId))
 
-/** The end of it, whole lines. */
-function lastOf(lines: string[], most: number): string[] {
-  let left = most
-  const from = lines.findLastIndex((l) => (left -= l.length + 1) < 0) + 1
-  return from ? ['(what came before is left out: recall finds it)', ...lines.slice(from)] : lines
-}
-
-const clock = (at: string) => localParts(new Date(at), ownerTimezone()).time
-const when = (at: string) => `${shortDay(new Date(at), ownerTimezone())} ${clock(at)}`
-
 const files = (parts: MessagePart[]) => parts.flatMap((p) => (p.type === 'file' ? [`[file: ${p.name}]`] : []))
 const said = (m: Message) => [m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' '), ...files(m.parts)].filter(Boolean).join(' ').trim()
 
-/** Said in calls of this main chat after a time. What the chat's own work had said there it knows. */
-function linesOfCalls(s: Threads, mainThreadId: string, after: string): { lines: string[]; at: string } {
-  const rows = getDb()
-    .prepare(
-      `SELECT m.id FROM thread t JOIN message m ON m.thread_id = t.id
-        WHERE t.parent_thread_id = ? AND t.kind = 'call' AND m.created_at > ? AND (m.role = 'user' OR (m.role = 'assistant' AND m.source <> 'call'))
-        ORDER BY m.created_at, m.rowid`,
-    )
-    .all(mainThreadId, after) as { id: string }[]
-  const all = rows.map((r) => s.threads.findMessage(r.id)!)
-  return {
-    lines: all.flatMap((m) => (said(m) ? [`(${when(m.createdAt)}) ${m.role === 'user' ? 'Them' : 'You'}: ${oneSaid(said(m))}${m.role === 'user' && isStop(said(m)) ? STOPS : ''}`] : [])),
-    at: all.at(-1)?.createdAt ?? after,
-  }
-}
-
-/** For a turn in the main chat: what was said in its calls since the one before. `isOn`: there is one now */
-export function saidInCall(s: Threads, mainThreadId: string, isOn: boolean): Told {
+/**
+ * For a turn in the main chat: its calls since the one before, each as the list of what happened in it. `isAtIt`: that one is still being
+ * written, and the next turn is told. What a call that goes on needs from the chat it hands over.
+ */
+export function fromCalls(s: Threads, mainThreadId: string, isAtIt: (callThreadId: string) => boolean): Told {
   const before = kvGet<string>(key(mainThreadId)) ?? ''
-  const { lines, at } = linesOfCalls(s, mainThreadId, before)
-  if (!lines.length) return NOTHING
-  kvSet(key(mainThreadId), at)
-  const text = [
-    `[igor · said in your voice call with them since your last turn here. What you handed over from it comes, or came, as a message of its own]`,
-    ...lastOf(lines, MOST),
-    `[igor · ${isOn ? 'the call goes on' : 'that call is over'}]`,
-  ].join('\n')
-  return { text, undo: () => kvSet(key(mainThreadId), before) }
+  const over = callsOf(mainThreadId, before).filter((c) => c.entered && c.entered > before)
+  const waits = over.findIndex((c) => isAtIt(c.id))
+  const calls = (waits < 0 ? over : over.slice(0, waits)).map((c) => ({ at: c.entered!, text: recordOf(s, c.id) }))
+  const hint = waits < 0 ? [] : [BEING_WRITTEN]
+  if (!calls.length) return { ...NOTHING, text: hint.join('') }
+  kvSet(key(mainThreadId), calls.at(-1)!.at)
+  const undo = () => kvSet(key(mainThreadId), before)
+  const records = calls.flatMap((c) => c.text || [])
+  if (!records.length) return { text: hint.join(''), undo }
+  return { text: ['[igor · since your last turn here they called you. This is what you noted when it was over; recall finds what was said]', ...lastOf(records, MOST), ...hint].join('\n'), undo }
 }
 
-/** The end of the main chat, for the prompt of a call. What comes in it later is told by `inChat`. */
+/** The end of the main chat, for the prompt of a call, and the calls before it. What comes in the chat later is told by `inChat`. */
 export function chatBefore(s: Threads, mainThreadId: string, callThreadId: string): string {
-  const all = recentMessages(s.threads, mainThreadId, { forCall: true })
+  const all = recentMessages(s, mainThreadId, { forCall: true })
   if (!kvGet(key(callThreadId))) kvSet(key(callThreadId), s.threads.messages(mainThreadId, { limit: 1 }).messages.at(-1)?.createdAt ?? new Date(0).toISOString())
   const chat = lastOf(
-    all.map((m) => `(${when(m.at)}) ${m.isCall ? '' : m.role === 'user' ? 'Them: ' : 'You: '}${m.isCall ? m.text : oneSaid(m.text)}`),
+    all.map((m) => `(${when(m.at)}) ${m.role === 'user' ? 'Them: ' : 'You: '}${oneSaid(m.text)}`),
     BEFORE,
   ).join('\n\n')
-  return [chat, settled(mainThreadId), underWay(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
+  return [chat, earlierCalls(s, mainThreadId, callThreadId), underWay(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
+}
+
+function earlierCalls(s: Threads, mainThreadId: string, callThreadId: string): string {
+  const records = callsOf(mainThreadId, '')
+    .filter((c) => c.id !== callThreadId)
+    .slice(-CALLS.count)
+    .flatMap((c) => recordOf(s, c.id) || [])
+  return records.length ? ['[igor · your earlier calls with them, as you noted them. A later one replaces an earlier one]', ...lastOf(records, CALLS.all)].join('\n') : ''
 }
 
 /** What the turn that goes on in the chat has written so far: it's a message there only once that is over, and that can take an hour. Not one that igor began: that is private. */
@@ -106,43 +91,6 @@ function underWay(mainThreadId: string): string {
         ...lastOf(lines, UNDER_WAY),
       ].join('\n')
     : ''
-}
-
-/** begun: a turn has it. Nothing: it waits, or that turn is over and went well */
-export type HowEnded = 'begun' | 'stopped' | 'failed'
-const endKey = (messageId: string) => `call.handed.${messageId}`
-export const noteHanded = (messageId: string, how: HowEnded | null) => (how ? kvSet(endKey(messageId), how) : kvDelete(endKey(messageId)))
-
-/** Of a turn that had several, nobody knows which of them were done by then. */
-function howEnded(how: HowEnded | null | undefined, isAtIt: boolean): string {
-  if (how === 'stopped') return ' (they stopped the work on this: they may not want it any more, and some of it may be done)'
-  // igor was killed in the middle of it
-  if (how === 'failed' || (how === 'begun' && !isAtIt)) return ' (the work on this broke off: it may not be done)'
-  return ''
-}
-
-/** What they had it do in earlier calls: of a long one the transcript has only the end, and what they said before that is still their word. */
-function settled(mainThreadId: string): string {
-  const rows = getDb()
-    .prepare(
-      // not what a turn handed over that they hadn't spoken in: nobody said yes to that
-      `SELECT m.id, m.context, m.created_at AS at FROM message m JOIN run r ON r.id = m.run_id
-        WHERE m.thread_id = ? AND m.source = 'call' AND m.role = 'system' AND m.context IS NOT NULL AND m.created_at > ?
-          AND r.trigger IN (${[...USER_SOURCES].map((x) => `'${x}'`).join(', ')})
-        ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
-    )
-    .all(mainThreadId, new Date(Date.now() - HANDED.ms).toISOString(), HANDED.count) as { id: string; context: string; at: string }[]
-  const isAtIt = !!getDb().prepare("SELECT 1 FROM run WHERE thread_id = ? AND status = 'running'").get(mainThreadId)
-  const lines = rows.reverse().flatMap((r) => {
-    const title = titleOf(r)
-    const brief = r.context.slice(r.context.indexOf('\n') + 1)
-    return title ? [`(${when(r.at)}) “${title}”${howEnded(kvGet<HowEnded>(endKey(r.id)), isAtIt)}: ${oneSaid(clip(brief, HANDED.chars))}`] : []
-  })
-  if (!lines.length) return ''
-  return [
-    '[igor · what they asked for or said yes to in earlier calls, and you handed over. A later one replaces an earlier one. That one is here doesn’t say that it’s done]',
-    ...lastOf(lines, HANDED.all),
-  ].join('\n')
 }
 
 /** What it goes on with once somebody answers, say. */
@@ -180,18 +128,4 @@ export function inChat(s: Threads, callThreadId: string, mainThreadId: string): 
     ].join('\n'),
     undo: () => kvSet(key(callThreadId), before),
   }
-}
-
-// ── what is handed over ─────────────────────────────────────────────────────
-
-/** what the main chat reads of it */
-export const handedOver = (title: string, brief: string) => `“${title.replace(/[“”\n]/g, ' ').trim()}”\n${brief}`
-export const titleOf = (m: Pick<Message, 'context'>) => /^“([^”]*)”/.exec(m.context ?? '')?.[1] ?? ''
-
-/** … in this call, oldest first */
-export function handedIn(callThreadId: string): string[] {
-  const rows = getDb()
-    .prepare(`SELECT m.context FROM run r JOIN message m ON m.run_id = r.id WHERE r.thread_id = ? AND m.source = 'call' AND m.thread_id <> r.thread_id ORDER BY m.created_at, m.rowid`)
-    .all(callThreadId) as { context: string | null }[]
-  return [...new Set(rows.map(titleOf).filter(Boolean))]
 }

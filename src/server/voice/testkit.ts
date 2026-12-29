@@ -90,11 +90,22 @@ export function pretendChat() {
     /** what the call had put in the chat */
     puts: [] as string[],
     put: (messageId: string) => void chat.puts.push(messageId),
+    /** what they didn't hear, of which message or turn */
+    gaps: {} as Record<string, [number, number][]>,
+    missed(of: string, stretches: [number, number][]) {
+      chat.gaps[of] = stretches.map((x) => [...x])
+      // a stored message is marked at once, and told of again
+      if (chat.stored.has(of)) chat.igor('igor.message', chat.stored.get(of))
+    },
+    stored: new Map<string, unknown>(),
     /** in the main chat, with what was handed over */
     work: (ev: Record<string, unknown>, runId = 'w1') => workers.forEach((fn) => fn(ev, runId)),
     works: (status: string, runId = 'w1') => chat.work({ type: 'CUSTOM', name: 'igor.run', value: { runId, status, call: true } }, runId),
     /** … said something */
-    tells: (text: string, id = 'n1', source = 'call') => chat.igor('igor.message', { id, role: 'assistant', runId: null, source, parts: [{ type: 'text', text }] }),
+    tells(text: string, id = 'n1', source = 'call') {
+      chat.stored.set(id, { id, role: 'assistant', runId: null, source, parts: [{ type: 'text', text }] })
+      chat.igor('igor.message', chat.stored.get(id))
+    },
     emit: (ev: Record<string, unknown>) => fns.forEach((fn) => fn(ev)),
     igor: (name: string, value: unknown) => chat.emit({ type: 'CUSTOM', name, value }),
     /** a turn begins */

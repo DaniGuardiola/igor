@@ -324,7 +324,7 @@ export function AssistantMessage({
             ) : b.kind === 'text' ? (
               <View className={WORDS}>
                 <Bubble last={isLast} reply={reply} goTo={goTo}>
-                  <Markdown text={b.text} />
+                  {b.heard === undefined ? <Markdown text={b.text} /> : <Heard text={b.text} upTo={b.heard} />}
                 </Bubble>
               </View>
             ) : (
@@ -339,6 +339,19 @@ export function AssistantMessage({
         <Reactions of={reactions} onReact={react} className="ml-2" />
       </View>
     </Frame>
+  )
+}
+
+/** Read aloud in a call, and they talked over it or hung up: what they missed is there to read, and looks like it. */
+function Heard({ text, upTo }: { text: string; upTo: number }) {
+  return (
+    <>
+      {upTo ? <Markdown text={text.slice(0, upTo).trimEnd()} /> : null}
+      <View className="opacity-50">
+        <Markdown text={text.slice(upTo).trimStart()} />
+      </View>
+      <Text className="mt-1 text-[12px] text-muted-foreground">{upTo ? 'You didn’t hear the end of this' : 'You didn’t hear this'}</Text>
+    </>
   )
 }
 

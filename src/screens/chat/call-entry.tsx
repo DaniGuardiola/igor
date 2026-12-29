@@ -1,4 +1,4 @@
-// What a voice call leaves in the chat: that there was one, and what it led to. What was said is one press away.
+// What a voice call leaves in the chat: that there was one, and what happened in it. What was said is one press away.
 import type { CallPart } from '@shared/types'
 import { callLength } from '@shared/voice'
 import { Icon, Link, Text, View } from '@ui'
@@ -18,7 +18,7 @@ export function CallEntry({ part: { threadId, ms, did } }: { part: CallPart }) {
       <View className="min-w-0 flex-1">
         <Text className="text-[14.5px] leading-snug font-medium">Voice chat · {callLength(ms)}</Text>
         {did.map((d) => (
-          <Text key={d} className="mt-0.5 truncate text-[13px] leading-snug text-muted-foreground">
+          <Text key={d} className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
             {d}
           </Text>
         ))}

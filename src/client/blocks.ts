@@ -7,7 +7,8 @@ export type StepPart = Extract<MessagePart, { type: 'tool' } | { type: 'thinking
 
 type Block =
   | { kind: 'steps'; parts: StepPart[]; key: string }
-  | { kind: 'text'; text: string; key: string }
+  /** heard: in a call, up to where; they missed the rest */
+  | { kind: 'text'; text: string; heard?: number; key: string }
   | { kind: 'files'; parts: Extract<MessagePart, { type: 'file' }>[]; key: string }
   | { kind: 'action'; part: ActionPart; key: string }
 
@@ -27,7 +28,7 @@ export function toBlocks(parts: MessagePart[]): Block[] {
       if (last?.kind === 'steps') last.parts.push(step)
       else blocks.push({ kind: 'steps', parts: [step], key: `s${i}` })
     } else if (p.type === 'text') {
-      blocks.push({ kind: 'text', text: p.text, key: `t${i}` })
+      blocks.push({ kind: 'text', text: p.text, ...(p.heard !== undefined && { heard: p.heard }), key: `t${i}` })
     } else if (p.type === 'file') {
       if (last?.kind === 'files') last.parts.push(p)
       else blocks.push({ kind: 'files', parts: [p], key: `f${i}` })

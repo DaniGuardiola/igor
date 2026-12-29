@@ -13,9 +13,10 @@ import { logger } from '../log'
 import { isPhone } from '../http/routes/phones'
 import { follow } from '../push'
 import type { Services, VoiceService } from '../services'
-import { handedIn } from '../threads/calls'
+import { handedIn } from '../threads/call-record'
 import { USER_SOURCES } from '../tools/types'
 import { Call, type Chat, type Device, type Ended, type Left } from './call'
+import { markHeard, type Stretch } from './speech'
 import { sample, startEngine, type Engine } from './engine'
 import { getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
 
@@ -90,6 +91,9 @@ interface Talk {
   letGo: () => void
   /** they hear what is written, so no phone rings for it */
   unfollow: () => void
+  /** what they didn't hear of an answer, for whoever reads it later */
+  missed: (of: string, stretches: Stretch[]) => void
+  unmark: () => void
 }
 
 export function createVoice(s: Services, { dir = packDir, cannot = unsupported, get = getPack, start = startEngine, warmMs = WARM_MS, backMs = BACK_MS }: Options = {}): VoiceService {
@@ -240,20 +244,22 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   /** What a call leaves in its chat: that there was one, and what they didn't hear of it any more. */
   function settle(talk: Talk, ms: number, { unheard, heard }: Left, isTold: boolean) {
     const { callId, threadId } = talk
-    if (!s.threads.get(callId)) return
+    if (!s.threads.get(callId)) return talk.unmark()
     // nobody said anything
-    if (!s.threads.messages(callId, { limit: 1 }).messages.length) return s.threads.dropCall(callId)
-    const entry = enter(threadId, callId, ms)
+    if (!s.threads.messages(callId, { limit: 1 }).messages.length) {
+      talk.unmark()
+      return s.threads.dropCall(callId)
+    }
+    enter(threadId, callId, ms)
     for (const id of unheard) put(talk, id)
     // the turn that takes what they said last knows that they're gone; one that was answering them doesn't
-    if (heard !== null && !isTold)
-      void s.conversation
-        .post(callId, { text: '', context: heard ? `[Of your last answer they heard only: "${heard}"]` : '[They heard nothing of your last answer.]', source: 'system' })
-        .catch((e) => log.warn('could not tell the assistant that they hung up', e))
+    const left = heard === null || isTold ? null : heard ? `[Of your last answer they heard only: "${heard}"]` : '[They heard nothing of your last answer.]'
+    const isAtIt = left !== null && s.conversation.isRunning(callId)
+    if (isAtIt) void s.conversation.post(callId, { text: '', context: left, source: 'system' }).catch((e) => log.warn('could not tell the assistant that they hung up', e))
     // what they said last may lead to something, too
     whenQuiet(callId, () => {
-      const did = handedIn(callId)
-      if (did.length !== entry.did.length && s.threads.findMessage(entry.id)) s.threads.setParts(entry.id, entryOf(callId, ms, did))
+      talk.unmark()
+      s.conversation.sumUp(callId, isAtIt ? null : left)
     })
   }
 
@@ -262,9 +268,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     { type: 'call', threadId: callId, ms, did },
   ]
   function enter(threadId: string, callId: string, ms: number) {
-    const did = handedIn(callId)
-    const { id } = s.conversation.deliver(threadId, { role: 'system', parts: entryOf(callId, ms, did), source: 'system' })
-    return { id, did }
+    s.conversation.deliver(threadId, { role: 'system', parts: entryOf(callId, ms, handedIn(callId)), source: 'system' })
   }
 
   /** Something that was said in the call goes in the chat, to read; once. */
@@ -273,6 +277,27 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     written.add(messageId)
     const text = (s.threads.findMessage(messageId)?.parts ?? []).flatMap((p) => (p.type === 'text' ? [{ type: 'text' as const, text: p.text }] : []))
     if (text.length) s.conversation.deliver(threadId, { role: 'assistant', parts: text, source: 'call', push: true })
+  }
+
+  /** Marks what they didn't hear, in a message that is there or in one that will be once its turn is over. */
+  function marks(callId: string): Pick<Talk, 'missed' | 'unmark'> {
+    const all = new Map<string, Stretch[]>()
+    const mark = (m: Message) => {
+      const stretches = all.get(m.id) ?? all.get(m.runId ?? '')
+      const parts = stretches && markHeard(m.parts, stretches)
+      if (parts && JSON.stringify(parts) !== JSON.stringify(m.parts)) s.threads.setParts(m.id, parts)
+    }
+    const off = bus.onThread(callId, (ev) => {
+      if (ev.type === 'CUSTOM' && ev.data.name === IgorEvent.message && (ev.data.value as Message).role === 'assistant') mark(ev.data.value as Message)
+    })
+    return {
+      missed(of, stretches) {
+        all.set(of, stretches)
+        const m = s.threads.findMessage(of) ?? s.threads.messages(callId).messages.findLast((x) => x.role === 'assistant' && x.runId === of)
+        if (m) mark(m)
+      },
+      unmark: off,
+    }
   }
 
   /** once its last turn is over */
@@ -315,6 +340,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
           else fn(ev.data, ev.runId)
         }),
       put: (messageId) => put(talk, messageId),
+      missed: (of, stretches) => talk.missed(of, stretches),
     }
   }
 
@@ -364,6 +390,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     end('moved', 'The call goes on somewhere else.')
     const callId = s.threads.createCall(main.agentId, threadId).id
     const talk: Talk = {
+      ...marks(callId),
       id: m.call,
       threadId,
       callId,
@@ -504,8 +531,10 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       // igor was killed in the middle of these
       for (const { id, parentThreadId, createdAt } of s.threads.callsWithoutEntry()) {
         const last = s.threads.messages(id, { limit: 1 }).messages.at(-1)
-        if (last) enter(parentThreadId!, id, Date.parse(last.createdAt) - Date.parse(createdAt))
-        else s.threads.dropCall(id)
+        if (last) {
+          enter(parentThreadId!, id, Date.parse(last.createdAt) - Date.parse(createdAt))
+          whenQuiet(id, () => s.conversation.sumUp(id, null))
+        } else s.threads.dropCall(id)
       }
       // the folder is there from the moment they turn it on: igor was stopped meanwhile, or needs newer models
       if (fs.existsSync(dir)) turnOn()

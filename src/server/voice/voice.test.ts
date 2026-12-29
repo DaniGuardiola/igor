@@ -252,6 +252,21 @@ test('work from a call: its result is heard, the entry says what it was, and wha
   assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['Find a flight'])
 })
 
+test('when it’s over the entry gets the list of what happened, and the transcript shows what they didn’t hear', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  inCall = (t) => (t.includes('write the list') ? [{ text: '- They want the ten o’clock flight' }] : [{ say: 'There is one at ten. It has a stop in Rome, for two hours.' }])
+  const c = await dial(mainThreadId, { hold: true })
+  await c.say('find me a flight')
+  await waitFor(() => engines[0].spoke.length === 2)
+  c.send({ type: 'end' })
+  await c.closed
+  await waitFor(() => !!(entry(mainThreadId) as { noted?: true } | undefined)?.noted)
+  assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['They want the ten o’clock flight'])
+  const answer = own(callOf(c)).find((m) => m.role === 'assistant')!
+  assert.deepEqual(answer.parts, [{ type: 'text', text: 'There is one at ten. It has a stop in Rome, for two hours.', heard: 0 }])
+})
+
 test('work that only wrote a note for itself isn’t called done', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)

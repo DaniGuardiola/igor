@@ -320,12 +320,12 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
       name: 'hand_over',
       origin: 'igor',
       effect: 'write',
-      description: `Have something done in your main chat with ${owner}, where you have all your tools, while you go on talking. What comes of it is said to them by itself. The chat knows what was said in this call, so the brief is short: what to do, with the names, amounts and dates as you understood them.`,
+      description: `Have something done in your main chat with ${owner}, where you have all your tools, while you go on talking. What comes of it is said to them by itself. You are its only link to this call: it hears nothing of what is said here, so the brief has all it needs. What to do, with the names, amounts, dates and conditions as you understood them, and what they decided about it.`,
       inputSchema: {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'What it is, in a few words, for the list of what this call led to: "Book a table at Nopi".' },
-          brief: { type: 'string', description: 'What to do.' },
+          brief: { type: 'string', description: 'What to do, clear to somebody who wasn’t on the call.' },
           stop: {
             type: 'boolean',
             description: 'Instead: stop all that this call handed over and that still goes. Only when they clearly ask for that work to stop: not for a "stop" alone, and not because the call ends.',
@@ -346,6 +346,7 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         if (!brief) return errorResult('brief is empty.')
         const title = str(args.title).replace(/\s+/g, ' ').trim().slice(0, 80) || brief.replace(/\s+/g, ' ').slice(0, 60)
         const hasSaid = await s.conversation.handOver(ctx.threadId, ctx.runId, { title, brief })
+        if (s.conversation.sumsUp(ctx.threadId)) return text("It's being done, and what comes of it will be in the chat. Now write the list of what happened in the call.")
         // nobody reminds it that it said nothing (CLAUDE_CODE_TERMINAL_MCP_TOOLS)
         return text(
           `It's being done, and they hear what comes of it by itself. ${hasSaid ? 'Now end your turn without writing anything.' : "You haven't told them anything since they spoke, or since you looked something up: in a sentence or two, say what they still wait to hear from you, and that you're on it. Then end your turn."}`,

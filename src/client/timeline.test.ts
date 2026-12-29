@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { Approval, Message, MessagePart, Takeover, Thread, ThreadEvent } from '@shared/types'
 import { emptyThread, threadReducer, type ThreadState } from '@shared/thread-reducer'
+import { toBlocks } from './blocks'
 import { buildTimeline, doing, dayLabel, kept, nearest, newest } from './timeline'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, min)).toISOString()
@@ -563,4 +564,8 @@ test('a call is one thing in the chat, whatever the chat shows', () => {
     assert.ok(call.kind === 'call' && call.part === part)
     assert.equal(items.length, showsWork ? 4 : 3, 'what was heard in the call is only a note')
   }
+})
+
+test('what they didn’t hear of an answer in a call stays one text, with where they stopped hearing it', () => {
+  assert.deepEqual(toBlocks([{ type: 'text', text: 'It’s booked. Bring your passport.', heard: 13 }]), [{ kind: 'text', text: 'It’s booked. Bring your passport.', heard: 13, key: 't0' }])
 })
