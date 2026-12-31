@@ -132,7 +132,7 @@ const juniper = (): Message[] => [
         type: 'call',
         threadId: CALL,
         ms: 4 * 60_000,
-        did: ['Table at Corner Bistro: Friday at eight, four people, by the window', 'Riley was asked about parking', 'Not heard yet: the kitchen closes at ten'],
+        did: ['Table at Corner Bistro: Friday at eight, four people, by the window', 'Riley was asked about parking', 'The kitchen closes at ten'],
         noted: true,
       },
     ],

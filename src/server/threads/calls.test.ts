@@ -372,7 +372,7 @@ test('a list that isn’t written, or has nothing in it: the titles of what was 
 
 test('it hears what they missed of its last answer before it writes the list, and can still hand something over', async () => {
   const c = await phone(
-    ({ text }) => (isSumUp(text) ? [hand('Find a cab'), { text: '- They want a cab at nine\n- They don’t know yet that it’s forty euros' }] : [{ say: 'It’s forty euros. Shall I?' }]),
+    ({ text }) => (isSumUp(text) ? [hand('Find a cab'), { text: '- They want a cab at nine\n- The fare is forty euros' }] : [{ say: 'It’s forty euros. Shall I?' }]),
     () => [{ say: 'The cab is found.' }],
   )
   const { k, main, call } = c
@@ -384,7 +384,7 @@ test('it hears what they missed of its last answer before it writes the list, an
     k.s.conversation.sumUp(call, '[They heard nothing of your last answer.]')
     await quiet(k, call, main)
     assert.match(c.inputs('call').at(-1)!, /They heard nothing of your last answer\.\][^]*write the list/)
-    assert.deepEqual(entry(k, main, call).did, ['They want a cab at nine', 'They don’t know yet that it’s forty euros'])
+    assert.deepEqual(entry(k, main, call).did, ['They want a cab at nine', 'The fare is forty euros'])
     assert.ok(seen(k, main).includes('assistant: The cab is found.'))
   } finally {
     await k.dispose()

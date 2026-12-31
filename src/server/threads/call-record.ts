@@ -70,8 +70,8 @@ export const sumUp = (heard: string | null) =>
   [
     ...(heard === null ? [] : [heard]),
     SUM_UP,
-    `1. If they still wait for something they asked for, see to it: hand it over, or answer in the chat with send_to_user. Small talk, a goodbye and what they heard need nothing.`,
-    `2. Then write the list of what happened in this call. It's all that your chat and your later calls will know of it, and they see it in the chat, too. One line for each thing, beginning with "- ", at most 100 characters and seldom more than six lines: what they had you do (the titles you handed over are only a start), what they decided, said yes or no to, or told you that you'll need, and what is still open. With the names, amounts, dates and conditions. When they changed their mind, only what holds now. What you told them that matters, but that they talked over or didn't hear, gets a line that begins with "Not heard yet: ". You both read these lines, so without "they" or "you": "Blue tent, not the green one". Nothing about how the call went, no small talk, and nothing you aren't sure of. If there is nothing like that, end with no text.`,
+    `1. Hand over any work they asked for that is still waiting. The main chat decides whether to follow up on anything they missed. Don’t send it again here. Small talk, a goodbye and what they heard need nothing.`,
+    `2. Then write the list of what happened in this call. Your chat and your later calls read it, and they see it in the chat, too. One line for each thing, beginning with "- ", at most 100 characters and seldom more than six lines: what they had you do (the titles you handed over are only a start), what they decided, said yes or no to, or told you that you'll need, and what is still open. With the names, amounts, dates and conditions. When they changed their mind, only what holds now. Include what you told them if it matters, whether they heard it or not. Leave out who heard what. You both read these lines, so without "they" or "you": "Blue tent, not the green one". Nothing about how the call went, no small talk, and nothing you aren't sure of. If there is nothing like that, end with no text.`,
   ].join('\n')
 export const isSumUp = (m: Pick<Message, 'context' | 'source'>) => m.source === 'system' && !!m.context?.includes(SUM_UP)
 
@@ -93,7 +93,12 @@ const entryOf = (s: Threads, callThreadId: string) => {
 }
 
 export function listIn(text: string): string[] {
-  const lines = text.split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim())
+  const lines = text.split('\n').map((l) =>
+    l
+      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')
+      .trim()
+      .replace(/^not heard yet:\s*/i, ''),
+  )
   return [...new Set(lines.filter((l) => l && !/^\W*(?:none|nothing(?: to (?:note|add|list))?)\W*$/i.test(l)).map((l) => clip(l, LINE)))].slice(0, LINES)
 }
 

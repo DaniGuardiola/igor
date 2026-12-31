@@ -16,6 +16,8 @@ import { follow, hasPhones } from '../push'
 import type { Services, VoiceService } from '../services'
 import { handedIn } from '../threads/call-record'
 import { noteReason } from '../threads/calls'
+import { quoted } from '../threads/quoted'
+import { clip } from '../threads/visible'
 import { USER_SOURCES } from '../tools/types'
 import { Call, type Chat, type Device, type Ended, type Left } from './call'
 import { markHeard, type Stretch } from './speech'
@@ -299,7 +301,6 @@ export function createVoice(
       return s.threads.dropCall(callId)
     }
     enter(threadId, callId, ms)
-    for (const id of unheard) put(talk, id)
     // the turn that takes what they said last knows that they're gone; one that was answering them doesn't
     const left = heard === null || isTold ? null : heard ? `[Of your last answer they heard only: "${heard}"]` : '[They heard nothing of your last answer.]'
     const isAtIt = left !== null && s.conversation.isRunning(callId)
@@ -307,8 +308,36 @@ export function createVoice(
     // what they said last may lead to something, too
     whenQuiet(callId, () => {
       talk.unmark()
+      const missed = missedAtEnd(talk, unheard, left !== null)
       s.conversation.sumUp(callId, isAtIt ? null : left)
+      if (missed)
+        whenQuiet(callId, () => {
+          const context = `[igor · They missed this as the call ended. If it still matters and isn't already in the chat, send a short follow-up with send_to_user. Otherwise say nothing.]\n${quoted(clip(missed, 2000))}`
+          void s.conversation.post(threadId, { text: '', source: 'system', context }).catch((e) => log.warn('could not pass on the end of the call', e))
+        })
     })
+  }
+
+  /** Only the interrupted answer and pending results. Earlier interruptions were handled in the call. */
+  function missedAtEnd(talk: Talk, unheard: string[], cutOff: boolean) {
+    const messages = cutOff ? s.threads.messages(talk.callId, { limit: 200 }).messages : []
+    const last = messages.findLast((m) => m.role === 'user' || (m.role === 'assistant' && m.runId))
+    const ids = new Set(unheard)
+    if (last?.role === 'assistant') ids.add(last.id)
+    return [...ids]
+      .flatMap((id) => {
+        if (talk.written.has(id)) return []
+        const m = s.threads.findMessage(id)
+        if (m?.role !== 'assistant') return []
+        // A result that never started has no playback mark.
+        return m.parts.flatMap((p) => {
+          if (p.type !== 'text' || p.private) return []
+          if (p.heard == null && id === last?.id) return []
+          return [p.text.slice(p.heard ?? 0)]
+        })
+      })
+      .join('\n')
+      .trim()
   }
 
   const entryOf = (callId: string, ms: number, did: string[]): MessagePart[] => [

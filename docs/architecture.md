@@ -492,7 +492,7 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   watches (`chatBefore`).
 - **The call is the bridge, and nobody reads its transcript.** While it goes on the chat knows of it only what `hand_over` briefs say. When it's
   over, a last turn of the call (`sumUp`) sees to what is still open and writes the list of what happened, a line for each thing: `did` in the
-  entry's `call` part, with `noted`. That is what the owner sees in the chat, and all that the chat's next turn and the next calls are told
+  entry's `call` part, with `noted`. That is what the owner sees in the chat, and what the chat's next turn and the next calls are told
   (`threads/call-record.ts`), with the work that was stopped or broke off. The main chat waits for a list that is being written; a call that
   begins gets the end of what was said instead, as it does when no list could be written. `recall` finds the words.
 - **What they didn't hear** the call's assistant is told, and it decides whether that still matters. In the transcript the text has `heard`: up to
@@ -514,9 +514,9 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   What else that turn was given, such as a message the owner had typed, begins again in a turn of its own. What was stopped has
   `waits = -1`, so nothing takes it up again.
 - **Each is told of the other**, at the start of its next turn: the chat the lists of calls that are over, the call what was written in the chat,
-  what it was told there, and what is still being done. `call.told.<thread>` says up to where; a turn that failed gives it back. A call costs the
-  chat no turn of its own, and its list one short turn of the call's.
-- **Nothing gets lost.** What came of some work and wasn't heard to the end is put in the chat when the call ends. What the owner said last
+  what it was told there, and what is still being done. `call.told.<thread>` says up to where; a turn that failed gives it back. The call writes its list in one short turn.
+- **At hang-up** the list includes relevant details regardless of what was heard. If an answer or result was cut off,
+  the main assistant gets the missed text privately and decides whether to send a follow-up. What the owner said last
   is still answered: that turn knows nobody hears it any more, and hands over or writes in the chat. When igor is killed during a call, the
   next start writes the entry and has the list written, and says so when a turn was cut off.
 - **Results wait for the moment**: what came of some work, or that it went wrong, is said when neither of them speaks and no answer is being

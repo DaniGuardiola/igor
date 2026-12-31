@@ -258,16 +258,27 @@ test('work from a call: its result is heard, the entry says what it was, and wha
 test('when it’s over the entry gets the list of what happened, and the transcript shows what they didn’t hear', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
-  inCall = (t) => (t.includes('write the list') ? [{ text: '- They want the ten o’clock flight' }] : [{ say: 'There is one at ten. It has a stop in Rome, for two hours.' }])
+  const followUps: string[] = []
+  inChat = (t) => {
+    if (t.includes('They missed this')) followUps.push(t)
+    return []
+  }
+  inCall = (t) => (t.includes('write the list') ? [{ text: '- Not heard yet: Two-hour stop in Rome' }] : [{ say: 'There is one at ten. It has a stop in Rome, for two hours.' }])
   const c = await dial(mainThreadId, { hold: true })
   await c.say('find me a flight')
-  await waitFor(() => engines[0].spoke.length === 2)
+  await waitFor(() => c.got.filter((m) => m.type === 'clip-end').length === 2)
+  const first = c.got.find((m) => m.type === 'clip-end')!
+  c.send({ type: 'played', clip: first.clip, ms: 60_000, over: true })
   c.send({ type: 'end' })
   await c.closed
   await waitFor(() => !!(entry(mainThreadId) as { noted?: true } | undefined)?.noted)
-  assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['They want the ten o’clock flight'])
+  assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['Two-hour stop in Rome'])
+  await waitFor(() => followUps.length > 0)
+  assert.match(followUps[0], /They missed this[^]*It has a stop in Rome/)
+  assert.doesNotMatch(followUps[0], /There is one at ten/)
+  assert.deepEqual(toRead(mainThreadId), ['system: Call'])
   const answer = own(callOf(c)).find((m) => m.role === 'assistant')!
-  assert.deepEqual(answer.parts, [{ type: 'text', text: 'There is one at ten. It has a stop in Rome, for two hours.', heard: 0 }])
+  assert.deepEqual(answer.parts, [{ type: 'text', text: 'There is one at ten. It has a stop in Rome, for two hours.', heard: 'There is one at ten. '.length }])
 })
 
 test('work that only wrote a note for itself isn’t called done', async () => {
@@ -296,11 +307,11 @@ test('work that sent something and then wrote a note: they hear that it’s in t
   await c.closed
 })
 
-test('hung up before a result was heard: it’s in the chat, to read, and is news', async () => {
+test('hung up before a result was heard: the main assistant can send a shorter follow-up', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
   inCall = (t) => (t.includes('find me a flight') ? [{ say: 'On it.' }, hand('Find a flight')] : [])
-  inChat = () => [aloud('There is one at ten.')]
+  inChat = (t) => (t.includes('They missed this') ? [{ say: 'The flight is at ten.' }] : [aloud('There is one at ten.')])
   const c = await dial(mainThreadId, { hold: true })
   await c.say('find me a flight')
   await waitFor(() => text(callOf(c)).includes('assistant: There is one at ten.'))
@@ -312,7 +323,7 @@ test('hung up before a result was heard: it’s in the chat, to read, and is new
   await waitFor(() => toRead().length > 0)
   assert.deepEqual(
     toRead().map((m) => m.parts),
-    [[{ type: 'text', text: 'There is one at ten.' }]],
+    [[{ type: 'text', text: 'The flight is at ten.' }]],
   )
   assert.equal(waiting(k.s, { answers: true }).filter((m) => m.agent.mainThreadId === mainThreadId).length, 1)
 })
@@ -325,7 +336,7 @@ test('they call back for a result, hear it and say nothing: it isn’t lost', as
     here()
     const { mainThreadId } = await newAgent(k.s)
     inCall = () => [{ say: 'On it.' }, hand('Find a flight')]
-    inChat = () => [{ wait: 60_000 }, aloud('There is one at ten.')]
+    inChat = (t) => (t.includes('They missed this') ? [] : [{ wait: 60_000 }, aloud('There is one at ten.')])
     const c = await dial(mainThreadId)
     await c.say('find me a flight')
     await waitFor(() => k.s.conversation.workFor(callOf(c)) !== null)
@@ -344,15 +355,20 @@ test('they call back for a result, hear it and say nothing: it isn’t lost', as
     await sleep(20)
     assert.deepEqual(
       toRead(mainThreadId).filter((l) => l !== 'system: Stopped'),
-      ['system: Call', 'system: Call', ...(hold ? ['assistant: There is one at ten.'] : [])],
+      ['system: Call', 'system: Call'],
     )
   }
 })
 
-test('a result that comes while the models of the next call load is said in it, or is in the chat', async () => {
+test('a result while the models load goes privately to the main assistant only if missed', async () => {
   for (const waits of [true, false]) {
     here()
     const { mainThreadId } = await newAgent(k.s)
+    const notes: string[] = []
+    inChat = (t) => {
+      notes.push(t)
+      return []
+    }
     let load!: () => void
     startsAfter = new Promise((ok) => (load = ok))
     const c = await dial(mainThreadId)
@@ -367,7 +383,10 @@ test('a result that comes while the models of the next call load is said in it, 
     await c.closed
     load()
     await waitFor(() => !!entry(mainThreadId))
-    assert.deepEqual(toRead(mainThreadId), ['system: Call', ...(waits ? [] : ['assistant: There is one at ten.'])])
+    if (!waits) await waitFor(() => notes.length > 0)
+    assert.equal(notes.length, waits ? 0 : 1)
+    if (!waits) assert.match(notes[0], /They missed this[^]*There is one at ten/)
+    assert.deepEqual(toRead(mainThreadId), ['system: Call'])
     await k.s.voice.turnOff()
     startsAfter = null
   }
@@ -378,7 +397,7 @@ test('a result too long to be read aloud is in the chat once, however the call e
   const { mainThreadId } = await newAgent(k.s)
   const long = 'This is a sentence that goes on for a while. '.repeat(20).trim()
   inCall = (t) => (t.includes('look it up') ? [{ say: 'On it.' }, hand('Look it up')] : [])
-  inChat = () => [aloud(long)]
+  inChat = (t) => (t.includes('They missed this') ? [] : [aloud(long)])
   const c = await dial(mainThreadId, { hold: true })
   await c.say('look it up')
   await waitFor(() => toRead(mainThreadId).length > 0)
@@ -393,7 +412,7 @@ test('typed and handed over in one turn: each has its answer in the chat once', 
   here()
   const { mainThreadId } = await newAgent(k.s)
   inCall = (t) => (t.includes('call a cab') ? [hand('Call a cab')] : [])
-  inChat = () => [{ wait: 250 }, { say: 'Here is the summary.' }, aloud('A cab is coming.')]
+  inChat = (t) => (t.includes('They missed this') ? [{ say: 'A cab is coming.' }] : [{ wait: 250 }, { say: 'Here is the summary.' }, aloud('A cab is coming.')])
   const c = await dial(mainThreadId, { hold: true })
   await waitFor(() => c.has('state', 'listening'))
   await k.s.conversation.post(mainThreadId, { text: 'summarise this', source: 'web' })
@@ -406,7 +425,7 @@ test('typed and handed over in one turn: each has its answer in the chat once', 
   c.send({ type: 'end' })
   await c.closed
   await waitFor(() => !!entry(mainThreadId))
-  await sleep(50)
+  await waitFor(() => answers().length > 1)
   assert.deepEqual(answers(), ['assistant: Here is the summary.', 'assistant: A cab is coming.'])
   assert.ok(!text(callOf(c)).some((l) => l.includes('summary')), 'what they typed is answered in the chat only')
 })
