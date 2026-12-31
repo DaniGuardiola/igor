@@ -44,6 +44,7 @@ export interface ToolDef {
   description: string
   inputSchema: JsonSchema
   effect: ToolEffect
+  review?(args: unknown, agentId: string): 'read' | { title: string; detail: string } | undefined
   /**
    * one line describing a call for approval cards / UI ("Send an email to ana@x.com: Friday plans").
    * Optional; default is "<name>(<args>)".

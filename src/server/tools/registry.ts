@@ -57,11 +57,13 @@ export function createTools(s: Services): ToolsService {
 
       const agent = s.agents.get(ctx.agentId)
       const mode = agent?.approvals ?? 'smart'
-      if (needsApproval(tool, mode, ctx.userInitiated)) {
+      const review = tool.review?.(input, ctx.agentId)
+      // A proposed T3 answer needs confirmation even during a foreground conversation.
+      if (review !== 'read' && needsApproval(tool, mode, ctx.userInitiated && !review)) {
         const answer = await s.approvals.request(ctx, {
           toolName: tool.name,
-          title: await describeCall(tool, input),
-          detail: detailOf(input),
+          title: review?.title ?? (await describeCall(tool, input)),
+          detail: review?.detail ?? detailOf(input),
           effect: tool.effect,
         })
         if (answer !== 'approved') {
@@ -71,7 +73,7 @@ export function createTools(s: Services): ToolsService {
 
       if (tool.origin !== 'igor') {
         try {
-          ctx.activity(tool.words?.doing ?? activityLine(tool.name) ?? (await describeCall(tool, input)))
+          ctx.activity(review === 'read' ? 'Checking T3 Code' : (tool.words?.doing ?? activityLine(tool.name) ?? (await describeCall(tool, input))))
         } catch {}
       }
 

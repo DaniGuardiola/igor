@@ -3,6 +3,7 @@
 // each tool does (effectOf), connecting (flow.ts), live state + health, tool defs for agents (MCP servers started lazily, one
 // shared process per connector), elicitation → igor approvals, and the no-model event sources (new mail, new chat messages)
 // that feed watches. Creating and changing connectors is for the owner's API only (see services.ts).
+import { t3Reviews } from './t3'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import type { ConnectorDetail, ConnectorInfo, ConnectorLink, ConnectorTestResult, ConnectorTool, PluginInfo, ToolEffect, ToolPolicy, ToolWords } from '@shared/types'
@@ -622,7 +623,9 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
    * removed), and stop looking for news there. The old connection is stopped in the background: a start still in
    * progress (crash backoff, a server that doesn't answer) must not hold up the owner's save. Resolves when it's gone.
    */
+  let t3 = t3Reviews()
   async function dropConnection(id: string) {
+    if (id === 't3code') t3 = t3Reviews()
     const c = conns.get(id)
     conns.delete(id)
     forgetHealth(id)
@@ -761,6 +764,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
       describe: spec.describe?.[t.name],
       run: async (args, ctx) => {
         const r = await conn(def).callTool(t.name, args, ctx, spec.timeoutMs)
+        if (def.manifest?.id === 't3code') t3.observe(t.name, args, ctx.agentId, r)
         const fix = spec.transform?.[t.name]
         if (!fix) return r
         try {
@@ -796,6 +800,7 @@ export function createConnectors(s: Services, catalogue: Catalogue = createCatal
         description: trimDescription(about ?? code.description),
         effect,
         words: wordsOf(def, t.name),
+        review: def.manifest?.id === 't3code' ? (args, agent) => t3.review(t.name, args, agent) : undefined,
         describe: line ? (args) => fillLine(line, args) : (code.describe ?? ((args) => callLine(def, t.name, args))),
       }
       const d = withPolicy(def, t.name, tool, pol[t.name])

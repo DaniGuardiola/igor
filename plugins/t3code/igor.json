@@ -142,7 +142,7 @@
     "t3_pending_request": {
       "effect": "external",
       "label": "Answer a thread’s question",
-      "line": "Question in a T3 thread ({action}): {answers}",
+      "line": "Send an answer to a question in T3 Code.",
       "said": ["Answering a T3 thread", "Answered a T3 thread"]
     },
     "t3_queue": {

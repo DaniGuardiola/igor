@@ -82,13 +82,13 @@ function Question({ approval, threadId, onResolve }: ApprovalCardProps) {
         </View>
         <View className="min-w-0 flex-1">
           <Text className="text-[12.5px] font-medium text-warning-foreground">Needs your OK · {EFFECT[approval.effect]}</Text>
-          <Text className="mt-0.5 text-[15px] leading-snug font-medium">{approval.title}</Text>
+          <Text className="mt-0.5 text-[15px] leading-snug font-medium wrap-anywhere">{approval.title}</Text>
           {approval.threadId !== threadId ? <FromTask id={approval.threadId} /> : null}
         </View>
       </View>
       {approval.detail ? (
         <View className="pt-2 pr-4 pl-4 sm:pl-15">
-          <Press onPress={() => setOpen((o) => !o)} expanded={open} className="group flex-row items-center gap-1 self-start pl-11 sm:pl-0">
+          <Press onPress={() => setOpen((o) => !o)} expanded={open} className="group min-h-11 flex-row items-center gap-1 rounded-xl bg-muted/60 px-3">
             <Text className="text-[12.5px] text-muted-foreground group-hover:text-foreground">{open ? 'Hide details' : 'Show details'}</Text>
             <View className={cn('transition-transform', open && 'rotate-180')}>
               <Icon of={ChevronDown} className="size-3.5 text-muted-foreground group-hover:text-foreground" strokeWidth={2} />
@@ -96,7 +96,7 @@ function Question({ approval, threadId, onResolve }: ApprovalCardProps) {
           </Press>
           {open ? (
             <Scroll className="mt-2 max-h-72 rounded-xl bg-muted/80 p-3">
-              <Text className="text-[13.5px] leading-relaxed break-words whitespace-pre-wrap text-foreground/85">{approval.detail}</Text>
+              <Text className="text-[13.5px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground/85">{approval.detail}</Text>
             </Scroll>
           ) : null}
         </View>
@@ -113,9 +113,9 @@ function Question({ approval, threadId, onResolve }: ApprovalCardProps) {
         </View>
         {approval.canAlways ? (
           <View className="min-w-0 flex-row sm:mr-auto">
-            <Button variant="quiet" size="sm" onPress={answer('always')} loading={busy === 'always'} disabled={!!busy}>
-              {`Never ask ${before(approval)}`}
-            </Button>
+            <Press className="min-h-11 max-w-full justify-center rounded-xl px-2" onPress={answer('always')} disabled={!!busy}>
+              <Text className="wrap-anywhere text-[13px] text-muted-foreground">{`Never ask ${before(approval)}`}</Text>
+            </Press>
           </View>
         ) : null}
       </View>
@@ -125,6 +125,6 @@ function Question({ approval, threadId, onResolve }: ApprovalCardProps) {
 
 const FromTask = ({ id }: { id: string }) => (
   <Link href={taskPath(useChatAgent(), id)} className="mt-0.5 max-w-full self-start">
-    <Text className="truncate text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground">{useTaskTitle(id) ?? 'In the background'}</Text>
+    <Text className="wrap-anywhere text-[13px] text-muted-foreground underline underline-offset-2 hover:text-foreground">{useTaskTitle(id) ?? 'In the background'}</Text>
   </Link>
 )

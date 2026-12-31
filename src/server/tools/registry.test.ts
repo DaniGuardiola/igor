@@ -106,3 +106,39 @@ test('the status line: the words it came with, then what the call does', async (
   await tools.execute(tool({ name: 'remember', origin: 'igor' }), {}, c)
   assert.deepEqual(said, ['Searching mail', 'My notes: search (invoice)', 'Asking for your hands'])
 })
+
+test('T3 queries skip approval while answering shows the thread, question and proposed response', async () => {
+  const { t3Reviews } = await import('../connectors/t3')
+  const t = t3Reviews()
+  const args = { threadId: 'abc', requestId: 'r', action: 'read' }
+  const agentId = ctx().agentId
+  const result = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
+  t.observe('t3_thread_list', {}, agentId, result({ threads: [{ threadId: 'abc', title: 'Release plan' }] }))
+  t.observe('t3_pending_request', args, agentId, result({ questions: [{ id: 'q', question: 'Which day?' }] }))
+  const cards: string[] = []
+  const off = s.approvals.onRequested((a) => {
+    cards.push(a.title + ' ' + a.detail)
+    s.approvals.resolve(a.id, false, 'web')
+  })
+  try {
+    for (const [name, actions] of Object.entries({
+      t3_pending_request: ['list', 'read'],
+      t3_queue: ['list', 'read'],
+      t3_thread_transfer: ['status'],
+      t3_workflow: ['list', 'read', 'questions', 'hooks', 'store'],
+    })) {
+      const mixed = tool({ name, effect: 'external', review: (input, id) => t.review(name, input, id) })
+      for (const action of actions) await tools.execute(mixed, { action }, ctx('bg', false))
+      assert.equal(t.review(name, { action: 'unknown' }, agentId), undefined)
+    }
+    assert.deepEqual(cards, [])
+    const send = tool({ effect: 'external', review: (input, id) => t.review('t3_pending_request', input, id) })
+    await tools.execute(send, { ...args, action: 'respond', answers: { q: 'Friday' } }, ctx())
+    assert.match(cards[0]!, /Friday.*Release plan.*Which day\?\nAnswer: Friday/)
+    await tools.execute(send, { action: 'respond' }, ctx())
+    assert.match(cards[1]!, /No answers were supplied/)
+    assert.doesNotMatch(cards[1]!, /…|Release plan/)
+  } finally {
+    off()
+  }
+})
