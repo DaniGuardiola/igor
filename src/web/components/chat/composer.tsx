@@ -1,4 +1,4 @@
-import { ArrowUp, AudioLines, FileText, Loader2, Mic, Paperclip, Pencil, RotateCw, Square, X } from 'lucide-react'
+import { ArrowUp, FileText, Loader2, Mic, Paperclip, Pencil, Phone, RotateCw, Square, X } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
@@ -313,8 +313,8 @@ export function Composer({ threadId, agentName, running, placeholder, last, onSe
                 </Button>
               ) : null}
               {onCall && !text && !files.length ? (
-                <Button variant={running ? 'quiet' : 'primary'} size="icon" aria-label={`Talk with ${agentName}`} tooltip="Talk" onClick={onCall}>
-                  <AudioLines strokeWidth={2} />
+                <Button variant={running ? 'quiet' : 'primary'} size="icon" aria-label={`Call ${agentName}`} tooltip="Call" onClick={onCall}>
+                  <Phone strokeWidth={2} />
                 </Button>
               ) : !running || canSend ? (
                 <Button variant="primary" size="icon" aria-label="Send" onClick={submit} disabled={!canSend} className="disabled:bg-muted-foreground/30 disabled:text-card disabled:opacity-100">

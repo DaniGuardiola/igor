@@ -38,7 +38,7 @@ class CallService : Service() {
     // `n`: as in Notifications.withNumber
     val open = PendingIntent.getActivity(this, 0, Faces.open(this, "${line.who.path}?n=${line.since}"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     return NotificationCompat.Builder(this, CALLS)
-      .setSmallIcon(R.drawable.igor_mark)
+      .setSmallIcon(R.drawable.igor_phone)
       .setColor(0xffc56a3e.toInt())
       .setStyle(NotificationCompat.CallStyle.forOngoingCall(Faces.person(this, line.who.name, line.who.avatar, line.who.folder), hangUp))
       .setContentText("On a call")

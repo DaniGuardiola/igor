@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { isConnected } from '@client/brains'
 import { useBrains, useMatrixAccounts, usePhones, useProfile, useService, useShowsWork, useVoice, useVoiceNotes } from '@client/queries'
 import { BrainLogo, Row, SwitchRow, Text, View } from '@ui'
-import { AudioLines, Globe, MessageSquare, Mic, Smartphone, Sparkles, User, Wrench } from '@ui/icons'
+import { Globe, MessageSquare, Mic, Phone, Smartphone, Sparkles, User, Wrench } from '@ui/icons'
 import { LIST } from '../look'
 import { RowIcon } from '../row-icon'
 
@@ -38,7 +38,7 @@ export function SettingsList({ children }: { children?: ReactNode }) {
       <Row href="/settings/voice" icon={<RowIcon of={Mic} />} title="Voice notes">
         {voice && (voice.isSetUp ? 'On' : 'Off')}
       </Row>
-      <Row href="/settings/calls" icon={<RowIcon of={AudioLines} />} title="Calls">
+      <Row href="/settings/calls" icon={<RowIcon of={Phone} />} title="Calls">
         {calls && { ready: 'On', getting: 'Downloading…', off: calls.why ? 'Didn’t download' : 'Off', unsupported: 'Off' }[calls.state]}
       </Row>
       <SwitchRow icon={<RowIcon of={Wrench} />} title="Show the work" checked={showsWork} onChange={setShowsWork} disabled={!profile} />

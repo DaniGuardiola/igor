@@ -127,7 +127,7 @@ const juniper = (): Message[] => [
     source: 'system',
     createdAt: ago(20),
     parts: [
-      text('Voice chat · 4 min'),
+      text('Call · 4 min'),
       {
         type: 'call',
         threadId: CALL,

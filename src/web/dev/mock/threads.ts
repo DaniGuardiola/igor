@@ -393,7 +393,7 @@ export function threadRoutes(app: Hono) {
   })
   app.get('/api/threads/:id', (c) => {
     const agent = agents.find((a) => a.mainThreadId === c.req.param('id'))
-    const call = c.req.param('id') === CALL ? { ...main(agents[0]!), id: CALL, kind: 'call' as const, title: 'Voice chat', parentThreadId: 't-juniper', createdAt: said(CALL)[0]!.createdAt } : null
+    const call = c.req.param('id') === CALL ? { ...main(agents[0]!), id: CALL, kind: 'call' as const, title: 'Call', parentThreadId: 't-juniper', createdAt: said(CALL)[0]!.createdAt } : null
     const thread = agent ? main(agent) : (call ?? taskById(c.req.param('id')))
     return thread ? c.json(thread) : c.json({ error: 'No such thread.' }, 404)
   })

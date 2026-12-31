@@ -22,7 +22,7 @@ const enter = (k: Kit, main: string, call: string) =>
     role: 'system',
     source: 'system',
     parts: [
-      { type: 'text', text: 'Voice chat · 1 min' },
+      { type: 'text', text: 'Call · 1 min' },
       { type: 'call', threadId: call, ms: 60_000, did: handedIn(call) },
     ],
   })
@@ -345,7 +345,7 @@ test('a list that isn’t written, or has nothing in it: the titles of what was 
       await quiet(k, call)
       const { did, noted } = entry(k, main, call)
       assert.deepEqual([did, noted], [['Book a table'], isNoted])
-      assert.deepEqual(seen(k, main), ['system: Voice chat · 1 min'], 'they aren’t bothered with it')
+      assert.deepEqual(seen(k, main), ['system: Call · 1 min'], 'they aren’t bothered with it')
       const next = c.again()
       await c.says('how are you', next)
       await quiet(k, next)
@@ -1114,7 +1114,7 @@ for (const how of ['stops', 'is killed'])
     try {
       await waitFor(() => !!entry(k2, main, call).noted)
       assert.deepEqual(entry(k2, main, call).did, ['The blue one'])
-      assert.deepEqual([seen(k2, main), k2.outbound.length], [['system: Voice chat · 1 min'], 0])
+      assert.deepEqual([seen(k2, main), k2.outbound.length], [['system: Call · 1 min'], 0])
       assert.ok(!seen(k2, call).some((l) => l.startsWith('system')))
     } finally {
       await k2.dispose()

@@ -12,7 +12,7 @@ import { joinWords, oneLine } from '@client/reply'
 import { CallBar } from '@screens/chat/call-bar'
 import type { ReplyPart } from '@shared/types'
 import { Appear, Button, Confirm, go, haptic, Text } from '@ui'
-import { ArrowUp, AudioLines, Mic, Square, X } from '@ui/icons'
+import { ArrowUp, Mic, Phone, Square, X } from '@ui/icons'
 import { Files } from '../../modules/phone'
 import { asKept, leftPhoto } from '../files'
 import { AttachButton, Strip, useBringing } from './attach'
@@ -190,7 +190,7 @@ export function Composer({ threadId, agentName, running, placeholder, onSend, on
         />
         <View className="flex-row gap-1 p-[7px]">
           {canSend || isCalling ? null : <Button variant={running || onCall ? 'quiet' : 'primary'} size="icon" icon={Mic} label="Record a voice note" onPress={() => void record()} />}
-          {onCall && !canSend ? <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={AudioLines} label={`Talk with ${agentName}`} onPress={onCall} /> : null}
+          {onCall && !canSend ? <Button variant={running ? 'quiet' : 'primary'} size="icon" icon={Phone} label={`Call ${agentName}`} onPress={onCall} /> : null}
           {running ? <Button variant={canSend ? 'secondary' : 'primary'} size="icon" icon={stopping ? undefined : Stop} loading={stopping} label="Stop" onPress={stop} /> : null}
           {canSend ? (
             <Moving key="send" entering={ZoomIn.duration(140)}>

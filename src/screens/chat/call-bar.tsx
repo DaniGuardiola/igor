@@ -4,7 +4,7 @@ import { hangUp, hold, isThrough, loudness, mute, quiet, setHands, setLoud, useC
 import { formatDuration } from '@client/format'
 import { useAgents } from '@client/queries'
 import { Appear, Bars, Button, haptic, HoldButton, Icon, Menu, Press, Text, View, Working } from '@ui'
-import { AudioLines, Ear, FileText, Hand, Mic, MicOff, PhoneOff, Square, Volume2 } from '@ui/icons'
+import { Ear, FileText, Hand, Mic, MicOff, Phone, PhoneOff, Square, Volume2 } from '@ui/icons'
 import { taskPath } from './task-link'
 
 function said({ state, doing, hands, isMuted }: OnCall) {
@@ -87,9 +87,9 @@ export function CallBar({ threadId, onOpen }: { threadId: string; onOpen: (path:
         ) : null}
         <Menu
           label="More about this call"
-          icon={hands === 'free' ? AudioLines : Hand}
+          icon={Phone}
           items={[
-            hands === 'free' ? { label: 'Hold a button to talk', icon: Hand, onPress: () => setHands('held') } : { label: 'Just talk', icon: AudioLines, onPress: () => setHands('free') },
+            hands === 'free' ? { label: 'Hold a button to talk', icon: Hand, onPress: () => setHands('held') } : { label: 'Just talk', icon: Phone, onPress: () => setHands('free') },
             !!words && !!agent && { label: 'Show what was said', icon: FileText, onPress: () => onOpen(taskPath(agent, words)) },
           ]}
         />
@@ -113,7 +113,7 @@ export function CallElsewhere({ onOpen }: { onOpen: (slug: string) => void }) {
   return (
     <View label="Call" role="group" className="flex-row items-center gap-1 rounded-full border border-border bg-popover p-1 pl-3 shadow-float">
       <Press label={agent ? `Back to the call with ${agent.name}` : text} onPress={() => agent && onOpen(agent.slug)} className="flex-row items-center gap-2">
-        <Icon of={AudioLines} className="size-4 text-brand-text" />
+        <Icon of={Phone} className="size-4 text-brand-text" />
         <Text className="text-[13px] font-medium">{text}</Text>
       </Press>
       <Button variant="quiet" size="icon-sm" icon={PhoneOff} label="Hang up" onPress={hangUp} />

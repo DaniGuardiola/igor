@@ -304,7 +304,7 @@ export function createThreads(s: Services): ThreadsService & { pruneEvents(): nu
       const id = nanoid(16)
       const ts = now()
       db()
-        .prepare(`INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, created_at, updated_at) VALUES (?, ?, 'call', 'Voice chat', ?, 'idle', ?, ?)`)
+        .prepare(`INSERT INTO thread (id, agent_id, kind, title, parent_thread_id, status, created_at, updated_at) VALUES (?, ?, 'call', 'Call', ?, 'idle', ?, ?)`)
         .run(id, agentId, mainThreadId, ts, ts)
       return this.get(id)!
     },

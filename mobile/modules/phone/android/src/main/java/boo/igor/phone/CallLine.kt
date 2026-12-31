@@ -32,6 +32,8 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   @Volatile private var isThrough = false
   /** igor has this call */
   @Volatile private var isIn = false
+  /** The timer started. A reconnect doesn't start another call. */
+  @Volatile private var connected = false
   @Volatile private var isMuted = false
   /** when the line broke; 0: it didn't, or igor has said something since */
   @Volatile private var brokenAt = 0L
@@ -113,6 +115,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
           "ended" -> end("message", text)
           "alive" -> {}
           else -> {
+            if (m.getString("type") == "state" && m.getString("state") != "starting") connected = true
             isIn = true
             tell("message", text)
           }
@@ -187,8 +190,12 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
     if (isThrough) ws?.close(1000, null) else ws?.cancel()
     isThrough = false
     mic.close()
-    voice.close()
-    audio.close()
+    if (connected) {
+      voice.close(audio.afterTone())
+    } else {
+      voice.close()
+      audio.close()
+    }
     awake.release()
     CallService.stop(context, this)
   }

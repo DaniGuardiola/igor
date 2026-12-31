@@ -312,7 +312,7 @@ export function createVoice(
   }
 
   const entryOf = (callId: string, ms: number, did: string[]): MessagePart[] => [
-    { type: 'text', text: `Voice chat · ${callLength(ms)}` },
+    { type: 'text', text: `Call · ${callLength(ms)}` },
     { type: 'call', threadId: callId, ms, did },
   ]
   function enter(threadId: string, callId: string, ms: number) {

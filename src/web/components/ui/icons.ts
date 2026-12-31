@@ -3,7 +3,6 @@ export {
   AlertCircle,
   Archive,
   ArrowRight,
-  AudioLines,
   Ban,
   Bell,
   Bot,

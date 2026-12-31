@@ -12,18 +12,17 @@ const blocked = () =>
     ? 'igor can’t use the microphone. Allow it in System Settings, under Privacy & Security, Microphone.'
     : 'The microphone is blocked. Allow it for igor in your browser, then call again.'
 
-/** A short, soft sound: they were understood. */
-function tick(ctx: AudioContext) {
+function tone(ctx: AudioContext, hz: number, at = ctx.currentTime) {
   const o = ctx.createOscillator()
   const gain = ctx.createGain()
-  const at = ctx.currentTime
-  o.frequency.value = 520
+  o.frequency.value = hz
   gain.gain.setValueAtTime(0, at)
   gain.gain.linearRampToValueAtTime(0.05, at + 0.01)
   gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.14)
   o.connect(gain).connect(ctx.destination)
   o.start(at)
   o.stop(at + 0.15)
+  return o
 }
 
 export async function openLine(on: LineEvents): Promise<CallLine> {
@@ -52,15 +51,29 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
 
   const listening = setInterval(() => ws && Date.now() - heardAt > (brokenAt ? TRY_MS : DEAD_MS) && broke(ws), 1_000)
 
-  const close = () => {
+  const close = (connected = false) => {
     isOver = true
     clearTimeout(again)
     clearInterval(listening)
     document.removeEventListener('visibilitychange', stayAwake)
     stream?.getTracks().forEach((t) => t.stop())
     ws?.close()
+    ws = null
     void hears.close().catch(() => {})
-    void speaks.close().catch(() => {})
+    const finish = () => void speaks.close().catch(() => {})
+    if (connected && speaks.state !== 'closed') {
+      if (speaks.state !== 'running') void speaks.resume().catch(() => {})
+      // Stop speech now. Keep its already unlocked output until the two notes have played.
+      voice.disconnect()
+      const at = speaks.currentTime
+      tone(speaks, 660, at)
+      const last = tone(speaks, 440, at + 0.1)
+      const fallback = setTimeout(finish, 1000)
+      last.onended = () => {
+        clearTimeout(fallback)
+        finish()
+      }
+    } else finish()
     void awake?.then((lock) => lock?.release())
   }
   try {
@@ -111,7 +124,7 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
       if (m.type === 'clip-end') voice.port.postMessage({ whole: m.clip })
       else if (m.type === 'duck') voice.port.postMessage({ duck: m.on })
       else if (m.type === 'hush') voice.port.postMessage({ hush: m.upTo })
-      else if (m.type === 'taken') tick(speaks)
+      else if (m.type === 'taken') tone(speaks, 520)
       else if (m.type !== 'alive') {
         isIn = true
         // `close` comes now, and it isn't the line that broke

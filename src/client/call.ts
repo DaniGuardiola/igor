@@ -34,7 +34,7 @@ export interface CallLine {
   /** how loud it is at the microphone since the last time it was asked, 0 to 1 */
   loudness(): number
   /** lets the microphone go */
-  close(): void
+  close(connected: boolean): void
 }
 
 export interface LineEvents {
@@ -73,11 +73,12 @@ export const currentCall = () => now
 const change = (what: Partial<OnCall>) => void (now && set({ ...now, ...what }))
 
 function over(why: string | null = null) {
+  const connected = now?.since != null
   const was = line
   line = null
   turn++
   set(null)
-  was?.close()
+  was?.close(connected)
   if (why) host.error(why)
 }
 
@@ -111,7 +112,7 @@ export async function call(threadId: string, ring?: string) {
       wasLoud,
     )
     // they hung up before it was there
-    if (!isMine()) return got.close()
+    if (!isMine()) return got.close(false)
     line = got
     // what they pressed meanwhile
     if (now!.hands !== hands) got.send({ type: 'hands', hands: now!.hands })

@@ -116,7 +116,7 @@ internal object Ringing {
     val no = Intent(context, DeclineReceiver::class.java).setData(Uri.fromParts("igor", ring.id, null)).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
     val decline = PendingIntent.getBroadcast(context, 0, no, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val it = NotificationCompat.Builder(context, channel)
-      .setSmallIcon(R.drawable.igor_mark)
+      .setSmallIcon(R.drawable.igor_phone)
       .setColor(0xffc56a3e.toInt())
       .setStyle(NotificationCompat.CallStyle.forIncomingCall(Faces.person(context, ring.from, ring.avatar, ring.folder), decline, answer))
       .setContentText(if (Notifications.hides(context)) "An assistant of yours" else ring.topic)

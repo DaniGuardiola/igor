@@ -6,7 +6,7 @@ import { api } from '@client/api'
 import { keys, useTasks } from '@client/queries'
 import { lasted } from '@client/tasks'
 import { Icon, Link, Spinner, Text, View, type IconType } from '@ui'
-import { AlertCircle, AudioLines, CalendarClock, Eye, Hand, MessageSquare, Square, Users } from '@ui/icons'
+import { AlertCircle, CalendarClock, Eye, Hand, MessageSquare, Phone, Square, Users } from '@ui/icons'
 import { Done, Line, Quiet } from './line'
 
 /** whose chat it is */
@@ -29,7 +29,7 @@ const SOURCE: Partial<Record<MessageSource, { label: string; icon: IconType }>> 
   watch: { label: 'Watch', icon: Eye },
   agent: { label: 'Another assistant', icon: Users },
   takeover: { label: 'The computer', icon: Hand },
-  call: { label: 'Voice chat', icon: AudioLines },
+  call: { label: 'Call', icon: Phone },
 }
 
 /** Where a message comes from. `href`: it can be looked at. */

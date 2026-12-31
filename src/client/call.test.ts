@@ -11,13 +11,16 @@ setHost({ ...host, error: (m) => errors.push(m), store: { get: (k) => kept.get(k
 /** a line that notes what goes through it */
 function pretendLine() {
   const sent: CallToServer[] = []
-  const it = { sent, isOpen: true, isMuted: false, isLoud: true, on: null as unknown as LineEvents }
+  const it = { sent, closed: [] as boolean[], isOpen: true, isMuted: false, isLoud: true, on: null as unknown as LineEvents }
   const line: CallLine = {
     send: (m) => void sent.push(m),
     mute: (on) => void (it.isMuted = on),
     loud: (on) => void (it.isLoud = on),
     loudness: () => 0,
-    close: () => void (it.isOpen = false),
+    close(connected) {
+      it.closed.push(connected)
+      it.isOpen = false
+    },
   }
   return { it, line }
 }
@@ -169,3 +172,23 @@ test('at their ear there is no button to hold: choosing one ends the other', asy
   await call('t2')
   assert.deepEqual([currentCall()!.hands, lines[1].isLoud], ['held', true])
 })
+
+for (const end of ['local', 'assistant', 'lost']) {
+  test(`only a connected call signals hang-up once when ended by ${end}`, async () => {
+    for (const connected of [false, true]) {
+      await call('t1')
+      const line = lines.at(-1)!
+      line.on.onMessage({ type: 'state', state: 'starting', doing: null })
+      if (connected) line.on.onMessage({ type: 'state', state: 'listening', doing: null })
+      if (end === 'lost') {
+        line.on.onBroken()
+        assert.deepEqual(line.closed, [])
+        line.on.onLost('gone')
+      } else if (end === 'assistant') line.on.onMessage({ type: 'ended', reason: 'hung-up', why: null })
+      else hangUp()
+      line.on.onLost('late')
+      hangUp()
+      assert.deepEqual(line.closed, [connected])
+    }
+  })
+}

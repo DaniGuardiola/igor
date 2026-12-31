@@ -225,7 +225,7 @@ test('a call: what they say and hear is in a thread of its own, and the chat get
   await c.closed
   assert.deepEqual(c.ended(), { type: 'ended', reason: 'hung-up', why: null })
   await waitFor(() => own(mainThreadId).length > 0)
-  assert.match(lines(mainThreadId).at(-1)!, /^Voice chat · \d+ s$/)
+  assert.match(lines(mainThreadId).at(-1)!, /^Call · \d+ s$/)
   assert.deepEqual({ ...entry(mainThreadId), ms: 0 }, { type: 'call', threadId: callId, ms: 0, did: [] })
   assert.equal(own(mainThreadId).length, 1)
   assert.equal(waiting(k.s, { answers: true }).filter((m) => m.agent.mainThreadId === mainThreadId).length, 0, 'which is no news to them')
@@ -344,7 +344,7 @@ test('they call back for a result, hear it and say nothing: it isn’t lost', as
     await sleep(20)
     assert.deepEqual(
       toRead(mainThreadId).filter((l) => l !== 'system: Stopped'),
-      ['system: Voice chat', 'system: Voice chat', ...(hold ? ['assistant: There is one at ten.'] : [])],
+      ['system: Call', 'system: Call', ...(hold ? ['assistant: There is one at ten.'] : [])],
     )
   }
 })
@@ -367,7 +367,7 @@ test('a result that comes while the models of the next call load is said in it, 
     await c.closed
     load()
     await waitFor(() => !!entry(mainThreadId))
-    assert.deepEqual(toRead(mainThreadId), ['system: Voice chat', ...(waits ? [] : ['assistant: There is one at ten.'])])
+    assert.deepEqual(toRead(mainThreadId), ['system: Call', ...(waits ? [] : ['assistant: There is one at ten.'])])
     await k.s.voice.turnOff()
     startsAfter = null
   }
@@ -386,7 +386,7 @@ test('a result too long to be read aloud is in the chat once, however the call e
   await c.closed
   await waitFor(() => !!entry(mainThreadId))
   await sleep(50)
-  assert.deepEqual(toRead(mainThreadId), [`assistant: ${long}`, 'system: Voice chat'])
+  assert.deepEqual(toRead(mainThreadId), [`assistant: ${long}`, 'system: Call'])
 })
 
 test('typed and handed over in one turn: each has its answer in the chat once', async () => {
@@ -827,7 +827,7 @@ test('the assistant calls: they pick up, it speaks first and knows why, and its 
   c.send({ type: 'end' })
   await c.closed
   await waitFor(() => lines(a.mainThreadId).length === 1)
-  assert.match(lines(a.mainThreadId)[0], /^Voice chat/)
+  assert.match(lines(a.mainThreadId)[0], /^Call/)
 })
 
 test('they pick up, hear why and hang up: the chat knows that they did', async () => {

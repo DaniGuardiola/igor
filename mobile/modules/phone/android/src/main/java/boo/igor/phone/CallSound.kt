@@ -125,6 +125,7 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
   private var said = 0
   /** frames given to the track */
   private var given = 0L
+  private var afterTone: (() -> Unit)? = null
   @Volatile private var isOver = false
 
   init {
@@ -166,11 +167,13 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
 
   /** A short, soft sound: they were understood. */
   @Synchronized
-  fun tick() = mix(FloatArray(DOWN_RATE * 3 / 20) {
+  fun tick() = mix(tone(520))
+
+  private fun tone(hz: Int) = FloatArray(DOWN_RATE * 3 / 20) {
     val t = it / DOWN_RATE.toFloat()
     val high = if (t < 0.01f) t / 0.01f else exp(-(t - 0.01f) * 48)
-    (0.05 * high * sin(2 * PI * 520 * t)).toFloat()
-  })
+    (0.05 * high * sin(2 * PI * hz * t)).toFloat()
+  }
 
   private fun mix(more: FloatArray) {
     for (i in more.indices) if (i < extra.size) extra[i] += more[i] else extra.add(more[i])
@@ -227,10 +230,24 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
       }
       for (m in heard(before + (it.playbackHeadPosition.toLong() and 0xffffffffL))) onPlayed(m.clip, m.gone * 1_000 / DOWN_RATE, m.isOver)
     }
-    track?.release()
+    val done = afterTone
+    try {
+      if (done != null && track != null) {
+        // As in call-line.ts. A buffer of silence after the notes lets them play before release.
+        val end = ShortArray(DOWN_RATE / 4 + track.bufferSizeInFrames)
+        for ((start, hz) in listOf(0 to 660, DOWN_RATE / 10 to 440)) {
+          tone(hz).forEachIndexed { i, x -> end[start + i] = (end[start + i] + x * 32767).toInt().toShort() }
+        }
+        track.write(end, 0, end.size)
+      }
+    } finally {
+      track?.release()
+      done?.invoke()
+    }
   }
 
-  fun close() {
+  fun close(done: (() -> Unit)? = null) {
+    afterTone = done
     isOver = true
   }
 }
@@ -265,6 +282,11 @@ internal class CallAudio(context: Context, private var isLoud: Boolean, private 
   }
 
   init {
+    // A quick redial takes over the route. The old track mustn't reset it later.
+    synchronized(Companion) {
+      finishing?.close()
+      finishing = null
+    }
     // not while they are on the phone
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) check(audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "The sound is taken" }
     // the volume keys are the call's, and Android takes the voice out of what the microphone hears
@@ -313,6 +335,21 @@ internal class CallAudio(context: Context, private var isLoud: Boolean, private 
     if (atEar?.isHeld == true) atEar.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
   }
 
+  /** Keep the route and audio focus through the last sound, even with JavaScript asleep. */
+  fun afterTone(): () -> Unit {
+    synchronized(Companion) { finishing = this }
+    val finish = {
+      synchronized(Companion) {
+        if (finishing === this) {
+          finishing = null
+          close()
+        }
+      }
+    }
+    main.postDelayed({ finish() }, 1000)
+    return finish
+  }
+
   @Suppress("DEPRECATION")
   @Synchronized
   fun close() {
@@ -329,6 +366,7 @@ internal class CallAudio(context: Context, private var isLoud: Boolean, private 
   }
 
   private companion object {
+    var finishing: CallAudio? = null
     /** the first one there is */
     val HEADSETS = listOf(
       26, // AudioDeviceInfo.TYPE_BLE_HEADSET, since Android 12

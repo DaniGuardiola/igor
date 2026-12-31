@@ -556,7 +556,7 @@ test('what is looked for and isn’t shown: what’s next to it', () => {
 
 test('a call is one thing in the chat, whatever the chat shows', () => {
   const part = { type: 'call' as const, threadId: 'c1', ms: 60_000, did: ['Book a table'] }
-  const entry = { ...msg('n1', 'system', 1), parts: [{ type: 'text' as const, text: 'Voice chat · 1 min' }, part] }
+  const entry = { ...msg('n1', 'system', 1), parts: [{ type: 'text' as const, text: 'Call · 1 min' }, part] }
   const heard = { ...msg('a1', 'assistant', 2, 'r1'), source: 'call' as const, parts: [{ type: 'text' as const, text: 'It is booked.', private: true as const }] }
   for (const showsWork of [true, false]) {
     const items = buildTimeline(state({ messages: [msg('u1', 'user', 0), entry, heard] }), { now, showsWork })
