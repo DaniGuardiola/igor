@@ -62,6 +62,8 @@ export type CallToServer =
    * that. A line can be dead for seconds before anybody knows, and what was still there is heard meanwhile. `ring`: they pick up (Ring.id)
    */
   | { type: 'start'; call: string; again?: boolean; threadId: string; hands: 'free' | 'held'; played?: Played; ring?: string }
+  /** The first live state reached this device. The connection chime starts here. */
+  | { type: 'connected' }
   | { type: 'hands'; hands: 'free' | 'held' }
   /** the button is held down, or let go */
   | { type: 'talk'; down: boolean }

@@ -70,6 +70,10 @@ class Voice extends AudioWorkletProcessor {
     super()
     /** what is still to be heard: { n, parts, have, at, isWhole } */
     this.clips = []
+    // Repeat the ring until connected. After the rising chime, let the first words through.
+    this.connected = false
+    this.ringing = false
+    this.cue = 0
     this.step = DOWN / sampleRate
     this.gain = this.loud = 1
     this.said = 0
@@ -78,7 +82,12 @@ class Voice extends AudioWorkletProcessor {
     this.port.onmessage = ({ data }) => this.take(data)
   }
   take(m) {
-    if (m.pcm) {
+    if (m.ringing && !this.connected) this.ringing = true
+    else if (m.connected && !this.connected) {
+      this.ringing = false
+      this.connected = true
+      this.cue = 0
+    } else if (m.pcm) {
       let clip = this.clips.find((c) => c.n === m.clip)
       if (!clip) this.clips.push((clip = { n: m.clip, parts: [], have: 0, at: 0, isWhole: false }))
       const part = new Int16Array(m.pcm)
@@ -115,9 +124,25 @@ class Voice extends AudioWorkletProcessor {
     const b = clip.parts[0][i + 1] ?? clip.parts[1]?.[0] ?? a
     return (a + (b - a) * between) / 32768
   }
+  cueSample() {
+    const t = this.cue / sampleRate
+    this.cue = (this.cue + 1) % (2 * sampleRate)
+    if (!this.connected) {
+      const phase = t
+      if (phase >= 0.46) return 0
+      const envelope = Math.min(1, phase * 50, (0.46 - phase) * 50)
+      return 0.036 * envelope * (Math.sin(2 * Math.PI * 440 * phase) + Math.sin(2 * Math.PI * 480 * phase))
+    }
+    const note = (hz, x) => (x < 0 || x >= 0.15 ? 0 : 0.1 * Math.min(1, x * 100) * Math.exp(-32 * Math.max(0, x - 0.01)) * Math.sin(2 * Math.PI * hz * x))
+    return note(440, t) + note(660, t - 0.1)
+  }
   process(_, [output]) {
     const out = output[0]
     for (let i = 0; i < out.length; i++) {
+      if (this.ringing || (this.connected && this.cue < sampleRate / 4)) {
+        out[i] = this.cueSample()
+        continue
+      }
       this.gain += (this.loud - this.gain) * 0.002
       const [now] = this.clips
       out[i] = (this.tail.length ? this.tail.shift() : 0) + (now ? this.next(now) * this.gain : 0)

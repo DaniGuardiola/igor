@@ -52,7 +52,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
     send(JSONObject(now.toString()).put("type", "played").toString())
   }
   private val mic = try {
-    CallMic({ if (isThrough && !isMuted) ws?.send(it.toByteString()) }, { lose("The microphone is gone.") })
+    CallMic({ if (connected && isThrough && !isMuted) ws?.send(it.toByteString()) }, { lose("The microphone is gone.") })
   } catch (e: Exception) {
     voice.close()
     audio.close()
@@ -115,7 +115,11 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
           "ended" -> end("message", text)
           "alive" -> {}
           else -> {
-            if (m.getString("type") == "state" && m.getString("state") != "starting") connected = true
+            if (!connected && m.getString("type") == "state" && m.getString("state") != "starting") {
+              voice.connected()
+              connected = true
+              webSocket.send("""{"type":"connected"}""")
+            }
             isIn = true
             tell("message", text)
           }

@@ -120,6 +120,27 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
   private val marks = ArrayDeque<Mark>()
   /** what sounds on top: the soft sound, and the end of what was cut off, so that it doesn't click */
   private val extra = ArrayDeque<Float>()
+  // Match public/call-audio.js. Keep incoming speech queued until the chime ends.
+  private val ringback = FloatArray(DOWN_RATE * 46 / 100) {
+    val t = it.toDouble() / DOWN_RATE
+    val envelope = minOf(1.0, t * 50, (0.46 - t) * 50)
+    (0.036 * envelope * (sin(2 * PI * 440 * t) + sin(2 * PI * 480 * t))).toFloat()
+  }
+  private val chime = FloatArray(DOWN_RATE / 4).also { notes ->
+    for ((start, hz) in listOf(0 to 440, DOWN_RATE / 10 to 660)) {
+      tone(hz, 0.1, 32).forEachIndexed { i, x -> notes[start + i] += x }
+    }
+  }
+  private var live = false
+  private var cue = 0
+
+  @Synchronized
+  fun connected() {
+    if (live) return
+    live = true
+    cue = 0
+  }
+
   private var gain = 1f
   private var loud = 1f
   private var said = 0
@@ -169,10 +190,10 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
   @Synchronized
   fun tick() = mix(tone(520))
 
-  private fun tone(hz: Int) = FloatArray(DOWN_RATE * 3 / 20) {
+  private fun tone(hz: Int, volume: Double = 0.05, decay: Int = 48) = FloatArray(DOWN_RATE * 3 / 20) {
     val t = it / DOWN_RATE.toFloat()
-    val high = if (t < 0.01f) t / 0.01f else exp(-(t - 0.01f) * 48)
-    (0.05 * high * sin(2 * PI * hz * t)).toFloat()
+    val high = if (t < 0.01f) t / 0.01f else exp(-(t - 0.01f) * decay)
+    (volume * high * sin(2 * PI * hz * t)).toFloat()
   }
 
   private fun mix(more: FloatArray) {
@@ -182,6 +203,13 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
   @Synchronized
   private fun fill(block: ShortArray) {
     for (i in block.indices) {
+      if (!live || cue < chime.size) {
+        val sample = if (live) chime[cue] else ringback.getOrNull(cue) ?: 0f
+        block[i] = (sample * 32767).toInt().toShort()
+        cue = (cue + 1) % (2 * DOWN_RATE)
+        given++
+        continue
+      }
       gain += (loud - gain) * 0.002f
       val clip = clips.firstOrNull()
       val x = (extra.removeFirstOrNull() ?: 0f) + (clip?.next() ?: 0f) * gain

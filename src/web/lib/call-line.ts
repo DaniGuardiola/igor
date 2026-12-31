@@ -40,6 +40,7 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
   let heardAt = Date.now()
   /** igor has this call */
   let isIn = false
+  let connected = false
   let again: ReturnType<typeof setTimeout> | undefined
   let awake: Promise<WakeLockSentinel | null> | undefined
   /** the browser takes it back each time the page is hidden */
@@ -77,7 +78,7 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
     void awake?.then((lock) => lock?.release())
   }
   try {
-    const modules = Promise.all([hears, speaks].map((ctx) => ctx.audioWorklet.addModule('/call-audio.js')))
+    const modules = Promise.all([hears, speaks].map((ctx) => ctx.audioWorklet.addModule('/call-audio.js?v=2')))
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
     await modules
     await Promise.all([hears.resume(), speaks.resume()])
@@ -89,12 +90,13 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
   const mic = new AudioWorkletNode(hears, 'igor-mic', { numberOfOutputs: 0 })
   hears.createMediaStreamSource(stream).connect(mic)
   const voice = new AudioWorkletNode(speaks, 'igor-voice', { numberOfInputs: 0, outputChannelCount: [2] })
+  voice.port.postMessage({ ringing: true })
   voice.connect(speaks.destination)
 
   const send = (m: CallToServer) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m))
   mic.port.onmessage = ({ data }: MessageEvent<{ pcm: ArrayBuffer; peak: number }>) => {
     peak = Math.max(peak, data.peak)
-    if (track.enabled && ws?.readyState === WebSocket.OPEN) ws.send(data.pcm)
+    if (connected && track.enabled && ws?.readyState === WebSocket.OPEN) ws.send(data.pcm)
   }
   let played: Played | undefined
   voice.port.onmessage = ({ data }: MessageEvent<Played>) => send({ type: 'played', ...(played = data) })
@@ -126,6 +128,11 @@ export async function openLine(on: LineEvents): Promise<CallLine> {
       else if (m.type === 'hush') voice.port.postMessage({ hush: m.upTo })
       else if (m.type === 'taken') tone(speaks, 520)
       else if (m.type !== 'alive') {
+        if (!connected && m.type === 'state' && m.state !== 'starting') {
+          connected = true
+          voice.port.postMessage({ connected: true })
+          send({ type: 'connected' })
+        }
         isIn = true
         // `close` comes now, and it isn't the line that broke
         if (m.type === 'ended') isOver = true

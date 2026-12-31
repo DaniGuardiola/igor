@@ -139,7 +139,7 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve()
 }
 
-export function pretendCall(o: Pick<CallOptions, 'waiting' | 'work' | 'approval'> & { hands?: CallOptions['hands']; before?: (chat: ReturnType<typeof pretendChat>) => void } = {}) {
+export function pretendCall(o: Pick<CallOptions, 'greet' | 'waiting' | 'work' | 'approval'> & { hands?: CallOptions['hands']; before?: (chat: ReturnType<typeof pretendChat>) => void } = {}) {
   const engine = pretendEngine()
   const chat = pretendChat()
   o.before?.(chat)
@@ -162,6 +162,7 @@ export function pretendCall(o: Pick<CallOptions, 'waiting' | 'work' | 'approval'
   let ended: string | null = null
   let left: Left | null = null
   const call = new Call(engine, device, chat, {
+    greet: o.greet,
     waiting: o.waiting,
     work: o.work,
     approval: o.approval,

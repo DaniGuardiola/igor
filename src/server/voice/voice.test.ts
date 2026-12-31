@@ -835,6 +835,16 @@ test('the assistant calls: they pick up, it speaks first and knows why, and its 
 
   const c = await dial(a.mainThreadId, { ring: ring.id })
   await waitFor(() => c.got.some((m) => m.type === 'clip' && m.text === 'Hi, it is about the picnic.'))
+  c.send({ type: 'connected' })
+  await sleep(1250)
+  assert.deepEqual(
+    c.got.flatMap((m) => (m.type === 'clip' ? [m.text] : [])),
+    ['Hi, it is about the picnic.'],
+  )
+  assert.equal(
+    own(callOf(c)).some((m) => m.context?.includes('short, natural greeting')),
+    false,
+  )
   await waitFor(() => outcome(a.mainThreadId).startsWith('They picked up'))
   assert.equal(k.s.voice.ringing(), null)
   const late = await dial(a.mainThreadId, { ring: ring.id })
@@ -978,4 +988,59 @@ test('multilingual is opt-in, and a failed download leaves English ready', async
   await waitFor(() => k.s.voice.status().multilingual === true)
   assert.equal((await api('PUT', '/api/voice', { multilingual: false })).json.multilingual, false)
   assert.equal(k.s.voice.status().state, 'ready')
+})
+
+test('a silent outgoing call prompts the model once without adding words from the caller', async () => {
+  here()
+  const a = await newAgent(k.s)
+  let requests = 0
+  inCall = (t) => {
+    if (!t.includes('short, natural greeting')) return []
+    requests++
+    return [{ say: 'Good morning, what’s new?' }]
+  }
+  const c = await dial(a.mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  c.send({ type: 'connected' })
+  c.send({ type: 'connected' })
+  try {
+    await waitFor(() => c.got.some((m) => m.type === 'clip' && m.text.includes('Good morning')), 3500, 'the generated greeting')
+    assert.equal(requests, 1)
+    assert.equal(
+      own(callOf(c)).some((m) => m.role === 'user'),
+      false,
+    )
+  } finally {
+    c.send({ type: 'end' })
+    await c.closed
+  }
+})
+
+test('the caller interrupts a greeting still being generated without losing the first question', async () => {
+  here()
+  const a = await newAgent(k.s)
+  let started = false
+  inCall = (t) => {
+    if (t.includes('first question')) return [{ say: 'Here is the answer.' }]
+    if (t.includes('short, natural greeting')) {
+      started = true
+      return [{ wait: 1500 }, { say: 'Hello there.' }]
+    }
+    return []
+  }
+  const c = await dial(a.mainThreadId)
+  try {
+    await waitFor(() => c.has('state', 'listening'))
+    c.send({ type: 'connected' })
+    await waitFor(() => started, 3000)
+    await c.say('first question')
+    await waitFor(() => c.got.some((m) => m.type === 'clip' && m.text === 'Here is the answer.'), 4000)
+    assert.deepEqual(
+      c.got.flatMap((m) => (m.type === 'clip' ? [m.text] : [])),
+      ['Here is the answer.'],
+    )
+  } finally {
+    c.send({ type: 'end' })
+    await c.closed
+  }
 })

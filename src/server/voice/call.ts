@@ -4,6 +4,7 @@ import { DOWN_RATE, type CallState, type CallToClient, type Played } from '@shar
 import { IgorEvent, type Approval, type Message } from '@shared/types'
 import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
+import { connectionFilter } from './connect-sound'
 import { downMs, type Engine } from './engine'
 import { spanishCue, afterEcho, countWords, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
 import type { Language } from './language'
@@ -34,6 +35,8 @@ export interface Chat {
 }
 
 export interface CallOptions {
+  /** Only when the owner called. Starts a private model turn without inventing a caller message. */
+  greet?: () => Promise<void>
   hands: 'free' | 'held'
   onEnd(reason: Ended, why: string | null, left: Left): void
   /** came in the call while its models still loaded: nobody has said it yet */
@@ -222,6 +225,11 @@ export class Call {
   private passed = 0
   private cancelPending = () => {}
   private cancelPeek = () => {}
+  private connectedOnce = false
+  private filter?: ReturnType<typeof connectionFilter>
+  private cancelGreeting = () => {}
+  private greeting = false
+  private greetingClip = 0
   private cancelDeaf = () => {}
 
   // ── what is said to them ──
@@ -346,8 +354,43 @@ export class Call {
 
   // ── from the device ──────────────────────────────────────────────────────
 
+  connected() {
+    if (this.isOver || this.connectedOnce) return
+    this.connectedOnce = true
+    this.filter = connectionFilter()
+    const greet = this.o.greet
+    if (!greet || this.isAway || this.passed || this.o.waiting?.length || this.isTheirs()) return
+    // One second plus a microphone packet and the listener's speech confirmation window.
+    this.cancelGreeting = this.after(1150, () => {
+      if (this.isOver || this.isAway || this.isTheirs() || this.passed || this.chat.isRunning() || this.clipN || this.queue.length || this.later.length) return
+      this.greeting = true
+      void greet().catch(() => {
+        this.greeting = false
+      })
+    })
+  }
+
+  /** A caller can win while the prompt is queued, while it streams or during synthesis. */
+  private skipGreeting() {
+    this.cancelGreeting()
+    if (!this.greeting) return
+    this.greeting = false
+    if (this.run) this.run.isMuted = true
+    this.queue = []
+    this.sentences.end()
+    this.making?.abort()
+    if (this.clips.length) {
+      this.hush()
+      // No greeting audio was delivered, so this wasn't an interruption.
+      this.cut = null
+      this.isCut = this.isAnswerCut = false
+    }
+    if (this.chat.isRunning()) void this.chat.stop().catch(() => {})
+  }
+
   mic(pcm: Buffer) {
     if (this.isOver) return
+    if (this.filter && !this.filter(pcm)) this.filter = undefined
     this.engine.hear(pcm)
     // a microphone that stops sending says nothing, not even that they're done
     this.cancelDeaf()
@@ -368,6 +411,7 @@ export class Call {
   /** The line broke. The call waits: nothing is said to nobody, and what they had said still counts. */
   away() {
     if (this.isAway || this.isOver) return
+    this.skipGreeting()
     this.isAway = true
     this.cancelPeek()
     this.cancelDeaf()
@@ -442,6 +486,7 @@ export class Call {
     if (this.hands !== 'held' || this.isOver || down === (this.heldFrom !== null)) return
     this.lastSign = this.now()
     if (down) {
+      this.skipGreeting()
       this.heldFrom = this.engine.at
       this.asked = null
       this.isOverVoice = false
@@ -485,6 +530,7 @@ export class Call {
 
   /** the Stop button, or the word: no more talking, and no more looking. What was handed over goes on, and what is just being handed over still is */
   stop() {
+    this.skipGreeting()
     const isLooking = !!this.run?.used && this.chat.isRunning()
     this.pending = null
     this.cancelPending()
@@ -509,6 +555,7 @@ export class Call {
 
   end(reason: Ended, why: string | null = null) {
     if (this.isOver) return
+    this.skipGreeting()
     // they said it, and hung up before the pause was over, or before it was words. Half a sentence they didn't want to finish
     const isWhole = (text: string | null) => text !== null && patience(text, this.language === 'es') < 1_000
     const isDown = this.heldFrom !== null
@@ -567,6 +614,7 @@ export class Call {
   }
 
   private begin() {
+    this.skipGreeting()
     this.moment++
     // what they paused after is heard again, with what they say now
     this.asked = null
@@ -580,7 +628,8 @@ export class Call {
   /** they and the voice speak at once */
   private overlap() {
     this.isOverVoice = true
-    this.duck(true)
+    // Don't lower the greeting for its own echo. Peek still stops it for real words.
+    if (!this.clips.some((c) => c.n === this.greetingClip && !c.over)) this.duck(true)
     this.peek(450)
   }
 
@@ -851,6 +900,10 @@ export class Call {
         for await (const pcm of this.engine.speak(text, making.signal, clip.language)) {
           if (making.signal.aborted || clip.over) break
           const isFirst = !clip.ms
+          if (this.greeting && clip.isReply) {
+            this.greeting = false
+            this.greetingClip = clip.n
+          }
           clip.ms += downMs(pcm.length)
           clip.pcm.push(pcm)
           // the line is gone: whoever is back gets it then
@@ -1084,6 +1137,7 @@ export class Call {
   private runOver(status: string) {
     const { run } = this
     this.reply(this.sentences.end())
+    if (this.greeting && !this.queue.length && !this.making) this.greeting = false
     this.run = null
     // never silence, when they wait for something
     if (run && status === 'error') this.line(LINES.wrong)

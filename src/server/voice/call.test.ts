@@ -1446,3 +1446,102 @@ test('it hangs up after ten quiet minutes, but not while something is being done
   await k.pass(60_000)
   assert.equal(k.ended(), 'silence')
 })
+
+test('only greet once, after the connected caller has had a second to speak', async () => {
+  let greetings = 0
+  const k = pretendCall({
+    greet: async () => {
+      greetings++
+    },
+  })
+  await k.pass(2000)
+  k.call.connected()
+  await k.pass(1000)
+  assert.equal(greetings, 0)
+  await k.pass(300)
+  k.call.connected()
+  await k.pass(2000)
+  assert.equal(greetings, 1)
+  assert.deepEqual(k.chat.said, [])
+})
+test('speech beginning at the greeting deadline wins, even before the listener confirms it', async () => {
+  for (const delay of [0, 1024, 1120, 1184]) {
+    let greetings = 0
+    const k = pretendCall({
+      greet: async () => {
+        greetings++
+        k.chat.begin('greeting')
+      },
+    })
+    k.call.connected()
+    await k.pass(delay)
+    await k.say('what time is it?')
+    await k.pass(1600)
+    assert.equal(k.chat.stops, greetings)
+    assert.equal(greetings, delay < 1100 ? 0 : 1)
+    assert.deepEqual(k.chat.said, [{ text: 'what time is it?' }])
+    assert.deepEqual(k.engine.spoke, [])
+  }
+})
+test('speech while the greeting synthesizes cancels the audio before delivery', async () => {
+  const k = pretendCall({
+    greet: async () => {
+      k.chat.begin()
+      k.chat.write('opening', 'Good morning!')
+      k.chat.over()
+    },
+  })
+  let ready!: () => void
+  const gate = new Promise<void>((r) => (ready = r))
+  k.engine.speak = async function* () {
+    await gate
+    yield Buffer.alloc(24000)
+  }
+  k.call.connected()
+  await k.pass(1200)
+  await k.say('can you hear me?')
+  ready()
+  await k.pass(1800)
+  assert.equal(k.state(), 'listening')
+  assert.deepEqual(k.chat.said, [{ text: 'can you hear me?' }])
+  assert.equal(
+    k.got.some((m) => m.type === 'hush'),
+    true,
+  )
+})
+test('a held microphone, a disconnect, a hang-up or a pending opening prevents a greeting', async () => {
+  for (const action of ['hold', 'away', 'end', 'waiting']) {
+    let n = 0
+    const k = pretendCall({
+      hands: 'held',
+      greet: async () => {
+        n++
+      },
+      waiting: action === 'waiting' ? [{ id: 'reason', role: 'assistant', source: 'call', parts: [{ type: 'text', text: 'Your train is late.' }] } as never] : [],
+    })
+    k.call.connected()
+    if (action === 'hold') k.call.talk(true)
+    if (action === 'away') k.call.away()
+    if (action === 'end') k.call.end('hung-up')
+    await k.pass(2500)
+    assert.equal(n, 0, action)
+  }
+})
+test('the greeting echo neither lowers playback nor becomes a caller turn', async () => {
+  const k = pretendCall({
+    greet: async () => {
+      k.chat.begin()
+      k.chat.write('hello', 'Hello, how are you doing?')
+      k.chat.over()
+    },
+  })
+  k.call.connected()
+  await k.pass(1200)
+  await k.say('hello how are you doing')
+  await k.pass(1800)
+  assert.deepEqual(k.chat.said, [])
+  assert.equal(
+    k.got.some((m) => m.type === 'hush' || (m.type === 'duck' && m.on)),
+    false,
+  )
+})

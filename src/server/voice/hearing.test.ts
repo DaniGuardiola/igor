@@ -107,3 +107,17 @@ test('beginnings and pauses: with what came just before, and never what was alre
   frames(20, 0)
   assert.equal((seen.at(-1) as unknown as number[])[0], 157, 'nothing from before')
 })
+
+test('connection filter suppresses the three cue frequencies and preserves speech bands', async () => {
+  const { connectionFilter } = await import('./connect-sound')
+  for (const hz of [440, 480, 660, 1100]) {
+    const filter = connectionFilter()
+    const pcm = Buffer.alloc(32000)
+    for (let i = 0; i < 16000; i++) pcm.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * hz * i) / 16000)), 2 * i)
+    const tail = Buffer.from(pcm.subarray(19200))
+    for (let i = 0; i < pcm.length; i += 1280) filter(pcm.subarray(i, i + 1280))
+    const peak = Math.max(...new Int16Array(pcm.buffer, pcm.byteOffset + 3000, 4000))
+    assert.ok(hz === 1100 ? peak > 8000 : peak < 10, String(hz))
+    assert.deepEqual(pcm.subarray(19200), tail)
+  }
+})

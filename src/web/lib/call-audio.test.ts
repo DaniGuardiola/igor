@@ -42,3 +42,38 @@ for (const rate of [8_000, 16_000, 24_000, 44_100, 48_000, 96_000])
     // 10 kHz would be 6 kHz
     assert.ok(split(hear(rate, 10_000), 6_000).tone < -55, 'what is too high is gone')
   })
+
+test('ringback repeats until pickup, then a single rising chime plays before queued speech', () => {
+  let make!: new () => { take(m: unknown): void; process(i: unknown, o: Float32Array[][]): boolean }
+  class Processor {
+    port = { postMessage: () => {} }
+  }
+  new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', source)(
+    Processor,
+    (name: string, ctor: typeof make) => {
+      if (name === 'igor-voice') make = ctor
+    },
+    24000,
+  )
+  const voice = new make()
+  const play = (n: number) => {
+    const out = new Float32Array(n)
+    voice.process([], [[out]])
+    return out
+  }
+  assert.ok(play(128).every((x) => x === 0))
+  voice.take({ ringing: true })
+  const ring = play(48000)
+  assert.ok(ring.some((x) => x > 0.05))
+  assert.ok(ring.slice(12000).every((x) => x === 0))
+  assert.deepEqual(play(1200), ring.slice(0, 1200))
+  voice.take({ connected: true })
+  voice.take({ clip: 1, pcm: new Int16Array(2400).fill(8192).buffer })
+  const low = play(2400)
+  voice.take({ connected: true })
+  const high = play(3600)
+  const amplitude = (a: Float32Array, hz: number) => Math.abs(a.reduce((s, x, i) => s + x * Math.sin((2 * Math.PI * hz * i) / 24000), 0))
+  assert.ok(amplitude(low, 440) > 5 * amplitude(low, 660))
+  assert.ok(amplitude(high, 660) > 5 * amplitude(high, 440))
+  assert.ok(play(1200).every((x) => x === 0.25))
+})

@@ -47,6 +47,7 @@ const fromClient = z.discriminatedUnion('type', [
     played: played.optional(),
     ring: z.string().max(64).optional(),
   }),
+  z.object({ type: z.literal('connected') }),
   z.object({ type: z.literal('hands'), hands }),
   z.object({ type: z.literal('talk'), down: z.boolean() }),
   z.object({ type: z.literal('mute'), on: z.boolean() }),
@@ -85,6 +86,7 @@ interface Line {
 
 /** A call. It outlives its line: one that breaks is taken up again, and another device can go on with it. */
 interface Talk {
+  outgoing: boolean
   /** from the device that began it, or has it now: only that one may take it up again by itself */
   id: string
   /** the main chat */
@@ -520,6 +522,7 @@ export function createVoice(
     if (reason) noteReason(callId, reason)
     if (reason) s.conversation.deliver(callId, { role: 'assistant', parts: [{ type: 'text', text: reason.opening }], source: 'call' })
     const talk: Talk = {
+      outgoing: !reason && !m.ring,
       ...marks(callId),
       id: m.call,
       threadId,
@@ -558,6 +561,15 @@ export function createVoice(
     const nobody: Device = { send() {}, audio() {} }
     talk.call = new Call(e, talk.line ? deviceOf(talk.line) : nobody, chatOf(talk), {
       hands: talk.hands,
+      greet: talk.outgoing
+        ? async () => {
+            await s.conversation.post(talk.callId, {
+              source: 'system',
+              text: '',
+              context: '[The caller just connected and has not spoken. Give one short, natural greeting in your own words and wait for them. Do not use tools.]',
+            })
+          }
+        : undefined,
       onEnd: (reason, words, left) => finish(talk, reason, words, left),
       waiting: cameBefore(talk.callId),
       work,
@@ -573,6 +585,7 @@ export function createVoice(
       if (Buffer.isBuffer(m) && (talk.heard += m.length) > EARLY) return
       talk.early.push(m)
     } else if (Buffer.isBuffer(m)) call.mic(m)
+    else if (m.type === 'connected') call.connected()
     else if (m.type === 'hands') call.setHands((talk.hands = m.hands))
     else if (m.type === 'talk') call.talk(m.down)
     else if (m.type === 'mute') call.mute(m.on)
