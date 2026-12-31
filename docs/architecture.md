@@ -535,7 +535,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   connection, no permission or no push never says it, so then it's `isLoud`, and they ring. That it's declined or answered is another matter: that ends it
   everywhere. `answer` comes before the call itself, because a phone may have to be unlocked first: nothing rings meanwhile. Who picks up says
   which one it was in `start` (`ring`), up to ten minutes late; igor refuses one it doesn't know, or any link could turn a microphone on.
-  The opening is said without a turn, and `chatBefore` has the reason. After three in an hour that nobody took, the tool says to write.
+  The opening is said without a turn, and `chatBefore` has the reason. The tool says what it
+  does and how it went, and nothing about when to call: that is the assistant's and the owner's.
 - **How it shows**: the web app follows `ring.changed` (`shell/ring.tsx`: a card, or the whole window with the ringtone, in one tab). The Mac app has no events, so it
   asks `GET /api/voice/ring?seen=`, which waits up to 25 s for something else than what was seen: a silent notification, and when it's loud the window in front. The phone is
   `Ringing.kt` and `RingActivity.kt`. The ringtones (`src/shared/ring.ts`) are made by `scripts/ringtones.ts`; the phone's build takes them from `public/`.

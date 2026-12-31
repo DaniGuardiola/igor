@@ -845,7 +845,7 @@ test('they pick up, hear why and hang up: the chat knows that they did', async (
   assert.deepEqual(entry().did, ['Rain on Saturday'])
 })
 
-test('nobody picks up, or they don’t want to: the assistant writes instead, and doesn’t go on calling', async () => {
+test('nobody picks up, or they don’t want to: the assistant is told which', async () => {
   here()
   const a = await newAgent(k.s)
   inChat = () => [callsThem()]
@@ -862,8 +862,7 @@ test('nobody picks up, or they don’t want to: the assistant writes instead, an
     await waitFor(() => lines(a.mainThreadId).length === n && !k.s.conversation.isRunning(a.mainThreadId))
   }
   assert.equal(lines(a.mainThreadId)[0], 'Missed call · Rain on Saturday')
-  await k.s.conversation.post(a.mainThreadId, { text: 'and again', source: 'web' })
-  await waitFor(() => outcome(a.mainThreadId).includes('3 times'))
+  assert.match(outcome(a.mainThreadId), /^Nobody picked up/)
   assert.equal(k.s.voice.ringing(), null)
   assert.equal(k.s.voice.busy(), false)
 })

@@ -63,26 +63,23 @@ export function memoryPathFor(agent: Pick<Agent, 'slug'> & { id?: string }, file
 
 const TOPIC_MAX = 60
 const OPENING_MAX = 300
-/** so many times in an hour that nobody picks up: then it writes */
-const UNANSWERED = 3
-/** main chat → when it rang there and nobody picked up */
-const unanswered = new Map<string, number[]>()
 
+/** Only what it does. When to call, and what to do when nobody answers, is between the assistant and its owner. */
 function callUser(s: Services, owner: string): ToolDef {
   return {
     name: 'call_user',
     origin: 'igor',
     effect: 'external',
-    description: `Call ${owner}: their phone rings, and when they pick up you two talk out loud. For what can't wait until they read it, for what is much easier talked through, and when they asked to be called. All else is a message, and most days have no call. When it's night for them, only if they asked for it or it truly can't wait. It rings for up to a minute, and you hear how it went. In the call you see this chat, and what you give here.`,
+    description: `Call ${owner}: their phone rings, or their computer when no phone does, and when they pick up you two talk out loud. It rings for up to a minute, and you hear how it went. In the call you see this chat, and what you give here.`,
     inputSchema: {
       type: 'object',
       properties: {
         topic: {
           type: 'string',
-          description: `What it's about, in a few words, up to ${TOPIC_MAX} characters ("The train you wanted is cancelled"). They see it while it rings, on a locked phone, too: nothing private.`,
+          description: `What it's about, in a few words, up to ${TOPIC_MAX} characters ("The train you wanted is cancelled"). They see it while it rings, on a locked phone, too.`,
         },
-        opening: { type: 'string', description: 'What you say first when they pick up: a short hello and why you call, in one or two spoken sentences. In English.' },
-        brief: { type: 'string', description: 'For yourself in the call: the facts, the choices there are, what to ask them, and what to do with the answer. They don’t see it.' },
+        opening: { type: 'string', description: 'What you say first when they pick up. It is spoken, in English.' },
+        brief: { type: 'string', description: 'Notes for yourself in the call. They don’t see them.' },
       },
       required: ['topic', 'opening', 'brief'],
       additionalProperties: false,
@@ -92,8 +89,6 @@ function callUser(s: Services, owner: string): ToolDef {
       const oneLine = (v: unknown, max: number) => str(v).replace(/\s+/g, ' ').trim().slice(0, max)
       const reason = { topic: oneLine(args.topic, TOPIC_MAX), opening: oneLine(args.opening, OPENING_MAX), brief: str(args.brief).trim().slice(0, 8_000) }
       if (!reason.topic || !reason.opening) return errorResult('Give a topic and an opening. Nothing rang.')
-      const before = (unanswered.get(ctx.mainThreadId) ?? []).filter((at) => at > Date.now() - 60 * 60_000)
-      if (before.length >= UNANSWERED) return errorResult(`They haven't picked up ${before.length} times in the last hour, so nothing rang. Write it with send_to_user.`)
       ctx.activity('Calling you')
       const goOn = ctx.pause?.()
       const clock = ctx.pauseDeadline?.()
@@ -101,21 +96,19 @@ function callUser(s: Services, owner: string): ToolDef {
       try {
         how = await s.voice.ring(ctx.mainThreadId, reason, ctx.signal)
       } catch (e) {
-        return errorResult(`${e instanceof Error ? e.message : String(e)} Nothing rang. If they should know it now, write it with send_to_user.`)
+        return errorResult(`${e instanceof Error ? e.message : String(e)} Nothing rang.`)
       } finally {
         clock?.()
         goOn?.()
       }
       if (how === 'answered') {
-        unanswered.delete(ctx.mainThreadId)
         ctx.markSent()
-        return text(`${PICKED_UP}: you talk with them now, in the call. What has to be done comes back here by itself, so do nothing more about it here, and end with no text.`)
+        return text(`${PICKED_UP}: you talk with them now, in the call, which is a conversation of its own. What you hand over there comes here by itself.`)
       }
-      if (how === 'stopped') return errorResult('The call was stopped before anybody picked up. That says nothing about them.')
-      unanswered.set(ctx.mainThreadId, [...before, Date.now()])
-      if (how === 'declined') return text("They declined the call: it's not a good moment. Write what they need to know with send_to_user, in short, and don't call again about it unless they ask.")
+      if (how === 'stopped') return errorResult('The call was stopped before anybody picked up.')
+      if (how === 'declined') return text('They declined the call.')
       s.conversation.deliver(ctx.mainThreadId, { role: 'system', parts: [{ type: 'text', text: `Missed call · ${reason.topic}` }], source: 'system' })
-      return text("Nobody picked up. They see that you called. Write what it's about with send_to_user, in short, and don't call again about it unless they ask.")
+      return text('Nobody picked up. In the chat they see that you called, and the topic.')
     },
   }
 }
