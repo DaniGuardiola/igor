@@ -13,7 +13,7 @@ const off = (): VoiceStatus => ({
   size: SIZE,
   voice: 'alba',
   ringtone: DEFAULT_RINGTONE,
-  voices: ['Alba', 'Vera', 'Jane', 'Eve', 'Charles', 'Paul', 'George', 'Michael'].map((name) => ({ id: name.toLowerCase(), name })),
+  voices: ['Albert', 'Vera', 'Jane', 'Eve', 'Charles', 'Paul', 'George', 'Michael'].map((name) => ({ id: name === 'Albert' ? 'alba' : name.toLowerCase(), name })),
   callIn: null,
 })
 /** MOCK_CALLS=1: on from the start */

@@ -84,7 +84,7 @@ export function Calls() {
             { value: 'multi', label: 'Multilingual' },
           ]}
         />
-        <Text className={ABOUT}>Multilingual adds Spanish with the Alba voice. The first download is 966 MB. English uses the voice below.</Text>
+        <Text className={ABOUT}>Multilingual adds Spanish, in the voice you choose below. The first download is about 1 GB.</Text>
         {language.error || why ? <Text className="text-destructive">{language.error ? humanError(language.error) : why}</Text> : null}
       </Section>
       <Section
@@ -131,7 +131,7 @@ export function Calls() {
 
 const MADE_WITH = [
   { name: 'Pocket TTS by Kyutai', licence: 'MIT, weights CC BY 4.0', href: 'https://huggingface.co/kyutai/pocket-tts' },
-  { name: 'Its voices', licence: 'CC BY 4.0', href: 'https://huggingface.co/kyutai/tts-voices' },
+  { name: 'Its voices, by Alba MacKenna (Albert) and from VCTK', licence: 'CC BY 4.0', href: 'https://huggingface.co/kyutai/tts-voices' },
   { name: 'Parakeet Unified by NVIDIA', licence: 'NVIDIA Open Model License', href: 'https://huggingface.co/nvidia/parakeet-unified-en-0.6b' },
   { name: 'Silero VAD', licence: 'MIT', href: 'https://github.com/snakers4/silero-vad' },
 ]

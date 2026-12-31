@@ -17,6 +17,7 @@ import { follow, isFollowed } from '../push'
 import { echoScript, type FakeStep } from '../threads/fake-brain'
 import { pretendEngine } from './testkit'
 import { createApprovals } from '../tools/approvals'
+import { voices } from './pack'
 import { createVoice } from './voice'
 
 const dir = path.join(paths.home, 'voice')
@@ -24,8 +25,8 @@ const K = { 'x-igor-key': localKey() }
 let k: ReturnType<typeof makeServices>
 let server: Server
 let base = ''
-let engines: (ReturnType<typeof pretendEngine> & { closed?: boolean; voice: string })[] = []
-let download: { fail?: string; hold?: Promise<unknown> } = {}
+let engines: (ReturnType<typeof pretendEngine> & { closed?: boolean; voice: string; spanish?: string })[] = []
+let download: { fail?: string; hold?: Promise<unknown>; files?: string[] } = {}
 let startFails = false
 let startsAfter: Promise<void> | null = null
 
@@ -33,10 +34,10 @@ const here = () => {
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'pack.json'), '{"version":1}')
 }
-const start = async (voice: string) => {
+const start = async (voice: string, { spanish }: { spanish?: string } = {}) => {
   if (startFails) throw new Error('no')
   await startsAfter
-  const e = Object.assign(Object.create(null), { voice })
+  const e = Object.assign(Object.create(null), { voice, spanish })
   const engine = pretendEngine()
   Object.defineProperties(e, Object.getOwnPropertyDescriptors(engine))
   // what it does goes through itself
@@ -74,6 +75,7 @@ before(async () => {
       if (target && target !== dir) {
         fs.mkdirSync(target, { recursive: true })
         fs.writeFileSync(path.join(target, 'pack.json'), '{"version":1}')
+        for (const f of download.files ?? []) fs.writeFileSync(path.join(target, f), '')
       } else here()
     },
   })
@@ -1039,6 +1041,39 @@ test('multilingual is opt-in, and a failed download leaves English ready', async
   await waitFor(() => k.s.voice.status().multilingual === true)
   assert.equal((await api('PUT', '/api/voice', { multilingual: false })).json.multilingual, false)
   assert.equal(k.s.voice.status().state, 'ready')
+})
+
+test('Spanish is in the chosen voice; an older install gets the missing ones by itself, and calls work meanwhile', async () => {
+  here()
+  const es = path.join(dir, 'multi')
+  fs.mkdirSync(es)
+  fs.writeFileSync(path.join(es, 'pack.json'), '{"version":1}')
+  fs.writeFileSync(path.join(es, 'alba.safetensors'), '')
+  const { mainThreadId } = await newAgent(k.s)
+  const call = async () => {
+    const c = await dial(mainThreadId)
+    await waitFor(() => c.has('state', 'listening'))
+    c.send({ type: 'end' })
+    await c.closed
+    return [engines.at(-1)!.voice, engines.at(-1)!.spanish]
+  }
+  await api('PUT', '/api/voice', { voice: 'jane' })
+  assert.deepEqual(await call(), ['jane', undefined], 'English only')
+  download.fail = 'No connection.'
+  await api('PUT', '/api/voice', { multilingual: true })
+  assert.deepEqual(await call(), ['jane', 'alba'])
+  assert.equal(k.s.voice.status().multilingual, true)
+  let go!: () => void
+  download = { files: voices.map((v) => `${v.id}.safetensors`), hold: new Promise((ok) => (go = () => ok(null))) }
+  assert.deepEqual(await call(), ['jane', 'alba'])
+  assert.equal(k.s.voice.status().state, 'ready', 'while they come')
+  go()
+  await waitFor(() => fs.existsSync(path.join(es, 'jane.safetensors')))
+  assert.deepEqual(await call(), ['jane', 'jane'])
+  await api('PUT', '/api/voice', { voice: 'paul' })
+  assert.deepEqual(await call(), ['paul', 'paul'])
+  await api('PUT', '/api/voice', { voice: 'alba', multilingual: false })
+  await api('PUT', '/api/voice', { voice: 'alba' })
 })
 
 test('a silent outgoing call prompts the model once without adding words from the caller', async () => {

@@ -48,16 +48,73 @@ const model = (name: string, repo: string, revision: string, file: string, to: s
 const pocket = (file: string, to: string, bytes: number, hash: string) =>
   model('the voice', 'kyutai/pocket-tts-without-voice-cloning', '0fc18535ef60b43603130f82832a2b6dbbe6b04b', `languages/english_2026-10/${file}`, to, bytes, hash)
 
-/** Only voices whose licence allows any use (CC BY 4.0): Pocket has two more that are for non-commercial use. */
-const VOICES: (VoiceChoice & { bytes: number; hash: string })[] = [
-  { id: 'alba', name: 'Alba', bytes: 6_244_152, hash: '5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c' },
-  { id: 'vera', name: 'Vera', bytes: 6_686_520, hash: 'fe136ebb9c88b65803e73ab8fc04fcc7faaa5aa790559bdab3d2382826eea44a' },
-  { id: 'jane', name: 'Jane', bytes: 7_325_496, hash: 'f802b7b0ce91578dc5448e1cdf4827695e64a34cc6b2f95989dc335082522887' },
-  { id: 'eve', name: 'Eve', bytes: 6_145_848, hash: '4444e6c2671a068ce385bba95fa6dd079e6432e51979ad1bfccd48d618363412' },
-  { id: 'charles', name: 'Charles', bytes: 6_195_000, hash: '007c66f069aa3a564139974e5d4e1e1902ae95d91e76963bee64f4309a75cf8f' },
-  { id: 'paul', name: 'Paul', bytes: 6_833_976, hash: '940ebd4c051aec0a9f7802f5ba36f3265be68029f5ae01c4b1322d50cfb4e03d' },
-  { id: 'george', name: 'George', bytes: 5_900_088, hash: '566330f66e20f95efd4fbea1e399e26dd84cf8e3ab1606e0114604e473dbc9fd' },
-  { id: 'michael', name: 'Michael', bytes: 7_128_888, hash: '9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0' },
+/** Only voices whose licence allows any use (CC BY 4.0): Pocket has two more that are for non-commercial use. `id` is Kyutai's name, `spanish` the hash for its Spanish model (of the same size). */
+// Kyutai's Alba is a man's voice, performed by Alba MacKenna, so it has another name here.
+const VOICES: (VoiceChoice & { isMale: boolean; bytes: number; hash: string; spanish: string })[] = [
+  {
+    id: 'alba',
+    name: 'Albert',
+    isMale: true,
+    bytes: 6_244_152,
+    hash: '5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c',
+    spanish: '3054baa9d54a47667ff333a95f4d3ed9dc7d31ada1fe99cee334d2bb6f1a5029',
+  },
+  {
+    id: 'vera',
+    name: 'Vera',
+    isMale: false,
+    bytes: 6_686_520,
+    hash: 'fe136ebb9c88b65803e73ab8fc04fcc7faaa5aa790559bdab3d2382826eea44a',
+    spanish: '5c6000c09ee493cd14d84051c5e6f09ce0afd5907d9b79ff840d00636c335a56',
+  },
+  {
+    id: 'jane',
+    name: 'Jane',
+    isMale: false,
+    bytes: 7_325_496,
+    hash: 'f802b7b0ce91578dc5448e1cdf4827695e64a34cc6b2f95989dc335082522887',
+    spanish: 'a1f1c36c155e84da0bce58d635128059413e618324d47f9679aa012d8bdeb9a0',
+  },
+  {
+    id: 'eve',
+    name: 'Eve',
+    isMale: false,
+    bytes: 6_145_848,
+    hash: '4444e6c2671a068ce385bba95fa6dd079e6432e51979ad1bfccd48d618363412',
+    spanish: '034a2fb66ce02cb19a246f64d0f5a1c4a3a04688b067fa6ba3c7e61b5c15dab0',
+  },
+  {
+    id: 'charles',
+    name: 'Charles',
+    isMale: true,
+    bytes: 6_195_000,
+    hash: '007c66f069aa3a564139974e5d4e1e1902ae95d91e76963bee64f4309a75cf8f',
+    spanish: 'e3571dae96c2a1fdac148a1c474ae48f4b1fcd696dabbaa753d64514c294ef3c',
+  },
+  {
+    id: 'paul',
+    name: 'Paul',
+    isMale: true,
+    bytes: 6_833_976,
+    hash: '940ebd4c051aec0a9f7802f5ba36f3265be68029f5ae01c4b1322d50cfb4e03d',
+    spanish: 'f12174f23762f26ca8808bc438273c709d851cffebf3338ee1c7361233f881f1',
+  },
+  {
+    id: 'george',
+    name: 'George',
+    isMale: true,
+    bytes: 5_900_088,
+    hash: '566330f66e20f95efd4fbea1e399e26dd84cf8e3ab1606e0114604e473dbc9fd',
+    spanish: '8b5557373a1089c736b417871d64562b113a71d132b0b831c98cf4f0a391f4ce',
+  },
+  {
+    id: 'michael',
+    name: 'Michael',
+    isMale: true,
+    bytes: 7_128_888,
+    hash: '9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0',
+    spanish: '3512b08d2594526394297c018ecf5cd78995adbae15160b71ce6f1cc2f75642a',
+  },
 ]
 export const voices: VoiceChoice[] = VOICES.map(({ id, name }) => ({ id, name }))
 
@@ -115,8 +172,17 @@ export const bilingualFiles = [
   ),
   spanishFile('model.safetensors', 'model.safetensors', 219029196, 'c4988ff376692f2ab1e85b17350755b08f16e49c0b5f0de8b271efa9abd71de7'),
   spanishFile('tokenizer.json', 'tokenizer.json', 246610, '9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531'),
-  spanishFile('embeddings/alba.safetensors', 'alba.safetensors', 6244152, '3054baa9d54a47667ff333a95f4d3ed9dc7d31ada1fe99cee334d2bb6f1a5029'),
+  ...VOICES.map((v) => spanishFile(`embeddings/${v.id}.safetensors`, `${v.id}.safetensors`, v.bytes, v.spanish)),
 ]
+const speaksSpanish = (dir: string) => (v: { id: string }) => fs.existsSync(path.join(dir, `${v.id}.safetensors`))
+/** An install from when Alba was the only one lacks the others. */
+export const hasSpanishVoices = (dir: string) => VOICES.every(speaksSpanish(dir))
+/** Who speaks Spanish: the chosen voice or, until its file is there, one like it. */
+export function spanishVoice(id: string, dir: string): string {
+  const here = VOICES.filter(speaksSpanish(dir))
+  const isMale = VOICES.find((v) => v.id === id)?.isMale
+  return (here.find((v) => v.id === id) ?? here.find((v) => v.isMale === isMale) ?? here[0] ?? VOICES[0]).id
+}
 export const bilingualSize = bilingualFiles.reduce((sum, f) => sum + f.bytes, 0)
 export const SIZE = FILES.reduce((n, f) => n + f.bytes, 0)
 export const packDir = path.join(paths.home, 'voice')

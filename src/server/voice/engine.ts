@@ -71,7 +71,11 @@ const freePort = () =>
   })
 
 /** `hears`: false when it only has to speak */
-export async function startEngine(voice: string, { dir = packDir, hears = true, multilingual = false } = {}): Promise<Engine> {
+export async function startEngine(
+  voice: string,
+  { dir = packDir, hears = true, spanish }: { dir?: string; hears?: boolean; /** which voice speaks it; none: English only */ spanish?: string } = {},
+): Promise<Engine> {
+  const multilingual = !!spanish
   const began = Date.now()
   // its real path: the sandbox goes by that
   const pack = fs.realpathSync(dir)
@@ -137,7 +141,7 @@ export async function startEngine(voice: string, { dir = packDir, hears = true, 
     )
 
   speaker(port, config, path.join(pack, 'voices', voice + '.safetensors'))
-  if (esPort) speaker(esPort, esConfig, path.join(multi, 'alba.safetensors'))
+  if (esPort) speaker(esPort, esConfig, path.join(multi, `${spanish}.safetensors`))
   const write = (kind: number, body: Buffer) => {
     if (gone || !ear) return
     const head = Buffer.alloc(5)

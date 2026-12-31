@@ -34,7 +34,7 @@ keeps its own license.
 | Koffi | Calls native libraries from JavaScript | MIT | https://koffi.dev |
 | Silero VAD, converted by Handy | Notices when somebody speaks | MIT | https://github.com/snakers4/silero-vad |
 | Pocket TTS by Kyutai | Text to speech | MIT; its weights CC BY 4.0 | https://huggingface.co/kyutai/pocket-tts |
-| Its voices | The voices to choose from | CC BY 4.0 | https://huggingface.co/kyutai/tts-voices |
+| Its voices, by Alba MacKenna (Albert in igor) and from the VCTK corpus | The voices to choose from | CC BY 4.0 | https://huggingface.co/kyutai/tts-voices |
 
 igor offers only voices whose license allows any use, and shows these credits where the voices are chosen.
 

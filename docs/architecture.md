@@ -502,6 +502,8 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. What
   they should hear it says with `say_in_call`: a message in the call, spoken as soon as nobody is speaking. Once the call is over, that
   puts it in the chat instead.
+- **Spanish** has a model of its own and a file for each voice, so it's the chosen voice, too. An install that lacks some gets them by itself
+  (`addVoices` in `voice/voice.ts`); until then one like it speaks.
 - **The call's language** (multilingual calls) is the one they spoke last; nothing the chat says changes it. Work from the call is told it.
   `say_in_call`, and a `send_to_user` that would be read out, in the other language goes back once to be written in the call's. What still
   isn't in it is not read out: they hear that it's in the chat. What still waited to be said when they changed

@@ -24,7 +24,7 @@ import { Call, type Chat, type Device, type Ended, type Left } from './call'
 import { markHeard, type Stretch } from './speech'
 import { sample, startEngine, type Engine } from './engine'
 import { createRings, type Reason, type RingTimes } from './ring'
-import { bilingualFiles, bilingualSize, getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
+import { bilingualFiles, bilingualSize, getPack, hasSpanishVoices, isHere, packDir, removePack, SIZE, spanishVoice, unsupported, voices } from './pack'
 
 const log = logger('voice')
 
@@ -179,10 +179,24 @@ export function createVoice(
           getting = null
           changed()
         })
-    } else updateSettings({ voice: { multilingual: enabled } })
+    } else {
+      updateSettings({ voice: { multilingual: enabled } })
+      addVoices()
+    }
     void letEngineGo()
     changed()
     return status()
+  }
+
+  let adding: { stop: AbortController; over: Promise<void> } | null = null
+  /** Spanish voices that a newer igor has: calls go on meanwhile, and without them when that fails. */
+  function addVoices() {
+    if (adding || isLeaving || !multilingual() || hasSpanishVoices(extra)) return
+    const stop = new AbortController()
+    const over = get({ dir: extra, files: bilingualFiles, signal: stop.signal })
+      .catch((e) => log.warn('could not get the Spanish voices', e))
+      .finally(() => (adding = null))
+    adding = { stop, over }
   }
 
   function turnOn(): VoiceStatus {
@@ -213,7 +227,9 @@ export function createVoice(
     isLeaving = true
     try {
       getting?.stop.abort()
+      adding?.stop.abort()
       await getting?.over
+      await adding?.over
       rings.stop()
       end('hung-up')
       await letEngineGo()
@@ -235,14 +251,16 @@ export function createVoice(
   function engineNow(): Promise<Engine> {
     clearTimeout(cooling)
     const v = voice()
-    const multi = multilingual()
-    const key = multi ? 'multi:' + v : v
+    // tried again with each call
+    addVoices()
+    const spanish = multilingual() ? spanishVoice(v, extra) : undefined
+    const key = spanish ? `${v}+${spanish}` : v
     if (engine?.voice === key) return engine.is
     const before = letEngineGo()
     const mine = {
       voice: key,
       is: before.then(async () => {
-        const e = await start(v, { dir, multilingual: multi })
+        const e = await start(v, { dir, spanish })
         e.onGone = () => {
           if (engine === mine) engine = null
           end('failed', 'The voice stopped working. Call again, or go on in writing.')
@@ -699,9 +717,11 @@ export function createVoice(
       }
       // the folder is there from the moment they turn it on: igor was stopped meanwhile, or needs newer models
       if (fs.existsSync(dir)) turnOn()
+      addVoices()
     },
     async stop() {
       getting?.stop.abort()
+      adding?.stop.abort()
       rings.stop()
       end('failed', 'igor is starting again. Call again in a moment.')
       await letEngineGo()

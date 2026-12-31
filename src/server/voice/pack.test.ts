@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { getPack, isHere, removePack, SIZE, unsupported, voices } from './pack'
+import { bilingualFiles, getPack, hasSpanishVoices, isHere, removePack, SIZE, spanishVoice, unsupported, voices } from './pack'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'igor-pack-'))
 afterEach(() => fs.rmSync(path.join(dir, 'voice'), { recursive: true, force: true }))
@@ -73,4 +73,19 @@ test('which Macs, how much, and which voices', () => {
   assert.match(unsupported('linux', 'arm64')!, /Mac/)
   assert.ok(SIZE > 7e8 && SIZE < 8e8)
   assert.equal(voices[0].id, 'alba')
+})
+
+test('each voice speaks Spanish, too; until its file is there, one like it does', () => {
+  const es = path.join(pack, 'multi')
+  const has = (id: string) => fs.writeFileSync(path.join(es, `${id}.safetensors`), '')
+  for (const v of voices) assert.ok(bilingualFiles.some((f) => f.to === `${v.id}.safetensors`))
+  fs.mkdirSync(es, { recursive: true })
+  assert.equal(spanishVoice('jane', es), 'alba')
+  has('alba')
+  assert.deepEqual([spanishVoice('jane', es), spanishVoice('paul', es), hasSpanishVoices(es)], ['alba', 'alba', false])
+  has('vera')
+  has('charles')
+  assert.deepEqual([spanishVoice('jane', es), spanishVoice('paul', es)], ['vera', 'alba'])
+  for (const v of voices) has(v.id)
+  assert.deepEqual([voices.map((v) => spanishVoice(v.id, es)), hasSpanishVoices(es)], [voices.map((v) => v.id), true])
 })
