@@ -6,6 +6,8 @@ const SPEECH = 0.5
 const QUIET = 0.35
 /** this much speech is somebody speaking, and not a click */
 const BEGINS = samples(0.09)
+/** Six 32 ms frames over playback. Keep the normal three when listening for a short answer. */
+const INTERRUPTS = samples(0.192)
 /** … who began a little before it was sure */
 const BEFORE = samples(0.8)
 /** quiet for this long: they pause, and may be done */
@@ -41,7 +43,7 @@ export class Listener {
     return this.from === null ? null : { from: this.from, to: this.at }
   }
 
-  frame(p: number, at: number) {
+  frame(p: number, at: number, overPlayback = false) {
     const length = at - this.at
     // from before `taken`
     if (length <= 0) return
@@ -49,7 +51,7 @@ export class Listener {
     if (!this.speaking) {
       if (p <= SPEECH) return void (this.speech = 0)
       this.speech += length
-      if (this.speech < BEGINS) return
+      if (this.speech < (overPlayback ? INTERRUPTS : BEGINS)) return
       this.speaking = true
       this.quiet = 0
       this.from ??= Math.max(this.floor, at - this.speech - BEFORE)

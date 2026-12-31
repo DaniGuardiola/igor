@@ -331,7 +331,7 @@ export class Call {
     this.began = this.quietSince = this.lastSign = this.now()
     this.listener = new Listener({ begin: () => this.begin(), pause: (from, to) => void this.pause(from, to) }, engine.at)
     engine.onSpeech = (p, at) => {
-      if (this.hands === 'free') this.listener.frame(p, at)
+      if (this.hands === 'free') this.listener.frame(p, at, this.isSounding())
     }
     this.offEvents = [chat.onEvent((ev) => this.event(ev)), chat.onWork((ev, runId) => this.workEvent(ev, runId))]
     if (o.work) this.work = this.newWork(o.work)
@@ -630,6 +630,7 @@ export class Call {
     this.isOverVoice = true
     // Don't lower the greeting for its own echo. Peek still stops it for real words.
     if (!this.clips.some((c) => c.n === this.greetingClip && !c.over)) this.duck(true)
+    // Count from confirmed speech, never from the first noisy frame.
     this.peek(450)
   }
 

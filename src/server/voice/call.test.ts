@@ -319,7 +319,7 @@ test('a result they talked over, or hung up on, is left for the chat; the assist
   await over.pass(600)
   await over.say('wait hold on what about friday?')
   await over.pass(1_100)
-  assert.match(over.chat.said[1].context!, /they heard only: "I’m on it\. Your table is"/)
+  assert.match(over.chat.said[1].context!, /they heard only: "I’m on it\. Your table is booked"/)
   over.call.end('hung-up')
   assert.deepEqual(over.left().unheard, [], 'it was told that they didn’t hear it')
 })
@@ -1544,4 +1544,38 @@ test('the greeting echo neither lowers playback nor becomes a caller turn', asyn
     k.got.some((m) => m.type === 'hush' || (m.type === 'duck' && m.on)),
     false,
   )
+})
+
+test('short speech-like bursts over playback never duck, cut or become a turn', async () => {
+  const k = await answering()
+  for (const frames of [3, 4, 5]) {
+    k.engine.will('random words', frames)
+    await k.pass(frames * 32, () => k.engine.loud())
+    await k.pass(1300)
+    assert.deepEqual(k.types(), [])
+    assert.equal(k.chat.said.length, 1)
+  }
+})
+test('a sustained interruption ducks after six frames and cuts at the first word check', async () => {
+  const k = await answering()
+  k.engine.will('please change the time', 36)
+  await k.pass(160, () => k.engine.loud())
+  assert.deepEqual(k.types(), [])
+  await k.pass(32, () => k.engine.loud())
+  assert.deepEqual(k.types(), ['duck'])
+  await k.pass(448, () => k.engine.loud())
+  assert.deepEqual(k.types(), ['duck'])
+  await k.pass(32, () => k.engine.loud())
+  assert.deepEqual(k.types(), ['duck', 'hush'])
+  await k.pass(15 * 32, () => k.engine.loud())
+  await k.pass(1600)
+  assert.equal(k.chat.said[1].text, 'please change the time')
+})
+test('the early check ignores a lone ordinary word but still honors stop and wait', async () => {
+  for (const word of ['paper', 'stop', 'wait']) {
+    const k = await answering()
+    k.engine.will(word, 22)
+    await k.pass(22 * 32, () => k.engine.loud())
+    assert.deepEqual(k.types(), word === 'paper' ? ['duck'] : ['duck', 'hush'], word)
+  }
 })

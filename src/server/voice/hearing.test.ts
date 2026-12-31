@@ -121,3 +121,15 @@ test('connection filter suppresses the three cue frequencies and preserves speec
     assert.deepEqual(pcm.subarray(19200), tail)
   }
 })
+
+test('when the assistant is quiet, three frames still start a short answer', () => {
+  let starts = 0
+  const listener = new Listener({
+    begin() {
+      starts++
+    },
+    pause() {},
+  })
+  for (let i = 1; i <= 3; i++) listener.frame(0.9, i * 512, false)
+  assert.equal(starts, 1)
+})
