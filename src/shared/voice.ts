@@ -29,6 +29,8 @@ export interface VoiceStatus {
   done: number
   /** bytes, all of it */
   size: number
+  multilingual?: boolean
+  addingLanguage?: boolean
   voice: string
   voices: VoiceChoice[]
   /** when an assistant calls: that of those who have none of their own */

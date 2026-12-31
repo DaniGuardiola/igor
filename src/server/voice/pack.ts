@@ -101,6 +101,23 @@ const FILES: PackFile[] = [
 
 /** goes up when FILES do: an older pack isn't used, and what's still right in it isn't fetched again */
 const VERSION = 1
+const spanishFile = (file: string, to: string, bytes: number, hash: string) =>
+  model('Spanish voice', 'kyutai/pocket-tts-without-voice-cloning', '0fc18535ef60b43603130f82832a2b6dbbe6b04b', 'languages/spanish/' + file, to, bytes, hash)
+export const bilingualFiles = [
+  model(
+    'Parakeet Ultra',
+    'handy-computer/parakeet-ultra-gguf',
+    '39eeb55181f0d354fd934f06e92fd8d5037fed8e',
+    'parakeet-ultra-Q8_0.gguf',
+    'words.gguf',
+    740363168,
+    '007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59',
+  ),
+  spanishFile('model.safetensors', 'model.safetensors', 219029196, 'c4988ff376692f2ab1e85b17350755b08f16e49c0b5f0de8b271efa9abd71de7'),
+  spanishFile('tokenizer.json', 'tokenizer.json', 246610, '9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531'),
+  spanishFile('embeddings/alba.safetensors', 'alba.safetensors', 6244152, '3054baa9d54a47667ff333a95f4d3ed9dc7d31ada1fe99cee334d2bb6f1a5029'),
+]
+export const bilingualSize = bilingualFiles.reduce((sum, f) => sum + f.bytes, 0)
 export const SIZE = FILES.reduce((n, f) => n + f.bytes, 0)
 export const packDir = path.join(paths.home, 'voice')
 const DONE = 'pack.json'

@@ -5,7 +5,8 @@ import { IgorEvent, type Approval, type Message } from '@shared/types'
 import { cleanToolName } from '@shared/fold'
 import { describeTool } from '@shared/tool-labels'
 import { downMs, type Engine } from './engine'
-import { afterEcho, countWords, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
+import { spanishCue, afterEcho, countWords, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
+import type { Language } from './language'
 import { letters, Sentences, spoken, type Stretch } from './speech'
 
 /** Where the call is: the page, or the phone. */
@@ -90,6 +91,8 @@ interface Place {
 }
 
 interface Clip {
+  language?: Language
+  original?: string
   n: number
   text: string
   /** part of an answer, and not a word of igor's own */
@@ -159,7 +162,36 @@ export function goOnAt(pcm: Buffer, ms: number): number {
 }
 const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [p.text] : [])).join('\n')
 
+const spanishLines = new Map([
+  [LINES.more, 'El resto está en el chat.'],
+  [LINES.wrong, 'Algo ha fallado. Los detalles están en el chat.'],
+  [LINES.done, 'Hecho.'],
+  [LINES.over, 'Ya he terminado.'],
+  [LINES.longer, 'Esto va a tardar. Te avisaré cuando termine.'],
+  [LINES.passed, 'Ya lo he enviado.'],
+  [LINES.hands, 'Necesito tu ayuda en el ordenador. Mira la pantalla.'],
+  [LINES.inChat, 'Listo. Está en el chat.'],
+  [LINES.moment, 'Un momento.'],
+  [LINES.onIt, 'Estoy en ello.'],
+  [LINES.still, 'Sigo trabajando en ello.'],
+  [LINES.waits, 'Espero tu aprobación en la pantalla.'],
+  [LINES.stopped, 'Vale, he parado.'],
+  [LINES.bye, 'Hasta luego.'],
+  [LINES.lost, 'Perdona, no te he oído. ¿Puedes repetirlo?'],
+])
 export class Call {
+  private language: Language = 'en'
+  private cue(text: string) {
+    return this.engine.router ? spanishCue(text) : null
+  }
+  private notice(text: string) {
+    return spanishLines.get(text) ?? (text.startsWith('I need your OK for this:') ? 'Necesito tu aprobación. Revisa los detalles en la pantalla.' : spanishLines.get(LINES.still)!)
+  }
+  private phrase(raw: string) {
+    if (this.engine.router) this.language = this.engine.router.detect(raw, this.language)
+    return { text: spoken(raw, this.language === 'es' ? this.engine.router : undefined), language: this.language }
+  }
+
   private now: () => number
   private after: (ms: number, fn: () => void) => () => void
   private isOver = false
@@ -194,7 +226,7 @@ export class Call {
 
   // ── what is said to them ──
   private sentences = new Sentences()
-  private queue: { text: string; isReply: boolean; of?: string; place?: Place; /** what came of some work, in igor's words */ isOutcome?: true }[] = []
+  private queue: { language?: Language; original?: string; text: string; isReply: boolean; of?: string; place?: Place; /** what came of some work, in igor's words */ isOutcome?: true }[] = []
   private clips: Clip[] = []
   private clipN = 0
   private making: AbortController | null = null
@@ -358,7 +390,7 @@ export class Call {
   /** No more of it comes: the line is gone, or the call. */
   private wasSaid(text: string, isButton: boolean) {
     // who listens to it says that, too
-    const isNothing = !countWords(text) || (!isButton && (isSound(text) || (this.isSounding() && isNod(text))))
+    const isNothing = !countWords(text) || (!isButton && (isSound(text) || (this.isSounding() && (isNod(text) || this.cue(text) === 'nod'))))
     if (isNothing) this.sayPending()
     else this.take(text, true)
   }
@@ -478,7 +510,7 @@ export class Call {
   end(reason: Ended, why: string | null = null) {
     if (this.isOver) return
     // they said it, and hung up before the pause was over, or before it was words. Half a sentence they didn't want to finish
-    const isWhole = (text: string | null) => text !== null && patience(text) < 1_000
+    const isWhole = (text: string | null) => text !== null && patience(text, this.language === 'es') < 1_000
     const isDown = this.heldFrom !== null
     const span = reason === 'failed' ? null : this.open()
     if (reason === 'failed' || !isWhole(this.pending)) this.pending = null
@@ -561,9 +593,9 @@ export class Call {
       const my = this.moment
       void this.words(span.from, span.to).then((text) => {
         if (my !== this.moment || this.isOver || !this.isSounding()) return
-        const isTalk = countWords(text) > 1 && !isSound(text) && !isNod(text)
-        if (isWait(text)) this.heldUntil = this.now() + HOLD_MS
-        if (isStop(text) || isWait(text) || (isTalk && !isEcho(text, this.saying()))) this.hush()
+        const isTalk = countWords(text) > 1 && !isSound(text) && !(isNod(text) || this.cue(text) === 'nod')
+        if (isWait(text) || this.cue(text) === 'wait') this.heldUntil = this.now() + HOLD_MS
+        if (isStop(text) || this.cue(text) === 'stop' || isWait(text) || this.cue(text) === 'wait' || (isTalk && !isEcho(text, this.saying()))) this.hush()
         else this.peek(300)
         this.show()
       })
@@ -588,14 +620,14 @@ export class Call {
   private take(text: string, isAll = false) {
     const isBusy = this.isSounding() || this.chat.isRunning()
     // they answer the goodbye
-    if (this.isLeaving && (isBye(text) || isHush(text) || (isAll && !!countWords(text) && isNod(text)))) {
+    if (this.isLeaving && (isBye(text) || this.cue(text) === 'bye' || isHush(text) || this.cue(text) === 'stop' || (isAll && !!countWords(text) && (isNod(text) || this.cue(text) === 'nod')))) {
       this.leaveAt = this.now() + GRACE_MS
       return this.letGo()
     }
-    const isMine = this.isOverVoice === true && !isStop(text) && isEcho(text, this.saying())
+    const isMine = this.isOverVoice === true && !(isStop(text) || this.cue(text) === 'stop') && isEcho(text, this.saying())
     // with work that goes on it can mean that, the talking or the call: the assistant knows what they were at
-    if (isStop(text) && !this.isLeaving && (isBusy || this.isCut) && !this.isHandedOver()) return this.stop()
-    if (isWait(text) && (isBusy || this.isCut)) {
+    if ((isStop(text) || this.cue(text) === 'stop') && !this.isLeaving && (isBusy || this.isCut) && !this.isHandedOver()) return this.stop()
+    if ((isWait(text) || this.cue(text) === 'wait') && (isBusy || this.isCut)) {
       if (!isMine) this.object()
       this.hush()
       this.heldUntil = this.now() + HOLD_MS
@@ -603,7 +635,7 @@ export class Call {
     }
     if (!countWords(text) || isMine) return this.letGo()
     if (this.isOverVoice) text = afterEcho(text, this.saying()) || text
-    if (!isAll && (isSound(text) || ((this.isSounding() || this.isLeaving) && isNod(text)))) {
+    if (!isAll && (isSound(text) || ((this.isSounding() || this.isLeaving) && (isNod(text) || this.cue(text) === 'nod')))) {
       // maybe the beginning of something: what follows soon is heard together with it
       this.duck(false)
       this.leaveAt = this.now() + GRACE_MS
@@ -611,11 +643,11 @@ export class Call {
       this.wake()
       return this.show()
     }
-    if (!isBye(text)) this.object()
+    if (!(isBye(text) || this.cue(text) === 'bye')) this.object()
     this.hush()
     this.pending = text
     if (isAll) return this.pass(false)
-    this.cancelPending = this.after(patience(text), () => this.pass())
+    this.cancelPending = this.after(patience(text, this.language === 'es'), () => this.pass())
     this.show()
   }
 
@@ -631,7 +663,7 @@ export class Call {
     this.duck(false)
     // their goodbye, said before the assistant's was through, needs no answer
     if (this.isLeaving) this.pending = null
-    if (this.pending !== null) this.cancelPending = this.after(patience(this.pending), () => this.pass())
+    if (this.pending !== null) this.cancelPending = this.after(patience(this.pending, this.language === 'es'), () => this.pass())
     else this.listener.taken()
     this.sayLater()
     this.show()
@@ -654,9 +686,11 @@ export class Call {
       this.sentences.end()
       this.skip = this.message
     }
+    if (this.engine.router) this.language = this.engine.router.detect(text, this.language)
     const context = [
+      ...(this.engine.router ? [`[Answer in ${this.language === 'es' ? 'Spanish' : 'English'}.]`] : []),
       ...(this.isCalledOff ? ['[You haven’t hung up: they said something first, and the call goes on. If they still want it to end, or this is only a goodbye or an okay, hang_up again.]'] : []),
-      ...(isStop(text) && this.isHandedOver() ? ['[You’re quiet already. What you handed over still goes on: this alone doesn’t stop it.]'] : []),
+      ...((isStop(text) || this.cue(text) === 'stop') && this.isHandedOver() ? ['[You’re quiet already. What you handed over still goes on: this alone doesn’t stop it.]'] : []),
       ...(this.cut === null ? [] : [this.cut ? `[They talked over you. Of your last answer they heard only: "${this.cut}"]` : '[They talked over you, and heard nothing of your last answer.]']),
       ...(this.later.length
         ? [`[They haven't been told this yet, and will be right after your answer. Leave it to that: "${this.later.map((m) => (typeof m === 'string' ? m : textOf(m))).join(' ')}"]`]
@@ -780,7 +814,7 @@ export class Call {
 
   private reply(texts: string[]) {
     for (const t of texts) {
-      const text = spoken(t)
+      const { text, language } = this.phrase(t)
       if (!text || this.read < 0 || this.run?.isMuted) continue
       this.read += text.length
       if (this.run) this.run.spoke = this.run.saidSince = true
@@ -788,7 +822,7 @@ export class Call {
         this.read = -1
         if (this.run) this.run.isLong = true
         this.queue.push({ text: LINES.more, isReply: false })
-      } else this.queue.push({ text, isReply: true, ...(this.run && { place: this.placeIn(this.run, t) }) })
+      } else this.queue.push({ text, language, isReply: true, ...(this.run && { place: this.placeIn(this.run, t) }) })
     }
     this.wake()
   }
@@ -804,12 +838,17 @@ export class Call {
         continue
       }
       const clip: Clip = { ...this.queue.shift()!, n: ++this.clipN, pcm: [], isWhole: false, ms: 0, played: 0, from: 0, over: false }
+      if (!clip.isReply && this.language === 'es') {
+        clip.original = clip.text
+        clip.text = this.notice(clip.text)
+        clip.language = this.language
+      }
       const { text } = clip
       this.clips.push(clip)
       const making = (this.making = new AbortController())
       this.device.send({ type: 'clip', clip: clip.n, text })
       try {
-        for await (const pcm of this.engine.speak(text, making.signal)) {
+        for await (const pcm of this.engine.speak(text, making.signal, clip.language)) {
           if (making.signal.aborted || clip.over) break
           const isFirst = !clip.ms
           clip.ms += downMs(pcm.length)
@@ -899,7 +938,7 @@ export class Call {
       if (this.approval?.id === a.id) this.approval = null
       this.later = this.later.filter((l) => l !== line && l !== spoken(line))
       this.queue = this.queue.filter((q) => q.text !== spoken(line))
-      if (this.isAway) for (const c of this.clips) if (c.text === spoken(line)) this.ended(c)
+      if (this.isAway) for (const c of this.clips) if ((c.original ?? c.text) === spoken(line)) this.ended(c)
       return
     }
     // the call's own turn asked, and said so
@@ -1014,8 +1053,8 @@ export class Call {
     const all = [...cutter.add(text), ...cutter.end()].flatMap((t) => {
       const from = at
       at += letters(t)
-      const said = spoken(t)
-      return said ? [{ text: said, place: { of: id, at: [from, at] as Stretch } }] : []
+      const { text: said, language } = this.phrase(t)
+      return said ? [{ text: said, language, place: { of: id, at: [from, at] as Stretch } }] : []
     })
     if (!all.length) return
     // what it wrote to be heard is short; what it sent them they can read

@@ -18,6 +18,7 @@ export function Calls() {
   const onSuccess = (now: VoiceStatus) => qc.setQueryData(keys.voice, now)
   const turnOn = useMutation({ mutationFn: api.turnOnVoice, onSuccess })
   const turnOff = useMutation({ mutationFn: api.turnOffVoice, onSuccess })
+  const language = useMutation({ mutationFn: api.setMultilingual, onSuccess })
   const choose = useMutation({ mutationFn: api.setVoice, onSuccess })
   const listen = useMutation({ mutationFn: (id: string) => play(api.voiceSampleUrl(id)) })
   const ring = useMutation({ mutationFn: api.setRingtone, onSuccess })
@@ -38,7 +39,7 @@ export function Calls() {
         <Progress value={done / size} label="Downloading" />
         <View className="mt-3 flex-row items-center gap-3">
           <Text className="flex-1 text-[13.5px] text-muted-foreground tabular-nums">{`${formatBytes(done)} of ${formatBytes(size)}`}</Text>
-          <Button variant="ghost" size="sm" loading={turnOff.isPending} onPress={() => turnOff.mutate()}>
+          <Button variant="ghost" size="sm" loading={turnOff.isPending} onPress={() => (voice.data.addingLanguage ? language.mutate(false) : turnOff.mutate())}>
             Cancel
           </Button>
         </View>
@@ -72,6 +73,19 @@ export function Calls() {
     <>
       <Section>
         <Text className={ABOUT}>To call an assistant, press the button at the end of the empty message box.</Text>
+      </Section>
+      <Section title="Language">
+        <Choose
+          label="Language"
+          value={voice.data.multilingual ? 'multi' : 'en'}
+          onChange={(id) => language.mutate(id === 'multi')}
+          options={[
+            { value: 'en', label: 'English' },
+            { value: 'multi', label: 'Multilingual' },
+          ]}
+        />
+        <Text className={ABOUT}>Multilingual adds Spanish with the Alba voice. The first download is 966 MB. English uses the voice below.</Text>
+        {language.error || why ? <Text className="text-destructive">{language.error ? humanError(language.error) : why}</Text> : null}
       </Section>
       <Section
         title="Voice"

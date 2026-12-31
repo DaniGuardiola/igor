@@ -452,6 +452,7 @@ export interface VoiceService {
   turnOn(): VoiceStatus
   /** … and away with all of it, also what is still coming */
   turnOff(): Promise<VoiceStatus>
+  setMultilingual(enabled: boolean): VoiceStatus
   setVoice(id: string): VoiceStatus
   /** what it sounds like when an assistant calls that has no ringtone of its own */
   setRingtone(id: Ringtone): VoiceStatus

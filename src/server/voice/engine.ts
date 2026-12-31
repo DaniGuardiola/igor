@@ -10,6 +10,7 @@ import { IS_APP, paths } from '../config'
 import { childEnv, spawnGroup, stopChild } from '../connectors/proc'
 import { logger } from '../log'
 import { BUN_FLAGS } from '../../service/install'
+import { loadLanguage, type Language, type Router } from './language'
 import { packDir, pocketConfig } from './pack'
 
 const log = logger('voice')
@@ -24,7 +25,8 @@ export interface Engine {
   /** how many samples it was given so far */
   readonly at: number
   /** a sentence, spoken: pieces of audio as they're made (DOWN_RATE, mono, 16 bit) */
-  speak(text: string, signal: AbortSignal): AsyncIterable<Buffer>
+  router?: Router
+  speak(text: string, signal: AbortSignal, language?: Language): AsyncIterable<Buffer>
   /** it stopped by itself. Whoever uses it is told once. */
   onGone: ((why: string) => void) | null
   close(): Promise<void>
@@ -69,7 +71,7 @@ const freePort = () =>
   })
 
 /** `hears`: false when it only has to speak */
-export async function startEngine(voice: string, { dir = packDir, hears = true } = {}): Promise<Engine> {
+export async function startEngine(voice: string, { dir = packDir, hears = true, multilingual = false } = {}): Promise<Engine> {
   const began = Date.now()
   // its real path: the sandbox goes by that
   const pack = fs.realpathSync(dir)
@@ -100,37 +102,42 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
 
   const config = path.join(pack, 'pocket.yaml')
   fs.writeFileSync(config, pocketConfig(pack), { mode: 0o600 })
+  const router = multilingual ? loadLanguage() : undefined
   const port = await freePort()
+  let esPort: number | undefined
+  if (multilingual)
+    do {
+      esPort = await freePort()
+    } while (esPort === port)
+  const multi = path.join(pack, 'multi')
+  const esConfig = path.join(multi, 'pocket.yaml')
+  if (multilingual)
+    fs.writeFileSync(
+      esConfig,
+      pocketConfig(multi)
+        .replace('default_temperature: 0.3\n', '')
+        .replace(/^replace_characters:.*$/m, `replace_characters: { '¿': '', '¡': '', '“': '', '”': '', '«': '', '»': '', '’': "'", '‘': "'", '–': ',' }`),
+      { mode: 0o600 },
+    )
   const SANDBOX = '/usr/bin/sandbox-exec'
   // Bun would keep what it compiled in a folder it can't write to
   const ear = hears
-    ? start('hearing', SANDBOX, ['-p', sandbox([pack, EAR, process.execPath], METAL_CACHE), process.execPath, ...BUN_FLAGS, EAR, pack], ['pipe', 'pipe', 'pipe'], {
+    ? start('hearing', SANDBOX, ['-p', sandbox([pack, EAR, process.execPath], METAL_CACHE), process.execPath, ...BUN_FLAGS, EAR, pack, ...(multilingual ? ['multi'] : [])], ['pipe', 'pipe', 'pipe'], {
         BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
       })
     : null
   // what it prints has the words it speaks in it, so nobody reads it
-  start(
-    'speaking',
-    SANDBOX,
-    [
-      '-p',
-      sandbox([pack]),
-      path.join(pack, 'pocket/pocket-tts'),
-      'serve',
-      '--config',
-      config,
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      '--default-voice',
-      path.join(pack, 'voices', `${voice}.safetensors`),
-      '--quantize',
-    ],
-    ['ignore', 'ignore', 'ignore'],
-    { HF_HUB_OFFLINE: '1' },
-  )
+  const speaker = (port: number, config: string, embedding: string) =>
+    start(
+      'speaking',
+      SANDBOX,
+      ['-p', sandbox([pack]), path.join(pack, 'pocket/pocket-tts'), 'serve', '--config', config, '--host', '127.0.0.1', '--port', String(port), '--default-voice', embedding, '--quantize'],
+      ['ignore', 'ignore', 'ignore'],
+      { HF_HUB_OFFLINE: '1' },
+    )
 
+  speaker(port, config, path.join(pack, 'voices', voice + '.safetensors'))
+  if (esPort) speaker(esPort, esConfig, path.join(multi, 'alba.safetensors'))
   const write = (kind: number, body: Buffer) => {
     if (gone || !ear) return
     const head = Buffer.alloc(5)
@@ -181,10 +188,12 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
         asked.set(id, { ok, no })
         write(2, Buffer.from(JSON.stringify({ id, from, to })))
       }),
-    async *speak(text, signal) {
+    router,
+    async *speak(text, signal, language = 'en') {
+      const target = language === 'es' && esPort ? esPort : port
       const form = new FormData()
       form.set('text', text)
-      const res = await fetch(`http://127.0.0.1:${port}/tts`, { method: 'POST', body: form, signal })
+      const res = await fetch(`http://127.0.0.1:${target}/tts`, { method: 'POST', body: form, signal })
       if (!res.ok || !res.body) throw new Error(`The voice answered ${res.status}.`)
       // a WAV that begins before its length is known: 44 bytes, then samples
       let skip = 44
@@ -208,7 +217,7 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
     },
   }
 
-  const speaks = async () => {
+  const speaks = async (port: number, language: Language) => {
     while (!gone) {
       const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1_000) }).catch(() => null)
       await res?.body?.cancel()
@@ -216,11 +225,11 @@ export async function startEngine(voice: string, { dir = packDir, hears = true }
       await new Promise((r) => setTimeout(r, 25))
     }
     // the first sentence is the slowest
-    for await (const _ of engine.speak('Okay.', AbortSignal.timeout(START_MS)));
+    for await (const _ of engine.speak(language === 'es' ? 'Vale.' : 'Okay.', AbortSignal.timeout(START_MS), language));
   }
   const timer = setTimeout(() => failed(new Error('it took too long')), START_MS)
   try {
-    await Promise.race([never, Promise.all([earReady, speaks()])])
+    await Promise.race([never, Promise.all([earReady, speaks(port, 'en'), esPort && speaks(esPort, 'es')])])
   } catch (e) {
     await engine.close()
     throw new Error(`The voice didn’t start: ${(e as Error).message}`)

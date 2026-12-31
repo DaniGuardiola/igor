@@ -78,7 +78,12 @@ function callUser(s: Services, owner: string): ToolDef {
           type: 'string',
           description: `What it's about, in a few words, up to ${TOPIC_MAX} characters ("The train you wanted is cancelled"). They see it while it rings, on a locked phone, too.`,
         },
-        opening: { type: 'string', description: 'What you say first when they pick up. It is spoken, in English.' },
+        opening: {
+          type: 'string',
+          description: s.voice.status().multilingual
+            ? 'Greet them in the language of the conversation, English or Spanish. Use English when unsure.'
+            : 'What you say first when they pick up. It is spoken, in English.',
+        },
         brief: { type: 'string', description: 'Notes for yourself in the call. They don’t see them.' },
       },
       required: ['topic', 'opening', 'brief'],

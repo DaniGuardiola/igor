@@ -29,7 +29,7 @@ const load = async (file, backends) => {
       if (i === backends.length - 1) throw e
     }
 }
-const [speech, words] = await Promise.all([load('speech.gguf', ['cpu']), load('words.gguf', ['metal', 'cpu'])])
+const [speech, words] = await Promise.all([load('speech.gguf', ['cpu']), load(process.argv[3] === 'multi' ? 'multi/words.gguf' : 'words.gguf', ['metal', 'cpu'])])
 const detector = speech.createVadSession()
 const session = words.createSession({ nThreads: 4 })
 // the first one is slow: it compiles the shaders

@@ -125,6 +125,16 @@ const strip = (t: string) =>
 /** Said alone: stop talking. Maybe also what is being done, or the call: the words don't say. */
 export const isStop = (t: string) =>
   /^(stop|cancel|abort)( (it|that|this|everything|working|talking|there|stop))*$/.test(strip(t)) || /^(shut up|be quiet|quiet|enough|that's enough|never ?mind|forget it)$/.test(strip(t))
+export function spanishCue(text: string) {
+  const t = wordsOf(text)
+    .join(' ')
+    .replace(/ por favor$/, '')
+  if (/^(para|basta|silencio|cállate|deja de hablar|detente)$/.test(t)) return 'stop'
+  if (/^(espera|espera un momento|un momento|un segundo|espera un segundo)$/.test(t)) return 'wait'
+  if (/^(vale|sí|claro|ajá|de acuerdo|ya|entiendo|perfecto)$/.test(t)) return 'nod'
+  if (!text.includes('?') && /^(adiós|hasta luego|hasta mañana|nos vemos|chao|gracias adiós)$/.test(t)) return 'bye'
+  return null
+}
 const SOON = '(soon|later|again|around|then|(on )?(tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)( (morning|afternoon|evening|night))?)'
 /** … and nothing but that: "cancel it" and "never mind" can be about anything */
 export const isHush = (t: string) => isStop(t) && !/\b(cancel|abort|everything|working|mind|forget)\b/i.test(t)
@@ -164,10 +174,11 @@ const DANGLES = new Set(
 )
 
 /** How much longer to wait for more, in ms, after the pause. */
-export function patience(text: string): number {
+export function patience(text: string, spanish = false): number {
   const t = text.trim()
   const last = wordsOf(t).at(-1) ?? ''
-  if (/[,:;–—-]$|\.{3}$|…$/.test(t) || (DANGLES.has(last) && !/[?!]$/.test(t))) return 1_400
+  if (/[,:;–—-]$|\.{3}$|…$/.test(t) || ((DANGLES.has(last) || (spanish && /^(el|la|los|las|un|una|de|del|que|porque|pero|para|con|en|y|o|por|al|mi|si|cuando)$/.test(last))) && !/[?!]$/.test(t)))
+    return 1_400
   return /[.?!]["')\]]*$/.test(t) ? 450 : 800
 }
 

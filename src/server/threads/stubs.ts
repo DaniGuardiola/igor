@@ -301,6 +301,7 @@ export function stubVoice(): VoiceService {
     status,
     turnOn: status,
     turnOff: async () => status(),
+    setMultilingual: status,
     setVoice: status,
     setRingtone: status,
     ring: async () => 'missed',

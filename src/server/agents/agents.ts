@@ -820,7 +820,9 @@ export function createAgents(s: Services): AgentsService {
 
     buildSystemPrompt(agent, opts) {
       const base = prompt('base.md')
-      const threadRules = prompt(`${opts.threadKind}-thread.md`)
+      let threadRules = prompt(`${opts.threadKind}-thread.md`)
+      if (opts.threadKind === 'call' && settings().voice.multilingual)
+        threadRules = threadRules.replace('in English.', 'in the language the caller last spoke, English or Spanish. Keep that language for short or ambiguous messages. Start in English if unknown.')
       const owner = ownerName()
       const vars: Record<string, string> = {
         agent_name: agent.name,

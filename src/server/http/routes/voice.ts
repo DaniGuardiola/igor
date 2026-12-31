@@ -6,7 +6,7 @@ import { bus } from '../../bus'
 import type { Services } from '../../services'
 import { HttpError, json, notFound } from './common'
 
-const settingsSchema = z.object({ voice: z.string().max(40).optional(), ringtone: z.string().refine(isRingtone, 'There is no such ringtone.').optional() })
+const settingsSchema = z.object({ multilingual: z.boolean().optional(), voice: z.string().max(40).optional(), ringtone: z.string().refine(isRingtone, 'There is no such ringtone.').optional() })
 const saidSchema = z.object({ did: z.enum(['rings', 'answer', 'decline']) })
 /** who asks for what comes next has an answer after this long, whatever it is */
 const WAIT_MS = 25_000
@@ -16,7 +16,8 @@ export function voiceRoutes(api: Hono, s: Services) {
   api.post('/voice', (c) => c.json(s.voice.turnOn()))
   api.delete('/voice', async (c) => c.json(await s.voice.turnOff()))
   api.put('/voice', async (c) => {
-    const { voice, ringtone } = await json(c.req, settingsSchema)
+    const { voice, ringtone, multilingual } = await json(c.req, settingsSchema)
+    if (multilingual !== undefined) return c.json(s.voice.setMultilingual(multilingual))
     if (ringtone) s.voice.setRingtone(ringtone)
     return c.json(voice ? s.voice.setVoice(voice) : s.voice.status())
   })

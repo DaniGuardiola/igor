@@ -65,13 +65,16 @@ before(async () => {
     backMs: 200,
     rings: { phoneMs: 150, ringMs: 400, unlockMs: 300 },
     start: start as never,
-    async get({ progress, signal } = {}) {
+    async get({ progress, signal, dir: target } = {}) {
       fs.mkdirSync(dir, { recursive: true })
       progress?.(5)
       await download.hold
       if (signal?.aborted) throw new Error('Stopped.')
       if (download.fail) throw new Error(download.fail)
-      here()
+      if (target && target !== dir) {
+        fs.mkdirSync(target, { recursive: true })
+        fs.writeFileSync(path.join(target, 'pack.json'), '{"version":1}')
+      } else here()
     },
   })
   server = await startHttp(k.s, 0)
@@ -961,4 +964,18 @@ test('ringtones: one for all, and one of their own', async () => {
   assert.equal(k.s.agents.get(a.id)!.ringtone, 'hop')
   await api('PATCH', `/api/agents/${a.id}`, { ringtone: null })
   assert.equal(k.s.agents.get(a.id)!.ringtone, null)
+})
+
+test('multilingual is opt-in, and a failed download leaves English ready', async () => {
+  here()
+  assert.equal(k.s.voice.status().multilingual, false)
+  download.fail = 'Offline'
+  await api('PUT', '/api/voice', { multilingual: true })
+  await waitFor(() => k.s.voice.status().state === 'ready')
+  assert.equal(k.s.voice.status().multilingual, false)
+  download.fail = undefined
+  await api('PUT', '/api/voice', { multilingual: true })
+  await waitFor(() => k.s.voice.status().multilingual === true)
+  assert.equal((await api('PUT', '/api/voice', { multilingual: false })).json.multilingual, false)
+  assert.equal(k.s.voice.status().state, 'ready')
 })

@@ -199,6 +199,7 @@ export const api = {
   voice: () => request<VoiceStatus>('/api/voice'),
   turnOnVoice: () => request<VoiceStatus>('/api/voice', { method: 'POST' }),
   turnOffVoice: () => request<VoiceStatus>('/api/voice', { method: 'DELETE', timeout: 60_000 }),
+  setMultilingual: (multilingual: boolean) => request<VoiceStatus>('/api/voice', { method: 'PUT', body: { multilingual } }),
   setVoice: (voice: string) => request<VoiceStatus>('/api/voice', { method: 'PUT', body: { voice } }),
   setRingtone: (ringtone: Ringtone) => request<VoiceStatus>('/api/voice', { method: 'PUT', body: { ringtone } }),
   /** who calls right now */

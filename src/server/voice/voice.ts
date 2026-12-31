@@ -1,6 +1,7 @@
 // Voice: whether calls work here (the pack), and the call that is on. One at a time, whichever assistant and device it's with:
 // the models are chunky, and an owner has one mouth. docs/architecture.md, "Calls".
 import fs from 'node:fs'
+import path from 'node:path'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
@@ -23,7 +24,7 @@ import { Call, type Chat, type Device, type Ended, type Left } from './call'
 import { markHeard, type Stretch } from './speech'
 import { sample, startEngine, type Engine } from './engine'
 import { createRings, type Reason, type RingTimes } from './ring'
-import { getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
+import { bilingualFiles, bilingualSize, getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
 
 const log = logger('voice')
 
@@ -115,7 +116,9 @@ export function createVoice(
   { dir = packDir, cannot = unsupported, get = getPack, start = startEngine, warmMs = WARM_MS, backMs = BACK_MS, rings: ringTimes }: Options = {},
 ): VoiceService {
   const why = cannot()
-  let getting: { stop: AbortController; done: number; over: Promise<void> } | null = null
+  const extra = path.join(dir, 'multi')
+  const multilingual = () => settings().voice.multilingual === true && isHere(extra)
+  let getting: { extra?: boolean; stop: AbortController; done: number; over: Promise<void> } | null = null
   let failed: string | null = null
 
   // ── the pack ─────────────────────────────────────────────────────────────
@@ -128,7 +131,9 @@ export function createVoice(
     state: why ? 'unsupported' : getting ? 'getting' : isReady() ? 'ready' : 'off',
     why: why ?? failed,
     done: getting?.done ?? 0,
-    size: SIZE,
+    size: getting?.extra ? bilingualSize : SIZE,
+    multilingual: multilingual(),
+    addingLanguage: getting?.extra ?? false,
     voice: voice(),
     voices,
     ringtone: ringtoneOf(settings().voice.ringtone),
@@ -139,6 +144,43 @@ export function createVoice(
   const changed = () => {
     toldAt = Date.now()
     bus.publish({ type: 'voice.changed' })
+  }
+
+  function setMultilingual(enabled: boolean): VoiceStatus {
+    if (on || rings.isOn) throw new Error('Change the language after the call.')
+    if (getting?.extra && !enabled) {
+      getting.stop.abort()
+      return status()
+    }
+    if (!isReady()) throw new Error('Turn on calls first.')
+    failed = null
+    if (enabled && !isHere(extra)) {
+      const mine = { extra: true, stop: new AbortController(), done: 0, over: Promise.resolve() }
+      getting = mine
+      const signal = mine.stop.signal
+      mine.over = get({
+        dir: extra,
+        files: bilingualFiles,
+        signal,
+        progress: (done) => {
+          mine.done = done
+          if (Date.now() - toldAt > 1000) changed()
+        },
+      })
+        .then(() => {
+          if (!signal.aborted) updateSettings({ voice: { multilingual: true } })
+        })
+        .catch((e: Error) => {
+          if (!signal.aborted) failed = e.message
+        })
+        .finally(() => {
+          getting = null
+          changed()
+        })
+    } else updateSettings({ voice: { multilingual: enabled } })
+    void letEngineGo()
+    changed()
+    return status()
   }
 
   function turnOn(): VoiceStatus {
@@ -173,6 +215,7 @@ export function createVoice(
       rings.stop()
       end('hung-up')
       await letEngineGo()
+      if (settings().voice.multilingual) updateSettings({ voice: { multilingual: false } })
       removePack(dir)
       failed = null
     } finally {
@@ -190,12 +233,14 @@ export function createVoice(
   function engineNow(): Promise<Engine> {
     clearTimeout(cooling)
     const v = voice()
-    if (engine?.voice === v) return engine.is
+    const multi = multilingual()
+    const key = multi ? 'multi:' + v : v
+    if (engine?.voice === key) return engine.is
     const before = letEngineGo()
     const mine = {
-      voice: v,
+      voice: key,
       is: before.then(async () => {
-        const e = await start(v, { dir })
+        const e = await start(v, { dir, multilingual: multi })
         e.onGone = () => {
           if (engine === mine) engine = null
           end('failed', 'The voice stopped working. Call again, or go on in writing.')
@@ -601,6 +646,7 @@ export function createVoice(
     status,
     turnOn,
     turnOff,
+    setMultilingual,
     setVoice(id) {
       if (!voices.some((v) => v.id === id)) throw new Error('There is no such voice.')
       updateSettings({ voice: { voice: id } })
