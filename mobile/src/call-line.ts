@@ -2,12 +2,12 @@
 // the screen off; what the browser has instead is src/web/lib/call-line.ts.
 import type { Agent } from '@shared/types'
 import type { CallToServer } from '@shared/voice'
-import { hangUp, setCallLine } from '@client/call'
+import { hangUp, setCallLine, type OnCall } from '@client/call'
 import { keys, queryClient } from '@client/queries'
 import { Call } from '../modules/phone'
 import { mayRecord } from './chat/recorder'
 
-setCallLine(async (on) => {
+setCallLine(async (on, isLoud) => {
   // no more words for it: they just said no, or were led to the settings
   if (!(await mayRecord())) throw new Error('')
   const hello = on.hello() as Extract<CallToServer, { type: 'start' }>
@@ -17,6 +17,7 @@ setCallLine(async (on) => {
     Call.addListener('broken', () => on.onBroken()),
     Call.addListener('lost', (e) => on.onLost(e.what)),
     Call.addListener('hungUp', hangUp),
+    Call.addListener('sound', (e) => on.onSound((e.what || null) as OnCall['sound'])),
   ]
   const close = () => {
     for (const l of listeners) l.remove()
@@ -24,7 +25,7 @@ setCallLine(async (on) => {
   }
   try {
     const who = { name: agent?.name ?? 'igor', avatar: agent?.avatar ?? null, folder: agent?.folder ?? '', path: agent ? `/a/${agent.slug}` : '/' }
-    await Call.open(who, JSON.stringify(hello))
+    await Call.open(who, JSON.stringify(hello), isLoud)
   } catch {
     close()
     throw new Error('Couldn’t start the microphone.')
@@ -36,6 +37,7 @@ setCallLine(async (on) => {
       Call.send(JSON.stringify(m))
     },
     mute: (isMuted) => Call.mute(isMuted),
+    loud: (isLoud) => Call.loud(isLoud),
     loudness: () => Math.min(1, Call.loudness() * 2),
     close,
   }

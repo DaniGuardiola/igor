@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CallToServer } from '@shared/voice'
-import { call, currentCall, hangUp, hold, mute, setCallLine, setHands, type CallLine, type LineEvents } from './call'
+import { call, currentCall, hangUp, hold, mute, setCallLine, setHands, setLoud, type CallLine, type LineEvents } from './call'
 import { host, setHost } from './host'
 
 const kept = new Map<string, string>()
@@ -11,10 +11,11 @@ setHost({ ...host, error: (m) => errors.push(m), store: { get: (k) => kept.get(k
 /** a line that notes what goes through it */
 function pretendLine() {
   const sent: CallToServer[] = []
-  const it = { sent, isOpen: true, isMuted: false, on: null as unknown as LineEvents }
+  const it = { sent, isOpen: true, isMuted: false, isLoud: true, on: null as unknown as LineEvents }
   const line: CallLine = {
     send: (m) => void sent.push(m),
     mute: (on) => void (it.isMuted = on),
+    loud: (on) => void (it.isLoud = on),
     loudness: () => 0,
     close: () => void (it.isOpen = false),
   }
@@ -26,9 +27,9 @@ beforeEach(() => {
   kept.clear()
   errors.length = 0
   lines = []
-  setCallLine(async (on) => {
+  setCallLine(async (on, isLoud) => {
     const { it, line } = pretendLine()
-    it.on = on
+    Object.assign(it, { on, isLoud })
     lines.push(it)
     return line
   })
@@ -116,4 +117,48 @@ test('what was pressed before the microphone was there counts', async () => {
     { type: 'mute', on: true },
   ])
   assert.equal(lines[0].isMuted, true)
+})
+
+test('the speaker or their ear: what they chose holds for the next calls, too', async () => {
+  await call('t1')
+  assert.deepEqual([lines[0].isLoud, currentCall()!.sound], [true, null], 'a browser says nothing of it')
+  lines[0].on.onSound('speaker')
+  assert.equal(currentCall()!.sound, 'speaker')
+  setLoud(false)
+  assert.deepEqual([lines[0].isLoud, currentCall()!.sound], [false, 'speaker'], 'the phone says when it is')
+  lines[0].on.onSound('ear')
+  assert.equal(currentCall()!.sound, 'ear')
+  hangUp()
+  await call('t2')
+  assert.deepEqual([lines[1].isLoud, currentCall()!.sound], [false, null])
+  lines[0].on.onSound('speaker')
+  assert.equal(currentCall()!.sound, null, 'an older call')
+  lines[1].on.onSound('ear')
+  setLoud(true)
+  assert.equal(lines[1].isLoud, true)
+  hangUp()
+  await call('t3')
+  assert.equal(lines[2].isLoud, true)
+})
+
+test('the ear, chosen before the line was there', async () => {
+  const calling = call('t1')
+  // the phone's sound is there a moment before the call's line is
+  lines[0].on.onSound('speaker')
+  setLoud(false)
+  await calling
+  assert.equal(lines[0].isLoud, false)
+})
+
+test('at their ear there is no button to hold: choosing one ends the other', async () => {
+  await call('t1')
+  setHands('held')
+  setLoud(false)
+  assert.deepEqual([currentCall()!.hands, lines[0].isLoud], ['free', false])
+  assert.deepEqual(lines[0].sent.at(-1), { type: 'hands', hands: 'free' })
+  setHands('held')
+  assert.deepEqual([currentCall()!.hands, lines[0].isLoud], ['held', true])
+  hangUp()
+  await call('t2')
+  assert.deepEqual([currentCall()!.hands, lines[1].isLoud], ['held', true])
 })

@@ -84,13 +84,17 @@ export const Call = requireNativeModule<
       lost(e: Told): void
       /** ended in its notification */
       hungUp(): void
+      /** where the voice comes out: 'speaker' or 'ear'; '': there's nothing to choose, as with a headset */
+      sound(e: Told): void
     }>
   > & {
-    /** `hello`: what it says to igor first, now and after each break. Fails without a microphone. */
-    open(who: { name: string; avatar: string | null; folder: string; path: string }, hello: string): Promise<void>
+    /** `hello`: what it says to igor first, now and after each break. `isLoud`: as in `loud`. Fails without a microphone. */
+    open(who: { name: string; avatar: string | null; folder: string; path: string }, hello: string, isLoud: boolean): Promise<void>
     hello(hello: string): void
     send(message: string): void
     mute(on: boolean): void
+    /** out of the speaker, or for the ear, with the screen off while it's there; a headset goes before both */
+    loud(on: boolean): void
     /** 0 to 1, since the last time it was asked */
     loudness(): number
     close(): void

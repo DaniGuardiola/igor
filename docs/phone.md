@@ -105,9 +105,12 @@ What they say comes from your Mac, encrypted for your phone. **Settings → This
 In a chat, swipe a message to the right to answer it. Hold it to react, copy or share.
 
 With [calls](using-igor.md#calls) turned on, the button at the end of the empty message box calls the assistant. The call goes on with the
-screen off or another app in front, and a notification shows it, with a button to hang up. The voice comes out of the speaker, or of your
-headset if there is one. Answering a phone call ends it, and so does swiping the app away. If the connection breaks, the phone tries to get
-back for 20 seconds.
+screen off or another app in front, and a notification shows it, with a button to hang up. Answering a phone call ends it, and so does
+swiping the app away. If the connection breaks, the phone tries to get back for 20 seconds.
+
+The voice comes out of the speaker. Press the speaker in the call's bar to hold the phone to your ear instead, as on a phone call: the
+screen is off while it's there. Press it again for the speaker. The phone remembers which one you use. **Hold to talk** goes with the
+speaker only. With a headset, it's the headset, and the button isn't there.
 
 For a newer version, download the app again and open it: you stay signed in. **Settings → This phone** says when there is one.
 

@@ -555,8 +555,10 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   says `alive` every 5 s, because a dead line can look like a quiet one. Up goes 16 kHz audio and how far the device
   has played; down 24 kHz audio, one clip a sentence.
 - **Devices** (`src/client/call.ts`, the state for both) differ only in their `CallLine`: the browser and the Mac app with Web Audio
-  (`src/web/lib/call-line.ts`, `public/call-audio.js`), the phone in Kotlin (`mobile/modules/phone`), so that a call goes on with the
-  screen off. Taking the assistant's voice out of the microphone is the system's job, on each of them.
+  (`src/web/lib/call-line.ts`, `public/call-audio.js`), the phone in Kotlin (`mobile/modules/phone`), so that a call goes on with the screen
+  off. The phone has a choice the others don't (`CallAudio`): its speaker, or for the ear, with Android's proximity lock. The line says
+  which one it is (`onSound`), and nothing when there's a headset. Taking the assistant's voice out of the microphone is the system's job,
+  on each of them.
 
 English is in the pack, in the word lists of `hearing.ts`, in `speech.ts`, in the lines of `call.ts` and in `prompts/call-thread.md`: another
 language is another one of each.

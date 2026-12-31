@@ -1,10 +1,10 @@
 // The call that is on: over the message box of its chat, and a small sign of it everywhere else.
 import { useEffect, useState } from 'react'
-import { hangUp, hold, isThrough, loudness, mute, quiet, setHands, useCall, useCallIn, type OnCall } from '@client/call'
+import { hangUp, hold, isThrough, loudness, mute, quiet, setHands, setLoud, useCall, useCallIn, type OnCall } from '@client/call'
 import { formatDuration } from '@client/format'
 import { useAgents } from '@client/queries'
 import { Appear, Bars, Button, haptic, HoldButton, Icon, Menu, Press, Text, View, Working } from '@ui'
-import { AudioLines, FileText, Hand, Mic, MicOff, PhoneOff, Square } from '@ui/icons'
+import { AudioLines, Ear, FileText, Hand, Mic, MicOff, PhoneOff, Square, Volume2 } from '@ui/icons'
 import { taskPath } from './task-link'
 
 function said({ state, doing, hands, isMuted }: OnCall) {
@@ -50,7 +50,7 @@ export function CallBar({ threadId, onOpen }: { threadId: string; onOpen: (path:
   const length = useLength(call?.since ?? null)
   const agent = useAgents().data?.find((a) => a.mainThreadId === threadId)
   if (!call) return null
-  const { state, hands, isMuted, isHeld, said: words } = call
+  const { state, hands, isMuted, isHeld, sound, said: words } = call
   const isAtIt = state === 'thinking' || state === 'speaking'
   const isWaiting = state === 'starting' || state === 'back' || state === 'thinking'
   const press = (fn: () => void) => () => {
@@ -64,15 +64,27 @@ export function CallBar({ threadId, onOpen }: { threadId: string; onOpen: (path:
         <Level still={isMuted || !isThrough(call) || (hands === 'held' && !isHeld)} />
         <View className="min-w-0 flex-1 pl-2">
           <Said className="truncate text-[14px] leading-tight font-medium">{said(call)}</Said>
-          {under(call) ? <Working className="truncate text-[12px] leading-tight text-muted-foreground">{under(call)}</Working> : null}
+          {under(call) ? (
+            <Working className="truncate text-[12px] leading-tight text-muted-foreground">{under(call)}</Working>
+          ) : length ? (
+            <Text className="truncate text-[12px] leading-tight text-muted-foreground tabular-nums">{length}</Text>
+          ) : null}
         </View>
         {/* a screen reader that says each turn would talk over the call */}
         <View role="status" className="absolute size-px overflow-hidden">
           <Text>{!isThrough(call) || isMuted ? said(call) : ''}</Text>
         </View>
-        {length ? <Text className="pr-1 text-[12.5px] text-muted-foreground tabular-nums">{length}</Text> : null}
         {isAtIt ? <Button variant="quiet" size="icon" icon={Square} label="Stop" onPress={press(quiet)} /> : null}
         {hands === 'free' ? <Button variant="quiet" size="icon" icon={isMuted ? MicOff : Mic} label={isMuted ? 'Unmute' : 'Mute'} pressed={isMuted} onPress={press(() => mute(!isMuted))} /> : null}
+        {sound ? (
+          <Button
+            variant="quiet"
+            size="icon"
+            icon={sound === 'ear' ? Ear : Volume2}
+            label={sound === 'ear' ? 'Use the speaker' : 'Hold the phone to your ear'}
+            onPress={press(() => setLoud(sound === 'ear'))}
+          />
+        ) : null}
         <Menu
           label="More about this call"
           icon={hands === 'free' ? AudioLines : Hand}

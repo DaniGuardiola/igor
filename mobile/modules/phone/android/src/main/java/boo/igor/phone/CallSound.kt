@@ -17,6 +17,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
@@ -236,9 +237,18 @@ internal class CallVoice(private val onPlayed: (clip: Long, ms: Long, isOver: Bo
 
 internal val SPEECH: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 
-/** The phone's sound is the call's: nothing else plays, and the voice comes out of the headset, or of the speaker without one. */
-internal class CallAudio(context: Context, onTaken: () -> Unit) {
+/**
+ * The phone's sound is the call's: nothing else plays, and the voice comes out of the headset. Without one it's the speaker, or what
+ * they hold to their ear, and then the screen is off while it's there. `onRoute`: which of the two it is; null: there's nothing to choose.
+ */
+internal class CallAudio(context: Context, private var isLoud: Boolean, private val onRoute: (String?) -> Unit, onTaken: () -> Unit) {
   private val audio = context.getSystemService(AudioManager::class.java)
+  private val power = context.getSystemService(PowerManager::class.java)
+  /** the screen is off while something is right in front of it, and on again after that */
+  private val atEar =
+    if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "igor:ear").apply { setReferenceCounted(false) }
+    else null
+  private var isOver = false
   private val main = Handler(Looper.getMainLooper())
 
   @delegate:RequiresApi(Build.VERSION_CODES.O)
@@ -263,22 +273,51 @@ internal class CallAudio(context: Context, onTaken: () -> Unit) {
     audio.registerAudioDeviceCallback(devices, main)
   }
 
-  @Suppress("DEPRECATION")
+  /** The speaker, or what they hold to their ear. A headset goes before both. */
+  @Synchronized
+  fun loud(on: Boolean) {
+    isLoud = on
+    route()
+  }
+
+  @Synchronized
   private fun route() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      val all = audio.availableCommunicationDevices
-      val to = (HEADSETS + AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).firstNotNullOfOrNull { type -> all.find { it.type == type } } ?: return
-      if (audio.communicationDevice?.id != to.id) audio.setCommunicationDevice(to)
-      return
-    }
-    val types = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
-    val isBluetooth = AudioDeviceInfo.TYPE_BLUETOOTH_SCO in types
-    audio.isSpeakerphoneOn = types.none { it in HEADSETS }
-    if (isBluetooth != audio.isBluetoothScoOn) if (isBluetooth) audio.startBluetoothSco() else audio.stopBluetoothSco()
+    if (isOver) return
+    val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) routeTo() else routeBefore12()
+    val hasChoice = types.none { it in HEADSETS } && AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in types
+    if (hasChoice && !isLoud) atEar?.acquire(4 * 60 * 60_000L) else letScreenBe()
+    onRoute(if (!hasChoice) null else if (isLoud) "speaker" else "ear")
+  }
+
+  /** What there is to choose from. */
+  @RequiresApi(Build.VERSION_CODES.S)
+  private fun routeTo(): List<Int> {
+    val all = audio.availableCommunicationDevices
+    val own = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+    val to = (HEADSETS + if (isLoud) own else own.reversed()).firstNotNullOfOrNull { type -> all.find { it.type == type } }
+    if (to != null && audio.communicationDevice?.id != to.id) audio.setCommunicationDevice(to)
+    return all.map { it.type }
   }
 
   @Suppress("DEPRECATION")
+  private fun routeBefore12(): List<Int> {
+    val types = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+    val isBluetooth = AudioDeviceInfo.TYPE_BLUETOOTH_SCO in types
+    audio.isSpeakerphoneOn = types.none { it in HEADSETS } && (isLoud || AudioDeviceInfo.TYPE_BUILTIN_EARPIECE !in types)
+    if (isBluetooth != audio.isBluetoothScoOn) if (isBluetooth) audio.startBluetoothSco() else audio.stopBluetoothSco()
+    return types
+  }
+
+  /** Not against their ear: when it's still there, the screen waits until it isn't. */
+  private fun letScreenBe() {
+    if (atEar?.isHeld == true) atEar.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+  }
+
+  @Suppress("DEPRECATION")
+  @Synchronized
   fun close() {
+    isOver = true
+    letScreenBe()
     audio.unregisterAudioDeviceCallback(devices)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice()
     else {
@@ -296,6 +335,8 @@ internal class CallAudio(context: Context, onTaken: () -> Unit) {
       AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
       23, // AudioDeviceInfo.TYPE_HEARING_AID, since Android 9
       AudioDeviceInfo.TYPE_USB_HEADSET,
+      // what Android isn't sure is one, such as headphones on an adapter
+      AudioDeviceInfo.TYPE_USB_DEVICE,
       AudioDeviceInfo.TYPE_WIRED_HEADSET,
       AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
     )

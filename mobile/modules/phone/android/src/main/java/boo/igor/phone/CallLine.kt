@@ -19,9 +19,10 @@ import java.util.concurrent.TimeUnit
 /**
  * A call: the microphone and the assistant's voice, over a WebSocket to igor (src/shared/voice.ts; the browser's is
  * src/web/lib/call-line.ts). All of it is here and not in JavaScript, whose timers stand still while the app is in the back.
- * `hello`: what it says first, each time it gets through. `tell`: what the app hears of it. Throws when there's no microphone.
+ * `hello`: what it says first, each time it gets through. `isLoud`: see `loud`. `tell`: what the app hears of it. Throws when there's
+ * no microphone.
  */
-internal class CallLine(private val context: Context, val who: Contact, @Volatile var hello: String, private val tell: (event: String, what: String) -> Unit) {
+internal class CallLine(private val context: Context, val who: Contact, @Volatile var hello: String, isLoud: Boolean, private val tell: (event: String, what: String) -> Unit) {
   val since = System.currentTimeMillis()
   private val address = Igor.address(context)!!
   private val main = Handler(Looper.getMainLooper())
@@ -40,7 +41,7 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   /** why it was over before that: the sound and the microphone have threads of their own */
   private var lostEarly: String? = null
 
-  private val audio = CallAudio(context) { lose("The call ended: something else on the phone needed the sound.") }
+  private val audio = CallAudio(context, isLoud, { tell("sound", it ?: "") }) { lose("The call ended: something else on the phone needed the sound.") }
   /** how far the voice is, also of what is still heard when the line is dead: igor goes on from there */
   @Volatile private var played: JSONObject? = null
   private val voice = CallVoice { clip, ms, isOver ->
@@ -151,6 +152,9 @@ internal class CallLine(private val context: Context, val who: Contact, @Volatil
   fun mute(on: Boolean) {
     isMuted = on
   }
+
+  /** Out of the speaker, or for the ear. */
+  fun loud(on: Boolean) = audio.loud(on)
 
   fun loudness(): Double = mic.peak.also { mic.peak = 0.0 }
 

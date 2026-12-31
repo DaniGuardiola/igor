@@ -19,6 +19,7 @@ export {
   Copy,
   CreditCard,
   Download,
+  Ear,
   ExternalLink,
   Eye,
   FileText,

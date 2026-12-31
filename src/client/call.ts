@@ -22,11 +22,15 @@ export interface OnCall {
   since: number | null
   /** the chat it's in is on the screen */
   isShown: boolean
+  /** Where the voice comes out: loud, or for the ear like a phone's. null: it isn't igor's to choose, as in a browser or with a headset. */
+  sound: 'speaker' | 'ear' | null
 }
 
 export interface CallLine {
   send(m: CallToServer): void
   mute(on: boolean): void
+  /** out of the speaker, or for the ear; only where it tells `onSound` */
+  loud?(on: boolean): void
   /** how loud it is at the microphone since the last time it was asked, 0 to 1 */
   loudness(): number
   /** lets the microphone go */
@@ -39,12 +43,13 @@ export interface LineEvents {
   onBroken(): unknown
   /** it's no use, and why */
   onLost(why: string): unknown
+  onSound(sound: OnCall['sound']): unknown
   /** `again`: igor knows this call, and its line broke */
   hello(again?: boolean): CallToServer
 }
 
-/** Asks for the microphone, and calls. Throws in words for the person. */
-export type OpenLine = (on: LineEvents) => Promise<CallLine>
+/** Asks for the microphone, and calls. `isLoud`: as in CallLine. Throws in words for the person. */
+export type OpenLine = (on: LineEvents, isLoud: boolean) => Promise<CallLine>
 
 let open: OpenLine
 export const setCallLine = (fn: OpenLine) => {
@@ -52,6 +57,9 @@ export const setCallLine = (fn: OpenLine) => {
 }
 
 const HANDS = 'call.hands'
+/** 'ear', or nothing: the speaker */
+const SOUND = 'call.sound'
+const isLoud = () => host.store.get(SOUND) !== 'ear'
 let now: OnCall | null = null
 let line: CallLine | null = null
 let shown = 0
@@ -83,25 +91,31 @@ export async function call(threadId: string) {
   const isMine = () => my === turn
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   const hands: Hands = host.store.get(HANDS) === 'held' ? 'held' : 'free'
-  set({ threadId, said: null, state: 'starting', doing: null, hands, isMuted: false, isHeld: false, since: null, isShown: shown > 0 })
+  set({ threadId, said: null, state: 'starting', doing: null, hands, isMuted: false, isHeld: false, since: null, isShown: shown > 0, sound: null })
+  const wasLoud = isLoud()
   try {
-    const got = await open({
-      onMessage(m) {
-        if (!isMine()) return
-        if (m.type === 'state') change({ state: m.state, doing: m.doing, since: now!.since ?? (m.state === 'starting' ? null : Date.now()) })
-        else if (m.type === 'thread') change({ said: m.threadId })
-        else if (m.type === 'ended') over(m.why)
+    const got = await open(
+      {
+        onMessage(m) {
+          if (!isMine()) return
+          if (m.type === 'state') change({ state: m.state, doing: m.doing, since: now!.since ?? (m.state === 'starting' ? null : Date.now()) })
+          else if (m.type === 'thread') change({ said: m.threadId })
+          else if (m.type === 'ended') over(m.why)
+        },
+        onBroken: () => isMine() && change({ state: 'back', doing: null, isHeld: false }),
+        onLost: (why) => isMine() && over(why),
+        onSound: (sound) => isMine() && change({ sound }),
+        hello: (again) => ({ type: 'start', call: id, ...(again && { again }), threadId, hands: now?.hands ?? hands }),
       },
-      onBroken: () => isMine() && change({ state: 'back', doing: null, isHeld: false }),
-      onLost: (why) => isMine() && over(why),
-      hello: (again) => ({ type: 'start', call: id, ...(again && { again }), threadId, hands: now?.hands ?? hands }),
-    })
+      wasLoud,
+    )
     // they hung up before it was there
     if (!isMine()) return got.close()
     line = got
     // what they pressed meanwhile
     if (now!.hands !== hands) got.send({ type: 'hands', hands: now!.hands })
     if (now!.isMuted) mute(true)
+    if (isLoud() !== wasLoud) got.loud?.(isLoud())
   } catch (e) {
     if (isMine()) over((e as Error).message)
   }
@@ -118,7 +132,18 @@ export function mute(on: boolean) {
   change({ isMuted: on })
 }
 
+/**
+ * Out of the speaker, or for the ear: this call and the next ones. The line says when it is. At their ear there's no button to hold,
+ * because the screen is off: one of the two ends the other.
+ */
+export function setLoud(on: boolean) {
+  if (!on && now?.hands === 'held') setHands('free')
+  host.store.set(SOUND, on ? null : 'ear')
+  line?.loud?.(on)
+}
+
 export function setHands(hands: Hands) {
+  if (hands === 'held' && !isLoud()) setLoud(true)
   host.store.set(HANDS, hands === 'held' ? hands : null)
   line?.send({ type: 'hands', hands })
   if (now?.isMuted) mute(false)
