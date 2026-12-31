@@ -129,6 +129,16 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
     ctx.markSent()
     return msg
   }
+  // Asked for once in a turn: the call can take a sentence for another language, and what is sent again must get through (it then says that it's in the chat)
+  const refused = new Set<string>()
+  const otherLanguage = (ctx: ToolContext, body: string, message?: Parameters<Services['voice']['isForeign']>[2]) => {
+    if (!s.voice?.isForeign(ctx.mainThreadId, body, message)) return null
+    const language = s.voice.spokenIn(ctx.mainThreadId)
+    const key = `${ctx.runId} ${language}`
+    if (refused.has(key)) return null
+    refused.add(key)
+    return language
+  }
 
   const tools: ToolDef[] = [
     {
@@ -154,6 +164,11 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const body = str(args.text).trim()
         const refs: string[] = Array.isArray(args.files) ? args.files.map((r: unknown) => str(r).trim()).filter(Boolean) : []
         if (!body && !refs.length) return errorResult('Nothing to send: give text or files.')
+        const language = otherLanguage(ctx, body, { source: ctx.trigger, taskId: ctx.threadId, runId: ctx.runId })
+        if (language)
+          return errorResult(
+            `${owner} is on the phone with you in ${language}, and this would be read to them. Nothing was sent. Send it again in ${language}; a draft or a quote further down stays as it is.`,
+          )
         const parts: MessagePart[] = []
         const replyTo = str(args.reply_to).trim()
         if (replyTo) {
@@ -195,6 +210,8 @@ export function igorTools(s: Services, agent: Agent): ToolDef[] {
         const body = str(args.text).trim()
         if (!body) return errorResult('text is empty.')
         if (ctx.threadId !== ctx.mainThreadId) return errorResult('Only your main chat can say something in a call.')
+        const language = otherLanguage(ctx, body)
+        if (language) return errorResult(`The call is in ${language}. Nothing was said. Say it again in ${language}.`)
         if (!s.conversation.sayInCall(ctx.mainThreadId, body)) {
           const msg = deliverToOwner(ctx, [{ type: 'text', text: body }])
           return text(`${HUNG_UP_BY_THEN} (${called(msg.id)}). From now on it's send_to_user. When nothing is left to do or tell, end with no text.`)

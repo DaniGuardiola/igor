@@ -502,7 +502,11 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   up hands something over: that has a turn of its own, and asks before it sends anything. The turn gets `prompts/handed-over.md`. What
   they should hear it says with `say_in_call`: a message in the call, spoken as soon as nobody is speaking. Once the call is over, that
   puts it in the chat instead.
-  What goes on after the owner helped with it on the computer is still the call's.
+- **The call's language** (multilingual calls) is the one they spoke last; nothing the chat says changes it. Work from the call is told it.
+  `say_in_call`, and a `send_to_user` that would be read out, in the other language goes back once to be written in the call's. What still
+  isn't in it is not read out: they hear that it's in the chat. What still waited to be said when they changed
+  the language (an opening they spoke over, say) the call's assistant is given to say in the new one.
+- What goes on after the owner helped with it on the computer is still the call's.
 - **What was said before `hand_over` is not said again.** Claude Code asks for more words when the last step of a turn has none, also when
   it spoke before that, and the answer was the same thing again, shorter. `CLAUDE_CODE_TERMINAL_MCP_TOOLS` (`brains/claude.ts`) keeps it from
   asking after `hand_over` and `hang_up`, nor after what tells them something in the chat; `claude-silence.test.ts` tries that with the real Claude Code. As nobody asks then, `hand_over` itself tells a

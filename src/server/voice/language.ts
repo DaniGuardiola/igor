@@ -38,6 +38,12 @@ function openLibrary(file: string) {
 }
 export type Router = ReturnType<typeof loadLanguage>
 
+/** The language this is clearly in; null: it's too short, or can't be told */
+export function languageOf(router: Pick<Router, 'detect'>, text: string): Language | null {
+  const found = router.detect(text, 'en')
+  return found === router.detect(text, 'es') ? found : null
+}
+
 const months = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ')
 export function spanish(text: string, number: Router['number']) {
   return text

@@ -87,6 +87,26 @@ test('say_in_call is heard in the call, or is in the chat when they hung up', as
   assert.partialDeepStrictEqual(delivered.at(-1), { threadId: agent.mainThreadId, m: { push: true, parts: [{ type: 'text', text: 'It is booked.' }] } })
 })
 
+test('what a call would say in another language goes back once in a turn, and then through', async () => {
+  isOnThePhone = true
+  const voice = s.voice
+  s.voice = { ...voice, spokenIn: () => 'Spanish', isForeign: () => true } as typeof s.voice
+  try {
+    const run = (tool: string, runId: string) => byName(tool).run({ text: 'It is booked.' }, { ...ctx(), runId, threadId: agent.mainThreadId, trigger: 'schedule' })
+    const before = { sent, said: said.length, delivered: delivered.length }
+    for (const tool of ['say_in_call', 'send_to_user']) {
+      const r = await run(tool, `run-${tool}`)
+      assert.equal(r.isError, true)
+      assert.match(txt(r), /in Spanish/)
+    }
+    assert.deepEqual({ sent, said: said.length, delivered: delivered.length }, before)
+    for (const tool of ['say_in_call', 'send_to_user']) assert.equal((await run(tool, `run-${tool}`)).isError, undefined)
+    assert.deepEqual([said.length, delivered.length], [before.said + 1, before.delivered + 1])
+  } finally {
+    s.voice = voice
+  }
+})
+
 const db = getDb()
 const day = '2026-12-06T10:00:0'
 db.prepare("INSERT OR IGNORE INTO agent (id, slug, name, model, created_at) VALUES ('ag-react', 'ag-react', 'R', 'm', ?)").run(day + '0Z')

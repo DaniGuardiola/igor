@@ -472,9 +472,12 @@ export function createVoice(
    * What the assistant sent them by itself meanwhile (a reminder, what a helper found, how it went after they helped on the computer) is
    * said in the call, too. Answers to what they wrote are not, and what came of the call's own work was.
    */
-  function tellNews(talk: Talk, m: Message) {
+  function isNews(talk: Talk, m: Pick<Message, 'source' | 'taskId' | 'runId'>) {
     const isAnswer = USER_SOURCES.has(m.source) && m.source !== 'takeover'
-    if (m.role !== 'assistant' || isAnswer || m.taskId === talk.callId || (m.runId && m.runId === s.conversation.workFor(talk.callId))) return
+    return !isAnswer && m.taskId !== talk.callId && !(m.runId && m.runId === s.conversation.workFor(talk.callId))
+  }
+  function tellNews(talk: Talk, m: Message) {
+    if (m.role !== 'assistant' || !isNews(talk, m)) return
     const parts = m.parts.flatMap((p) => (p.type === 'text' && !p.private ? [{ type: 'text' as const, text: p.text }] : []))
     if (parts.length) s.conversation.deliver(talk.callId, { role: 'assistant', parts, source: m.source })
   }
@@ -679,6 +682,11 @@ export function createVoice(
     sample: sampleOf,
     upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer, phone: string | null) => wss.handleUpgrade(req, socket, head, (ws) => connected(ws, phone)),
     busy: () => on !== null || rings.isOn,
+    spokenIn: (threadId) => {
+      const language = on?.threadId === threadId && on.call?.spokenIn
+      return language ? (language === 'es' ? 'Spanish' : 'English') : null
+    },
+    isForeign: (threadId, text, message) => !!on?.call && on.threadId === threadId && (!message || isNews(on, message)) && on.call.isForeign(text, !!message),
     on: () => on && { threadId: on.threadId, since: new Date(on.began).toISOString() },
     start() {
       // igor was killed in the middle of these

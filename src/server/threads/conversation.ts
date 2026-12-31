@@ -259,9 +259,10 @@ const TELLS = new Set(['send_to_user', 'say_in_call', 'react', 'show_action', 'c
 
 /** How the main chat works for a call, with what was handed over in it. */
 let callRules: string | null = null
-const forCalls = (isAsked: boolean) => {
+const forCalls = (isAsked: boolean, language: string | null | undefined) => {
   callRules ??= fs.readFileSync(path.join(paths.repo, 'prompts/handed-over.md'), 'utf8').trim()
-  return callRules.replace('{{who}}', isAsked ? 'They asked for it themselves.' : 'They had hung up by then and haven’t seen this: do what they asked for, and nothing that is only your idea.')
+  const rules = language ? `${callRules}\n- The call is in ${language}: say_in_call in ${language}, whatever this chat or the brief is in.` : callRules
+  return rules.replace('{{who}}', isAsked ? 'They asked for it themselves.' : 'They had hung up by then and haven’t seen this: do what they asked for, and nothing that is only your idea.')
 }
 
 /** In a call it talks, and leaves the work to the main chat: that needn't be thought about for long, and they wait. */
@@ -1180,7 +1181,7 @@ export function createConversation(
         // what the owner changed about the agent by hand since its last turn here
         notes = thread.kind === 'main' ? (s.agents.takeNotes?.(agent.id) ?? null) : null
         const noteLines = notes ? Object.values(notes) : []
-        if (batch.some(isHandedOver)) input.text = `${forCalls(batch.filter(isHandedOver).every(isAsked))}\n\n${input.text}`
+        if (batch.some(isHandedOver)) input.text = `${forCalls(batch.filter(isHandedOver).every(isAsked), s.voice?.spokenIn(thread.id))}\n\n${input.text}`
         other = otherSide(thread, batch.some(isHandedOver))
         if (other.text) input.text = `${other.text}\n\n${input.text}`
         if (thread.kind === 'call' && !calls.has(thread.id) && !live.sumsUp) input.text += `\n\n${HUNG_UP}`
@@ -1559,7 +1560,7 @@ export function createConversation(
   function steer(a: Actor, thread: Thread, live: LiveRun, session: BrainSession, item: QueuedInput) {
     const { source } = item.message
     const isTheirs = USER_SOURCES.has(source) && !isHandedOver(item)
-    const rules = isHandedOver(item) ? `${forCalls(isAsked(item))}\n\n` : ''
+    const rules = isHandedOver(item) ? `${forCalls(isAsked(item), s.voice?.spokenIn(thread.id))}\n\n` : ''
     const input: BrainInput = { ...buildBrainInput([item], tz(), new Date(), s.threads.findMessage), fromUser: OWNER_WROTE.has(source) }
     let told: Reacted[] = []
     let other: Told | null = null

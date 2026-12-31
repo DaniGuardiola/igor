@@ -310,6 +310,8 @@ export function stubVoice(): VoiceService {
     sample: async () => null,
     upgrade: (_req, socket) => void socket.destroy(),
     busy: () => false,
+    spokenIn: () => null,
+    isForeign: () => false,
     on: () => null,
     start() {},
     async stop() {},

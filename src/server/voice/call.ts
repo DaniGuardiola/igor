@@ -7,7 +7,7 @@ import { describeTool } from '@shared/tool-labels'
 import { connectionFilter } from './connect-sound'
 import { downMs, type Engine } from './engine'
 import { spanishCue, afterEcho, countWords, isBye, isEcho, isHush, isNod, isSound, isStop, isWait, Listener, patience, PAUSE_S } from './hearing'
-import type { Language } from './language'
+import { languageOf, type Language } from './language'
 import { letters, Sentences, spoken, type Stretch } from './speech'
 
 /** Where the call is: the page, or the phone. */
@@ -117,6 +117,7 @@ interface Clip {
 
 const LINES = {
   more: 'The rest is in the chat.',
+  message: 'There’s a message for you in the chat.',
   wrong: 'Something went wrong. What it was is in the chat.',
   done: 'That’s done.',
   over: 'I’m through with that.',
@@ -167,6 +168,7 @@ const textOf = (m: Message) => m.parts.flatMap((p) => (p.type === 'text' && !p.p
 
 const spanishLines = new Map([
   [LINES.more, 'El resto está en el chat.'],
+  [LINES.message, 'Tienes un mensaje en el chat.'],
   [LINES.wrong, 'Algo ha fallado. Los detalles están en el chat.'],
   [LINES.done, 'Hecho.'],
   [LINES.over, 'Ya he terminado.'],
@@ -183,7 +185,11 @@ const spanishLines = new Map([
   [LINES.lost, 'Perdona, no te he oído. ¿Puedes repetirlo?'],
 ])
 export class Call {
+  /** the call's: what they spoke last. Until they have, that of the first thing said to them */
   private language: Language = 'en'
+  private isLanguageKnown = false
+  /** of the answer's last sentence, for one too short to tell */
+  private answers: Language = 'en'
   private cue(text: string) {
     return this.engine.router ? spanishCue(text) : null
   }
@@ -191,8 +197,30 @@ export class Call {
     return spanishLines.get(text) ?? (text.startsWith('I need your OK for this:') ? 'Necesito tu aprobación. Revisa los detalles en la pantalla.' : spanishLines.get(LINES.still)!)
   }
   private phrase(raw: string) {
-    if (this.engine.router) this.language = this.engine.router.detect(raw, this.language)
-    return { text: spoken(raw, this.language === 'es' ? this.engine.router : undefined), language: this.language }
+    if (this.engine.router) {
+      if (!this.isLanguageKnown) this.speaks(raw)
+      this.answers = this.engine.router.detect(raw, this.answers)
+    }
+    return { text: spoken(raw, this.answers === 'es' ? this.engine.router : undefined), language: this.answers }
+  }
+  /** From now on the call is in the language of this, if that can be told. */
+  private speaks(text: string) {
+    const found = this.engine.router && languageOf(this.engine.router, text)
+    if (found) this.isLanguageKnown = true
+    this.answers = this.language = found ?? this.language
+  }
+  /** null: only English is spoken, or nobody has said anything yet */
+  get spokenIn(): Language | null {
+    return this.engine.router && this.isLanguageKnown ? this.language : null
+  }
+  /** Something from the chat that isn't in the call's language: any of it or, with `opening`, how it begins. */
+  isForeign(text: string, opening = false): boolean {
+    const { router } = this.engine
+    const { spokenIn } = this
+    if (!router || !spokenIn) return false
+    const cutter = new Sentences()
+    const found = [...cutter.add(text), ...cutter.end()].flatMap((t) => languageOf(router, t) ?? [])
+    return (opening ? found.slice(0, 1) : found).some((l) => l !== spokenIn)
   }
 
   private now: () => number
@@ -736,9 +764,14 @@ export class Call {
       this.sentences.end()
       this.skip = this.message
     }
-    if (this.engine.router) this.language = this.engine.router.detect(text, this.language)
+    this.speaks(text)
+    // it waited, and they speak another language by now: the assistant says it in that one
+    const foreign = this.later.filter((m) => typeof m !== 'string' && this.isForeign(textOf(m))) as Message[]
+    this.later = this.later.filter((m) => !foreign.includes(m as Message))
+    this.miss(foreign.map((m) => ({ place: { of: m.id, at: [0, 0] } })))
     const context = [
       ...(this.engine.router ? [`[Answer in ${this.language === 'es' ? 'Spanish' : 'English'}.]`] : []),
+      ...(foreign.length ? [`[They haven't heard this, and won't by itself. After your answer, say in that language what of it still matters: "${foreign.map(textOf).join(' ')}"]`] : []),
       ...(this.isCalledOff ? ['[You haven’t hung up: they said something first, and the call goes on. If they still want it to end, or this is only a goodbye or an okay, hang_up again.]'] : []),
       ...((isStop(text) || this.cue(text) === 'stop') && this.isHandedOver() ? ['[You’re quiet already. What you handed over still goes on: this alone doesn’t stop it.]'] : []),
       ...(this.cut === null ? [] : [this.cut ? `[They talked over you. Of your last answer they heard only: "${this.cut}"]` : '[They talked over you, and heard nothing of your last answer.]']),
@@ -1104,20 +1137,24 @@ export class Call {
     const text = textOf(m)
     const cutter = new Sentences()
     let at = 0
+    if (!this.isLanguageKnown) this.speaks(text)
+    // written in the chat's language: what isn't in the call's they read, and it changes nothing about the call's
+    let isForeign = false
     const all = [...cutter.add(text), ...cutter.end()].flatMap((t) => {
       const from = at
       at += letters(t)
-      const { text: said, language } = this.phrase(t)
-      return said ? [{ text: said, language, place: { of: id, at: [from, at] as Stretch } }] : []
+      if ((isForeign ||= this.isForeign(t))) return []
+      const said = spoken(t, this.language === 'es' ? this.engine.router : undefined)
+      return said ? [{ text: said, language: this.language, place: { of: id, at: [from, at] as Stretch } }] : []
     })
-    if (!all.length) return
+    if (!all.length && !isForeign) return
     // what it wrote to be heard is short; what it sent them they can read
     let left = isWork ? MOST : NEWS
     const short = all.filter((t, i) => (left -= t.text.length) >= 0 || !i)
     for (const t of short) this.queue.push({ ...t, isReply: true, ...(isWork && { of: id }) })
     this.quietSince = this.now()
-    if (short.length < all.length) {
-      this.queue.push({ text: LINES.more, isReply: false })
+    if (isForeign || short.length < all.length) {
+      this.queue.push({ text: short.length ? LINES.more : LINES.message, isReply: false })
       if (isWork) this.chat.put(id)
     }
     this.wake()

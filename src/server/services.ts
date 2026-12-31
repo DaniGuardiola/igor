@@ -468,6 +468,10 @@ export interface VoiceService {
   ringSaid(id: string, word: RingWord): number | null
   /** a call is on, or it rings: igor shouldn't be restarted */
   busy(): boolean
+  /** The language of the call this main chat is on, in multilingual calls, once it's known */
+  spokenIn(threadId: string): 'English' | 'Spanish' | null
+  /** This would be said in that call, and isn't in its language. `message`: it's sent to the chat, and only some of those are read out; how it begins counts */
+  isForeign(threadId: string, text: string, message?: Pick<Message, 'source' | 'taskId' | 'runId'>): boolean
   /** the main chat of the call that is on, and since when (ISO) */
   on(): { threadId: string; since: string } | null
   start(): void

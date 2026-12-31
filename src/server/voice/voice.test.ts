@@ -258,6 +258,57 @@ test('work from a call: its result is heard, the entry says what it was, and wha
   assert.deepEqual((entry(mainThreadId) as { did: string[] }).did, ['Find a flight'])
 })
 
+test('in a Spanish call the chat is told so, and what it says in English goes back to be said in Spanish', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  const briefs: string[] = []
+  inCall = () => [{ say: 'El vuelo, voy.' }, hand('Find a flight')]
+  inChat = (t) => {
+    if (t.includes('reminder')) return [{ say: 'The meeting is at ten.' }, { say: 'El aviso está puesto.' }]
+    if (t.includes('typed this')) return [{ say: 'The typed answer is here.' }]
+    briefs.push(t)
+    return [aloud('The flight is at ten.'), aloud('El vuelo está listo.')]
+  }
+  const c = await dial(mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  Object.defineProperty(engines[0], 'router', {
+    value: { detect: (t: string, last: string) => (/\b(the|is)\b/i.test(t) ? 'en' : /\b(el|está)\b/i.test(t) ? 'es' : last), number: String },
+  })
+  await c.say('busca el vuelo')
+  await waitFor(() => engines[0].spoke.includes('El vuelo está listo.'), 3000, 'the result')
+  assert.ok(briefs.some((t) => /The call is in Spanish/.test(t)))
+  await waitFor(() => !k.s.conversation.isRunning(mainThreadId))
+  await k.s.conversation.post(mainThreadId, { text: 'reminder', source: 'schedule' })
+  await waitFor(() => engines[0].spoke.includes('El aviso está puesto.'), 3000, 'the reminder')
+  assert.ok(!text(mainThreadId).some((t) => t.includes('meeting')), 'not sent in English')
+  await waitFor(() => !k.s.conversation.isRunning(mainThreadId))
+  await k.s.conversation.post(mainThreadId, { text: 'typed this', source: 'web' })
+  await waitFor(() => text(mainThreadId).includes('assistant: The typed answer is here.'))
+  await sleep(50)
+  assert.deepEqual(engines[0].spoke, ['El vuelo, voy.', 'El vuelo está listo.', 'El aviso está puesto.'])
+  c.send({ type: 'end' })
+  await c.closed
+})
+
+test('… and in an English call, what the chat says in Spanish goes back to be said in English', async () => {
+  here()
+  const { mainThreadId } = await newAgent(k.s)
+  const briefs: string[] = []
+  inCall = () => [{ say: 'The flight, on it.' }, hand('Find a flight')]
+  inChat = (t) => (briefs.push(t), [aloud('El vuelo está listo.'), aloud('The flight is booked.')])
+  const c = await dial(mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  Object.defineProperty(engines[0], 'router', {
+    value: { detect: (t: string, last: string) => (/\b(the|is)\b/i.test(t) ? 'en' : /\b(el|está)\b/i.test(t) ? 'es' : last), number: String },
+  })
+  await c.say('find the flight')
+  await waitFor(() => engines[0].spoke.includes('The flight is booked.'), 3000, 'the result')
+  assert.ok(briefs.some((t) => /The call is in English/.test(t)))
+  assert.deepEqual(engines[0].spoke, ['The flight, on it.', 'The flight is booked.'])
+  c.send({ type: 'end' })
+  await c.closed
+})
+
 test('when it’s over the entry gets the list of what happened, and the transcript shows what they didn’t hear', async () => {
   here()
   const { mainThreadId } = await newAgent(k.s)
