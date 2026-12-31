@@ -187,6 +187,7 @@ internal object Notifications {
 
   @Synchronized
   fun forget(context: Context) {
+    Ringing.over(context)
     NotificationManagerCompat.from(context).cancelAll()
     kept(context).edit(commit = true) { clear() }
   }

@@ -23,6 +23,7 @@ import type {
   Todo,
   Watch,
 } from './types'
+import type { Ring, Ringtone } from './ring'
 
 /** messages found at a time */
 export const SEARCH_PAGE = 30
@@ -39,7 +40,7 @@ export interface PhonePush {
   keys: { p256dh: string; auth: string }
 }
 
-/** What a push says, under 4 KB: something new, or what's gone because it was read or answered */
+/** What a push says, under 4 KB: something new, an assistant that calls, or what's gone because it was read or answered (also a Ring's id) */
 export type PhoneNews =
   | {
       id: string
@@ -59,6 +60,7 @@ export type PhoneNews =
       /** an approval can't be answered after that */
       until?: string
     }
+  | { ring: Omit<Ring, 'isLoud'> }
   | { gone: string[] }
 
 export interface CreateAgentInput {
@@ -86,6 +88,8 @@ export interface CreateAgentInput {
 export interface UpdateAgentInput extends Partial<Omit<CreateAgentInput, 'matrixBotId' | 'hello'>> {
   /** attach a Matrix account (MatrixAccount.id); null detaches the current one */
   matrixBotId?: string | null
+  /** null: like everybody's */
+  ringtone?: Ringtone | null
 }
 
 /** A picture this assistant has had */
@@ -274,8 +278,11 @@ export interface UploadedFile {
  * GET    /api/voice                         → VoiceStatus      (calls, src/shared/voice.ts; voice.changed says when it's another one)
  * POST   /api/voice                         → VoiceStatus      (turn calls on: the voice pack is downloaded)
  * DELETE /api/voice                         → VoiceStatus      (off, or never mind: the pack is deleted)
- * PUT    /api/voice                { voice: string } → VoiceStatus
+ * PUT    /api/voice                { voice?: string; ringtone?: string } → VoiceStatus
  * GET    /api/voice/sample/:id              → audio/wav        (what a voice sounds like; 404 while calls are off)
+ * GET    /api/voice/ring?seen=              → Ring | null      (an assistant that calls; `seen`: ringKey of the one that is known already, then it
+ *                                             answers once there's something else, or after 25 s; ring.changed says so, too)
+ * POST   /api/voice/ring/:id       { did: RingWord } → { ok: true; ms: number }  (how long it still rings; 404 when it's over)
  * /api/voice/call                           → WebSocket: a call (CallToServer, CallToClient)
  *
  * GET    /api/approvals?agentId=<id>        → Approval[] (pending)

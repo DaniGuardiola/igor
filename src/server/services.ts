@@ -31,7 +31,9 @@ import type {
 import type { Manifest } from '@shared/plugin'
 import type { AgentAvatarOption, CreateAgentInput, MatrixSetup, MessagesPage, ReplyTo, UpdateAgentInput } from '@shared/api'
 import type { MatrixAccount } from '@shared/types'
+import type { Ring, Ringtone, RingWord } from '@shared/ring'
 import type { VoiceStatus } from '@shared/voice'
+import type { Reason, RingEnd } from './voice/ring'
 import type { Brain } from './brains/types'
 import type { ToolContext, ToolDef, ToolResult } from './tools/types'
 import type { AguiEvent } from './brains/types'
@@ -451,11 +453,19 @@ export interface VoiceService {
   /** … and away with all of it, also what is still coming */
   turnOff(): Promise<VoiceStatus>
   setVoice(id: string): VoiceStatus
+  /** what it sounds like when an assistant calls that has no ringtone of its own */
+  setRingtone(id: Ringtone): VoiceStatus
   /** what a voice sounds like (WAV); null: there is none, or calls are off */
   sample(id: string): Promise<Buffer | null>
   /** a WebSocket of a call (the HTTP server already checked who it is); `phone`: which one, when it's a phone's */
   upgrade(req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, phone: string | null): void
-  /** a call is on: igor shouldn't be restarted */
+  /** An assistant calls its owner, from its main chat. Throws in words for the assistant when that can't be now. */
+  ring(threadId: string, reason: Reason, signal?: AbortSignal): Promise<RingEnd>
+  /** who calls right now, until somebody picks up */
+  ringing(): Ring | null
+  /** a device says this of it; how long it still rings (ms), or null: it's over */
+  ringSaid(id: string, word: RingWord): number | null
+  /** a call is on, or it rings: igor shouldn't be restarted */
   busy(): boolean
   /** the main chat of the call that is on, and since when (ISO) */
   on(): { threadId: string; since: string } | null

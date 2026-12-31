@@ -98,7 +98,7 @@ export function claudeEnv(): Record<string, string> {
     CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
     // A turn whose last step has no words is asked for some, also when it said all there was before that. After these it isn't:
     // in a call the answer would be heard twice, and in the chat nobody reads it.
-    CLAUDE_CODE_TERMINAL_MCP_TOOLS: ['hand_over', 'hang_up', 'send_to_user', 'say_in_call', 'react'].map((t) => MCP_PREFIX + t).join(','),
+    CLAUDE_CODE_TERMINAL_MCP_TOOLS: ['hand_over', 'hang_up', 'send_to_user', 'say_in_call', 'react', 'call_user'].map((t) => MCP_PREFIX + t).join(','),
     // Tool calls can wait for an approval (30 min) — don't let Claude give up on them first.
     MCP_TOOL_TIMEOUT: String(45 * 60_000),
     // Claude Code also aborts a call silent for 300 s; the server sends progress, this is the backstop.

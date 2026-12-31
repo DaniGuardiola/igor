@@ -7,6 +7,9 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- an assistant that calls, on a locked phone -->
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.VIBRATE" />
   <application android:dataExtractionRules="@xml/stay_here">
     <!-- Nobody else may tell the app that something came, or answer in the owner's name. -->
     <receiver android:name=".PushReceiver" android:exported="false">
@@ -19,6 +22,15 @@
       </intent-filter>
     </receiver>
     <receiver android:name=".AnswerReceiver" android:exported="false" />
+    <receiver android:name=".DeclineReceiver" android:exported="false" />
+    <activity
+      android:name=".RingActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:launchMode="singleInstance"
+      android:taskAffinity="boo.igor.phone.ring"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+      android:theme="@style/Ringing" />
     <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />
     <!-- for push services that are another app -->
     <receiver android:name="org.unifiedpush.android.connector.internal.MessagingReceiverImpl" tools:node="remove" />

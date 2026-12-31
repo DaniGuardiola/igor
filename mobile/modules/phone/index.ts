@@ -17,6 +17,10 @@ declare class PhoneModule extends NativeModule<{
   theme(name: 'system' | 'light' | 'dark'): void
   /** notifications aren't turned off */
   mayNotify(): boolean
+  /** an assistant that calls may take the whole screen, also while the phone is locked */
+  mayRing(): boolean
+  /** Android's page to allow it */
+  letRing(): void
   /** notifications only say who wrote */
   hidesText(): boolean
   hideText(on: boolean): Promise<void>

@@ -1,8 +1,9 @@
 // Settings → Calls: talking with an assistant out loud. Off until it's turned on here, because that is a big download.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { RINGTONES, ringtonePath, type Ringtone } from '@shared/ring'
 import type { VoiceStatus } from '@shared/voice'
-import { api, humanError } from '@client/api'
+import { api, apiUrl, humanError } from '@client/api'
 import { formatBytes } from '@client/format'
 import { keys, useMachine, useVoice } from '@client/queries'
 import { Button, Choose, Confirm, Link, LoadError, play, Progress, Section, Skeleton, Text, View } from '@ui'
@@ -19,6 +20,8 @@ export function Calls() {
   const turnOff = useMutation({ mutationFn: api.turnOffVoice, onSuccess })
   const choose = useMutation({ mutationFn: api.setVoice, onSuccess })
   const listen = useMutation({ mutationFn: (id: string) => play(api.voiceSampleUrl(id)) })
+  const ring = useMutation({ mutationFn: api.setRingtone, onSuccess })
+  const hear = useMutation({ mutationFn: (id: Ringtone) => play(apiUrl(ringtonePath(id))) })
   const [asks, setAsks] = useState(false)
   if (!voice.data) return voice.error ? <LoadError text={humanError(voice.error)} onRetry={() => void voice.refetch()} loading={voice.isFetching} /> : <Skeleton className="mt-4 h-28 rounded-2xl" />
   const { state, why, done, size, voices } = voice.data
@@ -79,6 +82,17 @@ export function Calls() {
         }
       >
         <Choose label="Voice" value={voice.data.voice} onChange={(id) => choose.mutate(id)} options={voices.map((v) => ({ value: v.id, label: v.name }))} />
+      </Section>
+      <Section
+        title="Ringtone"
+        action={
+          <Button variant="outline" size="sm" icon={Volume2} loading={hear.isPending} onPress={() => hear.mutate(ring.variables ?? voice.data.ringtone)}>
+            Listen
+          </Button>
+        }
+      >
+        <Text className={`mb-3 ${ABOUT}`}>For when an assistant calls you. Each can have its own, in its settings.</Text>
+        <Choose label="Ringtone" value={voice.data.ringtone} onChange={(id) => ring.mutate(id)} options={RINGTONES.map((r) => ({ value: r.id, label: r.name }))} />
       </Section>
       <Section>
         <View className="flex-row">

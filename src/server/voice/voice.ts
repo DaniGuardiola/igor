@@ -5,19 +5,22 @@ import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import { z } from 'zod'
+import { ringtoneOf, type Ringtone } from '@shared/ring'
 import { ALIVE_MS, BACK_MS, callLength, UP_RATE, type CallToClient, type CallToServer, type VoiceStatus } from '@shared/voice'
 import { IgorEvent, type Message, type MessagePart } from '@shared/types'
 import { bus } from '../bus'
 import { settings, updateSettings } from '../config'
 import { logger } from '../log'
 import { isPhone } from '../http/routes/phones'
-import { follow } from '../push'
+import { follow, hasPhones } from '../push'
 import type { Services, VoiceService } from '../services'
 import { handedIn } from '../threads/call-record'
+import { noteReason } from '../threads/calls'
 import { USER_SOURCES } from '../tools/types'
 import { Call, type Chat, type Device, type Ended, type Left } from './call'
 import { markHeard, type Stretch } from './speech'
 import { sample, startEngine, type Engine } from './engine'
+import { createRings, type Reason, type RingTimes } from './ring'
 import { getPack, isHere, packDir, removePack, SIZE, unsupported, voices } from './pack'
 
 const log = logger('voice')
@@ -32,7 +35,15 @@ const STUCK = 8_000_000
 const hands = z.enum(['free', 'held'])
 const played = z.object({ clip: z.number(), ms: z.number(), over: z.boolean() })
 const fromClient = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('start'), call: z.string().min(1).max(64), again: z.boolean().optional(), threadId: z.string().max(64), hands, played: played.optional() }),
+  z.object({
+    type: z.literal('start'),
+    call: z.string().min(1).max(64),
+    again: z.boolean().optional(),
+    threadId: z.string().max(64),
+    hands,
+    played: played.optional(),
+    ring: z.string().max(64).optional(),
+  }),
   z.object({ type: z.literal('hands'), hands }),
   z.object({ type: z.literal('talk'), down: z.boolean() }),
   z.object({ type: z.literal('mute'), on: z.boolean() }),
@@ -56,6 +67,7 @@ interface Options {
   start?: typeof startEngine
   warmMs?: number
   backMs?: number
+  rings?: Partial<RingTimes>
 }
 
 /** what somebody is on the phone with */
@@ -96,7 +108,10 @@ interface Talk {
   unmark: () => void
 }
 
-export function createVoice(s: Services, { dir = packDir, cannot = unsupported, get = getPack, start = startEngine, warmMs = WARM_MS, backMs = BACK_MS }: Options = {}): VoiceService {
+export function createVoice(
+  s: Services,
+  { dir = packDir, cannot = unsupported, get = getPack, start = startEngine, warmMs = WARM_MS, backMs = BACK_MS, rings: ringTimes }: Options = {},
+): VoiceService {
   const why = cannot()
   let getting: { stop: AbortController; done: number; over: Promise<void> } | null = null
   let failed: string | null = null
@@ -114,6 +129,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     size: SIZE,
     voice: voice(),
     voices,
+    ringtone: ringtoneOf(settings().voice.ringtone),
     callIn: on?.threadId ?? null,
   })
 
@@ -152,6 +168,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     try {
       getting?.stop.abort()
       await getting?.over
+      rings.stop()
       end('hung-up')
       await letEngineGo()
       removePack(dir)
@@ -189,6 +206,13 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     return mine.is
   }
 
+  /** nobody needs them right now */
+  function cool() {
+    clearTimeout(cooling)
+    cooling = setTimeout(() => void letEngineGo(), warmMs)
+    cooling.unref()
+  }
+
   async function letEngineGo() {
     clearTimeout(cooling)
     const { is } = engine ?? {}
@@ -208,6 +232,31 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       return wav
     } finally {
       await e.close()
+    }
+  }
+
+  // ── the assistant calls ──────────────────────────────────────────────────
+
+  const rings = createRings(() => bus.publish({ type: 'ring.changed' }), ringTimes)
+
+  async function ring(threadId: string, reason: Reason, signal?: AbortSignal) {
+    const thread = s.threads.get(threadId)
+    const agent = thread?.kind === 'main' ? s.agents.get(thread.agentId) : null
+    if (!agent) throw new Error('This chat is gone.')
+    if (!isReady()) throw new Error('Calls are off here.')
+    if (on) throw new Error(on.threadId === threadId ? 'They’re on the phone with you already.' : 'They’re on the phone with another of their assistants.')
+    if (rings.isOn) throw new Error('Another of their assistants is calling them right now.')
+    const { name, avatar, folder = agent.slug, slug, ringtone } = agent
+    const over = rings.begin({ chat: threadId, from: name, avatar, folder, path: `/a/${slug}`, ringtone: ringtoneOf(ringtone ?? settings().voice.ringtone) }, reason, hasPhones())
+    const stop = () => rings.stop()
+    signal?.addEventListener('abort', stop, { once: true })
+    // so that it can speak as soon as they pick up
+    engineNow().catch((e) => log.warn('the voice isn’t ready for a call', e))
+    try {
+      return await over
+    } finally {
+      signal?.removeEventListener('abort', stop)
+      if (!on) cool()
     }
   }
 
@@ -232,8 +281,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     clearTimeout(talk.timer)
     talk.letGo()
     talk.unfollow()
-    cooling = setTimeout(() => void letEngineGo(), warmMs)
-    cooling.unref()
+    cool()
     const ms = (talk.line ? Date.now() : talk.brokenAt) - talk.began
     void left.last.then((isLast) => settle(talk, ms, left, isLast)).catch((e) => log.error('could not note a call', e))
     log.info(`a call ended (${talk.line ? reason : 'the line broke'}) after ${callLength(ms)}`)
@@ -372,6 +420,9 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     if (!isReady()) return no('failed', 'Calls are off. Turn them on in Settings, under Calls.')
     const main = s.threads.get(threadId)
     if (main?.kind !== 'main') return no('failed', 'This chat is gone.')
+    if (m.ring && !m.again && on?.threadId === threadId && on.id !== m.call) return no('moved', 'You picked up somewhere else.')
+    // or a link from anywhere could turn their microphone on
+    if (m.ring && !m.again && !rings.knows(threadId, m.ring)) return no('hung-up', 'That call is over.')
     if (on?.threadId === threadId) {
       const talk = on
       const before = talk.line
@@ -389,6 +440,11 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     }
     end('moved', 'The call goes on somewhere else.')
     const callId = s.threads.createCall(main.agentId, threadId).id
+    const reason = rings.pickUp(threadId, m.ring)
+    // another one that rings doesn't get through now
+    rings.stop('missed')
+    if (reason) noteReason(callId, reason)
+    if (reason) s.conversation.deliver(callId, { role: 'assistant', parts: [{ type: 'text', text: reason.opening }], source: 'call' })
     const talk: Talk = {
       ...marks(callId),
       id: m.call,
@@ -503,6 +559,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
   }
 
   bus.on((ev) => {
+    if (ev.type === 'agents.changed' && rings.now && !s.threads.get(rings.now.chat)) rings.stop()
     if (!on) return
     if (ev.type === 'agents.changed' && !s.threads.get(on.threadId)) end('failed', 'This chat is gone.')
     if (ev.type === 'phones.changed' && on.line?.phone && !isPhone(on.line.phone)) end('hung-up')
@@ -523,9 +580,17 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
       changed()
       return status()
     },
+    setRingtone(id: Ringtone) {
+      updateSettings({ voice: { ringtone: id } })
+      changed()
+      return status()
+    },
+    ring,
+    ringing: () => rings.now,
+    ringSaid: rings.said,
     sample: sampleOf,
     upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer, phone: string | null) => wss.handleUpgrade(req, socket, head, (ws) => connected(ws, phone)),
-    busy: () => on !== null,
+    busy: () => on !== null || rings.isOn,
     on: () => on && { threadId: on.threadId, since: new Date(on.began).toISOString() },
     start() {
       // igor was killed in the middle of these
@@ -541,6 +606,7 @@ export function createVoice(s: Services, { dir = packDir, cannot = unsupported, 
     },
     async stop() {
       getting?.stop.abort()
+      rings.stop()
       end('failed', 'igor is starting again. Call again in a moment.')
       await letEngineGo()
       wss.close()

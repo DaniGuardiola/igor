@@ -76,6 +76,7 @@ const agent: Agent = {
   connectors: [],
   mainThreadId: 'thread-main',
   createdAt: new Date().toISOString(),
+  ringtone: null,
   previousSlugs: [],
 }
 

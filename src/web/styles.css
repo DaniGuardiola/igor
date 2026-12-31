@@ -19,6 +19,7 @@
   --animate-shimmer: shimmer 2.2s linear infinite;
   --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
   --animate-typing: typing 1.2s ease-in-out infinite;
+  --animate-ring-out: ring-out 3s cubic-bezier(0.2, 0.6, 0.4, 1) infinite both;
 }
 
 @keyframes splash-in {
@@ -95,6 +96,18 @@
   }
 }
 
+/* rings that go out from who calls */
+@keyframes ring-out {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+
 @keyframes glow {
   50% {
     opacity: 0.4;
@@ -102,6 +115,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-typing,
+  .animate-ring-out,
   .animate-pulse,
   .animate-pulse-dot {
     animation: none;

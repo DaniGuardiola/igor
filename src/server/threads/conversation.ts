@@ -5,7 +5,7 @@ import path from 'node:path'
 import { nanoid } from 'nanoid'
 import { BLANK, cleanToolName, NOTE } from '@shared/fold'
 import { asNotes } from '@shared/thread-reducer'
-import { describeTool, isInChat } from '@shared/tool-labels'
+import { describeTool, isInChat, isPickedUp } from '@shared/tool-labels'
 import { asEmoji, isAnswer } from '@shared/emoji'
 import type { Agent, BrainId, BrainStatus, Effort, Message, MessagePart, MessageSource, ReplyPart, Thread } from '@shared/types'
 import { IgorEvent } from '@shared/types'
@@ -21,7 +21,7 @@ import { DISK_FULL, diskFull, getDb, kvGet, kvSet, now } from '../db'
 import { logger } from '../log'
 import { assignFileThread, getFiles, isImage, type StoredFile } from '../files'
 import { handedOver, isSumUp, noteCall, noteHanded, sumUp, titleOf, type HowEnded } from './call-record'
-import { chatBefore, fromCalls, inChat, type Told } from './calls'
+import { chatBefore, fromCalls, inChat, reasonOf, type Told } from './calls'
 import { RunFold } from './fold'
 import { because, problem } from './problem'
 import { quoted } from './quoted'
@@ -255,7 +255,7 @@ const isSpoken = (m: Partial<Pick<Message, 'parts'>>) => !!m.parts?.some((p) => 
 /** for a call: what it handed over, or that they helped with it on the computer */
 const isHandedOver = (q: QueuedInput) => triggerOf(q) === 'call'
 /** what tells them something, or can't be news */
-const TELLS = new Set(['send_to_user', 'say_in_call', 'react', 'show_action'])
+const TELLS = new Set(['send_to_user', 'say_in_call', 'react', 'show_action', 'call_user'])
 
 /** How the main chat works for a call, with what was handed over in it. */
 let callRules: string | null = null
@@ -715,6 +715,8 @@ export function createConversation(
         .map((id) => `${id}@${s.connectors.revision(id)}`)
         .join(','),
       s.agents.revision?.(a.id) ?? 0,
+      // with it comes a tool to call them
+      s.voice?.status().state === 'ready',
     ].join('|')
 
   function scheduleIdleClose(entry: SessionEntry) {
@@ -1451,7 +1453,7 @@ export function createConversation(
     if (ev.type === 'TEXT_MESSAGE_CONTENT' && !BLANK.test(String(ev.delta ?? ''))) live.wrote = live.noted = true
     if (ev.type !== 'TOOL_CALL_RESULT') return
     const call = live.fold.call(String(ev.toolCallId))
-    if (call?.status !== 'done' || !TELLS.has(call.name)) live.told = false
+    if (call?.status !== 'done' || !TELLS.has(call.name) || (call.name === 'call_user' && !isPickedUp(call))) live.told = false
     else if (call.name !== 'say_in_call') live.inChat = true
     else live[isInChat(call) ? 'inChat' : 'inCall'] = true
   }
@@ -1772,7 +1774,7 @@ export function createConversation(
     sumUp(callThreadId, heard) {
       const said = s.threads.messages(callThreadId, { limit: 200 }).messages.some(isSpoken)
       // what came in it by itself the chat has already
-      if (!said) return noteCall(s, callThreadId, '')
+      if (!said) return noteCall(s, callThreadId, reasonOf(callThreadId)?.topic ?? '')
       noteCall(s, callThreadId)
       post(callThreadId, { text: '', context: sumUp(heard), source: 'system' }).catch((e) => log.warn(`call ${callThreadId}: could not ask for what happened in it`, e))
     },

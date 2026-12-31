@@ -4,7 +4,7 @@ import { Button, Confirm, Row, Section, Segmented, SwitchRow, View } from '@ui'
 import { Moon, Sun, SunMoon } from '@ui/icons'
 import { Phone } from '../modules/phone'
 import { disconnect } from './connect'
-import { changeNotifications, useMayNotify } from './notifications'
+import { changeNotifications, useMayNotify, useMayRing } from './notifications'
 import { setTheme, useThemePref, type ThemePref } from './theme'
 import { update, useNewerVersion, VERSION } from './version'
 
@@ -30,6 +30,7 @@ export function ThisPhone() {
 
 function Notifications() {
   const isOn = useMayNotify()
+  const mayRing = useMayRing()
   const [hides, setHides] = useState(Phone.hidesText)
   return (
     <View className={LIST}>
@@ -44,6 +45,7 @@ function Notifications() {
           }}
         />
       ) : null}
+      {isOn && !mayRing ? <Row title="Calls on the locked screen" detail="Android doesn’t let them take the whole screen yet" onPress={() => Phone.letRing()} /> : null}
     </View>
   )
 }

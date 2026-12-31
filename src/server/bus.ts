@@ -18,6 +18,8 @@ export type AppEvent =
   | { type: 'backups.changed' }
   /** calls: turned on or off, how far the download is, one began or ended */
   | { type: 'voice.changed' }
+  /** an assistant calls, the computers begin to ring, or it's over */
+  | { type: 'ring.changed' }
   /** one was added or taken off */
   | { type: 'phones.changed' }
 

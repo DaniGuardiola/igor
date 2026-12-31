@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net'
 import { WebSocket } from 'ws'
 import type { CallToClient, CallToServer, Played, VoiceStatus } from '@shared/voice'
 import { paths } from '../config'
+import { getDb } from '../db'
 import { localKey } from '../http/auth'
 import { waiting } from '../http/news'
 import { startHttp } from '../http/server'
@@ -62,6 +63,7 @@ before(async () => {
     cannot: () => null,
     warmMs: 150,
     backMs: 200,
+    rings: { phoneMs: 150, ringMs: 400, unlockMs: 300 },
     start: start as never,
     async get({ progress, signal } = {}) {
       fs.mkdirSync(dir, { recursive: true })
@@ -88,6 +90,7 @@ beforeEach(async () => {
   startFails = false
   startsAfter = null
   inCall = inChat = null
+  getDb().exec('DELETE FROM phone')
 })
 
 const api = async (method: string, p: string, body?: unknown) => {
@@ -97,7 +100,7 @@ const api = async (method: string, p: string, body?: unknown) => {
 
 /** a device that is on the phone: `got` is what it was told */
 let calls = 0
-async function dial(threadId: string, { again, phone, hold, played }: { again?: string; phone?: string; played?: Played; /** it doesn't play what it gets */ hold?: true } = {}) {
+async function dial(threadId: string, { again, phone, hold, played, ring }: { again?: string; phone?: string; ring?: string; played?: Played; /** it doesn't play what it gets */ hold?: true } = {}) {
   const ws = new WebSocket(`${base.replace('http', 'ws')}/api/voice/call`, { headers: { ...K, ...(phone && { 'x-igor-phone': phone }) } })
   const got: CallToClient[] = []
   const audio: Buffer[] = []
@@ -111,7 +114,7 @@ async function dial(threadId: string, { again, phone, hold, played }: { again?: 
     if (m?.type === 'clip-end' && !hold) send({ type: 'played', clip: m.clip, ms: 60_000, over: true })
   })
   const call = again ?? `call-${++calls}`
-  send({ type: 'start', call, ...(again && { again: true, played }), threadId, hands: 'held' })
+  send({ type: 'start', call, ...(again && { again: true, played }), ...(ring && { ring }), threadId, hands: 'held' })
   const has = (type: string, state?: string) => got.some((m) => m.type === type && (!state || (m as { state?: string }).state === state))
   const ended = () => got.find((m) => m.type === 'ended')
   return {
@@ -772,4 +775,172 @@ test('only for the owner, from igor’s own pages, and not from a phone that was
   assert.equal(await status({ ...K, origin: 'https://evil.example' }), 403)
   assert.equal(await status({ ...K, 'x-igor-phone': 'nobody' }), 401)
   assert.equal(await status({ ...K, host: 'localhost' }), 101)
+})
+
+/** the assistant calls, from its chat */
+const callsThem = (o: Partial<{ topic: string; opening: string; brief: string }> = {}): FakeStep => ({
+  tool: 'call_user',
+  args: { topic: 'Rain on Saturday', opening: 'Hi, it is about the picnic.', brief: 'Dry on Sunday, the meadow is free then.', ...o },
+})
+const ringing = async () => {
+  await waitFor(() => !!k.s.voice.ringing(), 3000, 'it to ring')
+  return k.s.voice.ringing()!
+}
+const outcome = (threadId: string) => {
+  const m = k.s.threads.messages(threadId).messages.findLast((x) => x.parts.some((p) => p.type === 'tool' && p.name === 'call_user'))
+  const part = m?.parts.find((p) => p.type === 'tool' && p.name === 'call_user')
+  return part?.type === 'tool' ? (part.result ?? '') : ''
+}
+
+test('the assistant calls: they pick up, it speaks first and knows why, and its chat is told', async () => {
+  here()
+  const a = await newAgent(k.s, 'Marlow')
+  await api('PATCH', `/api/agents/${a.id}`, { ringtone: 'porch' })
+  inChat = (t) => (t.includes('look at the weather') ? [callsThem()] : [])
+  let prompt = ''
+  inCall = (t) => (t.includes('Sunday it is') ? [{ text: 'Sunday, then.' }] : [])
+  const build = k.s.agents.buildSystemPrompt
+  k.s.agents.buildSystemPrompt = (agent, o) => {
+    const p = build(agent, o)
+    if (o.threadKind === 'call') prompt = p
+    return p
+  }
+  await k.s.conversation.post(a.mainThreadId, { text: 'look at the weather', source: 'web' })
+  const ring = await ringing()
+  assert.deepEqual({ ...ring, id: '' }, { id: '', chat: a.mainThreadId, from: 'Marlow', avatar: null, folder: 'marlow', path: '/a/marlow', topic: 'Rain on Saturday', ringtone: 'porch', isLoud: true })
+  assert.deepEqual((await api('GET', '/api/voice/ring')).json, ring)
+  assert.equal(k.s.voice.busy(), true)
+
+  const c = await dial(a.mainThreadId, { ring: ring.id })
+  await waitFor(() => c.got.some((m) => m.type === 'clip' && m.text === 'Hi, it is about the picnic.'))
+  await waitFor(() => outcome(a.mainThreadId).startsWith('They picked up'))
+  assert.equal(k.s.voice.ringing(), null)
+  const late = await dial(a.mainThreadId, { ring: ring.id })
+  await late.closed
+  assert.match(String((late.ended() as { why: string }).why), /somewhere else/)
+  assert.equal(c.ended(), undefined)
+
+  await c.say('Sunday it is')
+  await waitFor(() => c.got.some((m) => m.type === 'clip' && m.text === 'Sunday, then.'))
+  k.s.agents.buildSystemPrompt = build
+  assert.match(prompt, /it's you who called them.*“Rain on Saturday”[^]*the meadow is free then/)
+  c.send({ type: 'end' })
+  await c.closed
+  await waitFor(() => lines(a.mainThreadId).length === 1)
+  assert.match(lines(a.mainThreadId)[0], /^Voice chat/)
+})
+
+test('they pick up, hear why and hang up: the chat knows that they did', async () => {
+  here()
+  const a = await newAgent(k.s)
+  inChat = () => [callsThem()]
+  await k.s.conversation.post(a.mainThreadId, { text: 'go', source: 'web' })
+  const c = await dial(a.mainThreadId, { ring: (await ringing()).id })
+  await waitFor(() => c.has('clip-end'))
+  await sleep(30)
+  c.send({ type: 'end' })
+  await c.closed
+  const entry = () => own(a.mainThreadId).flatMap((m) => m.parts.filter((p) => p.type === 'call'))[0]
+  await waitFor(() => !!entry()?.noted)
+  assert.deepEqual(entry().did, ['Rain on Saturday'])
+})
+
+test('nobody picks up, or they don’t want to: the assistant writes instead, and doesn’t go on calling', async () => {
+  here()
+  const a = await newAgent(k.s)
+  inChat = () => [callsThem()]
+  await k.s.conversation.post(a.mainThreadId, { text: 'one', source: 'web' })
+  const { id } = await ringing()
+  assert.equal((await api('POST', `/api/voice/ring/${id}`, { did: 'decline' })).status, 200)
+  await waitFor(() => outcome(a.mainThreadId).startsWith('They declined'))
+  assert.deepEqual(lines(a.mainThreadId), [])
+  assert.equal((await api('POST', `/api/voice/ring/${id}`, { did: 'rings' })).status, 404)
+  await waitFor(() => !k.s.conversation.isRunning(a.mainThreadId))
+
+  for (const n of [1, 2]) {
+    await k.s.conversation.post(a.mainThreadId, { text: 'again', source: 'web' })
+    await waitFor(() => lines(a.mainThreadId).length === n && !k.s.conversation.isRunning(a.mainThreadId))
+  }
+  assert.equal(lines(a.mainThreadId)[0], 'Missed call · Rain on Saturday')
+  await k.s.conversation.post(a.mainThreadId, { text: 'and again', source: 'web' })
+  await waitFor(() => outcome(a.mainThreadId).includes('3 times'))
+  assert.equal(k.s.voice.ringing(), null)
+  assert.equal(k.s.voice.busy(), false)
+})
+
+test('it doesn’t ring while they’re on the phone, and stops when the turn that calls is stopped', async () => {
+  here()
+  const a = await newAgent(k.s)
+  const b = await newAgent(k.s)
+  inChat = () => [callsThem()]
+  const c = await dial(b.mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  await k.s.conversation.post(a.mainThreadId, { text: 'go', source: 'web' })
+  await waitFor(() => outcome(a.mainThreadId).includes('on the phone with another'))
+  c.send({ type: 'end' })
+  await c.closed
+  await waitFor(() => !k.s.conversation.isRunning(a.mainThreadId))
+  await k.s.conversation.post(a.mainThreadId, { text: 'go on', source: 'web' })
+  await ringing()
+  await k.s.conversation.interrupt(a.mainThreadId)
+  await waitFor(() => !k.s.voice.ringing() && !k.s.conversation.isRunning(a.mainThreadId))
+  assert.deepEqual(
+    lines(a.mainThreadId).filter((l) => l.startsWith('Missed')),
+    [],
+    'they stopped it: that’s no missed call',
+  )
+})
+
+test('work from a call ends by calling them back: what it says first is what came of it', async () => {
+  here()
+  const a = await newAgent(k.s)
+  inCall = (t) => (t.includes('call me back') ? [hand('look at the site')] : [])
+  inChat = (t) => (t.includes('look at the site') ? [{ wait: 200 }, callsThem()] : [])
+  const c = await dial(a.mainThreadId)
+  await waitFor(() => c.has('state', 'listening'))
+  await c.say('look at it and call me back')
+  await waitFor(() => k.s.conversation.isRunning(a.mainThreadId))
+  c.send({ type: 'end' })
+  await c.closed
+  const back = await dial(a.mainThreadId, { ring: (await ringing()).id })
+  await waitFor(() => outcome(a.mainThreadId).startsWith('They picked up') && !k.s.conversation.isRunning(a.mainThreadId))
+  await waitFor(() => back.has('clip-end'))
+  await sleep(150)
+  assert.deepEqual(
+    back.got.flatMap((m) => (m.type === 'clip' ? [m.text] : [])),
+    ['Hi, it is about the picnic.'],
+  )
+  back.send({ type: 'end' })
+  await back.closed
+  // the chat's next turn knows whose call that was
+  let told = ''
+  inChat = (t) => ((told = t), [])
+  await k.s.conversation.post(a.mainThreadId, { text: 'and now', source: 'web' })
+  await waitFor(() => told.includes('and now'))
+  assert.match(told, /you two talked on the phone[^]*the call you made with call_user, about “Rain on Saturday”/)
+})
+
+test('who asks for the next call hears of it when it rings, gets loud and is over', async () => {
+  here()
+  const a = await newAgent(k.s)
+  const ask = async (seen: string) => (await api('GET', `/api/voice/ring?seen=${encodeURIComponent(seen)}`)).json as unknown as { id: string; isLoud: boolean } | null
+  const first = ask('-')
+  await sleep(40)
+  void k.s.voice.ring(a.mainThreadId, { topic: 'x', opening: 'y', brief: '' })
+  const ring = (await first)!
+  assert.equal(ring.id, k.s.voice.ringing()!.id)
+  assert.equal(await ask(`${ring.id}!`), null)
+})
+
+test('ringtones: one for all, and one of their own', async () => {
+  assert.equal((await api('GET', '/api/voice')).json.ringtone, 'ripple')
+  assert.equal((await api('PUT', '/api/voice', { ringtone: 'orbit' })).json.ringtone, 'orbit')
+  assert.equal((await api('PUT', '/api/voice', { ringtone: 'noise' })).status, 400)
+  const a = await newAgent(k.s)
+  assert.equal(a.ringtone, null)
+  assert.equal((await api('PATCH', `/api/agents/${a.id}`, { ringtone: 'noise' })).status, 400)
+  await api('PATCH', `/api/agents/${a.id}`, { ringtone: 'hop' })
+  assert.equal(k.s.agents.get(a.id)!.ringtone, 'hop')
+  await api('PATCH', `/api/agents/${a.id}`, { ringtone: null })
+  assert.equal(k.s.agents.get(a.id)!.ringtone, null)
 })

@@ -282,6 +282,10 @@ export const MIGRATIONS: (string | ((db: DatabaseSync) => void))[] = [
   -- which of the message's texts the event carries: an assistant's paragraphs go out one by one
   ALTER TABLE channel_event ADD COLUMN part INTEGER;
   `,
+  /* 15 */ `
+  -- what it sounds like when they call; NULL: like everybody's
+  ALTER TABLE agent ADD COLUMN ringtone TEXT;
+  `,
 ]
 
 /** Messages from before step 7, where what only the model reads stood in the text: who wrote to it, a helper's report, that they're done on the computer, what began a task. */

@@ -49,6 +49,13 @@ export const useMayNotify = () =>
     () => Phone.mayNotify(),
   )
 
+/** An assistant that calls gets the whole screen: also from Android's settings. */
+export const useMayRing = () =>
+  useSyncExternalStore(
+    (fn) => host.onAwake(fn),
+    () => Phone.mayRing(),
+  )
+
 /** Where they're turned on and off: Android asks once, later only its settings can do it. */
 export async function changeNotifications() {
   if (!Phone.mayNotify() && (await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS')) === 'granted') return wake()

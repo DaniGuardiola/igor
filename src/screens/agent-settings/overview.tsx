@@ -1,15 +1,16 @@
 // An assistant's settings: who they are, changed right there, and a row for everything else with how it is now.
 import { modelLabel } from '@shared/models'
+import { RINGTONES, ringtoneOf } from '@shared/ring'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { AGENT_NAME_MAX, type AgentDetail } from '@shared/api'
 import type { ApprovalMode } from '@shared/types'
 import { api } from '@client/api'
-import { keys, useBrains, useConnectors, useMemory } from '@client/queries'
+import { keys, useBrains, useConnectors, useMemory, useVoice } from '@client/queries'
 import { useSaveAgent } from '@client/save-agent'
 import { useTyped } from '@client/typed'
 import { BrainLogo, Button, Confirm, Input, Row, SaveBar, Text, TextArea, View } from '@ui'
-import { Eye, FileText, MessageSquare, NotebookPen, Plug, ShieldQuestion, Sparkles, Trash2 } from '@ui/icons'
+import { Bell, Eye, FileText, MessageSquare, NotebookPen, Plug, ShieldQuestion, Sparkles, Trash2 } from '@ui/icons'
 import { ConnectorIcon } from '../icons'
 import { LIST } from '../look'
 import { matrixTrouble } from '../matrix-fix'
@@ -28,6 +29,7 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
   const brain = useBrains().data?.find((b) => b.id === agent.brain)
   const connectors = useConnectors().data?.filter((c) => agent.connectors.includes(c.id))
   const notes = useMemory(agent.id).data?.length
+  const voice = useVoice().data
   const trouble = matrix && matrixTrouble(matrix)
   return (
     <Who detail={detail}>
@@ -59,6 +61,11 @@ export function AgentOverview({ detail, onGone }: { detail: AgentDetail; onGone:
         <Row href={`${base}/matrix`} icon={<RowIcon of={MessageSquare} />} title="Matrix">
           {!matrix ? 'Off' : trouble ? <Text className="min-w-0 shrink truncate text-[13.5px] text-warning-foreground">{trouble}</Text> : matrix.botUserId}
         </Row>
+        {voice?.state === 'ready' ? (
+          <Row href={`${base}/ringtone`} icon={<RowIcon of={Bell} />} title="Ringtone">
+            {RINGTONES.find((r) => r.id === ringtoneOf(agent.ringtone ?? voice.ringtone))!.name}
+          </Row>
+        ) : null}
         <Row href={`${base}/memory`} icon={<RowIcon of={NotebookPen} />} title="Memory">
           {notes === undefined ? null : `${notes} note${notes === 1 ? '' : 's'}`}
         </Row>

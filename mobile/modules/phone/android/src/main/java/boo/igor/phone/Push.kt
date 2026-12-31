@@ -51,7 +51,11 @@ class PushReceiver : MessagingReceiver() {
     if (!message.decrypted || Igor.address(context) == null) return
     val said = JSONObject(String(message.content))
     val gone = said.optJSONArray("gone")
-    if (gone != null) Notifications.gone(context, List(gone.length(), gone::getString))
+    val ring = said.optJSONObject("ring")
+    if (gone != null) List(gone.length(), gone::getString).let {
+      Ringing.gone(context, it)
+      Notifications.gone(context, it)
+    } else if (ring != null) Ringing.begin(context, Ring.from(ring))
     else News.from(said).let {
       Faces.get(context, it.avatar)
       Notifications.arrive(context, it)

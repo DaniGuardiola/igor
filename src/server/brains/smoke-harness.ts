@@ -53,6 +53,7 @@ export const testAgent = (): Agent => ({
   connectors: [],
   mainThreadId: 'thread-smoke',
   createdAt: new Date().toISOString(),
+  ringtone: null,
   previousSlugs: [],
 })
 

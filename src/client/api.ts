@@ -58,6 +58,7 @@ import type {
   WebAccess,
   WebAccessCheck,
 } from '@shared/types'
+import type { Ring, Ringtone, RingWord } from '@shared/ring'
 import type { VoiceStatus } from '@shared/voice'
 import { host } from './host'
 import { ApiError, send, unreachable } from './send'
@@ -199,6 +200,10 @@ export const api = {
   turnOnVoice: () => request<VoiceStatus>('/api/voice', { method: 'POST' }),
   turnOffVoice: () => request<VoiceStatus>('/api/voice', { method: 'DELETE', timeout: 60_000 }),
   setVoice: (voice: string) => request<VoiceStatus>('/api/voice', { method: 'PUT', body: { voice } }),
+  setRingtone: (ringtone: Ringtone) => request<VoiceStatus>('/api/voice', { method: 'PUT', body: { ringtone } }),
+  /** who calls right now */
+  ring: () => request<Ring | null>('/api/voice/ring'),
+  ringSaid: (id: string, did: RingWord) => request<{ ok: true; ms: number }>(`/api/voice/ring/${enc(id)}`, { method: 'POST', body: { did } }),
   voiceSampleUrl: (id: string) => apiUrl(`/api/voice/sample/${id}`),
   transcribe: (audio: Blob, name = 'voice-note.webm', signal?: AbortSignal) => {
     const form = new FormData()
@@ -347,6 +352,7 @@ export type AppEvent =
   | { type: 'brains.changed' }
   | { type: 'backups.changed' }
   | { type: 'voice.changed' }
+  | { type: 'ring.changed' }
   | { type: 'phones.changed' }
   /** the owner's profile or shared/USER.md changed */
   | { type: 'profile.changed' }

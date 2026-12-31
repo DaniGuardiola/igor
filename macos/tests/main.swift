@@ -122,6 +122,19 @@ same(looked(broken, .starting), .starting)
 same(looked(.running, .stopped), .stopped)
 
 // the news
+// an assistant calls
+let quiet = Ring(id: "r1", from: "Juniper", topic: "t", path: "/a/juniper", isLoud: false)
+let loud = Ring(id: "r1", from: "Juniper", topic: "t", path: "/a/juniper", isLoud: true)
+let other = Ring(id: "r2", from: "Otto", topic: "t", path: "/a/otto", isLoud: false)
+same(ringActs(before: nil, now: quiet, isLooking: false), [.tell(quiet)], "a phone may ring: a notification")
+same(ringActs(before: nil, now: quiet, isLooking: true), [], "the page says it already")
+same(ringActs(before: quiet, now: loud, isLooking: false), [.withdraw("r1"), .comeForward], "no phone rings")
+same(ringActs(before: loud, now: quiet, isLooking: true), [], "one does after all")
+same(ringActs(before: nil, now: loud, isLooking: false), [.comeForward], "there is no phone")
+same(ringActs(before: quiet, now: nil, isLooking: false), [.withdraw("r1")], "it's over")
+same(ringActs(before: quiet, now: other, isLooking: false), [.withdraw("r1"), .tell(other)], "the next one")
+same([quiet.key, loud.key, quiet.answer], ["r1", "r1!", "/a/juniper?answer=r1"], "what igor is told of it")
+
 func news(_ id: String, _ kind: News.Kind = .message) -> News { News(id: id, kind: kind, from: "Juniper", text: "t", path: "/a/juniper") }
 var unread = Unread()
 var step = unread.take([news("1")], isLooking: true)

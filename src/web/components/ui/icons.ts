@@ -5,6 +5,7 @@ export {
   ArrowRight,
   AudioLines,
   Ban,
+  Bell,
   Bot,
   Brain,
   Calendar,

@@ -317,8 +317,8 @@ test('until there is a list, whoever calls back is told the end of what was said
     await quiet(k, main)
     const [first, second] = c.inputs('main')
     assert.doesNotMatch(first, /window/)
-    assert.match(first, /they called you just now/)
-    assert.doesNotMatch(second, /they called you just now/)
+    assert.match(first, /talked on the phone just now/)
+    assert.doesNotMatch(second, /talked on the phone just now/)
     assert.match(second, /- They want the window seats/)
   } finally {
     await k.dispose()

@@ -65,6 +65,8 @@ class PhoneModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     Function("mayNotify") { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    Function("mayRing") { Ringing.mayTakeScreen(context) }
+    Function("letRing") { Ringing.askForScreen(context) }
     Function("hidesText") { Notifications.hides(context) }
     AsyncFunction("hideText") { on: Boolean -> Notifications.setHides(context, on) }
     AsyncFunction("register") { key: String -> Push.register(context, key) }

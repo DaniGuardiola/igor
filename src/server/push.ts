@@ -60,6 +60,9 @@ export function follow(threadId: string): () => void {
 
 export const isFollowed = (threadId: string) => open.has(threadId)
 
+/** … there is one that takes notifications */
+export const hasPhones = () => !!getDb().prepare('SELECT 1 FROM phone WHERE push IS NOT NULL').get()
+
 interface PushOptions {
   post?: (url: string, init: RequestInit) => Promise<Response>
   /** ms */
@@ -78,7 +81,7 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
       if (tries) await new Promise((r) => setTimeout(r, retries[Math.min(tries, retries.length) - 1]).unref())
       const row = getDb().prepare('SELECT push FROM phone WHERE id = ?').get(phone) as { push: string | null } | undefined
       const left = Math.round((until - Date.now()) / 1000)
-      if (stopped || !row?.push || left <= 0 || ('id' in news && !told().includes(news.id))) return
+      if (stopped || !row?.push || left <= 0 || ('id' in news && !told().includes(news.id)) || ('ring' in news && s.voice.ringing()?.id !== news.ring.id)) return
       let status: number
       try {
         const { endpoint, method, headers, body } = webpush.generateRequestDetails(JSON.parse(row.push) as PhonePush, JSON.stringify(news), {
@@ -158,8 +161,21 @@ export function startPush(s: Services, { post = fetch, wait = WAIT, waitOpen = W
     timer.unref()
   }
 
+  /** the call that the phones were told of */
+  let rang: string | null = null
+  /** An assistant calls: that doesn't wait a moment, and neither does its end. */
+  function ring() {
+    const now = s.voice.ringing()
+    if (stopped || now?.id === rang) return
+    if (rang) tell({ gone: [rang] }, { urgency: 'high', until: Date.now() + DAY })
+    rang = now?.id ?? null
+    if (!now) return
+    const { isLoud: _, ...ring } = now
+    tell({ ring }, { urgency: 'high', until: Date.now() + MINUTE })
+  }
+
   look()
-  const off = bus.on(() => soon(50))
+  const off = bus.on((e) => (e.type === 'ring.changed' ? ring() : soon(50)))
   return () => {
     stopped = true
     off()

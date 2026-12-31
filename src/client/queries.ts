@@ -69,6 +69,7 @@ export const keys = {
   phones: ['phones'] as const,
   voiceNotes: ['voiceNotes'] as const,
   voice: ['voice'] as const,
+  ring: ['ring'] as const,
 }
 
 // every header asks for them: one that comes with "can't reach igor" mustn't start the wait over
@@ -203,6 +204,8 @@ export const useConnector = (id: string) => {
 }
 /** calls: whether they work here, and the voice */
 export const useVoice = () => useQuery({ queryKey: keys.voice, queryFn: api.voice })
+/** an assistant that calls right now */
+export const useRing = () => useQuery({ queryKey: keys.ring, queryFn: api.ring })
 export const useBrains = () => useQuery({ queryKey: keys.brains, queryFn: api.brains })
 export const useAgentUpdates = () => useQuery({ queryKey: keys.agentUpdates, queryFn: api.agentUpdates })
 export const useComputer = (refetchInterval?: number) => useQuery({ queryKey: keys.computer, queryFn: api.computer, refetchInterval })

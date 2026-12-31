@@ -298,6 +298,27 @@ struct Unread {
     }
 }
 
+/// GET /api/voice/ring: an assistant calls. isLoud: no phone rings, so this Mac does.
+struct Ring: Decodable, Equatable {
+    var id: String, from: String, topic: String, path: String, isLoud: Bool
+    /// what tells igor that this one is known, and how it rings (src/shared/ring.ts, ringKey)
+    var key: String { isLoud ? id + "!" : id }
+    /// the page that picks it up
+    var answer: String { path + "?answer=" + id }
+}
+
+enum RingAct: Equatable { case tell(Ring), withdraw(String), comeForward }
+
+/// While a phone may ring there's a silent notification. When none does, igor's window comes to the front: its page rings.
+func ringActs(before: Ring?, now: Ring?, isLooking: Bool) -> [RingAct] {
+    let isNew = before?.id != now?.id
+    var acts: [RingAct] = []
+    if let before, isNew || now?.isLoud == true && !before.isLoud { acts.append(.withdraw(before.id)) }
+    guard let now else { return acts }
+    if now.isLoud { if isNew || before?.isLoud == false { acts.append(.comeForward) } } else if isNew, !isLooking { acts.append(.tell(now)) }
+    return acts
+}
+
 /// The igor command's environment: nothing of the app's own but what it needs.
 func commandEnvironment(_ app: [String: String], home: Home) -> [String: String] {
     var env = app.filter { ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR"].contains($0.key) || $0.key.hasPrefix("IGOR_") }

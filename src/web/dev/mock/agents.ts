@@ -23,6 +23,7 @@ const agentsSeed: Agent[] = [
     connectors: ['mail', 'calendar', 'beeper', 'drive', 'c-notes'],
     mainThreadId: 't-juniper',
     createdAt: ago(60 * 24 * 3),
+    ringtone: null,
     previousSlugs: [],
   },
   {
@@ -38,6 +39,7 @@ const agentsSeed: Agent[] = [
     connectors: ['mail', 'beeper'],
     mainThreadId: 't-otto',
     createdAt: ago(60 * 24 * 3),
+    ringtone: null,
     previousSlugs: [],
   },
   {
@@ -53,6 +55,7 @@ const agentsSeed: Agent[] = [
     connectors: ['mail', 'calendar', 'drive'],
     mainThreadId: 't-wren',
     createdAt: ago(60 * 24 * 2),
+    ringtone: null,
     previousSlugs: [],
   },
 ]
@@ -156,6 +159,7 @@ export function agentRoutes(app: Hono) {
       connectors: input.connectors ?? connectors.filter((x) => x.state === 'ready').map((x) => x.id),
       mainThreadId: nid('t-'),
       createdAt: new Date().toISOString(),
+      ringtone: null,
       previousSlugs: [],
     }
     instructionsOf[agent.id] = input.instructions || instructionsOf['a-juniper']

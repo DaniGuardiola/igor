@@ -10,12 +10,14 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import androidx.core.app.Person
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import com.caverock.androidsvg.SVG
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
@@ -74,8 +76,18 @@ internal object Faces {
       .setRank(rank)
       .build()
 
-  private fun icon(context: Context, name: String, avatar: String?, folder: String): IconCompat {
-    val size = (108 * context.resources.displayMetrics.density).toInt()
+  /** Round, as it's shown when they call. */
+  fun round(context: Context, name: String, avatar: String?, folder: String): Drawable {
+    val whole = face(context, name, avatar, folder, 198)
+    val middle = Bitmap.createBitmap(whole, whole.width / 6, whole.height / 6, whole.width * 2 / 3, whole.height * 2 / 3)
+    return RoundedBitmapDrawableFactory.create(context.resources, middle).apply { isCircular = true }
+  }
+
+  private fun icon(context: Context, name: String, avatar: String?, folder: String) = IconCompat.createWithAdaptiveBitmap(face(context, name, avatar, folder, 108))
+
+  /** With a sixth of it around, for Android to cut off. */
+  private fun face(context: Context, name: String, avatar: String?, folder: String, dp: Int): Bitmap {
+    val size = (dp * context.resources.displayMetrics.density).toInt()
     val face = createBitmap(size, size)
     val canvas = Canvas(face)
     val picture = avatar?.let { picture(context, it, size) }
@@ -89,7 +101,7 @@ internal object Faces {
       canvas.drawBitmap(picture, middle, RectF(0f, 0f, size.toFloat(), size.toFloat()), smooth)
       canvas.drawBitmap(picture, middle, RectF(size / 6f, size / 6f, size * 5 / 6f, size * 5 / 6f), smooth)
     }
-    return IconCompat.createWithAdaptiveBitmap(face)
+    return face
   }
 
   private fun kept(context: Context, path: String) = File(context.cacheDir, "faces/${path.replace(Regex("[^A-Za-z0-9.-]"), "_")}")

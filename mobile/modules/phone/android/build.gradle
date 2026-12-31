@@ -14,6 +14,30 @@ android {
   }
 }
 
+// the ringtones are the web app's (public/ringtones), and raw/ring_<name> here
+abstract class Ringtones extends DefaultTask {
+  @InputDirectory
+  abstract DirectoryProperty getTunes()
+
+  @OutputDirectory
+  abstract DirectoryProperty getRes()
+
+  @TaskAction
+  void copy() {
+    def raw = new File(res.get().asFile, 'raw')
+    raw.deleteDir()
+    raw.mkdirs()
+    tunes.get().asFile.eachFile { new File(raw, "ring_${it.name}").bytes = it.bytes }
+  }
+}
+
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    def ringtones = tasks.register("ringtones${variant.name.capitalize()}", Ringtones) { tunes = file('../../../../public/ringtones') }
+    variant.sources.res.addGeneratedSourceDirectory(ringtones) { it.res }
+  }
+}
+
 dependencies {
   implementation 'androidx.activity:activity-ktx:1.11.0'
   // the QR scanner: Android's camera library, and ZXing, whose 3.2 needs a newer Kotlin than React Native has

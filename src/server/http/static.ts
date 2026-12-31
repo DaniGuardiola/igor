@@ -24,6 +24,7 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
   '.map': 'application/json',
   '.wasm': 'application/wasm',
+  '.m4a': 'audio/mp4',
 }
 
 export const webRoot = () => path.join(paths.repo, 'dist', 'web')

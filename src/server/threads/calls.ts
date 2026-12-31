@@ -4,6 +4,7 @@ import type { Message, MessagePart } from '@shared/types'
 import { getDb, kvDelete, kvGet, kvSet } from '../db'
 import { recentMessages } from '../brains/history'
 import type { Services } from '../services'
+import type { Reason } from '../voice/ring'
 import { schedulerStore } from '../scheduler/scheduler'
 import { USER_SOURCES } from '../tools/types'
 import { callsOf, clock, lastOf, recordOf, when } from './call-record'
@@ -29,10 +30,31 @@ const UNDER_WAY = 4_000
 /** of the calls before this one: so many, and so much of all of them */
 const CALLS = { count: 12, all: 8_000 }
 
-const BEING_WRITTEN = '[igor · they called you just now, and your list of what happened in that call is still being written. If this only makes sense with what was said there, recall finds that.]'
+const BEING_WRITTEN =
+  '[igor · you two talked on the phone just now, and your list of what happened in that call is still being written. If this only makes sense with what was said there, recall finds that.]'
 
 const key = (threadId: string) => `call.told.${threadId}`
-export const forgetTold = (threadId: string) => kvDelete(key(threadId))
+const reasonKey = (callThreadId: string) => `call.reason.${callThreadId}`
+export const forgetTold = (threadId: string) => {
+  kvDelete(key(threadId))
+  kvDelete(reasonKey(threadId))
+}
+
+/** The assistant began this call itself. */
+export const noteReason = (callThreadId: string, { topic, brief }: Reason) => kvSet(reasonKey(callThreadId), { topic, brief })
+export const reasonOf = (callThreadId: string) => kvGet<Pick<Reason, 'topic' | 'brief'>>(reasonKey(callThreadId))
+/** … as the chat knows it afterwards: it's the call that it made */
+function withWhy(callThreadId: string, record: string): string {
+  const why = record && reasonOf(callThreadId)
+  return why ? `(the call you made with call_user, about “${oneSaid(why.topic)}”)\n${record}` : record
+}
+/** … as the call knows it from its beginning */
+function whyCalled(callThreadId: string): string {
+  const why = reasonOf(callThreadId)
+  return why
+    ? `[igor · in this call it's you who called them, from your chat, and they picked up. It's about “${oneSaid(why.topic)}”. What you say first is said for you; go on from there. What you noted for the call]\n${why.brief || '(nothing)'}`
+    : ''
+}
 
 const files = (parts: MessagePart[]) => parts.flatMap((p) => (p.type === 'file' ? [`[file: ${p.name}]`] : []))
 const said = (m: Message) => [m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' '), ...files(m.parts)].filter(Boolean).join(' ').trim()
@@ -45,14 +67,17 @@ export function fromCalls(s: Threads, mainThreadId: string, isAtIt: (callThreadI
   const before = kvGet<string>(key(mainThreadId)) ?? ''
   const over = callsOf(mainThreadId, before).filter((c) => c.entered && c.entered > before)
   const waits = over.findIndex((c) => isAtIt(c.id))
-  const calls = (waits < 0 ? over : over.slice(0, waits)).map((c) => ({ at: c.entered!, text: recordOf(s, c.id) }))
+  const calls = (waits < 0 ? over : over.slice(0, waits)).map((c) => ({ at: c.entered!, text: withWhy(c.id, recordOf(s, c.id)) }))
   const hint = waits < 0 ? [] : [BEING_WRITTEN]
   if (!calls.length) return { ...NOTHING, text: hint.join('') }
   kvSet(key(mainThreadId), calls.at(-1)!.at)
   const undo = () => kvSet(key(mainThreadId), before)
   const records = calls.flatMap((c) => c.text || [])
   if (!records.length) return { text: hint.join(''), undo }
-  return { text: ['[igor · since your last turn here they called you. This is what you noted when it was over; recall finds what was said]', ...lastOf(records, MOST), ...hint].join('\n'), undo }
+  return {
+    text: ['[igor · since your last turn here you two talked on the phone. This is what you noted when it was over; recall finds what was said]', ...lastOf(records, MOST), ...hint].join('\n'),
+    undo,
+  }
 }
 
 /** The end of the main chat, for the prompt of a call, and the calls before it. What comes in the chat later is told by `inChat`. */
@@ -63,7 +88,7 @@ export function chatBefore(s: Threads, mainThreadId: string, callThreadId: strin
     all.map((m) => `(${when(m.at)}) ${m.role === 'user' ? 'Them: ' : 'You: '}${oneSaid(m.text)}`),
     BEFORE,
   ).join('\n\n')
-  return [chat, earlierCalls(s, mainThreadId, callThreadId), underWay(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId)].filter(Boolean).join('\n\n')
+  return [chat, earlierCalls(s, mainThreadId, callThreadId), underWay(mainThreadId), waitedFor(s.threads.get(mainThreadId)?.agentId), whyCalled(callThreadId)].filter(Boolean).join('\n\n')
 }
 
 function earlierCalls(s: Threads, mainThreadId: string, callThreadId: string): string {

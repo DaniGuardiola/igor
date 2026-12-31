@@ -57,6 +57,13 @@ test('from calling to hanging up', async () => {
   assert.equal(lines[0].isOpen, false)
 })
 
+test('picking up says which one it was, also when the line broke', async () => {
+  await call('t1', 'r1')
+  const hello = lines[0].on.hello() as { ring?: string }
+  assert.equal(hello.ring, 'r1')
+  assert.equal((lines[0].on.hello(true) as { ring?: string }).ring, 'r1')
+})
+
 test('hanging up before the microphone was there leaves nothing open', async () => {
   const calling = call('t1')
   hangUp()

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { customAlphabet, nanoid } from 'nanoid'
 import { IgorEvent, type Agent, type ApprovalMode, type BrainId, type Effort } from '@shared/types'
+import { isRingtone } from '@shared/ring'
 import { AGENT_NAME_MAX, type AgentAvatarOption, type CreateAgentInput, type UpdateAgentInput } from '@shared/api'
 import type { AgentsService, Services, UpdateOptions } from '../services'
 import { bus } from '../bus'
@@ -53,6 +54,7 @@ interface AgentRow {
   created_at: string
   folder: string | null
   main_thread_id: string | null
+  ringtone: string | null
 }
 
 function parseIds(json: string): string[] {
@@ -80,6 +82,7 @@ const rowToAgent = (r: AgentRow): Agent => ({
   mainThreadId: r.main_thread_id ?? '',
   createdAt: r.created_at,
   folder: r.folder ?? r.slug,
+  ringtone: isRingtone(r.ringtone) ? r.ringtone : null,
   previousSlugs: aliasesOf(r.id),
 })
 
@@ -602,6 +605,7 @@ export function createAgents(s: Services): AgentsService {
         throw new MatrixAccountError(`${other?.name ?? 'Another assistant'} already uses that Matrix account.`, 409)
       }
     }
+    if (patch.ringtone !== undefined) next.ringtone = patch.ringtone
     next.avatar = saveAvatar(folder, patch.avatar, agent.avatar)
 
     // the slug follows the name; the old one stays as an alias (old links keep working)
@@ -619,9 +623,9 @@ export function createAgents(s: Services): AgentsService {
         d.prepare('INSERT OR REPLACE INTO agent_alias (slug, agent_id, created_at) VALUES (?, ?, ?)').run(agent.slug, id, now())
       }
       d.prepare(
-        `UPDATE agent SET name = ?, slug = ?, description = ?, brain = ?, model = ?, effort = ?, approvals = ?, connectors = ?, avatar = ?
+        `UPDATE agent SET name = ?, slug = ?, description = ?, brain = ?, model = ?, effort = ?, approvals = ?, connectors = ?, avatar = ?, ringtone = ?
          WHERE id = ?`,
-      ).run(next.name, slug, next.description, next.brain, next.model, next.effort, next.approvals, JSON.stringify(next.connectors), next.avatar, id)
+      ).run(next.name, slug, next.description, next.brain, next.model, next.effort, next.approvals, JSON.stringify(next.connectors), next.avatar, next.ringtone, id)
       if (patch.name !== undefined) d.prepare(`UPDATE thread SET title = ? WHERE agent_id = ? AND kind = 'main'`).run(next.name, id)
     })
     if (slug !== agent.slug) log.info(`agent ${agent.slug} is now ${slug}`)

@@ -56,6 +56,17 @@ needs a Mac with Apple silicon, and for now it's in English only.
 
 igor hangs up by itself after ten quiet minutes. **Turn off** in the same place deletes what it downloaded.
 
+#### When they call you
+
+An assistant can call you, too: when something can't wait until you read it, when it's easier to talk it through, or because you asked
+("call me when the cake is done"). You see who it is and what it's about.
+
+- **Your phone rings**, with [igor's app](phone.md) on it. Your Mac shows the call without a sound. Only when no phone rings for a while (it's off, say, or has no
+  connection), igor comes to the front there and rings itself. A phone that's silenced counts: then nothing makes a sound.
+- **Nobody there?** It rings for up to a minute. Then they write to you instead, and the chat says that they called. Decline, and they write, too.
+- **Ringtones**: pick the usual one in **Settings → Calls**, or give an assistant its own in its settings, under **Ringtone**.
+- **Don't want it?** Tell them so, like anything else ("don't call me", "never before nine"), and they remember it.
+
 You can also ask from a terminal, and pipe something in. It is the same conversation:
 
 ```sh

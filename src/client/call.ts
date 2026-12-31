@@ -84,7 +84,8 @@ function over(why: string | null = null) {
 /** goes up with each call and at its end: what an older one still says is nothing */
 let turn = 0
 
-export async function call(threadId: string) {
+/** `ring`: the assistant called, and this picks it up (shared/ring.ts) */
+export async function call(threadId: string, ring?: string) {
   if (now?.threadId === threadId) return
   if (now) hangUp()
   const my = ++turn
@@ -105,7 +106,7 @@ export async function call(threadId: string) {
         onBroken: () => isMine() && change({ state: 'back', doing: null, isHeld: false }),
         onLost: (why) => isMine() && over(why),
         onSound: (sound) => isMine() && change({ sound }),
-        hello: (again) => ({ type: 'start', call: id, ...(again && { again }), threadId, hands: now?.hands ?? hands }),
+        hello: (again) => ({ type: 'start', call: id, ...(again && { again }), threadId, hands: now?.hands ?? hands, ...(ring && { ring }) }),
       },
       wasLoud,
     )

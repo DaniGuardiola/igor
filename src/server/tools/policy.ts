@@ -4,7 +4,7 @@ import type { ApprovalMode } from '@shared/types'
 import type { ToolDef } from './types'
 
 /** Tools that talk to the owner directly: never need approval in any mode. */
-const ALWAYS_FREE = new Set(['send_to_user', 'say_in_call', 'react'])
+const ALWAYS_FREE = new Set(['send_to_user', 'say_in_call', 'react', 'call_user'])
 
 /** Origins whose `write` tools only change igor's own state (memory, todos, schedules). */
 const INTERNAL_ORIGINS = new Set(['igor', 'scheduler'])

@@ -112,6 +112,11 @@ The voice comes out of the speaker. Press the speaker in the call's bar to hold 
 screen is off while it's there. Press it again for the speaker. The phone remembers which one you use. **Hold to talk** goes with the
 speaker only. With a headset, it's the headset, and the button isn't there.
 
+When [an assistant calls you](using-igor.md#when-they-call-you), the phone rings like for any call, also when it's locked. A volume button makes it
+quiet. To talk you unlock the phone first, because whoever is on the call can ask your assistant for things. What it's about is on the
+locked screen, too, unless you turned off **Show what they say**. Android has a sound and a switch for each ringtone, under **Assistants that call**
+in the app's notification settings. If the call doesn't take the whole screen, allow it in **Settings → This phone**.
+
 For a newer version, download the app again and open it: you stay signed in. **Settings → This phone** says when there is one.
 
 On an iPhone, or without the app, point the camera at the same code: igor opens in the browser. Added to the home screen, it looks like an app.

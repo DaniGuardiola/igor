@@ -8,6 +8,8 @@ final class Igor {
     private(set) var state = IgorState.starting { didSet { if state != oldValue { onChange() } } }
     var onChange: () -> Void = {}
     var onNews: ([News]) -> Void = { _ in }
+    /// an assistant calls, or doesn't any more: before, and now
+    var onRing: (Ring?, Ring?) -> Void = { _, _ in }
     /// what it last said; nil while it doesn't answer
     private(set) var status: ServiceStatus?
     private(set) var connection: Connection?
@@ -38,7 +40,7 @@ final class Igor {
     func leave() {
         isOver = true
         timer?.invalidate()
-        (onChange, onNews) = ({}, { _ in })
+        (onChange, onNews, onRing) = ({}, { _ in }, { _, _ in })
     }
 
     func start(insist: Bool) {
@@ -111,9 +113,32 @@ final class Igor {
 
     private func plan() {
         if isOver { return }
+        listenForRing()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: pause(state, isHere: isHere, isEager: Date() < eagerUntil), repeats: false) { [unowned self] _ in if !isActing { check() } }
         timer?.tolerance = 1
+    }
+
+    private var ring: Ring? { didSet { if ring != oldValue { onRing(oldValue, ring) } } }
+    private var isListening = false
+    /// igor answers when somebody calls, and is asked again at once. When it doesn't answer, the timer's next look tries again.
+    private func listenForRing() {
+        guard !isListening, !isOver, state == .running, let connection else { return }
+        isListening = true
+        let began = Date()
+        client.ring(connection, seen: ring?.key ?? "-") { [weak self] answer in
+            guard let self else { return }
+            isListening = false
+            if isOver { return }
+            let before = ring
+            ring = answer ?? nil
+            // one that answers right away with what is known would be asked without end
+            if answer != nil, ring != before || Date().timeIntervalSince(began) > 1 { listenForRing() }
+        }
+    }
+
+    func decline(_ id: String) {
+        if let connection { client.decline(connection, ring: id) }
     }
 
     func setStartsAtLogin(_ on: Bool, _ done: @escaping (Bool) -> Void) {

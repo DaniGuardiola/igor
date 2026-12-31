@@ -20,6 +20,7 @@ export type ToolKind = 'files' | 'web' | 'computer' | 'memory' | 'schedule' | 't
 const KNOWN: Record<string, { done: string; doing: string; kind: ToolKind }> = {
   send_to_user: { done: 'Sent you a message', doing: 'Writing to you', kind: 'message' },
   say_in_call: { done: 'Told you in the call', doing: 'Telling you in the call', kind: 'message' },
+  call_user: { done: 'Called you', doing: 'Calling you', kind: 'message' },
   react: { done: 'Reacted', doing: 'Reacting', kind: 'message' },
   remember: { done: 'Remembered', doing: 'Remembering', kind: 'memory' },
   forget: { done: 'Forgot', doing: 'Forgetting', kind: 'memory' },
@@ -206,4 +207,8 @@ export function summarizeSteps(parts: MessagePart[]): string {
 
 /** say_in_call, once they had hung up: what it said is a message in the chat then */
 export const HUNG_UP_BY_THEN = "They've hung up, so it's in the chat"
+/** call_user, when they did */
+export const PICKED_UP = 'They picked up'
+export const isPickedUp = (p: { result?: string | null }): boolean => !!p.result?.startsWith(PICKED_UP)
+
 export const isInChat = (p: { result?: string | null }): boolean => !!p.result?.startsWith(HUNG_UP_BY_THEN)

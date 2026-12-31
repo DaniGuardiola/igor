@@ -2,6 +2,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { AGENT_NAME_MAX, type AgentDetail } from '@shared/api'
+import { isRingtone } from '@shared/ring'
 import { logger } from '../../log'
 import type { Services } from '../../services'
 import { agentOr404, json } from './common'
@@ -11,6 +12,7 @@ const log = logger('http')
 const brain = z.enum(['claude', 'chatgpt'])
 const effort = z.enum(['low', 'medium', 'high', 'xhigh'])
 const approvals = z.enum(['smart', 'always', 'never'])
+const ringtone = z.string().refine(isRingtone, 'There is no such ringtone.')
 const createAgentSchema = z.object({
   name: z.string().trim().min(1, 'The agent needs a name.').max(AGENT_NAME_MAX),
   description: z.string().max(300).default(''),
@@ -37,6 +39,7 @@ const updateAgentSchema = createAgentSchema
     instructions: z.string().max(100_000).optional(),
     brain: brain.optional(),
     matrixBotId: z.string().max(200).nullable().optional(),
+    ringtone: ringtone.nullable().optional(),
   })
 
 const orderSchema = z.object({ order: z.array(z.string().max(64)).max(1000) })

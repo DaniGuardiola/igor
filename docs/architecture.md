@@ -329,7 +329,7 @@ Brains reach the registry over their own channel, with the run's `ToolContext` (
 trigger): Claude through an in-process SDK MCP server on its stdio pipe, ChatGPT as TanStack server
 tools over the per-turn loopback bridge.
 
-igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer; `reply_to` a message), `say_in_call`, `react`,
+igor's own tools: `send_to_user` (text and/or files: igor file ids or paths on the computer; `reply_to` a message), `say_in_call`, `call_user`, `react`,
 `remember`, `forget`, `recall` (FTS over memory + past messages), `schedule` / `list_schedules` /
 `cancel_schedule`, `watch` / `list_watches` / `cancel_watch`, `todo_add` / `todo_list` / `todo_done`,
 `delegate` (background helper task thread; result comes back to the main thread; with a helper id, more for one of its own helpers, or `stop`), `ask_agent` (hand a
@@ -528,6 +528,17 @@ written. The chat gets one entry for it when it's over, with a `call` part: how 
   which nobody says anything.
 - **The phone doesn't ring for its own call**: news of that chat waits until the call is over, and only what wasn't seen by then is news.
 - A call in which nothing was said leaves nothing. The owner's search leaves out what was said in calls; `recall` finds it.
+
+- **The assistant calls** (`call_user`, `voice/ring.ts`): in its chat it says what it's about, its first sentence and a note for itself; the tool waits
+  until it's clear how that went. `voice.ringing()` is the call that rings now, one at a time and never during another. The phones are pushed
+  `{ ring }`, and one that rings says so (`POST /api/voice/ring/:id`, `rings`). Until one does, or for 12 s, it's `isLoud: false`, and computers only show it. A phone that has no
+  connection, no permission or no push never says it, so then it's `isLoud`, and they ring. That it's declined or answered is another matter: that ends it
+  everywhere. `answer` comes before the call itself, because a phone may have to be unlocked first: nothing rings meanwhile. Who picks up says
+  which one it was in `start` (`ring`), up to ten minutes late; igor refuses one it doesn't know, or any link could turn a microphone on.
+  The opening is said without a turn, and `chatBefore` has the reason. After three in an hour that nobody took, the tool says to write.
+- **How it shows**: the web app follows `ring.changed` (`shell/ring.tsx`: a card, or the whole window with the ringtone, in one tab). The Mac app has no events, so it
+  asks `GET /api/voice/ring?seen=`, which waits up to 25 s for something else than what was seen: a silent notification, and when it's loud the window in front. The phone is
+  `Ringing.kt` and `RingActivity.kt`. The ringtones (`src/shared/ring.ts`) are made by `scripts/ringtones.ts`; the phone's build takes them from `public/`.
 
 - **The voice pack** (`pack.ts`) is what makes calls optional: the models and the programs that run them, about 0.75 GB, in `voice/`.
   Nothing of it is in igor. Each file is pinned to a version by its checksum. That the folder exists says calls are on, so a download that

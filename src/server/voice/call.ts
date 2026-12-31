@@ -301,6 +301,7 @@ export class Call {
       this.approval = o.approval
       this.later.push(needsOk(o.approval))
     }
+    // also why it called, which is often what came of that work
     if (this.work) this.work.said = this.later.some((m) => typeof m !== 'string' && m.source === 'call')
     this.tick()
     void this.makeClips()

@@ -59,7 +59,7 @@ export default function ChatPage() {
 }
 
 function Chat({ agent }: { agent: Agent }) {
-  const { m, panel, open } = useLocalSearchParams<{ m?: string; panel?: string; open?: string }>()
+  const { m, panel, open, answer } = useLocalSearchParams<{ m?: string; panel?: string; open?: string; answer?: string }>()
   const thread = useThread(agent.mainThreadId, { agentId: agent.id, isMain: true })
   const { state, goTo } = thread
   const home = `/a/${encodeURIComponent(agent.slug)}`
@@ -69,6 +69,12 @@ function Chat({ agent }: { agent: Agent }) {
     goTo(m)
     router.setParams({ m: undefined })
   }, [m, goTo])
+  // the assistant called, and they picked up (modules/phone, RingActivity.kt)
+  useEffect(() => {
+    if (!answer) return
+    router.setParams({ answer: undefined })
+    void call(agent.mainThreadId, answer)
+  }, [answer, agent.mainThreadId])
   useEffect(() => {
     if (!panel) return
     router.setParams({ panel: undefined, open: undefined })

@@ -45,7 +45,7 @@ const config: ExpoConfig = {
     ],
     // src/entrance.tsx goes on from it
     ['expo-splash-screen', { image: './assets/splash-light.png', imageWidth: 96, backgroundColor: '#fafaf9', dark: { image: './assets/splash-dark.png', backgroundColor: '#131311' } }],
-    ['expo-build-properties', { android: { usesCleartextTraffic: !release, enableMinifyInReleaseBuilds: true, enableShrinkResourcesInReleaseBuilds: true } }],
+    ['expo-build-properties', { android: { minSdkVersion: 29, usesCleartextTraffic: !release, enableMinifyInReleaseBuilds: true, enableShrinkResourcesInReleaseBuilds: true } }],
     'expo-sqlite',
     ['expo-audio', { enableBackgroundPlayback: false }],
     'expo-asset',

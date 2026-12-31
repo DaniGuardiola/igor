@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// by somebody, not only to look for an update
     private var isOpen = false
     private var updates: Updates?
-    private lazy var notices = Notices { [unowned self] in openPage($0) }
+    private lazy var notices = Notices(onOpen: { [unowned self] in openPage($0) }, onDecline: { [unowned self] in igor?.decline($0) })
     private var unread = Unread()
     /// a page to show as soon as igor runs
     private var wanted: String?
@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.igor = igor
         igor.onChange = { [unowned self] in igorChanged() }
         igor.onNews = { [unowned self] in take($0) }
+        igor.onRing = { [unowned self] in ringChanged($0, $1) }
         if !statusItem.isVisible { makeStatusItem() }
         igor.start(insist: false)
         updateMenu()
@@ -406,6 +407,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         notices.withdraw(over)
         updateMenu()
         if let igor, let connection = igor.connection { client.assistants(connection) { [self] in if let now = $0, igor === self.igor { list(now) } } }
+    }
+
+    private func ringChanged(_ before: Ring?, _ now: Ring?) {
+        for act in ringActs(before: before, now: now, isLooking: windowInUse != nil) {
+            switch act {
+            case .tell(let ring): notices.show(ring)
+            case .withdraw(let id): notices.withdraw([id])
+            // whatever page it shows, the call is over that
+            case .comeForward:
+                stopChoosing()
+                openWindow()
+            }
+        }
     }
 
     /// In the Go menu, in their order: ⌘1 is the first one.

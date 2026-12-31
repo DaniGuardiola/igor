@@ -6,6 +6,7 @@ import { Instructions } from '@screens/agent-settings/instructions'
 import { AgentMatrix } from '@screens/agent-settings/matrix'
 import { Plugins } from '@screens/agent-settings/plugins'
 import { Provider } from '@screens/agent-settings/provider'
+import { RingtoneOf } from '@screens/agent-settings/ringtone'
 import { Sees } from '@screens/agent-settings/sees'
 import { Memory, type Looking } from '@screens/memory/list'
 import { NewNote, Note } from '@screens/memory/note'
@@ -20,6 +21,7 @@ const SECTIONS: Record<string, { title: string; body: (detail: AgentDetail) => R
   asks: { title: 'Asks first', body: (d) => <Asks detail={d} /> },
   plugins: { title: 'Plugins', body: (d) => <Plugins detail={d} /> },
   matrix: { title: 'Matrix', body: (d) => <AgentMatrix detail={d} onConnect={(again) => go(`/settings/connect/matrix?for=${d.agent.id}${again ? `&again=${encodeURIComponent(again)}` : ''}`)} /> },
+  ringtone: { title: 'Ringtone', body: (d) => <RingtoneOf detail={d} /> },
   memory: { title: 'Memory', body: (d) => <MemoryPage detail={d} /> },
   sees: { title: 'What they see', body: (d) => <Sees detail={d} /> },
 }

@@ -1,4 +1,5 @@
 // Stand-ins for the services core doesn't own, for tests and src/server/dev-core.ts.
+import { DEFAULT_RINGTONE } from '@shared/ring'
 import { Hono } from 'hono'
 import type { Agent } from '@shared/types'
 import type {
@@ -295,12 +296,16 @@ export function stubMatrix(): MatrixService & { attached: [string, string][]; de
 }
 
 export function stubVoice(): VoiceService {
-  const status = () => ({ state: 'unsupported' as const, why: 'Calls are not available here.', done: 0, size: 0, voice: '', voices: [], callIn: null })
+  const status = () => ({ state: 'unsupported' as const, why: 'Calls are not available here.', done: 0, size: 0, voice: '', voices: [], ringtone: DEFAULT_RINGTONE, callIn: null })
   return {
     status,
     turnOn: status,
     turnOff: async () => status(),
     setVoice: status,
+    setRingtone: status,
+    ring: async () => 'missed',
+    ringing: () => null,
+    ringSaid: () => null,
     sample: async () => null,
     upgrade: (_req, socket) => void socket.destroy(),
     busy: () => false,

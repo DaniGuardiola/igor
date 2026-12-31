@@ -3,6 +3,7 @@ import type { ComputerTab } from '@shared/types'
 import { AppShell } from './components/shell/app-shell'
 import { PageError } from './components/shell/page-error'
 import { PageTitle } from './components/shell/page-title'
+import { Ringing } from './components/shell/ring'
 import { UnsavedGuard } from './components/shell/unsaved-guard'
 import { firstRunSearch } from '@client/first-run'
 import { IndexRedirect } from './routes/index-redirect'
@@ -26,6 +27,7 @@ const rootRoute = createRootRoute({
       <PageTitle />
       <Outlet />
       <UnsavedGuard />
+      <Ringing />
     </>
   ),
   notFoundComponent: () => <Navigate to="/" replace />,

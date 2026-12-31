@@ -2,6 +2,8 @@
 // voice pack it needs. Audio goes as binary messages: up, what the microphone hears (UP_RATE, mono, 16 bit, any length);
 // down, a clip's number (4 bytes, little-endian) and the next piece of it (DOWN_RATE, mono, 16 bit).
 
+import type { Ringtone } from './ring'
+
 export const VOICE_PATH = '/api/voice/call'
 export const UP_RATE = 16_000
 export const DOWN_RATE = 24_000
@@ -29,6 +31,8 @@ export interface VoiceStatus {
   size: number
   voice: string
   voices: VoiceChoice[]
+  /** when an assistant calls: that of those who have none of their own */
+  ringtone: Ringtone
   /** the thread of the call that is on */
   callIn: string | null
 }
@@ -53,9 +57,9 @@ export type CallToServer =
   /**
    * first of all. `call`: the device's own name for this call. `again`: the line broke, and it dials by itself to go on with it.
    * `hands`: 'free' hears by itself when they speak; 'held' only while they hold the button. `played`: the last it played before
-   * that. A line can be dead for seconds before anybody knows, and what was still there is heard meanwhile
+   * that. A line can be dead for seconds before anybody knows, and what was still there is heard meanwhile. `ring`: they pick up (Ring.id)
    */
-  | { type: 'start'; call: string; again?: boolean; threadId: string; hands: 'free' | 'held'; played?: Played }
+  | { type: 'start'; call: string; again?: boolean; threadId: string; hands: 'free' | 'held'; played?: Played; ring?: string }
   | { type: 'hands'; hands: 'free' | 'held' }
   /** the button is held down, or let go */
   | { type: 'talk'; down: boolean }

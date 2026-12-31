@@ -262,3 +262,31 @@ test('a todo whose time has come, and gone once it is done', async () => {
     stop()
   }
 })
+
+test('an assistant that calls: every phone is told at once, and when it’s over', async () => {
+  const p = phone('one')
+  const ring = { id: 'r1', chat: 'c', from: 'Juniper', avatar: null, folder: 'juniper', path: '/a/juniper', topic: 'Rain on Saturday', ringtone: 'ripple' as const, isLoud: false }
+  const before = k.s.voice.ringing
+  let now: typeof ring | null = null
+  k.s.voice.ringing = () => now
+  const { sent, stop } = start([p], { wait: 5_000 })
+  const say = (next: typeof now) => {
+    now = next
+    bus.publish({ type: 'ring.changed' })
+  }
+  try {
+    say(ring)
+    await waitFor(() => sent.length === 1)
+    const { isLoud: _, ...told } = ring
+    assert.deepEqual(sent[0].news, { ring: told })
+    assert.ok(Number(sent[0].headers.TTL) <= 60)
+    say({ ...ring, isLoud: true })
+    say(null)
+    await waitFor(() => sent.length === 2)
+    assert.deepEqual(sent[1].news, { gone: ['r1'] })
+    assert.equal(sent[1].headers.Urgency, 'high')
+  } finally {
+    stop()
+    k.s.voice.ringing = before
+  }
+})

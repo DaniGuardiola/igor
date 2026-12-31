@@ -23,6 +23,8 @@ export interface Agent {
   createdAt: string
   /** its folder under agents/ and in the computer's workspace: fixed when it's made, so not always like its name */
   folder?: string
+  /** what it sounds like when they call (ring.ts); null: like everybody's (VoiceStatus.ringtone) */
+  ringtone: string | null
   /** slugs this assistant had before renames (the slug follows the name); /a/<old> redirects to /a/<slug> */
   previousSlugs: string[]
 }

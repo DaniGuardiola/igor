@@ -1,0 +1,4 @@
+<!-- behind an assistant that calls: igor's colour, so that it's clear who it is -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <gradient android:type="linear" android:angle="270" android:startColor="#d98458" android:centerColor="#a94f2a" android:endColor="#4a1f10" />
+</shape>
